@@ -402,3 +402,7 @@ Where this file's project-specific rules differ from the shared standard, this f
 3.5.16 release preparation (2026-12-06). The first-start checkpoint of a new Hyper-V VM is removed once the VM passed its checks, merged live with its progress shown and called done only when no .avhdx is left; leftovers are found on every host, older ones warn on the lists, and a host is not retired while one is kept (rule 184). The published upgrade starts from v3.5.8.
 
 3.5.17 release preparation (2026-12-06). Every report exports as an interactive web page, Word and PDF, the server inventory report gets Open PDF through a headless print in an app-owned temporary profile, and Directory and Exchange's Write report opens a format window that shows failures (#606, rule 186). Remote reads use DNS names and Kerberos and the collector starts no shells or temp compiles (#605, rule 185). The published upgrade starts from v3.5.8.
+
+## Cloud agent handoffs
+
+For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.
