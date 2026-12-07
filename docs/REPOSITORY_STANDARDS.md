@@ -17,7 +17,7 @@ The README is the project's front page: concise, approachable and user-first. Ex
 **Sections**, in this order, with these names (leave out any that don't apply; put project-specific sections after *How to use*):
 `Features` · `Screenshots` · `Download` · `Requirements` · `Getting started` · `How to use` · `Updates and settings` · `Troubleshooting` · `Development` · `License`
 
-- **Screenshots:** 2–4 images, each with a bold one-line caption above it.
+- **Screenshots:** Keep one large hero when appropriate. Show existing real screenshots at readable width inside named, expandable `<details>` sections so readers can view them in the README. Use descriptive alt text and captions, and show both themes when useful. Follow the [shared screenshot gallery standard](https://github.com/TechSavageWorks/.github/blob/main/docs/README_SCREENSHOT_GALLERY.md).
 - **Download:** link the stable latest release only when a stable release exists; for previews and prereleases link the releases index. Never link a stale or guessed asset.
 - **Development:** link `AGENTS.md` and `DEVELOPMENT_HANDOFF.md`; keep long architecture notes in `docs/`.
 - **License:** only when the repository really has one.

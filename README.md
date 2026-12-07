@@ -66,95 +66,345 @@ Try it in a browser, no install: the **[live demo](https://migrationmanager.tech
 
 ### Capture
 
-<table>
-  <tr><td width="50%"><b>Category search without changing the selected scope</b><br><img src="docs/images/category-search.png" alt="Category search without changing the selected scope" width="440"></td><td width="50%"><b>Optional configuration exports</b><br><img src="docs/images/configuration-exports.png" alt="Optional configuration exports" width="440"></td></tr>
-</table>
+<details>
+<summary>Category search without changing the selected scope</summary>
+
+<img src="docs/images/category-search.png" alt="Category search without changing the selected scope">
+
+</details>
+
+<details>
+<summary>Optional configuration exports</summary>
+
+<img src="docs/images/configuration-exports.png" alt="Optional configuration exports">
+
+</details>
 
 ### Collection
 
-<table>
-  <tr><td width="50%"><b>Collection progress with a searchable live log</b><br><img src="docs/images/collection-progress.png" alt="Collection progress with a searchable live log" width="440"></td><td width="50%"><b>Log filtered to warnings and errors</b><br><img src="docs/images/log-issues-filter.png" alt="Log filtered to warnings and errors" width="440"></td></tr>
-  <tr><td width="50%"><b>Bounded recursive permission export with Skip</b><br><img src="docs/images/acl-export-progress.png" alt="Bounded recursive permission export with Skip" width="440"></td><td width="50%"><b>Validated collection ready to review</b><br><img src="docs/images/collection-complete.png" alt="Validated collection ready to review" width="440"></td></tr>
-</table>
+<details>
+<summary>Collection progress with a searchable live log</summary>
+
+<img src="docs/images/collection-progress.png" alt="Collection progress with a searchable live log">
+
+</details>
+
+<details>
+<summary>Log filtered to warnings and errors</summary>
+
+<img src="docs/images/log-issues-filter.png" alt="Log filtered to warnings and errors">
+
+</details>
+
+<details>
+<summary>Bounded recursive permission export with Skip</summary>
+
+<img src="docs/images/acl-export-progress.png" alt="Bounded recursive permission export with Skip">
+
+</details>
+
+<details>
+<summary>Validated collection ready to review</summary>
+
+<img src="docs/images/collection-complete.png" alt="Validated collection ready to review">
+
+</details>
 
 ### Review
 
-**HTML report executive summary**
+<details>
+<summary>HTML report executive summary</summary>
 
-<img src="docs/images/report-executive-summary.png" alt="HTML report executive summary" width="900">
+<img src="docs/images/report-executive-summary.png" alt="HTML report executive summary">
+
+</details>
 
 ### Restore
 
-<table>
-  <tr><td width="50%"><b>Choose what to restore by category, nothing ticked for you, with each blocked item's reason</b><br><img src="docs/images/restore-choose.png" alt="Choose what to restore by category, with each blocked item's reason" width="440"></td><td width="50%"><b>Restore progress, one item at a time</b><br><img src="docs/images/restore-progress.png" alt="Restore progress, one item at a time" width="440"></td></tr>
-  <tr><td colspan="2"><b>Restore onto a new server: unlock the migration bundle, map the old server's addresses and drives to this one, and type each account's password</b><br><img src="docs/images/restore-new-server.png" alt="Restore tab with the migration bundle unlocked, Changes for this server mapping 10.0.0.5 and drive E: to this server, and a password field for a local account" width="880"></td></tr>
-</table>
+<details>
+<summary>Choose what to restore by category, nothing ticked for you, with each blocked item's reason</summary>
+
+<img src="docs/images/restore-choose.png" alt="Choose what to restore by category, with each blocked item's reason">
+
+</details>
+
+<details>
+<summary>Restore progress, one item at a time</summary>
+
+<img src="docs/images/restore-progress.png" alt="Restore progress, one item at a time">
+
+</details>
+
+<details>
+<summary>Restore onto a new server: unlock the migration bundle, map the old server's addresses and drives to this one, and type each account's password</summary>
+
+<img src="docs/images/restore-new-server.png" alt="Restore tab with the migration bundle unlocked, Changes for this server mapping 10.0.0.5 and drive E: to this server, and a password field for a local account">
+
+</details>
 
 ### Migration and replication
 
-<table>
-  <tr><td colspan="2"><b>New migration: pick the VMs, then where, how and when, on one set of screens, and start it</b><br><img src="docs/images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory" width="880"></td></tr>
-  <tr><td colspan="2"><b>Migration plans: plans picked from one dropdown with a search (All plans shows every VM of every plan in one list) with New plan in a fixed place, running work stacked in each row as its step, a thin bar, the percentage and time left, the summary and plan actions pinned above the VM list and one line per VM with its status track, the selected VM's details in a pane below the list and the cutover controls for selected VMs pinned at the bottom</b><br><img src="docs/images/migration-plans.png" alt="A migration plan in a compact tab, with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls" width="880"></td></tr>
-  <tr><td colspan="2"><b>VM console: open any source, test or migrated VM in the app, with special keys, paste as typing, copy out and file transfer</b><br><img src="docs/images/vm-console.png" alt="VM console window for a VMware VM with the toolbar and the What works here panel" width="880"></td></tr>
-  <tr><td colspan="2"><b>Protect production: free space kept on every datastore while snapshots grow, copies at once and bandwidth capped</b><br><img src="docs/images/protect-production.png" alt="Help, Settings, Protect production while copying, with free space, stop level, copy limits and bandwidth" width="880"></td></tr>
-  <tr><td colspan="2"><b>Every migration started there is shown live, wave by wave, through test and cutover</b><br><img src="docs/images/new-migration-status.png" alt="New migration status with clickable tiles, progress per VM and cutover by wave" width="880"></td></tr>
-  <tr><td colspan="2"><b>Any other way of moving lists its steps in New migration, each with the computer it runs on and a live check</b><br><img src="docs/images/new-migration-steps.png" alt="New migration's How screen for Move VMs, with the steps in order and the computers involved" width="880"></td></tr>
-  <tr><td colspan="2"><b>All jobs and servers: every server being moved or replicated, by any method, with its state, progress and last copy on one line, the selected server's details in a pane below the list, actions on many at once pinned at the bottom and every column sortable</b><br><img src="docs/images/all-jobs-and-servers.png" alt="All jobs and servers with state tiles, two servers selected, a failed server's details pane and the bulk actions pinned at the bottom" width="880"></td></tr>
-  <tr><td colspan="2"><b>Roll back: the new VM is turned off first, then the original starts with its own network; a domain controller needs its own tick</b><br><img src="docs/images/roll-back.png" alt="Roll back dialog for a domain controller with the data warning, USN rollback tick box, the steps in order and the options" width="880"></td></tr>
-  <tr><td colspan="2"><b>Build Hyper-V hosts with guided setup for a standalone server, a new cluster or a node joining an existing cluster</b><br><img src="docs/images/hyperv-build.png" alt="Guided setup with four build options and an optional VMware import" width="880"></td></tr>
-  <tr><td colspan="2"><b>Join an existing Hyper-V cluster: read it once, and the new nodes match its switches, VLANs, storage and live migration settings</b><br><img src="docs/images/hyperv-build-join.png" alt="Build Hyper-V hosts after reading cluster HVCLUS01, with its nodes, witness, Cluster Shared Volumes, switches and host adapters before drafting new nodes" width="880"></td></tr>
-  <tr><td colspan="2"><b>Move SQL databases: each database moves the way that suits it (log shipping, backup and restore at cutover, or a distributed availability group), with its logins, jobs and linked servers</b><br><img src="docs/images/move-sql-databases.png" alt="Move SQL databases with two databases kept in sync by log shipping, one copied at cutover, and the cutover controls" width="880"></td></tr>
-  <tr><td colspan="2"><b>Move a domain controller: build the new DC, move the roles, then retire the old one, with the domain checked before each phase</b><br><img src="docs/images/move-domain-controller.png" alt="Move a domain controller with plan DC01 to DC03: the new DC built and checked, the roles ready to move and the old DC not yet retired" width="880"></td></tr>
-  <tr><td colspan="2"><b>The receiver shows who is connected and every copy arriving, with progress, speed and time left</b><br><img src="docs/images/receive-transfers.png" alt="Receiver with connected senders and copies in progress" width="880"></td></tr>
-</table>
+<details>
+<summary>New migration: pick the VMs, then where, how and when, on one set of screens, and start it</summary>
+
+<img src="docs/images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+
+</details>
+
+<details>
+<summary>Migration plans: plans picked from one dropdown with a search (All plans shows every VM of every plan in one list) with New plan in a fixed place, running work stacked in each row as its step, a thin bar, the percentage and time left, the summary and plan actions pinned above the VM list and one line per VM with its status track, the selected VM's details in a pane below the list and the cutover controls for selected VMs pinned at the bottom</summary>
+
+<img src="docs/images/migration-plans.png" alt="A migration plan in a compact tab, with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+
+</details>
+
+<details>
+<summary>VM console: open any source, test or migrated VM in the app, with special keys, paste as typing, copy out and file transfer</summary>
+
+<img src="docs/images/vm-console.png" alt="VM console window for a VMware VM with the toolbar and the What works here panel">
+
+</details>
+
+<details>
+<summary>Protect production: free space kept on every datastore while snapshots grow, copies at once and bandwidth capped</summary>
+
+<img src="docs/images/protect-production.png" alt="Help, Settings, Protect production while copying, with free space, stop level, copy limits and bandwidth">
+
+</details>
+
+<details>
+<summary>Every migration started there is shown live, wave by wave, through test and cutover</summary>
+
+<img src="docs/images/new-migration-status.png" alt="New migration status with clickable tiles, progress per VM and cutover by wave">
+
+</details>
+
+<details>
+<summary>Any other way of moving lists its steps in New migration, each with the computer it runs on and a live check</summary>
+
+<img src="docs/images/new-migration-steps.png" alt="New migration's How screen for Move VMs, with the steps in order and the computers involved">
+
+</details>
+
+<details>
+<summary>All jobs and servers: every server being moved or replicated, by any method, with its state, progress and last copy on one line, the selected server's details in a pane below the list, actions on many at once pinned at the bottom and every column sortable</summary>
+
+<img src="docs/images/all-jobs-and-servers.png" alt="All jobs and servers with state tiles, two servers selected, a failed server's details pane and the bulk actions pinned at the bottom">
+
+</details>
+
+<details>
+<summary>Roll back: the new VM is turned off first, then the original starts with its own network; a domain controller needs its own tick</summary>
+
+<img src="docs/images/roll-back.png" alt="Roll back dialog for a domain controller with the data warning, USN rollback tick box, the steps in order and the options">
+
+</details>
+
+<details>
+<summary>Build Hyper-V hosts with guided setup for a standalone server, a new cluster or a node joining an existing cluster</summary>
+
+<img src="docs/images/hyperv-build.png" alt="Guided setup with four build options and an optional VMware import">
+
+</details>
+
+<details>
+<summary>Join an existing Hyper-V cluster: read it once, and the new nodes match its switches, VLANs, storage and live migration settings</summary>
+
+<img src="docs/images/hyperv-build-join.png" alt="Build Hyper-V hosts after reading cluster HVCLUS01, with its nodes, witness, Cluster Shared Volumes, switches and host adapters before drafting new nodes">
+
+</details>
+
+<details>
+<summary>Move SQL databases: each database moves the way that suits it (log shipping, backup and restore at cutover, or a distributed availability group), with its logins, jobs and linked servers</summary>
+
+<img src="docs/images/move-sql-databases.png" alt="Move SQL databases with two databases kept in sync by log shipping, one copied at cutover, and the cutover controls">
+
+</details>
+
+<details>
+<summary>Move a domain controller: build the new DC, move the roles, then retire the old one, with the domain checked before each phase</summary>
+
+<img src="docs/images/move-domain-controller.png" alt="Move a domain controller with plan DC01 to DC03: the new DC built and checked, the roles ready to move and the old DC not yet retired">
+
+</details>
+
+<details>
+<summary>The receiver shows who is connected and every copy arriving, with progress, speed and time left</summary>
+
+<img src="docs/images/receive-transfers.png" alt="Receiver with connected senders and copies in progress">
+
+</details>
 
 ### Move file shares
 
-<table>
-  <tr><td width="50%"><b>Choose shares and where they go, checked before anything is copied</b><br><img src="docs/images/migrate-choose.png" alt="Choose shares and where they go, checked before anything is copied" width="440"></td><td width="50%"><b>Copy while users keep working; copy again for changes</b><br><img src="docs/images/migrate-copy.png" alt="Copy while users keep working; copy again for changes" width="440"></td></tr>
-</table>
+<details>
+<summary>Choose shares and where they go, checked before anything is copied</summary>
+
+<img src="docs/images/migrate-choose.png" alt="Choose shares and where they go, checked before anything is copied">
+
+</details>
+
+<details>
+<summary>Copy while users keep working; copy again for changes</summary>
+
+<img src="docs/images/migrate-copy.png" alt="Copy while users keep working; copy again for changes">
+
+</details>
 
 ### Move VMs off VMware
 
-<table>
-  <tr><td width="50%"><b>Every VM checked for the platform you choose, with what to fix first</b><br><img src="docs/images/vmware-readiness.png" alt="Every VM checked for the platform you choose, with what to fix first" width="440"></td><td width="50%"><b>Waves suggested by role and risk, then dragged, named, scheduled, split or merged</b><br><img src="docs/images/vmware-plan.png" alt="Waves suggested by role and risk, then dragged, named, scheduled, split or merged" width="440"></td></tr>
-  <tr><td colspan="2"><b>The discovery and readiness report: an interactive page that works offline, with clickable figures and bars, a page for every host, VM, datastore and network, and every issue with its fix, also written as Word and PDF</b><br><img src="docs/images/vmware-report.png" alt="The interactive discovery and readiness report's overview" width="880"></td></tr>
-  <tr><td colspan="2"><b>Reuse the existing hosts: rebuild them one at a time, with every stage checked on both sides and every stage, wave and size editable</b><br><img src="docs/images/vmware-rolling.png" alt="Plan and runbook with the rolling scenario: three stages, each with the VMware hosts left and the Hyper-V nodes after its wave checked for capacity" width="880"></td></tr>
-  <tr><td colspan="2"><b>Browse vCenter, ESXi or Hyper-V like the vSphere Client: an inventory tree with hosts and clusters, VMs, storage and networking views, and a page for whatever you select</b><br><img src="docs/images/vmware-browse.png" alt="The inventory tree beside the vCenter's summary page" width="880"></td></tr>
-  <tr><td colspan="2"><b>Live VMware utilization: CPU (percent and GHz), memory, datastores, network and disk for vCenter, each cluster, ESXi host, datastore and VM, with CPU ready time and short history graphs, read with the Discovery sign-in</b><br><img src="docs/images/vmware-utilization.png" alt="The Utilization tab of a vCenter with live tiles, the ESXi hosts with their clusters, the datastores and the busiest VMs with CPU ready time" width="880"></td></tr>
-  <tr><td colspan="2"><b>Live Hyper-V utilization: CPU, memory, network and Cluster Shared Volumes for the cluster, each host and each VM, with short history graphs; the vCenter stays open beside it in the tree</b><br><img src="docs/images/hyperv-utilization.png" alt="The Utilization tab of a Hyper-V host with live tiles, a hosts table, Cluster Shared Volumes and the busiest VMs, and a vCenter connection waiting in the inventory tree" width="880"></td></tr>
-  <tr><td colspan="2"><b>Recorded hosts: every host and cluster ever read stays on record after it is removed, with its adapters, MAC addresses, addresses and storage, so Build Hyper-V hosts can draft from it</b><br><img src="docs/images/recorded-hosts.png" alt="Recorded hosts filtered to Removed, showing esx04.example.com with its hardware and network adapters" width="880"></td></tr>
-  <tr><td colspan="2"><b>A Hyper-V host's Summary, laid out like an ESXi host's: hardware, BIOS and serial number, management address with its full subnet mask, Hyper-V settings, and live bars for CPU, memory, memory given to VMs, storage and network</b><br><img src="docs/images/hyperv-summary.png" alt="A Hyper-V host's Summary page with its hardware, configuration, live capacity and usage bars, related objects and alarms" width="880"></td></tr>
-  <tr><td colspan="2"><b>Each VM's page: Guest OS, hardware, capacity, readiness and related objects, with tabs for readiness, configuration, datastores, networks and snapshots, and Move this VM</b><br><img src="docs/images/vmware-vm-details.png" alt="A VM's summary page with its Guest OS, hardware, capacity, readiness and related objects" width="880"></td></tr>
-  <tr><td colspan="2"><b>Each host's page: hardware, configuration, capacity and alarms, with Monitor, Configure, VMs, datastores and networks</b><br><img src="docs/images/vmware-host.png" alt="A host's summary page with its hardware, configuration, capacity and alarms" width="880"></td></tr>
-  <tr><td colspan="2"><b>Which computer runs what: the computer running the move, the VM being moved and the new machine, for the platform you choose</b><br><img src="docs/images/vmware-roles.png" alt="Which computer runs what for a move to Hyper-V" width="880"></td></tr>
-  <tr><td colspan="2"><b>Copy a running VM's disks to Hyper-V, then cut over</b><br><img src="docs/images/vmware-move.png" alt="Copy a running VM's disks to Hyper-V, then cut over" width="880"></td></tr>
-  <tr><td colspan="2"><b>On a failover cluster, choose a Cluster Shared Volume with room for the VM and make it highly available at the cutover</b><br><img src="docs/images/vmware-move-cluster.png" alt="Move a VM onto a Cluster Shared Volume with its copy in progress" width="880"></td></tr>
-  <tr><td colspan="2"><b>Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media</b><br><img src="docs/images/vmware-move-target.png" alt="Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media" width="880"></td></tr>
-  <tr><td colspan="2"><b>Copy a whole machine's disks to another computer: choose which computer this is, then receive on the new host or send from the machine being moved</b><br><img src="docs/images/vmware-disk-copy.png" alt="Receive disks on one computer and send this computer's disks from another" width="880"></td></tr>
-</table>
+<details>
+<summary>Every VM checked for the platform you choose, with what to fix first</summary>
+
+<img src="docs/images/vmware-readiness.png" alt="Every VM checked for the platform you choose, with what to fix first">
+
+</details>
+
+<details>
+<summary>Waves suggested by role and risk, then dragged, named, scheduled, split or merged</summary>
+
+<img src="docs/images/vmware-plan.png" alt="Waves suggested by role and risk, then dragged, named, scheduled, split or merged">
+
+</details>
+
+<details>
+<summary>The discovery and readiness report: an interactive page that works offline, with clickable figures and bars, a page for every host, VM, datastore and network, and every issue with its fix, also written as Word and PDF</summary>
+
+<img src="docs/images/vmware-report.png" alt="The interactive discovery and readiness report's overview">
+
+</details>
+
+<details>
+<summary>Reuse the existing hosts: rebuild them one at a time, with every stage checked on both sides and every stage, wave and size editable</summary>
+
+<img src="docs/images/vmware-rolling.png" alt="Plan and runbook with the rolling scenario: three stages, each with the VMware hosts left and the Hyper-V nodes after its wave checked for capacity">
+
+</details>
+
+<details>
+<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client: an inventory tree with hosts and clusters, VMs, storage and networking views, and a page for whatever you select</summary>
+
+<img src="docs/images/vmware-browse.png" alt="The inventory tree beside the vCenter's summary page">
+
+</details>
+
+<details>
+<summary>Live VMware utilization: CPU (percent and GHz), memory, datastores, network and disk for vCenter, each cluster, ESXi host, datastore and VM, with CPU ready time and short history graphs, read with the Discovery sign-in</summary>
+
+<img src="docs/images/vmware-utilization.png" alt="The Utilization tab of a vCenter with live tiles, the ESXi hosts with their clusters, the datastores and the busiest VMs with CPU ready time">
+
+</details>
+
+<details>
+<summary>Live Hyper-V utilization: CPU, memory, network and Cluster Shared Volumes for the cluster, each host and each VM, with short history graphs; the vCenter stays open beside it in the tree</summary>
+
+<img src="docs/images/hyperv-utilization.png" alt="The Utilization tab of a Hyper-V host with live tiles, a hosts table, Cluster Shared Volumes and the busiest VMs, and a vCenter connection waiting in the inventory tree">
+
+</details>
+
+<details>
+<summary>Recorded hosts: every host and cluster ever read stays on record after it is removed, with its adapters, MAC addresses, addresses and storage, so Build Hyper-V hosts can draft from it</summary>
+
+<img src="docs/images/recorded-hosts.png" alt="Recorded hosts filtered to Removed, showing esx04.example.com with its hardware and network adapters">
+
+</details>
+
+<details>
+<summary>A Hyper-V host's Summary, laid out like an ESXi host's: hardware, BIOS and serial number, management address with its full subnet mask, Hyper-V settings, and live bars for CPU, memory, memory given to VMs, storage and network</summary>
+
+<img src="docs/images/hyperv-summary.png" alt="A Hyper-V host's Summary page with its hardware, configuration, live capacity and usage bars, related objects and alarms">
+
+</details>
+
+<details>
+<summary>Each VM's page: Guest OS, hardware, capacity, readiness and related objects, with tabs for readiness, configuration, datastores, networks and snapshots, and Move this VM</summary>
+
+<img src="docs/images/vmware-vm-details.png" alt="A VM's summary page with its Guest OS, hardware, capacity, readiness and related objects">
+
+</details>
+
+<details>
+<summary>Each host's page: hardware, configuration, capacity and alarms, with Monitor, Configure, VMs, datastores and networks</summary>
+
+<img src="docs/images/vmware-host.png" alt="A host's summary page with its hardware, configuration, capacity and alarms">
+
+</details>
+
+<details>
+<summary>Which computer runs what: the computer running the move, the VM being moved and the new machine, for the platform you choose</summary>
+
+<img src="docs/images/vmware-roles.png" alt="Which computer runs what for a move to Hyper-V">
+
+</details>
+
+<details>
+<summary>Copy a running VM's disks to Hyper-V, then cut over</summary>
+
+<img src="docs/images/vmware-move.png" alt="Copy a running VM's disks to Hyper-V, then cut over">
+
+</details>
+
+<details>
+<summary>On a failover cluster, choose a Cluster Shared Volume with room for the VM and make it highly available at the cutover</summary>
+
+<img src="docs/images/vmware-move-cluster.png" alt="Move a VM onto a Cluster Shared Volume with its copy in progress">
+
+</details>
+
+<details>
+<summary>Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media</summary>
+
+<img src="docs/images/vmware-move-target.png" alt="Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media">
+
+</details>
+
+<details>
+<summary>Copy a whole machine's disks to another computer: choose which computer this is, then receive on the new host or send from the machine being moved</summary>
+
+<img src="docs/images/vmware-disk-copy.png" alt="Receive disks on one computer and send this computer's disks from another">
+
+</details>
 
 ### Replicate whole servers
 
-<table>
-  <tr><td width="50%"><b>Pair locally configured agents and see every alert in one place</b><br><img src="docs/images/replication.png" alt="Replicate servers with local agent setup, pairing and alerts" width="440"></td><td width="50%"><b>Each server's jobs with their recovery point, rounds and status</b><br><img src="docs/images/replication-jobs.png" alt="Replication jobs with recovery point and status" width="440"></td></tr>
-</table>
+<details>
+<summary>Pair locally configured agents and see every alert in one place</summary>
+
+<img src="docs/images/replication.png" alt="Replicate servers with local agent setup, pairing and alerts">
+
+</details>
+
+<details>
+<summary>Each server's jobs with their recovery point, rounds and status</summary>
+
+<img src="docs/images/replication-jobs.png" alt="Replication jobs with recovery point and status">
+
+</details>
 
 ### Convert disks
 
-**Convert a VMDK, VHD, VHDX, qcow2 or raw disk, with its snapshot chain merged and every chunk checked**
+<details>
+<summary>Convert a VMDK, VHD, VHDX, qcow2 or raw disk, with its snapshot chain merged and every chunk checked</summary>
 
-<img src="docs/images/disk-converter.png" alt="Disk converter with a three-disk VMDK snapshot chain converted to VHDX" width="900">
+<img src="docs/images/disk-converter.png" alt="Disk converter with a three-disk VMDK snapshot chain converted to VHDX">
 
-**Send a converted disk straight to Proxmox VE, Nutanix, HyperCore, ESXi or Hyper-V as a new VM**
+</details>
 
-<img src="docs/images/disk-converter-send.png" alt="Send to a host with a Proxmox VE connection and the new VM's settings" width="900">
+<details>
+<summary>Send a converted disk straight to Proxmox VE, Nutanix, HyperCore, ESXi or Hyper-V as a new VM</summary>
+
+<img src="docs/images/disk-converter-send.png" alt="Send to a host with a Proxmox VE connection and the new VM's settings">
+
+</details>
 
 ### Keep working
 
-**Update available with release notes; you choose when to download**
+<details>
+<summary>Update available with release notes; you choose when to download</summary>
 
-<img src="docs/images/update-available.png" alt="Update available with release notes; you choose when to download" width="900">
+<img src="docs/images/update-available.png" alt="Update available with release notes; you choose when to download">
+
+</details>
 
 ## Download
 
