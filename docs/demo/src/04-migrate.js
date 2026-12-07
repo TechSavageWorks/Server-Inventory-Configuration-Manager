@@ -420,6 +420,13 @@ function srDemoDoc(kind,list,who){var k=SR_KINDS.filter(function(x){return x.id=
   tiles:[{value:list.length?Math.round(100*moved/list.length)+'%':'0%',label:'Moved',tone:'good'},{value:String(bad.length),label:'Need attention',tone:bad.length?'bad':'good'},{value:String(list.length-moved),label:'Still to move',tone:'live'}],
   sections:[{id:'s1',title:kind==='risks'?'What needs attention':'Servers',level:1,lead:k.what,blocks:[{kind:'chart',chart:{title:'Where the servers are',unit:'servers',bars:[{label:'Moved',value:moved,max:list.length,tone:'good'},{label:'Need attention',value:bad.length,max:list.length,tone:'bad'},{label:'Still to move',value:list.length-moved,max:list.length}]}},{kind:'table',table:table}]}]};}
 on('/api/report/savecopy',function(q){return J(200,{ok:true,path:'C:\\Users\\admin\\Documents\\'+String((q.data&&q.data.kind)||'report').replace(/[^A-Za-z0-9]+/g,'-')+'-copy'});});
+on('/api/vmware/tree-report',function(q){
+  var d=q.data||{},formats=d.formats||[];
+  if(!d.title||!formats.length||!(d.sections||[]).length){return bad('Choose a discovery object and a report format.');}
+  return J(200,{ok:true,folder:'Demo • Discovery Reports',folderKind:'discoveryreport:demo:folder',files:formats.map(function(f){
+    return {kind:'discovery',title:d.title,format:f,name:'Discovery-Report.'+f,openKind:'discoveryreport:demo:'+f};
+  })});
+});
 on('/api/servers/report',function(q){var d=q.data||{},who=d.customer||'';var list=rows().rows.filter(function(r){return !who||(who==='\u0000none'?!r.customer:String(r.customer||'').toLowerCase()===who.toLowerCase());});
  if(d.list){var envs=VM.inventory?[{server:VM.inventory.server,type:VM.inventory.serverType||'',name:VM.inventory.server}]:[];return J(200,{ok:true,kinds:SR_KINDS,formats:SR_FORMATS,options:SR_OPTIONS,environments:envs});}
  if(d.preview){return J(200,{ok:true,doc:srDemoDoc(d.preview,list,who)});}

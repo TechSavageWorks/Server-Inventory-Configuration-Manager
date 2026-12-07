@@ -256,6 +256,7 @@ type internalState struct {
 }
 
 type application struct {
+	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
 	collectionPreferences *collectionPreferences
@@ -2625,6 +2626,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/servers", a.handleServers)
 	mux.HandleFunc("/api/customers", a.handleCustomers)
 	mux.HandleFunc("/api/servers/report", a.handleServersReport)
+	mux.HandleFunc("/api/vmware/tree-report", a.handleDiscoveryReport)
 	mux.HandleFunc("/api/support/bundle", a.handleSupportBundle)
 	go a.startPlans()
 	go a.startBackups()

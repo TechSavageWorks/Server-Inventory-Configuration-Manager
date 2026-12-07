@@ -1421,9 +1421,10 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
         <div class="shortcuts-head"><h2 id="dxRepTitle">Write report</h2><button class="secondary-button" type="button" id="dxRepClose">Close</button></div><div class="about-body">
           <p class="migrate-help" id="dxRepSay">Writes the last read of this source into its folder. Pick one or more formats.</p>
           <div class="dx-rep-formats" role="group" aria-label="Formats">
-            <label class="vm-check"><input type="checkbox" data-dx-rep-format="html"> Interactive web page (a tree of every object, search, tabs and links)</label>
+            <label class="vm-check"><input type="checkbox" data-dx-rep-format="html"> Interactive web page (search, navigation and links)</label>
             <label class="vm-check"><input type="checkbox" data-dx-rep-format="docx"> Word (contents, headings and tables)</label>
             <label class="vm-check"><input type="checkbox" data-dx-rep-format="pdf"> PDF (contents, bookmarks and links)</label>
+            <label class="vm-check hidden" id="dxRepExcel"><input type="checkbox" data-dx-rep-format="xlsx" disabled> Excel (a worksheet for each table)</label>
           </div>
           <div class="migrate-row"><button class="secondary-button" type="button" id="dxRepAll">Select all</button><button class="primary-button" type="button" id="dxRepGo" disabled>Write report</button><span class="as-why" id="dxRepWhy" role="status"></span></div>
           <div id="dxRepOut" aria-live="polite"></div>
@@ -4701,19 +4702,31 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // able to export fully interactive html and pdf reports as well as word
   // reports in all cases"): the formats open in their own window (rule 164),
   // nothing is ticked, and a failure stays inside it with what to do.
-  var dxRep={id:'',busy:false};
-  function dxRepBoxes(){return Array.prototype.slice.call(document.querySelectorAll('[data-dx-rep-format]'));}
+  var dxRep={id:'',doc:null,busy:false};
+  function dxRepBoxes(){return Array.prototype.slice.call(document.querySelectorAll('[data-dx-rep-format]:not([disabled])'));}
   function dxRepSync(){var n=dxRepBoxes().filter(function(c){return c.checked;}).length,go=byId('dxRepGo');go.disabled=dxRep.busy||!n;
     byId('dxRepWhy').textContent=dxRep.busy?'Writing…':(n?'':'Pick at least one format.');offWhy(go,dxRep.busy?'The report is being written.':'Pick at least one format.');}
   function dxRepOpen(r){
-    dxRep.id=r.id;dxRep.busy=false;byId('dxRepTitle').textContent='Write report: '+dxName(r);
+    if(dxRep.busy){return;}
+    dxRep.id=r.id;
+    dxRepStart('Write report: '+dxName(r),'Writes the last read of this source into its folder. Pick one or more formats.',null);
+  }
+  function dxRepStart(title,description,doc){
+    if(dxRep.busy){return;}
+    var dialog=byId('dxRepDialog');
+    if(dialog.parentNode!==document.body){document.body.appendChild(dialog);}
+    dxRep.doc=doc;byId('dxRepTitle').textContent=title;byId('dxRepSay').textContent=description;
+    var excel=byId('dxRepExcel'),box=excel.querySelector('input');
+    box.checked=false;box.disabled=!doc;excel.classList.toggle('hidden',!doc);
     dxRepBoxes().forEach(function(c){c.checked=false;});byId('dxRepOut').textContent='';byId('dxRepSaved').textContent='\u00a0';dxRepSync();
-    actShow(byId('dxRepDialog'),true);
+    actShow(dialog,true);
   }
   function dxRepWrite(){
     var formats=dxRepBoxes().filter(function(c){return c.checked;}).map(function(c){return c.getAttribute('data-dx-rep-format');});if(!formats.length||dxRep.busy){return;}
     dxRep.busy=true;dxRepSync();var out=byId('dxRepOut');out.textContent='';
-    request('POST','/api/directory',{action:'report',id:dxRep.id,formats:formats},function(err,data){
+    var doc=dxRep.doc,source=dxRep.id;
+    var payload=doc?{title:doc.title,subtitle:doc.subtitle,sections:doc.sections,formats:formats}:{action:'report',id:source,formats:formats};
+    request('POST',doc?'/api/vmware/tree-report':'/api/directory',payload,function(err,data){
       dxRep.busy=false;dxRepSync();out.textContent='';
       if(err){var a=el('div','restore-alert danger');a.setAttribute('role','alert');a.setAttribute('data-dx-rep-error','');a.appendChild(msgLine(data&&data.say?data:err));out.appendChild(a);return;}
       if(data&&data.view){dxApply(data);}
@@ -4721,11 +4734,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(data&&data.error){var w=el('div','restore-alert warning');w.appendChild(msgLine(data.error));out.appendChild(w);}
       out.appendChild(el('p','migrate-help','Wrote '+vmPlural(files.length,'file')+'.'));
       var ul=el('ul','sr-files');
-      files.forEach(function(f,i){var li=el('li','');li.setAttribute('data-dx-rep-file',f.format||'');li.appendChild(el('span','sr-fname selectable',({html:'Web page',docx:'Word',pdf:'PDF'})[f.format]||f.format));li.appendChild(el('span','sr-mute selectable',f.name));
-        var o=el('button','secondary-button','Open');o.type='button';o.addEventListener('click',function(){openKind('statusreport:'+i);});li.appendChild(o);
-        var sv=el('button','secondary-button','Save as…');sv.type='button';sv.addEventListener('click',function(){rcSave('statusreport:'+i,'dxRepSaved');});li.appendChild(sv);ul.appendChild(li);});
+      files.forEach(function(f,i){var li=el('li','');li.setAttribute('data-dx-rep-file',f.format||'');li.appendChild(el('span','sr-fname selectable',({html:'Web page',docx:'Word',pdf:'PDF',xlsx:'Excel'})[f.format]||f.format));li.appendChild(el('span','sr-mute selectable',f.name));
+        var o=el('button','secondary-button','Open');o.type='button';o.addEventListener('click',function(){openKind(f.openKind||'statusreport:'+i);});li.appendChild(o);
+        var sv=el('button','secondary-button','Save as…');sv.type='button';sv.addEventListener('click',function(){rcSave(f.openKind||'statusreport:'+i,'dxRepSaved');});li.appendChild(sv);ul.appendChild(li);});
       out.appendChild(ul);
-      var fb=el('button','secondary-button','Open folder');fb.type='button';fb.setAttribute('data-dx-rep-folder','');fb.addEventListener('click',function(){dxPost({action:'folder',id:dxRep.id});});var tools=el('div','sr-tools');tools.appendChild(fb);tools.appendChild(el('span','sr-mute selectable',data&&data.folder||''));out.appendChild(tools);
+      var fb=el('button','secondary-button','Open folder');fb.type='button';fb.setAttribute('data-dx-rep-folder','');fb.addEventListener('click',function(){if(doc){openKind(data.folderKind);}else{dxPost({action:'folder',id:source});}});var tools=el('div','sr-tools');tools.appendChild(fb);tools.appendChild(el('span','sr-mute selectable',data&&data.folder||''));out.appendChild(tools);
     });
   }
   function dxRead(r){
@@ -9965,7 +9978,97 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(ref.kind==='host'){var h=data.host;meta.appendChild(el('span','vm-pill',h.maintenance?'Maintenance mode':(h.connectionState&&h.connectionState!=='connected'?h.connectionState:'Connected')));meta.appendChild(el('span','',vmJoin([vmJoin([h.vendor,h.model],' '),vmJoin([h.version,h.build?'build '+h.build:''],' ')])));return;}
     if(ref.kind==='root'){var s=(vmwareState()||{}).summary||{};meta.appendChild(el('span','',vmJoin([vmInventory.product||s.product,'read '+vmReadAt(vmInventory)])));}
   }
+
+  function vmReportOpen(ref,data){
+    var item=vmResolve(ref),inv=vmInventory,rel=vmRelations(),scope=vmScope(ref,data),sections=[];
+    if(!item){return;}
+    function textOf(value){return value===null||value===undefined?'':String(value);}
+    function cell(text,link){var c={text:textOf(text)};if(link){c.link=link;}return c;}
+    function section(id,title){
+      var part={id:id,title:title,blocks:[]};sections.push(part);return part;
+    }
+    function table(part,id,columns,values){
+      if(!values.length){return;}
+      part.blocks.push({kind:'table',table:{id:id,columns:columns,rows:values.map(function(row){
+        return {cells:row.map(function(value){return value&&typeof value==='object'?value:cell(value);})};
+      })}});
+    }
+    function facts(part,id,values){
+      table(part,id,['Property','Value'],values.filter(function(row){return textOf(row[1])!=='';}));
+    }
+    var hosts=ref.kind==='host'?[data]:vmArr(scope.hosts);
+    var vms=ref.kind==='vm'?[data]:vmArr(scope.vms);
+    var stores=ref.kind==='datastore'?[data]:vmArr(scope.datastores);
+    var networks=ref.kind==='network'?[data]:vmArr(scope.networks);
+    var clusters=ref.kind==='cluster'?[data]:vmArr(scope.clusters);
+    var selected=section('selected',item.title);
+    facts(selected,'scope',[['Object type',vmKindLabel(ref,data)],['Source',inv.server],['Inventory read',vmReadAt(inv)],['Migration target',vmTargetName(vmTarget())]]);
+    if(ref.kind==='switch'){facts(selected,'switch',[['Switch',data.name],['Datacenter',data.datacenter]]);}
+    if(ref.kind==='folder'||ref.kind==='datacenter'){facts(selected,'branch',[['Datacenter',ref.kind==='datacenter'?data:data.datacenter]]);}
+    var licenses=ref.kind==='root'?rel.licenses:(ref.kind==='license'?[data]:[]);
+    if(licenses.length){
+      table(section('licenses','Licenses'),'licenses',['Name','Edition','Used','Total','Expires'],licenses.map(function(l){return [l.name,l.edition,l.used,l.total,l.expires];}));
+    }
+    if(clusters.length){
+      table(section('clusters','Clusters'),'clusters',['Cluster','Datacenter','Hosts','VMs'],clusters.map(function(n){return [n.name,(n.cluster||{}).datacenter,n.hosts.length,n.vms];}));
+    }
+    if(hosts.length){
+      table(section('hosts','Hosts'),'hosts',['Host','Datacenter','Cluster','Hardware','Version','Cores','Memory'],hosts.map(function(n,i){
+        var h=n.host;return [cell(h.name,'host-'+i),h.datacenter,h.cluster,vmJoin([h.vendor,h.model],' '),vmJoin([h.version,h.build],' '),h.cores,formatBytesShort(h.memoryBytes)];
+      }));
+    }
+    if(vms.length){
+      table(section('vms','Virtual machines and templates'),'vms',['Name','Host','Guest OS','Power','vCPU','Memory (MB)','Readiness'],vms.map(function(vm,i){
+        var r=vmReadiness(vm);
+        return [cell(vm.name,'vm-'+i),vm.host,vm.guestOsRunning||vm.guestOs,vm.template?'Template':vmPower(vm),vm.cpus,vm.memoryMb,vmStatusLabels[r.status]||r.status];
+      }));
+    }
+    if(stores.length){
+      table(section('storage',vmWords().datastores),'storage',['Name','Datacenter','Type','Capacity','Free','VMs'],stores.map(function(n,i){
+        var d=n.ds;return [cell(d.name,'store-'+i),d.datacenter,d.type,formatBytesShort(d.capacityBytes),formatBytesShort(d.freeBytes),n.vmCount];
+      }));
+    }
+    if(networks.length){
+      table(section('networks',vmWords().networks),'networks',['Name','Datacenter','Switch','VLAN','VMs'],networks.map(function(n,i){
+        var net=n.net;return [cell(net.name,'net-'+i),net.datacenter,net.switch,net.vlan,n.vmCount];
+      }));
+    }
+    hosts.forEach(function(n,i){
+      var h=n.host,d=h.details||{},part=section('host-'+i,h.name);
+      facts(part,'host-'+i,[['Datacenter',h.datacenter],['Cluster',h.cluster],['Management IP',typeof d.managementIp==='object'?ipMaskText(d.managementIp):d.managementIp],['Vendor',h.vendor],['Model',h.model],['Serial number',d.serialNumber],['BIOS',h.bios||d.biosVersion],['Version',h.version],['Build',h.build],['State',vmHostState(h)],['CPU',h.cpuModel],['Memory',formatBytesShort(h.memoryBytes)],['VMs',n.vms.length],['Default gateway',d.defaultGateway],['DNS servers',vmArr(d.dnsServers).join(', ')],['NTP servers',vmArr(d.ntpServers).join(', ')],['Health',d.overallStatus],['Last boot',vmWhen(d.bootTime)]]);
+      table(part,'host-nics-'+i,['Adapter','MAC','Speed (Mbps)','Driver'],vmArr(d.physicalNics||d.pnics).map(function(p){return [p.device||p.name,p.mac,p.speedMb||p.speedMbps,p.driver];}));
+    });
+    vms.forEach(function(vm,i){
+      var r=vmReadiness(vm),part=section('vm-'+i,vm.name);
+      facts(part,'vm-'+i,[['Host',vm.host],['Datacenter',vm.datacenter],['Folder',vm.folder],['Guest OS',vm.guestOsRunning||vm.guestOs],['Hostname',vm.guestHostName],['Power',vm.template?'Template':vmPower(vm)],['Firmware',vm.firmware],['vCPU',vm.cpus],['Memory (MB)',vm.memoryMb],['IP addresses',vmIpList(vm).map(ipMaskText).join(', ')],['Readiness',vmStatusLabels[r.status]||r.status],['Hyper-V generation',r.generation]]);
+      table(part,'disks-'+i,['Disk','Datastore','Capacity','Mode'],vmArr(vm.disks).map(function(d){return [d.label,d.datastore,formatBytesShort(d.capacityBytes),d.rdm||d.mode];}));
+      table(part,'nics-'+i,['Adapter','Network','MAC','Connected','IP addresses'],vmArr(vm.nics).map(function(n){return [n.label,n.network,n.mac,n.connected?'Yes':'No',vmArr(n.ipAddresses).map(ipMaskText).join(', ')];}));
+      table(part,'readiness-'+i,['Severity','Finding','Action','Details'],vmArr(r.findings).map(function(f){return [f.severity,f.message,f.action,f.detail];}));
+    });
+    stores.forEach(function(n,i){
+      var d=n.ds,part=section('store-'+i,d.name);
+      facts(part,'store-'+i,[['Datacenter',d.datacenter],['Type',d.type],['Capacity',formatBytesShort(d.capacityBytes)],['Free',formatBytesShort(d.freeBytes)],['Mounted on',vmArr(d.hosts).join(', ')]]);
+      table(part,'store-disks-'+i,['Virtual machine','Disk','Capacity'],n.disks.map(function(x){return [x.vm.name,x.disk.label,formatBytesShort(x.disk.capacityBytes)];}));
+    });
+    networks.forEach(function(n,i){
+      var net=n.net,part=section('net-'+i,net.name);
+      facts(part,'net-'+i,[['Datacenter',net.datacenter],['Switch',net.switch],['VLAN',net.vlan]]);
+      table(part,'net-nics-'+i,['Virtual machine','Adapter','MAC','Connected'],n.nics.map(function(x){return [x.vm.name,x.nic.label,x.nic.mac,x.nic.connected?'Yes':'No'];}));
+    });
+    dxRepStart('Write report: '+item.title,'Writes the selected '+vmKindLabel(ref,data).toLowerCase()+' from the last inventory read. Pick one or more formats.',{
+      title:vmKindLabel(ref,data)+' discovery: '+item.title,subtitle:'Source: '+inv.server+' · Inventory read '+vmReadAt(inv),sections:sections
+    });
+  }
   function vmObjActions(box,ref,data){
+    if(vmToolId==='environment'){
+      var more=el('details','dp-task-more'),summary=el('summary','secondary-button dp-task-moreb','More');
+      summary.setAttribute('aria-label','More actions for the selected object');
+      more.addEventListener('keydown',function(e){if(e.key==='Escape'&&more.open){e.stopPropagation();more.open=false;summary.focus();}});
+      var menu=el('div','dp-task-menu');
+      var write=vmActionButton('Write report…','Export the selected object and its inventory',function(){more.open=false;vmReportOpen(ref,data);});
+      write.className='dp-task';
+      menu.appendChild(write);more.appendChild(summary);more.appendChild(menu);box.appendChild(more);
+    }
     var v=vmwareState()||{};
     if(ref.kind==='vm'){
       var vm=data,r=vmReadiness(vm),movable=r.status!=='skip'&&!vm.template;
@@ -9978,7 +10081,6 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         box.appendChild(vmActionButton('Prepare on VMware','Snapshots, virtual TPM and encryption for this VM',function(){vmGoPrepare(vm);}));
       }
       if(vmPlan&&vmArr(vmPlan.vms).some(function(p){return p.id===vm.id;})){box.appendChild(vmActionButton('Set its wave','Open this VM in Plan and runbook',function(){vmOpenPlanRow(vm);}));}
-      if(v.reportPath){box.appendChild(vmActionButton('Readiness report','Open the readiness report for every VM',function(){openKind('vmwarereport');}));}
       vaInto(box,{view:'discovery',inv:vm});
       return;
     }

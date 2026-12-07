@@ -1,0 +1,44 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestWriteDiscoveryReport(t *testing.T) {
+	input := discoveryReportRequest{
+		Title:   "Host discovery: esxi.example.com",
+		Formats: []string{srFormatHTML, srFormatDocx, srFormatPDF, srFormatXLSX, srFormatHTML},
+		Sections: []srSection{{
+			ID: "host", Title: "esxi.example.com",
+			Blocks: []srBlock{{Kind: "table", Table: &srTable{
+				ID: "hardware", Columns: []string{"Property", "Value"},
+				Rows: []srRow{{Cells: []srCell{{Text: "Memory"}, {Text: "64 GB"}}}},
+			}}},
+		}},
+	}
+	root := t.TempDir()
+	folder, files, err := writeDiscoveryReport(root, input)
+	if err != nil || len(files) != 4 {
+		t.Fatalf("write report: %v (%d files)", err, len(files))
+	}
+	signatures := map[string]string{srFormatHTML: "<!doctype html>", srFormatDocx: "PK", srFormatPDF: "%PDF", srFormatXLSX: "PK"}
+	for _, file := range files {
+		data, err := os.ReadFile(file.Path)
+		if err != nil || !bytes.HasPrefix(bytes.ToLower(data), bytes.ToLower([]byte(signatures[file.Format]))) {
+			t.Errorf("invalid %s output: %v", file.Format, err)
+		}
+		if filepath.Dir(file.Path) != folder || !reportCopyAllowed(file.OpenKind) {
+			t.Errorf("invalid export path or save-copy key: %+v", file)
+		}
+	}
+	if data, err := os.ReadFile(files[0].Path); err != nil || !bytes.Contains(data, []byte("64 GB")) {
+		t.Errorf("HTML did not include the exported table: %v", err)
+	}
+	next, _, err := writeDiscoveryReport(root, input)
+	if err != nil || next == folder {
+		t.Fatalf("repeat export did not get its own folder: %q, %v", next, err)
+	}
+}
