@@ -20,7 +20,7 @@ func TestWriteDiscoveryReport(t *testing.T) {
 		}},
 	}
 	root := t.TempDir()
-	folder, files, err := writeDiscoveryReport(root, input)
+	folder, files, err := writeDiscoveryReport(root, input, "3.5.17")
 	if err != nil || len(files) != 4 {
 		t.Fatalf("write report: %v (%d files)", err, len(files))
 	}
@@ -37,7 +37,7 @@ func TestWriteDiscoveryReport(t *testing.T) {
 	if data, err := os.ReadFile(files[0].Path); err != nil || !bytes.Contains(data, []byte("64 GB")) {
 		t.Errorf("HTML did not include the exported table: %v", err)
 	}
-	next, _, err := writeDiscoveryReport(root, input)
+	next, _, err := writeDiscoveryReport(root, input, "3.5.17")
 	if err != nil || next == folder {
 		t.Fatalf("repeat export did not get its own folder: %q, %v", next, err)
 	}
