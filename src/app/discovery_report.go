@@ -88,8 +88,12 @@ func writeDiscoveryReport(root string, input discoveryReportRequest) (string, []
 		return "", nil, err
 	}
 	doc := srDoc{
-		Kind: "discovery", Title: input.Title, Subtitle: input.Subtitle,
-		Generated: time.Now(), Generator: appVersion, Sections: input.Sections,
+		Kind:      "discovery",
+		Title:     input.Title,
+		Subtitle:  input.Subtitle,
+		Generated: time.Now(),
+		Generator: appVersion,
+		Sections:  input.Sections,
 	}
 	base := "Discovery-Report"
 	files := make([]discoveryReportFile, 0, len(input.Formats))
@@ -108,7 +112,7 @@ func writeDiscoveryReport(root string, input discoveryReportRequest) (string, []
 		}
 		files = append(files, discoveryReportFile{
 			srWritten: srWritten{Kind: doc.Kind, Title: doc.Title, Format: format, Path: path, Name: filepath.Base(path)},
-			OpenKind: discoveryReportKind + filepath.Base(folder) + ":" + format,
+			OpenKind:  discoveryReportKind + filepath.Base(folder) + ":" + format,
 		})
 	}
 	if len(files) == 0 {
