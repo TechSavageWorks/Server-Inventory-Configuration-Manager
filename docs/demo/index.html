@@ -770,6 +770,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .rp-here{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s1) 0}.rp-here-text{color:#334156}.rp-here-facts{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;gap:var(--s1) var(--s2);align-items:center;margin:var(--s2) 0}.rp-here-facts dd{margin:0;font-family:Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere;word-break:break-all;user-select:text}.rp-here-facts dt{font-weight:650;color:#23334b}#rpSetup .migrate-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}.rp-setup-command{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;overflow:visible;margin:var(--s1) 0 var(--s2)}.rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
 #vmFailover{margin-top:calc(12*var(--sp))}
 .rp-log{max-height:180px;overflow:auto;margin:calc(8*var(--sp)) 0 0;padding:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc;font:11px/1.45 Consolas,monospace;color:#23334b;white-space:pre-wrap;overflow-wrap:anywhere}
+.rp-find{margin:0 0 var(--s3);padding-bottom:var(--s2);border-bottom:1px solid #e3e8f0}.rp-find h5{margin:0 0 var(--s1);font-size:max(10.5px,calc(13*var(--fz)));color:#23334b}.rp-find .migrate-row{align-items:flex-end}.rp-find-host{flex:1 1 16em;min-width:0}.rp-find-table{margin-top:var(--s2)}
 .rp-manual{margin-top:calc(12*var(--sp));border-top:1px solid #e3e8f0;padding-top:calc(8*var(--sp))}.rp-manual summary{cursor:pointer;font-weight:650;color:#23334b}
 .rp-alerts{margin:calc(8*var(--sp)) 0 0;padding-left:calc(18*var(--sp));max-height:260px;overflow:auto}.rp-alerts li{margin:calc(5*var(--sp)) 0;overflow-wrap:anywhere}.rp-alerts li.danger{color:#9b2c22}.rp-alerts li.warning{color:#74551f}.rp-alerts li.rp-quiet{list-style:none;margin-left:calc(-18*var(--sp));color:#596b80}
 .rp-agent{margin-top:calc(10*var(--sp))}.rp-agent-head{display:flex;flex-wrap:wrap;align-items:center;gap:calc(8*var(--sp))}.rp-agent-title{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.rp-agent-title strong{font-size:max(10.5px,calc(13*var(--fz)));color:#1b2942}.rp-agent-actions{display:flex;flex-wrap:wrap;gap:calc(6*var(--sp))}
@@ -1386,10 +1387,10 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
         </div></div></div>
       <dialog class="shortcuts-dialog act-dialog" id="rdPickDialog" aria-labelledby="rdPickTitle">
         <div class="shortcuts-head"><h2 id="rdPickTitle">Add servers to read</h2><button class="secondary-button" type="button" data-rd-pick-close>Close</button></div><div class="about-body">
-          <div class="rd-pick-tabs" role="tablist" aria-label="Where to pick from"><button type="button" role="tab" class="secondary-button" data-rd-from="vm" aria-selected="true">VMs in Discovery</button><button type="button" role="tab" class="secondary-button" data-rd-from="host" aria-selected="false">Recorded hosts</button><button type="button" role="tab" class="secondary-button" data-rd-from="ad" aria-selected="false">Active Directory</button></div>
+          <div class="rd-pick-tabs" role="tablist" aria-label="Where to pick from"><button type="button" role="tab" class="secondary-button" data-rd-from="vm" aria-selected="true">VMs in Discovery</button><button type="button" role="tab" class="secondary-button" data-rd-from="host" aria-selected="false">Recorded hosts</button><button type="button" role="tab" class="secondary-button" data-rd-from="ad" aria-selected="false">Active Directory</button><button type="button" role="tab" class="secondary-button" data-rd-from="read" id="rdPickReadTab" aria-selected="false">Servers read</button><button type="button" role="tab" class="secondary-button hidden" data-rd-from="agents" id="rdPickAgentsTab" aria-selected="false">Agents on this network</button></div>
           <div class="rd-pick-bar field-row"><label class="vm-field"><span>Find</span><input type="text" id="rdPickFind" autocomplete="off" spellcheck="false"></label><button class="secondary-button" type="button" id="rdPickAll">Select all</button><button class="secondary-button" type="button" id="rdPickNone">Select none</button></div>
           <div class="as-why" id="rdPickWhy" role="status"></div>
-          <div class="vm-table-wrap rd-pick-list"><table class="vm-table" id="rdPickTable" data-nosort><thead><tr><th></th><th>Server</th><th>Windows</th><th>Detail</th></tr></thead><tbody id="rdPickBody"></tbody></table></div>
+          <div class="vm-table-wrap rd-pick-list"><table class="vm-table" id="rdPickTable" data-nosort><thead><tr><th></th><th>Server</th><th>System</th><th>Detail</th></tr></thead><tbody id="rdPickBody"></tbody></table></div>
           <div class="migrate-row"><button class="primary-button" type="button" id="rdPickAdd" disabled>Add</button><button class="secondary-button" type="button" data-rd-pick-close>Cancel</button><span class="as-why" id="rdPickCount"></span></div>
         </div>
       </dialog>
@@ -2595,9 +2596,16 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
             <section class="migrate-card" aria-labelledby="rpPushTitle">
               <h4 id="rpPushTitle">Install the agent on the servers you are copying</h4>
               <p class="migrate-help rp-where"><strong>Only the source servers get the agent.</strong> The new machines run a receiver instead: Receive on a Hyper-V host or other Windows computer, or receiver media on a new HyperCore, Nutanix, Proxmox or physical machine. <button class="link-button" id="rpReceiverLink" type="button">Set up a receiver</button></p>
+              <div class="rp-find" id="rpFind" aria-labelledby="rpFindTitle">
+                <h5 id="rpFindTitle">Agents already installed on this network</h5>
+                <div class="migrate-row"><label class="vm-field rp-find-host">Look on one computer (for another subnet; leave empty to ask this network)<input id="rpFindHost" type="text" spellcheck="false" autocomplete="off" placeholder="app01.example.com"></label><button class="secondary-button" id="rpFindButton" type="button">Find agents</button></div>
+                <div class="migrate-inline-status" id="rpFindStatus" role="status" aria-live="polite"></div>
+                <table class="vm-table rp-find-table hidden" id="rpFindTable"><thead><tr><th>Server</th><th>Agent</th><th>Port</th><th>Certificate</th><th>State</th><th></th></tr></thead><tbody id="rpFindRows"></tbody></table>
+              </div>
               <label class="vm-field">The servers run<select id="rpPlatform"><option value="windows">Windows (installed through PowerShell remoting)</option><option value="linux">Linux (installed over SSH)</option></select></label>
-              <p class="migrate-help" id="rpPushHelp">Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).</p>
+              <p class="migrate-help" id="rpPushHelp">Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).</p>
               <p class="migrate-help hidden" id="rpPushHelpLinux">Runs on this computer and installs the agent as a systemd service on each server over SSH, using <span class="vm-mono">simm-agent-linux-amd64</span> from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run <span class="vm-mono">sudo ./simm-agent-linux-amd64 --agent-install</span> on the server and add it below.</p>
+              <div class="migrate-row"><button class="secondary-button" id="rpPickServers" type="button" aria-haspopup="dialog">Pick servers…</button><span class="migrate-help">From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked.</span></div>
               <label class="vm-field">Servers (names or addresses, one per line or separated by commas)<textarea id="rpHosts" rows="3" spellcheck="false" autocomplete="off" placeholder="app01.example.com&#10;sql01.example.com"></textarea></label>
               <div id="rpSignIn"></div>
               <div class="rp-two" id="rpAccountRow"><label class="vm-field">Account<input id="rpUser" type="text" spellcheck="false" autocomplete="off" placeholder="EXAMPLE\admin"></label><label class="vm-field">Password<input id="rpPassword" type="password" autocomplete="off"></label></div>
@@ -2608,13 +2616,13 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
               <pre class="rp-log hidden" id="rpPushLog"></pre>
               <details class="rp-manual" id="rpSetup"><summary>Or set up an agent on the server itself</summary>
                 <div class="migrate-cards" style="gap:var(--s2,8px);padding:var(--s3,10px)">
-                  <details class="migrate-card" id="rpWindowsSetup"><summary>Windows source server</summary><p>Easiest: open this application on the source server and choose <strong>Install the agent on this server…</strong> at the top of Replicate servers. Or open a terminal as administrator in the folder containing the signed application and run:</p><pre class="selectable rp-setup-command" id="rpWindowsCommand">.\Server-Inventory-Configuration-Manager.exe --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpWindowsCommand">Copy Windows command</button><p>Keep the agent key and certificate thumbprint it prints. Add that server below. Installation creates the service on that server only.</p></details>
+                  <details class="migrate-card" id="rpWindowsSetup"><summary>Windows source server</summary><p>Easiest: open this application on the source server and choose <strong>Install the agent on this server…</strong> at the top of Replicate servers. Or open a terminal as administrator in the folder containing the signed application and run:</p><pre class="selectable rp-setup-command" id="rpWindowsCommand">.\Server-Inventory-Configuration-Manager.exe --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpWindowsCommand">Copy Windows command</button><p>Find agents then lists it, and Pair adds it. To pair by hand instead, keep the agent key and certificate thumbprint it prints and add it by its key below; <span class="vm-mono">--agent-pair</span> prints a new key for an agent already installed. Installation creates the service on that server only.</p></details>
                   <details class="migrate-card" id="rpLinuxSetup"><summary>Linux source server</summary><p>On the source server, use the Linux agent from this same release and run:</p><pre class="selectable rp-setup-command" id="rpLinuxCommand">chmod u+x ./simm-agent-linux-amd64
 sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpLinuxCommand">Copy Linux commands</button><p>Keep the agent key and certificate thumbprint it prints. Add that server below. LVM volumes use snapshots; other mounted partitions need the job's explicit live-read choice.</p></details>
                 </div>
                 <div class="migrate-inline-status" id="rpSetupStatus" role="status" aria-live="polite"></div>
               </details>
-              <details class="rp-manual" id="rpManual"><summary>Add an existing agent</summary>
+              <details class="rp-manual" id="rpManual"><summary>Or add an agent by its key</summary>
                 <label class="vm-field">Server (name or address, with :port if not 44390)<input id="rpAddAddress" type="text" spellcheck="false" autocomplete="off"></label>
                 <label class="vm-field">Certificate thumbprint<input id="rpAddThumbprint" type="text" spellcheck="false" autocomplete="off"></label>
                 <label class="vm-field">Agent key<input id="rpAddKey" type="password" spellcheck="false" autocomplete="off"></label>
@@ -4429,7 +4437,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // Other servers (remotediscovery.go, rule 172): reads other Windows servers
   // through PowerShell remoting, the same inventory as This server, one or
   // many at once; each package lands in the output folder.
-  var rdView=null,rdSel={},rdFilter='',rdPaneKey=null,rdPaneShown=null,rdTimer=0,rdLoading=false,rdSign=null,rdPickFrom='vm',rdPickRows=[],rdPickTicked={},rdDirectory=null,rdPickWait=0;
+  var rdView=null,rdSel={},rdFilter='',rdPaneKey=null,rdPaneShown=null,rdTimer=0,rdLoading=false,rdSign=null,rdPickFrom='vm',rdPickRows=[],rdPickTicked={},rdDirectory=null,rdPickWait=0,rdPickMode=null;
   var rdStateText={idle:'Not checked',checking:'Checking',ready:'Ready',problem:'Needs a fix',queued:'Waiting',reading:'Reading',done:'Read',failed:'Failed',stopped:'Stopped'};
   var rdStateCls={ready:' good',done:' good',problem:' danger',failed:' danger',stopped:' warning'};
   var rdSourceText={local:'This computer',typed:'Typed',vm:'VM in Discovery',host:'Recorded host',ad:'Active Directory'};
@@ -4632,19 +4640,44 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     });
   }
   // The picker: VMs in Discovery, recorded hosts or Active Directory.
-  function rdPickOpen(){var d=byId('rdPickDialog');rdPickTicked={};rdPickWait=0;actShow(d,true);rdPickDraw();}
+  // rdPickOpen opens the server picker. Other servers adds what is ticked
+  // to its list; a mode (Replicate servers, New migration) passes its own
+  // title, its own add and what to say about each name (rule 202), and
+  // also lists the agents that answered on this network.
+  function rdPickOpen(mode){var d=byId('rdPickDialog');if(d.parentNode!==document.body){document.body.appendChild(d);}rdPickMode=mode&&mode.add?mode:null;rdPickTicked={};rdPickWait=0;
+    byId('rdPickTitle').textContent=rdPickMode?rdPickMode.title:'Add servers to read';
+    byId('rdPickAgentsTab').classList.toggle('hidden',!rdPickMode);byId('rdPickReadTab').classList.toggle('hidden',!rdPickMode);
+    if(!rdPickMode&&(rdPickFrom==='agents'||rdPickFrom==='read')){rdPickFrom='vm';}
+    if(rdPickMode&&rdPickMode.from){rdPickFrom=rdPickMode.from;}
+    actShow(d,true);rdPickDraw();}
+  // rdPickVmWhy says why a Discovery VM cannot be picked for the caller's
+  // platform: New migration installs Windows only, Replicate servers the
+  // platform chosen under The servers run.
+  function rdPickVmWhy(vm){if(vm.template){return 'A template';}if(vm.powerState!=='poweredOn'&&vm.powerState!=='running'){return 'Turned off';}
+    var plat=rdPickMode&&rdPickMode.platform?rdPickMode.platform():'',lin=cxIsLinux(vm),win=/windows/i.test(vm.guestOsRunning||vm.guestOs||'');
+    if(plat==='windows'&&lin){return rdPickMode.linuxWhy||'A Linux server: pick Linux under The servers run to install it over SSH';}
+    if(plat==='linux'&&win){return 'A Windows server: pick Windows under The servers run to install it';}return '';}
+  function rdPickInList(name){if(rdPickMode){return rdPickMode.inList?rdPickMode.inList(name):'';}var k=rdKeyOf(name);return rdRows().some(function(r){return rdKeyOf(r.name)===k;})?'Already in the list':'';}
   function rdPickDraw(){
     Array.prototype.forEach.call(document.querySelectorAll('[data-rd-from]'),function(b){b.setAttribute('aria-selected',String(b.getAttribute('data-rd-from')===rdPickFrom));});
     var why=byId('rdPickWhy');why.textContent='';rdPickRows=[];
     if(rdPickFrom==='vm'){
       if(!vmInventory&&(vmwareState()||{}).inventorySerial&&rdPickWait<40){why.textContent='Reading the VMs of the server shown in Discovery…';if(!vmInvLoading){loadVmInventory(0);}rdPickWait++;setTimeout(function(){if(rdPickFrom==='vm'&&byId('rdPickDialog').open){rdPickDraw();}},250);rdPickList();return;}
       if(!vmInventory){why.textContent='No VMware or Hyper-V server is open in Discovery. Read one there, or use Active Directory.';}
-      else{why.textContent='VMs of '+(vmInventory.server||'the server shown in Discovery')+'. Windows VMs that are on can be read.';rdPickRows=rdVmEntries().map(function(vm){return {name:rdNameForVm(vm),label:vm.name,os:vm.guestOsRunning||vm.guestOs||'',detail:vmArr([vm.ipAddress,vm.host]).filter(Boolean).join(' · '),off:rdVmWhyNot(vm),source:'vm'};});}
+      else{why.textContent='VMs of '+(vmInventory.server||'the server shown in Discovery')+'. Windows VMs that are on can be read.';rdPickRows=rdVmEntries().map(function(vm){return {name:rdNameForVm(vm),label:vm.name,os:vm.guestOsRunning||vm.guestOs||'',detail:vmArr([vm.ipAddress,vm.host]).filter(Boolean).join(' · '),off:rdPickMode?rdPickVmWhy(vm):rdVmWhyNot(vm),source:'vm'};});}
     }else if(rdPickFrom==='host'){
       var take=function(){rdPickRows=vmArr(haRecords).filter(function(r){return r.kind==='host'&&r.platform==='hyperv';}).map(function(r){var n=r.hostName||r.managementIp&&r.managementIp.split('/')[0]||r.name;return {name:n,label:r.name,os:r.version||'',detail:(r.server||'')+(r.status==='removed'?' · removed':''),off:rdNamePattern.test(n)?'':'No name or address on record',source:'host'};});
         if(!rdPickRows.length){why.textContent='No Hyper-V host is recorded yet. ESXi hosts run no Windows, so they are not listed.';}else{why.textContent='Hyper-V hosts recorded on this computer.';}};
       if(!haRecords){why.textContent='Reading recorded hosts…';haLoad(function(err){if(rdPickFrom!=='host'){return;}if(err){why.textContent=err;return;}take();rdPickList();});return;}
       take();
+    }else if(rdPickFrom==='read'){
+      rdPickRows=rdRows().filter(function(r){return !r.local;}).map(function(r){return {name:r.name,label:r.computer||r.name,os:r.os||'',detail:r.readAt?'Read '+mpTime(r.readAt):'',off:'',source:'read'};});
+      why.textContent=rdPickRows.length?'Servers listed in Discovery\'s Other servers.':'No other server is listed in Discovery yet.';
+    }else if(rdPickFrom==='agents'){
+      if(!rdPickMode.found){why.textContent='Asking this network for installed agents…';request('POST','/api/repl/findagents',{host:''},function(err,data){if(rdPickFrom!=='agents'||!rdPickMode){return;}rdPickMode.found=err?[]:vmArr(data&&data.agents);if(err){rdPickMode.findError=err;}if(typeof rpFound!=='undefined'&&!err){rpFound=rdPickMode.found;}rdPickDraw();});rdPickList();return;}
+      var plat=rdPickMode.platform?rdPickMode.platform():'',lx=function(a){return a.os==='linux';};
+      rdPickRows=rdPickMode.found.filter(function(a){return !!a.host;}).map(function(a){var off='';if(plat==='windows'&&lx(a)){off=rdPickMode.linuxWhy||'A Linux server: pick Linux under The servers run to pair it over SSH';}else if(plat==='linux'&&!lx(a)){off='A Windows server: pick Windows under The servers run to pair it';}return {name:a.host,label:a.name||a.host,os:(lx(a)?'Linux':'Windows'),detail:'Agent '+(a.version||'')+' on port '+(a.port||''),off:off,source:'agent'};});
+      why.textContent=rdPickMode.findError||(rdPickRows.length?'Agents that answered on this network. Adding one pairs it; a current agent is not installed again.':'No agent answered on this network. Agents on another subnet answer to Find agents with the computer\'s name.');
     }else{
       if(!rdDirectory){why.textContent='Reading this computer\'s domain…';rdPost({action:'directory'},function(err,data){if(rdPickFrom!=='ad'){return;}if(err){why.textContent=err;rdDirectory=null;rdPickList();return;}rdDirectory={domain:data.domain,list:vmArr(data.computers)};rdPickDraw();});rdPickList();return;}
       why.textContent='Enabled server computers of '+rdDirectory.domain+(rdDirectory.list.length>=5000?' (first 5000)':'')+'.';
@@ -4654,21 +4687,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function rdPickList(){
     var body=byId('rdPickBody'),q=trimText(byId('rdPickFind').value).toLowerCase();body.textContent='';
-    var inList={};rdRows().forEach(function(r){inList[rdKeyOf(r.name)]=true;});
+    var inList={};rdPickRows.forEach(function(x){var w=rdPickInList(x.name);if(w){inList[rdKeyOf(x.name)]=w;}});
     var shown=rdPickRows.filter(function(x){return !q||(x.name+' '+x.label+' '+x.os+' '+x.detail).toLowerCase().indexOf(q)>=0;});
     shown.forEach(function(x){
       var k=rdKeyOf(x.name),tr=el('tr',x.off||inList[k]?'muted':''),c=el('td',''),cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('data-rd-pick',x.name||x.label);cb.setAttribute('aria-label','Add '+(x.label||x.name));
-      cb.disabled=!!x.off||!!inList[k];cb.checked=!cb.disabled&&!!rdPickTicked[k];if(cb.disabled){offWhy(cb,x.off||'Already in the list.');}
+      cb.disabled=!!x.off||!!inList[k];cb.checked=!cb.disabled&&!!rdPickTicked[k];if(cb.disabled){offWhy(cb,x.off||inList[k]+'.');}
       cb.addEventListener('change',function(){if(cb.checked){rdPickTicked[k]=x;}else{delete rdPickTicked[k];}rdPickCount();});c.appendChild(cb);tr.appendChild(c);
       var n=el('td','');n.appendChild(el('strong','',x.label||x.name));if(x.name&&x.name!==x.label){n.appendChild(el('div','vm-count-sub',x.name));}tr.appendChild(n);
-      tr.appendChild(el('td','',x.os));tr.appendChild(el('td','',x.off||(inList[k]?'Already in the list':x.detail)));body.appendChild(tr);
+      var note=rdPickMode&&rdPickMode.note?rdPickMode.note(x.name):'';
+      tr.appendChild(el('td','',x.os));var dc=el('td','',x.off||inList[k]||x.detail);if(note&&!x.off&&!inList[k]){dc.insertBefore(el('span','mp-chip good',note),dc.firstChild);dc.insertBefore(document.createTextNode(' '),dc.childNodes[1]||null);dc.setAttribute('data-rd-agent','');}tr.appendChild(dc);body.appendChild(tr);
     });
     if(!shown.length&&rdPickRows.length){var tr=el('tr',''),td=el('td','','Nothing matches.');td.colSpan=4;tr.appendChild(td);body.appendChild(tr);}
     rdPickCount();
   }
   function rdPickCount(){var n=Object.keys(rdPickTicked).length;byId('rdPickAdd').disabled=!n;byId('rdPickAdd').textContent=n>1?'Add '+n+' servers':'Add';byId('rdPickCount').textContent=n?'':'Tick the servers to add.';offWhy(byId('rdPickAdd'),n?'':'Tick the servers to add first.');}
   function rdPickSet(on){Array.prototype.forEach.call(byId('rdPickBody').querySelectorAll('input[data-rd-pick]'),function(cb){if(!cb.disabled&&cb.checked!==on){cb.checked=on;cb.dispatchEvent(new Event('change'));}});}
-  function rdPickAdd(){var list=Object.keys(rdPickTicked).map(function(k){var x=rdPickTicked[k];return {name:x.name,source:x.source};});rdAdd(list,function(){actShow(byId('rdPickDialog'),false);});}
+  function rdPickAdd(){var list=Object.keys(rdPickTicked).map(function(k){var x=rdPickTicked[k];return {name:x.name,source:x.source};});
+    if(rdPickMode){rdPickMode.add(list.map(function(x){return x.name;}));actShow(byId('rdPickDialog'),false);return;}
+    rdAdd(list,function(){actShow(byId('rdPickDialog'),false);});}
   function rdInit(){
     byId('rdAddButton').addEventListener('click',rdAddTyped);byId('rdAddName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rdAddTyped();}});
     byId('rdPickButton').addEventListener('click',rdPickOpen);
@@ -14804,6 +14840,76 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     rpTrusted[host]=rpPending[host];rpStartPush(host);
   });
   byId('rpPushStop').addEventListener('click',function(){rpPost('/api/repl/agent',{action:'stop-push'},'rpPushStatus',null);});
+  // rpFindAgents asks installed agents to say where they are (rule 202):
+  // one find request to this network, or to one typed computer. Answers
+  // only fill rows; Pair runs the ordinary install, which pairs an agent
+  // that is already current without installing it again.
+  var rpFound=[],rpFindAt=0,rpFinding=false;
+  function rpFindAgents(quiet){
+    if(rpFinding){return;}
+    var host=trimText(byId('rpFindHost').value);
+    rpFinding=true;rpFindAt=Date.now();byId('rpFindButton').disabled=true;
+    if(!quiet){vmSetStatus('rpFindStatus','Asking '+(host||'this network')+'…',false);}
+    // A read-only search: sent by itself, so another replication request
+    // that is running (rpBusy) never leaves the search stuck.
+    request('POST','/api/repl/findagents',{host:host},function(err,data){
+      rpFinding=false;byId('rpFindButton').disabled=false;
+      if(err){vmSetStatus('rpFindStatus',quiet?'':err,!quiet);return;}
+      rpFound=(data&&data.agents)||[];rpRenderFound();
+      vmSetStatus('rpFindStatus',rpFound.length?(rpFound.length===1?'1 agent answered.':rpFound.length+' agents answered.'):'No agent answered'+(host?' on '+host:' on this network')+'. Agents on another subnet answer when you type the computer\'s name.',false);
+    });
+  }
+  function rpRenderFound(){
+    var rows=byId('rpFindRows');rows.textContent='';
+    byId('rpFindTable').classList.toggle('hidden',!rpFound.length);
+    rpFound.forEach(function(a){
+      var tr=el('tr',''),thumb=String(a.thumbprint||'');
+      tr.appendChild(el('td','',a.host||a.name||''));
+      tr.appendChild(el('td','',(a.os==='linux'?'Linux ':'Windows ')+(a.version||'')));
+      tr.appendChild(el('td','',String(a.port||'')));
+      var tc=el('td','vm-mono',thumb.slice(0,8)+'…');tc.title=thumb;tr.appendChild(tc);
+      tr.appendChild(el('td','',a.known?'Added as '+a.known:'Not added'));
+      var bc=el('td',''),b=el('button','secondary-button',a.known?'Pair again':'Pair');
+      b.type='button';b.setAttribute('data-rp-pair',a.host||'');b.setAttribute('data-port',String(a.port||''));b.setAttribute('data-os',a.os||'windows');
+      b.title='Signs in to '+(a.host||'the server')+' with the account chosen below and pairs its agent. A current agent is not installed again.';
+      bc.appendChild(b);tr.appendChild(bc);rows.appendChild(tr);
+    });
+  }
+  // rpPickMode lets the server picker fill a replication host field:
+  // servers from Active Directory, Discovery's VMs, recorded hosts, Other
+  // servers and the agents found on this network, each marked when its
+  // agent is installed or already added (rule 202).
+  function rpShort(n){n=String(n||'').trim().toLowerCase();return /^[0-9.]+$/.test(n)?n:n.split('.')[0];}
+  function rpNamesIn(text){return String(text||'').split(/[\s,;]+/).map(function(n){return n.trim().toLowerCase();}).filter(Boolean);}
+  // rpSameName treats two names as one server only when they match in full,
+  // or when one of them has no domain and the first labels match, so
+  // app01.alpha.example and app01.beta.example stay two servers.
+  function rpSameName(a,b){a=String(a||'').trim().toLowerCase().replace(/\.$/,'');b=String(b||'').trim().toLowerCase().replace(/\.$/,'');if(!a||!b){return false;}if(a===b){return true;}
+    var ip=/^[0-9.]+$/;if(ip.test(a)||ip.test(b)){return false;}if(a.indexOf('.')>=0&&b.indexOf('.')>=0){return false;}return rpShort(a)===rpShort(b);}
+  function rpPickMode(get,set){
+    return {title:'Pick servers to replicate',from:'ad',found:null,
+      inList:function(name){
+        if(rpAgents().some(function(a){return rpSameName(a.name,name)||rpSameName(String(a.address||'').replace(/:[0-9]+$/,''),name);})){return 'Agent already added';}
+        if(rpNamesIn(get()).some(function(n){return rpSameName(n,name);})){return 'Already in the list';}return '';},
+      note:function(name){var hit=vmArr(this.found||rpFound).some(function(a){return rpSameName(a.host,name)||rpSameName(a.name,name)||rpSameName(a.dns,name);});return hit?'Agent installed':'';},
+      add:function(names){var cur=trimText(get());set((cur?cur+(/[\n,]\s*$/.test(cur)?'':', '):'')+names.join(', '));}};
+  }
+  function rpOpenPicker(get,set,platform,linuxWhy){
+    var mode=rpPickMode(get,set);mode.platform=platform;mode.linuxWhy=linuxWhy;rdPickOpen(mode);
+    request('POST','/api/repl/findagents',{host:''},function(err,data){if(err||mode.found){return;}mode.found=vmArr(data&&data.agents);rpFound=mode.found;rpRenderFound();if(rdPickMode===mode&&byId('rdPickDialog').open){rdPickDraw();}});
+  }
+  byId('rpFindButton').addEventListener('click',function(){rpFindAgents(false);});
+  byId('rpPickServers').addEventListener('click',function(){rpOpenPicker(function(){return byId('rpHosts').value;},function(v){byId('rpHosts').value=v;syncRpButtons();},function(){return byId('rpPlatform').value;});});
+  byId('rpFindHost').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpFindAgents(false);}});
+  byId('rpFindRows').addEventListener('click',function(e){
+    var b=e.target.closest('[data-rp-pair]');if(!b||b.disabled){return;}
+    var host=b.getAttribute('data-rp-pair'),port=b.getAttribute('data-port');if(!host){return;}
+    var os=b.getAttribute('data-os')==='linux'?'linux':'windows';
+    if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
+    if(port){byId('rpPort').value=port;}
+    byId('rpHosts').value=host;rpStartPush(host);
+  });
+  byId('rpSetupFold').addEventListener('toggle',function(){if(byId('rpSetupFold').open&&Date.now()-rpFindAt>60000){rpFindAgents(true);}});
   // rpOpenSetup opens Add a server: the remote install form, or with local
   // the setup on the server itself and pairing of an existing agent.
   function rpOpenSetup(host,local){
@@ -17279,13 +17385,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }else{box.appendChild(el('div','vm-note','No server has the agent yet. Add servers below.'));}
     box.appendChild(nwHeading('Add Windows servers'));
     box.appendChild(el('p','migrate-help','Installs the agent service on each server from here through PowerShell remoting (WinRM, signed in with Kerberos by the server\'s name): the signed program is sent inside that session, its signature and hash are checked on the server, and the server installs it itself, with one firewall rule for the console. No administrative share or remote service manager is used. It needs an administrator account on the servers.'));
+    var pickRow=el('div','migrate-row'),pick=el('button','primary-button','Pick servers…');pick.type='button';pick.id='nwSrvPick';pick.setAttribute('aria-haspopup','dialog');pickRow.appendChild(pick);pickRow.appendChild(el('span','migrate-help','From Active Directory, Discovery, recorded hosts and agents on this network. Installed agents are marked and paired without installing again.'));box.appendChild(pickRow);
     var two=el('div','rp-two');
     var hosts=nwInput('nwSrvHosts',nw.srv.hosts,'app01, app02.example.com, 10.0.0.15');two.appendChild(nwField('Servers (names or addresses, separated by commas)',hosts));
     box.appendChild(two);
     var user=nwInput('nwSrvUser',nw.srv.user,'EXAMPLE\\admin'),pw=document.createElement('input');pw.type='password';pw.id='nwSrvPassword';pw.autocomplete='off';pw.value=nwSrvPw;
     var acct=el('div','rp-two');acct.appendChild(nwField('Administrator account (DOMAIN\\user)',user));acct.appendChild(nwField('Password',pw,'Used for this install only; it is not kept.'));
     box.appendChild(signInChoice({key:'nwSrv',fields:[acct],clear:function(){nw.srv.user='';nwSrvPw='';user.value='';pw.value='';},locked:function(){return !!(rpState&&rpState.pushing);},focus:function(){return byId('nwSrvUser');},note:function(){return 'Your account needs administrator rights on each server.';}}).el);box.appendChild(acct);
-    var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&nw.srv.watch)?'Installing…':'Install the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(nw.srv.hosts);row2.appendChild(inst);
+    var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&nw.srv.watch)?'Installing…':'Install or pair the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(nw.srv.hosts);row2.appendChild(inst);
     var setup=el('button','link-button','Or set it up on the server itself');setup.type='button';setup.id='nwSrvSetup';row2.appendChild(setup);var lin=el('button','link-button','Linux servers: install in All jobs and servers');lin.type='button';lin.setAttribute('data-nw-console','');row2.appendChild(lin);box.appendChild(row2);
     var msg=el('div','migrate-inline-status'+(nw.srv.instError?' error':''),nw.srv.instError||'');msg.id='nwSrvInstStatus';msg.setAttribute('role','status');box.appendChild(msg);
     if(nw.srv.watch&&rpState){var lines=vmArr(rpState.pushLog);if(lines.length){var log=el('pre','log-view nw-push-log',lines.slice(-12).join('\n'));box.appendChild(log);}}
@@ -17608,6 +17715,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(t.id==='nwSrvOpenStatus'){nw.statusKind='servers';nw.source='servers';nw.step=5;nw.reached=5;nwSrvChosen={};nwSrvLoad();renderNw();return;}
     if(t.id==='nwSrvSetup'){rpOpenSetup('',true);return;}
     if(t.id==='nwSrvInstall'){nwSrvInstall();return;}
+    if(t.id==='nwSrvPick'){rpOpenPicker(function(){return nw.srv.hosts||'';},function(v){nw.srv.hosts=v;var h=byId('nwSrvHosts');if(h){h.value=v;}var ib=byId('nwSrvInstall');if(ib){ib.disabled=!!(rpState&&rpState.pushing)||!trimText(v);}},function(){return 'windows';},'A Linux server: add it in All jobs and servers, which checks its SSH host key first');return;}
     if(t.id==='nwSrvAll'){nwSrvCandidates().forEach(function(r){if(!nwSrvPickWhy(r)){nw.srv.picks[r.key]=true;}});renderNw();return;}
     if(t.id==='nwSrvNone'){nw.srv.picks={};renderNw();return;}
     if(t.id==='nwSrvRun'){nwSrvRun();return;}

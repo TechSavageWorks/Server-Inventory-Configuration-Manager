@@ -891,17 +891,12 @@ window.TOUR_STEPS = [
      [
       "#rpSetupFold",
       "Add a server",
-      "Folds away once agents are paired. Install agents on other servers through PowerShell remoting, set one up by hand, or add an existing agent with its key and certificate thumbprint."
+      "Folds away once agents are paired. Inside: agents already installed on this network, found and paired with one click; Pick servers from Active Directory or Discovery with installed agents marked; and Install agents through PowerShell remoting. Only source servers get the agent; the new machine runs a receiver."
      ],
      [
       "#rpHereOpen",
       "Install on this server",
       "Open the application on a source server and install its agent in one click. The key and thumbprint show once, with Copy buttons."
-     ],
-     [
-      "#rpReceiverLink",
-      "Only sources get the agent",
-      "The new machine runs a receiver instead: on a Hyper-V host, or receiver media on HyperCore, Nutanix, Proxmox or a physical server."
      ],
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",

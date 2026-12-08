@@ -232,7 +232,9 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 		if err != nil {
 			return reply, err
 		}
-		arguments = append(arguments, "-AgentPath", self)
+		// An agent already installed at this version or newer is only
+		// paired (rule 202).
+		arguments = append(arguments, "-AgentPath", self, "-AppVersion", appVersion)
 	}
 	input, _ := json.Marshal(map[string]string{"user": user, "password": password})
 	input = append(input, '\n')
@@ -271,7 +273,7 @@ func (a *application) replPushOne(ctx context.Context, host, user, password stri
 	if err != nil {
 		return err
 	}
-	_, err = a.replRegister(ctx, host, port, reply.Thumbprint, reply.Key, log)
+	_, err = a.replRegister(ctx, host, replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
 	return err
 }
@@ -304,8 +306,8 @@ func (a *application) replRegister(ctx context.Context, host string, port int, t
 }
 
 // replPushLinux installs the agent on a Linux server over SSH.
-func (a *application) replPushLinux(ctx context.Context, target replSSHTarget, agent []byte, port int, log func(string)) error {
-	key, thumbprint, err := replSSHInstallAgent(ctx, target, agent, port, log)
+func (a *application) replPushLinux(ctx context.Context, target replSSHTarget, agent []byte, missing error, port int, log func(string)) error {
+	key, thumbprint, port, err := replSSHInstallAgent(ctx, target, agent, missing, appVersion, port, log)
 	if err != nil {
 		return err
 	}
@@ -537,6 +539,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	user, password := strings.TrimSpace(input.User), input.Password
 	linux := input.Platform == "linux"
 	var linuxAgent []byte
+	var linuxMissing error
 	sshPort := input.SSHPort
 	if linux {
 		if user == "" || password == "" {
@@ -555,8 +558,9 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			linuxAgent, err = replLoadLinuxAgent(filepath.Join(filepath.Dir(self), replLinuxAgentName))
 		}
 		if err != nil {
-			a.replFail(response, http.StatusBadRequest, err.Error()+".")
-			return
+			// Without the installer a current agent can still be paired;
+			// the push says so for a server that needs the install.
+			linuxAgent, linuxMissing = nil, err
 		}
 	} else if user != "" && password == "" {
 		a.replFail(response, http.StatusBadRequest, "Type the account's password, or leave the account blank to use your own sign-in.")
@@ -591,7 +595,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			}
 			var err error
 			if linux {
-				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, port, a.replLog)
+				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
 			} else {
 				err = a.replPushOne(ctx, host, user, password, port, a.replLog)
 			}
