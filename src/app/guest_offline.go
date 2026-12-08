@@ -178,7 +178,12 @@ func guestOfflineB64(data []byte) string {
 
 // guestOfflineRunnerScript is the PowerShell the VM runs once at its next
 // start, as SYSTEM, from its local Group Policy.
-func guestOfflineRunnerScript(run string) string {
+func guestOfflineRunnerScript(run string) string { return guestOfflineRunnerScriptWith(run, "") }
+
+// guestOfflineRunnerScriptWith adds onStart, PowerShell run once Windows has
+// started and before the fix-up, so a step can count the start itself as the
+// success (Switch-ToCopy makes the copy the default boot entry there).
+func guestOfflineRunnerScriptWith(run, onStart string) string {
 	return `# Server Inventory and Migration Manager: one-time fix-up after a move.
 # Runs once at start from the local Group Policy, then puts that policy back
 # as it was and removes itself. It changes no account and no password.
@@ -233,6 +238,7 @@ try {
         [IO.File]::WriteAllText($done, (Get-Date).ToString('o'))
         # Tell the host at once that the fix-up has started.
         $report.running = $true; Send-Report; $report.Remove('running')
+` + onStart + `
         $capture = Join-Path $offline 'Guest-Capture.json'
         if ((Test-Path -LiteralPath $capture) -and -not (Test-Path -LiteralPath (Join-Path $work 'Guest-Capture.json'))) { Copy-Item -LiteralPath $capture -Destination (Join-Path $work 'Guest-Capture.json') }
         # The new virtual network adapters appear a little after start.

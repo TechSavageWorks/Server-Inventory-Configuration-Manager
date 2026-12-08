@@ -346,6 +346,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	a.mu.Unlock()
 	// Copies a VM was started from stay held, before the firewall opens.
 	a.replApplyFailoverHolds(r)
+	a.bhApplyHold(r)
 	firewall := false
 	if options.Firewall {
 		if err := vmAddReceiverFirewallRule(port, r.discovery != nil); err != nil {

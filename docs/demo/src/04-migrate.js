@@ -330,6 +330,27 @@ tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.check
 /* ---------- Start VMs from copies (agent replicas on this host) ---------- */
 var FAIL={failovers:[]};
 function copies(){var list=[];REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){j.status.disks.forEach(function(d,i){var seeded=j.status.initialCopyAt&&j.status.initialCopyAt!==X.ZERO;list.push({name:d.target,size:d.size,complete:!!seeded&&j.status.state!=='syncing',verified:false,round:j.spec.id+'@'+j.status.recoveryPoint,job:j.spec.id,recoveryPoint:j.status.recoveryPoint,updated:iso(),busy:j.status.state==='syncing',generation:i===0?2:1,held:j._held||undefined,machine:i===0?{name:a.name,cpus:8,memoryMB:65536,firmware:'uefi',adapters:1,addresses:['192.0.2.40']}:undefined});});});});return list;}
+/* Make this computer the moved server: the demo is a Hyper-V host, so the card checks a copy and stops at its findings. */
+var BH={record:null,last:null};
+on('/api/repl/boothere',function(q){var d=q.data,cs=copies().filter(function(c){return /\.vhdx$/i.test(c.name);});
+ if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:''});}
+ if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,blocks:['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.'],notes:[]}};return J(200,{ok:true});}
+ return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});});
+/* The old server's other drives copied as files: the demo reads a fictional server and pretends each copy pass. */
+var VS={plan:null,running:false,error:''};var G=1073741824;
+on('/api/repl/volsync',function(q){var d=q.data||{};
+ if(q.method==='GET'){var o={ok:true,running:VS.running,error:VS.error,hasPassword:false};if(VS.plan){o.plan=VS.plan;}if(q.query.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:80*G,totalBytes:500*G,why:'holds Windows and the copy of the server'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:600*G},{path:'Y:\\',label:'Archive',fileSystem:'NTFS',usedBytes:0,totalBytes:4096*G}];o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
+ if(d.action==='read'){VS.plan={source:String(d.source||'FS01').toUpperCase(),user:d.user||'',every:0,readAt:iso(),pairs:[{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:360*G,totalBytes:5580*G,dest:'X:\\',state:'',files:0},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3080*G,totalBytes:11160*G,dest:'Y:\\',state:'',files:0}]};return J(200,{ok:true,plan:VS.plan});}
+ if(!VS.plan){return J(400,{error:'Read the old server\'s drives first.'});}
+ if(d.action==='set'){VS.plan.pairs.forEach(function(p){if(p.letter===d.letter&&p.dest!==d.dest){p.dest=d.dest;p.state='';p.finalOk=false;}});return J(200,{ok:true,plan:VS.plan});}
+ if(d.action==='every'){VS.plan.every=d.every;return ok();}
+ if(d.action==='bind'){VS.plan.agent=d.agent||'';VS.plan.job=d.job||'';return J(200,{ok:true,plan:VS.plan});}
+ if(d.action==='options'){if(typeof d.shutdown==='boolean'){VS.plan.shutdown=d.shutdown;}if(typeof d.restart==='boolean'){VS.plan.restart=d.restart;}return J(200,{ok:true,plan:VS.plan});}
+ if(d.action==='create'){VS.plan.pairs.forEach(function(p){if(p.letter===d.letter){p.dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\'+p.letter;}});return ok();}
+ if(d.action==='forget'){VS.plan=null;return ok();}
+ if(d.action==='sync'||d.action==='final'){var fin=d.action==='final';VS.running=true;VS.plan.pairs.forEach(function(p){if(p.dest){p.state='running';p.step=fin?'Final copy':'Copying';p.destUsed=Math.round(p.usedBytes*0.6);}});setTimeout(function(){VS.running=false;VS.plan.pairs.forEach(function(p){if(p.dest){p.state='done';p.destUsed=p.usedBytes;p.lastPass=iso();p.lastFinal=fin;if(fin){p.finalOk=true;p.finalAt=iso();}}});},5000);return ok();}
+ if(d.action==='stop'){VS.running=false;return ok();}
+ return ok();});
 on('/api/repl/failover',function(q){var d=q.data;
  if(q.method==='GET'){var o={ok:true,hyperV:true,folder:'D:\\Migration\\Received',receiving:true,failovers:FAIL.failovers,copies:copies()};if(q.query.get('switches')==='1'){o.switches=[{name:'SET-vSwitch0',type:'External'},{name:'Isolated test',type:'Private'}];}return J(200,o);}
  if(d.action==='start'){var r=d.request||{};var f={id:'f'+(FAIL.failovers.length+1),mode:r.mode||'test',name:r.name,vmId:uuid(),copies:r.copies||[],recoveryPoint:iso(),started:iso()};FAIL.failovers.push(f);REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){if(j.status.disks.some(function(x){return (r.copies||[]).indexOf(x.target)>=0;})){j._held='test failover '+r.name;if(f.mode==='test'){j.status.state='held';}}});});
