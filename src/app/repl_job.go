@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -805,6 +806,15 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 			}
 		}
 	}
+	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
+		// Nothing the running round copies changed (schedule, alerts,
+		// cutover settings): keep the round and apply the rest now.
+		a.applySpecLocked(existing, spec)
+		if err := a.saveLocked(); err != nil {
+			return replJobView{}, err
+		}
+		return a.viewLocked(existing, a.now()), nil
+	}
 	if existing != nil && existing.running {
 		pending := spec
 		existing.pending = &pending
@@ -824,6 +834,17 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		return replJobView{}, err
 	}
 	return a.viewLocked(a.jobs[spec.ID], a.now()), nil
+}
+
+// replSpecChangesCopy says whether a change touches what a running round
+// copies or how it sends it, so the round must stop to apply it. Schedule,
+// RPO, cutover and service settings apply without stopping the round.
+func replSpecChangesCopy(old, next replJobSpec) bool {
+	return !reflect.DeepEqual(old.Disks, next.Disks) ||
+		!reflect.DeepEqual(old.Receiver, next.Receiver) ||
+		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
+		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
+		!reflect.DeepEqual(old.Throttle, next.Throttle) || !reflect.DeepEqual(old.Space, next.Space)
 }
 
 // applySpecLocked stores spec as the job's settings, creating the job when

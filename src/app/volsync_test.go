@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const vsSampleOutput = `
@@ -132,5 +133,44 @@ func TestSwitchToCopyMapsLettersOnlyThroughMountedDevices(t *testing.T) {
 		if strings.Contains(lower, bad) {
 			t.Fatalf("Switch-ToCopy.ps1 uses %s", bad)
 		}
+	}
+}
+
+func TestVolSyncTopFolderOwnerRefusalIsNotAFailedCopy(t *testing.T) {
+	sum := vsRobocopySummary{Found: true}
+	sum.Dirs[4] = 1
+	rootOnly := "2026/12/08 15:01:02 ERROR 1307 (0x0000051B) Copying NTFS Security to Destination Directory C:\\Volumes\\D\\\nThis security ID may not be assigned as the owner of this object.\n"
+	if !vsOnlyRootFailed(rootOnly, `C:\Volumes\D`, sum) {
+		t.Fatal("a refusal on the top folder alone should count as copied")
+	}
+	inner := rootOnly + "2026/12/08 15:01:03 ERROR 32 (0x00000020) Copying File C:\\Volumes\\D\\data\\a.mdf\n"
+	if vsOnlyRootFailed(inner, `C:\Volumes\D`, sum) {
+		t.Fatal("a failed file inside must still fail the pass")
+	}
+	sum.Files[4] = 1
+	if vsOnlyRootFailed(rootOnly, `C:\Volumes\D`, sum) {
+		t.Fatal("a failed file count must still fail the pass")
+	}
+	if vsOnlyRootFailed("", `C:\Volumes\D`, vsRobocopySummary{Found: true}) {
+		t.Fatal("no errors seen is not this case")
+	}
+}
+
+func TestVolSyncInterruptedCopyIsDueAtOnce(t *testing.T) {
+	now := time.Now()
+	p := vsPair{Letter: "E", Dest: `E:\`, LastPass: now, Resume: true}
+	if !vsDue(p, 0, now) {
+		t.Fatal("an interrupted copy should start again even with no schedule")
+	}
+	p.Resume = false
+	if vsDue(p, 0, now) || vsDue(p, 60, now) {
+		t.Fatal("a copy that just ran is not due")
+	}
+	if !vsDue(p, 60, now.Add(61*time.Minute)) {
+		t.Fatal("a scheduled copy is due after its interval")
+	}
+	p.FinalOK = true
+	if vsDue(p, 60, now.Add(2*time.Hour)) {
+		t.Fatal("nothing is due after the final copy")
 	}
 }

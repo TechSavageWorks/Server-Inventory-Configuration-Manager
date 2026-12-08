@@ -46,7 +46,9 @@ type vsPair struct {
 	Failed      int64     `json:"failed"`
 	FailedFiles []string  `json:"failedFiles,omitempty"`
 	Error       string    `json:"error,omitempty"`
+	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
+	Resume      bool      `json:"resume,omitempty"`
 }
 
 // vsPlan is the old server and its drives, saved without a password.
@@ -228,6 +230,49 @@ func vsFailedFiles(text string, limit int) []string {
 		}
 	}
 	return out
+}
+
+// vsOnlyRootFailed: every error robocopy reported is on the destination's
+// top folder itself (setting the old drive root's owner or permissions,
+// which Windows can refuse for a mounted volume's root, error 1307 on a
+// workgroup computer) and no file failed. Everything inside was copied.
+func vsOnlyRootFailed(text, dest string, s vsRobocopySummary) bool {
+	if !s.Found || s.Files[4] != 0 {
+		return false
+	}
+	root := strings.ToLower(strings.TrimRight(dest, `\`))
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		seen = true
+		msg := strings.ToLower(strings.TrimRight(strings.TrimSpace(m[1]), `\`))
+		if !strings.HasSuffix(msg, " "+root) {
+			return false
+		}
+	}
+	return seen
+}
+
+// vsRootNote explains a pass whose only failure was the top folder.
+const vsRootNote = "Copied. Windows kept this computer's owner on the drive's top folder (it refused the old one); every file and folder inside has its own permissions."
+
+// vsInterruptedNote says a copy the application stopped (an update or a
+// restart) starts again by itself.
+const vsInterruptedNote = "The application stopped during the last copy, so it starts again by itself; only what is missing is sent."
+
+// vsDue: a drive whose last copy was interrupted copies again at once; others
+// when their schedule says so.
+func vsDue(p vsPair, every int, now time.Time) bool {
+	if p.Dest == "" || p.FinalOK {
+		return false
+	}
+	if p.Resume {
+		return true
+	}
+	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
 }
 
 // vsPassOK: robocopy codes 0 to 7 mean done (8 and above: some failed).
