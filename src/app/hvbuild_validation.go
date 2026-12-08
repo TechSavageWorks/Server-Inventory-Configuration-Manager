@@ -77,7 +77,7 @@ type hvValReport struct {
 type hvValCapRow struct {
 	Key     string            `json:"key"`
 	Title   string            `json:"title"`
-	Where   string            `json:"where"` // windows or bios
+	Where   string            `json:"where"` // windows (Match Windows settings changes it), info (a running state or VM count, shown only) or bios
 	Values  map[string]string `json:"values"`
 	Differs []string          `json:"differs,omitempty"`
 }
@@ -986,9 +986,10 @@ func hvValCPUFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 	windowsDiff, biosDiff := false, false
 	for _, row := range finding.Caps {
 		if len(row.Differs) > 0 {
-			if row.Where == "bios" {
+			switch row.Where {
+			case "bios":
 				biosDiff = true
-			} else {
+			case "windows":
 				windowsDiff = true
 			}
 		}
@@ -1016,7 +1017,7 @@ func hvValCPUFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 		// merely the first node the grouped finding names.
 	pick:
 		for _, row := range finding.Caps {
-			if row.Where == "bios" {
+			if row.Where != "windows" {
 				continue
 			}
 			for _, node := range row.Differs {
@@ -1037,16 +1038,16 @@ func hvValCPUFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 // hvValCapKeys are the capability settings compared, in order.
 var hvValCapKeys = []struct{ Key, Title, Where string }{
 	{"vbsConfigured", "Virtualization-based security configured", "windows"},
-	{"vbsRunning", "Virtualization-based security running", "windows"},
+	{"vbsRunning", "Virtualization-based security running", "info"},
 	{"hvci", "Memory integrity (HVCI)", "windows"},
-	{"hvciRunning", "Memory integrity running", "windows"},
+	{"hvciRunning", "Memory integrity running", "info"},
 	{"credentialGuard", "Credential Guard (LsaCfgFlags)", "windows"},
 	{"scheduler", "Hypervisor scheduler type", "windows"},
 	{"featureOverride", "FeatureSettingsOverride", "windows"},
 	{"featureOverrideMask", "FeatureSettingsOverrideMask", "windows"},
 	{"virtualization", "Hyper-V processor settings (Virtualization key)", "windows"},
-	{"compatVMs", "VMs with processor compatibility on", "windows"},
-	{"nestedVMs", "VMs with nested virtualization", "windows"},
+	{"compatVMs", "VMs with processor compatibility on", "info"},
+	{"nestedVMs", "VMs with nested virtualization", "info"},
 	{"bios:ProcVirtualization", "Virtualization Technology", "bios"},
 	{"bios:ProcX2Apic", "x2APIC Mode", "bios"},
 	{"bios:SriovGlobalEnable", "SR-IOV Global Enable", "bios"},

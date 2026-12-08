@@ -248,6 +248,21 @@ func TestValidationProcessorCapabilityIsOneFailWithADiff(t *testing.T) {
 	if !strings.Contains(cpu[0].Advice, "iDRAC") || cpu[0].Fix == hvFixCPUMatch {
 		t.Fatalf("BIOS-only difference: %+v", cpu[0])
 	}
+	// VM counts and running states differ between a busy member and an empty
+	// new node; the fix step cannot change them, so they never offer it.
+	ctx = hvValFixtureContext()
+	ctx.Facts["HV-HOST03"].Identity.Caps["hvci"] = ctx.Facts["HV-HOST01"].Identity.Caps["hvci"]
+	ctx.Facts["HV-HOST01"].Identity.Caps["compatVMs"] = "0 of 12"
+	ctx.Facts["HV-HOST03"].Identity.Caps["compatVMs"] = "0 of 0"
+	cpu = hvValByKey(hvValJudge(hvValParse(hvValFixture), ctx), "cpu")
+	if cpu[0].Fix == hvFixCPUMatch || strings.Contains(cpu[0].Advice, "Match Windows settings") {
+		t.Fatalf("a VM count offered the Windows fix: %+v", cpu[0])
+	}
+	for _, row := range cpu[0].Caps {
+		if row.Key == "compatVMs" && (row.Where != "info" || len(row.Differs) == 0) {
+			t.Fatalf("the VM count stays as shown-only evidence: %+v", row)
+		}
+	}
 }
 
 func TestValidationFindingWithoutTextFallsBackToTheTest(t *testing.T) {
