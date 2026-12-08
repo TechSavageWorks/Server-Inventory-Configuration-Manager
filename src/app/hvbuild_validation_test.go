@@ -1,0 +1,325 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// hvValFixture is shaped like Test-Cluster's .htm report of HV-HOST03
+// joining HV-HOST01 and HV-HOST02 (2026-12-08, run without Storage): a
+// summary table linking each test to its section, warnings and failures in
+// classed elements. Names and addresses are fictional.
+const hvValFixture = `<html><head><title>Failover Cluster Validation Report</title></head><body>
+<h1>Failover Cluster Validation Report</h1>
+<table class="summary">
+<tr><th>Name</th><th>Result</th></tr>
+<tr><td><a href="#t1">Validate Active Directory Configuration</a></td><td><div class="success">Success</div></td></tr>
+<tr><td><a href="#t2">Validate Cluster Service and Driver Settings</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t3">Validate Software Update Levels</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t4">Validate All Drivers Signed</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t5">Validate Hyper-V Processor Compatibility</a></td><td><div class="error">Failed</div></td></tr>
+<tr><td><a href="#t6">Validate Switch Embedded Teaming Configuration</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t7">Validate Cluster Membership</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t8">Validate Memory Dump Settings</a></td><td><div class="warn">Warning</div></td></tr>
+<tr><td><a href="#t9">List Fibre Channel Host Bus Adapters</a></td><td><div class="na">Not Applicable</div></td></tr>
+</table>
+<a name="t1"></a><h2>Validate Active Directory Configuration</h2><div class="success">The nodes are in the same domain.</div>
+<a name="t2"></a><h2>Validate Cluster Service and Driver Settings</h2>
+<div class="warn">The account CLIUSR is not a member of the Users group on HV-HOST03.</div>
+<a name="t3"></a><h2>Validate Software Update Levels</h2>
+<div class="warn">Node HV-HOST01 is waiting for a reboot to finish installing updates: KB5127690.</div>
+<div class="warn">Node HV-HOST03 is waiting for a reboot to finish installing updates: {8A6B2C1D-0E4F-4A3B-9C2D-1E0F3A4B5C6D}.</div>
+<div class="warn">The software update levels of the nodes are not consistent: KB5007651 is missing on HV-HOST03.</div>
+<a name="t4"></a><h2>Validate All Drivers Signed</h2>
+<a name="t5"></a><h2>Validate Hyper-V Processor Compatibility</h2>
+<div class="error">The processor of node HV-HOST03 has lower capabilities than the cluster. VectorID 5, VectorID 8, VectorID 11.</div>
+<a name="t6"></a><h2>Validate Switch Embedded Teaming Configuration</h2>
+<div class="warn">Switch SET-vSwitch on HV-HOST01 has adapters of different manufacturer or model.</div>
+<div class="warn">Switch SET-vSwitch on HV-HOST03 has adapters of different manufacturer or model.</div>
+<a name="t7"></a><h2>Validate Cluster Membership</h2>
+<div class="warn">Node HV-HOST03 is not a member of the cluster.</div>
+<a name="t8"></a><h2>Validate Memory Dump Settings</h2>
+<div class="warn">The page file on HV-HOST03 is smaller than recommended for a complete memory dump.</div>
+<a name="t9"></a><h2>List Fibre Channel Host Bus Adapters</h2>
+</body></html>`
+
+func hvValFixtureNode(name, cpu, bios string) *hvCheckNode {
+	node := &hvCheckNode{Computer: name, Reached: true, ClusterUser: name != "HV-HOST03"}
+	node.Identity.Name = name
+	node.Identity.Build = 26100
+	node.Identity.UBR = 33828
+	node.Identity.LastUpdate = "KB5127690"
+	node.Identity.CPUModel = cpu
+	node.Identity.BIOSVersion = bios
+	node.Identity.Hotfixes = []string{"KB5007651", "KB5127690"}
+	node.Identity.Caps = map[string]string{"vbsConfigured": "not set", "hvci": "not set", "credentialGuard": "not set", "scheduler": "Core", "featureOverride": "not set"}
+	node.Adapters = []hvCheckNIC{{Name: "NIC1", Description: "Broadcom NetXtreme Gigabit Ethernet"}, {Name: "SLOT 2 Port 1", Description: "Intel(R) Ethernet 10G 2P X710"}}
+	node.Switches = []hvCheckSwitch{{Name: "SET-vSwitch", Embedded: true, Adapters: []string{"NIC1", "SLOT 2 Port 1"}}}
+	return node
+}
+
+func hvValFixtureContext() hvValContext {
+	cpu := "Intel(R) Xeon(R) Gold 6230 CPU @ 2.10GHz"
+	ctx := hvValContext{
+		Joining: []string{"HV-HOST03"},
+		Members: []string{"HV-HOST01", "HV-HOST02"},
+		Facts: map[string]*hvCheckNode{
+			"HV-HOST01": hvValFixtureNode("HV-HOST01", cpu, "2.29.3"),
+			"HV-HOST02": hvValFixtureNode("HV-HOST02", cpu, "2.29.3"),
+			"HV-HOST03": hvValFixtureNode("HV-HOST03", cpu, "2.29.3"),
+		},
+	}
+	ctx.Facts["HV-HOST03"].Identity.Hotfixes = []string{"KB5127690"}
+	ctx.Facts["HV-HOST03"].Identity.Caps["hvci"] = "1"
+	return ctx
+}
+
+func hvValByKey(findings []hvValFinding, prefix string) []hvValFinding {
+	out := []hvValFinding{}
+	for _, finding := range findings {
+		if strings.HasPrefix(finding.Key, prefix) {
+			out = append(out, finding)
+		}
+	}
+	return out
+}
+
+func TestValidationKeepsMicrosoftsResultLevels(t *testing.T) {
+	report := hvValParse(hvValFixture)
+	if len(report.Tests) != 9 {
+		t.Fatalf("tests: %+v", report.Tests)
+	}
+	results := map[string]string{}
+	for _, test := range report.Tests {
+		results[test.Name] = test.Result
+	}
+	want := map[string]string{
+		"Validate Active Directory Configuration":        hvValSuccess,
+		"Validate Software Update Levels":                hvValWarning,
+		"Validate Hyper-V Processor Compatibility":       hvValFailed,
+		"List Fibre Channel Host Bus Adapters":           hvValNotApplicable,
+		"Validate Switch Embedded Teaming Configuration": hvValWarning,
+	}
+	for name, result := range want {
+		if results[name] != result {
+			t.Errorf("%s: %q, want %q", name, results[name], result)
+		}
+	}
+	findings := hvValJudge(report, hvValFixtureContext())
+	headline := hvValHeadline(findings, report)
+	if strings.Contains(headline, "12 failed") || !strings.HasPrefix(headline, "1 needs fixing, ") || !strings.HasSuffix(headline, "1 failed test") {
+		t.Fatalf("headline: %q", headline)
+	}
+	fails := 0
+	for _, finding := range findings {
+		if finding.Level == hvValLevelFail {
+			fails++
+			if finding.Key != "cpu" {
+				t.Fatalf("only the processor finding fails: %+v", finding)
+			}
+		}
+	}
+	if fails != 1 {
+		t.Fatalf("fails = %d: %+v", fails, findings)
+	}
+	page := hvValByKey(findings, "msg:")
+	if len(page) != 1 || page[0].Level != hvValLevelWarn || page[0].Test != "Validate Memory Dump Settings" || page[0].Anchor != "t8" {
+		t.Fatalf("a plain warning keeps its test, section and level: %+v", page)
+	}
+}
+
+func TestValidationExpectedBeforeJoinAndCheckedAfter(t *testing.T) {
+	report := hvValParse(hvValFixture)
+	ctx := hvValFixtureContext()
+	findings := hvValJudge(report, ctx)
+	for _, key := range []string{"cliusr", "notmember"} {
+		rows := hvValByKey(findings, key)
+		if len(rows) != 1 || rows[0].Level != hvValLevelExpected || hvValStatus(rows[0].Level) != hvCheckExpected {
+			t.Fatalf("%s before the join: %+v", key, rows)
+		}
+		if !strings.Contains(rows[0].Advice, "checked again after the join") {
+			t.Fatalf("%s advice: %q", key, rows[0].Advice)
+		}
+	}
+	// After the join HV-HOST03 is a member: CLIUSR is checked from the
+	// facts read now.
+	ctx.Joining = nil
+	ctx.Members = append(ctx.Members, "HV-HOST03")
+	ctx.Facts["HV-HOST03"].ClusterUser = true
+	for _, finding := range hvValJudge(report, ctx) {
+		if strings.HasPrefix(finding.Key, "cliusr") || strings.HasPrefix(finding.Key, "notmember") {
+			if finding.Level != hvValLevelPass {
+				t.Fatalf("after the join: %+v", finding)
+			}
+		}
+	}
+	ctx.Facts["HV-HOST03"].ClusterUser = false
+	if rows := hvValByKey(hvValJudge(report, ctx), "cliusr"); len(rows) != 1 || rows[0].Level != hvValLevelWarn {
+		t.Fatalf("still missing after the join is a real warning: %+v", rows)
+	}
+}
+
+func TestValidationGroupsRestartsSETAndUpdates(t *testing.T) {
+	findings := hvValJudge(hvValParse(hvValFixture), hvValFixtureContext())
+	reboot := hvValByKey(findings, "reboot")
+	if len(reboot) != 1 || strings.Join(reboot[0].Nodes, ",") != "HV-HOST01,HV-HOST03" {
+		t.Fatalf("one restart row for both nodes: %+v", reboot)
+	}
+	if !strings.Contains(reboot[0].Advice, "drain, then restart one at a time") || !strings.Contains(reboot[0].Advice, "New node: restart now") {
+		t.Fatalf("restart advice: %q", reboot[0].Advice)
+	}
+	details := strings.Join(reboot[0].Details, "\n")
+	if !strings.Contains(details, "KB5127690") || !strings.Contains(details, "{8A6B2C1D-0E4F-4A3B-9C2D-1E0F3A4B5C6D}") || reboot[0].Fix != hvFixRestart || reboot[0].Node != "HV-HOST03" {
+		t.Fatalf("restart details: %+v", reboot[0])
+	}
+	set := hvValByKey(findings, "setnics")
+	if len(set) != 1 || set[0].Level != hvValLevelWarn || !strings.Contains(set[0].Title, "same layout on all nodes") {
+		t.Fatalf("one SET warning: %+v", set)
+	}
+	if !strings.Contains(strings.Join(set[0].Details, "\n"), "Intel(R) Ethernet 10G 2P X710") {
+		t.Fatalf("SET models listed: %+v", set[0])
+	}
+	updates := hvValByKey(findings, "updates")
+	if len(updates) != 1 || !strings.Contains(updates[0].Advice, "Same cumulative update everywhere (KB5127690 / build 26100.33828)") {
+		t.Fatalf("updates: %+v", updates)
+	}
+	if !strings.Contains(strings.Join(updates[0].Details, "\n"), "HV-HOST03: build 26100.33828, latest update KB5127690; lacks KB5007651") {
+		t.Fatalf("updates list the differing KBs: %+v", updates[0].Details)
+	}
+	// A different layout on one node is a difference.
+	ctx := hvValFixtureContext()
+	ctx.Facts["HV-HOST03"].Adapters[1].Description = "Mellanox ConnectX-4 Lx"
+	if set := hvValByKey(hvValJudge(hvValParse(hvValFixture), ctx), "setnics"); len(set) != 1 || strings.Contains(set[0].Title, "same layout") {
+		t.Fatalf("different layouts: %+v", set)
+	}
+}
+
+func TestValidationProcessorCapabilityIsOneFailWithADiff(t *testing.T) {
+	findings := hvValJudge(hvValParse(hvValFixture), hvValFixtureContext())
+	cpu := hvValByKey(findings, "cpu")
+	if len(cpu) != 1 || cpu[0].Level != hvValLevelFail || cpu[0].Title != "Processor/virtualization capabilities differ" {
+		t.Fatalf("cpu: %+v", cpu)
+	}
+	advice := cpu[0].Advice
+	if strings.Contains(strings.ToLower(advice), "update its bios") || strings.Contains(strings.ToLower(advice), "update the bios") {
+		t.Fatalf("no BIOS update advice when BIOS and CPU match: %q", advice)
+	}
+	if !strings.Contains(advice, "a setting, not the hardware") || !strings.Contains(advice, "can't live-migrate onto this node") {
+		t.Fatalf("advice: %q", advice)
+	}
+	differs := []string{}
+	biosRows := 0
+	for _, row := range cpu[0].Caps {
+		if len(row.Differs) > 0 {
+			differs = append(differs, row.Key)
+		}
+		if row.Where == "bios" {
+			biosRows++
+			if row.Values["HV-HOST03"] != "read in iDRAC" {
+				t.Fatalf("unread BIOS settings say where to read them: %+v", row)
+			}
+		}
+	}
+	if strings.Join(differs, ",") != "hvci" || biosRows == 0 {
+		t.Fatalf("capability diff: %v %+v", differs, cpu[0].Caps)
+	}
+	if cpu[0].Fix != hvFixCPUMatch || cpu[0].Node != "HV-HOST03" {
+		t.Fatalf("fix: %+v", cpu[0])
+	}
+	if !strings.Contains(strings.Join(cpu[0].Details, " "), "5, 8, 11") {
+		t.Fatalf("vector IDs kept in the details: %+v", cpu[0].Details)
+	}
+	// BIOS settings read through the controller join the diff.
+	ctx := hvValFixtureContext()
+	ctx.Facts["HV-HOST03"].Identity.Caps["hvci"] = "not set"
+	ctx.BIOS = map[string]map[string]string{"HV-HOST01": {"ProcX2Apic": "Enabled"}, "HV-HOST03": {"ProcX2Apic": "Disabled"}}
+	cpu = hvValByKey(hvValJudge(hvValParse(hvValFixture), ctx), "cpu")
+	if !strings.Contains(cpu[0].Advice, "iDRAC") || cpu[0].Fix == hvFixCPUMatch {
+		t.Fatalf("BIOS-only difference: %+v", cpu[0])
+	}
+}
+
+func TestValidationFindingWithoutTextFallsBackToTheTest(t *testing.T) {
+	findings := hvValJudge(hvValParse(hvValFixture), hvValFixtureContext())
+	rows := hvValByKey(findings, "test:")
+	if len(rows) != 1 || rows[0].Title != "Validate All Drivers Signed" || rows[0].Anchor != "t4" || rows[0].Level != hvValLevelWarn {
+		t.Fatalf("no-text finding: %+v", rows)
+	}
+	for _, finding := range findings {
+		if strings.Contains(finding.Title+finding.Advice, "Open the validation report for the test it belongs to") {
+			t.Fatalf("bare pointer: %+v", finding)
+		}
+	}
+}
+
+func TestValidationReadsAnMHTReport(t *testing.T) {
+	mht := "MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/html; charset=\"utf-8\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
+		strings.ReplaceAll(strings.ReplaceAll(hvValFixture, "=", "=3D"), "\n", "=\r\n") + "\r\n--b1--\r\n"
+	report := hvValParse(mht)
+	if len(report.Tests) != 9 || report.Counts[hvValFailed] != 1 {
+		t.Fatalf("mht: %+v", report)
+	}
+}
+
+func TestValidationCheckRowsCarryTestSectionAndHeadline(t *testing.T) {
+	in := hvCheckTestInput()
+	in.ValidationReport = hvValFixture
+	results := hvCheckRun(t, "validation", in)
+	statuses := map[string]int{}
+	for _, r := range results {
+		statuses[r.Status]++
+		if r.Headline == "" {
+			t.Fatalf("headline missing: %+v", r)
+		}
+	}
+	if statuses[hvCheckFail] != 1 || statuses[hvCheckWarn] == 0 || statuses[hvCheckExpected] != 2 {
+		t.Fatalf("statuses: %v", statuses)
+	}
+	for _, r := range results {
+		if r.Status == hvCheckFail && (r.Test != "Validate Hyper-V Processor Compatibility" || r.Section != "t5") {
+			t.Fatalf("fail row: %+v", r)
+		}
+	}
+}
+
+// After the join, the pre-join run's findings are kept but greyed out as
+// old (never counted, never blocking), the headline asks for validation
+// again, and CLIUSR is checked again from what Verify read.
+func TestValidationAfterTheJoinMarksPreJoinFindingsOld(t *testing.T) {
+	in := hvCheckTestInput()
+	in.ValidationReport = hvValFixture
+	in.ValidationReportAt = time.Date(2026, 12, 8, 5, 22, 0, 0, time.UTC)
+	in.Members = append(in.Members, "HV-HOST02", "HV-HOST03")
+	node := hvCheckTestNode("HV-HOST03")
+	node.ClusterUser = true
+	in.Nodes["HV-HOST03"] = node
+	results := hvCheckRun(t, "validation", in)
+	old, live := 0, 0
+	for _, r := range results {
+		if !strings.Contains(r.Headline, "run validation again now that HV-HOST03 is a member") {
+			t.Fatalf("headline: %q", r.Headline)
+		}
+		if r.Old != "" {
+			old++
+			if r.Status != hvCheckSkip {
+				t.Fatalf("old row counts: %+v", r)
+			}
+			continue
+		}
+		live++
+		if r.Status == hvCheckFail || r.Status == hvCheckWarn {
+			t.Fatalf("a re-checked row should pass now: %+v", r)
+		}
+	}
+	if old == 0 || live == 0 {
+		t.Fatalf("old %d live %d: %+v", old, live, results)
+	}
+	// The step after the join (cluster) still checks only the join rows.
+	in.Step = "cluster"
+	for _, r := range hvCheckRun(t, "validation", in) {
+		if r.Old != "" {
+			t.Fatalf("cluster step got an old row: %+v", r)
+		}
+	}
+}

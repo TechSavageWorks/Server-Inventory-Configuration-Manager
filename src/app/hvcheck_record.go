@@ -153,7 +153,7 @@ func hvCheckDefsFor(step, phase string) []hvCheckDef {
 // hvCheckNeedsNodes says whether any of the checks read the computers.
 func hvCheckNeedsNodes(defs []hvCheckDef) bool {
 	for _, def := range defs {
-		if def.ID != "validation" && def.ID != "cluster-health" && def.ID != "live-migration" {
+		if def.ID != "cluster-health" && def.ID != "live-migration" {
 			return true
 		}
 	}
@@ -165,7 +165,7 @@ func hvCheckNeedsCluster(plan hvBuildPlan, defs []hvCheckDef) bool {
 		return false
 	}
 	for _, def := range defs {
-		if def.ID == "cluster-health" {
+		if def.ID == "cluster-health" || def.ID == "validation" {
 			return true
 		}
 	}
@@ -322,6 +322,9 @@ func hvCheckSummaryText(run *hvCheckRunView) string {
 	}
 	if n := run.Counts[hvCheckFail]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", n))
+	}
+	if n := run.Counts[hvCheckExpected]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d expected before join", n))
 	}
 	if n := run.Counts[hvCheckSkip]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d not applicable", n))

@@ -212,8 +212,40 @@ Try-Read 'Virtualization-based security' {
     $id.credentialGuard = [bool](@($guard.SecurityServicesRunning) -contains 1)
 }
 Try-Read 'Updates' {
-    $newest = Get-CimInstance -ClassName Win32_QuickFixEngineering | Where-Object { $_.InstalledOn } | Sort-Object { [datetime]$_.InstalledOn } | Select-Object -Last 1
+    $fixes = @(Get-CimInstance -ClassName Win32_QuickFixEngineering)
+    $id.hotfixes = @($fixes | ForEach-Object { [string]$_.HotFixID } | Where-Object { $_ } | Sort-Object -Unique)
+    $newest = $fixes | Where-Object { $_.InstalledOn } | Sort-Object { [datetime]$_.InstalledOn } | Select-Object -Last 1
     if ($newest) { $id.lastUpdate = [string]$newest.HotFixID; $id.lastUpdateDate = ([datetime]$newest.InstalledOn).ToString('yyyy-MM-dd') }
+}
+# Capability settings that change what processor features the hypervisor
+# offers VMs; only read, for validation's processor capability finding.
+$id.caps = @{}
+function Get-CapValue { param([string]$Path, [string]$Name, [string]$Key)
+    try { $v = (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop).$Name; $id.caps[$Key] = [string]$v } catch { $id.caps[$Key] = 'not set' }
+}
+Try-Read 'Capability settings' {
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' 'EnableVirtualizationBasedSecurity' 'vbsConfigured'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' 'hvci'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LsaCfgFlags' 'credentialGuard'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'FeatureSettingsOverride' 'featureOverride'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'FeatureSettingsOverrideMask' 'featureOverrideMask'
+    Get-CapValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization' 'MinVmVersionForCpuBasedMitigations' 'virtualization'
+    try {
+        $guard = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop
+        $id.caps.vbsRunning = [string]$guard.VirtualizationBasedSecurityStatus
+        $id.caps.hvciRunning = [string](@($guard.SecurityServicesRunning) -contains 2)
+    } catch { }
+    try {
+        $event = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 2 } -MaxEvents 1 -ErrorAction Stop
+        $kind = [int]$event.Properties[0].Value
+        $id.caps.scheduler = @{ 1 = 'Classic'; 2 = 'Classic'; 3 = 'Core'; 4 = 'Root' }[$kind]
+        if (-not $id.caps.scheduler) { $id.caps.scheduler = [string]$kind }
+    } catch { $id.caps.scheduler = 'not read' }
+    if (Get-Command -Module Hyper-V -Name Get-VMProcessor -ErrorAction SilentlyContinue) {
+        $procs = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Hyper-V\Get-VMProcessor -ErrorAction SilentlyContinue)
+        $id.caps.compatVMs = [string](@($procs | Where-Object { $_.CompatibilityForMigrationEnabled }).Count) + ' of ' + $procs.Count
+        $id.caps.nestedVMs = [string](@($procs | Where-Object { $_.ExposeVirtualizationExtensions }).Count) + ' of ' + $procs.Count
+    }
 }
 $id.pendingRestart = $false
 foreach ($key in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { if (Test-Path -LiteralPath $key) { $id.pendingRestart = $true } }

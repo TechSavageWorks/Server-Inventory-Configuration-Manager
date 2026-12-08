@@ -261,13 +261,20 @@ func TestHVCheckValidationReportWithFailures(t *testing.T) {
 	if len(results) < 2 {
 		t.Fatalf("results: %+v", results)
 	}
+	// Microsoft's levels are kept: the update warning stays a warning and
+	// only the network error fails.
+	levels := map[string]int{}
 	for _, r := range results {
-		if r.Status != hvCheckFail || len(r.Evidence) == 0 {
-			t.Fatalf("finding: %+v", r)
+		levels[r.Status]++
+		if len(r.Evidence) == 0 || !strings.Contains(strings.Join(r.Evidence, " "), "The report says") {
+			t.Fatalf("finding without the report's words: %+v", r)
+		}
+		if r.Headline != "1 needs fixing, 1 warning, 0 expected before join, 1 failed test" {
+			t.Fatalf("headline: %q", r.Headline)
 		}
 	}
-	if !strings.Contains(strings.Join(results[0].Evidence, " "), "The report says") {
-		t.Fatalf("report text kept: %+v", results[0])
+	if levels[hvCheckFail] != 1 || levels[hvCheckWarn] != 1 {
+		t.Fatalf("levels: %v %+v", levels, results)
 	}
 }
 
@@ -354,7 +361,7 @@ func TestHVCheckScriptsOnlyRead(t *testing.T) {
 	scripts := []string{hvCheckScript(hvCheckWantFor(plan, plan.Nodes[0])), hvCheckScript(hvCheckWant{Computer: "HV-HOST01"}), hvCheckClusterScript("HVCL01"), hvCheckClusterScript(".")}
 	verb := regexp.MustCompile(`\b([A-Z][a-z]+)-([A-Z][A-Za-z]+)\b`)
 	reading := map[string]bool{"Get": true, "Test": true, "Select": true, "Where": true, "ForEach": true, "Sort": true, "Group": true, "Measure": true, "Import": true, "ConvertTo": true, "ConvertFrom": true, "Resolve": true, "Join": true}
-	named := map[string]bool{"New-Object": true, "Invoke-Quiet": true, "Try-Read": true, "Multi-Path": true, "Multipath-IO": true, "Build-HyperVHost": true, "Failover-Clustering": true, "Clustering-Mgmt": true, "Clustering-PowerShell": true}
+	named := map[string]bool{"New-Object": true, "Invoke-Quiet": true, "Try-Read": true, "Multi-Path": true, "Multipath-IO": true, "Build-HyperVHost": true, "Failover-Clustering": true, "Clustering-Mgmt": true, "Clustering-PowerShell": true, "Microsoft-Windows": true}
 	for _, script := range scripts {
 		for _, match := range verb.FindAllStringSubmatch(script, -1) {
 			if !reading[match[1]] && !named[match[0]] {

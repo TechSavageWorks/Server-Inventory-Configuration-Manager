@@ -496,6 +496,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVCheckWatch(response, request)
 	case "verifyreport":
 		a.handleHVCheckReport(response, request)
+	case "validationreport":
+		a.handleHVBuildValidationView(response, request)
 	default:
 		hvBuildFail(response, http.StatusNotFound, "Not found.")
 	}
@@ -1353,7 +1355,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			for _, run := range result.Runs {
 				if run.Output != nil && run.Output.Report != "" {
 					if data, err := os.ReadFile(run.Output.Report); err == nil {
-						if explained := hvBuildExplainValidation(string(data)); len(explained) > 0 {
+						if explained := hvBuildExplainValidation(string(data), plan); len(explained) > 0 {
 							run.Output.Warnings = append(hvBuildKeepSpecificWarnings(run.Output.Warnings), explained...)
 						}
 					}
@@ -2147,4 +2149,31 @@ func hvBuildCopyUpdate(computer, pkg, user, password string) (func(), error) {
 		return func() {}, fmt.Errorf("could not copy the update package to %s: %v", computer, err)
 	}
 	return remove, nil
+}
+
+// handleHVBuildValidationView shows the latest cluster validation report
+// inside the application (a row's link opens it at its test's section).
+// It only reads the report file.
+func (a *application) handleHVBuildValidationView(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		hvBuildFail(response, http.StatusMethodNotAllowed, "Use GET.")
+		return
+	}
+	a.mu.Lock()
+	path := a.hvBuild.report
+	a.mu.Unlock()
+	if path == "" {
+		hvBuildFail(response, http.StatusNotFound, "No validation report yet. Apply Validate the cluster first.")
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		hvBuildFail(response, http.StatusNotFound, "The validation report could not be read: "+err.Error())
+		return
+	}
+	response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	response.Header().Set("Cache-Control", "no-store")
+	response.Header().Set("Content-Security-Policy", hvValViewCSP)
+	response.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = response.Write([]byte(hvValViewPage(string(data))))
 }

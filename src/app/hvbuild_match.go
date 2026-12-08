@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"html"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -254,7 +252,7 @@ foreach ($f in $facts) {
 if ($readable.Count -ge 2) {
     $ref = $readable[0]
     foreach ($f in @($readable | Select-Object -Skip 1)) {
-        if ($f.bios -ne $ref.bios) { Report ('BIOS differs: ' + $f.computer + ' has ' + $f.bios + ', ' + $ref.computer + ' has ' + $ref.bios + '. An older BIOS can offer fewer processor virtualization features and lower what the whole cluster offers VMs. Update the firmware to the same version before joining.') }
+        if ($f.bios -ne $ref.bios) { Report ('BIOS differs: ' + $f.computer + ' has ' + $f.bios + ', ' + $ref.computer + ' has ' + $ref.bios + '. Keep the firmware the same on every node; if validation reports processor capability differences, match the BIOS version and its processor settings.') }
         if ($f.cpu -ne $ref.cpu) { Report ('Processors differ: ' + $f.computer + ' has ' + $f.cpu + ', ' + $ref.computer + ' has ' + $ref.cpu + '. Live migration between different processors needs processor compatibility mode on each VM (set while the VM is off).') }
         if ($f.slat -ne $ref.slat -or $f.vtx -ne $ref.vtx) { Report ('Processor virtualization features differ on ' + $f.computer + ' (second level address translation ' + $f.slat + ', virtualization in firmware ' + $f.vtx + '; ' + $ref.computer + ': ' + $ref.slat + ', ' + $ref.vtx + '). Turn on virtualization in the BIOS and update it to match.') }
         if ($f.build -ne $ref.build -or ($f.kb -and $ref.kb -and $f.kb -ne $ref.kb)) { Report ('Update level differs: ' + $f.computer + ' is on build ' + $f.build + $(if ($f.kb) { ' (' + $f.kb + ')' } else { '' }) + ', ' + $ref.computer + ' on ' + $ref.build + $(if ($ref.kb) { ' (' + $ref.kb + ')' } else { '' }) + '. Install the same cumulative update on every node and restart before joining.') }
@@ -292,51 +290,22 @@ var hvBuildReportWarn = regexp.MustCompile(`(?is)<(div|span|td|p)[^>]*class="?[^
 var hvBuildReportTag = regexp.MustCompile(`(?s)<[^>]*>`)
 var hvBuildReportStatus = regexp.MustCompile(`(?i)^(warning|warnings|failed|failure|error|success|not applicable|canceled|cancelled)\.?$`)
 
-// hvBuildExplainValidation turns a cluster validation report (the .htm file
-// Test-Cluster writes) into plain-language lines with the fix, at most 30.
-// It only reads the text.
-func hvBuildExplainValidation(report string) []string {
-	found := []string{}
-	for _, match := range hvBuildReportWarn.FindAllStringSubmatch(report, -1) {
-		text := strings.Join(strings.Fields(html.UnescapeString(hvBuildReportTag.ReplaceAllString(match[3], " "))), " ")
-		if text == "" || hvBuildReportStatus.MatchString(text) || len(text) > 1200 {
-			continue
-		}
-		found = append(found, text)
+// hvBuildExplainValidation turns a cluster validation report (the .htm or
+// .mht file Test-Cluster writes) into one plain line per finding, at most
+// 30, at Microsoft's own level (rule 191). It only reads the text.
+func hvBuildExplainValidation(report string, plan hvBuildPlan) []string {
+	ctx := hvValContext{Members: hvBuildMembers(plan)}
+	for _, node := range hvBuildActive(plan).Nodes {
+		ctx.Joining = hvValAdd(ctx.Joining, node.Name)
 	}
 	out := []string{}
-	seen := map[string]bool{}
-	for _, text := range found {
-		line := ""
-		for _, finding := range hvBuildFindings {
-			if finding.pattern.MatchString(text) {
-				line = finding.text + " (The report says: " + hvBuildClip(text, 300) + ")"
-				if seen[finding.text] {
-					line = ""
-					text = ""
-				}
-				seen[finding.text] = true
-				break
-			}
-		}
-		if text == "" {
-			continue
-		}
-		if line == "" {
-			if seen[text] {
-				continue
-			}
-			seen[text] = true
-			line = hvBuildClip(text, 400) + " Open the validation report for the test it belongs to."
-		}
-		out = append(out, line)
+	for _, finding := range hvValJudge(hvValParse(report), ctx) {
+		prefix := map[string]string{hvValLevelFail: "Needs fixing: ", hvValLevelWarn: "Warning: ", hvValLevelExpected: "Expected before join: "}[finding.Level]
+		out = append(out, prefix+hvValLine(finding))
 		if len(out) >= 30 {
 			break
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return strings.Contains(out[i], "(The report says:") && !strings.Contains(out[j], "(The report says:")
-	})
 	return out
 }
 

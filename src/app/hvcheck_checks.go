@@ -27,6 +27,7 @@ const (
 	hvFixRestart      = "restart"
 	hvFixUpdates      = "updates"
 	hvFixGuidance     = "guidance"
+	hvFixCPUMatch     = "cpumatch"
 )
 
 // hvHighPerformancePlan is Windows' High performance power plan.
@@ -44,6 +45,7 @@ func init() {
 		{ID: hvFixRestart, Title: "Preview Restart nodes that need it", Kind: "step", Step: "restart"},
 		{ID: hvFixUpdates, Title: "Install updates on this node", Kind: "step", Step: "updates:%s"},
 		{ID: hvFixGuidance, Title: "What to do", Kind: "guidance"},
+		{ID: hvFixCPUMatch, Title: "Match Windows settings on this node", Kind: "step", Step: "cpumatch:%s"},
 	} {
 		hvRegisterCheckFix(fix)
 	}
@@ -60,7 +62,7 @@ func init() {
 	hvRegisterCheck(hvCheckDef{ID: "mpio", Number: 10, Title: "Multipath I/O", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Run: hvCheckMPIORun})
 	hvRegisterCheck(hvCheckDef{ID: "host-settings", Number: 12, Title: "Hyper-V host settings", Gates: []hvCheckGate{read, {"hostsettings", hvCheckPost}, {"cluster", hvCheckPre}}, Run: hvCheckHostSettingsRun})
 	hvRegisterCheck(hvCheckDef{ID: "svm-certs", Number: 13, Title: "Shielded VM local certificates", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"svmcerts", hvCheckPost}, watch}, Run: hvCheckSVMCertsRun})
-	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}}, Run: hvCheckValidationRun})
+	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}, {"cluster", hvCheckPost}}, Run: hvCheckValidationRun})
 	hvRegisterCheck(hvCheckDef{ID: "cluster-health", Number: 15, Title: "Cluster health", Gates: []hvCheckGate{{"cluster", hvCheckPost}, {"csv", hvCheckPost}, {"quorum", hvCheckPost}, {"clusternetworks", hvCheckPost}, watch}, Run: hvCheckClusterRun})
 	hvRegisterCheck(hvCheckDef{ID: "restart", Number: 17, Title: "Restart happened", Gates: []hvCheckGate{{"restart", hvCheckPost}}, Run: hvCheckRestartRun})
 }
@@ -999,35 +1001,153 @@ func hvCheckValidationRun(in *hvCheckInput) []hvCheckResult {
 	if strings.TrimSpace(report) == "" {
 		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckSkip, "", "No validation report yet", "")}
 	}
-	failed := false
-	for _, match := range hvBuildReportWarn.FindAllStringSubmatch(report, -1) {
-		if len(match) > 2 && !strings.EqualFold(match[2], "warn") {
-			failed = true
+	parsed := hvValParse(report)
+	ctx := hvValContextFor(in)
+	findings := hvValJudge(parsed, ctx)
+	if in.Step == "cluster" {
+		// After the join only the findings that were expected before it
+		// are checked again; the rest belong to the validation step.
+		kept := []hvValFinding{}
+		for _, finding := range findings {
+			if strings.HasPrefix(finding.Key, "cliusr") || strings.HasPrefix(finding.Key, "notmember") {
+				kept = append(kept, finding)
+			}
+		}
+		findings = kept
+		if len(findings) == 0 {
+			return nil
 		}
 	}
-	lines := hvBuildExplainValidation(report)
-	if len(lines) == 0 {
-		if failed {
-			return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckFail, "No failures", "Failures", hvFixGuidance, "Open the validation report for the failed test.")}
-		}
-		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckPass, "No warnings or failures", "Passed", "")}
+	if joined := hvValJoinedSince(findings, ctx); len(joined) > 0 && in.Step != "cluster" {
+		return hvValOldResults(findings, joined, in.ValidationReportAt)
+	}
+	headline := hvValHeadline(findings, parsed)
+	if len(findings) == 0 {
+		r := hvCheckR("cluster", "Report", hvCheckPass, "No warnings or failures", "Passed", "")
+		r.Headline = headline
+		return []hvCheckResult{r}
 	}
 	out := []hvCheckResult{}
-	status := hvCheckWarn
-	if failed {
-		status = hvCheckFail
-	}
-	for i, line := range lines {
-		item := fmt.Sprintf("Finding %d", i+1)
-		plain, said := line, ""
-		if at := strings.Index(line, " (The report says: "); at >= 0 {
-			plain, said = line[:at], strings.TrimSuffix(line[at+len(" (The report says: "):], ")")
+	for _, finding := range findings {
+		target := "cluster"
+		if len(finding.Nodes) > 0 {
+			target = strings.Join(finding.Nodes, ", ")
 		}
-		evidence := []string{plain}
-		if said != "" {
+		expected := "No finding"
+		if finding.Level == hvValLevelExpected {
+			expected = "Fixed by the join"
+		}
+		evidence := []string{}
+		if finding.Advice != "" {
+			evidence = append(evidence, finding.Advice)
+		}
+		for _, said := range finding.Said {
 			evidence = append(evidence, "The report says: "+said)
 		}
-		out = append(out, hvCheckR("cluster", item, status, "No finding", hvBuildClip(plain, 160), hvFixGuidance, evidence...))
+		evidence = append(evidence, finding.Details...)
+		fix := finding.Fix
+		if fix == "" && finding.Level != hvValLevelPass && finding.Level != hvValLevelExpected {
+			fix = hvFixGuidance
+		}
+		r := hvCheckR(target, finding.Title, hvValStatus(finding.Level), expected, finding.Title, fix, evidence...)
+		r.Node = finding.Node
+		r.Test = finding.Test
+		r.Section = finding.Anchor
+		r.Headline = headline
+		r.Caps = finding.Caps
+		out = append(out, r)
+	}
+	return out
+}
+
+// hvValContextFor builds the judge's view: the plan's nodes that are not in
+// the cluster are joining, the rest and the existing members are members.
+func hvValContextFor(in *hvCheckInput) hvValContext {
+	ctx := hvValContext{Facts: in.Nodes}
+	inCluster := map[string]bool{}
+	if in.Cluster != nil {
+		for _, node := range in.Cluster.Nodes {
+			inCluster[hvBuildShort(node.Name)] = true
+		}
+	}
+	ctx.Members = hvValAdd(ctx.Members, in.Members...)
+	for _, node := range hvBuildActive(in.Plan).Nodes {
+		if inCluster[hvBuildShort(node.Name)] {
+			ctx.Members = hvValAdd(ctx.Members, node.Name)
+		} else {
+			ctx.Joining = hvValAdd(ctx.Joining, node.Name)
+		}
+	}
+	if bios, ok := in.Sources[hvValBIOSSource].(map[string]map[string]string); ok {
+		ctx.BIOS = bios
+	}
+	return ctx
+}
+
+// hvValJoinedSince lists the nodes the report saw as joining (a CLIUSR or
+// "not a member" finding) that are cluster members now: the report was
+// written before they joined.
+func hvValJoinedSince(findings []hvValFinding, ctx hvValContext) []string {
+	out := []string{}
+	for _, finding := range findings {
+		if !strings.HasPrefix(finding.Key, "cliusr:") && !strings.HasPrefix(finding.Key, "notmember:") {
+			continue
+		}
+		for _, node := range finding.Nodes {
+			if ctx.memberIs(node) {
+				out = hvValAdd(out, node)
+			}
+		}
+	}
+	return out
+}
+
+// hvValOldResults turns a pre-join report into rows that are kept for the
+// record but greyed out: none counts, none blocks, and the headline asks
+// for validation to be run again now that the node is a member. The
+// CLIUSR and membership rows are checked again from what Verify read.
+func hvValOldResults(findings []hvValFinding, joined []string, at time.Time) []hvCheckResult {
+	when := "the last run"
+	if !at.IsZero() {
+		when = "the run at " + uiWhen(at)
+	}
+	verb := "is a member"
+	if len(joined) > 1 {
+		verb = "are members"
+	}
+	old := "From the pre-join run (" + strings.TrimPrefix(when, "the ") + "). Run validation again now that " + strings.Join(joined, ", ") + " " + verb + "."
+	headline := "Pre-join results from " + when + ": run validation again now that " + strings.Join(joined, ", ") + " " + verb + "."
+	out := []hvCheckResult{}
+	for _, finding := range findings {
+		target := "cluster"
+		if len(finding.Nodes) > 0 {
+			target = strings.Join(finding.Nodes, ", ")
+		}
+		evidence := []string{}
+		if finding.Advice != "" {
+			evidence = append(evidence, finding.Advice)
+		}
+		for _, said := range finding.Said {
+			evidence = append(evidence, "The report says: "+said)
+		}
+		evidence = append(evidence, finding.Details...)
+		status := hvCheckSkip
+		r := hvCheckResult{}
+		rejoin := strings.HasPrefix(finding.Key, "cliusr:") || strings.HasPrefix(finding.Key, "notmember:")
+		if rejoin {
+			// Checked again now: these carry a live result.
+			status = hvValStatus(finding.Level)
+			r = hvCheckR(target, finding.Title, status, "Fixed by the join", finding.Title, "", evidence...)
+		} else {
+			r = hvCheckR(target, finding.Title, status, "", "Old: "+finding.Title, "", evidence...)
+			r.Old = old
+		}
+		r.Node = finding.Node
+		r.Test = finding.Test
+		r.Section = finding.Anchor
+		r.Headline = headline
+		r.Caps = finding.Caps
+		out = append(out, r)
 	}
 	return out
 }

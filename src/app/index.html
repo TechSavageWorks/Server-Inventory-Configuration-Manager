@@ -152,6 +152,15 @@ img, svg { -webkit-user-drag: none; }
 .viewer-search input:focus { border-color: #2d6cdf; box-shadow: 0 0 0 2px rgba(45,108,223,.12); }
 .search-status { min-width: 175px; color: #69788d; font-size: max(10.5px,calc(11*var(--fz))); text-align: right; }
 .report-view-shell { position: relative; border: 1px solid #d6dee8; border-top: 0; border-radius: 0 0 10px 10px; background: #dfe5ed; min-height: calc(680*var(--fz)); overflow: visible; }
+.hb-val-dialog { width: min(1100px, 94vw); }
+.hb-val-frame { display: block; width: 100%; height: min(70vh, 720px); border: 1px solid #d6dbe3; border-radius: 6px; background: #fff; }
+tr.hb-old td { opacity: .62; }
+.hb-ctest { display: block; font-size: max(10.5px, calc(12*var(--fz))); color: #5b6575; }
+.hb-ctest button { margin-left: var(--s1); }
+.hb-val-head { margin: var(--s1) 0; font-weight: 600; }
+.hb-val-review { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
+.hb-caps { margin-top: var(--s1); }
+.hb-caps td.differs { background: #fff1d6; font-weight: 600; }
 .report-frame { display: block; width: 100%; height: calc(680*var(--fz)); min-height: calc(680*var(--fz)); border: 0; background: #fff; overflow: hidden; }
 .report-empty { min-height: calc(680*var(--fz)); display: flex; align-items: center; justify-content: center; padding: calc(40*var(--sp)); text-align: center; color: #6f7d90; background: #f7f9fc; }
 .report-empty-inner { max-width: 560px; }
@@ -2906,6 +2915,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <details id="dmLeftFold" hidden><summary id="dmLeftSum">Left on fixed memory</summary><ul class="dm-left" id="dmLeft"></ul></details>
     <div class="about-actions"><button class="secondary-button" id="dmSuggest" type="button">Use the suggestion</button><button class="primary-button" id="dmApply" type="button">Switch and cut over…</button></div>
     <div class="helper pt-why" id="dmWhy" role="status" aria-live="polite"></div>
+  </div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog hb-val-dialog" id="hbValDialog" aria-labelledby="hbValTitle">
+  <div class="shortcuts-head"><h2 id="hbValTitle">Cluster validation report</h2><button class="secondary-button" id="hbValClose" type="button">Close</button></div>
+  <div class="about-body">
+    <iframe class="hb-val-frame" id="hbValFrame" title="Cluster validation report" sandbox=""></iframe>
+    <div class="about-actions"><button class="secondary-button" id="hbValOpenFile" type="button">Open full report</button></div>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="ovDialog" aria-labelledby="ovTitle">
@@ -6000,11 +6016,21 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function hbFirstBlock(result){var t='';vmArr(result&&result.runs).forEach(function(r){if(!t&&r.error){t=r.error;}var o=r.output;if(!t&&o){t=vmArr(o.blocks)[0]||o.error||o.refused||'';}});return t;}
   // hbWaits is the first earlier step this one needs that is not done yet,
   // with a one-line reason.
-  function hbWaits(step,s){var steps=vmArr(s.steps),found=null;vmArr(step.depends).forEach(function(id){if(found){return;}var idx=-1;steps.forEach(function(x,i){if(x.id===id){idx=i;}});if(idx<0){return;}var r=s.results&&s.results[id];if(!hbStepDone(r,s)){var dep=steps[idx],why=hbFirstBlock(r);
+  function hbWaits(step,s){var steps=vmArr(s.steps),found=null;vmArr(step.depends).forEach(function(id){if(found){return;}var idx=-1;steps.forEach(function(x,i){if(x.id===id){idx=i;}});if(idx<0){return;}var r=s.results&&s.results[id];if(id==='validate'?!hbValDone(s):!hbStepDone(r,s)){var dep=steps[idx],why=id==='validate'?(hbFirstBlock(r)||hbValReason(s,r)):hbFirstBlock(r);
       if(!why){why=!r||r.revision!==s.revision?'not checked yet':(r.mode==='preview'&&r.changes>0?r.changes+' change'+(r.changes===1?'':'s')+' not applied yet':(r.mode==='apply'?'applied, preview it to confirm':'not done'));}found={n:idx+1,title:dep.title,reason:why};}});
     if(found){var own=hbFirstBlock(s.results&&s.results[step.id]);if(own){found.reason=own.replace(/^Install roles first:\s*/,'').replace(/^Waits for step \d+ \([^)]*\):\s*/,'');}}return found;}
+  // Validation only reads: it is done once a current run has nothing that
+  // needs fixing and its warnings were reviewed; it never has changes to
+  // apply in the person's sense.
+  function hbValDone(s){var v=hbValState(s);return !!(v&&v.run.revision===s.revision&&!v.fail&&v.reviewed);}
+  function hbValReason(s,result){var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return 'ran '+fmtWhen(v.run.at)+': '+v.headline;}if(!v.reviewed){return v.warn+' warning'+(v.warn===1?'':'s')+' not reviewed yet';}return '';}
+    return result&&result.revision!==s.revision||v?'not run since the plan changed':'not run yet';}
+  function hbValChip(s,result){var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return [v.fail+' need'+(v.fail===1?'s':'')+' fixing','run-failed'];}if(!v.reviewed){return [v.warn+' warning'+(v.warn===1?'':'s')+' to review','run-skipped'];}return ['Done','run-succeeded'];}
+    if(result&&result.failed){return ['Failed','run-failed'];}if(result&&vmArr(result.runs).some(function(r){return r.output&&vmArr(r.output.blocks).length;})&&result.revision===s.revision){return ['Blocked','run-failed'];}
+    return [v||(result&&result.revision!==s.revision)?'Not run since the plan changed':'Not run','run-skipped'];}
   function hbStepChip(step,result,s,waits){
     if(waits){return ['Waits for step '+waits.n,'run-skipped'];}
+    if(step.id==='validate'){return hbValChip(s,result);}
     if(!result){return ['Not checked','run-skipped'];}
     if(result.revision!==s.revision){return ['Plan changed: preview again','run-skipped'];}
     if(result.failed){return ['Failed','run-failed'];}
@@ -6105,11 +6131,22 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     openMigrateDialog({title:'Apply: '+step.title,understand:'I understand these changes are made on the listed computers now',path:'/api/hvbuild/apply',field:'confirm',body:{step:step.id},expected:s.plan.name,label:'Type the plan\'s name to approve',button:'Apply',paragraphs:['These changes are made, in this order, and nothing else. A computer whose list no longer matches changes nothing.'],list:items,alert:alert,after:function(){hbOpenSteps[step.id]=true;vmMarkRunning('hvbuild','hvbuilding','Applying '+step.title+'.');}});}
   // Built-in verification (rule 99): results, Fix buttons and the node
   // comparison view. Checks only read; a Fix opens the step that fixes it.
-  var hbCheckWords={pass:['Pass','run-succeeded'],warn:['Review','run-skipped'],fail:['Fail','run-failed'],skip:['Not applicable','run-canceled']};
+  var hbCheckWords={pass:['Pass','run-succeeded'],warn:['Review','run-skipped'],fail:['Fail','run-failed'],skip:['Not applicable','run-canceled'],expected:['Expected before join','run-canceled']};
+  // Cluster validation keeps Microsoft's levels: a warning is Warning, a
+  // finding of a run made before a node joined is Old (greyed, not counted).
+  function hbWordsFor(r){if(r.old){return ['Old','run-canceled'];}if(r.id==='validation'&&r.status==='warn'){return ['Warning','run-skipped'];}if(r.id==='validation'&&r.status==='fail'){return ['Needs fixing','run-failed'];}return hbCheckWords[r.status]||hbCheckWords.fail;}
+  function hbValHeadline(run){var h='';vmArr(run&&run.results).some(function(r){if(r.headline){h=r.headline;return true;}return false;});return h;}
+  // The report opens inside the application at a test's section, read only.
+  function hbValOpen(section){var d=byId('hbValDialog'),f=byId('hbValFrame');f.src='/api/hvbuild/validationreport?token='+encodeURIComponent(token)+'&t='+Date.now()+(section?'#'+encodeURIComponent(section):'');actShow(d,true);}
+  function hbValOpenFile(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}
+  // Warnings of the latest current validation run, not yet reviewed.
+  function hbValState(s){var run=hbCheckRun(s,'validate');if(!run||run.error||!s.plan){return null;}var res=vmArr(run.results).filter(function(r){return r.id==='validation';}),cur=res.filter(function(r){return !r.old;});
+    var st={run:run,headline:hbValHeadline(run),fail:cur.filter(function(r){return r.status==='fail';}).length,warn:cur.filter(function(r){return r.status==='warn';}).length,expected:cur.filter(function(r){return r.status==='expected';}).length,old:res.length-cur.length,key:'hbval:'+s.plan.name+'|'+run.at};
+    st.reviewed=!st.warn||!!(place.info&&place.info[st.key]);return st;}
   function hbCheckGated(s,step){return vmArr(s.checkCatalog).some(function(c){return vmArr(c.gates).some(function(g){return g.step===step;});});}
   function hbCheckRun(s,key){var c=s.checks;return c&&c.runs?c.runs[key]||null:null;}
-  function hbCheckChip(run){if(!run){return null;}if(run.error){return ['Checks could not run','run-failed'];}var n=run.counts||{};if(run.worst==='fail'){return [(n.fail||0)+' check'+(n.fail===1?'':'s')+' failed','run-failed'];}if(run.worst==='warn'){return [(n.warn||0)+' to review','run-skipped'];}if(run.worst==='pass'){return ['Checks passed','run-succeeded'];}return null;}
-  function hbCheckSummary(run){if(!run){return '';}if(run.error){return 'The checks could not run: '+run.error;}var n=run.counts||{},parts=[(n.pass||0)+' passed'];if(n.warn){parts.push(n.warn+' to review');}if(n.fail){parts.push(n.fail+' failed');}if(n.skip){parts.push(n.skip+' not applicable');}return parts.join(', ')+'. Read '+fmtWhen(run.at)+'.';}
+  function hbCheckChip(run){if(!run){return null;}if(run.error){return ['Checks could not run','run-failed'];}var n=run.counts||{};if(run.worst==='fail'){return [(n.fail||0)+' check'+(n.fail===1?'':'s')+' failed','run-failed'];}if(run.worst==='warn'){return [(n.warn||0)+' to review','run-skipped'];}if(run.worst==='expected'){return ['Expected before join','run-canceled'];}if(run.worst==='pass'){return ['Checks passed','run-succeeded'];}return null;}
+  function hbCheckSummary(run){if(!run){return '';}if(run.error){return 'The checks could not run: '+run.error;}var rs=vmArr(run.results),hl=rs.length&&rs.every(function(r){return r.id==='validation';})?hbValHeadline(run):'';if(hl){return hl+(/[.:]$/.test(hl)?' ':'. ')+'Read '+fmtWhen(run.at)+'.';}var n=run.counts||{},parts=[(n.pass||0)+' passed'];if(n.expected){parts.push(n.expected+' expected before join');}if(n.warn){parts.push(n.warn+' to review');}if(n.fail){parts.push(n.fail+' failed');}var olds=rs.filter(function(r){return r.old;}).length;if(n.skip-olds>0){parts.push((n.skip-olds)+' not applicable');}if(olds){parts.push(olds+' old, from a validation run before a node joined');}return parts.join(', ')+'. Read '+fmtWhen(run.at)+'.';}
   function hbFixFor(r,s){var f=r.fixId&&s.checkFixes?s.checkFixes[r.fixId]:null;return f||null;}
   function hbDoFix(r,s,evidenceRow){var f=hbFixFor(r,s);if(!f){return;}
     if(f.kind==='guidance'){if(evidenceRow){evidenceRow.classList.remove('hidden');}return;}
@@ -6124,15 +6161,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     hbShowPage(5,false);hbOpenSteps[step]=true;hbPreview(step);var row=document.querySelector('[data-hb-step="'+step+'"]');if(row&&row.scrollIntoView){row.scrollIntoView({block:'nearest'});}}
   function hbChecksTable(results,s,key){
     var t=el('table','vm-table hb-check-table');t.setAttribute('data-hb-checks',key||'');var hd=el('tr');[['','hb-cs'],['Check',''],['Computer',''],['Expected',''],['Found',''],['','hb-cfix']].forEach(function(h){var th=el('th',h[1],h[0]);hd.appendChild(th);});t.appendChild(hd);
-    var last='';results.slice().sort(function(a,b){var o={fail:0,warn:1,pass:2,skip:3};return (o[a.status]-o[b.status])||((a.number||0)-(b.number||0));}).forEach(function(r){
-      var w=hbCheckWords[r.status]||hbCheckWords.fail,tr=el('tr');tr.setAttribute('data-hb-check',r.id);tr.setAttribute('data-hb-status',r.status);
-      var c0=el('td','hb-cs');c0.appendChild(el('span','run-chip '+w[1],w[0]));tr.appendChild(c0);
-      tr.appendChild(el('td','',(r.number?r.number+'. ':'')+(r.title||r.id)+(r.item?': '+r.item:'')));tr.appendChild(el('td','selectable',r.target||''));tr.appendChild(el('td','selectable',r.expected||''));tr.appendChild(el('td','selectable',r.actual||''));
+    var last='';results.slice().sort(function(a,b){var o={fail:0,warn:1,expected:2,pass:3,skip:4};return ((a.old?5:0)-(b.old?5:0))||((o[a.status]||0)-(o[b.status]||0))||((a.number||0)-(b.number||0));}).forEach(function(r){
+      var w=hbWordsFor(r),tr=el('tr',r.old?'hb-old':'');tr.setAttribute('data-hb-check',r.id);tr.setAttribute('data-hb-status',r.old?'old':r.status);
+      var c0=el('td','hb-cs'),chip=el('span','run-chip '+w[1],w[0]);if(r.old){chip.title=r.old;}c0.appendChild(chip);tr.appendChild(c0);
+      var ct=el('td','',(r.number?r.number+'. ':'')+(r.title||r.id)+(r.item?': '+r.item:''));
+      if(r.test||r.section){var tl=el('span','hb-ctest',r.test?'Test: '+r.test:'');var sb=hbButton(r.section?'Open its section':'Open full report','',function(){if(r.section){hbValOpen(r.section);}else{hbValOpen('');}});sb.setAttribute('data-hb-val-section',r.section||'');tl.appendChild(sb);ct.appendChild(tl);}
+      if(r.old){ct.appendChild(el('span','hb-ctest',r.old));}
+      tr.appendChild(ct);tr.appendChild(el('td','selectable',r.target||''));tr.appendChild(el('td','selectable',r.expected||''));tr.appendChild(el('td','selectable',r.actual||''));
       var cf=el('td','hb-cfix'),ev=null,f=hbFixFor(r,s);var evidence=vmArr(r.evidence).filter(function(x){return x;});
-      if(evidence.length){ev=el('tr','hb-ev-row'+(r.status==='fail'||r.status==='warn'?'':' hidden'));var td=el('td');td.colSpan=6;var ul=el('ul','hb-ev');evidence.forEach(function(x){ul.appendChild(el('li','selectable',x));});td.appendChild(ul);ev.appendChild(td);}
+      if(evidence.length||vmArr(r.caps).length){ev=el('tr','hb-ev-row'+((r.status==='fail'||r.status==='warn')&&!r.old?'':' hidden'));var td=el('td');td.colSpan=6;var ul=el('ul','hb-ev');evidence.forEach(function(x){ul.appendChild(el('li','selectable',x));});td.appendChild(ul);if(vmArr(r.caps).length){td.appendChild(hbCapsTable(r.caps));}ev.appendChild(td);}
       if(f&&r.status!=='pass'&&r.status!=='skip'){var b=hbButton(f.kind==='guidance'?'What to do':'Fix\u2026','',function(){hbDoFix(r,s,ev);});b.setAttribute('data-hb-fix',r.fixId);b.title=f.title;if(f.kind!=='guidance'&&vmLocked()){b.disabled=true;}cf.appendChild(b);}
       else if(ev&&ev.classList.contains('hidden')){var more=hbButton('Evidence','',function(){ev.classList.toggle('hidden');});cf.appendChild(more);}
       tr.appendChild(cf);t.appendChild(tr);if(ev){t.appendChild(ev);}});
+    return t;}
+  // The processor capability comparison: each setting per computer, the
+  // values that differ from the existing nodes highlighted.
+  function hbCapsTable(caps){var cols=[];caps.forEach(function(c){Object.keys(c.values||{}).forEach(function(k){if(cols.indexOf(k)<0){cols.push(k);}});});
+    var t=el('table','vm-table hb-caps');t.setAttribute('data-hb-caps','');t.setAttribute('data-nosort','');var hd=el('tr');hd.appendChild(el('th','','Setting'));hd.appendChild(el('th','','Where'));cols.forEach(function(c){hd.appendChild(el('th','',c));});t.appendChild(hd);
+    caps.forEach(function(c){var tr=el('tr');tr.setAttribute('data-hb-cap',c.key);if(vmArr(c.differs).length){tr.setAttribute('data-differs','');}tr.appendChild(el('td','',c.title||c.key));tr.appendChild(el('td','',c.where==='bios'?'BIOS':'Windows'));cols.forEach(function(k){var d=vmArr(c.differs).indexOf(k)>=0,td=el('td','selectable'+(d?' differs':''),(c.values||{})[k]||'');if(d){td.title='Differs from the existing nodes';}tr.appendChild(td);});t.appendChild(tr);});
     return t;}
   function hbChecksBox(run,s,key,label){var d=keepOpen(document.createElement('details'),'hbchk:'+key,run.worst==='fail'||!!run.error);d.className='hb-checks';d.setAttribute('data-hb-checkbox',key);var sum=document.createElement('summary');sum.textContent=label+': '+hbCheckSummary(run);d.appendChild(sum);if(run.error){d.appendChild(el('div','hb-why hb-warn',run.error));}if(vmArr(run.results).length){d.appendChild(hbChecksTable(vmArr(run.results),s,key));}return d;}
   // The newest result of every check, computer and item across runs.
@@ -6179,11 +6225,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     vmArr(s.steps).forEach(function(step,index){var r=s.results&&s.results[step.id];if(next<0&&hbStepChip(step,r,s,hbWaits(step,s))[0]!=='Done'){next=index;}});
     vmArr(s.steps).forEach(function(step,index){var result=s.results&&s.results[step.id],waits=hbWaits(step,s),chip=hbStepChip(step,result,s,waits),crun=hbCheckRun(s,step.id);
       // A check that failed for this revision decides the step's status.
-      if(crun&&crun.revision===s.revision&&(crun.worst==='fail'||crun.error)&&!waits){chip=crun.phase==='pre'?['Blocked by a check','run-failed']:['Check failed','run-failed'];}
+      if(step.id!=='validate'&&crun&&crun.revision===s.revision&&(crun.worst==='fail'||crun.error)&&!waits){chip=crun.phase==='pre'?['Blocked by a check','run-failed']:['Check failed','run-failed'];}
       var li=el('li','hb-step'+(index===next?' current':'')+(s.live&&s.live.step===step.id?' running':''));li.setAttribute('data-hb-step',step.id);var head=el('div','hb-step-head');head.appendChild(el('span','hb-step-number',String(index+1)));var title=el('strong','',step.title);title.appendChild(el('span','vm-step-where',hbWhereText[step.where]||''));head.appendChild(title);var nx=el('span','hb-next-tag','Next');if(index!==next){nx.style.visibility='hidden';}head.appendChild(nx);head.appendChild(el('span','run-chip '+chip[1],chip[0]));li.appendChild(head);
       // The reason on the row itself, one line: what it waits for or what
       // blocks it (the full list is in the preview below).
       var reason='';if(waits){reason='Waits for step '+waits.n+' ('+waits.title+'): '+waits.reason;}else if(result&&result.revision===s.revision&&chip[0]==='Blocked'){reason=hbFirstBlock(result);}else if(chip[0]==='Check failed'||chip[0]==='Blocked by a check'){var ff=vmArr(crun.results).filter(function(r){return r.status==='fail';})[0];reason=crun.error||(ff?(ff.title||ff.id)+(ff.item?' ('+ff.item+')':'')+' on '+ff.target+': found '+ff.actual+', expected '+ff.expected:'');}
+      var val=step.id==='validate'?hbValState(s):null;
+      if(step.id==='validate'&&!waits&&!reason){reason=hbValReason(s,result);if(!reason&&val&&val.old&&!val.fail&&!val.warn){reason=val.headline;}if(reason){reason=reason.charAt(0).toUpperCase()+reason.slice(1);}}
+      // A later step is approved only once validation has nothing that
+      // needs fixing and its warnings were reviewed.
+      var valGate='';if(step.id!=='validate'&&vmArr(s.steps).some(function(x,i){return x.id==='validate'&&i<index;})){var vv=hbValState(s);if(vv&&vv.run.revision===s.revision){if(vv.fail){valGate='Validate the cluster has '+vv.fail+' finding'+(vv.fail===1?'':'s')+' that need fixing. Fix them and validate again.';}else if(!vv.reviewed){valGate='Review the warnings of Validate the cluster first and tick I\u2019ve reviewed these.';}}}
       var rl=el('div','hb-step-reason'+(reason?'':' hidden'),reason);rl.setAttribute('data-hb-reason',step.id);li.appendChild(rl);
       li.appendChild(el('div','migrate-help',step.detail+(hbDirty?' (as last saved)':'')));
       // A stale "missing" line is never shown as current: with unsaved
@@ -6192,11 +6243,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(s.live&&s.live.step===step.id){li.appendChild(hbLiveBox(s.live));}
       var row=el('div','hb-actions'),pv=hbButton(hbDirty?'Save and preview':'Preview','',function(){hbPreview(step.id);});pv.setAttribute('data-hb-preview',step.id);pv.disabled=locked||(!!step.missing&&!hbDirty);row.appendChild(pv);
       var ok=!!(result&&result.mode==='preview'&&result.approvable&&result.revision===s.revision&&!hbDirty);
-      var ap=hbButton('Approve and apply\u2026','',function(){hbApply(step,result,s);},'primary-button');ap.setAttribute('data-hb-apply',step.id);ap.disabled=locked||!ok;row.appendChild(ap);
+      var ap=hbButton('Approve and apply\u2026','',function(){hbApply(step,result,s);},'primary-button');ap.setAttribute('data-hb-apply',step.id);ap.disabled=locked||!ok||!!valGate;if(valGate){offWhy(ap,valGate);}row.appendChild(ap);
       var vf=hbButton(s.verifying&&s.verifyStep===step.id?'Verifying\u2026':'Verify','',function(){hbVerify(step.id);});vf.setAttribute('data-hb-verify',step.id);vf.disabled=!!s.verifying||!hbCheckGated(s,step.id)||!!(s.live);if(!hbCheckGated(s,step.id)){vf.title='No built-in check applies to this step.';}row.appendChild(vf);
-      if(result&&result.reportPath){row.appendChild(hbButton('Open validation report','',function(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}));}
+      if(step.id==='validate'&&(val||(result&&result.reportPath))){var fr=hbButton('Open full report','',hbValOpenFile);fr.setAttribute('data-hb-val-full','');row.appendChild(fr);}
+      else if(result&&result.reportPath){row.appendChild(hbButton('Open validation report','',hbValOpenFile));}
+      if(step.id==='validate'&&val){var again=hbButton(val.old?'Run validation again':'Validate again','',function(){hbPreview('validate');});again.setAttribute('data-hb-val-again','');again.disabled=locked;row.appendChild(again);}
       if(result&&result.storageReportPath){row.appendChild(hbButton('Open storage test report','',function(){request('POST','/api/open',{kind:'hvbuildstoragereport'},function(err){if(err){notice(err,true);}});}));}
       li.appendChild(row);
+      if(step.id==='validate'&&val){if(val.headline){var vh=el('div','hb-val-head',val.headline);vh.setAttribute('data-hb-val-headline','');li.appendChild(vh);}
+        if(val.warn&&val.run.revision===s.revision){var rv=el('label','hb-val-review vm-check'),cb=document.createElement('input');cb.type='checkbox';cb.checked=val.reviewed;cb.setAttribute('data-hb-val-reviewed','');cb.addEventListener('change',function(){if(!place.info){place.info={};}if(cb.checked){place.info[val.key]=1;}else{delete place.info[val.key];}placeSave();var hs=hbState();if(hs){hbRenderSteps(hs);}});rv.appendChild(cb);rv.appendChild(document.createTextNode(' I\u2019ve reviewed these '+val.warn+' warning'+(val.warn===1?'':'s')+'. Expected-before-join rows need nothing.'));li.appendChild(rv);}}
       if(crun){li.appendChild(hbChecksBox(crun,s,step.id,crun.phase==='pre'?'Checks before this step':crun.phase==='post'?'Checks after this step':'Verified'));}
       if(result){var det=document.createElement('details');det.className='hb-result';det.open=!!hbOpenSteps[step.id];det.addEventListener('toggle',function(){hbOpenSteps[step.id]=det.open;});var sum=document.createElement('summary');sum.textContent=(result.mode==='preview'?(result.auto?'Checked again by itself':'Preview'):'Applied')+' '+fmtClock(result.at,{seconds:true});det.appendChild(sum);
         if(result.live&&!(s.live&&s.live.step===step.id)){det.appendChild(hbLiveBox(result.live));}
@@ -6266,6 +6321,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('hbReportPdf').addEventListener('click',function(){request('POST','/api/open',{kind:'hvcheckreportpdf'},function(err){if(err){notice(err,true);}});});
   byId('hbVerifyStop').addEventListener('click',function(){request('POST','/api/hvbuild/verifystop',{},function(err){if(err){notice(err,true);}});});
   byId('hbOpenReport').addEventListener('click',function(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});});
+  byId('hbValClose').addEventListener('click',function(){actShow(byId('hbValDialog'),false);});
+  byId('hbValOpenFile').addEventListener('click',hbValOpenFile);
   byId('hbOpenFolder').addEventListener('click',function(){request('POST','/api/open',{kind:'hvbuildfolder'},function(err){if(err){notice(err,true);}});});
   function renderConvert(state){
     var c=state.convert||{};cvBuildFormats(c.formats);

@@ -68,6 +68,15 @@ type hvCheckIdentity struct {
 	// BootTime is the last boot, read through a WSMan CIM session
 	// (yyyy-MM-ddTHH:mm:ss, the computer's own time).
 	BootTime string `json:"bootTime"`
+	// Caps are the processor capability settings cluster validation's
+	// processor findings are compared on (rule 191): virtualization-based
+	// security, memory integrity, Credential Guard, the hypervisor
+	// scheduler, the speculation overrides, the Virtualization key and how
+	// many VMs use processor compatibility or nested virtualization. Read
+	// only; a value that could not be read is left out.
+	Caps map[string]string `json:"caps,omitempty"`
+	// Hotfixes are the installed update IDs, for comparing update levels.
+	Hotfixes []string `json:"hotfixes,omitempty"`
 }
 
 type hvCheckISCSI struct {
