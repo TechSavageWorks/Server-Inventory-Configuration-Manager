@@ -184,16 +184,7 @@ const connCacheFor = 90 * time.Second
 func newConnManager(path string, store connCredStore) *connManager {
 	m := &connManager{path: path, store: store, views: map[string]swView{}, viewErr: map[string]string{}, viewAt: map[string]time.Time{}, sent: map[string][]string{}, snaps: map[string]sanSnapshot{}, snapErr: map[string]string{}, pending: map[string]sanPreview{}, readFrom: map[string]string{}}
 	m.readSwitch = swReadSwitch
-	m.openArray = func(a connArray, password string) (sanArray, error) {
-		adapter, ok := sanAdapterByID(a.Vendor)
-		if !ok {
-			return nil, errors.New("pick the array in the list")
-		}
-		if a.Vendor != "me" {
-			return nil, fmt.Errorf("this app cannot read %s arrays yet", adapter.Label)
-		}
-		return newSanME(a.Host, a.User, password, a.Thumbprint), nil
-	}
+	m.openArray = sanOpenArray
 	m.detect = sanDetect
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &m.settings)

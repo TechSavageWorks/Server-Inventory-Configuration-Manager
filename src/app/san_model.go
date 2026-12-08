@@ -90,6 +90,9 @@ type sanAdapterDef struct {
 	// render fills a step's Command and Path for this array; nil means the
 	// steps are shown for the operator to make on the array's own console.
 	render func(sanStep) sanStep
+	// console names where or how to make a step on the array's own console,
+	// for families without render; it is shown only, never sent.
+	console func(sanStep) string
 }
 
 // sanDetectID is the list entry that finds the array family by itself.
@@ -100,9 +103,14 @@ var sanAdapters = []sanAdapterDef{
 	{ID: "me", Label: "Dell PowerVault ME4 / ME5, HPE MSA", Ready: true, Transport: "iscsi,fc,sas",
 		Caps:   sanCaps{Read: true, CreateHost: true, SetNickname: true, MapToHost: true, AddHostToGroup: true, NeedsHostMapBeforeGroup: true, LUNPerHostOrGroup: true, SupportsGroups: true},
 		render: sanRenderME},
-	{ID: "nimble", Label: "HPE Nimble / Alletra 5000 and 6000", Transport: "iscsi,fc"},
-	{ID: "powerstore", Label: "Dell PowerStore", Transport: "iscsi,fc,nvme"},
-	{ID: "pure", Label: "Pure Storage FlashArray", Transport: "iscsi,fc,nvme"},
+	// Nimble, PowerStore and Pure read through their vendors' published REST
+	// APIs (san_adapters.go) and have no render: their steps are a checklist.
+	{ID: "nimble", Label: "HPE Nimble / Alletra 5000 and 6000", Ready: true, Transport: "iscsi,fc",
+		Caps: sanCaps{Read: true, CreateHost: true, AddInitiator: true, MapToHost: true, LUNPerHostOrGroup: true}, console: sanConsoleNimble, Note: "Read only for now; changes are listed as steps to make on the array's own console."},
+	{ID: "powerstore", Label: "Dell PowerStore", Ready: true, Transport: "iscsi,fc,nvme", console: sanConsolePowerStore,
+		Caps: sanCaps{Read: true, CreateHost: true, AddInitiator: true, MapToHost: true, MapToGroup: true, AddHostToGroup: true, SupportsGroups: true}, Note: "Read only for now; changes are listed as steps to make on the array's own console."},
+	{ID: "pure", Label: "Pure Storage FlashArray", Ready: true, Transport: "iscsi,fc,nvme", console: sanConsolePure,
+		Caps: sanCaps{Read: true, CreateHost: true, AddInitiator: true, MapToHost: true, MapToGroup: true, AddHostToGroup: true, SupportsGroups: true}, Note: "Read only for now; changes are listed as steps to make on the array's own console."},
 	{ID: "ontap", Label: "NetApp ONTAP (block)", Transport: "iscsi,fc,nvme"},
 	{ID: "unity", Label: "Dell Unity", Transport: "iscsi,fc"},
 	{ID: "sc", Label: "Dell SC / Compellent (through DSM)", Transport: "iscsi,fc,sas"},
@@ -960,6 +968,9 @@ func sanMappingDifferences(snap sanSnapshot, host sanHost, want map[string]sanMa
 // sanRenderStep has the adapter fill the step's command and API call.
 func sanRenderStep(adapter sanAdapterDef, step sanStep) sanStep {
 	if adapter.render == nil {
+		if adapter.console != nil {
+			step.Command, step.Path = adapter.console(step), ""
+		}
 		return step
 	}
 	return adapter.render(step)
