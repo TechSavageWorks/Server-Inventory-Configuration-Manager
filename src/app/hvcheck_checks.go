@@ -1002,6 +1002,11 @@ func hvCheckValidationRun(in *hvCheckInput) []hvCheckResult {
 	if strings.TrimSpace(report) == "" {
 		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckSkip, "", "No validation report yet", "")}
 	}
+	if in.ValidationStale != "" {
+		// A report made for other nodes never counts for this plan, and a
+		// read-only Verify never makes it count again: validate must run.
+		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckSkip, "A validation of the nodes in the plan now", in.ValidationStale, "")}
+	}
 	parsed := hvValParse(report)
 	ctx := hvValContextFor(in)
 	findings := hvValJudge(parsed, ctx)

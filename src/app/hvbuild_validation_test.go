@@ -339,3 +339,27 @@ func TestValidationIsNotAgedByACLIUSRWarningOnAMember(t *testing.T) {
 		t.Fatalf("a node reported as not a member and now a member: %v", got)
 	}
 }
+
+// A report made for other nodes never counts again after a plan change,
+// even when a read-only Verify reads it with the new plan revision.
+func TestValidationReportForOtherNodesNeverCounts(t *testing.T) {
+	plan := hvCheckTestPlan()
+	key := hvValNodeKey(plan)
+	if hvValReportStale(key, plan) != "" || hvValReportStale("", plan) != "" {
+		t.Fatal("a report of the same nodes, or one kept before keys, was called stale")
+	}
+	changed := plan
+	changed.Nodes = append(append([]hvBuildNode{}, plan.Nodes...), hvBuildNode{Name: "HV-HOST09"})
+	stale := hvValReportStale(key, changed)
+	if stale == "" {
+		t.Fatal("a report made before a node was added still counts")
+	}
+	in := hvCheckTestInput()
+	in.Plan = changed
+	in.ValidationReport = hvValFixture
+	in.ValidationStale = stale
+	got := hvCheckRun(t, "validation", in)
+	if len(got) != 1 || got[0].Status != hvCheckSkip || got[0].Old != "" {
+		t.Fatalf("a stale report produced results: %+v", got)
+	}
+}

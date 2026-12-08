@@ -228,6 +228,7 @@ type hvBuildRuntime struct {
 	failed         bool
 	folder         string
 	report         string
+	reportNodes    string
 	storageReport  string
 	serial         uint64
 	// live is the apply running now; liveComputer the computer whose
@@ -786,7 +787,7 @@ func (a *application) handleHVBuildSave(response http.ResponseWriter, request *h
 	if previous != nil && !strings.EqualFold(previous.Name, plan.Name) {
 		a.hvBuild.results = nil
 		a.hvBuild.facts = nil
-		a.hvBuild.folder, a.hvBuild.report, a.hvBuild.storageReport = "", "", ""
+		a.hvBuild.folder, a.hvBuild.report, a.hvBuild.reportNodes, a.hvBuild.storageReport = "", "", "", ""
 	}
 	a.hvBuild.plan = &plan
 	a.hvBuild.serial++
@@ -832,7 +833,7 @@ func (a *application) handleHVBuildOpen(response http.ResponseWriter, request *h
 	}
 	a.hvBuild.plan = &plan
 	a.hvBuild.results, a.hvBuild.facts = nil, nil
-	a.hvBuild.folder, a.hvBuild.report, a.hvBuild.storageReport = "", "", ""
+	a.hvBuild.folder, a.hvBuild.report, a.hvBuild.reportNodes, a.hvBuild.storageReport = "", "", "", ""
 	a.hvBuild.message, a.hvBuild.failed = "Opened plan "+plan.Name+".", false
 	a.hvBuild.serial++
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
@@ -1418,6 +1419,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			if result.ReportPath != "" {
 				a.mu.Lock()
 				a.hvBuild.report = result.ReportPath
+				a.hvBuild.reportNodes = hvValNodeKey(plan)
 				a.mu.Unlock()
 			}
 			if text := a.hvCheckPostGate(context.Background(), plan, step, result, user, password); text != "" {
@@ -1432,6 +1434,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			a.hvBuild.results[step.ID] = result
 			if result.ReportPath != "" {
 				a.hvBuild.report = result.ReportPath
+				a.hvBuild.reportNodes = hvValNodeKey(plan)
 			}
 			if result.StorageReportPath != "" {
 				a.hvBuild.storageReport = result.StorageReportPath

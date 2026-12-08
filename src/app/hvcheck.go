@@ -116,6 +116,9 @@ type hvCheckInput struct {
 	ValidationReport string
 	// ValidationReportAt is when that report was written (the file's time).
 	ValidationReportAt time.Time
+	// ValidationStale says why the report no longer counts: it was made
+	// for other nodes than the plan holds now (hvValReportStale).
+	ValidationStale string
 	// LiveMigration is what the live migration test reported (check 16).
 	LiveMigration *hvCheckLMResult
 	Now           time.Time

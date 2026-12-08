@@ -98,6 +98,7 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 	a.mu.Lock()
 	record := a.hvCheckRecordLocked()
 	report := a.hvBuild.report
+	reportNodes := a.hvBuild.reportNodes
 	if record != nil {
 		in.BootBefore = record.BootBefore
 	}
@@ -108,6 +109,7 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 			if info, err := os.Stat(report); err == nil {
 				in.ValidationReportAt = info.ModTime()
 			}
+			in.ValidationStale = hvValReportStale(reportNodes, plan)
 		}
 	}
 	if step != hvCheckStepRead && step != hvCheckStepAll && step != "" && step != "restart" {

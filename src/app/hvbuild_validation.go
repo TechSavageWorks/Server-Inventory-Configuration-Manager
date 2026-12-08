@@ -1146,3 +1146,28 @@ func hvValViewPage(report string) string {
 	}
 	return style + page
 }
+
+// hvValNodeKey names what a validation report was made for: the cluster
+// and the plan's active nodes, in lower case and sorted, so a report
+// stops counting once a node is added, removed or renamed.
+func hvValNodeKey(plan hvBuildPlan) string {
+	active := hvBuildActive(plan)
+	names := []string{}
+	for _, node := range active.Nodes {
+		if name := strings.ToLower(strings.TrimSpace(node.Name)); name != "" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return strings.ToLower(strings.TrimSpace(plan.Cluster.Name)) + "|" + strings.Join(names, ",")
+}
+
+// hvValReportStale says why the kept report no longer counts for plan, or
+// "" when it was made for the same cluster and nodes. An empty key is a
+// report kept before keys were recorded and is trusted as before.
+func hvValReportStale(key string, plan hvBuildPlan) string {
+	if key == "" || key == hvValNodeKey(plan) {
+		return ""
+	}
+	return "The last validation ran for other nodes than the plan holds now: run Validate the cluster again"
+}
