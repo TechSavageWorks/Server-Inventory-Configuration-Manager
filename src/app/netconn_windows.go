@@ -51,6 +51,7 @@ func (a *application) sanContextFor() sanContext {
 	if a.hvBuild.plan != nil {
 		plan := hvBuildActive(*a.hvBuild.plan)
 		ctx.Plan = plan.Name
+		ctx.Transport = plan.Storage.Kind
 		ctx.Reference = a.sanReferenceLocked(plan)
 		if plan.Existing != nil {
 			for _, member := range plan.Existing.Members {
@@ -86,6 +87,11 @@ func (a *application) sanContextFor() sanContext {
 			item := sanContextNode{Label: hvBuildNodeLabel(node, index), Node: node.Name}
 			if node.Computer != "" {
 				item.Node = node.Computer
+			}
+			if plan.Storage.Kind == "fc" {
+				item.Why = sanFCManualText(item.Label)
+				ctx.Nodes = append(ctx.Nodes, item)
+				continue
 			}
 			initiators := a.sanNodeInitiatorsLocked(node)
 			if len(initiators) == 0 {
@@ -180,6 +186,9 @@ func (a *application) sanJoinFor(label string) (sanJoinRequest, error) {
 	for _, node := range ctx.Nodes {
 		if !strings.EqualFold(node.Label, label) && !strings.EqualFold(node.Node, label) {
 			continue
+		}
+		if ctx.Transport == "fc" {
+			return sanJoinRequest{}, errors.New(sanFCManualText(node.Label))
 		}
 		if len(node.Initiators) == 0 {
 			return sanJoinRequest{}, errors.New("The node's iSCSI initiator name is not known yet. Read nodes first, or start its iSCSI service.")

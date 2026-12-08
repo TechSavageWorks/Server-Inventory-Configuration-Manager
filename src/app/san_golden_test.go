@@ -258,3 +258,18 @@ func TestSANLogsOneLinePerRequestWithoutSecrets(t *testing.T) {
 		t.Fatalf("the card must carry what was read and detected: %+v", st.Arrays)
 	}
 }
+
+// A Fibre Channel plan never prepares the array with a node's iSCSI name:
+// its node lines offer no steps and say to map the ports by hand.
+func TestSANGoldenFibreChannelPlanOffersNoPrepareSteps(t *testing.T) {
+	snap, ctx := sanGoldenME4(), sanGoldenContext()
+	ctx.Transport = "fc"
+	an := sanAnalyze(snap, ctx)
+	if len(an.Nodes) != 1 {
+		t.Fatalf("nodes = %+v", an.Nodes)
+	}
+	st := an.Nodes[0]
+	if st.CanApply || st.State != "noinitiator" || !strings.Contains(st.Text, "Fibre Channel") {
+		t.Fatalf("FC node status = %+v", st)
+	}
+}

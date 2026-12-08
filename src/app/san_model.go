@@ -492,6 +492,15 @@ type sanContext struct {
 	// discovery reads; VMwareWWNs their datastores' device IDs.
 	VMwareInitiators []string `json:"vmwareInitiators"`
 	VMwareWWNs       []string `json:"vmwareWwns"`
+	// Transport is the plan's storage kind (none, iscsi or fc). Preparing
+	// the array is offered only for iSCSI plans: Fibre Channel ports are
+	// not used yet, so a node's iSCSI name must never stand in for them.
+	Transport string `json:"transport,omitempty"`
+}
+
+// sanFCManualText says why a node of a Fibre Channel plan gets no steps.
+func sanFCManualText(label string) string {
+	return label + ": this plan uses Fibre Channel. Preparing the array is offered for iSCSI plans only, so give this node's Fibre Channel ports the cluster's volumes on the array's own console, then read it again."
 }
 
 type sanClusterDisk struct {
@@ -758,6 +767,10 @@ func sanHostByNames(snap sanSnapshot, members []string) (sanHost, bool) {
 // the array, with the steps that would give it the cluster's access.
 func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, haveRef bool, ctx sanContext, n sanContextNode, blocked, incomplete string) sanNodeStatus {
 	st := sanNodeStatus{Label: n.Label, Node: n.Node}
+	if ctx.Transport == "fc" {
+		st.State, st.Text = "noinitiator", sanFCManualText(n.Label)
+		return st
+	}
 	if len(n.Initiators) == 0 {
 		st.State, st.Text = "noinitiator", n.Label+": its initiator name is not known yet. "+vmNonEmpty(n.Why, "Read nodes in step 2 first.")
 		return st
