@@ -1,6 +1,14 @@
+## Release preparation for 3.5.22
+
+Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
+
 ## Release preparation for 3.5.21
 
 Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
+## Storage array families and node check (unreleased, AGENTS rule 97)
+
+Second part of the owner's storage connector spec (8 December 2026). Pure Storage FlashArray (REST 2.x, password or API token), HPE Nimble/Alletra 5000 and 6000 (REST v1 tokens, port 5392) and Dell PowerStore (REST, Basic) are read into the same array model as the ME4/ME5 and offered as "(not field-tested)"; Dell Unity and the rest stay "(not yet)". This app changes nothing on those three: their steps are a checklist with each step's console command and Check again, and apply is refused on the server. A node that is ready offers Check <node> sees the disks, which runs the storage step's built-in checks and changes nothing. The demo answers those families the same way. Tests: `go test -run SAN ./src/app` (`san_adapters_test.go`, fixtures from each family's public API documentation) and the workspace check "the storage array card shows what it read". Not field-validated on any real Pure, Nimble or PowerStore array.
 
 ## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
 
@@ -412,9 +420,21 @@ New tool **Backups and identity** (AGENTS.md rule 100, owner's verification spec
 
 For 3.4.0 (released by the "Build verification checks into Build Hyper-V hosts" thread). Build Hyper-V hosts writes each node's Windows Setup answer ISO (Autounattend.xml, SetupComplete.cmd, FirstBoot.ps1) from the plan and the saved ESXi layout, previewed with secrets masked and built only after approval; the domain join is an offline join made with djoin.exe on the admin computer; the Windows ISO's SHA-256 is checked; optionally the iDRAC or iLO attaches both ISOs over Redfish, boots once from CD/DVD and powers on or restarts gracefully only when chosen. AGENTS.md rule 98. Tests: `go test ./...` (Linux) passes; the workspace check "a node's answer ISO" and every Build Hyper-V hosts check pass in Chromium. Not field-validated: Windows Setup with the answer ISO on real hardware, the offline join on a real domain, and Redfish against real iDRAC 9 and iLO 5/6.
 
+## Storage array connector repair — 2026-12-08
+
+Field incident on 3.5.17 (a Dell ME4 at a client, Build Hyper-V hosts joining a cluster): the vendor lists were empty and "Done." showed with nothing read. AGENTS.md rule 97 (repair paragraph). The vendor lists always fill (Detect first, unbuilt families "(not yet)"), detection probes without an account, the card shows the summary, host groups and volumes with the cluster's group and its disks matched by WWN, and each new node gets a status line and "Prepare the array for <node>…" (preview, the plan's name to approve, read again). Volumes mapped to VMware are never offered and block the join when the cluster group holds one. One log line per request, never a secret.
+
+What is tested where:
+- Fixture-tested only: Dell PowerVault ME4/ME5 and HPE MSA REST (`san_test.go`, `san_golden_test.go` with an ME4-shaped fake over TLS), detection of ME and Pure from their unauthenticated answers, the join planner and the VMware guard, the card and dialog (workspace check), and the shared-disk read's JSON shape (Go only).
+- Field-validated: nothing yet. The first real ME4 read after this release is the field check; HPE Nimble/Alletra, PowerStore, Pure, ONTAP, Unity, SC/DSM, 3PAR, TrueNAS, Synology, QNAP and Microsoft iSCSI Target are listed as not yet built.
+
 ## Switch and storage array connectors (checks 5 and 11) — 2026-11-29
 
 Owner's verification spec, capabilities 4 and 5. AGENTS.md rule 97: Build Hyper-V hosts' **Switches and storage array** panel reads switches over SSH (ProCurve, AOS-CX, IOS/IOS-XE, OS10, Junos; read commands only, exact fix commands shown) and Dell PowerVault ME4/ME5 over HTTPS; check 5 (switch ports per adapter) and check 11 (SAN host, group and mappings) plug into the check engine of rule 99. Array changes run only after a preview and approval, in the array's order (host, nickname, LUNs, group). Passwords in Windows Credential Manager. Tests: `netconn_switch_test.go`, `netconn_ssh_test.go`, `san_test.go`, `credman_windows_test.go`, workspace check "switches and the storage array". Not field-validated on real switches or arrays.
+
+2026-12-08 group mappings (3.5.20, MCHC ME4012 field report): check 11 and the array card count host group, host, initiator and default mappings, show where each volume's access comes from, give a connector warning instead of "0 volumes" when the read shows no mappings while the cluster's disks are online, and fail on a VMware datastore reachable through the group. Fixture-tested only (`san_groupmaps_test.go`, including four `show maps` shapes and a volume-group view shaped after Dell's published CLI `show maps` output); the exact JSON the MCHC ME4012 firmware returns for `show maps` is still to be confirmed on the array. Field-validated: nothing beyond the read that found the bug.
+
+2026-12-08 MPIO restart note (3.5.20): the storage step's preview says by name whether this node needs a restart before MPIO claims its disks, or that no restart is needed; After-Apply and Verify (checks 9, 10) say "MPIO hasn't claimed the disks yet" and offer the restart step only for a node not in a cluster or a paused, drained member; the restart step blocks an undrained member. Fixture-tested (`hvbuild_mpio_test.go`); not run on a real node yet.
 
 ## 3.3.17 published and verified — 2026-11-30
 
