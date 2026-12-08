@@ -9327,6 +9327,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(latestState){renderVMware(latestState);setConfigDisabled(!!latestState.running);}
   }
   var vmToolId='environment';
+  // Move VMs' source picker already names the server and its VM count, so its
+  // "Read N VMs" line is hidden there; kept in step whenever the tool changes.
+  function vmMessageFit(v){byId('vmwareMessage').classList.toggle('hidden',vmToolId==='movevms'&&v.status!=='connectfailed'&&/^Read \d+ VM/.test(v.message||''));}
   function setVmView(name,tool){
     vmView=name;if(tool){vmToolId=tool;}
     ['env','plan','guest','disks','failover','compare'].forEach(function(n){byId('vmView'+n.charAt(0).toUpperCase()+n.slice(1)).classList.toggle('hidden',n!==name);});
@@ -9336,7 +9339,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     pane.classList.toggle('vm-ctx-move',vmToolId==='movevms');
     pane.classList.toggle('vm-ctx-plain',vmToolId==='guest'||vmToolId==='compare'||vmToolId==='failover');
     pane.classList.toggle('vm-ctx-notarget',vmToolId==='compare'||vmToolId==='failover');
-    renderVmMoveIntro();if(latestState){renderVmBusyNotice(vmwareState()||{});syncVmReadPanels(vmwareState()||{});}
+    renderVmMoveIntro();if(latestState){vmMessageFit(vmwareState()||{});renderVmBusyNotice(vmwareState()||{});syncVmReadPanels(vmwareState()||{});}
     if(name==='env'&&vmInventory){renderVmDetail();}
   }
   // Receivers: every copy goes to one. Replication links here to set one up.
@@ -9450,7 +9453,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var badge=v.running?(v.action==='connect'||v.action==='hyperv'?'Reading':'Working'):(v.planCopy?'Plan copying':({connected:'Read',connectfailed:'Failed'}[v.status]||'Ready'));
     byId('vmwareTabBadge').textContent=badge;
     var message=byId('vmwareMessage');message.textContent=v.message||'';message.className='restore-status'+(v.status==='connectfailed'?' error':'');// Move VMs' source picker already names the server and its VM count.
-    message.classList.toggle('hidden',vmToolId==='movevms'&&v.status!=='connectfailed'&&/^Read \d+ VM/.test(v.message||''));
+    vmMessageFit(v);
     var server=byId('vmServer'),user=byId('vmUser');
     var hyperV=!!(v.summary&&v.summary.serverType==='Hyper-V host');
     if(v.server&&!hyperV&&!server.value&&document.activeElement!==server){server.value=v.server;}
