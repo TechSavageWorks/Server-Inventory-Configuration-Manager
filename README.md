@@ -3,7 +3,16 @@
 </p>
 
 <h1 align="center">Server Inventory and Migration Manager</h1>
-<p align="center"><strong>Discover servers and virtual estates, plan the move, then migrate, replicate or restore them with one portable app.</strong></p>
+
+<p align="center"><b>Discover servers and virtual estates, plan the move, then migrate, replicate or restore them with one portable app.</b></p>
+
+<p align="center">
+  <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest"><img src="https://img.shields.io/github/v/release/TechSavageWorks/Server-Inventory-Configuration-Manager?label=latest&color=1765c5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-0b1f43" alt="Windows x64">
+  <img src="https://img.shields.io/badge/target-Windows%20Server%202012%2B-0b1f43" alt="Target: Windows Server 2012 and newer">
+  <img src="https://img.shields.io/badge/portable-single%20EXE-ff8b17" alt="Portable single EXE">
+  <img src="https://img.shields.io/badge/code-signed-08b9f2" alt="Code-signed">
+</p>
 
 <p align="center">
   <a href="https://migrationmanager.techsavage3d.com/demo/"><img src="https://img.shields.io/badge/%E2%96%B6%20Try%20the%20live%20demo-in%20your%20browser-2563eb?style=for-the-badge" alt="Try the live demo in your browser" height="40"></a>
@@ -14,403 +23,106 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest">Download</a> ·
-  <a href="#getting-started">Get started</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#updates-and-settings">Updates</a> ·
-  <a href="#development">Development</a> ·
-  <a href="https://migrationmanager.techsavage3d.com/demo/">Live demo</a> ·
-  <a href="https://migrationmanager.techsavage3d.com/tour/">Feature tour</a>
+  <a href="#download">Download</a> · <a href="#getting-started">Get started</a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#updates-and-settings">Updates</a> · <a href="#development">Development</a> · <a href="docs/USER_GUIDE.md">User guide</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="All jobs and servers: every server and VM being moved or replicated, with its state, change-tracked syncs, waves and console buttons" width="900">
+  <img src="docs/images/hero.png" width="900" alt="All jobs and servers: every server and VM being moved or replicated, with its state, change-tracked syncs, waves and console buttons">
 </p>
-
-A portable **Windows x64 application** for collecting server inventory, exporting supported configurations, reviewing clear, searchable reports, restoring configuration, moving file shares to a new server, moving VMs off VMware or Hyper-V to Hyper-V, Scale Computing HyperCore, Nutanix AHV, Proxmox VE, Azure, Amazon EC2 or a physical server, converting virtual disks between VMDK, VHDX, VHD, qcow2, VDI and raw, and replicating whole running servers to their new machines until cutover.
-
-Version 3.3 brings all of that together in **Migration and replication**: **New migration** walks you from picking VMs to cutover on one set of screens, **Migration plans** keep many VMs in sync with changed-block tracking (SQL Server and domain controllers are copied in full at cutover and checked inside Windows before they count as done), **All jobs and servers** shows and acts on every server at once, and you can open a **VM console**, **roll back** a cutover, keep **production space and bandwidth protected**, **build or join a Hyper-V cluster** from the VMware data, **move SQL Server databases** with their logins and jobs, and **restore a server's roles onto a new server** with its certificates, accounts, shares and IIS sites, all from the same window.
 
 ## Features
 
-| Capture | Review | Keep working |
-| --- | --- | --- |
-| Choose inventory categories and optional configuration exports. | Start with an executive summary and visible collection issues. | Run a portable EXE with an isolated local browser interface. |
-| Search grouped categories, use presets, and save or revert your preferred scope. | Search collapsed report sections and inspect supporting exports. | Keep settings, window placement, and shortcut targets through updates. |
-| Collect available server-role details without treating missing roles as present. | Open HTML offline, print retained report data, or use Word/text outputs. | Choose when to download, install, and restart. |
-| Export DHCP, NPS, print, IIS, DNS, firewall, registry and more for recovery. | See what a package can restore onto this server, and why anything cannot. | Restore chosen configuration with a rollback copy saved first. |
-| Move file shares from an old server: files, NTFS permissions and share settings. | Check space, folders and accounts before copying, and verify after cutover. | Copy while users keep working, then cut over with one final copy. |
-| Replace a domain controller: build a new DC like the old one, promote it, move the FSMO roles and time source, repoint DNS and DHCP, and demote the old one. | Every setting is suggested from the old DC with the reason, and the domain is checked before each phase. | Keep the old DC's IP address or the new one's, schedule each phase, and roll back until the old DC is retired. |
-| Move SQL Server databases to a new SQL Server with their logins (SIDs and passwords), Agent jobs and linked servers. | Each database gets a suggested way with the reason: backup and restore, log shipping or a distributed availability group. | Test a copy, cut over now or on schedule, move a DNS alias, and roll back to the old databases. |
-| Read a vCenter, ESXi or Hyper-V inventory and check each VM for Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server. | Plan waves, map networks and storage, check the new cluster's size or cloud quota, write a runbook. | Record a VM's settings before cutover, fix it up after, and compare before and after. |
-| Read other Windows servers from this computer the way **Discovery → Servers** reads this one (choose **Other servers** at the top): type names, pick them from Active Directory, Recorded hosts or the VMs Discovery found, then read one, several or all. | Each server is checked first (remoting, administrator rights, PowerShell, free space) with a plain fix for anything missing, and its row shows live progress; the package lands in the output folder and opens in Report Viewer. | Uses only PowerShell remoting with your sign-in or another account kept in memory; nothing is installed or left on the server. |
-| Read Active Directory, Exchange Server and Exchange Online from this computer: domain and forest levels, domain controllers and replication, FSMO roles, sites, Group Policy, OUs, trusts, DNS and DHCP, stale accounts; Exchange servers, databases, mailboxes, connectors, certificates and hybrid; Microsoft 365 domains, licenses, users and mailbox use. | Each read lists what needs attention (failing replication, FRS SYSVOL, unsupported Exchange versions, expiring certificates, databases with no backup, over-assigned licenses) with what to do, and writes a report as an interactive web page, Word or PDF; the as-built report includes it. A few fixes are built in: turn on the Recycle Bin, add a global catalog, turn off stale accounts and mount a dismounted Exchange database, each previewed and approved first, recorded, and undone with one click where possible. | Reads change nothing; a fix changes only what you approved, with built-in Windows tools (LDAP and Exchange's own PowerShell over Kerberos) and a Microsoft 365 sign-in in your browser; works with domain controllers and Exchange back to Windows Server 2012. Passwords and sign-ins stay in memory. |
-| Keep any number of vCenters, ESXi hosts and Hyper-V hosts or clusters open together in Discovery, each in its own tab (VMware and Hyper-V in separate rows) with its hosts, VMs and readiness counts, and watch either side's live CPU, memory, network, disk and storage use: vCenter, clusters, ESXi hosts, datastores and VMs, or a Hyper-V cluster, its hosts, Cluster Shared Volumes and VMs. | Tiles with short history graphs for every level, CPU ready time and active memory for VMware VMs; click any figure to open what is behind it. A Hyper-V host, cluster or VM opens on a Summary page like an ESXi host's, with live usage bars. Reading a Hyper-V cluster by its name, its address or any node lists every node with its own VMs; cluster nodes are read side by side and the first figures appear within seconds, with a progress bar until the first reading is in. | Switching between tabs reads nothing again, tabs reopen after a restart, and a migration plan keeps its own session while you read other servers; utilization only reads (vSphere's own statistics with the Discovery sign-in, CIM for Hyper-V) and installs nothing. |
-| Convert a VMDK, VHD, VHDX, qcow2, VDI or raw disk to any of them, merging snapshot chains, add VirtIO or server drivers so Windows starts on its new platform, and send it straight to ESXi, Hyper-V, Proxmox VE, Nutanix or HyperCore as a new VM. Copy this computer's own disks the same way (P2V). | See the format, size, data and chain of a disk before converting it. | Stop and continue a conversion, or repeat it to copy only what changed. |
-| Put many VMware or Hyper-V VMs in one migration plan that seeds them from a start time and keeps them in sync on a schedule. | Watch every VM's state, progress, speed and time left, with tiles that filter to what is copying, in sync, testing or failed. | Test any VM on an isolated copy, then cut VMs over now or at a scheduled time, in wave order. |
-| See every server and job in one list, whatever moves it: agent replication, Migration plans, Move VMs, conversions, restores and file share moves. | One state for each (not configured, agent installed, initial copy, in sync, behind, testing, cut over, failed), with progress, speed, last copy and lag. | Tick many and act at once: open local agent setup and pairing, create jobs, sync, pause, test failover, set waves, cut over in staggered waves.|
-| Roll back any cutover in one click when the migrated server does not work: the new VM is turned off and disconnected first, then the original starts with its own addresses and network. After a cutover the old VMware VM is renamed *MIGRATED - DO NOT POWER ON* with a note, and Roll back renames it back first. | See each cutover's rollback window and what is lost (changes made on the new VM since), with a strong warning for domain controllers. | Follow step-by-step instructions for every way of moving that cannot be rolled back automatically. Every VM has its own **Log** (copy rounds, cutover, tests and fix-up), kept on disk, with Copy all, Save as and Open log folder. |
-| After a cutover, check every migrated VM is still backed up in Acronis Cyber Protect: which plans covered the old VM, which cover the new one, and the last backup. | Add the new VM to its old plan in one approved step, and get a next-morning check that its first backup succeeded. | See each VM's name, host name, IPs and MACs beside its Acronis and RMM records, with why any shows twice. |
-| Copy as little as possible each round: VMware VMs read only changed blocks through VDDK, Hyper-V VMs through resilient change tracking (RCT), and the Windows agent through the NTFS change journal. | Each plan row says how its last round read the disks (changed blocks or a full read) and why. | Full reads happen only when tracking cannot answer, and the reason is shown. |
-| Open the console of any source, test or migrated VM (VMware, Hyper-V, Proxmox VE, Nutanix AHV, HyperCore) in the app, with Ctrl+Alt+Del, paste as typing and file copy. | **What works here** says what each platform supports. | Nothing is installed in the VM and no power buttons are offered. |
-| Keep free space on every datastore and volume while snapshots grow, and cap copies at once and bandwidth (with business hours). | See which copies wait for space or a copy slot, and why. | A copy that would run a datastore low waits or stops cleanly; it is never counted as a failure. |
-| Build a standalone Hyper-V host, create a failover cluster or add a node to one. | Review each server's network ports, VM storage and cluster settings before applying changes. | Import VMware settings when reusing an ESXi layout. |
-| Check every build and migration with built-in, read-only checks instead of hand-typed PowerShell: adapters, VLANs, jumbo frames, iSCSI paths, MPIO, switch ports, SAN mappings, Shielded VM certificates and cluster health. | Each check shows Pass, Review or Fail with the expected value, the value found and the evidence; nodes side by side; reports as a web page, Word and PDF with a ticket note. | Fixes only open the step that fixes them, previewed and approved; a live migration test and checks that keep running for up to 30 days after the build. |
-| Pair agents set up locally on Windows or Linux servers and keep every disk copied to the new machine. | Watch each job's recovery point, alerts and log from **Replicate servers**, with summary tiles that filter to what needs attention. | Cut over now or at a set time: services stop, the last changes go across and every disk is checked. |
-| Get an e-mail or a Teams, Slack or webhook message when a job or copy fails, a copy falls behind its RPO, a cutover is done or fails, a test is ready, a check fails after a build or an agent stops answering. | Choose per channel and rule which events go where, for every server or only some plans or customer names, with quiet hours that hold messages until morning and **Send test**. | E-mail signs in with a password, an app password, or Microsoft 365 or Google (OAuth); passwords, sign-ins and webhook addresses are kept encrypted for your Windows account. |
+Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
 
-## Screenshots
+<table>
+  <tr>
+    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V, with live utilization.</td>
+    <td width="33%" valign="top"><h3>📋 Collect and report</h3>Inventory and configuration exports in an offline HTML report that opens on an executive summary, plus Word and text.</td>
+    <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware or Hyper-V to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
+    <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
+  </tr>
+</table>
 
-Try it in a browser, no install: the **[live demo](https://migrationmanager.techsavage3d.com/demo/)** runs the real interface on fictional data, so every tool can be clicked and its jobs progress live; nothing touches a real server. The **[feature tour](https://migrationmanager.techsavage3d.com/tour/)** walks through each part with annotated screenshots.
+### Discovery and inventory
 
-### Capture
-
-<details>
-<summary>Category search without changing the selected scope</summary>
-
-<img src="docs/images/category-search.png" alt="Category search without changing the selected scope">
-
-</details>
-
-<details>
-<summary>Optional configuration exports</summary>
-
-<img src="docs/images/configuration-exports.png" alt="Optional configuration exports">
-
-</details>
-
-### Collection
-
-<details>
-<summary>Collection progress with a searchable live log</summary>
-
-<img src="docs/images/collection-progress.png" alt="Collection progress with a searchable live log">
-
-</details>
-
-<details>
-<summary>Log filtered to warnings and errors</summary>
-
-<img src="docs/images/log-issues-filter.png" alt="Log filtered to warnings and errors">
-
-</details>
-
-<details>
-<summary>Bounded recursive permission export with Skip</summary>
-
-<img src="docs/images/acl-export-progress.png" alt="Bounded recursive permission export with Skip">
-
-</details>
-
-<details>
-<summary>Validated collection ready to review</summary>
-
-<img src="docs/images/collection-complete.png" alt="Validated collection ready to review">
-
-</details>
-
-### Review
-
-<details>
-<summary>HTML report executive summary</summary>
-
-<img src="docs/images/report-executive-summary.png" alt="HTML report executive summary">
-
-</details>
-
-### Restore
-
-<details>
-<summary>Choose what to restore by category, nothing ticked for you, with each blocked item's reason</summary>
-
-<img src="docs/images/restore-choose.png" alt="Choose what to restore by category, with each blocked item's reason">
-
-</details>
-
-<details>
-<summary>Restore progress, one item at a time</summary>
-
-<img src="docs/images/restore-progress.png" alt="Restore progress, one item at a time">
-
-</details>
-
-<details>
-<summary>Restore onto a new server: unlock the migration bundle, map the old server's addresses and drives to this one, and type each account's password</summary>
-
-<img src="docs/images/restore-new-server.png" alt="Restore tab with the migration bundle unlocked, Changes for this server mapping 10.0.0.5 and drive E: to this server, and a password field for a local account">
-
-</details>
+- **Inventory and exports:** choose inventory categories and optional configuration exports (DHCP, NPS, print, IIS, DNS, firewall, registry and more), with presets, search and saved choices.
+- **Clear reports:** an executive summary with collection issues first, searchable sections, offline HTML, printing and Word or text outputs, opened in the built-in **Report Viewer**.
+- **Other servers:** read other Windows servers over PowerShell remoting, each checked first with a plain fix for anything missing; nothing is installed on them.
+- **Active Directory and Exchange:** domain and forest health, replication, FSMO roles, Group Policy, Exchange Server and Exchange Online, with a few built-in fixes that are previewed, approved and recorded.
+- **vCenter, ESXi and Hyper-V:** any number of connections open in tabs, browsed like the vSphere Client, with live CPU, memory, network, disk and storage use, and every host ever read kept in **Recorded hosts**.
 
 ### Migration and replication
 
-<details>
-<summary>New migration: pick the VMs, then where, how and when, on one set of screens, and start it</summary>
+- **New migration:** pick the VMs, then where, how and when, on one set of screens, and watch it live through test and cutover.
+- **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
+- **Replicate servers:** agents on Windows or Linux source servers keep every disk copied to the new machine until cutover.
+- **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
+- **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
+- **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, a domain controller replaced phase by phase, and a server's roles restored onto a new server.
 
-<img src="docs/images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+### Tools around the move
+
+- **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
+- **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
+- **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
+- **Alerts:** e-mail, Teams, Slack or webhook messages when a copy fails, falls behind or a cutover finishes.
+- **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
+- **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
+
+## Screenshots
+
+<details>
+<summary>New migration: pick the VMs, then where, how and when</summary>
+
+<img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
 
 </details>
 
 <details>
-<summary>Migration plans: plans picked from one dropdown with a search (All plans shows every VM of every plan in one list) with New plan in a fixed place, running work stacked in each row as its step, a thin bar, the percentage and time left, the summary and plan actions pinned above the VM list and one line per VM with its status track, the selected VM's details in a pane below the list and the cutover controls for selected VMs pinned at the bottom</summary>
+<summary>Migration plans: every VM in sync, with cutover controls</summary>
 
-<img src="docs/images/migration-plans.png" alt="A migration plan in a compact tab, with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
-
-</details>
-
-<details>
-<summary>VM console: open any source, test or migrated VM in the app, with special keys, paste as typing, copy out and file transfer</summary>
-
-<img src="docs/images/vm-console.png" alt="VM console window for a VMware VM with the toolbar and the What works here panel">
+<img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
 
 </details>
 
 <details>
-<summary>Protect production: free space kept on every datastore while snapshots grow, copies at once and bandwidth capped</summary>
+<summary>The HTML report opens on an executive summary</summary>
 
-<img src="docs/images/protect-production.png" alt="Help, Settings, Protect production while copying, with free space, stop level, copy limits and bandwidth">
-
-</details>
-
-<details>
-<summary>Every migration started there is shown live, wave by wave, through test and cutover</summary>
-
-<img src="docs/images/new-migration-status.png" alt="New migration status with clickable tiles, progress per VM and cutover by wave">
+<img src="docs/images/report-executive-summary.png" width="900" alt="HTML report executive summary">
 
 </details>
 
 <details>
-<summary>Any other way of moving lists its steps in New migration, each with the computer it runs on and a live check</summary>
+<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client</summary>
 
-<img src="docs/images/new-migration-steps.png" alt="New migration's How screen for Move VMs, with the steps in order and the computers involved">
-
-</details>
-
-<details>
-<summary>All jobs and servers: every server being moved or replicated, by any method, with its state, progress and last copy on one line, the selected server's details in a pane below the list, actions on many at once pinned at the bottom and every column sortable</summary>
-
-<img src="docs/images/all-jobs-and-servers.png" alt="All jobs and servers with state tiles, two servers selected, a failed server's details pane and the bulk actions pinned at the bottom">
+<img src="docs/images/vmware-browse.png" width="900" alt="The inventory tree beside the vCenter's summary page">
 
 </details>
 
-<details>
-<summary>Roll back: the new VM is turned off first, then the original starts with its own network; a domain controller needs its own tick</summary>
-
-<img src="docs/images/roll-back.png" alt="Roll back dialog for a domain controller with the data warning, USN rollback tick box, the steps in order and the options">
-
-</details>
-
-<details>
-<summary>Build Hyper-V hosts with guided setup for a standalone server, a new cluster or a node joining an existing cluster</summary>
-
-<img src="docs/images/hyperv-build.png" alt="Guided setup with four build options and an optional VMware import">
-
-</details>
-
-<details>
-<summary>Join an existing Hyper-V cluster: read it once, and the new nodes match its switches, VLANs, storage and live migration settings</summary>
-
-<img src="docs/images/hyperv-build-join.png" alt="Build Hyper-V hosts after reading cluster HVCLUS01, with its nodes, witness, Cluster Shared Volumes, switches and host adapters before drafting new nodes">
-
-</details>
-
-<details>
-<summary>Move SQL databases: each database moves the way that suits it (log shipping, backup and restore at cutover, or a distributed availability group), with its logins, jobs and linked servers</summary>
-
-<img src="docs/images/move-sql-databases.png" alt="Move SQL databases with two databases kept in sync by log shipping, one copied at cutover, and the cutover controls">
-
-</details>
-
-<details>
-<summary>Move a domain controller: build the new DC, move the roles, then retire the old one, with the domain checked before each phase</summary>
-
-<img src="docs/images/move-domain-controller.png" alt="Move a domain controller with plan DC01 to DC03: the new DC built and checked, the roles ready to move and the old DC not yet retired">
-
-</details>
-
-<details>
-<summary>The receiver shows who is connected and every copy arriving, with progress, speed and time left</summary>
-
-<img src="docs/images/receive-transfers.png" alt="Receiver with connected senders and copies in progress">
-
-</details>
-
-### Move file shares
-
-<details>
-<summary>Choose shares and where they go, checked before anything is copied</summary>
-
-<img src="docs/images/migrate-choose.png" alt="Choose shares and where they go, checked before anything is copied">
-
-</details>
-
-<details>
-<summary>Copy while users keep working; copy again for changes</summary>
-
-<img src="docs/images/migrate-copy.png" alt="Copy while users keep working; copy again for changes">
-
-</details>
-
-### Move VMs off VMware
-
-<details>
-<summary>Every VM checked for the platform you choose, with what to fix first</summary>
-
-<img src="docs/images/vmware-readiness.png" alt="Every VM checked for the platform you choose, with what to fix first">
-
-</details>
-
-<details>
-<summary>Waves suggested by role and risk, then dragged, named, scheduled, split or merged</summary>
-
-<img src="docs/images/vmware-plan.png" alt="Waves suggested by role and risk, then dragged, named, scheduled, split or merged">
-
-</details>
-
-<details>
-<summary>The discovery and readiness report: an interactive page that works offline, with clickable figures and bars, a page for every host, VM, datastore and network, and every issue with its fix, also written as Word and PDF</summary>
-
-<img src="docs/images/vmware-report.png" alt="The interactive discovery and readiness report's overview">
-
-</details>
-
-<details>
-<summary>Reuse the existing hosts: rebuild them one at a time, with every stage checked on both sides and every stage, wave and size editable</summary>
-
-<img src="docs/images/vmware-rolling.png" alt="Plan and runbook with the rolling scenario: three stages, each with the VMware hosts left and the Hyper-V nodes after its wave checked for capacity">
-
-</details>
-
-<details>
-<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client: an inventory tree with hosts and clusters, VMs, storage and networking views, and a page for whatever you select</summary>
-
-<img src="docs/images/vmware-browse.png" alt="The inventory tree beside the vCenter's summary page">
-
-</details>
-
-<details>
-<summary>Live VMware utilization: CPU (percent and GHz), memory, datastores, network and disk for vCenter, each cluster, ESXi host, datastore and VM, with CPU ready time and short history graphs, read with the Discovery sign-in</summary>
-
-<img src="docs/images/vmware-utilization.png" alt="The Utilization tab of a vCenter with live tiles, the ESXi hosts with their clusters, the datastores and the busiest VMs with CPU ready time">
-
-</details>
-
-<details>
-<summary>Live Hyper-V utilization: CPU, memory, network and Cluster Shared Volumes for the cluster, each host and each VM, with short history graphs; the vCenter stays open beside it in the tree</summary>
-
-<img src="docs/images/hyperv-utilization.png" alt="The Utilization tab of a Hyper-V host with live tiles, a hosts table, Cluster Shared Volumes and the busiest VMs, and a vCenter connection waiting in the inventory tree">
-
-</details>
-
-<details>
-<summary>Recorded hosts: every host and cluster ever read stays on record after it is removed, with its adapters, MAC addresses, addresses and storage, so Build Hyper-V hosts can draft from it</summary>
-
-<img src="docs/images/recorded-hosts.png" alt="Recorded hosts filtered to Removed, showing esx04.example.com with its hardware and network adapters">
-
-</details>
-
-<details>
-<summary>A Hyper-V host's Summary, laid out like an ESXi host's: hardware, BIOS and serial number, management address with its full subnet mask, Hyper-V settings, and live bars for CPU, memory, memory given to VMs, storage and network</summary>
-
-<img src="docs/images/hyperv-summary.png" alt="A Hyper-V host's Summary page with its hardware, configuration, live capacity and usage bars, related objects and alarms">
-
-</details>
-
-<details>
-<summary>Each VM's page: Guest OS, hardware, capacity, readiness and related objects, with tabs for readiness, configuration, datastores, networks and snapshots, and Move this VM</summary>
-
-<img src="docs/images/vmware-vm-details.png" alt="A VM's summary page with its Guest OS, hardware, capacity, readiness and related objects">
-
-</details>
-
-<details>
-<summary>Each host's page: hardware, configuration, capacity and alarms, with Monitor, Configure, VMs, datastores and networks</summary>
-
-<img src="docs/images/vmware-host.png" alt="A host's summary page with its hardware, configuration, capacity and alarms">
-
-</details>
-
-<details>
-<summary>Which computer runs what: the computer running the move, the VM being moved and the new machine, for the platform you choose</summary>
-
-<img src="docs/images/vmware-roles.png" alt="Which computer runs what for a move to Hyper-V">
-
-</details>
-
-<details>
-<summary>Copy a running VM's disks to Hyper-V, then cut over</summary>
-
-<img src="docs/images/vmware-move.png" alt="Copy a running VM's disks to Hyper-V, then cut over">
-
-</details>
-
-<details>
-<summary>On a failover cluster, choose a Cluster Shared Volume with room for the VM and make it highly available at the cutover</summary>
-
-<img src="docs/images/vmware-move-cluster.png" alt="Move a VM onto a Cluster Shared Volume with its copy in progress">
-
-</details>
-
-<details>
-<summary>Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media</summary>
-
-<img src="docs/images/vmware-move-target.png" alt="Move to Proxmox VE, Nutanix AHV, Scale HyperCore or a physical server through receiver media">
-
-</details>
-
-<details>
-<summary>Copy a whole machine's disks to another computer: choose which computer this is, then receive on the new host or send from the machine being moved</summary>
-
-<img src="docs/images/vmware-disk-copy.png" alt="Receive disks on one computer and send this computer's disks from another">
-
-</details>
-
-### Replicate whole servers
-
-<details>
-<summary>Pair locally configured agents and see every alert in one place</summary>
-
-<img src="docs/images/replication.png" alt="Replicate servers with local agent setup, pairing and alerts">
-
-</details>
-
-<details>
-<summary>Each server's jobs with their recovery point, rounds and status</summary>
-
-<img src="docs/images/replication-jobs.png" alt="Replication jobs with recovery point and status">
-
-</details>
-
-### Convert disks
-
-<details>
-<summary>Convert a VMDK, VHD, VHDX, qcow2 or raw disk, with its snapshot chain merged and every chunk checked</summary>
-
-<img src="docs/images/disk-converter.png" alt="Disk converter with a three-disk VMDK snapshot chain converted to VHDX">
-
-</details>
-
-<details>
-<summary>Send a converted disk straight to Proxmox VE, Nutanix, HyperCore, ESXi or Hyper-V as a new VM</summary>
-
-<img src="docs/images/disk-converter-send.png" alt="Send to a host with a Proxmox VE connection and the new VM's settings">
-
-</details>
-
-### Keep working
-
-<details>
-<summary>Update available with release notes; you choose when to download</summary>
-
-<img src="docs/images/update-available.png" alt="Update available with release notes; you choose when to download">
-
-</details>
+More than forty more screenshots, one for each tool, are in the [user guide's screenshot gallery](docs/USER_GUIDE.md#screenshots).
 
 ## Download
 
-Get the maintained **Windows EXE** from [the current release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest), with its checksum and release notes. The historical PS1 application is not the current product.
+<p>
+  <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest"><b>⬇️ Get the latest release</b></a> · <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases">All releases</a>
+</p>
 
-Direct links: [Download Windows EXE](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Server-Inventory-Configuration-Manager.exe) · [Releases & checksums](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases)
+| File | What it is |
+| --- | --- |
+| `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
+| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1)). |
+| `update-manifest.json` | The update feed the application reads. You don't need to download it. |
+| `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
+| `Server-Inventory-Configuration-Manager-Illustrator.svg` | The editable Illustrator master of the icon. |
+| `Report-Preview.png`, `Application-Preview.png` | Previews of the report and the interface from the release's own tests, on synthetic data. |
+| `go-test-results.txt` | The release's Go test results. |
+| `*.sha256.txt` | A SHA-256 checksum for each file above. |
+
+The historical PS1 application is not the current product.
 
 ## Requirements
 
@@ -422,7 +134,7 @@ Direct links: [Download Windows EXE](https://github.com/TechSavageWorks/Server-I
 
 ## Getting started
 
-1. Download **`Server-Inventory-Configuration-Manager.exe`** from the current [release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Use its checksum file if you want to verify downloaded bytes.
+1. Download **`Server-Inventory-Configuration-Manager.exe`** from the [latest release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Use its checksum file if you want to verify downloaded bytes.
 2. Keep the EXE in a permanent writable folder, then launch it with the permissions appropriate to your authorized server work.
 3. In **Discovery → Servers → This server**, choose the **Output parent directory**. Pick **Inventory only**, **Core server**, or **Maximum capture**, then review the individual categories and optional exports.
 4. Use **Save choices** to remember the configuration, or start collection to save and run it. In **Collection**, search the log, filter warnings/errors, or pause **Follow live** to inspect earlier output.
@@ -434,521 +146,88 @@ Direct links: [Download Windows EXE](https://github.com/TechSavageWorks/Server-I
 
 ## How to use
 
-Setup shows the selected profile and exact inventory/export counts. Inventory categories are grouped (platform, workloads, identity and network roles, file/print/backup, security and diagnostics), each with a running count and a one-click Select all / Clear group. Categories with an enabled configuration export carry a **+ export** tag. Search by category name or description without altering your selections; optional exports expand when needed and empty groups hide. Unchecking an inventory category also clears its dependent export. Saved safe choices return at the next launch, and **Revert to saved** undoes unsaved edits. Sensitive permission and NPS full export must be selected again each session.
-
-Use the Collection log's search and severity filter to focus on issues; the filter shows live warning/error counts. **Next issue** (or `N`) steps through warnings and errors, clicking the Warnings or Errors tile filters the log, and **Copy** copies the messages currently shown. Scrolling back pauses live following; enable Follow live to return to the newest output. Filtering and Clear view do not alter saved diagnostic files. After a run, **Open output folder** and **Show ZIP archive** go straight to the package and bring the folder window to the front. The window title shows progress (for example `42% Collecting`) so you can follow a run from the taskbar.
-
-In the Report Viewer search, `Enter` moves to the next match and `Shift+Enter` to the previous one (`F3` / `Shift+F3` also work); `Esc` clears the search.
-
-The **menu bar** at the top (File, View, Go, Tools, Help) reaches every tool, and the small icon buttons beside it open New migration, Migration plans, All jobs and servers, Replicate servers, Discovery and Roll back in one click (hover for the name). **Right-click any row** of a list (or press the menu key or `Shift+F10`) for that VM, server or job's actions: the ones that do not apply right now are shown greyed, and when rows are ticked the menu also offers the actions for the ticked rows. The details pane under each list has a **Tasks** column that lists every action for the selected item, so nothing is hidden behind Details. **Read again** next to "Moving from" (or `F5`) reads the source vCenter, ESXi or Hyper-V host again so the VM list is current; on list screens `F5` refreshes the list.
-
-Point at any greyed-out button or menu item to see why it is off and what to do. Every feature has its own icon, and the **Light** and **Dark** buttons in the status bar switch the appearance (or choose **Help → Settings… → Appearance**, which can also follow Windows). Choose **View → Customize toolbar…** (or right-click the toolbar) to pick the toolbar's tools and drag them into order by their grip (or focus a grip and use the arrow keys); rolling stages and waves in Plan and runbook move the same way; the toolbar also shows the actions of the screen you are on. A VM offers the same actions, consoles included, wherever it appears: Migration plans, All jobs and servers, Roll back and Discovery each link to the others. A VMware VM that a plan cut over offers **Open new VM console** and **Show in Migration plans** on its Discovery page. Options for an action such as a cutover, a test or a roll back open in their own window, so lists keep their space.
-
-**Keyboard shortcuts** (press `?` or choose **Help → Keyboard shortcuts**): `Alt+1` to `Alt+5` switch tabs (Discovery, Collection, Report Viewer, Restore, Migration and replication), `/` or `Ctrl+K` focuses the current tab's search, `Ctrl+S` saves choices and `Ctrl+Enter` starts collection from **Discovery → Servers → This server**.
-
-
-New HTML reports open on an executive summary: the server profile (operating system, Windows activation status, IPv4 addresses, default gateway, DNS servers, DHCP or static addressing, and more) and detected roles, collection health with links to each collection issue and recovery gap, and inventory counts that jump to their datasets. Items that need attention stay expanded at the top; routine datasets expand on demand. Each section starts with a contents panel that groups its datasets under their headings, shows row counts and marks datasets with failures or warnings. Datasets that returned no data are gathered into one collapsed **No data collected** group instead of a long run of empty entries. Name/value lists and single-record tables read as property sheets. Search includes collapsed sections and raw text. Hover any value and choose **Copy** to copy just that value; **Copy table**, **Copy section** and **Copy full report** copy more, and **Copy path** in the Report Viewer copies the report file location. The report uses the full window width. Printing includes all rows retained by the report snapshot; truncation notices still point to complete supporting exports.
-
-In the report, the section menu shows a badge counting failed, high-severity and warning items so you know where to look first, and it highlights the subsection you are reading. A table with problems shows **errors** and **warnings** buttons in its header: click one to jump to the affected row, and click again for the next. Numeric columns are right-aligned, and each section has **Print section** alongside Print all. The report stays legible on 800 × 600 and 1024 × 768 screens, standalone or in the Report Viewer. Pressing `Enter` again in report search moves to the next match (`Shift+Enter` goes back, `Esc` clears) and the message names the section. `[` and `]` move between sections, `/` focuses search, and a **Back to top** button appears on long sections.
-
-HTML reports work offline without external fonts, libraries, or image services. Existing reports remain readable in the viewer; **generate a new report to get the redesigned layout**. Word, text, and raw outputs remain available, and Report Viewer's **Open PDF** prints the report to a PDF (kept apart from the package, which is never changed). Every other report the application writes, from runbooks to Verify copy and Compare before and after, is saved as an interactive web page, Word and PDF.
-
-## Migration and replication
-
-Every migration and replication tool lives in one **Migration and replication** tab (Alt+5). The list on the left groups them and says what each is for and which computer it runs on; reading environments lives separately in **Discovery** (Alt+1), beside **Servers** (this server or other Windows servers).
-
-**Accounts:** wherever a tool needs a Windows account (a Hyper-V host or cluster, servers to check, a machine to fix up, Hyper-V nodes to build), **Connect as** starts on **My current sign-in** (the Windows account running the application) and hides the account fields; choose **A different account** to type one. Where your sign-in cannot reach, the choice says why: PowerShell Direct into a VM needs an account of the VM and its password, Linux servers need an SSH account, and a file share move between two other servers needs the old server's account typed, because Windows cannot pass your sign-in on from one server to another without CredSSP, which the application never uses. vCenter, ESXi, HyperCore, Nutanix and Proxmox logins are their own accounts and are always typed.
-
-| Group | Tool | What it does | Runs on |
-| --- | --- | --- | --- |
-| Start here | **New migration** | One set of screens: what (many VMs at once), where (folders and network map filled in), how (the recommended way, with only its options), when (waves and cutover times), review, then live status. VMs to this Hyper-V host or its cluster, VMware VMs to another Hyper-V host or cluster, and Windows or Linux servers replicated by the agent to this Hyper-V host run start to finish here; anything else lists its steps in order, with the computer each runs on and a live check, and continues in its tool with your choices. | The Hyper-V host that will run the VMs, or an admin computer connected to it |
-| Start here | **All jobs and servers** | One list of every server and job (agent replication, Migration plans, Move VMs, conversions, restores, file shares, and VMs nothing moves yet), with live state and bulk actions. | Your admin computer, or the Hyper-V host for plans and test failovers |
-| Plan | **Plan and runbook** | The migration scenario (new hardware, or reusing the existing hosts one at a time with staged, capacity-checked waves), waves, network map, sizing and the runbook (HTML and Word). | Your admin computer |
-| Plan | **Build Hyper-V hosts** | Set up Windows servers one step at a time, including networking, local or shared storage, quorum and live migration. Importing VMware settings is optional. **Switches and storage array** reads your switches over SSH (HPE Aruba, Cisco, Dell OS10, Juniper) and a Dell PowerVault ME4/ME5 array so the checks can compare each new node's switch ports and LUN access with the existing nodes: switches are only read and the exact fix commands are shown for you to run; the array gets the new node's host, LUNs and host group only after you preview and approve the steps; passwords stay in Windows Credential Manager. **Saved plans** in step 1 lists every plan you saved with what it does, its node count and when it was saved; open one to carry on, or delete an old one (only the saved plan is removed, no host changes). | Your admin computer, changing the new nodes over WinRM |
-| Move servers | **Move VMs** | Copy a VMware or Hyper-V VM while it runs, then cut over. | The Hyper-V host, or your admin computer connected to it (to Hyper-V); otherwise your admin computer |
-| Move servers | **Replicate servers** | Keep any Windows or Linux server copied until cutover, through an agent on the source. | Your admin computer; the agent on each source |
-| Disks | **Receive and send disks** | The receiver every copy goes to, receiver media, and Send by hand. | The receiving computer; Send inside the source |
-| Disks | **Start VMs from copies** | Test failover and the production VM on Hyper-V. | The Hyper-V host receiving the copies |
-| Disks | **Move file shares** | Shares, files and permissions to a new file server: this computer or another server. | The new file server, or any admin computer |
-| Move servers | **Move SQL databases** | Databases, logins, jobs and linked servers to a new SQL Server: backup and restore, log shipping or a distributed availability group. | Your admin computer; nothing installed on the SQL Servers |
-| Move servers | **Move a domain controller** | A new DC built like the old one, promoted, given the FSMO roles and DNS and DHCP clients, then the old DC demoted. | Your admin computer; nothing installed on the DCs |
-| Disks | **Convert disk images** | VMDK, VHD, VHDX, qcow2, VDI and raw, with Windows fix-ups and Send to a host. | Any computer that reaches the files |
-| Any computer, nothing installed in the machine | **Prepare and fix up**, **Compare before and after** | Record settings, fix up the new machine (from vCenter, PowerShell Direct or PowerShell remoting; inside the machine as a fallback), and compare two inventories. | The Hyper-V host or your admin computer; any computer |
-
-**New migration** is where Migration and replication opens. First choose where the VMs are now, right on that screen: a host or vCenter open in Discovery, a read saved on this computer, or a recorded host (sign in to it there, or choose **Connect to another host or vCenter…**). Migration plans, Move VMs and Build Hyper-V hosts pick their source the same way, so you never have to go back to Discovery. Tick the VMs (search, Select by host, cluster, folder, wave, readiness or power; blocked VMs say why), choose where they go and press Next. For another Hyper-V host or cluster, connect to it right there and pick the node; this computer then runs the whole migration over PowerShell remoting and the node's administrative share, with nothing installed on the host. The copy and VM folders come from the host (a Cluster Shared Volume on a cluster, with high availability ticked), and each network the VMs use is mapped to a switch and VLAN. How recommends the way to move and shows only its options; When sets the first copies, the waves and a cutover time for any wave. Review checks everything first (Hyper-V host, vCenter session, space, networks, snapshots, VMs already in a migration) and Start, once you confirm, creates the migration. Status then shows it live: click a tile to filter, select a wave, test a VM on an isolated copy and cut over. For **Windows or Linux servers**, tick the servers whose agent answers (or install the agent on new Windows servers on the same screen), choose this Hyper-V host and only the folder for the copies: the receiver here is started and paired for you. Start creates one replication job per server, and Status shows them live with Sync, Test failover and Cut over. The separate tools below it (**Tools (advanced)**) still do each part on its own.
-
-**How much each round copies.** The first copy of a disk reads only the space in use; every later round reads only what changed, wherever the platform can say what changed: VMware VMs through VDDK changed-block tracking (optional, see [Updates and settings](#updates-and-settings)), Hyper-V VMs through Hyper-V's resilient change tracking (Windows Server 2016 and later), and servers with the replication agent through the NTFS change journal. When tracking cannot answer (tracking turned off, no change ID yet, a moved disk, a refused query, or a round read through vSphere's export, which streams all used data), the round reads in full and says why. Each migration plan row shows **Changed blocks through VDDK**, **RCT** or a full read under Last sync, with the amount changed, read and written.
-
-**Hosts you removed are not forgotten.** Discovery's **Recorded hosts** keeps every vCenter, ESXi and Hyper-V host and cluster this computer has ever read, with its hardware, network adapters and MAC addresses, addresses, VLANs, switches and storage, and marks one Removed once its server no longer lists it. A host read more than one way (by address and by name, through vCenter and directly, or through its cluster's address) is one row, matched by serial number, BIOS UUID, MAC address or DNS name. Records survive restarts for the whole project. In **Build Hyper-V hosts**, choose **Recorded hosts, including removed ones** to draft new hosts from an ESXi host you already took out of vCenter, or from recorded Hyper-V hosts you are rebuilding or replacing; everything it fills in stays editable.
-
-**Seeing where everything stands.** Each VM in a migration plan and each row of **All jobs and servers** takes one line: a short track (Copy, In sync, Tested, Cut over, Fixed up), what it needs or does next with its fix button, a thin live bar while a step runs, the last copy and the next sync or cutover. Click a row (or move with the arrow keys) to see everything else about it, its messages, checklist after the cutover, actions and settings, in a details pane pinned under the list, like the details pane of Hyper-V Manager. Drag the pane's top edge to make it taller or shorter, or **Hide details**; both are remembered, and so is the row you picked. While a cutover runs, the row says which part it is on (shutting the VM down, copying, verifying the copy with its percentage, creating the new VM), so a long verify never looks stuck. Reading the new copies back shows its own bar, in a separate colour, with the percent checked, data checked of the total, read speed and time left, in Migration plans, Verify copy, All jobs and servers, Move VMs and the transfer lists. A plan set up for high availability adds each VM to the failover cluster right after its cutover and shows the result on the row, with **Make highly available** and **Check again**. A VM you roll back shows **Rolled back** on its row and in All jobs and servers, stops syncing, and offers **Delete the new VM** (only that VM and the disks it ran on; the copies stay) and **Migrate again**, which sends only what changed. When no administrator password for the moved Windows VM is known, **Fix up without an account…** shuts it down, adds a one-time startup script to its disk from the Hyper-V host, starts it and reads the result back, without touching any account. A new Hyper-V VM keeps the old VM's BIOS UUID exactly as Windows saw it on VMware, and its MAC addresses, so RMM and remote support tools see the same machine instead of listing it twice; the fix-up checks the UUID and serial inside Windows. Once a VM is cut over its row shows one headline in plain words and one short checklist (Copy verified, Old VM, Highly available, Fixed up) with at most one button per step, and everything else folded under Details. **Pause** and **Resume** on a VM of a plan act on that VM alone; pausing the whole plan says how many scheduled cutovers it holds back and asks you to confirm. A scheduled cutover whose time passed without starting says why on its row and in All jobs and servers, sends a Cutover overdue alert, and offers **Resume and cut over now** when a pause holds it. Checkpoints the application takes are named in plain words (Before first start, Before fix-up). Every VM has its own **Log** button that opens its log live, with **Copy all**, **Save as…** and **Open log folder**. Subnet masks are shown in full beside the prefix (for example 192.0.2.10 / 255.255.254.0 (/23)), and mask fields accept either form. When something fails, the reason is explained in plain words above the exact error text, with a button for the fix when there is one (for example **Copy this VM again now**). If an earlier cutover left a VM of the same name on the Hyper-V host, the cutover stops before it changes anything, says what it found and offers **Clean up and cut over again**; it also stops when the host does not have enough free memory for the new VM. Before a cutover touches the old VM, the plan reads each Hyper-V node's free memory and processors: when the copies are on a Cluster Shared Volume the new VM starts on a node with room, and when no node has room the row says what the VM needs and what each node has free, with **Start on another node**, **Start with less memory** and **Turn on Dynamic Memory**. **Choose where it starts…** keeps the choice yours, and each VM can get its own memory, processors and Dynamic Memory (with its minimum and maximum) on Hyper-V without changing the VMware VM; sizes below what the guest needs are warned about. A strip under the top tabs counts what is copying, in sync, in test, failing or due for cutover on every screen, and each count opens that list. Tool lists show each tool's name and one line; **About this tool** under a tool's title says what it works with, when to pick it and where it runs. From Discovery, **Migrate N VMs…** (on a host, cluster, folder or the VM list) or **Migrate in New migration** (on a VM) starts New migration with those VMs ticked, and its VM list is a sortable table with the VMs that cannot move folded away with the reason. **Verify copy** on a VM of a migration plan reads its copies back against every chunk's recorded hash while syncs of that VM wait, and writes a pass or fail report (HTML and JSON, under `Verification` in your output folder) to give the customer. **Cutover actions** (How in New migration, or a plan's **Cutover actions** in Migration plans) give a VM a new address, gateway and DNS servers, move its DNS A and PTR records on a Windows DNS server once you have previewed and approved the changes (Roll back puts them back), restart services in order, run one command in the new VM after the fix-up, and run your own script before and after each cutover. For a Linux VM the new address, service restarts and guest command are turned off with the reason, because they run inside Windows; its approved DNS changes and your after-cutover script run once the Linux fix-up over SSH finishes, fails or is skipped. Before Start, Review's **dry run** estimates how long the first copies take, the daily sync traffic, the longest cutover and the space needed, from earlier copies where there are any, without copying anything. Migration plans check each wave before its cutover (**Ready to cut over? Wave by wave**: copies finished and recent, nothing failed or under test, tested, no SQL Server or domain controller problem) and **Cut over wave N…** selects that wave for the cutover. In a migration plan, each VM keeps syncing on its own interval while another VM of the plan is still on its first copy, and a VM waiting for its turn says why (the plan's concurrency or this computer's limit). To build a plan from a spreadsheet, choose **Take the VMs from a list** in a new plan and Browse for a CSV with a Name column (and optionally Wave and Copy method): every row is checked against the inventory and the other plans, the good ones are ticked with their waves, and each skipped row shows why. Saved defaults can be saved to a file and opened on another computer (**Save to a file…**, **Open a template…**). **Saved defaults** keep a customer's folders, network map, sync interval, bandwidth and options under a name, to fill New migration and Migration plans next time (no password is saved). Disks that are raw device mappings move too: a virtual-mode RDM is copied into a VHDX like any disk, and for a physical-mode RDM New migration's Review asks whether to leave it out and pass the same LUN through to the Hyper-V VM (give its host disk number; it is checked offline and of the same size before the VM is made) or to replicate that server with the agent instead. To convert ESXi hosts to Hyper-V on the same hardware, choose **Rolling conversion** in New migration's When: it lists one stage per host (move its wave, then rebuild the host in Build Hyper-V hosts).
-
-**Customers and sites.** Label a Discovery connection, a migration plan or a replication agent with the customer or site it belongs to (**Customer or site…** in Discovery's read line, in a plan, or on rows you tick in All jobs and servers). A plan takes its vCenter's or Hyper-V host's customer until it has its own. All jobs and servers then shows one card per customer with the state that needs attention first, a **Customer** filter that the activity strip follows on every screen, and **Write reports…**, which writes migration reports (executive summary, migration status, per-VM detail, cutover schedule and outcomes, readiness and risks, before and after, customers and sites), reports of the environment as it runs now (as-built, capacity and headroom, host hardware, storage, networks and VLANs, licensing) and operations reports (backup coverage, SQL Server and domain controller health, roll back history, change log) as an interactive web page, Word, PDF, Excel, CSV, Markdown or JSON. You choose the detail, grouping, sorting, charts, dates, colours, your logo, notes and which sections and columns to show, and see a preview first; the choices are kept for next time. Discovery reports read afterwards carry the customer's name. Labels change nothing on any server.
-
-**Support bundle.** Help > Export support bundle writes one ZIP of the logs, recent actions, settings and current state. Secret stores and private working folders are left out, passwords, keys and pairing codes are removed, and incomplete JSON entries are omitted safely.
-
-**Checks before Start.** New migration's Review lists what must be fixed first, then notes, then what passed, with Recheck and a Fix all that runs only the fixes that keep every VM running. How also folds away the other ways of moving, with why each one does not fit this target, and Status has Start another like this, which keeps the target, way and options for the next batch.
-
-**Recent actions.** Each VM's Log also lists who started a sync, test, cutover, rollback or fix-up, when, and how it ended, as a record for the customer.
-
-**Help from an error.** A plain explanation of an error ends with a Help link that opens the matching feature tour chapter in your browser, beside the application.
-
-**Columns.** All jobs and servers can show or hide its columns (Columns…), including separate Customer and Moved by columns, and every column sorts; the choice is kept for your Windows account.
-
-**Steps for every other way.** New migration's first screen says what this computer is (its name, administrator rights, Hyper-V host, the inventory open, receiving). When the way you pick in How continues in its own tool (Move VMs one VM at a time, Replicate servers, Convert disk images, Move file shares, or a HyperCore, Nutanix AHV, Proxmox VE or physical target), How lists that way's steps in order, one open at a time, each with the computer it runs on, a live check of what this computer can see and a button that opens the right tool. A step that would go wrong here (for example copying to Hyper-V from a computer that is not the Hyper-V host, or a host without room for the VM) is blocked with the reason, and a missing vCenter password can be typed inside the step. Ticks are remembered per way. This replaces the separate Guided migration tool.
-
-**Where copies land on Hyper-V.** On a Hyper-V host, copies and the receiver default to the host's own virtual hard disk folder. In a failover cluster, the VM's **Move** section offers each Cluster Shared Volume (`C:\ClusterStorage\...`) with its free space for both the disks and the VM folder, a copy that does not fit is refused before it starts, and **Make it highly available in the failover cluster** (off unless ticked) adds the new VM as a clustered role at the cutover. If adding the role fails, the VM is still created and the reason is shown.
-
-**Browse for folders and files.** Every folder or file a migration or conversion tool asks for has a **Browse…** button that opens the Windows folder or file picker on the computer running the application: Move VMs' copied disks and VM folder, Migration plans, the receiver's folder, receiver media driver folders (each Browse adds one more), the ISO to upload and the Disk converter's paths. A path on a remote Hyper-V host or cluster node (Move VMs from an admin computer, Build Hyper-V hosts) cannot be browsed with this computer's Explorer, so it has **Browse host…** instead: it opens that node's drives through its administrative shares (`C$`, `D$`) with your Windows account and fills in the path as the node sees it (`D:\...`). If your account cannot open those shares, pick one of the listed volumes or type the path.
-
-**What each tool works with.** Every tool in Migration and replication says which systems it works with and how: for example, **Move VMs** takes VMware (vCenter or ESXi) or Hyper-V VMs to Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server, agentless and live; **Replicate servers** takes any running Windows Server or Linux server, physical or virtual, with an agent on the source; **Convert disk images** works offline from shut-down or exported disks. In **New migration**, **How** lists only the ways that can reach the target you chose, recommends one, and shows that way's options or its steps.
-
-**Finding receivers.** Instead of typing the address, choose **Find receivers** under the receiver address in Send, a replication job or a VM's Move section. Every receiver on the same network that allows it answers (Receive's **Let senders on this network find this receiver** is on by default) with its name, address, what it holds, free space and a short certificate fingerprint; for another subnet, type that one computer's name or IP and search again. **Use this receiver** fills the address and thumbprint. For the pairing code, choose **Ask to pair**: the receiver's Receive panel shows the request with a check number, and once you allow it there (only when both screens show the same number) the code fills in by itself. Receiver media has no screen to allow requests on, so type the code shown on its console. The search uses UDP port 44379 and never scans addresses; when **Allow this port through Windows Firewall** is ticked, the receiver opens that port too until it stops.
-
-<img src="docs/images/receiver-discovery.png" alt="Find receivers listing two receivers, with a pairing request waiting for approval" width="700">
-
-**Connection details.** The receiver's address, thumbprint and pairing code each have a **Copy** button, and **Copy all connection details** copies all three; pasting that block into any of the three fields on the sending side (Send, a replication job or a VM's Move section) fills all of them.
-
-**Live progress.** The receiver lists the senders connected to it and every copy arriving, and Send and each VM's Move section list the disks going out: where each comes from and goes to, percent done, data read, written and on the network, speed, time left, and whether it finished, was verified or failed. Replication job details show the same per disk for the running round. Summary tiles, such as the replication counts (Behind, Failing, Not answering and so on), are buttons: each filters the list to what it counts and says why and what to do next.
-
-### VM consoles
-
-Open the console of a source, replicated, test or migrated VM without leaving the application: **Console** on a VM's page, a migration plan row, an **All jobs and servers** row, New migration's platform list or **Start VMs from copies**. Every platform opens in the same window, with tabs for up to eight consoles:
-
-- **VMware** (vCenter or ESXi), **Proxmox VE**, **Nutanix AHV** and **Scale HyperCore** through each platform's own console, and **Hyper-V** through the host's own console connection (port 2179, the one Virtual Machine Connection uses), streamed live at the VM's full resolution and working before the VM has a network. It signs in with your current sign-in or the connected host's account, checks the host's key and never sends a password to the host.
-- **Ctrl+Alt+Del**, a **Keys** menu (Win+R, Alt+Tab, Ctrl+Shift+Esc, F8, F12 and more) and sticky **Ctrl**, **Alt** and **Win** for keys Windows keeps for itself.
-- **Paste as typing** types text one key at a time, so passwords and commands go into sign-in, setup and recovery screens. The text is not saved or logged. **Ctrl+V** on the console types your clipboard the same way; **Ctrl+Shift+V** sends a plain Ctrl+V to the VM.
-- **Copy out** gets text out of the VM on every platform: **Select an area** (or **Whole screen**) and Windows on your computer reads the text on the screen, or save the text to a file in the VM (**Type the save command** types `Get-Clipboard` into PowerShell there) and **Read the file** through VMware Tools, the QEMU guest agent or PowerShell Direct. **Copy to this computer** puts it on your clipboard. Hyper-V Enhanced session copies and pastes both ways; the other platforms' web consoles do not pass the VM's clipboard out.
-- **Files** copies one file in or out through VMware Tools, the QEMU guest agent (Proxmox VE) or PowerShell Direct (on the Hyper-V host). An existing file is never replaced.
-- **What works here** says what each platform supports and why. The platform's own console (VMware Remote Console, Virtual Machine Connection, Hyper-V Enhanced session) opens from the toolbar when you want clipboard and drive sharing.
-
-Nothing is installed in the VM, and the console uses the connections you already made in the application. It has no power buttons. It signs in through Windows' own TLS, so hosts that refuse other TLS clients still stream. When the live connection cannot open, the Hyper-V console falls back to pictures read through the host's management interface (half size while the screen moves, full size once it is still); the status line says so and **What works here** gives the reason, with firewall advice only when port 2179 did not answer. It has not yet been tried against every platform in the field; report anything that does not work.
-
-## Restore configuration
-
-The **Restore** tab puts configuration from an inventory package back onto a server: after a failed change, or onto a rebuilt or replacement server. Choose the package folder (your last collection or the loaded report's package are one click away), and the app checks it against its `SHA256-Manifest.csv` and against this server. Each component then shows what it would restore, or exactly why it cannot (for example, the role is not installed, the export was not selected when the package was collected, or a file changed after collection).
-
-| Component | What is restored | How |
-| --- | --- | --- |
-| DHCP Server | Scopes, options, reservations, policies and leases; server options, classes and option definitions | `Import-DhcpServer` (on Windows Server 2016+, scopes only, with server settings applied separately because the import's NAP settings are refused) |
-| Network Policy Server | RADIUS clients, shared secrets and policies (only from packages collected with sensitive exports allowed) | `Import-NpsConfiguration` |
-| Printers and print drivers | Print queues, drivers, ports and processors | PrintBRM |
-| Roles and features | Windows roles and features the old server had and this one lacks, installed first (migration bundle) | `Install-WindowsFeature` |
-| Local users and groups | Local users (with a password you type, or created turned off), local groups and members (migration bundle) | ADSI |
-| File shares | Share names, folders, settings and share permissions (migration bundle) | `New-SmbShare` |
-| IIS | Sites, bindings, application pools, applications; with a migration bundle also website files, application pool and virtual directory passwords and HTTPS certificate bindings, adjusted to this server's addresses and drives | `appcmd restore backup`, IIS's own API, `netsh http add sslcert` |
-| DNS | Primary zones missing from this server, with their records; with a migration bundle also forwarders and secondary, stub and conditional forwarder zones | DNS Server cmdlets |
-| Group Policy | Domain GPOs from Backup-GPO (nothing selected by default) | `Restore-GPO` / `Import-GPO` |
-| Windows Firewall | All rules and profile settings | `netsh advfirewall import` |
-| Certificates | Public certificates missing from their original store; with a migration bundle also certificates with their private keys | `Import-Certificate`, `Import-PfxCertificate` |
-| Scheduled tasks | Custom tasks; with a migration bundle also tasks that run as an account with a stored password (you type it) | `Register-ScheduledTask` |
-| Share permissions | Complete recursive NTFS permission saves | `icacls /restore` |
-| Registry settings | Exported HKLM branches such as TLS, Remote Desktop and SMB (nothing selected by default) | `reg import` |
-| Local security policy | Password, lockout and audit policy, security options, user rights | `secedit /configure` |
-
-Restoring needs administrator rights. Review each component's warnings, select the items you need, and confirm. Components run in a fixed, safe order and the restore stops at the first failure. Before each item changes anything, its current configuration is saved to a rollback folder under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Restore-Rollback\`, with an `UNDO.txt` in each component folder; **Open rollback folder** goes straight to it. **Stop after this item** never interrupts an item part way through. Collection, updates and closing the app wait until a restore finishes.
-
-Device drivers other than print drivers, Active Directory, SQL Server, RRAS, AD CS and Hyper-V are not restored; the package keeps their reference exports, and the Restore tab says how each is moved instead. Restoring onto a different server shows extra warnings for each component.
-
-### Restoring onto a new server
-
-To rebuild a server's roles on different hardware or a new VM, tick **Prepare this package for a new server** on **Discovery → Servers → This server** before collecting, and type a passphrase (at least 12 characters). The package then gets a migration bundle (`09-Migration-Bundle`): the roles and features installed, local users and groups, file shares, certificates with their private keys, the passwords IIS keeps encrypted, HTTPS bindings, website files (up to the size you set) and more DNS and DHCP settings. Certificates and passwords are encrypted with the passphrase (AES-256 with a key derived from it, checked with HMAC-SHA256); the passphrase itself is never saved, so keep it with your migration notes and protect the package like a backup that holds private keys.
-
-On the new server, open the package on the **Restore** tab and type the passphrase. **Changes for this server** lists the old server's IP addresses and drives that this server lacks, each filled in with the closest match here and changeable; IIS bindings, website folders, share folders and permissions follow them, and the old server's local account names and SIDs become this server's. Type a password for each local user and for scheduled tasks that run as one. Roles and features are installed first in the same restore, so items that need a role are offered even before it is installed; if Windows needs a restart to finish, the restore says so.
-
-### Moving a server live
-
-The **Restore** tab can also take the old server's roles straight from it: choose **Restore from: Another server, live**, type the old server and **Look at the old server**. The app lists what it has (roles and features, IIS sites, website folders with their sizes, certificates, local users and groups, shares, DNS and DHCP) through PowerShell remoting, with nothing installed on it and nothing ticked. Pick what to move in each category (**Select all** picks everything), choose the new server (this one or another), and **Copy what I picked**: only the picks go into the migration bundle, sealed with a passphrase the app makes and keeps in memory, copied to the new server and checked there; then restore as usual. **Copy again** brings over only what changed. When the new server is ready, **Stop the sites on the old server** stops its IIS sites so nothing changes there any more; **Start them again** is the way back, and **Finish and remove the copies** cleans up both servers.
-
-<p align="center"><b>Move a server live: look at the old server, then pick what moves</b><br><img src="docs/images/restore-live-pick.png" alt="Move a server live: the old server's roles, sites, website folders and certificates listed, with only the picked ones copied" width="900"></p>
-
-New migration offers the same move as *A Windows server's roles* → *A new Windows server*, with the steps in order: **Move a server live** reads the old server while it runs, and **Restore a package on a new server** uses a package collected with *Prepare this package for a new server*. **Continue in Restore** opens the Restore tab on the chosen source.
-
-## Move SQL databases to a new SQL Server
-
-**Move SQL databases** (in **Migration and replication**, or New migration's *SQL Server databases*) moves databases rather than the whole server. Type the old and new SQL Servers and **Read both servers**: reading changes nothing. Connect as your current sign-in (it needs sysadmin on both), a different Windows account (used on the SQL Server's own computer through PowerShell remoting) or a SQL Server login. Passwords are kept in memory only.
-
-- **Each database gets a suggested way**, with the reason, and you can change it: **log shipping** for databases in the full recovery model (the copy stays minutes behind, so the cutover is short), **backup and restore at cutover** for the rest, and a **distributed availability group** for databases already in an availability group (SQL Server 2016 or later). Databases that cannot move (system databases, offline ones) are listed with why.
-- **Logins, jobs and server objects**: logins keep their SIDs and passwords, so applications sign in unchanged; Agent jobs are created turned off and turned on at cutover; operators and chosen server settings are copied; linked servers whose passwords cannot be read are listed to set by hand.
-- **Backup folder**: a share both SQL Server service accounts can reach. **Check backup folder** tests that before anything starts.
-- **Test** brings a copy online on the new server under another name while the log keeps shipping; **End test** removes only that copy.
-- **Cut over** (now or at a time): users are disconnected from the old database, the last changes are copied and the database comes online on the new server. The old database stays as it was at cutover (restoring or read-only), its jobs turned off.
-- **DNS alias** (optional): a CNAME such as `sql-app` moves to the new server when the last database is cut over, with its Kerberos SPNs.
-- **Roll back** takes the new copy offline (it is never deleted) and brings the old database back online. Changes made on the new server since the cutover are not on the old one.
-
-The plan runs while the application is open on that computer, like Migration plans.
-
-## Replace a domain controller
-
-**Move a domain controller** (in **Migration and replication**, or New migration's *A domain controller*) replaces a domain controller with a new server you installed (Windows Server 2016 or later with a static address; joined to the domain, or in a workgroup and joined by the plan). Type the old DC and the new server and **Read both servers**: reading changes nothing. Your current sign-in can read and check the domain; building, moving the roles and retiring need a Domain Admin account, kept in memory only.
-
-- **Every setting is suggested from the old DC**, with the reason, and marked **Suggested** until you change it: site, DNS Server, global catalog, the DC to copy the directory from, the database, log and SYSVOL folders, the FSMO roles, the new PDC emulator's time source and the DNS forwarders.
-- **Address**: the new DC takes over the old DC's IP address after the old one is retired (pick this when devices have that address typed in; the old server gets a spare address you type), or keeps its own address while DHCP scopes and the other DCs are pointed at it.
-- **Check the domain** runs the domain controller checks on every DC (replication, SYSVOL, FSMO owners, time) and runs again before each phase; a failing replication or SYSVOL stops the plan before it changes anything.
-- **Build the new DC** joins the server if needed, adds AD DS, promotes it (it restarts once) and waits until it replicates and shares SYSVOL. **Move the roles** transfers the FSMO roles, sets the time source and repoints DHCP and DNS clients. **Retire the old DC** checks the domain through the new DC, then demotes the old one (or cleans up its records when it is dead) and moves the address if chosen. Each phase can run now or at a scheduled time.
-- **Roll back** puts the roles, DHCP, DNS client and time settings back until the old DC is retired; after that the tool lists the steps to go back. A domain controller is never copied or cloned.
-
-## Move file shares to a new server
-
-**Move file shares** (in **Migration and replication**) moves file shares from an old server to a new one: the server you run the application on, or another server (see [Between two other servers](#between-two-other-servers-from-an-admin-computer)). To move them to this computer, run it as administrator on the **new** server. The old server is reached with the account you are signed in with, or with another account you enter under **Connect as**. Either way, that account must be an administrator on the old server, normally a domain account. A local account with the same name and password is not enough, because Windows removes administrator rights from local accounts over the network. If the old server refuses access, it opens the **Connect as** fields for you. The password is kept in memory only, until you close the application or choose Start over, and is never saved or written to a log. The old server must allow remote management: WinRM (on by default since Windows Server 2012) or the Windows Management Instrumentation firewall rules.
-
-1. **Connect:** type the old server's name and, if needed, choose **Another account** under Connect as and enter a user name (DOMAIN\admin or admin@domain) and password. Every share except administrative shares (C$, ADMIN$, IPC$) is listed with its folder and permissions. System shares such as NETLOGON or print$ are shown but not ticked.
-2. **Choose shares:** tick the shares to move and choose the new folder and share name for each (defaults: `D:\Shares\<name>` on the drive with the most free space, same share name). **Browse** opens the Windows folder picker for one share (with Make New Folder), and **Choose a folder for all** puts every selected share in its own folder inside the folder you pick. Folders that don't exist yet are created when copying starts; Windows, Program Files, ProgramData and user profile folders are refused. **Check plan** measures each share and checks that the old folder can be read, the new folder is empty, there is enough free space for the estimated changed files, and which permissions name accounts that won't exist here. Existing destinations are blocked unless you tick **Allow overwrite of an existing destination** for that share. The choice is per share and stays with its saved plan.
-3. **Copy:** copies files, folders, timestamps, attributes and NTFS permissions with Robocopy while users keep working. The new top folder gets the old top folder's permissions too, including those it inherited on the old server, so access works the same. **Copy again** as often as you like; each pass copies only what changed and removes what was deleted on the old server. By default a copy refuses a folder already holding unrelated files. **Allow overwrite** intentionally permits a mirror into that folder, replacing changed files and deleting destination-only files. Each such copy asks you to confirm first; a share-file backup is not created.
-4. **Cut over:** ask users to stop using the old shares, then confirm. A final copy runs, the shares are created or updated here with the old share settings and share permissions, the old and new folders are compared, and each new share is opened through its network path (`\\<this server>\<share>`) to confirm it works. When overwrite is enabled, an existing share with the same name can be replaced even if it points to a different folder. Current share settings and permissions are saved under the migration logs before replacement. Users connected to the replaced share will be disconnected. The old destination folder is not deleted by the share-mapping change. SYSVOL, NETLOGON and other role-managed shares need a separate recovery plan: replacing them can disrupt Windows services, Active Directory and Group Policy.
-
-After cutover, three optional steps help users find the new shares:
-
-- **Make old shares read-only**, so nobody keeps saving to the old server. Their previous permissions are saved and **Undo** puts them back.
-- **Find DFS links** that point at the old server, with the new path for each (domain servers with the DFS Management tools).
-- **Give this server the old server's name**, so existing mapped drives and shortcuts keep working. This is only offered once the old server no longer answers on the network. It adds the name with `netdom` (DNS and Active Directory), needs Domain Admin rights and a restart, and can be undone with the command saved in the logs folder.
-
-**Keep copying until cutover** (shown once the plan is checked) runs a copy every 15 minutes to 24 hours while the application stays open, so the cutover's final copy is short. It says why it waits (for example the plan needs checking again, or a password after a restart), asks you to confirm once when overwrite is allowed for a share, and turns itself off after a successful cutover.
-
-Logs and the saved plan are kept under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Migrations\<old server>\` (`<old server>_TO_<new server>` for a move to another server), so a migration can continue after the application is closed. The old server is never changed except by the optional read-only step. Collection, restore, updates and closing the application wait while a migration step runs.
-
-### Between two other servers, from an admin computer
-
-Choose **New server: Another server** in step 1 and type the new server's name. This computer then only directs the move; it does not need to be a file server or run as administrator.
-
-- **Files go straight from the old server to the new one.** The application runs its copy engine inside the new server through PowerShell remoting (WinRM), and the new server copies from the old one with Robocopy. Files cross the network once and never pass through this computer, so a slow link to your admin computer does not slow the copy.
-- **Nothing is installed on either server.** No program, service or scheduled task is copied or created. Copy logs and the saved old share permissions are kept as data in `%ProgramData%\Server Inventory and Migration Manager\File-Share-Migration\<old server>` on the new server, readable only by administrators and SYSTEM.
-- **Type the old server's account.** Windows does not pass your sign-in on from one server to another (the double hop), so the new server needs an administrator account for the old server to read it. The new server is reached with the same account, your own Windows account, or another account you type. Passwords stay in memory only until you close the application or choose Start over.
-- **Browse** opens the new server's drives through its administrative shares (`\\<new server>\D$`) with your Windows account; typing a path works too.
-- **Needs:** PowerShell remoting on the new server (on by default since Windows Server 2012; `Enable-PSRemoting` otherwise) and the application left open here while copies run. **Find DFS links** and **Give the new server the old server's name** run from this computer.
-
-Run one move at a time per application window; start the next pair of servers after the cutover, or run the application on another admin computer.
-
-## Move VMs off VMware
-
-**Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → VMware and Hyper-V**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**; every check, the sizing and the runbook follow it:
-
-| Moving to | Drivers the guest needs | Usual copy tool | Sizing |
-| --- | --- | --- | --- |
-| Hyper-V | Built into current Windows | System Center VMM, Veeam or StarWind V2V | New cluster |
-| Scale Computing HyperCore | VirtIO (Scale guest tools) | This application (receiver media), or Scale Computing's migration tools | New cluster |
-| Nutanix AHV | Nutanix VirtIO | This application (receiver media), or Nutanix Move | New cluster |
-| Proxmox VE (KVM) | virtio-win | This application (receiver media), or the Proxmox VE ESXi import wizard | New cluster |
-| Microsoft Azure | Hyper-V (built in) and the Azure VM Agent | Azure Migrate | Subscription quota |
-| Amazon EC2 | AWS ENA and NVMe | AWS Application Migration Service | Account quota |
-| Physical server (V2P) | The server vendor's storage and network drivers | This application (receiver media), or a bare-metal restore to different hardware | One server per VM |
-
-The application changes nothing in vCenter or ESXi unless you choose **Prepare source** or a **Move** step for one VM. It copies disks itself to Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE and physical servers; for Azure and EC2 use the copy tool for your platform, or export the disk and convert it in **Convert disk images** (for example a VMDK into a VHD or raw image). The **Prepare and fix up** checks run on any Windows computer, so they also help with physical-to-virtual and virtual-to-virtual moves from other platforms.
-
-- **Which computer runs what:** a move involves up to three computers, and the panel at the top of each tool (**Which computer runs what?**) shows them for the platform chosen under **Moving to**, with what each one needs and the path the disks take. For **Hyper-V**, run the application on the Hyper-V host that will run the VM: the disks are written and the VM is created there, and **Copy disks** and **Cut over** are refused on any other computer. For **HyperCore, Nutanix AHV, Proxmox VE and physical servers**, run it on your admin computer or a jump box that can reach vCenter, the platform and the new machine: the new VM or server boots the receiver media and the disks pass through your admin computer. Nothing has to be installed in the VMware VM for either; run the application inside it only for the optional **Prepare and fix up** steps. **Receive and send disks** is the exception for machines not on VMware: there the application runs on both the machine being moved (Send) and the receiving computer (Receive), and **Which computer is this?** shows only that computer's side. Each move panel and step is labelled with where it runs, and the runbook opens with the same **Where each part runs** table.
-- **Environment:** type the vCenter or ESXi host name and an account. A read-only account is enough. The password is kept in memory only, until you close the application or choose **Forget**, unless you tick **Remember this sign-in on this computer**: then Windows keeps it encrypted for your account on this computer (never in plain text), and **Read inventory** works with the password field left empty, also after a restart or an update. **Help → Settings…** turns remembering off and forgets it. After a restart or an update the server and user you read last are filled in again and the inventory that was open is opened again. If Windows does not trust the server's certificate, the tab shows its SHA-256 thumbprint and reads the server only after you choose **Trust this certificate**; that certificate then stays trusted for that server on this computer until it changes or you choose **Forget**. Every VM is then checked and marked **Ready**, **Review first** or **Blocked**, with what to fix and how: unsupported or old guest systems, Hyper-V generation and Azure disk limits, drivers the platform needs, BIOS firmware on modern servers, snapshots, shared or RDM disks, independent disks, encryption, vTPM, passthrough and USB devices, connected ISOs, VMware Tools and static IP addresses. Items the Hyper-V cutover now handles by itself (static IP settings of Windows VMs, a new virtual TPM on generation 2) are shown as information, not **Review first**. When you have read a VM's remaining review items, **Acknowledge** (on its row, or **Acknowledge all** above the list) counts it as ready, and **Open again** undoes it; acknowledgements are saved with the plan. Blocked VMs cannot be acknowledged. vCLS agents, the vCenter appliance and nested ESXi hosts are marked **Not moved** and left out of the plan, backup snapshots name the backup software that made them, and Windows domain controllers get a warning to move them cold. It is a full discovery of the environment as well: for every host, the hardware, serial number, BIOS, CPU and memory use, physical network adapters, virtual switches, VMkernel ports, storage adapters (with FC WWPNs and iSCSI names), storage devices, DNS, gateway, NTP, services, installed software packages (VIBs), alarms, configuration issues and certificate expiry; the licenses with edition, usage, expiry and what each is assigned to (keys show only their first and last group); and cluster EVC, HA, DRS and vSAN settings, resource pools, vApps and distributed switches. The cards above the inventory count the hosts and the VMs by readiness; they add up to **All VMs**, and VMware's own system VMs are counted as **Not moved**. Each card opens the matching list. Below them the inventory is laid out like the vSphere Client. On the left is a tree with four views: **Hosts** (vCenter, datacenters, clusters, hosts and their VMs), **VMs** (VMs and templates by folder), **Storage** (datastores and the VMs on each) and **Networking** (distributed and standard switches, their port groups and VLANs, and the VMs on each). Each VM shows a coloured dot for its readiness, powered-off VMs and hosts in maintenance mode are dimmed, and **Filter** keeps only the matching names and their parents. Use the mouse or the arrow keys (Right opens a branch, Left goes to its parent). On the right is the page of whatever is selected, with tabs. A VM has **Summary** (Guest OS, VMware Tools, addresses and encryption; hardware; capacity and usage; readiness; related objects), **Readiness** (everything to fix for the chosen platform, and the other platforms), **Configure**, **Datastores** (its disks, each with its datastore and a **Convert** link where the disk can be opened), **Networks** and **Snapshots**, and the actions **Check readiness** and **Move this VM**, which opens it in **Move VMs** at its **Move** tab. A host has **Summary**, **Monitor** (alarms, configuration issues, health and services), **Configure** (hardware and firmware, management, DNS and time, licensing, network, storage and software packages), **VMs**, **Datastores** and **Networks**; a cluster, datacenter, folder, datastore, network or switch lists its hosts, VMs, datastores and networks; and the vCenter's own page has the VM readiness list, every host, datastore, network and license, and what needs attention, such as a license or host certificate that expires soon. Every name on a page opens its own page and shows it in the tree (switching to the view it lives in), every count opens the tab it counts, and **Back** (or Escape) returns. The inventory, the discovery and readiness report, and CSV files for VMs, disks, network adapters, snapshots, hosts, clusters, datastores, networks, licenses and each host's network, storage, services and software are written to a `VMware_<server>_<time>` folder (`HyperV_<server>_<time>` for a Hyper-V host) in your output folder. **Save discovery reports in**, below the two reads, shows that folder and has a **Browse** button; it is the same output folder **This server** uses, so changing it in either place changes both, and it is remembered. The report comes three ways, and the vCenter's page offers each one. **Readiness report** and **Discovery report** are the same interactive HTML page (opening at the overview or at the hosts): it works offline in any browser, with the same tree of hosts, VMs, storage and networks as the application, a page for every object with tabs, summary tiles and readiness bars that list the VMs they count, a VM list you can filter by target, status, snapshots, static IPs or text and sort by any column, and every issue grouped with its fix and the VMs it applies to. **Report in Word** (`Discovery-and-Readiness-Report.docx`) and **Report as PDF** (`Discovery-and-Readiness-Report.pdf`) hold the same content for sharing and printing, with clickable contents, links between every host, VM, datastore, network and issue, colour-coded readiness, summary tiles and bar charts, and page numbers; the PDF also has bookmarks. **Open a saved inventory** plans from that folder later, away from the customer's network.
-- **Prepare source:** while the session is still connected, a VM's **Move** tab in **Move VMs** offers to remove all its snapshots, shut down the guest through VMware Tools (never a forced power-off), remove its virtual TPM and decrypt the VM and its disks, which VMs encrypted for a vTPM need before any copy tool can read them. Only the steps the VM needs are ticked, you confirm, and the VM's settings are saved to `%LOCALAPPDATA%\Server Inventory Configuration Manager\VMware\<server>\Prepare\` first. While a step runs, the page shows vSphere's own percentage and a running clock for removing snapshots, consolidating disks, removing the virtual TPM and decrypting. The account needs rights to change the VM, and decrypting needs vCenter's key provider. A VM whose own files are encrypted only for its virtual TPM (its disks are plain) needs no decrypting: its disks copy as they are, and readiness says so instead of blocking it; only VMs with encrypted disks are Blocked, with two ways out (Replicate servers, whose agent reads the disks decrypted, or decrypting here). Before a Windows VM with BitLocker loses its vTPM, use **Save keys and suspend** under **Prepare and fix up**, from this computer over PowerShell remoting: it saves the recovery keys to a file in your output folder and suspends protection so Windows still starts without the TPM.
-- **Move to Hyper-V:** run the application on the Hyper-V host, read the inventory there and choose Hyper-V under **Moving to**. A VM's **Move** tab in **Move VMs** then offers **Copy disks**: while the VM keeps running, vCenter takes a snapshot named "Server Inventory and Migration Manager replication", each disk is copied into a VHDX file (only the used areas the first time, then only the blocks that changed, using VMware changed block tracking, which is turned on for the VM if it is off) and the snapshot is removed. Copy as often as you like; a stopped copy resumes. **Cut over** shuts the guest down through VMware Tools, copies the last changes, checks every disk against its recorded hashes and creates the Hyper-V VM on the copied disks: generation 2 with Secure Boot and a virtual TPM where the VMware VM used EFI and a vTPM, the same CPUs and memory, the boot disk first, and one adapter per VMware adapter on the Hyper-V switch named in the plan's network map (with its VLAN and the VMware MAC address). The new VM also gets the old VM's BIOS UUID and serial number (ticked by default; test VMs always get new ones), so RMM, monitoring and remote access agents such as ScreenConnect see the same machine instead of a duplicate and need no reinstall. For a VM moved earlier, **Prepare and fix up** offers **Give a moved VM the old VMware VM's hardware identity** while both VMs are off. The VMware VM is left powered off and otherwise unchanged, so going back is starting it again. Both steps ask you to confirm first. VMs with other snapshots, encrypted disks or raw device mappings are refused until Prepare source or the storage team deals with them. Copied disks go to `VMware-Copies\<VM>` in your output folder unless you choose another folder; records of each vSphere change are saved under `%LOCALAPPDATA%\Server Inventory Configuration Manager\VMware\<server>\Move\`. Before each copy the VM's IP settings, gateways and DNS servers are recorded from vCenter (what VMware Tools reports), so nothing runs inside the VM. **After the cutover** (ticked by default) the old VMware VM's network adapters are set to not connect, so its address is never used twice, the new VM is started and, once Windows answers, it is fixed up by itself through PowerShell Direct from the Hyper-V host: the recorded static IP addresses, gateways and DNS servers go onto the new adapters (matched by the MAC addresses Hyper-V gave them), the hidden VMware adapters and VMware Tools are removed (with one restart if Tools needs it), offline data disks come online and Windows is asked to activate. A VM moved from another Hyper-V host is fixed up the same way: its static addresses, subnet masks, gateways and DNS servers are read from the old host while the VM runs (read the inventory while it is running), put onto the new adapters after the cutover, and the hidden old Hyper-V adapters are removed; nothing is installed in the VM. Type the guest administrator account once (it stays in memory only). The VM's **Move** tab, and each VM's row in **Migration plans**, show each step's result; if a step fails, **Fix up now** tries again and **Open Prepare and fix up** does it by hand, with the reason shown. Results are kept across restarts and updates, so **Fixed up** only shows for a fix-up that really finished; **Mark as fixed up** records work done by hand. If Windows cannot activate yet (no internet or KMS host), the VM is still fixed up with an Activation note, and activation is checked again after the final restart. The steps list folds away. The IP settings recorded from vCenter are kept even when settings are recorded again on the new VM, and a fix-up that could not put a recorded static address back shows a warning instead of Fixed up. VMs a move creates on Hyper-V get the Guest Service Interface turned on. Networks the plan's network map leaves empty go to a Hyper-V switch with the same name, or to the host's only switch, and the move says which. The same happens for remote Hyper-V hosts and clusters and for migration plans. When the VM is a domain controller (found by the SQL and DC check, or by its name), the cutover also turns off Hyper-V's time synchronization for the new VM, so it keeps its time from the domain and not from the host; untick the option to leave it on. The move's notes say how to check the clock source with `w32tm /query /source`.
-- **Migration plans (many VMs at once):** run the application on the Hyper-V host that will run the VMs, read vCenter, ESXi or a Hyper-V host in **Discovery**, then open **Migration and replication → Migration plans** and choose **New plan**. Pick the VMs (waves and the network map come from **Plan and runbook**), when the first copies start, how often each VM syncs (5 minutes, for near-real-time copies, to a day), how many copy at once (1 to 4) and a bandwidth limit for business hours and for other times. The plan then copies every VM while it runs, exactly as **Copy disks** does for one VM, and keeps each copy up to date on its interval; a failed round is retried after 5, 10 and 20 minutes. Each VM shows its state, progress, speed, time left, last and next sync, how its last round read the disks (a ✓ for changed blocks through VDDK, Hyper-V change tracking or the datastore; a ! with the reason for a full read or vSphere's export, which streams the whole used disk), and the tiles at the top (Copying, In sync, Testing, Cutover scheduled, Cut over, Failed) filter the list. **Test** makes `NAME-TEST` on differencing disks with its network disconnected (or on a test switch you choose), so the copies and production are untouched; syncs for that VM wait until **End test** removes it. **Test VM console** on the row opens the test VM's screen on the plan's node from any computer running the application, even one without the Hyper-V tools; a test VM whose creation stopped part way is found by its name and files, and is offered **Start** with the reason kept on the row. Select VMs and **Cut over now** or **Schedule cutover** for your maintenance window, typing the plan's name: each guest is shut down through VMware Tools or the Hyper-V shutdown service, its last changes are copied and verified, and the Hyper-V VM is created (highly available on a Cluster Shared Volume if you ask). VMs cut over one by one in wave order; one failing never stops the others, a VM whose final copy fails is never created, and a failed cutover waits for you instead of retrying. By default (untick it to leave the old VM as it is), after a successful cutover the old VMware VM's network adapters are set to not connect (their settings are saved first), so starting it by mistake cannot clash with the new VM. Each cut-over VM's row then shows the old VM as vCenter has it now (powered off or running again, its MIGRATED name, whether its adapters still connect), read again every few minutes until everything the plan chose is true, with **Check again**; if the disconnect or rename is still missing, **Disconnect and rename the old VM now** finishes it, saving records first so Roll back puts them back. Plans are saved without passwords and run only while the application is open on the host and signed in to vCenter or ESXi; after a restart a plan waits and says why until you sign in again. This has not yet been tried against a real vCenter and Hyper-V host; try a test plan first.
-- **Move to Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server:** choose the platform under **Moving to** and open a VM's **Move** tab while the vCenter session is connected. The move has five steps. **1 Connect** to the platform (HyperCore and Prism Central with a user name and password, Proxmox VE with an API token); the secret is kept in memory only. **2 Receiver media** builds a Windows PE ISO that runs this application as a receiver, using the Windows ADK and its Windows PE add-on installed on this computer (the application never downloads Windows PE) and the driver folders you choose, such as the VirtIO drivers for KVM platforms or the server vendor's drivers; **Upload** then puts the ISO on the platform under a new name. **3 Create the VM** makes a new VM with the same CPUs, memory, firmware (UEFI with Secure Boot and a virtual TPM where the VMware VM had them), disks rounded up to whole sizes, and one adapter per VMware adapter on the network and VLAN you choose, and starts it from the receiver media; nothing is changed if a VM with that name exists. For a physical server, write the ISO to a USB stick or the server's virtual media and boot from it instead. **4 Receiver:** the receiver's console shows its address, a pairing code and its certificate thumbprint; type them in and **Check** shows which disk each VMware disk goes to. The receiver only writes to blank disks and never to the disk it runs from. **5 Copy and cut over** works as for Hyper-V, over an encrypted connection pinned to that thumbprint: copy while the VM runs, as often as you like, then **Cut over** shuts the guest down through VMware Tools, copies and verifies the last changes, and powers the new VM off, sets it to boot from its own disk and starts it. On a physical server, stop the receiver, remove the boot media and start the server. Creating, copying and cutting over ask you to confirm first. These platform connections are built from each vendor's public API documentation and have not yet been tried on real HyperCore, Prism Central or Proxmox VE systems; try a test VM first.
-- **Receive and send disks:** copies whole disks between two computers running this application, for a machine on any hypervisor or a physical server (P2V). Choose **Which computer is this?** on each computer to see only its side. On the new host, **Receive** starts a receiver that saves each disk as a VHDX file (in `VMware-Copies\Received` in your output folder unless you choose another folder) and shows its address, certificate thumbprint and a pairing code; it can allow its port (44380 unless you choose another) through Windows Firewall until it stops. On the machine being moved, run the application as administrator, choose **Find disks**, tick the disks, and type the receiver's address, thumbprint and code into **Send**. Each NTFS or ReFS volume is read from a new Volume Shadow Copy (deleted afterwards), so the copy is consistent while the machine keeps running, and the connection only works with the receiver whose exact certificate you typed. Send again before cutover to send only what changed, then shut the machine down, send a last time and attach the VHDX files to the new VM. To send straight onto the disks of a new HyperCore, Nutanix, Proxmox or physical machine that booted receiver media, choose **Check receiver** and pick which of its disks each disk goes to. **Compress data on the network** sends less over slow links (choose **Fast**, **Normal** or **Best**: Best sends the least and uses the most processor time), and a **Bandwidth limit** in megabits per second keeps the copy from filling the line. The code and certificate stay the same when the receiver restarts, and a receiver you left running starts again by itself when the application opens, so replication jobs and senders carry on (a job waiting for its receiver says so and tries again every minute or two); tick **Make a new pairing code and certificate** before starting to replace them. To keep receiving while the application is closed and after Windows restarts, tick **Keep receiving after a reboot and while this application is closed** on the receiving computer (administrator rights): it installs a Windows service there that uses the same folder, port, certificate and code, and unticking removes it. The code is saved only sealed for your Windows account and never logged. Thumbprints work with or without colons.
-- **Plan and runbook:** start by choosing the **Migration scenario**. **New hardware** means the new platform runs on other servers. **Reuse the existing hosts (rolling, one host at a time)** is for converting the hosts themselves, for example ESXi hosts rebuilt as Hyper-V hosts on the same hardware: the new cluster's size is filled from the recorded hosts (one node per host, the smallest host's cores and memory, the reused LUNs as storage), each datastore says whether it can be reused once empty or is erased with its host, and **Suggest stages** drafts one stage per host. Each stage empties a host onto the others, takes it out of vCenter (or the failover cluster), rebuilds it and moves a wave onto the nodes rebuilt so far; the last host's wave moves first. Every stage is checked on both sides, with warnings when no host is free for a failure (N+1). Everything stays editable: reorder stages, change the host or wave a stage moves, add stages that only move VMs, remove stages, move VMs between waves and type any size yourself. **Build Hyper-V hosts from these stages** drafts the nodes in stage order, named after their hosts, with their vMotion addresses and their switch adapters matched by MAC address; **Migration plans** selects a stage's wave in one click; the runbook has a section per stage with tick boxes. It works for any inventory with hosts (vCenter, ESXi or a Hyper-V cluster) and any target that runs on your own servers (Hyper-V, HyperCore, Nutanix AHV, Proxmox VE). For a cluster platform with new hardware, describe the new cluster (nodes, cores, memory, storage, nodes kept free) to check that the VMs fit. For Azure and EC2 the tab totals the vCPUs and disk space to check against your quota, and for physical servers it lists what each server needs. Name the network and VLAN each VMware network becomes and where each datastore's disks go. A wave is a group of VMs you move together in one maintenance window. **Suggest waves** gives a starting point grouped by role and risk: powered-off, test and development VMs first (the pilot), one domain controller on its own early and the others last (never two in one wave), each database server alone, servers of one application together, blocked VMs on hold, and templates, VMware system VMs and backup appliances left out. Roles are guessed from VM names, folders and guest OS, so every VM and wave says why it was placed there. **VMs per wave** is on Auto (about four waves of running servers, 2 to 10 VMs each) unless you type a number. Then change anything on the wave board: drag VMs between waves, name a wave, give it a planned date and time and notes, move it earlier or later, split the ticked VMs into a new wave, merge it into the one before, or add an empty wave. VMs you place by hand are kept the next time you suggest, unless you tick **Also replace VMs I placed by hand**. The runbook shows each wave's name, planned window, reason and notes. The planned window is for the runbook; to cut over at a time, use **Migration plans**. **Write runbook** writes `Migration-Runbook.html` and the same runbook as a Word document, `Migration-Runbook.docx`, opening with **Where each part runs** (which computer runs the move, what the VM being moved and the new machine need) and then before, cutover, check and roll-back steps for every VM in each wave. Every step has a real check box: in the HTML runbook, ticks are saved in that browser and each VM, wave and the whole runbook show how many steps are done (**Print** prints it with the ticks); in Word, click a box to tick it and save the document. The steps use this application's own **Move**, **Receive and send disks** and **Convert disk images** where they apply, and `Migration-Plan.csv`. The plan is saved per vCenter under `%LOCALAPPDATA%\Server Inventory Configuration Manager\VMware\`.
-- **Prepare and fix up, nothing installed in the machine:** a step-by-step wizard like New migration. Its first step picks the machine and whether it runs Windows or Linux: a VM on this Hyper-V host or on the connected Hyper-V host (PowerShell Direct, no network needed, Windows 10 or Server 2016 and later), a computer over the network (PowerShell remoting), or this computer (run the application inside the machine, as before). Type an administrator account of the machine; it stays in memory only. A VMware VM's IP settings can also be recorded from vCenter with no sign-in at all, and Move VMs does that by itself before each copy. It shows which platform it runs on now (VMware, Hyper-V, Azure, EC2, Nutanix, Proxmox or KVM, HyperCore or physical). **Record settings** (before the move, on VMware) saves its IP settings (addresses, gateways, DNS, WINS, VLAN), disks, drivers and running services, and checks the drivers the chosen platform needs, BitLocker, the SAN policy and activation. After the VM starts on the new platform, **Check what needs fixing** compares it with the recording without changing anything, and the same tab then puts the recorded IP settings on the new network adapters (the current settings are saved first, and **Undo** puts them back), removes hidden network adapters left by the old hardware, brings offline data disks online (never the boot or system disk), removes VMware Tools and activates Windows. **Activate Windows** names the license channel recorded before the move and what it needs now. KMS and Active Directory activation renew by themselves on the network. A MAK activates again and uses one of its activations. A retail key may need phone activation. An OEM license belongs to the old hardware and cannot move. On a Hyper-V host running Windows Server Datacenter, **Use the AVMA key** fills in Microsoft's published Automatic Virtual Machine Activation key (Windows Server 2025); for other versions, paste the key from Microsoft's page. A test failover VM has no network and shows as not activated, which is expected: do not activate it. Each of these asks you to confirm first. It also lists services that ran before the move and do not run now. The recording is kept under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Guest-Migration\`, with a copy in your output folder, and **Load a recording** brings in a copy from elsewhere.
-- **Linux machines:** choose Linux on Prepare and fix up's first step (it is reached over SSH). It handles RHEL, Rocky, AlmaLinux, Oracle Linux, CentOS, Fedora, Debian, Ubuntu and SUSE. **Check** changes nothing. **Prepare** on the running source adds the Hyper-V drivers to every kernel's initramfs and names each network adapter by its MAC address, so its IP settings still apply on Hyper-V. After the cutover the fix-up runs by itself with the same account: it puts back the recorded static IP and DNS settings where none apply, names disks by UUID in fstab and grub, removes open-vm-tools and installs the Hyper-V daemons. **Fix up an attached disk** does the same from a Linux helper computer for a VM that does not start. Every file is saved first under `/var/lib/simm-fixup`, so **Undo** puts it back. Each step shows live and in the VM's log. The SSH key is shown for you to trust first, and the password stays in memory only.
-- **Before and after:** collect an inventory of the server in **Discovery → Servers → This server** before the move and again after it. Choose both packages (or use the last collection) and **Compare**. Services, applications, Windows features, IP addresses, gateways, DNS servers, listening ports, volumes, disks, shares, scheduled tasks, local users and groups, certificates, firewall rules, IIS sites and printers are compared. Changes you would expect from a move, such as VMware Tools going away, are counted separately from the ones to check. A comparison report (HTML) and CSV are written to a `Comparison_<server>_<time>` folder.
-
-- **Changing many VMs at once:** tick VMs in the VM list (Discovery, Move VMs) or on the wave board, or use **Select by** to pick every VM on a host, cluster or folder, in a wave, by readiness or by power state. With VMs ticked you can put them in a wave, hold, exclude or include them, see and map the networks they use, add them to a new **Migration plan**, and, in **Move VMs**, run **Prepare on VMware** on all of them: each step runs only on the VMs that need it (snapshots deleted only where there are snapshots, and so on), a preview lists what will happen to each VM, you confirm once for all of them, and vSphere prepares one VM after another, saving each VM's settings first. One VM failing never stops the others, each VM shows its own result, and **Stop** takes effect between VMs.
-- **SQL Server and domain controller checks (optional):** in a VM's **Readiness** tab, in the VM list's **SQL and DC checks…** (with nothing ticked it ticks the VMs named like domain controllers or SQL Servers) or under **New migration**'s Review, you can check Windows servers more closely before moving them. The checks run on this computer and reach each server over PowerShell remoting (WinRM, TCP 5985), or PowerShell Direct for a VM on this Hyper-V host, and only read: nothing is installed, copied or changed on the server. For a domain controller they run dcdiag's local tests, repadmin /showrepl, and read the FSMO roles, SYSVOL replication (DFSR or FRS), USN rollback quarantine and the time source; for SQL Server they read each instance's version and edition, failover cluster and availability group membership, recovery models and last full and log backups, Transparent Data Encryption, the service accounts and the SQL Server VSS Writer. **Connect as** starts on your current sign-in (the Windows account running the application); choose **A different account** to type an administrator of the servers (for SQL Server, a login with sysadmin or VIEW SERVER STATE), which is kept in memory only. PowerShell Direct always needs an account of the VM and its password. What they find becomes readiness items (failing replication, USN rollback, unhealthy SYSVOL and failover cluster instances block a VM; missing backups, TDE certificates to back up, availability groups and the rest are **Review first**), is shown on the VM's page and in the Word, PDF and HTML reports, and makes the wave suggestion treat a checked domain controller or SQL Server as one. The results are kept for that vCenter or Hyper-V host and come back after the next read. Each check reads only that server, so for forest-wide replication also run `repadmin /replsummary` on a domain controller.
-- **Role badges:** each VM shows a small badge after its name for every server role Windows itself runs (SQL Server, domain controller, Exchange, DNS, DHCP, certificate authority, IIS, Remote Desktop, Hyper-V, file and print sharing), in every list and in its details, whatever the VM is called. The roles are read inside running Windows VMs over PowerShell remoting, read only, once a day and before each SQL Server or domain controller cutover; point at a badge to see what showed it, or use **Detect roles again** in the VM's readiness. A role only its name suggests is no badge, just a dashed suggestion in its details. Turn the automatic reads off in **Help > Settings > Find server roles**.
-- **Hyper-V hosts as a source:** under **Or read a Hyper-V host**, leave the host empty to read this computer, or type another host's name. Your own account is used unless you type one; it reaches the reading script only through its standard input, is used only for that read and is never saved. The host is read over CIM (WinRM, or DCOM when WinRM does not answer) without the Hyper-V PowerShell module, and nothing on it is changed. Each VM's generation, Secure Boot, TPM and shielding, processors and memory (including Dynamic Memory), disks with their controllers, formats and parents, pass-through and shared disks, network adapters with their switches, VLANs and addresses, checkpoints, connected ISOs and integration services then go through the same readiness checks, plan, waves and runbook as a VMware inventory, with Hyper-V wording: checkpoints instead of snapshots, integration services instead of VMware Tools, and shielded VMs blocked until they are unshielded. Volumes, cluster shared volumes and SMB shares that hold disks appear as datastores, and virtual switches (with VLANs) as networks. The inventory is shown in the same tree and pages, with Hyper-V wording: the host (and its failover cluster) instead of a datacenter, **Storage** for volumes, CSVs and shares, **Virtual switches** for networks and **Checkpoints** for snapshots. A disk's **Convert** link (on the VM's **Storage** tab) opens it in the **Disk converter** tab, through the host's administrative share (`\\host\D$\...`) for a remote host; converting an `.avhdx` checkpoint disk reads its whole chain, so shut the VM down (or delete its checkpoints) first. **Prepare** is for vCenter and ESXi only. A host in a failover cluster shows only its own VMs, so read each node.
-- **Move to a remote Hyper-V host or cluster, from your admin computer:** in a VM's **Move** section choose **Another Hyper-V host or cluster, from this computer** and connect with the host's or cluster's DNS name (your own Windows account, or an administrator account on the hosts whose password stays in memory only). The application reads the host over PowerShell remoting (WinRM, the channel Windows Admin Center uses): its Windows version, virtual switches, VM names, and for a cluster its nodes and Cluster Shared Volumes with their free space. Pick the node that will run the VM and a volume; the copies are written there as VHDX files through the node's administrative share (`\\node\C$`), or through a receiver you start on the node when administrative shares are blocked. **Copy disks** and **Cut over** work as above; before the cutover shuts anything down the host is read again, and a VM name already used or a switch the host does not have is refused first. The VM is created on the node with the Hyper-V module over remoting and, when ticked, made highly available in the cluster. Nothing is installed on the host and the disk data passes through your admin computer. Works with vCenter Server or ESXi 6.5 to 8.0 (not the free ESXi Hypervisor) and Hyper-V on Windows Server 2012 R2 to 2025 or Hyper-V Server 2012 R2 to 2019, standalone or clustered. This has not yet been tried against a real Hyper-V host or cluster; try it on a test VM first.
-
-  **Move VMs connected to a remote Hyper-V cluster: node, Cluster Shared Volume and what it works with**
-
-  <img src="docs/images/move-vms-remote-hyperv.png" alt="Move VMs connected from an admin computer to a Hyper-V failover cluster, with the node, Cluster Shared Volumes and supported systems" width="900">
-
-- **Copy running Hyper-V VMs:** after reading a Hyper-V host, a VM's **Move** tab offers the same **Copy disks** and **Cut over** as a VMware VM, for every target (Hyper-V, HyperCore, Nutanix AHV, Proxmox VE and physical servers). Each copy takes a checkpoint named "Server Inventory and Migration Manager copy" on the source host and copies the disks it froze while the VM keeps running. On Windows Server 2016 and later (VM configuration version 6.2 or later) it is a recovery checkpoint: when the copy succeeds it is kept as a change tracking reference point (Hyper-V merges the checkpoint as it does so), and the next copy asks Hyper-V's own change tracking (RCT) which blocks were written since and reads only those. On older hosts, or when a copy fails or is stopped, the checkpoint is removed (Hyper-V merges it back) and the next copy reads all used data. Copy as often as you like: each copy after the first writes only the chunks that changed, the log says for each disk whether it read only changed blocks or all used data and why, and a stopped copy resumes. **Cut over** shuts the guest down through the Hyper-V shutdown integration service (never a forced power-off), copies the last changes with no checkpoint (only the changed blocks when change tracking is in use), checks every disk against its recorded hashes and removes the reference point. Disks are read through the host's administrative shares with your own Windows account, so run the application as an account that is an administrator on the source host. The source VM is left off and otherwise unchanged, so going back is starting it again. Both steps ask you to confirm first. This has been tested against a simulated host only; try it on a test VM before a production one.
-
-Collection, restore, file migration, updates and closing the application wait while a VMware step runs.
-
-## Build Hyper-V hosts and clusters
-
-On your admin computer, open **Migration and replication**, then **Plan**, then **Build Hyper-V hosts**. The app uses Windows Remote Management (WinRM) to reach each server. For a fresh Windows build, leave **Use settings from VMware / ESXi** cleared.
-
-1. **Start.** Choose a standalone host, a new failover cluster, a node joining an existing cluster, or a cluster around a running Hyper-V host. To join a cluster, enter its name and select **Read the cluster**.
-2. **Servers.** Enter each Windows server's DNS name and select **Read nodes**. A new cluster starts with two entries. Check that the app can read each server before choosing its network ports.
-3. **Networking.** Select the physical adapters on each server that will carry VM traffic. If you manage the host through those adapters, keep management enabled. Match the management VLAN to the physical switch port. Leave it blank when management traffic is untagged.
-4. **Storage.** On a standalone host, choose local storage or the SAN it will use. For a cluster, choose storage every node can reach. If using iSCSI, enter the array portal addresses and select each node's storage adapters. If shared storage is already prepared, confirm the VM files will be accessible from every node.
-5. **Host settings or High availability.** Review the default VM and virtual disk folders. For a new cluster, confirm the cluster name, an available IP address and a quorum witness. A two-node cluster should have a witness that stays available if either node goes offline.
-6. **Review and build.** Check the summary for each node, select **Save plan**, then **Check every step**. Resolve any failed checks. Starting with the step marked **Next**, review its preview and select **Approve and apply** when the listed changes are correct.
-7. **Verify.** Select **Verify everything** and review the results. To make an existing VM highly available, keep its configuration and virtual disks on shared storage, then use **Roles**, **Configure Role**, **Virtual Machine** in Failover Cluster Manager. Confirm the role is running and check its owner node. The guide also offers a live migration test with a running clustered test VM.
-
-<details>
-<summary>Detailed build options, verification checks and rolling ESXi conversion</summary>
-
-
-1. **Choose what you are building.** Start with one standalone host, create a new failover cluster, add a node to an existing cluster, or create a cluster around a running Hyper-V host. A new cluster starts with two server entries. If you already have a host or cluster, read it first so new nodes can match its settings. To reuse recorded VMware settings, select **Use settings from VMware / ESXi**, choose a host or a cluster, and specify whether you are rebuilding the same hardware. You can start a Windows build with no Discovery inventory.
-2. **Read nodes, then check what was filled in.** Type each node's DNS name in step 2 and select **Read nodes** right under them; each node shows whether it was read. The tool then fills in every value it can and says why beside each one: the ports for each switch (the switch the node already has, or the ports ESXi used, matched by MAC address to the host's saved layout; without a saved layout only a port holding the management address is ticked and every other port is left for you), the management VLAN (when joining, the existing nodes' VLAN), the iSCSI adapters and addresses, the next free-looking live migration and cluster addresses, the cluster's name and address, the shared disks and the witness. Addresses are marked **Suggested: check it is free**, because the tool cannot know what else uses them. Every value stays editable; anything you change is marked **Set by you** and is never filled again, even after another read. Then **Save plan**; plans are saved without passwords under your local application data folder.
-3. **Follow Networking, Storage and Host settings or High availability.** Select the physical ports for each virtual switch. For a cluster, confirm every node can access the VM storage, then review the cluster name, IP and quorum witness. **Back** returns to the previous page with your entries. **Show all steps** opens the full editor.
-4. **Review and build.** Check the summary, preview the proposed changes and apply the steps in order: install roles (Hyper-V, Failover Clustering, MPIO, plus Hyper-V Manager and Failover Cluster Manager unless you untick **Install the management tools with the roles**), restart nodes that need it, build switches and host adapters, connect storage and claim it for MPIO, prepare new disks, validate, create or join the cluster, add Cluster Shared Volumes, set the quorum, name the cluster networks, and set live migration and the default VM folders.
-5. **Preview, then approve.** **Preview** lists exactly what a step would change on each computer and changes nothing. **Approve and apply** needs a preview of the same plan from the last 30 minutes with nothing blocking it, and asks you to confirm. Each computer then checks that its list still matches before it changes anything, and stops at the first change that fails.
-6. **Check every step** previews every step in order and changes nothing, so you see everything still to do and the first thing blocking it (a switch with no cable linked, adapters of different speeds in one switch, or an iSCSI portal the node cannot reach) before any change.
-7. **Host settings** start at recommended values, each with its reason: live migration with Kerberos and compression, 2 live and 2 storage migrations at a time, the enhanced session mode policy on (so Virtual Machine Connection can copy and paste and use drives), NUMA spanning on and the High performance power plan. You can also give each host its own MAC address range so VMs on different hosts never get the same address. Change any of them. Tick hosts already running Hyper-V (for example the cluster's existing nodes) to give them the same settings; they are changed only where a value differs.
-8. **Storage paths.** For iSCSI, each node's card lists the sessions the storage step will make: every iSCSI address of the node with every array portal on the same subnet (a portal on another subnet is reached from every address and marked routed). Each path is connected once and kept after a restart; an existing path or saved login is never added twice and nothing is removed. The **MPIO load balance policy** is left at Windows' default unless you choose one, which is right for arrays that report their own preferred paths (ALUA); a node joining a cluster gets the cluster's policy. The preview lists each multipath disk's policy and paths, and after the step it warns when fewer sessions came up than planned or no disk appeared. Each node's **iSCSI initiator name** is shown in its card under **Storage** with **Copy**: give exactly that name access on the array (its host group) before the storage step, or type the name the array already expects and the step sets it first. On a freshly installed node the Microsoft iSCSI Initiator service is stopped, so Windows has not made the name yet: the card says so, shows the name Windows will use (marked expected, not confirmed) and offers **Start the iSCSI service on this node**, which previews that one change on that node, starts the service once you approve and reads the node again so the real name and **Copy** appear. Reading the nodes never starts the service. With MPIO off, one path per target is connected unless you allow all of them.
-9. **Adapter names.** Give each physical adapter a name by its MAC address so every node uses the same names. A node joining a cluster is offered the existing node's names for adapters of the same role and speed; confirm or change them. The network step renames them first and stops if a name is already used or an adapter is missing.
-10. **Storage validation on a spare disk.** Optionally pick one empty disk that every node sees. The validate step then also runs the cluster's storage tests on that disk only, never on disks in use, and keeps that report separately.
-11. **Use for Move VMs** writes the plan's switches and VLANs into the migration plan's network map.
-12. **Shielded VM local certificates.** VMs with a virtual TPM can only run on a node that holds the certificates that protect them. **Read nodes** lists each node's VMs with a virtual TPM and says which node lacks certificates another node has. The step **Copy Shielded VM local certificates** copies each missing certificate with its private key to every node that lacks it, in both directions, after a preview and your approval. Each certificate travels in memory inside the encrypted WinRM session, so no certificate file is written. Nothing is removed or replaced. You can also save a password-protected backup of each certificate to a folder on this computer.
-13. **Install Windows hands-off (optional).** For a server that is about to get Windows, choose the node and **Fill in and preview**: its name, management port (found by MAC address from the ESXi host's saved layout), VLAN, address, gateway, DNS servers, time zone, edition and domain are filled in, each with its reason and each changeable. The preview shows the answer files with the password masked. **Build the answer ISO** writes a small ISO you attach beside the Windows Server ISO: Windows installs, turns on Remote Desktop, WinRM and the iSCSI service, and joins the domain through an offline domain join prepared on your computer with your own sign-in, so no domain password goes on the media. **Check its SHA-256** compares the Windows Server ISO with the hash Microsoft lists. With the server's iDRAC or iLO address, **Read the controller** and **Approve and attach** attach both ISOs as read-only virtual CD/DVDs from a share or web address, boot the server once from them and, only if you choose, power it on or ask it to restart; the Windows ISO is hashed again first, and media the tool did not attach is never ejected. The answer ISO holds the Administrator password: keep it private and delete it once the server is built.
-14. **Built-in checks.** Every check you would otherwise type by hand in PowerShell is built in and only reads: identity and updates, adapters (including APIPA), the management network, jumbo frames end to end, iSCSI sessions and persistent logins per path, each SAN disk seen once, MPIO, host settings, Shielded VM certificates, the validation report in plain words, cluster health, the last restart and the management tools (a node missing Hyper-V Manager or Failover Cluster Manager gets a Fix that installs only what is missing). Each shows Pass, Review or Fail with what was expected, what was found and the evidence. A step's checks run after its preview and after its apply, and a failure keeps it from being approved or marked done. **Verify** on a step or **Verify everything** runs them at any time; **Compare the nodes side by side** lines the computers up. A **Fix** only opens the step that fixes it, for the usual preview and approval. **Live migration test** moves one running clustered VM to a node and back while pinging it, and says how long replies stopped. **Write report** saves the results as HTML and Word with a ticket note to copy, and **Keep checking after the build** repeats the checks for up to 30 days while the application is open and says what started failing.
-15. **Switches and storage array (optional).** Connect a switch over SSH (HPE Aruba, AOS-CX, Cisco IOS and IOS-XE, Dell OS10, Juniper Junos) and the checks find each node's switch ports and flag missing VLANs, LAGs or shut ports with the exact commands to run yourself; only `show` commands are ever sent. Connect a Dell PowerVault ME4 or ME5 and the checks compare a new node's host, initiator, host group and LUN mappings with the existing nodes'; an optional fix, previewed and approved, adds the host and its mappings in the order the array needs and never unmaps or deletes anything. Passwords are kept in Windows Credential Manager, never in a plan or file.
-
-To convert the ESXi hardware in stage order, select **Build Hyper-V hosts from these stages** in **Plan and runbook**. From the build tool itself, turn on **Use settings from VMware / ESXi** and **Rebuild the ESXi hosts on the same hardware, one at a time**. Each node is drafted from the host it replaces: the node is named after the host, keeps the host's vMotion address for live migration, and lists the physical adapters each switch used. After **Read nodes**, the Windows adapters with those MAC addresses are ticked for you to check, and the notes give each node the management address ESXi used. Build each node after its stage has emptied it and removed it from vCenter.
-
-**Converting ESXi hosts one at a time.** Read vCenter in Discovery while the host is still in vCenter (maintenance mode is fine), so its network adapters and vMotion address are known. The plan keeps each host's network layout (its vmnics with MAC addresses and switches, and its VMkernel addresses), and the next-host panel checks it is saved, with **Save this host's layout now**, before it tells you to remove the host from vCenter. After the rebuild, **Read nodes** recognises the server by its MAC or management address, labels it "HV-HOST02 (was esx02)" everywhere, and fills its switch ports, iSCSI adapters with their former addresses and live migration with the former vMotion address, each with what it was under ESXi. Every port shows its speed, link, MAC address and IPv4 address (DHCP with its server, static, APIPA or none); a team of a port with an address and one with only a 169.254 address, and a node reached untagged that will be tagged with the management VLAN, are warned about before anything changes. A step that needs an earlier one says **Waits for step N** on its row and is checked again by itself once that step is applied; applying shows each change as it runs, with its time and output, and keeps the step log. If the storage preview finds more than one saved login for the same iSCSI path, **Remove duplicate persistent logins (keep one per path)…** removes only the extras, after its own preview and your approval, and never the last login of a path. When a node joins a cluster, it matches the existing node's adapter settings on ports with the same name (jumbo frames, VLAN ID, DHCP off on spare ports, with the spare port named like the existing node's), **Compare with existing nodes** lists every node's BIOS, processors, update level and time zone before Validate and says what to fix first, and after Validate each warning in the report is explained in plain words with its fix. A host already rebuilt as Hyper-V under a new name is recognised by its network adapters or management address when you read the cluster, and left out of the plan. An ESXi host that still runs VMs is marked **Still ESXi: convert it later**: it is left out of every step and the cluster, so a cluster can start with one node and grow. **Next host to convert** lists what to do for the first waiting host: move its VMs (its stage's wave in **Migration plans**), put it in maintenance mode and remove it from vCenter, install Windows with its management address and join the domain, type its Windows name, then **... is ready: read it**. The steps set it up like the other nodes and join it to the cluster. Read nodes also lists each node's Shielded VM local certificates and its VMs with a virtual TPM, and **Copy Shielded VM local certificates** copies the certificates that protect virtual TPMs between every node in both directions (inside the encrypted WinRM sessions, with no file left anywhere, plus an optional password-protected backup), so VMs with a virtual TPM can start and live migrate on every node.
-
-Steps only add what is missing: they never remove or replace a switch, address, disk, cluster or setting. Only blank disks (RAW) are formatted, and never the boot or system disk. Steps are safe to run again; one that is already done shows **Nothing to change**. Cluster steps run on your admin computer with your own Windows account, so run the application as a domain account that is an administrator on every node. You can type another account for the node steps; its password and a cloud witness key stay in memory until you select **Use my Windows account** or close the application. The nodes need Windows Server 2012 R2 to 2025 installed, joined to the domain for a cluster, with WinRM enabled; Windows Server 2016 and later get Switch Embedded Teaming, 2012 R2 a NIC team. This has not yet been run against real nodes, SANs or clusters; try it on test hardware first.
-
-</details>
-
-## Convert virtual disks
-
-**Convert disk images** (in **Migration and replication**) turns one virtual disk file into another format, in the style of a V2V disk converter. It reads:
-
-- **VMDK:** descriptors with flat extents (ESXi `-flat.vmdk`, monolithicFlat, twoGbMaxExtentFlat), sparse disks (monolithicSparse, twoGbMaxExtentSparse), stream-optimized disks from OVA/OVF exports, and VMware Workstation snapshot chains. ESXi snapshot deltas (`-delta.vmdk`, `-sesparse.vmdk`) are refused: remove the VM's snapshots in vSphere (or with **Prepare source**) and convert the base disk.
-- **VHDX and VHD:** fixed, dynamic and differencing disks, including Hyper-V checkpoint chains (`.avhdx`). Convert a checkpoint chain while the VM is off; a parent that has changed since the checkpoint was taken is refused.
-- **qcow2** (versions 2 and 3, compressed clusters and backing files), **VDI** (VirtualBox, dynamic and fixed; snapshot differencing images are refused, merge them with `VBoxManage clonemedium` first) and **raw** images.
-
-It writes VHDX (dynamic, or fixed so it never grows), qcow2, VDI (dynamic or fixed), VMDK (monolithic sparse, or the ESXi layout of a descriptor and `-flat.vmdk`), VHD (dynamic or fixed) and raw images. Each format lists the platforms that use it, and formats too small for the disk (VHD and sparse VMDK hold up to 2040 GB) cannot be chosen.
-
-1. Choose **Browse…** (or type the path and choose **Check disk**). The tab shows the format, the disk size, how much of it holds data and, for a chain, every file in it.
-2. Choose the output format. The new file is suggested beside the source; type another path or use **Choose folder…**.
-3. Choose **Convert**. Only the parts of the source that hold data are read, empty space stays empty in the new file, and with **Read the converted disk back** ticked every chunk is checked against the source at the end.
-
-The source is only read, and an existing file is never replaced. **Stop** keeps what was copied: **Continue** (or converting again to the same file) carries on from there. Converting again after the source changed, for example a final pass after the VM is shut down, rewrites only the 4 MB chunks that changed. Each output keeps a small `<file>.copy.json` record beside it for this; delete it with the file. Collection, restore, file migration, VMware steps, updates and closing the application wait while a conversion runs.
-
-### Copy this computer to a virtual disk (P2V)
-
-**This computer…** (beside **Browse**) lists the disks of the computer the application runs on. Choose one and convert it like any disk file, or send it straight to a host. Each NTFS and ReFS volume is read from a new Volume Shadow Copy, so the computer keeps running; the shadow copies are deleted when the step ends. Save the new file on another disk or a network share (the disk being copied is refused as the destination). Converting again into the same file later copies only what changed, so a final pass after stopping applications is quick. It needs administrator rights, and volumes that span several disks are refused.
-
-### Prepare a converted Windows disk for its new platform
-
-A Windows disk copied from VMware usually starts only on VMware: its new disk controller's driver is missing or does not start at boot. Under **Prepare a Windows disk for its new platform** (it needs administrator rights):
-
-1. Choose the converted VHD or VHDX (the last conversion is filled in) and the platform it is moving to: Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE, VMware ESXi or a physical server.
-2. For HyperCore, Nutanix and Proxmox VE, choose the **VirtIO drivers folder**: the root of the virtio-win ISO (or the Scale Computing or Nutanix VirtIO package). The drivers for the disk's Windows version and architecture are picked automatically. For a physical server choose a folder of the server's storage and network drivers.
-3. **Check disk** shows the Windows version, whether it starts with UEFI or BIOS (so you can create a generation 2 or generation 1 VM), which storage drivers it has, whether VMware Tools is installed and what is still needed. Nothing is changed.
-4. **Apply fix-ups** adds the drivers with DISM, makes the platform's storage drivers start at boot and, if ticked, turns off the VMware Tools services. **Undo fix-ups** puts every value back and removes the drivers it added.
-
-Only the converted disk changes, never the source or this computer. Every changed value and a copy of the disk's SYSTEM registry hive are saved under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Repair` first. VHD and VHDX disks can be fixed up; for qcow2, VMDK or raw, convert to VHDX, fix it up, then convert that to the final format. After a fix-up the disk differs from its source, so converting again needs a new output file. DISM on this computer must be as new as the Windows version in the disk.
-
-### Send a disk to a host and create the VM
-
-Under **Send to a host and create the VM**, the Disk converter turns a disk straight into a new VM on another platform, in the style of a V2V converter's remote destinations:
-
-| Destination | What happens |
+- **Menu bar:** File, View, Go, Tools and Help reach every tool; the icon buttons beside it open New migration, Migration plans, All jobs and servers, Replicate servers, Discovery and Roll back in one click.
+- **Right-click any row** of a list for that VM, server or job's actions. Actions that don't apply right now are greyed: point at one to see why and what to do.
+- **Details pane:** the pane under each list has a **Tasks** column with every action for the selected item.
+- **Migration and replication** (Alt+5) holds every migration tool, grouped, with what each is for and which computer it runs on. **New migration** is where it opens.
+- **Confirmations:** before an action changes a server, VM, plan or job, the app asks you to confirm the way you chose under **Help → Settings…** (tick a box, a dialog, type the name, or don't ask).
+- **Light and Dark** buttons in the status bar switch the appearance; **View → Customize toolbar…** picks and orders the toolbar's tools.
+
+| Keys | What they do |
 | --- | --- |
-| VMware ESXi or vCenter | A stream-optimized VMDK is written in the folder you choose, then imported through vSphere as a new VM (datacenter, cluster or host, datastore, network, LSI Logic SAS or VMware Paravirtual controller, VMXNET 3 or E1000E adapter, thin or thick). |
-| Hyper-V on this computer | The disk is converted to a VHDX in the folder you choose and a generation 1 (BIOS) or generation 2 (UEFI) VM is created with it, with an optional virtual switch and VLAN. Run the application on the Hyper-V host. |
-| Proxmox VE | The disk is uploaded as qcow2 (or as it is, when it already is qcow2 or raw) to a file storage with the **Import** content type (Proxmox VE 8.4 or later), then imported into a new VM on the storage you choose. Use an API token. |
-| Nutanix AHV | The disk is uploaded to Prism Central as a disk image and a new VM is cloned from it. |
-| Scale HyperCore | The disk is uploaded as a virtual disk (HyperCore 9.2 or later) and attached to a new VM. |
+| `?` | Show the keyboard shortcuts (also **Help → Keyboard shortcuts**) |
+| `Alt+1` to `Alt+5` | Discovery, Collection, Report Viewer, Restore, Migration and replication |
+| `/` or `Ctrl+K` | Focus the current tab's search |
+| `Ctrl+S` / `Ctrl+Enter` | Save choices / start collection, from **Discovery → Servers → This server** |
+| `F5` | Read the source again (beside "Moving from"), or refresh a list |
+| Menu key or `Shift+F10` | Open the right-click menu for a row |
+| `Ctrl+Shift+Left` / `Right` | Move the focused tab |
+| `N` | Next warning or error in the Collection log |
+| `Enter` / `Shift+Enter` (or `F3` / `Shift+F3`) | Next / previous match in Report Viewer search; `Esc` clears it |
+| `[` / `]` | Previous / next section in a report |
 
-1. Choose the disk to send (the disk you checked, or the last converted file, is filled in) and the destination.
-2. **Connect** with the server's name and an account (for Proxmox VE an API token ID and secret). Nothing changes on the destination yet; its datacenters, hosts, storage and networks are listed. A certificate Windows does not trust is shown with its SHA-256 thumbprint and used only after **Trust this certificate**.
-3. Set the new VM's name, guest operating system, processors, memory, firmware (filled in from the disk: UEFI for GPT, BIOS for MBR), Secure Boot, TPM, storage, network, disk controller and adapter, and the folder for the converted file.
-4. Confirm and choose **Send and create the VM**.
+Each tool has its own walkthrough in the user guide:
 
-An image or VM name already used on the destination stops the send before anything is uploaded, and nothing there is replaced or deleted. The new VM is left off unless **Start the new VM** is ticked. The password or token secret stays in memory until **Forget** or the application closes; it is never saved or logged. For a Windows disk, fix it up first (convert to VHDX, run **Apply fix-ups**, then send that VHDX). **Stop** before the upload keeps the conversion so the next send continues it; a partly uploaded image has to be deleted on the destination before sending again.
-
-## Replicate whole servers
-
-**Replicate servers** (in **Migration and replication**) keeps a running server's disks copied to its new machine, a few minutes behind, until you cut over. It works for physical and virtual Windows and Linux servers on any platform, and the new machine can be a Hyper-V VM or anything that boots the receiver media (Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server).
-
-Before the first round, add the agent's exclusions to the servers' endpoint protection (SentinelOne, Microsoft Defender, CrowdStrike or similar): [docs/EDR-EXCLUSIONS.md](docs/EDR-EXCLUSIONS.md) lists the signed files, what each one does and the exact paths. The agent takes shadow copies through the Windows backup interface and runs no PowerShell, but reading whole disks still looks unusual to such products. If a server shows **Not answering**, the tab says why; *actively refused* means the agent service is not running, often because security software ended it.
-
-1. **Set up each agent locally, then pair it.** Open **Set up an agent locally** in **Replicate servers** for the Windows or Linux commands. On a Windows source server, run the signed release executable as administrator with `--agent-install`; this creates **SIMMReplicationAgent** on that computer only, listening on port 44390. On a Linux source server, make the release's `simm-agent-linux-amd64` executable, then run `sudo ./simm-agent-linux-amd64 --agent-install`; it creates the local **simm-replication-agent** systemd service. Keep the agent key and certificate thumbprint printed by setup and use **Add an existing agent** in the console. The console encrypts each agent's key for your Windows account. Existing agents and jobs keep working.
-
-   **Remote service installation is disabled.** The console does not copy an agent through an administrative share, create a service through remote SCM, or install one over SSH. The former push API returns a refusal before reading the request's hosts or credentials. Linux LVM volumes use snapshots and need free space in their volume group; other mounted partitions require the job's explicit live-read choice, except `/boot` and the EFI partition. The Linux agent retains the previous round's LVM snapshot so later rounds can read only changed chunks. Before resizing that volume, pause the job and release its retained snapshot.
-
-2. **Choose where the copies go.** On a Hyper-V host, run this program there and leave **This Hyper-V host** chosen when you create the job: the receiver on this computer starts and pairs by itself, and the only thing asked is the **Destination folder** (it defaults to the host's virtual hard disk folder; choose **Browse** to change it). One folder holds every job's copies on this host. For another computer, choose **Another computer**: start a receiver there (**Receive** in **Receive and send disks** on a Hyper-V host, or the receiver media on a new HyperCore, Nutanix, Proxmox or physical machine) and type or find its address, thumbprint and pairing code.
-3. **Create a job.** Choose **New job** on the server, check the destination, and pick each disk's file name. Include every disk, including the one Windows starts from, so the new machine starts as the old one did. Volumes that span disks (dynamic spanned, striped and mirrored volumes) are read from one shadow copy, so put all of their disks in the same job; RAID-5 volumes are not supported. To create jobs for many servers at once, use **All jobs and servers** below.
-4. **Let it run.** The first round copies the disks in full; the job row shows its progress, then a green **Initial copy complete, ready to cut over** with the time it finished, plus Test failover and Cut over buttons, and the console shows a notice when it happens. From then on, later rounds read each volume from a new Volume Shadow Copy and send only the 4 MB chunks that changed. On NTFS volumes free space is sent as empty (the file system never reads it), and between checks a round reads only what the volume's change journal, its cluster map and its metadata show as changed, so a large server stays a few minutes behind. Every six hours a round reads everything to check this; if it ever finds a change that tracking missed, that volume is read in full from then on. Data is compressed if you choose, within a bandwidth limit that can be lower during business hours. Jobs keep running on the servers when this window is closed. Each job shows its recovery point (the time of the last finished round), and raises an alert when the recovery point is older than its limit, when three rounds fail in a row, or when a cutover is rolled back. Alerts are also written to the server's Application event log (source **SIMM Replication Agent**, events 1001 to 1004) for monitoring tools, and the initial copy finishing is written there as information event 1005 (on Linux, to the agent's journal).
-5. **Cut over** now or at a set time (confirm when asked). The agent stops the services you listed, takes the last shadow copies, sends the last changes and checks every disk against its hashes, then shuts the server down if you chose that. Tick **Read every used block in the last round** to have the last round read everything in use rather than only what changed; it is the safest choice, but the services stay stopped for longer. If any step fails, the services start again and replication carries on. Start the new machine once the job says **Cut over**.
-
-**If a round or cutover stops moving.** The job row says how long it has gone without progress, and while the receiver verifies the copy at cutover (it reads the whole disk back, which takes a while on a large disk) it says so instead. A round that moves nothing for five minutes is stopped and started again, carrying on from where it stopped; a cutover tries its final round three times, with the services still stopped, before it rolls back. **Cancel cutover** in the job's details stops a running cutover: the services start again, the server keeps running and replication carries on. **Show log** reads the job's log from the agent (it lives in `%ProgramData%\Server Inventory and Migration Manager Agent\Logs` on the server), and **Open this computer's receiver log** opens the receiver's log on the computer that receives the copies. If **Start receiving** says another copy of this application holds the port (one left running after its window was closed), **Close the other copy and start receiving** ends exactly that process and starts the receiver. If the receiver's computer has several networks, the job keeps its other addresses (from **Copy all connection details** or **Find receivers**): when the address in the job does not answer, a round tries the others with the same thumbprint and pairing code and keeps the first that answers. **Check receiver** in the job editor is run by the server being replicated, not by the console, so the address it fills is one that server really reaches.
-
-**If you shut the source down yourself.** When the job did not cut over (for example after a cutover that rolled back) and you shut the server down by hand, Start VMs from copies still allows **Production** once the server's agent stops answering: tick that the source is shut down and stays off. The copy is from the job's last recovery point. When the server answers again, choose **Finish cutover by hand** in the job's details (confirm when asked) so the job stops replicating; it changes nothing on the server.
-
-**Test failover on Hyper-V.** On the Hyper-V host, open **Start VMs from copies**. The list of copies refreshes by itself and ticks the finished disks of the newest round; a disk still being written unlocks on its own when its round finishes. Choose **Test failover**; the firmware follows the boot disk (BIOS disks need Generation 1), and a line under **Create the VM** says what is still missing. The VM starts on new differencing disks, so nothing it writes reaches the copies, and with no network unless you choose a switch: choosing an external switch warns that the test VM has the source's name and addresses and needs a tick to confirm, because beside the running source it causes address conflicts. Replication into those copies pauses while the test runs (the job shows **Paused for a test failover**, without alerts) and catches up on its own once you choose **End test**, which turns the test VM off and removes it and its test disks. After the cutover, choose **Production** to start the VM from the copies themselves (it stays unavailable while the console on this computer shows the job is not cut over and its agent answers). Production fills in the network and VLAN from the VMware port group when Discovery has the VM, or from the subnet of the source's address, and says where they came from; check them before you create the VM.
-
-**Test failover on HyperCore, Nutanix AHV or Proxmox VE.** When the copies go to receiver media in a VM on one of those platforms, open the job and use **Test failover on the target platform**. Connect to the platform (the password or token secret stays in memory only), name the VM that runs the receiver and the test VM, confirm and choose **Start test failover**. The job pauses when its current round ends, so the copy is one whole recovery point; the platform clones the receiver VM, which gives the clone its own disks, and replication resumes straight away. The clone's network is disconnected, it is set to start from its disk and started, so you can open its console on the platform and check it. **End test** (confirm again) turns the clone off and deletes it; the receiver VM and its disks are never changed.
-
-**Write runbook** under **Servers and jobs** writes every job with its settings and numbered steps (before cutover, test failover, cutover, verify, roll back or fail back) as HTML with check boxes that remember their ticks, and as a Word document with check boxes.
-
-**Fail back** by installing the agent on the new server and creating a job from it to a receiver on the old machine (or the old host) with **Rescan the receiver** chosen first, so only what changed since the cutover goes back.
-
-**Rescan the receiver** after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round compares the receiver's disks with the source and sends only what differs.
-
-Local setup runs on the source server. Pairing and the existing replication controls stay available in this console without remote installation.
-
-## All jobs and servers
-
-**All jobs and servers** (first in **Migration and replication**) is one list of everything this console moves, replicates, converts or restores, so many servers can be moved at once and watched in one place:
-
-- every agent replication job, and servers with the agent but no job yet;
-- every VM in a Migration plan, and every Move VMs copy;
-- the VMs of the inventory read in Discovery that nothing moves yet (templates and system VMs are left out);
-- a running disk conversion, restore or file share move.
-
-Each row shows how it is moved and one state from the same set for every method (**Not configured**, **Agent installed, no job**, **Initial copy**, **In sync**, **Behind**, **Paused**, **Testing**, **Cutting over**, **Cut over**, **Failed**), with progress, speed and time left, the last copy and its age against the job's limit, the next sync and the wave. The tiles at the top count each state; choose one to show only those servers. **Open** takes you to the tool that owns the row, with that server's own settings.
-
-Tick servers (or use **Select** for everything shown, every server in sync, every failed server or one wave) and choose an action. Each button says how many of the ticked servers it applies to, and the rest are skipped with the reason:
-
-- **Set up agents** lists the selected VM guest names and opens local setup and pairing in **Replicate servers**. Set up the agent on each source server, then pair it with its key and thumbprint; the address stays editable.
-- **Create replication jobs** builds one job per server with the same destination and settings (every disk, the system disk first, named `SERVER-diskN.vhdx`). On a Hyper-V host, **This Hyper-V host** starts this computer's receiver and pairs each job with it, so only the destination folder is asked.
-- **Sync now**, **Pause** and **Resume** act on each job or plan.
-- **Test failover** and **End test** start and remove test VMs from replication copies on this Hyper-V host, or test cutovers for Migration plan VMs.
-- **Set wave** groups servers; **Cut over** runs now or at a set time, one wave after another with the gap you choose (confirm when asked), and **Cancel scheduled cutover** clears it.
-
-Actions run one server after another through each method's own rules (the same checks, shutdowns and verified final rounds), and one server failing never stops the others; the results list says what happened to each, and **Stop** ends the action before the next server. Migration plan actions and test failovers from replication copies need this program on the Hyper-V host that holds them.
-
-## Roll back a cutover
-
-**Roll back** (under **Start here** in **Migration and replication**) lists every cutover this computer made: Move VMs, Migration plans and New migration (to this Hyper-V host or to a remote host or cluster), moves to HyperCore, Nutanix AHV or Proxmox VE, and production VMs started from replication copies. **Roll back…** also appears beside each cut-over VM in those tools.
-
-The original is still there to come back to: a cutover only shuts it down and, when ticked, sets its network adapters to not connect, after saving how they were. It is never renamed, annotated, deleted or changed inside; the IP settings, VMware Tools removal and other fix-ups happen only in the new VM.
-
-Rolling back, in this order:
-
-1. shuts the new VM down (and turns it off after 10 minutes only if you allow it), disconnects its network adapters and stops it starting with the host. It is not deleted;
-2. reads the new VM again and goes on only when it is off, so the two never share an address;
-3. puts the original's network adapters back exactly as they were;
-4. starts the original (VMware or the source Hyper-V host), or for a replicated server asks its agent to start the services the cutover stopped and pause the job.
-
-The dialog shows how long ago the cutover was and warns that anything written on the new VM since then is not on the original. A domain controller needs its own tick box: starting an old copy after the new one has replicated causes USN rollback. Every step is logged (**Open the log**). If a step cannot finish (the source server is off, or a host was rebuilt), the steps to finish by hand are shown.
-
-For every other way of moving (P2V, V2P, disk conversions, file shares, restores, and a rolling conversion after a host was rebuilt), pick it under **Every way of moving** for its rollback steps. In a rolling same-hardware conversion, each stage that rebuilds a host lists the VMs whose rollback ends there, so you can test them first.
-
-## Alerts by e-mail, Teams, Slack or webhook
-
-**Alerts** (under **Start here** in **Migration and replication**) sends a message when something needs you, while this application is open on the computer that runs the jobs and plans.
-
-<img src="docs/images/alerts.png" alt="Alerts with an e-mail and a Teams channel, quiet hours and a rule" width="900">
-
-- **Events:** a job or copy failed (agent replication, a migration plan's round, Move VMs, a conversion, a restore or a file share step), a copy older than its RPO, a cutover done or failed, a test ready, a failed check after a Hyper-V build, an agent that has not answered for the set minutes, and optionally a problem cleared. Only changes are sent: nothing that was already so when alerts were turned on, and the same alert is not repeated within the minutes you set.
-- **Channels:** e-mail over SMTP (STARTTLS, TLS, or an internal relay without sign-in), a Microsoft Teams webhook (Workflows or the older incoming webhook, sent as an Adaptive Card), a Slack incoming webhook, or any webhook that takes JSON, with an optional header and an HMAC-SHA256 signature (`X-SIMM-Timestamp` and `X-SIMM-Signature`).
-- **E-mail sign-in:** a password or app password (Gmail needs an app password; Microsoft 365 needs SMTP AUTH turned on for the mailbox), or **Sign in with Microsoft** or **Sign in with Google** using your own app registration: the page shows the redirect address to register, the sign-in opens in your browser, and only the refresh token is kept.
-- **Rules:** each rule ticks events and channels, and can be limited to some migration plans or to servers, VMs and plans whose name contains a customer name or prefix.
-- **Quiet hours:** per channel, with days; alerts are held and sent together when quiet hours end, and failures can still go straight away.
-- **Send test** saves and sends a test message at once, and **Sent recently** lists what was sent, held, retried (after 1, 5 and 15 minutes) or failed, with the reason.
-
-Passwords, OAuth tokens, client secrets and webhook addresses are encrypted with Windows (DPAPI) for your account in `Settings\alerts.json`; the page only shows which are set. The replication agents still write their own alerts to the Windows Application event log on each server.
-
-## Backups and identity after a cutover
-
-**Backups and identity** (under **After the move** in **Migration and replication**) checks every VM this computer cut over. It only reads; nothing changes until you approve the one fix.
-
-- **Acronis Cyber Protect:** make an API client in the Acronis management console (Settings, API clients), then type the data center address, the client ID and the secret and click **Read Acronis**. Tick **Keep the secret in Windows Credential Manager** to keep it on this computer for your Windows account; otherwise it is kept only until the application closes. It is never written to a plan, a log or a file.
-- **Backup coverage:** each VM shows Pass, Warn or Fail with what was expected, what was found and the evidence: the plans that covered the old VMware VM (or an Acronis agent inside it, found by host name, MAC or IP), the plans that cover the new Hyper-V VM, and the last successful backup. A VM backed up both by an agent inside it and by a host plan is flagged, and so is a VM whose only plan is disabled.
-- **Add to plan:** when the new Hyper-V VM is in no enabled plan, **Add to *plan*…** adds it to the plan its old VM was in, after you confirm (Help > Settings decides how). No plan is edited or removed, and the old VM keeps its backups.
-- **First backup:** each cutover gets a check at 8:00 the next morning (at least four hours after the cutover) that a backup has succeeded since; the result is in the VM's log.
-- **VM identity map:** the VM name, guest host name, IP addresses (with full subnet masks), MAC addresses and BIOS serial beside every Acronis record and RMM device that matches them. Read your RMM's device list from a CSV export (any RMM: name or host name, plus any of IP, MAC, serial and last seen). When a machine shows twice, it says which is the old VMware record and which the new one, and what to remove where.
-
-The checks also run in the shared verification checks after a cutover. Reading needs an API client with read access to protection; adding to a plan needs the right to apply plans.
-
-## Command line
-
-Scripts and schedulers can drive migration plans while the application is open for the same Windows user. Run `Server-Inventory-Configuration-Manager.exe --cli <command>`. It asks the open window to do what its buttons do, with the same checks, and prints one JSON object:
-
-```text
---cli status [--plan "Wave 1"]
---cli servers
---cli read --server vcenter.example.com --user administrator@vsphere.local --password-stdin
---cli plan --name "Wave 2" --list C:\Lists\wave-2.csv --profile "Example Co" [--strict]
---cli sync --plan "Wave 1" [--vm APP01,SQL01]
---cli test --plan "Wave 1" --vm APP01 --confirm "Wave 1"
---cli end-test --plan "Wave 1" --vm APP01 --confirm "Wave 1"
---cli cutover --plan "Wave 1" --vm APP01,SQL01 [--at 2026-12-01T22:00:00Z] --confirm "Wave 1"
---cli verify --plan "Wave 1" --vm APP01 [--wait]
---cli report --plan "Wave 1" --vm APP01
-```
-
-`--confirm` takes the plan's name wherever the window asks you to confirm. A password is never taken on the command line: `--password-stdin` reads it from standard input for one sign-in. Exit codes: 0 done, 1 refused or failed, 2 wrong command line, 3 the application is not open, 4 no such plan or VM, 5 the verification found differences.
+- [Setup, collection and reports](docs/USER_GUIDE.md#how-to-use)
+- [Migration and replication](docs/USER_GUIDE.md#migration-and-replication-1) and [VM consoles](docs/USER_GUIDE.md#vm-consoles)
+- [Restore configuration](docs/USER_GUIDE.md#restore-configuration), including [onto a new server](docs/USER_GUIDE.md#restoring-onto-a-new-server)
+- [Move SQL databases](docs/USER_GUIDE.md#move-sql-databases-to-a-new-sql-server) · [Replace a domain controller](docs/USER_GUIDE.md#replace-a-domain-controller) · [Move file shares](docs/USER_GUIDE.md#move-file-shares-to-a-new-server)
+- [Move VMs off VMware](docs/USER_GUIDE.md#move-vms-off-vmware-1) · [Build Hyper-V hosts and clusters](docs/USER_GUIDE.md#build-hyper-v-hosts-and-clusters) · [Convert virtual disks](docs/USER_GUIDE.md#convert-virtual-disks)
+- [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) · [All jobs and servers](docs/USER_GUIDE.md#all-jobs-and-servers) · [Roll back a cutover](docs/USER_GUIDE.md#roll-back-a-cutover)
+- [Alerts](docs/USER_GUIDE.md#alerts-by-e-mail-teams-slack-or-webhook) · [Backups and identity after a cutover](docs/USER_GUIDE.md#backups-and-identity-after-a-cutover) · [Command line](docs/USER_GUIDE.md#command-line)
 
 ## Updates and settings
 
-The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Help → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions. Installation is blocked during collection and report/folder operations.
+The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Help → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
 
-The updater verifies HTTPS hosts, repository/version paths, size, SHA-256, PE structure, and Windows application/version metadata. **A matching hash is integrity validation, not publisher signing.** A native helper replaces the EXE and restores the previous one if the expected rendered, visible startup is not confirmed.
+| What | Where |
+| --- | --- |
+| Settings, logs, cache, staging, rollback and browser-session files | `%LOCALAPPDATA%\Server Inventory Configuration Manager\` |
+| Confirmation style and 12- or 24-hour times | `Settings\interface.json` in that folder |
+| Window position, and each tool's remembered place | `Settings\window.json`, `Settings\ui-place.json` |
+| Update channel, and the optional VDDK folder | `Settings\update-channel.json`, `Settings\vddk.json` |
+| Alert channels (secrets encrypted for your Windows account) | `Settings\alerts.json` |
+| Reports and inventory packages | The output folder you choose |
 
-Settings, logs, cache, staging, rollback, and browser-session files live under:
+Protect production, confirmations, times, the update channel, faster VMware copies with VDDK and the desktop behavior are described in full in the [user guide](docs/USER_GUIDE.md#updates-and-settings). The application was renamed from Server Inventory Configuration Manager in 3.2.20; the EXE, settings folder and download address keep their original names so existing copies keep updating.
 
-```text
-%LOCALAPPDATA%\Server Inventory Configuration Manager\
-```
+## Troubleshooting
 
-Reports stay in the selected output folder. Updates preserve your executable path and shortcut targets.
-
-**Protect production.** **Help → Settings…** also sets what every migration leaves for production. Before a copy of a running VM takes its snapshot (VMware) or checkpoint (Hyper-V), the application checks the datastore or volume it grows on and the copy's destination: a copy waits, instead of starting, when it would leave less than the free space you keep (10% and 50 GB by default), counting the other copies already running there, and a running copy is stopped and its snapshot removed if free space falls to the stop level. Waiting copies say why in a banner over the migration tools. The same place caps how many copies run at once (in all, per datastore, per source host and per destination) and sets one bandwidth limit, with business hours, for everything this computer copies; migration plans and their waves can limit further, replication jobs keep free space on their own server's volumes, and file share copies follow the limit too.
-
-**Confirmations.** Before an action changes a server, VM, plan or job (cut over, start a migration, delete a plan, remove snapshots, restore, bulk actions and the rest), the application asks you to confirm in the way chosen under **Help → Settings…**:
-
-- **Tick a box** (the default): an "I understand" box beside the button says what will happen; tick it, then press the button. Changing the selection clears it.
-- **Ask in a dialog:** the button opens a dialog that says what will happen, with Continue and Cancel.
-- **Type the name:** type the VM, server, plan or job name, or the number of servers, as in earlier versions.
-- **Don't ask:** actions run as soon as you press their button. Only for a test lab.
-
-The choice is saved for your Windows account in `Settings\interface.json`. Whichever you choose, every request still names the VM, plan, job or number of servers it applies to and the application checks it, so a stale page can never act on the wrong one. Wherever this README says an action asks you to confirm, it uses this setting.
-
-**Times.** Every time the application shows, in lists, details, logs, messages and reports, is in this computer's time zone on a 12-hour clock (for example 11:45 PM). Choose **24-hour** under **Help → Settings… → Show times as** to see 23:45 instead; the choice is saved with the confirmation style in `Settings\interface.json`. Times that replication agents report from other servers are shown in this computer's time zone too.
-
-**Update channel.** The application follows the **Stable** channel and is only ever offered stable releases. No test builds are offered at this time, so the Test option is hidden and an installation that had ticked it gets stable releases only. When test builds are offered again: to try new features early, tick **Also offer test builds** under **Help → Settings…**: the update bar then offers whichever is newer, the newest test build (versions such as `3.3.0-test.2`, published as signed GitHub prereleases) or the newest stable release. Untick it to go back to stable releases only; if a test build is installed, the newest stable release is offered in its place. Test builds are signed the same way as stable releases, still download and install only when you choose, and keep your settings. The choice is saved in `Settings\update-channel.json`. On the Test channel the application also asks GitHub's release list (`api.github.com`) for the newest test build.
-
-**Faster copies of running VMware VMs (optional).** Copies of a running VMware VM normally stream the whole disk through vSphere's export each round, because ESXi locks the disk. If you download VMware's Virtual Disk Development Kit (VDDK 7.0.3, 8 or 9 for Windows) from Broadcom and choose its folder under **Help → Settings…**, each round reads only the blocks that changed, straight from the ESXi host (NBDSSL, TCP 902). VMware's license does not allow VDDK to be included in this application. Every DLL in the folder must carry VMware's or Broadcom's signature, nothing is installed, and when VDDK cannot connect a round reads the disk the usual way. The folder is saved in `Settings\vddk.json`.
-
-**VMs with a virtual TPM.** vSphere will not export a VM whose own files are encrypted, and every VM with a virtual TPM has them encrypted, so a running one can be copied only through VDDK (a vCenter account that is not an administrator needs **Cryptographic operations > Direct Access**). Without VDDK, New migration offers to copy such a VM at its cutover, while it is shut down; it stays off for its whole copy, and the other VMs in the same migration still copy while they run. You can switch a VM between the two on its row in the migration's status.
-
-The application was renamed from Server Inventory Configuration Manager to **Server Inventory and Migration Manager** in 3.2.20. The executable (`Server-Inventory-Configuration-Manager.exe`), the settings folder above and the download address keep their original names, so existing copies keep updating themselves and keep their settings and shortcuts.
-
-### Desktop behavior
-
-- **Isolated browser session:** Edge/Chrome runs in an app-owned guest profile with extensions and account sync disabled. The app never falls back to your personal profile or changes browser settings/policies.
-- **Built-in window on managed PCs:** if guest browsing is turned off by policy or no supported browser is found, the interface opens in a built-in window (Microsoft Edge WebView2) with its own data folder under `%LOCALAPPDATA%\Server Inventory Configuration Manager\Runtime\WebView2`. If WebView2 is not installed either, the app says why it could not open, including the exact blocking policy.
-- **Remembered window:** the last usable position, size, and maximized state are saved separately in `Settings/window.json`. Minimized windows reopen normally or maximized; off-screen positions move into an available work area.
-- **Remembered places:** each Discovery connection (vCenter, ESXi or Hyper-V) returns to the object, tab, open branches, filters and scroll position you left, and every tab and tool keeps its place. The places are saved in `Settings\ui-place.json`, so they come back after a restart or an update.
-- **Sortable tables:** every table and list (All jobs and servers, Migration plans, the Discovery VM list and object pages, Replicate servers, Roll back and the rest) sorts by any column: click a header (or press Enter on it) to sort lowest first, again for highest first, and a third time for the usual order. Dates and ages, sizes, addresses, numbers and states (in the order a migration goes through them, problems first) sort by what they mean, and empty cells stay last. Each table keeps its sort, also after a restart.
-- **Movable tabs:** drag the top tabs, Discovery's connection tabs, Migration plans' plan buttons or the console window's tabs into any order, or move the focused tab with Ctrl+Shift+Left or Right, or right-click it for Move left, Move right, Move to the start, Move to the end and Put back the original order. The order is kept after a restart, Add buttons stay at the end, and Alt+1 to 5 still open the same sections.
-- **Consistent icon:** the editable SVG is compiled into the EXE. Targeted shell notifications and exact-target shortcut icon repairs preserve launch properties, leave unrelated shortcuts alone, and do not restart Explorer.
+- **The interface opens in its own window instead of Edge or Chrome:** guest browsing is turned off by policy or no supported browser was found, so the app uses Microsoft Edge WebView2. If WebView2 isn't installed either (a separate free install on Windows Server 2012–2019), the app says why it could not open, including the blocking policy.
+- **A button or menu item is greyed out:** point at it to see why it is off and what to do.
+- **Administrator-only data is missing from a report:** run the application with administrator rights and collect again.
+- **An older report doesn't show the new layout:** generate a new report; existing reports stay readable in the viewer.
+- **Endpoint protection blocks the replication agent:** add the exclusions listed in [docs/EDR-EXCLUSIONS.md](docs/EDR-EXCLUSIONS.md).
+- **Something else went wrong:** **Help → Export support bundle…** writes one ZIP of the logs, recent actions, settings and state, with passwords, keys and pairing codes removed.
 
 ## Development
 
 Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) first. [docs/VALIDATION.md](docs/VALIDATION.md) records provenance, hosted test evidence, and field-testing limits. The maintained application preserves the original executable's collectors and behavior; `legacy` is historical material, not the build source.
 
-The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` and uses the screenshots in `docs/images`.
+The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
+
+Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
+
+```bash
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app
+go test -v ./...
+python scripts/check_layout.py
+```
 
 <details>
-<summary><strong>Build, icon editing, and report-renderer notes</strong></summary>
+<summary><b>Full build and validation steps</b></summary>
 
-### Build
+The updater is native Go/Win32. Inventory collection uses built-in Windows PowerShell as in the original executable.
 
-Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation. The updater is native Go/Win32. Inventory collection uses built-in Windows PowerShell as in the original executable.
-
-1. Run npm ci --prefix scripts/icon-tools and node scripts/build_icons.cjs --check, then python scripts/verify_baseline.py.
-2. Run python scripts/embed_report_renderer.py --check and scripts/Test-Report.ps1. Generate fixture reports before Go tests; run scripts/test_report.cjs with Playwright/Edge before packaging.
+1. Run `npm ci --prefix scripts/icon-tools` and `node scripts/build_icons.cjs --check`, then `python scripts/verify_baseline.py`.
+2. Run `python scripts/embed_report_renderer.py --check` and `scripts/Test-Report.ps1`. Generate fixture reports before Go tests; run `scripts/test_report.cjs` with Playwright/Edge before packaging.
 3. Run `python scripts/build_resources.py --version <source-version>` using the version in `src/app/main.go`.
-4. Run scripts/Test-Source.ps1.
-5. Run go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app
-6. Run go test -v ./... and go vet ./....
-7. Run scripts/Test-Binary.ps1 and scripts/Test-UpdateInstall.ps1 with the EXE path and expected version.
+4. Run `scripts/Test-Source.ps1`.
+5. Run `go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app`
+6. Run `go test -v ./...` and `go vet ./...`.
+7. Run `scripts/Test-Binary.ps1` and `scripts/Test-UpdateInstall.ps1` with the EXE path and expected version.
 
-The original collector is committed directly. Original icon bytes are retained under baseline/v3.0.10/icons. The new SVG-derived icon and Windows version metadata are linked during compilation, without patching the built EXE.
-
-### Editable application icon
-
-The user-supplied Illustrator master is `src/app/assets/icons/source/server-inventory-illustrator.svg`, preserved byte for byte with its editable payload. Edit that master in Illustrator; do not replace it with a raster or manually edit the generated `src/app/assets/icons/server-inventory.svg`.
-
-Run `npm ci --prefix scripts/icon-tools`, `python tests/test_icon_source.py`, and `node scripts/build_icons.cjs` after an approved artwork update. The narrow build-only converter derives a safe runtime SVG with inline vector fills/strokes, removing the external DTD, editor-only foreign object and Illustrator payload without loading external resources. Unsupported drawing features fail closed. The pinned renderer compares every 16–256px runtime frame against the original vector/CSS presentation, then generates the PNG, ten ICO sizes and provenance hashes. Review the source-identity fixture when approving a new master; CI runs the same negative controls and deterministic `--check` so future builds cannot silently revert it. Node/Python are build tools only, not application/updater dependencies.
-
-Both the original `Server-Inventory-Configuration-Manager-Illustrator.svg` and the safe runtime `Server-Inventory-Configuration-Manager.svg`, with their checksums, are included in each new executable release. The same ICO is compiled into the EXE for Explorer. After the interface starts, native shell notifications refresh that executable and existing shortcuts targeting it. Current-user desktop shortcuts use a persistent artwork-specific ICO beneath LocalAppData/Server Inventory Configuration Manager/Icons; public-desktop and portable-folder shortcuts use the embedded EXE icon so they remain readable by other users. Shortcut targets and launch properties are preserved. Unrelated shortcuts are not changed, and Explorer is not restarted. Redirected desktop folders are discovered through Windows known folders.
-
-
-### Report renderer
-
-Edit the presentation sources under reporting, then run python scripts/embed_report_renderer.py. This embeds CSS/JS into the original self-contained collector. docs/verification/report-verification.json tracks approved presentation hashes; the original renderer and whole-script baseline hash remain unchanged. The Word report, text summary, collectors and raw outputs are preserved. The app viewer supports both report generations. Generate a new report to use the new layout.
-
+The original collector is committed directly. Original icon bytes are retained under `baseline/v3.0.10/icons`. The new SVG-derived icon and Windows version metadata are linked during compilation, without patching the built EXE.
 </details>
 
-### Repository layout
-
-Application sources, embedded collectors, UI and icons live together in `src/app/`; Go tests stay beside their package. `scripts/` holds build/validation tools, `tests/` shared fixtures, `reporting/` editable report templates, and `docs/` validation, provenance and release notes. `baseline/` and `legacy/` retain historical originals; neither is a replacement application baseline. Build output belongs in ignored `build/` and `dist/`. Run `python scripts/check_layout.py` before committing.
+Icon editing, the report renderer and the repository layout are described in the [user guide's development notes](docs/USER_GUIDE.md#development-notes). Signing is described in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).

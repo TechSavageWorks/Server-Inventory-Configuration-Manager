@@ -627,7 +627,11 @@ func (s *tcStore) EndScan(res *tcScanResult) {
 	changed := false
 	for i := range s.items {
 		if gone[s.items[i].ID] && tcKeptState(s.items[i].State) && s.busy[s.items[i].ID] == "" {
-			s.items[i].State, s.items[i].Note, s.items[i].Hold, s.items[i].Updated = tcStateGone, "The checkpoint was no longer on the VM; it was removed outside this application.", "", s.now().UTC()
+			note := res.GoneWhy[s.items[i].ID]
+			if note == "" {
+				note = "The checkpoint was no longer on the VM; it was removed outside this application."
+			}
+			s.items[i].State, s.items[i].Note, s.items[i].Hold, s.items[i].Updated = tcStateGone, note, "", s.now().UTC()
 			changed = true
 		}
 	}

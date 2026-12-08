@@ -413,6 +413,15 @@ function demoBuildSteps(plan){
  });
 }
 on(/^\/api\/hvbuild\/([a-z]+)$/,function(q){var a=q.match[1],hb=V.hvBuild,d=q.data;if(a==='checkall'){a='preview';}
+ if(a==='rebuild'){var esx=String(d.node||''),marks=hb.rebuildMarks=hb.rebuildMarks||{},k=esx+'|'+d.item;
+  if(d.action==='mark'){marks[k]={by:'EXAMPLE\\admin',at:iso(),note:String(d.note||'').slice(0,300)};}if(d.action==='unmark'){delete marks[k];}
+  var lay=(hb.plan&&hb.plan.layouts||[]).filter(function(l){return l.host===esx;})[0];
+  // The demo host is still on ESXi: its layout and checkpoints may be done, the rest is still to do.
+  var found={layout:lay?'Saved in this plan.':'',checkpoints:'No migrated VM keeps a checkpoint of this application (read every Hyper-V node).'};
+  var todo={move:'VMs still on it: APP03, FILE02.',layout:'Not saved in this plan yet.',vcenter:'vCenter vc01.example.com lists '+esx+'.',windows:(esx||'The host')+' does not answer as Windows yet.',domain:'It is not on Windows yet.',read:'Not read by Read nodes yet.'};
+  var items=['move','layout','checkpoints','vcenter','windows','domain','read'].map(function(id){var m=marks[esx+'|'+id];if(found[id]){return {id:id,state:'done',evidence:found[id]};}
+   if(m){return {id:id,state:'marked',evidence:'Marked done outside the app by '+m.by+' '+m.at.slice(0,16).replace('T',' ')+(m.note?': '+m.note:'')+'.',mark:m,conflict:todo[id]};}return {id:id,state:'todo',evidence:todo[id]};});
+  var st={esxi:esx,at:iso(),items:items,windows:false,facts:{address:'192.0.2.34'}};hb.rebuild=hb.rebuild||{};hb.rebuild[esx.toLowerCase()]=st;hb.serial++;return J(200,{ok:true,status:st});}
  if(a==='suggest'){
   if(d.existing&&!hb.existing){return bad('Read the existing Hyper-V cluster or host first.');}
   var draft=clone(d.existing?D.hvBuildAdopted[hb.existing.kind]:D.hvBuildPlan);
@@ -461,6 +470,17 @@ on(/^\/api\/hvbuild\/([a-z]+)$/,function(q){var a=q.match[1],hb=V.hvBuild,d=q.da
    var run={key:key,step:key,phase:'verify',revision:hb.revision,at:at,results:res,counts:{},worst:'pass'};res.forEach(function(x){run.counts[x.status]=(run.counts[x.status]||0)+1;if(x.status==='warn'&&run.worst==='pass'){run.worst='warn';}});
    hb.checks=hb.checks||{plan:hb.plan.name,runs:{}};hb.checks.runs[key]=run;hb.reportScopes=nodes.slice().sort();hb.verifying=false;hb.verifyStep='';hb.message='Verify everything: '+(run.counts.pass||0)+' passed'+(run.counts.warn?', '+run.counts.warn+' to review':'')+'.';hb.serial++;vlog('[INFO] '+hb.message);},2500);
   return J(202,{ok:true});}
+ if(a==='workgroup'){if(d.forget){hb.localHeld=[];hb.joinUser='';hb.serial++;return ok();}
+  if(d.node){var wn=(hb.plan&&hb.plan.nodes||[]).filter(function(n){return n.name===d.node;})[0];if(!wn||!wn.reach||!wn.localUser){return bad('Save the address and local account for '+d.node+' first.');}if(!d.password){return bad('Type its password.');}hb.localHeld=(hb.localHeld||[]).filter(function(n){return n!==d.node;}).concat([d.node]);}
+  if(d.joinUser!==undefined){if(!d.joinUser||!d.joinPassword){return bad('Type the domain account and its password.');}hb.joinUser=d.joinUser;}
+  hb.serial++;return ok();}
+ if((a==='preview'||a==='apply')&&/^(trustedhosts|domainjoin|untrust):/.test(d.step||'')){if(V.running){return bad('Wait for '+V.action+' to finish.');}var kind=d.step.split(':')[0],who=d.step.slice(kind.length+1),node=(hb.plan&&hb.plan.nodes||[]).filter(function(n){return n.name===who;})[0]||{};
+  if(a==='apply'&&!(hb.results[d.step]&&hb.results[d.step].approvable)){return bad('Preview this step first and check what it will change.');}
+  var addr=kind==='untrust'?(node.trusted||node.reach):node.reach,change=kind==='trustedhosts'?'Add '+addr+' to this computer\'s WinRM TrustedHosts list':kind==='untrust'?'Remove '+addr+' from this computer\'s WinRM TrustedHosts list':'Join '+node.joinDomain+' as '+who+' and restart',notes=kind==='domainjoin'?['Found a domain controller for '+node.joinDomain+' in DNS (DC01.'+node.joinDomain+').',who+' is free in '+node.joinDomain+'.','The clock is 1 second from DC01.']:[];
+  begin('hvbuild','hvbuilding',(a==='apply'?'Applying':'Previewing')+' '+change+'.',[{at:kind==='domainjoin'&&a==='apply'?3:1,msg:(a==='apply'?'Applying':'Previewing')+': '+change+'.',log:(a==='apply'?'Done':'Previewed')+': '+change+'.',fn:function(){
+    hb.results[d.step]={step:d.step,revision:hb.revision,mode:a,at:iso(),changes:1,approvable:a==='preview',done:a==='apply',runs:[{computer:kind==='domainjoin'?who:X.COMPUTER,ok:true,output:{changes:[change],applied:a==='apply'?[change]:[],notes:notes,blocks:[],met:[],hash:'0'.repeat(64)}}]};
+    if(a==='apply'){if(kind==='trustedhosts'){node.trusted=addr;}else if(kind==='untrust'){node.trusted='';}else{node.reach='';node.localUser='';hb.localHeld=(hb.localHeld||[]).filter(function(n){return n!==who;});var fx=hb.facts&&hb.facts.nodes&&hb.facts.nodes[who];if(fx&&fx.facts){fx.facts.partOfDomain=true;fx.facts.domain=node.joinDomain;}}}hb.serial++;}}],
+   function(){hb.serial++;end('connected',a==='apply'?change+': done.':change+': 1 change to review. Approve to make it.');});return J(202,{ok:true});}
  if((a==='preview'||a==='apply')&&/^iscsiservice:/.test(d.step||'')){if(V.running){return bad('Wait for '+V.action+' to finish.');}var who=d.step.slice(13),fx=hb.facts&&hb.facts.nodes&&hb.facts.nodes[who];
   if(a==='apply'&&!(hb.results[d.step]&&hb.results[d.step].approvable)){return bad('Preview this step first and check what it will change.');}
   begin('hvbuild','hvbuilding',(a==='apply'?'Applying':'Previewing')+' Start the iSCSI service on '+who+'.',[{at:1,msg:(a==='apply'?'Starting':'Previewing')+' the iSCSI service on '+who+'.',log:(a==='apply'?'Started':'Previewed')+' the Microsoft iSCSI Initiator service on '+who+'.',fn:function(){var change='Start the Microsoft iSCSI Initiator service and set it to start automatically';

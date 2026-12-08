@@ -35,7 +35,7 @@ func (a *application) vmOwnerNode(ctx context.Context, id, name, hint string, lo
 	}
 	a.mu.Unlock()
 	first := []string{a.vmOwnerLocal(hint)}
-	candidates := a.vmOwnerNormalize(vmOwnerCandidates(first, self, local, remote))
+	candidates := a.vmOwnerNormalize(vmOwnerCandidates(first, self, local, remote, a.tcLearnedHosts()))
 	return a.vmOwnerPick(ctx, id, name, hint, candidates, func(ctx context.Context, node string) ([]string, error) {
 		return a.runHostScript(ctx, node, vmOwnerScript(id, a.guestOfflineReport(node)))
 	}, log)
@@ -52,6 +52,7 @@ func (a *application) vmOwnerLocal(host string) string {
 func (a *application) vmOwnerPick(ctx context.Context, id, name, hint string, candidates []string, run func(ctx context.Context, node string) ([]string, error), log func(string)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, vmOwnerLimit)
 	defer cancel()
+	ctx = hvRemoteLookupPurpose(ctx, name)
 	result, err := vmOwnerResolve(ctx, name, candidates, run)
 	if err != nil {
 		return hint, err

@@ -1,3 +1,60 @@
+## Release preparation for 3.5.23
+
+Build Hyper-V hosts: Validate the cluster keeps Microsoft's levels (needs fixing, warning, expected before join), names each test and node with a link to its section, groups repeated findings and gates later steps only on real failures (#641, rule 192). Not field-validated beyond HV-HOST03's report.
+
+## Release preparation for 3.5.22
+
+Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
+
+## Release preparation for 3.5.21
+
+Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
+## Cluster validation results (unreleased, AGENTS rule 192)
+
+Build Hyper-V hosts step 7 keeps Microsoft's result levels (needs fixing, warning, expected before join), names each test and node with a link to its section of the report (opened read only in the app), groups pending reboots, SET adapter models and update levels, and shows processor capability as one row with a capability table and a Match Windows settings fix. Later steps wait only for real failures and a tick on the warnings; pre-join findings are marked old once the node joins. Tests: `go test -run 'TestValidation|TestHVCheck|TestHVBuild' ./src/app`, `SIMM_CHECK='Build Hyper-V hosts' node scripts/test_workspace.cjs`. Shared step status (Done by live read, Verify always on) is PR 637's. Not field-validated beyond HV-HOST03's report.
+
+## Storage array families and node check (unreleased, AGENTS rule 97)
+
+Second part of the owner's storage connector spec (8 December 2026). Pure Storage FlashArray (REST 2.x, password or API token), HPE Nimble/Alletra 5000 and 6000 (REST v1 tokens, port 5392) and Dell PowerStore (REST, Basic) are read into the same array model as the ME4/ME5 and offered as "(not field-tested)"; Dell Unity and the rest stay "(not yet)". This app changes nothing on those three: their steps are a checklist with each step's console command and Check again, and apply is refused on the server. A node that is ready offers Check <node> sees the disks, which runs the storage step's built-in checks and changes nothing. The demo answers those families the same way. Tests: `go test -run SAN ./src/app` (`san_adapters_test.go`, fixtures from each family's public API documentation) and the workspace check "the storage array card shows what it read". Not field-validated on any real Pure, Nimble or PowerStore array.
+
+## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
+
+From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
+
+Same review, step order: steps now run in dependency order (Roles, Restart, Network, Storage, Disks, Host settings, Compare, Validate, Shielded VM certificates, Join, then the after-the-join steps), each declaring what it needs and provides, with a test that fails on a forward dependency. Host settings runs before Compare and Validate, so a time zone difference is fixed before validation; on a new cluster a VM folder on the cluster volume is set by a new after-the-join step instead of making a local C:\ClusterStorage folder. Compare's findings say whether they block Validate and name the node; a time zone or update difference has Fix on its row, which previews and applies the owning step and checks Compare again without leaving the page, and Validate says what it waits on. Projects saved under the old order keep their done steps (steps are kept by ID). Fixture-tested in `hvbuild_contracts_test.go` and the workspace check; not yet run on a real host.
+
+## Release preparation for 3.5.20
+
+Build Hyper-V hosts reads a node not in the domain yet at its temporary address with its local account and guides its domain join (#630, rule 189), and its built-in checks add checks 19 to 26: cluster VMs, checkpoints, integration services, node ports, SMB sessions, service accounts, the backup agent and endpoint protection (#631, rule 190). Reading a real workgroup node and the new checks on a real cluster still need field validation.
+
+## New Hyper-V node not in the domain yet (unreleased, AGENTS rule 189)
+
+Build Hyper-V hosts reads a workgroup node at its temporary address with its local administrator account, adds and later removes exactly that address in this computer's WinRM TrustedHosts through approved steps, and joins it to the domain with `domainjoin:<node>` after SRV, name and clock checks. No offline-join blob is reused (rule 98 always deletes the djoin data). Tests: `go test -run Workgroup ./src/app`, workspace check "a node not in the domain yet". Not field-validated: NTLM over WinRM to a real Windows Server 2025 workgroup server (VMHOST003 at MCHC), the checks there, and the join with a rename and restart.
+
+## Host health checks (unreleased, AGENTS rule 190)
+
+Build Hyper-V hosts' built-in checks read, without changing anything, cluster VMs and duplicates, checkpoints and differencing disks, guest integration services, TCP 445 and 135 between the computers, leftover SMB sessions and temporary shares (and the error 1219 pattern), services running as a person's account, the backup agent and endpoint protection (information only). Tests: `hvcheck_health_test.go`. Not field-validated on a real cluster.
+
+## Release preparation for 3.5.19
+
+Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.
+## Next release (after 3.5.18): rebuild checklist sees what is done
+
+Build Hyper-V hosts' next-host checklist reads, without changing anything, whether each step of converting an ESXi host is already done (VMs moved, layout saved, no checkpoint left, out of vCenter, Windows installed, domain and name, read) and shows the evidence; a host whose address answers as Windows leaves Still ESXi by itself unless the operator set it, and any step can be marked done outside the app with a note (rule 188). Tests: `go test -run 'Rebuild|WSMan' ./src/app` and the workspace check "a rebuilt host shows Done for what is already done". Not field-validated: WSMan Identify against a fresh Windows Server 2025 node and a vCenter that still answers after the host was removed.
+
+## Log wording and checkpoint lookups (unreleased, AGENTS rules 187 and 184)
+
+From the MCHC field review of 7 December 2026 (VMHOST003 being joined to MCHC-HVCL01). Remote steps log what they do: "Creating the VM" appears only when New-VM runs; background work says "Background (...)"; engine times follow the 12/24-hour setting; a retired vCenter's old VM check is logged once. The checkpoint scan reads every node at once, learns the cluster's nodes, deduplicates by VM ID and checkpoint ID and closes records whose checkpoint or VM is gone; removal looks for the VM on every known host first. Covered by `logwording_test.go` and `tcheckpoint_lookup_test.go` with fake reads. Not field-validated: the scan of MCHC-HVCL01 from MATCHC-DC02 (not a cluster member) and the live merge of MCHCDentalSQL-Replacement's checkpoint on HV-HOST02. Not built yet: holding automatic removal while an Acronis backup runs (the Acronis client reads no job state); the rebuild checklist reads, the workgroup node read and domain join step, and the read-only cluster checks follow in their own pull requests.
+
+## Release preparation for 3.5.18
+
+Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left with short columns on one line (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8. The new tool order on a real Windows screen still needs field validation.
+
+## README showcase layout (2026-12-06)
+
+The README moved to the shared showcase layout (docs/REPOSITORY_STANDARDS.md) on Dec 6 2026; its full detail moved verbatim to docs/USER_GUIDE.md (docs-only, no version bump).
+
 ## Release preparation for 3.5.17
 
 Every report exports as an interactive web page, Word and PDF, the server inventory report gets Open PDF through a headless print in an app-owned temporary profile, and Directory and Exchange's Write report opens a format window that shows failures (#606, rule 186). Remote reads use DNS names and Kerberos and the collector starts no shells or temp compiles (#605, rule 185). The published upgrade starts from v3.5.8. Headless printing with Edge on a real Windows Server 2012 R2 to 2025 still needs field validation.
@@ -371,9 +428,21 @@ New tool **Backups and identity** (AGENTS.md rule 100, owner's verification spec
 
 For 3.4.0 (released by the "Build verification checks into Build Hyper-V hosts" thread). Build Hyper-V hosts writes each node's Windows Setup answer ISO (Autounattend.xml, SetupComplete.cmd, FirstBoot.ps1) from the plan and the saved ESXi layout, previewed with secrets masked and built only after approval; the domain join is an offline join made with djoin.exe on the admin computer; the Windows ISO's SHA-256 is checked; optionally the iDRAC or iLO attaches both ISOs over Redfish, boots once from CD/DVD and powers on or restarts gracefully only when chosen. AGENTS.md rule 98. Tests: `go test ./...` (Linux) passes; the workspace check "a node's answer ISO" and every Build Hyper-V hosts check pass in Chromium. Not field-validated: Windows Setup with the answer ISO on real hardware, the offline join on a real domain, and Redfish against real iDRAC 9 and iLO 5/6.
 
+## Storage array connector repair — 2026-12-08
+
+Field incident on 3.5.17 (a Dell ME4 at a client, Build Hyper-V hosts joining a cluster): the vendor lists were empty and "Done." showed with nothing read. AGENTS.md rule 97 (repair paragraph). The vendor lists always fill (Detect first, unbuilt families "(not yet)"), detection probes without an account, the card shows the summary, host groups and volumes with the cluster's group and its disks matched by WWN, and each new node gets a status line and "Prepare the array for <node>…" (preview, the plan's name to approve, read again). Volumes mapped to VMware are never offered and block the join when the cluster group holds one. One log line per request, never a secret.
+
+What is tested where:
+- Fixture-tested only: Dell PowerVault ME4/ME5 and HPE MSA REST (`san_test.go`, `san_golden_test.go` with an ME4-shaped fake over TLS), detection of ME and Pure from their unauthenticated answers, the join planner and the VMware guard, the card and dialog (workspace check), and the shared-disk read's JSON shape (Go only).
+- Field-validated: nothing yet. The first real ME4 read after this release is the field check; HPE Nimble/Alletra, PowerStore, Pure, ONTAP, Unity, SC/DSM, 3PAR, TrueNAS, Synology, QNAP and Microsoft iSCSI Target are listed as not yet built.
+
 ## Switch and storage array connectors (checks 5 and 11) — 2026-11-29
 
 Owner's verification spec, capabilities 4 and 5. AGENTS.md rule 97: Build Hyper-V hosts' **Switches and storage array** panel reads switches over SSH (ProCurve, AOS-CX, IOS/IOS-XE, OS10, Junos; read commands only, exact fix commands shown) and Dell PowerVault ME4/ME5 over HTTPS; check 5 (switch ports per adapter) and check 11 (SAN host, group and mappings) plug into the check engine of rule 99. Array changes run only after a preview and approval, in the array's order (host, nickname, LUNs, group). Passwords in Windows Credential Manager. Tests: `netconn_switch_test.go`, `netconn_ssh_test.go`, `san_test.go`, `credman_windows_test.go`, workspace check "switches and the storage array". Not field-validated on real switches or arrays.
+
+2026-12-08 group mappings (3.5.20, MCHC ME4012 field report): check 11 and the array card count host group, host, initiator and default mappings, show where each volume's access comes from, give a connector warning instead of "0 volumes" when the read shows no mappings while the cluster's disks are online, and fail on a VMware datastore reachable through the group. Fixture-tested only (`san_groupmaps_test.go`, including four `show maps` shapes and a volume-group view shaped after Dell's published CLI `show maps` output); the exact JSON the MCHC ME4012 firmware returns for `show maps` is still to be confirmed on the array. Field-validated: nothing beyond the read that found the bug.
+
+2026-12-08 MPIO restart note (3.5.20): the storage step's preview says by name whether this node needs a restart before MPIO claims its disks, or that no restart is needed; After-Apply and Verify (checks 9, 10) say "MPIO hasn't claimed the disks yet" and offer the restart step only for a node not in a cluster or a paused, drained member; the restart step blocks an undrained member. Fixture-tested (`hvbuild_mpio_test.go`); not run on a real node yet.
 
 ## 3.3.17 published and verified — 2026-11-30
 

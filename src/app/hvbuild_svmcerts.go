@@ -278,4 +278,8 @@ if ($svmLack.Count) { Note ('Warning: ' + ($svmLack -join ', ') + ' lack Shielde
 type hvBuildKeys struct {
 	cloud string
 	cert  string
+	// joinUser and joinPassword are the domain account of a domain join
+	// step (rule 189).
+	joinUser     string
+	joinPassword string
 }

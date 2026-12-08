@@ -190,7 +190,7 @@ $readTemplate = {
         computer = [string]$env:COMPUTERNAME; dnsName = ''; caption = [string]$os.Caption; build = [int]$os.BuildNumber
         domain = [string]$system.Domain; partOfDomain = [bool]$system.PartOfDomain; hyperV = $false
         switches = @(); hostNics = @(); host = $null; cluster = ''; warnings = @()
-        storage = @{ initiator = ''; portals = @(); targets = @(); mpio = $false; fc = $false; arrays = @(); adapters = @(); loadBalance = '' }
+        storage = @{ initiator = ''; portals = @(); targets = @(); mpio = $false; fc = $false; arrays = @(); adapters = @(); loadBalance = ''; disks = @() }
     }
     if ($system.PartOfDomain) { $result.dnsName = [string]$env:COMPUTERNAME + '.' + [string]$system.Domain }
     $clusterKey = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
@@ -333,6 +333,12 @@ $readTemplate = {
     if ($result.storage.mpio -and (Get-Command Get-MSDSMSupportedHW -ErrorAction SilentlyContinue)) {
         try { $result.storage.arrays = @(Get-MSDSMSupportedHW -ErrorAction Stop | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' } | ForEach-Object { @{ vendor = ([string]$_.VendorId).Trim(); product = ([string]$_.ProductId).Trim() } }) } catch { }
     }
+    # Shared disks (read only), so array volumes can be told apart by WWN.
+    try {
+        $result.storage.disks = @(Get-Disk -ErrorAction Stop | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and @('iSCSI', 'Fibre Channel', 'SAS') -contains [string]$_.BusType } | ForEach-Object {
+            @{ uniqueId = [string]$_.UniqueId; serial = ([string]$_.SerialNumber).Trim(); name = [string]$_.FriendlyName; sizeBytes = [uint64]$_.Size; bus = [string]$_.BusType; clustered = [bool]$_.IsClustered }
+        })
+    } catch { [void]$warnings.Add('Shared disks: ' + $_.Exception.Message) }
     # The MPIO default policy (read only), so new nodes match this host.
     if ($result.storage.mpio -and (Get-Command Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction SilentlyContinue)) {
         try { $result.storage.loadBalance = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction Stop) } catch { }
@@ -463,7 +469,15 @@ try {
             $credential = New-Object System.Management.Automation.PSCredential([string]$account.user, $secure)
             $invoke.Credential = $credential
         }
-        if ($account.secrets) { $secrets = @{ cloudKey = [string]$account.secrets.cloudKey } }
+        if ($account.secrets) {
+            $secrets = @{ cloudKey = [string]$account.secrets.cloudKey }
+            # A domain join (rule 189) takes the domain account on the node
+            # itself; it travels only inside the encrypted remoting session.
+            if ($account.secrets.joinUser) {
+                $secrets.joinUser = [string]$account.secrets.joinUser
+                $secrets.joinPassword = [string]$account.secrets.joinPassword
+            }
+        }
         $account = $null
     }
     $targets = @($Computers.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -618,7 +632,9 @@ try {
             if (Test-Local $computer) {
                 $output = & $block ([bool]$Apply) $hash $secrets | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
             } else {
-                $output = Invoke-Command @invoke -ComputerName $computer -ScriptBlock $block -ArgumentList ([bool]$Apply), $hash, $null | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
+                $remoteSecrets = $null
+                if ($secrets -and $secrets.joinUser) { $remoteSecrets = @{ joinUser = $secrets.joinUser; joinPassword = $secrets.joinPassword } }
+                $output = Invoke-Command @invoke -ComputerName $computer -ScriptBlock $block -ArgumentList ([bool]$Apply), $hash, $remoteSecrets | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
             }
             $run.output = ConvertFrom-StepOutput $output
             $run.ok = $true

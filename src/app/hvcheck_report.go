@@ -74,7 +74,7 @@ func hvCheckIsComputer(result hvCheckResult, plan hvBuildPlan) bool {
 	return result.Target != "plan" && result.Target != "cluster" && result.Target != "check" && !strings.EqualFold(result.Target, plan.Cluster.Name)
 }
 
-var hvCheckStatusText = map[string]string{hvCheckPass: "Pass", hvCheckWarn: "Review", hvCheckFail: "Fail", hvCheckSkip: "Not applicable"}
+var hvCheckStatusText = map[string]string{hvCheckPass: "Pass", hvCheckWarn: "Review", hvCheckFail: "Fail", hvCheckSkip: "Not applicable", hvCheckExpected: "Expected before join"}
 
 func hvCheckCountsText(counts map[string]int) string {
 	parts := []string{fmt.Sprintf("%d passed", counts[hvCheckPass])}

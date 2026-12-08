@@ -35,6 +35,9 @@ type hvCheckWant struct {
 	Pings            []hvCheckPingPair
 	// PingSize is the payload of each ping (MTU less 28).
 	PingSize int
+	// Peers are the other computers checked; TCP 445 and 135 are tried to
+	// each (check 22).
+	Peers []string
 }
 
 // hvCheckJumboMTU is the largest MTU the plan uses on storage and live
@@ -164,7 +167,7 @@ $wantCluster = %s
 $wantPings = @(
 %s    $null) | Where-Object { $_ }
 $pingSize = %d
-%s`, vmPSQuote(want.Management), hvCheckPSList(want.ClusterAddresses), pings.String(), size, hvCheckScriptBody)
+%s`, vmPSQuote(want.Management), hvCheckPSList(want.ClusterAddresses), pings.String(), size, hvCheckHealthScript(hvCheckScriptBody, want.Peers))
 }
 
 // hvCheckClusterScript reads the failover cluster (check 15) from the
@@ -179,7 +182,7 @@ function Invoke-Quiet { param([string]$Path, [string[]]$Arguments)
     $ErrorActionPreference = 'Continue'
     return @(& $Path @Arguments 2>$null | ForEach-Object { [string]$_ })
 }
-$result = @{ computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; cluster = ''; warnings = @() }
+$result = @{ guests = @(); services = @(); ports = @(); smb = @{ read = $false }; computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; clusterUserInUsers = $false; clusterUserGroupRead = $false; cluster = ''; warnings = @() }
 $id = $result.identity
 Try-Read 'Windows' {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -212,8 +215,40 @@ Try-Read 'Virtualization-based security' {
     $id.credentialGuard = [bool](@($guard.SecurityServicesRunning) -contains 1)
 }
 Try-Read 'Updates' {
-    $newest = Get-CimInstance -ClassName Win32_QuickFixEngineering | Where-Object { $_.InstalledOn } | Sort-Object { [datetime]$_.InstalledOn } | Select-Object -Last 1
+    $fixes = @(Get-CimInstance -ClassName Win32_QuickFixEngineering)
+    $id.hotfixes = @($fixes | ForEach-Object { [string]$_.HotFixID } | Where-Object { $_ } | Sort-Object -Unique)
+    $newest = $fixes | Where-Object { $_.InstalledOn } | Sort-Object { [datetime]$_.InstalledOn } | Select-Object -Last 1
     if ($newest) { $id.lastUpdate = [string]$newest.HotFixID; $id.lastUpdateDate = ([datetime]$newest.InstalledOn).ToString('yyyy-MM-dd') }
+}
+# Capability settings that change what processor features the hypervisor
+# offers VMs; only read, for validation's processor capability finding.
+$id.caps = @{}
+function Get-CapValue { param([string]$Path, [string]$Name, [string]$Key)
+    try { $v = (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop).$Name; $id.caps[$Key] = [string]$v } catch { $id.caps[$Key] = 'not set' }
+}
+Try-Read 'Capability settings' {
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' 'EnableVirtualizationBasedSecurity' 'vbsConfigured'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' 'hvci'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LsaCfgFlags' 'credentialGuard'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'FeatureSettingsOverride' 'featureOverride'
+    Get-CapValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'FeatureSettingsOverrideMask' 'featureOverrideMask'
+    Get-CapValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization' 'MinVmVersionForCpuBasedMitigations' 'virtualization'
+    try {
+        $guard = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop
+        $id.caps.vbsRunning = [string]$guard.VirtualizationBasedSecurityStatus
+        $id.caps.hvciRunning = [string](@($guard.SecurityServicesRunning) -contains 2)
+    } catch { }
+    try {
+        $event = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 2 } -MaxEvents 1 -ErrorAction Stop
+        $kind = [int]$event.Properties[0].Value
+        $id.caps.scheduler = @{ 1 = 'Classic'; 2 = 'Classic'; 3 = 'Core'; 4 = 'Root' }[$kind]
+        if (-not $id.caps.scheduler) { $id.caps.scheduler = [string]$kind }
+    } catch { $id.caps.scheduler = 'not read' }
+    if (Get-Command -Module Hyper-V -Name Get-VMProcessor -ErrorAction SilentlyContinue) {
+        $procs = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Hyper-V\Get-VMProcessor -ErrorAction SilentlyContinue)
+        $id.caps.compatVMs = [string](@($procs | Where-Object { $_.CompatibilityForMigrationEnabled }).Count) + ' of ' + $procs.Count
+        $id.caps.nestedVMs = [string](@($procs | Where-Object { $_.ExposeVirtualizationExtensions }).Count) + ' of ' + $procs.Count
+    }
 }
 $id.pendingRestart = $false
 foreach ($key in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { if (Test-Path -LiteralPath $key) { $id.pendingRestart = $true } }
@@ -233,7 +268,10 @@ Try-Read 'Network adapters' {
     foreach ($a in @(Get-NetAdapter -Physical)) {
         $o = & $nicOf $a.ifIndex $a.Name
         $bound = $false; try { $bound = [bool](Get-NetAdapterBinding -Name $a.Name -ComponentID vms_pp -ErrorAction Stop).Enabled } catch { }
-        $vlan = 0; $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword 'VlanID' -ErrorAction SilentlyContinue; if ($v) { try { $vlan = [int]([string]$v.RegistryValue) } catch { } }
+        $vlan = 0; $v = $null
+        foreach ($k in @('VlanID', '*VLANID')) { if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $k -ErrorAction SilentlyContinue } }
+        if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -DisplayName 'VLAN ID' -ErrorAction SilentlyContinue }
+        if ($v) { $raw = [string](@(@($v)[0].RegistryValue)[0]); $n = 0; if ([int]::TryParse($raw, [ref]$n)) { $vlan = $n } }
         $o.name = [string]$a.Name; $o.description = [string]$a.InterfaceDescription; $o.mac = ([string]$a.MacAddress).ToUpper().Replace(':', '-'); $o.status = [string]$a.Status; $o.speedMb = [int]([uint64]$a.Speed / 1000000); $o.vlan = $vlan; $o.switchBound = $bound
         [void]$list.Add($o)
     }
@@ -262,13 +300,16 @@ if (Get-Command -Module Hyper-V -Name Get-VMSwitch -ErrorAction SilentlyContinue
     }
     Try-Read 'Hyper-V host settings' {
         $vmHost = Hyper-V\Get-VMHost
-        $h = @{ vmPath = [string]$vmHost.VirtualMachinePath; vhdPath = [string]$vmHost.VirtualHardDiskPath; migrationOn = [bool]$vmHost.VirtualMachineMigrationEnabled; auth = [string]$vmHost.VirtualMachineMigrationAuthenticationType; max = [int]$vmHost.MaximumVirtualMachineMigrations; maxStorage = [int]$vmHost.MaximumStorageMigrations; useAnyNetwork = [bool]$vmHost.UseAnyNetworkForMigration; performance = ''; enhancedSession = ''; numaSpanning = 'off'; powerPlan = '' }
+        $h = @{ vmPath = [string]$vmHost.VirtualMachinePath; vhdPath = [string]$vmHost.VirtualHardDiskPath; migrationOn = [bool]$vmHost.VirtualMachineMigrationEnabled; auth = [string]$vmHost.VirtualMachineMigrationAuthenticationType; max = [int]$vmHost.MaximumVirtualMachineMigrations; maxStorage = [int]$vmHost.MaximumStorageMigrations; useAnyNetwork = [bool]$vmHost.UseAnyNetworkForMigration; performance = ''; enhancedSession = ''; numaSpanning = 'off'; powerPlan = ''; remoteDesktop = '' }
         if ($vmHost.PSObject.Properties['VirtualMachineMigrationPerformanceOption']) { $h.performance = [string]$vmHost.VirtualMachineMigrationPerformanceOption }
         if ($vmHost.PSObject.Properties['EnableEnhancedSessionMode']) { if ($vmHost.EnableEnhancedSessionMode) { $h.enhancedSession = 'on' } else { $h.enhancedSession = 'off' } }
         if ($vmHost.NumaSpanningEnabled) { $h.numaSpanning = 'on' }
         $h.networks = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Subnet })
         $plan = [string](Invoke-Quiet (Join-Path $env:SystemRoot 'System32\powercfg.exe') @('/getactivescheme'))
         if ($plan -match '([0-9a-fA-F-]{36})') { $h.powerPlan = $Matches[1].ToLower() }
+        $deny = (Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -ErrorAction SilentlyContinue).fDenyTSConnections
+        $rdpTcp = Get-NetFirewallRule -Name ('RemoteDesktop-UserMode-In' + '-TCP') -ErrorAction SilentlyContinue
+        if ($deny -eq 0 -and $rdpTcp -and [string]$rdpTcp.Enabled -eq 'True') { $h.remoteDesktop = 'on' } elseif ($deny -eq 0) { $h.remoteDesktop = 'on, firewall rule off' } else { $h.remoteDesktop = 'off' }
         $result.host = $h
     }
     Try-Read 'VMs with a virtual TPM' { $result.vtpmVMs = @(Hyper-V\Get-VM | Where-Object { $s = Hyper-V\Get-VMSecurity -VM $_ -ErrorAction SilentlyContinue; $s -and $s.TpmEnabled } | ForEach-Object { [string]$_.Name }) }
@@ -334,6 +375,9 @@ Try-Read 'MPIO' {
     $feature = $null; if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) { $feature = Get-WindowsFeature -Name Multipath-IO }
     $m.installed = [bool]($feature -and [string]$feature.InstallState -eq 'Installed')
     if ($m.installed -and (Get-Command Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction SilentlyContinue)) { $m.policy = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy) }
+    $m.pendingInstall = [bool]($feature -and [string]$feature.InstallState -eq 'InstallPending')
+    if ($m.installed -and (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) { $claim = Get-MSDSMAutomaticClaimSettings; $m.claimIscsi = [bool]$claim['iSCSI'] }
+    if ($m.installed -and (Get-Command Get-MSDSMSupportedHW -ErrorAction SilentlyContinue)) { $m.claimFc = [bool](@(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' }).Count -gt 0) }
     $mpclaim = Join-Path $env:SystemRoot 'System32\mpclaim.exe'
     if ($m.installed -and (Test-Path -LiteralPath $mpclaim)) {
         $serials = @{}; foreach ($d in @($result.disks)) { if ($d.serial) { $serials[[string]$d.serial] = [string]$d.uniqueId } }
@@ -395,7 +439,24 @@ if ($wantPings.Count) {
 Try-Read 'Cluster' {
     $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
     if ($key) { $result.cluster = [string]$key.ClusterName }
+    if ($key) {
+        try {
+            $me = FailoverClusters\Get-ClusterNode -Name $env:COMPUTERNAME -ErrorAction Stop
+            $result.clusterNodeState = [string]$me.State
+            $result.clusterVMRoles = @(FailoverClusters\Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.OwnerNode -eq $env:COMPUTERNAME -and [string]$_.GroupType -eq 'VirtualMachine' }).Count
+        } catch { $result.clusterVMRoles = -1 }
+    }
     $result.clusterUser = [bool](Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name='CLIUSR'") -ErrorAction SilentlyContinue)
+    if ($result.clusterUser) {
+        # Test-Cluster also warns when CLIUSR is not in the local Users group
+        # (found by SID, because the group's name is localized).
+        $usersGroup = Get-CimInstance -ClassName Win32_Group -Filter ("LocalAccount=True AND SID='S-1-5-32-545'") -ErrorAction Stop
+        if ($usersGroup) {
+            $inUsers = @(Get-CimAssociatedInstance -InputObject $usersGroup -ResultClassName Win32_UserAccount -ErrorAction Stop | Where-Object { $_.LocalAccount -and $_.Name -eq 'CLIUSR' })
+            $result.clusterUserInUsers = ($inUsers.Count -gt 0)
+            $result.clusterUserGroupRead = $true
+        }
+    }
 }
 $result.warnings = @($warnings)
 ConvertTo-Json -InputObject $result -Depth 7 -Compress

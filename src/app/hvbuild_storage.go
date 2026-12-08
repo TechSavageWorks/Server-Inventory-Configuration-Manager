@@ -254,7 +254,7 @@ else {
 		}
 		portalItems := []string{}
 		for _, portal := range portals {
-			portalItems = append(portalItems, fmt.Sprintf("@{ address = %s; port = %d; via = %s }", vmPSQuote(portal.Address), portal.Port, vmPSQuote(portal.Via)))
+			portalItems = append(portalItems, fmt.Sprintf("@{ address = %s; port = %d; via = %s; jumbo = %s }", vmPSQuote(portal.Address), portal.Port, vmPSQuote(portal.Via), psBool(storage.Jumbo)))
 		}
 		pairItems := []string{}
 		for _, pair := range pairs {
@@ -285,7 +285,7 @@ foreach ($portal in $portals) {
         $allKnown = $false
         $text = 'Add the iSCSI target portal ' + $portal.address + ':' + $portal.port
         if ($portal.via) { $text += ' (discovery from ' + $portal.via + ')' }
-        Plan-Change $text { param($p) $a = @{ TargetPortalAddress = $p.address; TargetPortalPortNumber = $p.port }; if ($p.via) { $a.InitiatorPortalAddress = $p.via }; New-IscsiTargetPortal @a | Out-Null } $portal
+        Plan-Change $text { param($p) Add-ISCSIPortal $p } $portal
     }
 }
 $persistent = @{ ok = $false; list = @() }
@@ -314,10 +314,13 @@ $connect = {
     if ($x.initiator) {
         if ($existing | Where-Object { $_.InitiatorAddress -eq $x.initiator -and $_.TargetAddress -eq $x.portal }) { return }
         if (Test-PersistentLogin (Get-PersistentLogins) $x.target $x.portal $x.initiator $x.perPortal) { return }
-        Connect-IscsiTarget -NodeAddress $x.target -InitiatorPortalAddress $x.initiator -TargetPortalAddress $x.portal -TargetPortalPortNumber $x.port -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null
+        if ($x.initiator) { Wait-AddressReady $x.initiator 30 }
+        try { Connect-IscsiTarget -NodeAddress $x.target -InitiatorPortalAddress $x.initiator -TargetPortalAddress $x.portal -TargetPortalPortNumber $x.port -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null }
+        catch { if (-not (Format-StepError $_).already) { throw }; return 'This path was already connected.' }
     } else {
         if ($existing.Count -gt 0) { return }
-        Connect-IscsiTarget -NodeAddress $x.target -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null
+        try { Connect-IscsiTarget -NodeAddress $x.target -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null }
+        catch { if (-not (Format-StepError $_).already) { throw }; return 'This target was already connected.' }
     }
 }
 if ($running -and $allKnown) {
@@ -387,17 +390,18 @@ else { Note 'No Fibre Channel ports were found on this node.' }
 		s.WriteString(`
 if (-not (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) { Block 'Install roles first: Multipath I/O is not installed (and restart the node).' }
 else {
+    $mpioNew = $false
 `)
 		if storage.Kind == "iscsi" {
 			s.WriteString(`    $claim = Get-MSDSMAutomaticClaimSettings
-    if (-not $claim['iSCSI']) { Plan-Change 'Let Microsoft MPIO claim iSCSI disks (takes effect after a restart)' { Enable-MSDSMAutomaticClaim -BusType iSCSI -Confirm:$false | Out-Null; $state.restart = $true } }
+    if (-not $claim['iSCSI']) { $mpioNew = $true; Plan-Change 'Let Microsoft MPIO claim iSCSI disks' { Enable-MSDSMAutomaticClaim -BusType iSCSI -Confirm:$false | Out-Null; $state.restart = $true } }
 `)
 		}
 		for _, array := range storage.Arrays {
-			fmt.Fprintf(&s, `    if (-not (Get-MSDSMSupportedHW | Where-Object { $_.VendorId.Trim() -eq %[1]s -and $_.ProductId.Trim() -eq %[2]s })) { Plan-Change ('Let Microsoft MPIO claim ' + %[1]s + ' ' + %[2]s + ' disks (takes effect after a restart)') { param($x) New-MSDSMSupportedHW -VendorId $x.vendor -ProductId $x.product | Out-Null; $state.restart = $true } @{ vendor = %[1]s; product = %[2]s } }
+			fmt.Fprintf(&s, `    if (-not (Get-MSDSMSupportedHW | Where-Object { $_.VendorId.Trim() -eq %[1]s -and $_.ProductId.Trim() -eq %[2]s })) { $mpioNew = $true; Plan-Change ('Let Microsoft MPIO claim ' + %[1]s + ' ' + %[2]s + ' disks') { param($x) New-MSDSMSupportedHW -VendorId $x.vendor -ProductId $x.product | Out-Null; $state.restart = $true } @{ vendor = %[1]s; product = %[2]s } }
 `, vmPSQuote(array.Vendor), vmPSQuote(array.Product))
 		}
-		fmt.Fprintf(&s, `    $policy = %s
+		fmt.Fprintf(&s, `    $policy = %[1]s
     $currentPolicy = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy)
     if ($policy) {
         if ($currentPolicy -ne $policy) { Plan-Change ('Set the MPIO default load balancing policy to ' + $policy + ' (it is ' + $currentPolicy + ' now)') { param($p) Set-MSDSMGlobalDefaultLoadBalancePolicy -Policy $p } $policy }
@@ -405,16 +409,133 @@ else {
     } else {
         Note ('The MPIO default load balancing policy is left as it is (' + $currentPolicy + '): the Microsoft DSM then picks a policy for each disk, which on ALUA arrays keeps I/O on the optimized paths.')
     }
+    # Whether this node needs a restart before MPIO claims its disks.
+    $mpioPaths = %[2]d
+    $mpioFeature = $null; if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) { $mpioFeature = Get-WindowsFeature -Name Multipath-IO -ErrorAction SilentlyContinue }
+    $mpioPending = [bool]($mpioFeature -and [string]$mpioFeature.InstallState -eq 'InstallPending')
+    $mpioShow = 'before MPIO claims the disks.'
+    if ($mpioPaths -gt 0) { $mpioShow = 'before the disks show ' + $mpioPaths + ' paths.' }
+    # A LUN of the plan's transport shown once per path means the claim is
+    # set but not in force yet: a restart is still missing even when the
+    # settings were changed by an earlier apply.
+    $mpioBus = %[3]s
+    $mpioTwice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match $mpioBus -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
+    if ($mpioNew -or $mpioPending) { Note ('A restart of ' + $env:COMPUTERNAME + ' will be needed ' + $mpioShow + ' ' + (Get-RestartSafety)) }
+    elseif ($mpioTwice.Count -gt 0) { Note ('MPIO is set to claim the disks, but ' + $mpioTwice.Count + ' LUN(s) still show once per path, so a restart of ' + $env:COMPUTERNAME + ' is still needed ' + $mpioShow + ' ' + (Get-RestartSafety)) }
+    else { Met %[4]s }
     Show-MpioDisks
 }
-`, vmPSQuote(storage.LoadBalance))
+# After applying: a LUN still shown once per path means MPIO has not claimed it yet.
+After-Apply {
+    $twice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match %[3]s -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
+    if ($twice.Count -gt 0) { Report ('MPIO hasn''t claimed the disks yet (' + $twice.Count + ' LUN(s) show once per path). ' + (Get-RestartSafety)) }
+}
+`, vmPSQuote(storage.LoadBalance), hvBuildMPIOPathCount(plan, node), vmPSQuote(hvBuildMPIOBusPattern(storage.Kind)), vmPSQuote(hvBuildMPIOClaimedText(storage.Kind)))
 	}
 	return s.String()
 }
 
+// hvBuildMPIOPathCount is how many paths each LUN should show once MPIO
+// claims it: one per initiator and portal the plan connects (0 when the
+// plan does not say, as for Fibre Channel).
+func hvBuildMPIOPathCount(plan hvBuildPlan, node hvBuildNode) int {
+	if plan.Storage.Kind != "iscsi" {
+		return 0
+	}
+	pairs, _, _ := hvBuildISCSIPlan(plan, node)
+	seen := map[string]bool{}
+	for _, pair := range pairs {
+		seen[pair.Initiator+">"+pair.Portal] = true
+	}
+	return len(seen)
+}
+
+// hvBuildMPIOBusPattern is the Get-Disk BusType pattern of the plan's SAN
+// transport, so local SAS, SATA or NVMe data disks never count as LUNs.
+func hvBuildMPIOBusPattern(kind string) string {
+	if kind == "iscsi" {
+		return "^iSCSI$"
+	}
+	return "Fibre"
+}
+
+// hvBuildMPIOClaimedText is what the preview says when nothing about MPIO
+// changes and no restart is waiting.
+func hvBuildMPIOClaimedText(kind string) string {
+	if kind == "iscsi" {
+		return "MPIO already claims iSCSI disks on this node. No restart needed."
+	}
+	return "MPIO already claims this array's disks on this node. No restart needed."
+}
+
 // hvBuildStoragePrelude holds the storage helpers every step script gets
 // (read only: Get-CimInstance, iscsicli ListPersistentTargets, mpclaim -s).
-const hvBuildStoragePrelude = `function Find-AdapterByMac { param([string]$Mac)
+const hvBuildStoragePrelude = `# Adding a portal: already added counts as done; the path from the source
+# address is tested first (link, ping, a jumbo ping when jumbo frames are
+# planned, then the portal's port) so a failure names the adapter and the
+# test; Windows' own add is tried once more after 5 seconds.
+function Test-PortalKnown { param($p)
+    return [bool](@(Get-IscsiTargetPortal -ErrorAction SilentlyContinue) | Where-Object { $_.TargetPortalAddress -eq $p.address -and [int]$_.TargetPortalPortNumber -eq [int]$p.port })
+}
+function Test-SourcePort { param([string]$Source, [string]$Address, [int]$Port)
+    $client = $null
+    try {
+        $local = New-Object System.Net.IPEndPoint -ArgumentList @([System.Net.IPAddress]::Parse($Source), 0)
+        $client = New-Object System.Net.Sockets.TcpClient -ArgumentList $local
+        $wait = $client.BeginConnect($Address, $Port, $null, $null)
+        return [bool]($wait.AsyncWaitHandle.WaitOne(3000) -and $client.Connected)
+    } catch { return $false } finally { if ($client) { $client.Close() } }
+}
+function Test-SourcePing { param([string]$Source, [string]$Address, [int]$Size = 0)
+    $arguments = @('-n', '2', '-w', '1000', '-S', $Source)
+    if ($Size -gt 0) { $arguments += @('-f', '-l', [string]$Size) }
+    try { $lines = @(& (Join-Path $env:SystemRoot 'System32\PING.EXE') @arguments $Address 2>$null | ForEach-Object { [string]$_ }) } catch { return $false }
+    return [bool]($lines | Where-Object { $_ -match 'TTL=' })
+}
+function Test-ISCSIPath { param($p)
+    $target = $p.address + ':' + $p.port
+    $ip = Get-NetIPAddress -IPAddress $p.via -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $ip) { return ('The source address ' + $p.via + ' is not on any adapter of this node, so ' + $target + ' cannot be added from it. Preview this step again.') }
+    $nic = Get-NetAdapter -InterfaceIndex $ip.InterfaceIndex -ErrorAction SilentlyContinue
+    $who = [string]$ip.InterfaceAlias
+    if ($nic) { $who = [string]$nic.Name + ' (MAC ' + [string]$nic.MacAddress + ')' }
+    if ($nic -and [string]$nic.Status -ne 'Up') { return ($who + ' can''t reach ' + $target + ': the link is down (status ' + [string]$nic.Status + '). Check the cable and that the switch port is enabled.') }
+    Wait-AddressReady $p.via 30
+    Step-Detail ('Testing the path from ' + $p.via + ' to ' + $target + '...')
+    $port = Test-SourcePort $p.via $p.address ([int]$p.port)
+    $ping = Test-SourcePing $p.via $p.address 0
+    $jumbo = $true
+    if ($p.jumbo -and $ping) { $jumbo = Test-SourcePing $p.via $p.address 8972 }
+    if ($port -and $jumbo) { return '' }
+    $mtu = ' a 9000-byte ping from ' + $p.via + ' with do-not-fragment gets no reply, so jumbo frames are not on end to end. Turn on jumbo frames (MTU 9000 or more) on the switch ports and the array''s iSCSI ports, or turn them off in the plan.'
+    if ($port) { return ($who + ' reaches ' + $target + ' and answers a normal ping, but' + $mtu) }
+    if (-not $ping) { return ($who + ' can''t reach ' + $target + ': no reply to a ping from ' + $p.via + ' and port ' + $p.port + ' does not answer. Check the cable, the switch port VLAN and the array''s portal address.') }
+    if (-not $jumbo) { return ($who + ' can''t reach ' + $target + ': port ' + $p.port + ' does not answer, and although a normal ping works,' + $mtu) }
+    return ($who + ' can''t reach ' + $target + ': a ping from ' + $p.via + ' works, but port ' + $p.port + ' is closed. Check that ' + $p.address + ' is the array''s iSCSI portal and that iSCSI is on for that port.')
+}
+function Add-ISCSIPortal { param($p)
+    if (Test-PortalKnown $p) { return 'The portal was already added.' }
+    if ($p.via) {
+        # Progress lines (SIMM-STEP) pass on; the rest is the reason.
+        $said = @(Test-ISCSIPath $p)
+        $said | Where-Object { ([string]$_).StartsWith('SIMM-STEP ') }
+        $why = (@($said | Where-Object { -not ([string]$_).StartsWith('SIMM-STEP ') }) -join ' ').Trim()
+        if ($why) { throw $why }
+    }
+    $a = @{ TargetPortalAddress = $p.address; TargetPortalPortNumber = $p.port }
+    if ($p.via) { $a.InitiatorPortalAddress = $p.via }
+    for ($try = 1; $try -le 2; $try++) {
+        try { New-IscsiTargetPortal @a | Out-Null; return }
+        catch {
+            $failure = Format-StepError $_
+            if ($failure.already -or (Test-PortalKnown $p)) { return 'The portal was already added.' }
+            if ($try -ge 2) { throw }
+            Step-Detail ('Adding the portal failed (' + $failure.message + '); trying once more in 5 seconds...')
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+function Find-AdapterByMac { param([string]$Mac)
     return Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { ([string]$_.MacAddress).ToUpper().Replace(':', '-') -eq $Mac } | Select-Object -First 1
 }
 function Resolve-AdapterName { param([string]$Name, [string]$Mac)
