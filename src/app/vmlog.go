@@ -214,3 +214,12 @@ func vmLogHistory(name string, plans []mbPlanView, fix *guestFixStatus, shared s
 	}
 	return text
 }
+
+// saveTextFileName is the name Save as suggests for a log view: its label
+// made safe for a file name, ending in .log.
+func saveTextFileName(name string) string {
+	if strings.Trim(vmLogUnsafe.ReplaceAllString(strings.TrimSpace(name), "_"), "_. ") == "" {
+		return "Log.log"
+	}
+	return vmLogFileName(name) + ".log"
+}

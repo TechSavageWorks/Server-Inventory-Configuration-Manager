@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -132,4 +133,42 @@ func (a *application) vmLogHistoryFor(vm string, logs *vmLogFiles) string {
 	}
 	shared, _ := logs.Read(logs.SharedPath())
 	return vmLogHistory(vm, plans, a.fixups.Get(vm), shared)
+}
+
+// handleSaveText saves text a log view shows (a job's log from its agent, a
+// restore or migration log) with Windows' own Save as box. It writes only
+// the file the operator chose there.
+func (a *application) handleSaveText(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Use POST."})
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(response, request.Body, 32<<20)).Decode(&input); err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The log is too large to save this way, or the request was not understood."})
+		return
+	}
+	if !a.beginCriticalOperation() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "An update is being installed."})
+		return
+	}
+	defer a.endCriticalOperation()
+	home, _ := os.UserHomeDir()
+	selected, ok, err := chooseSaveFile("Save the log as", "Log files (*.log;*.txt)\x00*.log;*.txt\x00All files (*.*)\x00*.*\x00\x00", filepath.Join(home, "Documents"), saveTextFileName(input.Name), "log")
+	if err != nil {
+		writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+		return
+	}
+	if err := os.WriteFile(selected, []byte(strings.ReplaceAll(strings.ReplaceAll(input.Text, "\r\n", "\n"), "\n", "\r\n")), 0600); err != nil {
+		writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The log could not be saved: " + err.Error()})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": selected})
 }

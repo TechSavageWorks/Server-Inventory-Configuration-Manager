@@ -149,6 +149,12 @@ type asRow struct {
 	// is then the size being checked.
 	Phase      string    `json:"phase,omitempty"`
 	BytesTotal int64     `json:"bytesTotal,omitempty"`
+	// JobStatus is a replication job's own status (rounds, recovery point,
+	// each disk's progress and error), so the details pane shows the same
+	// figures as the job's own view in Replicate servers. It never holds a
+	// pairing code: the code is in the job's spec, which is not sent here.
+	JobStatus *replJobStatus `json:"jobStatus,omitempty"`
+	JobIdle   int64          `json:"jobIdle,omitempty"`
 	LastSync   time.Time `json:"lastSync,omitempty"`
 	NextSync   time.Time `json:"nextSync,omitempty"`
 	// LastRound says how a plan VM's last round read its disks (the
@@ -298,12 +304,15 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			chunks += d.Chunks
 			done += d.Done
 			row.BytesRead += d.Read
+			row.BytesTotal += d.Size
 		}
 		row.Percent = 0
 		if chunks > 0 {
 			row.Percent = done * 100 / chunks
 		}
 	}
+	status := st
+	row.JobStatus, row.JobIdle = &status, job.IdleSeconds
 	limit := job.Spec.RPOMinutes
 	if limit <= 0 {
 		limit = 15
