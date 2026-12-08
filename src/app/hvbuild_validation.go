@@ -426,6 +426,9 @@ func (c hvValContext) reference() string {
 // hvValMSLevel is a message's level from Microsoft's own words: a warn
 // sentence of a test that passed overall stays a warning, never a Fail.
 func hvValMSLevel(test hvValTest, message hvValMessage) string {
+	if test.Result == hvValSuccess {
+		return hvValLevelWarn
+	}
 	if message.Level == hvValLevelFail || (test.Result == hvValFailed && message.Level != hvValLevelWarn) {
 		return hvValLevelFail
 	}
@@ -443,7 +446,7 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 	}
 	queue := []pending{}
 	for _, test := range report.Tests {
-		if test.Result == hvValSuccess || test.Result == hvValNotApplicable {
+		if test.Result == hvValNotApplicable {
 			continue
 		}
 		problems := []hvValMessage{}
@@ -451,6 +454,11 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 			if message.Level == hvValLevelWarn || message.Level == hvValLevelFail {
 				problems = append(problems, message)
 			}
+		}
+		// A test Microsoft reports as Success can still carry warnings;
+		// they stay warnings to review.
+		if test.Result == hvValSuccess && len(problems) == 0 {
+			continue
 		}
 		if len(problems) == 0 {
 			if test.Result == hvValWarning || test.Result == hvValFailed || test.Result == hvValCanceled {

@@ -511,3 +511,11 @@ func TestValidationFindsWarningsInsideClassedContainers(t *testing.T) {
 		t.Fatalf("nested findings are kept: %+v", got)
 	}
 }
+
+func TestValidationKeepsWarningsOfASuccessfulTest(t *testing.T) {
+	report := hvValReport{Tests: []hvValTest{{Name: "Validate Network Communication", Result: hvValSuccess, Messages: []hvValMessage{{Level: hvValLevelWarn, Text: "Node HV-HOST03 is reachable from Node HV-HOST01 by only one pair of network interfaces."}}}, {Name: "List Disks", Result: hvValSuccess}}}
+	findings := hvValJudge(report, hvValFixtureContext())
+	if len(findings) != 1 || findings[0].Level != hvValLevelWarn {
+		t.Fatalf("a successful test's warning stays a warning to review: %+v", findings)
+	}
+}
