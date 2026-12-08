@@ -33,8 +33,11 @@ func TestVolSyncParsesRobocopySummaryByPosition(t *testing.T) {
 	if s.Files[0] != 5400 || s.Files[1] != 12 || s.Files[4] != 1 || s.Dirs[5] != 1 || s.Bytes[1] != 2048000 {
 		t.Fatalf("summary %+v", s)
 	}
-	if got := vsFailedFiles(vsSampleOutput, 10); len(got) != 1 || !strings.Contains(got[0], "open.mdf") {
+	if got := vsFailedFiles(vsSampleOutput, 10); len(got) != 1 || !strings.Contains(got[0], `\\SRV\D$\data\open.mdf: in use`) || !strings.Contains(got[0], "(error 32)") {
 		t.Fatalf("failed files %v", got)
+	}
+	if !vsOnlyInUse(vsSampleOutput) || vsOnlyInUse(strings.Replace(vsSampleOutput, "ERROR 32 (0x00000020)", "ERROR 5 (0x00000005)", 1)) {
+		t.Fatal("in-use detection")
 	}
 	if vsParseSummary("nothing here").Found {
 		t.Fatal("found a summary in plain text")
@@ -46,10 +49,13 @@ func TestVolSyncParsesRobocopySummaryByPosition(t *testing.T) {
 
 func TestVolSyncRobocopyArgumentsKeepSecurity(t *testing.T) {
 	live := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, false, true, 0), " ")
-	for _, want := range []string{"/MIR", "/B", "/COPYALL", "/DCOPY:DAT", "/SJ", "/SL", "/R:1", "/W:1", "/MT:16", "System Volume Information", "pagefile.sys"} {
+	for _, want := range []string{"/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT", "/SJ", "/SL", "/R:1", "/W:1", "/MT:16", "System Volume Information", "pagefile.sys"} {
 		if !strings.Contains(live, want) {
 			t.Fatalf("live pass lacks %s: %s", want, live)
 		}
+	}
+	if strings.Contains(live, "/COPYALL") || strings.Contains(live, "COPY:DATSOU") {
+		t.Fatalf("the owner and auditing records must not be copied: %s", live)
 	}
 	final := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, true, false, 8), " ")
 	if !strings.Contains(final, "/R:3") || !strings.Contains(final, "/XJ") || strings.Contains(final, "/SJ") || !strings.Contains(final, "/MT:8") {

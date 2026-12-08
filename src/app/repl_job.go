@@ -57,7 +57,12 @@ var replShutdownDelay = 30 * time.Second
 // disk or network never holds a job (or a cutover) for good. A cutover's
 // final round is tried replCutoverAttempts times before it is rolled back.
 var (
-	replStallAfter      = 5 * time.Minute
+	replStallAfter = 5 * time.Minute
+	// replStallOpening is the limit while a round takes its shadow copies
+	// and works out what changed (VSS on a busy SQL Server and the MFT scan
+	// of a large volume take minutes, with nothing to report; 2026-12-08 a
+	// 2.2 TB system disk was stopped every round before it read a byte).
+	replStallOpening    = 30 * time.Minute
 	replStallGrace      = 2 * time.Minute
 	replStallCheck      = 15 * time.Second
 	replCutoverAttempts = 3
@@ -737,6 +742,9 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	if !job.status.RecoveryPoint.IsZero() {
 		view.RPOSecond = int64(now.Sub(job.status.RecoveryPoint) / time.Second)
 	}
+	if job.status.Phase == "opening" {
+		view.Status.StallAfterSeconds = int64(replStallOpening / time.Second)
+	}
 	if job.running && !job.status.LastProgress.IsZero() {
 		view.IdleSeconds = int64(now.Sub(job.status.LastProgress) / time.Second)
 	}
@@ -1301,7 +1309,10 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 		}
 		spec.Receiver = a.reachReceiver(roundCtx, job, spec.Receiver, log)
-		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, log)
+		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
+			activity("opening")
+			log(line)
+		})
 		if err != nil {
 			return err
 		}
@@ -1556,7 +1567,11 @@ func (a *replAgent) watchRound(roundCtx, ctx context.Context, stopRound context.
 			}
 			at, phase := last()
 			idle := a.now().Sub(at)
-			if phase == "finishing" || idle < replStallAfter {
+			limit := replStallAfter
+			if phase == "opening" {
+				limit = replStallOpening
+			}
+			if phase == "finishing" || idle < limit {
 				continue
 			}
 			what := map[string]string{"opening": "taking the snapshots", "copying": "reading and sending the disks", "rescanning": "the receiver compared its copy"}[phase]

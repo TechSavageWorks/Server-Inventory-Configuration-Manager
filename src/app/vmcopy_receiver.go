@@ -616,6 +616,24 @@ retry:
 		// take over, resuming from the saved record.
 		if old := r.sessions[id]; old != nil && old.mu.TryLock() {
 			own := body.Owner != "" && body.Owner == old.owner
+			if own && old.rescanning && body.Rescan && !raw && old.progress.Size == body.Size &&
+				old.sink.State() != nil && old.sink.State().ChunkSize == body.ChunkSize {
+				// The same job opened its disk again while its compare still
+				// runs (its last round was stopped): it joins that compare
+				// instead of starting a new one from the beginning, which on
+				// a large disk never finished (2026-12-08).
+				old.seen = time.Now()
+				// The compare writes the record's hashes as it goes; the
+				// sender takes them from the compare's answer once it ends.
+				count := int((body.Size + body.ChunkSize - 1) / body.ChunkSize)
+				state := &vmCopyState{Version: vmCopyStateVersion, Source: body.Source, Target: body.Name, Size: body.Size, ChunkSize: body.ChunkSize, Hashes: make([]string, count)}
+				done := old.rescanDone
+				old.mu.Unlock()
+				r.mu.Unlock()
+				r.log(fmt.Sprintf("%s: the same sender opened it again; it carries on with the compare already running (%d of %d chunks).", body.Name, done, len(state.Hashes)))
+				vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: true, State: state})
+				return
+			}
 			if own && old.rescanning && old.rescanStop != nil && !stoppedRescan {
 				// The same job started its round again (its last round was
 				// stopped): end the old rescan, wait for it, then take over.

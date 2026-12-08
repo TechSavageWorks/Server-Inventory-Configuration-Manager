@@ -10,6 +10,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -160,8 +161,10 @@ func vsCheckEvery(m int) error {
 	return nil
 }
 
-// vsRobocopyArgs copies one drive: mirror with security, owner and auditing,
-// back-up semantics, folder dates; never the drive's system folders or page
+// vsRobocopyArgs copies one drive: mirror with data, attributes, times and
+// permissions (never the owner or auditing records: a target outside the old
+// server's domain refuses its domain owners, and every such file then failed
+// with code 8, 2026-12-08), back-up semantics, folder dates; never the drive's system folders or page
 // files. A live pass tries a locked file once (the final pass, with the old
 // server's applications stopped, tries harder). Links are copied as links
 // when this robocopy can (/SJ /SL), else junctions are skipped.
@@ -169,7 +172,7 @@ func vsRobocopyArgs(source, dest string, final, links bool, threads int) []strin
 	if threads < 1 || threads > 64 {
 		threads = 16
 	}
-	args := []string{source, dest, "/MIR", "/B", "/COPYALL", "/DCOPY:DAT"}
+	args := []string{source, dest, "/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT"}
 	if links {
 		args = append(args, "/SJ", "/SL")
 	} else {
@@ -217,16 +220,50 @@ func vsParseSummary(text string) vsRobocopySummary {
 }
 
 // vsErrorLine finds robocopy's per-file errors ("ERROR 32 (0x00000020) ...").
-var vsErrorLine = regexp.MustCompile(`ERROR\s+\d+\s+\(0x[0-9A-Fa-f]{8}\)\s+(.*)$`)
+// The line after it is Windows' own words for the error.
+var vsErrorLine = regexp.MustCompile(`ERROR\s+(\d+)\s+\(0x[0-9A-Fa-f]{8}\)\s+(.*)$`)
 
+// vsErrorMeanings says in plain words what the common errors mean.
+var vsErrorMeanings = map[string]string{
+	"32":   "in use by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"33":   "part of it is locked by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"5":    "access denied: the account cannot read it",
+	"1307": "Windows here refused the old owner",
+	"1314": "this account lacks a right Windows needs to copy it",
+	"2":    "it was deleted on the old server while copying",
+	"3":    "its folder was removed on the old server while copying",
+	"64":   "the network connection to the old server dropped",
+	"53":   "the old server could not be reached",
+	"112":  "the drive it goes to is full",
+	"1920": "Windows could not open it (often a file held by security or backup software)",
+}
+
+// vsFailedFiles lists the files robocopy could not copy, each with why.
 func vsFailedFiles(text string, limit int) []string {
 	var out []string
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		if m := vsErrorLine.FindStringSubmatch(line); m != nil {
-			out = append(out, strings.TrimSpace(m[1]))
-			if len(out) >= limit {
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	for i, line := range lines {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		what := strings.TrimSpace(m[2])
+		for _, verb := range []string{"Copying File ", "Copying NTFS Security to Destination File ", "Copying NTFS Security to Destination Directory ", "Scanning Source Directory ", "Scanning Destination Directory ", "Creating Destination Directory ", "Changing File Attributes ", "Deleting Extra File ", "Deleting Extra Directory "} {
+			if strings.HasPrefix(what, verb) {
+				what = strings.TrimSpace(strings.TrimPrefix(what, verb))
 				break
 			}
+		}
+		why := vsErrorMeanings[m[1]]
+		if why == "" && i+1 < len(lines) {
+			why = strings.TrimSuffix(strings.TrimSpace(lines[i+1]), ".")
+		}
+		if why == "" {
+			why = "error " + m[1]
+		}
+		out = append(out, what+": "+why+" (error "+m[1]+")")
+		if len(out) >= limit {
+			break
 		}
 	}
 	return out
@@ -248,12 +285,35 @@ func vsOnlyRootFailed(text, dest string, s vsRobocopySummary) bool {
 			continue
 		}
 		seen = true
-		msg := strings.ToLower(strings.TrimRight(strings.TrimSpace(m[1]), `\`))
+		msg := strings.ToLower(strings.TrimRight(strings.TrimSpace(m[2]), `\`))
 		if !strings.HasSuffix(msg, " "+root) {
 			return false
 		}
 	}
 	return seen
+}
+
+// vsOnlyInUse: every file robocopy could not copy was held open by a program
+// on the old server (errors 32 and 33). During live copies that is expected:
+// the final copy, run with the old server's applications stopped, takes them.
+func vsOnlyInUse(text string) bool {
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if m[1] != "32" && m[1] != "33" {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
+// vsInUseNote explains a live pass whose only failures were files in use.
+func vsInUseNote(n int64) string {
+	return fmt.Sprintf("Copied, except %d file(s) a program on the old server holds open (often SQL Server databases). The final copy at Cut over takes them once the old server's applications are stopped: list those services in the job.", n)
 }
 
 // vsRootNote explains a pass whose only failure was the top folder.
@@ -314,4 +374,11 @@ func vsDriveLetters(plan *vsPlan) []map[string]string {
 		}
 	}
 	return out
+}
+
+func vsMax64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
 }

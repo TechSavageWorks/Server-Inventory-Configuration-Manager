@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -151,4 +152,47 @@ func TestRescanIsSkippedOnACopyNeverFinishedAndItsOwnerTakesOver(t *testing.T) {
 		t.Fatalf("the same job could not take its copy over: %v", err)
 	}
 	second.Close()
+}
+
+func TestTheSameJobJoinsACompareAlreadyRunning(t *testing.T) {
+	// 2026-12-08: each new round of a stopped job started the receiver's
+	// compare of a 2.2 TB copy from the beginning again, so it never ended.
+	// The same job now joins the compare that is running.
+	folder := t.TempDir()
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: folder}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	local := &vmLocalSink{target: filepath.Join(folder, "server-disk0.vhdx")}
+	if _, _, err := local.Open("source disk 0", 8<<20, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	session := &vmReceiverSession{name: "server-disk0.vhdx", owner: "job-1", sink: local, seen: time.Now(), rescanning: true}
+	session.progress.Size = 8 << 20
+	receiver.mu.Lock()
+	receiver.sessions["running"] = session
+	receiver.names["server-disk0.vhdx"] = "running"
+	receiver.mu.Unlock()
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		session.mu.Lock()
+		session.rescanning, session.rescanned = false, true
+		session.mu.Unlock()
+	}()
+	sink, err := newVMRemoteSink(context.Background(), "127.0.0.1:"+strconv.Itoa(receiver.Port()), receiver.Thumbprint(), receiver.Code(), "server-disk0.vhdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink.Rescan, sink.Owner, sink.delay = true, "job-1", 10*time.Millisecond
+	polls := 0
+	sink.RescanProgress = func(done, total int) { polls++ }
+	state, _, err := sink.Open("source disk 0", 8<<20, 1<<20)
+	if err != nil {
+		t.Fatalf("the job could not join its running compare: %v", err)
+	}
+	if sink.session != "running" || polls == 0 || len(state.Hashes) != 8 {
+		t.Fatalf("session %q polls %d hashes %d", sink.session, polls, len(state.Hashes))
+	}
 }

@@ -371,9 +371,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		case !vsPassOK(code) && vsOnlyRootFailed(text, p.Dest, summary):
 			q.State, q.Error, q.FailedFiles = "done", "", nil
 			q.Note = vsRootNote
+		case !vsPassOK(code) && !final && vsOnlyInUse(text):
+			q.State, q.Error = "done", ""
+			q.Note = vsInUseNote(q.Failed)
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
+			if len(failed) > 0 {
+				q.Error = strconv.FormatInt(vsMax64(q.Failed, int64(len(failed))), 10) + " file(s) not copied, for example " + failed[0] + "."
+			}
 			if final {
 				q.Error += " Stop whatever still uses them on the old server and run the final copy again."
 			} else {
