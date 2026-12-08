@@ -1233,14 +1233,18 @@ func (r *dxRunner) readOne(ctx context.Context, src dxSource, cred dxCred, run *
 		if err == nil {
 			if src.Kind == dxKindAD {
 				var ad dxAD
-				if e := json.Unmarshal(raw, &ad); e != nil {
+				left, e := dxDecodeRead(raw, &ad)
+				result.Warnings = append(result.Warnings, left...)
+				if e != nil {
 					err = fmt.Errorf("the domain's answer could not be read: %v", e)
 				} else {
 					result.AD, result.ReadAs = &ad, ad.ReadAs
 				}
 			} else {
 				var ex dxExchange
-				if e := json.Unmarshal(raw, &ex); e != nil {
+				left, e := dxDecodeRead(raw, &ex)
+				result.Warnings = append(result.Warnings, left...)
+				if e != nil {
 					err = fmt.Errorf("Exchange's answer could not be read: %v", e)
 				} else {
 					result.Exchange, result.ReadAs = &ex, ex.ReadAs
