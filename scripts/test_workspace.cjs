@@ -3205,6 +3205,18 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-hb-step="validate"] tr[data-hb-status="old"]').length===3);
   assert((await row.locator('[data-hb-val-again]').textContent()).includes('Run validation again'));
   assert(/Pre-join results/.test(await row.textContent()));
+  // Run validation again previews the step, then opens its approval at once.
+  await row.locator('[data-hb-val-again]').click();
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/preview').length;i++){await f.page.waitForTimeout(100);}
+  assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'validate','Run validation again previews validation alone');
+  f.state.vmware.running=false;hb.results=Object.assign({},hb.results,{validate:{step:'validate',revision:hb.revision,mode:'preview',at:new Date(Date.now()+1000).toISOString(),changes:1,approvable:true,runs:[{computer:'.',ok:true,output:{changes:['Run Test-Cluster on HV1.example.com and HV2.example.com'],notes:[],blocks:[]}}]}});hb.serial++;
+  await f.page.locator('#migrateDialog[open]').waitFor();
+  assert((await f.page.locator('#migrateDialog').textContent()).includes('Validate the cluster'),'the approval names the validation step');
+  await f.page.locator('#migrateDialog').evaluate(d=>d.close());
+  // A run with no report yet is not a validation: the step is not done and nothing is counted.
+  run.results=[r({target:'',status:'skip',expected:'',actual:'No validation report yet',headline:''})];run.worst='skip';run.counts={skip:1};hb.serial++;
+  await f.page.waitForFunction(()=>!document.querySelector('[data-hb-step="validate"] [data-hb-val-again]'));
+  assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'with no validation report the join stays off');
   await layoutAt(f,'Build Hyper-V hosts validation');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});

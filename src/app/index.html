@@ -6142,7 +6142,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function hbValOpen(section){var d=byId('hbValDialog'),f=byId('hbValFrame');f.src='/api/hvbuild/validationreport?token='+encodeURIComponent(token)+'&t='+Date.now()+(section?'#'+encodeURIComponent(section):'');actShow(d,true);}
   function hbValOpenFile(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}
   // Warnings of the latest current validation run, not yet reviewed.
-  function hbValState(s){var run=hbCheckRun(s,'validate');if(!run||run.error||!s.plan){return null;}var res=vmArr(run.results).filter(function(r){return r.id==='validation';}),cur=res.filter(function(r){return !r.old;});
+  var hbValAgain=null;
+  function hbValState(s){var run=hbCheckRun(s,'validate');if(!run||run.error||!s.plan){return null;}var res=vmArr(run.results).filter(function(r){return r.id==='validation'&&(r.status!=='skip'||r.old);}),cur=res.filter(function(r){return !r.old;});if(!res.length){return null;}
     var st={run:run,headline:hbValHeadline(run),fail:cur.filter(function(r){return r.status==='fail';}).length,warn:cur.filter(function(r){return r.status==='warn';}).length,expected:cur.filter(function(r){return r.status==='expected';}).length,old:res.length-cur.length,key:'hbval:'+s.plan.name+'|'+run.at};
     st.reviewed=!st.warn||!!(place.info&&place.info[st.key]);return st;}
   function hbCheckGated(s,step){return vmArr(s.checkCatalog).some(function(c){return vmArr(c.gates).some(function(g){return g.step===step;});});}
@@ -6246,10 +6247,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var row=el('div','hb-actions'),pv=hbButton(hbDirty?'Save and preview':'Preview','',function(){hbPreview(step.id);});pv.setAttribute('data-hb-preview',step.id);pv.disabled=locked||(!!step.missing&&!hbDirty);row.appendChild(pv);
       var ok=!!(result&&result.mode==='preview'&&result.approvable&&result.revision===s.revision&&!hbDirty);
       var ap=hbButton('Approve and apply\u2026','',function(){hbApply(step,result,s);},'primary-button');ap.setAttribute('data-hb-apply',step.id);ap.disabled=locked||!ok||!!valGate;if(valGate){offWhy(ap,valGate);}row.appendChild(ap);
+      if(step.id==='validate'&&hbValAgain&&result&&result.at!==hbValAgain.at&&result.mode==='preview'){var again2=hbValAgain;hbValAgain=null;if(ok&&!locked){setTimeout(function(){hbApply(step,result,s);},0);}else if(again2){vmSetStatus('hbSaveStatus','The new preview of Validate the cluster cannot be applied yet: see the step for why.',true);}}
       var vf=hbButton(s.verifying&&s.verifyStep===step.id?'Verifying\u2026':'Verify','',function(){hbVerify(step.id);});vf.setAttribute('data-hb-verify',step.id);vf.disabled=!!s.verifying||!hbCheckGated(s,step.id)||!!(s.live);if(!hbCheckGated(s,step.id)){vf.title='No built-in check applies to this step.';}row.appendChild(vf);
       if(step.id==='validate'&&(val||(result&&result.reportPath))){var fr=hbButton('Open full report','',hbValOpenFile);fr.setAttribute('data-hb-val-full','');row.appendChild(fr);}
       else if(result&&result.reportPath){row.appendChild(hbButton('Open validation report','',hbValOpenFile));}
-      if(step.id==='validate'&&val){var again=hbButton(val.old?'Run validation again':'Validate again','',function(){hbPreview('validate');});again.setAttribute('data-hb-val-again','');again.disabled=locked;row.appendChild(again);}
+      if(step.id==='validate'&&val){var again=hbButton(val.old?'Run validation again\u2026':'Validate again\u2026','',function(){hbValAgain={at:result?result.at:''};hbPreview('validate');});again.setAttribute('aria-haspopup','dialog');again.setAttribute('data-hb-val-again','');again.disabled=locked;row.appendChild(again);}
       if(result&&result.storageReportPath){row.appendChild(hbButton('Open storage test report','',function(){request('POST','/api/open',{kind:'hvbuildstoragereport'},function(err){if(err){notice(err,true);}});}));}
       li.appendChild(row);
       if(step.id==='validate'&&val){if(val.headline){var vh=el('div','hb-val-head',val.headline);vh.setAttribute('data-hb-val-headline','');li.appendChild(vh);}
