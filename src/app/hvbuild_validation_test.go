@@ -519,3 +519,28 @@ func TestValidationKeepsWarningsOfASuccessfulTest(t *testing.T) {
 		t.Fatalf("a successful test's warning stays a warning to review: %+v", findings)
 	}
 }
+
+// Only the missing-Users-membership diagnostic is expected before the join;
+// any other CLIUSR error keeps its own level and blocks.
+func TestOnlyTheCLIUSRMembershipWarningIsExpectedBeforeJoin(t *testing.T) {
+	for _, text := range []string{"The account CLIUSR is not a member of the Users group on HV-HOST03.", "CLIUSR is not in the local Users group on HV-HOST03"} {
+		if !hvValCLIUSRRe.MatchString(text) {
+			t.Errorf("membership diagnostic not matched: %q", text)
+		}
+	}
+	for _, text := range []string{"Unable to validate the CLIUSR account on HV-HOST03: Access is denied.", "The CLIUSR account password could not be reset on HV-HOST03."} {
+		if hvValCLIUSRRe.MatchString(text) {
+			t.Errorf("other CLIUSR error matched: %q", text)
+		}
+	}
+	report := hvValReport{Tests: []hvValTest{{Name: "Validate Cluster Service Account", Result: hvValFailed, Messages: []hvValMessage{{Level: hvValLevelFail, Text: "Unable to validate the CLIUSR account on HV-HOST03: Access is denied."}}}}}
+	findings := hvValJudge(report, hvValFixtureContext())
+	if len(findings) == 0 {
+		t.Fatal("the CLIUSR error disappeared")
+	}
+	for _, f := range findings {
+		if f.Key == "cliusr" || f.Level != hvValLevelFail {
+			t.Fatalf("a CLIUSR access error must stay a blocking failure: %+v", findings)
+		}
+	}
+}

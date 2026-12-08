@@ -341,7 +341,7 @@ func hvValResultFrom(messages []hvValMessage) string {
 
 var (
 	hvValCPURe       = regexp.MustCompile(`(?i)processor|vector ?id|lower capabilit|capabilit(y|ies) .*(lower|differ|not supported|unrecogni[sz]ed)`)
-	hvValCLIUSRRe    = regexp.MustCompile(`(?i)\bCLIUSR\b`)
+	hvValCLIUSRRe    = regexp.MustCompile(`(?i)\bCLIUSR\b[^.]*?\b(is not|isn't|not) (a )?(member of|in) (the )?(local )?(\\?\bUsers\b|BUILTIN\\Users)|\b(local )?Users group[^.]*?\bCLIUSR\b[^.]*?\b(is not|isn't|not) (a member|present|included)|\bCLIUSR\b[^.]*?\bmissing from[^.]*?\bUsers\b`)
 	hvValNotMemberRe = regexp.MustCompile(`(?i)is not (yet )?(a )?member of (the |this )?(failover )?cluster|not (yet )?(a )?(failover )?cluster (node|member)|is not part of (the |this )?(failover )?cluster`)
 	hvValRebootRe    = regexp.MustCompile(`(?i)(pending|requires? an?|waiting for an?) (reboot|restart)|(reboot|restart) (is )?(pending|required)`)
 	hvValUpdatesRe   = regexp.MustCompile(`(?i)software update|same (software )?updates|update level|missing.*update|updates? (are|is) (not )?installed|not installed on`)
