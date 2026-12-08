@@ -4,7 +4,9 @@
 # server (Replicate servers, a local job). It turns that running computer
 # into the source server with Windows' own native boot from a virtual disk:
 #   Check    only reads: this computer, the copy and its volume.
-#   Prepare  adds this computer's own drivers to the copy, gives the storage
+#   Prepare  adds this computer's own drivers to the copy, and signed guest
+#            drivers for devices that have none here (a KVM platform's VirtIO
+#            devices, from a guest tools disc or a virtio-win ISO), gives the storage
 #            drivers this computer starts with boot start in the copy, writes
 #            a one-time start-up fix-up into the copy (local Group Policy) and
 #            adds a boot entry for the copy that is used for the next start
@@ -55,8 +57,192 @@ function Get-CurrentEntry {
     return $r.Text
 }
 
+# Guest drivers (AGENTS.md rule 203). A target on a KVM platform (Scale
+# HyperCore, Nutanix AHV, Proxmox VE) shows its VirtIO devices without a
+# driver until the platform's guest tools are installed. The running target
+# is left as it is: the drivers go only into the copy, taken from a guest
+# tools disc attached to this computer or from a virtio-win ISO the
+# application downloaded, and only packages whose catalog Windows verifies as
+# signed by Microsoft (attestation or WHQL) or the platform's vendor.
+$script:VirtIOVendors = @('VEN_1AF4', 'VEN_1B36')
+$script:DriverSigners = 'Microsoft Windows Hardware Compatibility Publisher|O=Microsoft Corporation|Red Hat, Inc|Nutanix|Scale Computing'
+# VirtIO device IDs (legacy and modern) and what they are. The first three
+# kinds are needed: without them the moved server has no disk or network.
+$script:VirtIOKinds = @{
+    '1000' = 'network'; '1041' = 'network'; '1001' = 'storage'; '1042' = 'storage'; '1004' = 'storage'; '1048' = 'storage'
+    '1002' = 'memory balloon'; '1045' = 'memory balloon'; '1003' = 'serial'; '1043' = 'serial'; '1005' = 'random numbers'; '1044' = 'random numbers'
+    '1050' = 'display'; '1052' = 'input'; '0001' = 'QEMU serial'; '0002' = 'QEMU serial'; '0100' = 'QEMU display'
+}
+$script:OsTagNames = @{
+    '2k25' = @('2k25', 'windows server 2025', 'server 2025', 'win2025', '2025'); '2k22' = @('2k22', 'windows server 2022', 'server 2022', 'win2022', '2022')
+    '2k19' = @('2k19', 'windows server 2019', 'server 2019', 'win2019', '2019'); '2k16' = @('2k16', 'windows server 2016', 'server 2016', 'win2016', '2016')
+    '2k12R2' = @('2k12r2', 'windows server 2012 r2', 'server 2012 r2', 'win2012r2', '2012r2', '2012 r2'); '2k12' = @('2k12', 'windows server 2012', 'server 2012', 'win2012', '2012')
+    'w11' = @('w11', 'windows 11', 'win11'); 'w10' = @('w10', 'windows 10', 'win10'); 'w8.1' = @('w8.1', 'windows 8.1', 'win8.1'); 'w8' = @('w8', 'windows 8', 'win8')
+}
+$script:OsTagOrder = @{ server = @('2k25', '2k22', '2k19', '2k16', '2k12R2', '2k12'); client = @('w11', 'w10', 'w8.1', 'w8') }
+
+function Get-OsTag([int]$Build, [bool]$Server) {
+    if ($Server) {
+        if ($Build -ge 26100) { return '2k25' }; if ($Build -ge 20348) { return '2k22' }; if ($Build -ge 17763) { return '2k19' }
+        if ($Build -ge 14393) { return '2k16' }; if ($Build -ge 9600) { return '2k12R2' }; return '2k12'
+    }
+    if ($Build -ge 22000) { return 'w11' }; if ($Build -ge 10240) { return 'w10' }; if ($Build -ge 9600) { return 'w8.1' }; return 'w8'
+}
+
+function Get-PlatformOf {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    $bios = Get-CimInstance -ClassName Win32_BIOS
+    $text = ([string]$cs.Manufacturer + ' | ' + [string]$cs.Model + ' | ' + [string]$bios.Manufacturer + ' | ' + [string]$bios.SMBIOSBIOSVersion)
+    $p = [ordered]@{ id = 'physical'; name = ([string]$cs.Manufacturer + ' ' + [string]$cs.Model).Trim(); kvm = $false; smbios = $text }
+    if ($text -match 'Scale Computing|HyperCore|\bHC3\b') { $p.id = 'scale'; $p.name = 'Scale Computing HyperCore'; $p.kvm = $true }
+    elseif ($text -match 'Nutanix|\bAHV\b') { $p.id = 'nutanix'; $p.name = 'Nutanix AHV'; $p.kvm = $true }
+    elseif ($text -match 'Proxmox') { $p.id = 'proxmox'; $p.name = 'Proxmox VE'; $p.kvm = $true }
+    elseif ($text -match 'QEMU|KVM|Red Hat|oVirt|SeaBIOS|OVMF') { $p.id = 'kvm'; $p.name = 'KVM (QEMU)'; $p.kvm = $true }
+    elseif ($text -match 'Microsoft Corporation.*Virtual Machine') { $p.id = 'hyperv'; $p.name = 'Hyper-V' }
+    elseif ($text -match 'VMware') { $p.id = 'vmware'; $p.name = 'VMware' }
+    elseif ($text -match 'Xen|Amazon EC2') { $p.id = 'xen'; $p.name = 'Xen' }
+    return $p
+}
+
+# Devices of this computer that Windows has no working driver for.
+function Get-MissingDevices {
+    $list = New-Object System.Collections.ArrayList
+    foreach ($d in @(Get-CimInstance -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction SilentlyContinue)) {
+        $id = [string]$d.DeviceID
+        if ($id -notmatch '^PCI\\') { continue }
+        $virtio = $false; $kind = ''
+        foreach ($v in $script:VirtIOVendors) { if ($id -match ('(?i)' + $v + '&DEV_([0-9A-F]{4})')) { $virtio = $true; $kind = [string]$script:VirtIOKinds[$Matches[1].ToUpper()]; break } }
+        if (-not $kind) { $kind = 'other' }
+        $name = [string]$d.Name
+        if (-not $name) { $name = 'Unknown device' }
+        $ids = @(@($d.HardwareID) | Where-Object { $_ } | ForEach-Object { ([string]$_).ToUpper() })
+        if ($ids.Count -eq 0) { $ids = @(($id -split '\\')[0..1] -join '\') }
+        [void]$list.Add([ordered]@{ name = $name; kind = $kind; virtio = $virtio; needed = ($kind -eq 'network' -or $kind -eq 'storage'); code = [int]$d.ConfigManagerErrorCode; ids = @($ids) })
+    }
+    return @($list)
+}
+
+# Folders that may hold guest drivers: every CD/DVD drive with a disc in it.
+function Get-DriverDiscs {
+    $roots = @()
+    foreach ($d in @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType = 5' -ErrorAction SilentlyContinue)) {
+        if (-not $d.DeviceID -or -not $d.Size) { continue }
+        $roots += ([string]$d.DeviceID + '\')
+    }
+    return $roots
+}
+
+function Get-InfFiles([string]$Root) {
+    $files = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $Root -Recurse -Filter *.inf -ErrorAction SilentlyContinue)) {
+        if ($f.PSIsContainer) { continue }
+        if ($f.FullName -match '(?i)\\(x86|i386|arm64|arm)\\') { continue }
+        $files += $f
+    }
+    return $files
+}
+
+# How well a package's folder fits the copy's Windows: its own version first,
+# then the closest older one of the same kind (server or client). A folder
+# for a newer Windows or the other kind is not used.
+function Get-TagScore([string]$Path, [string]$Tag, [bool]$Server) {
+    $segments = @($Path.ToLowerInvariant().Split('\'))
+    $order = $script:OsTagOrder.client; $other = $script:OsTagOrder.server
+    if ($Server) { $order = $script:OsTagOrder.server; $other = $script:OsTagOrder.client }
+    $start = [Array]::IndexOf($order, $Tag)
+    for ($i = 0; $i -lt $order.Count; $i++) {
+        foreach ($n in $script:OsTagNames[$order[$i]]) {
+            if ($segments -contains $n) {
+                if ($i -lt $start) { return -1 }
+                return 100 - ($i - $start)
+            }
+        }
+    }
+    foreach ($t in $other) { foreach ($n in $script:OsTagNames[$t]) { if ($segments -contains $n) { return -1 } } }
+    return 10
+}
+
+function Get-CatalogSigner([System.IO.FileInfo]$Inf) {
+    $text = [IO.File]::ReadAllText($Inf.FullName)
+    if ($text -notmatch '(?im)^\s*CatalogFile(\.NTamd64)?\s*=\s*([^\s;]+)') { return '' }
+    $cat = Join-Path $Inf.DirectoryName $Matches[2].Trim()
+    if (-not (Test-Path -LiteralPath $cat)) { return '' }
+    $sig = Get-AuthenticodeSignature -LiteralPath $cat
+    if ([string]$sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) { return '' }
+    $subject = [string]$sig.SignerCertificate.Subject
+    if ($subject -notmatch $script:DriverSigners) { return '' }
+    return $subject
+}
+
+# Picks, for each device without a driver, the best signed package in the
+# given folders. Returns the packages and the devices still without one.
+function Find-GuestDrivers([string[]]$Roots, [object[]]$Missing, [string]$Tag, [bool]$Server) {
+    $candidates = @()
+    foreach ($root in $Roots) {
+        foreach ($inf in (Get-InfFiles $root)) {
+            $text = ''
+            try { $text = [IO.File]::ReadAllText($inf.FullName).ToUpperInvariant() } catch { continue }
+            $hits = @()
+            foreach ($m in $Missing) { foreach ($id in @($m.ids)) { if ($text.Contains([string]$id)) { $hits += [string]$m.name; break } } }
+            if ($hits.Count -eq 0) { continue }
+            $score = Get-TagScore $inf.FullName $Tag $Server
+            if ($score -lt 0) { continue }
+            $candidates += [pscustomobject]@{ inf = $inf; name = $inf.BaseName.ToLowerInvariant(); score = $score; devices = $hits }
+        }
+    }
+    $picked = @(); $covered = @{}
+    foreach ($group in @($candidates | Group-Object -Property name)) {
+        foreach ($c in @($group.Group | Sort-Object -Property score -Descending)) {
+            $signer = Get-CatalogSigner $c.inf
+            if (-not $signer) { Write-Log ('Not used, its signature is not one Windows trusts from a driver vendor: ' + $c.inf.FullName); continue }
+            $picked += [pscustomobject]@{ inf = $c.inf.FullName; folder = $c.inf.DirectoryName; signer = $signer; devices = $c.devices }
+            foreach ($d in $c.devices) { $covered[$d] = $true }
+            break
+        }
+    }
+    $left = @($Missing | Where-Object { -not $covered[[string]$_.name] })
+    return [pscustomobject]@{ packages = $picked; left = $left }
+}
+
+function Get-GuestDriverFacts {
+    $g = [ordered]@{ platform = ''; platformName = ''; kvm = $false; missing = @(); discs = @(); download = $false }
+    try {
+        $p = Get-PlatformOf
+        $g.platform = $p.id; $g.platformName = $p.name; $g.kvm = $p.kvm
+        $missing = @(Get-MissingDevices)
+        $g.missing = @($missing | ForEach-Object { [ordered]@{ name = $_.name; kind = $_.kind; virtio = $_.virtio; needed = $_.needed } })
+        $virtio = @($missing | Where-Object { $_.virtio })
+        if ($virtio.Count -gt 0) {
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem
+            $tag = Get-OsTag ([int]$os.BuildNumber) ([int]$os.ProductType -ne 1)
+            foreach ($root in (Get-DriverDiscs)) {
+                $found = Find-GuestDrivers @($root) $virtio $tag ([int]$os.ProductType -ne 1)
+                if (@($found.packages).Count -gt 0) { $g.discs += $root }
+            }
+            $g.download = ($g.kvm -and @($g.discs).Count -eq 0)
+        }
+    } catch { Write-Log ('The platform and its drivers could not be read: ' + $_.Exception.Message) }
+    return $g
+}
+
+function Get-GuestDriverNotes([object]$G) {
+    $notes = @()
+    $virtio = @(@($G.missing) | Where-Object { $_.virtio })
+    $kinds = (@($virtio | ForEach-Object { $_.kind } | Sort-Object -Unique) -join ', ')
+    if ($virtio.Count -gt 0) {
+        $where = 'from the virtio-win drivers the application downloads (signed by Microsoft)'
+        if (@($G.discs).Count -gt 0) { $where = 'from the guest tools disc in ' + (@($G.discs) -join ', ') }
+        $notes += ('This is ' + $G.platformName + '. ' + $virtio.Count + ' of its devices have no driver here (' + $kinds + '). Prepare adds signed drivers for them to the copy, ' + $where + '. This computer is left as it is.')
+    } elseif ($G.kvm) {
+        $notes += ('This is ' + $G.platformName + '. Its devices all have drivers here, and the copy gets them.')
+    }
+    $other = @(@($G.missing) | Where-Object { -not $_.virtio })
+    if ($other.Count -gt 0) { $notes += ('Windows has no driver for ' + (@($other | ForEach-Object { $_.name }) -join ', ') + ' on this computer, and the application has none for it either. If the moved server needs it, install its driver on this computer before Prepare.') }
+    return $notes
+}
+
 function Get-CheckFacts {
-    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; blocks = @(); notes = @() }
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -68,6 +254,8 @@ function Get-CheckFacts {
     $current = Get-CurrentEntry
     $facts.uefi = ($current -match 'winload\.efi')
     if ($current -match 'vhd=\[') { $facts.runningFromVhd = $true; [void]$blocks.Add('This computer already runs from a virtual disk. Switch from its own Windows.') }
+    $facts.guestDrivers = Get-GuestDriverFacts
+    foreach ($n in (Get-GuestDriverNotes $facts.guestDrivers)) { [void]$notes.Add($n) }
     if (-not (Test-Path -LiteralPath $ImagePath)) { [void]$blocks.Add('The copy ' + $ImagePath + ' is not on this computer.'); $facts.blocks = @($blocks); $facts.notes = @($notes); return $facts }
     if ($ImagePath -notmatch '\.vhdx?$') { [void]$blocks.Add('The copy must be a .vhdx file.') }
     $image = Get-DiskImage -ImagePath $ImagePath
@@ -286,7 +474,7 @@ function Invoke-NewVolume {
 }
 
 function Invoke-Prepare {
-    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; bootDrivers = @(); letters = @(); entry = ''; error = ''; step = 'check' }
+    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; error = ''; step = 'check' }
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -309,9 +497,21 @@ function Invoke-Prepare {
     $result.drivers = Export-OwnDrivers $driverFolder
     $boot = @(Get-CimInstance -ClassName Win32_SystemDriver -Filter "StartMode='Boot' AND State='Running'" | ForEach-Object { [string]$_.Name })
     $result.step = 'mount'
-    Write-Log ('Opening the copy ' + $ImagePath + '.')
-    $paths = @(); $mounted = $false
+    $paths = @(); $mounted = $false; $isos = @(); $isoRoots = @()
     try {
+        foreach ($iso in @($in.driverIsos)) {
+            if (-not $iso) { continue }
+            $iso = [string]$iso
+            if ($iso -notmatch '(?i)\.iso$' -or -not (Test-Path -LiteralPath $iso -PathType Leaf)) { throw ('The driver disc image ' + $iso + ' was not found.') }
+            Write-Log ('Opening the driver disc image ' + $iso + ' read only.')
+            Mount-DiskImage -ImagePath $iso -StorageType ISO -Access ReadOnly -ErrorAction Stop | Out-Null
+            $isos += $iso
+            $letter = ''
+            for ($i = 0; $i -lt 20 -and -not $letter; $i++) { $letter = [string](Get-DiskImage -ImagePath $iso | Get-Volume).DriveLetter; if (-not $letter) { Start-Sleep -Milliseconds 500 } }
+            if (-not $letter) { throw ('Windows gave the driver disc image ' + $iso + ' no drive letter.') }
+            $isoRoots += ($letter + ':\')
+        }
+        Write-Log ('Opening the copy ' + $ImagePath + '.')
         try { Mount-DiskImage -ImagePath $ImagePath -NoDriveLetter -ErrorAction Stop | Out-Null } catch { Mount-DiskImage -ImagePath $ImagePath -ErrorAction Stop | Out-Null }
         $mounted = $true
         $disk = Get-DiskImage -ImagePath $ImagePath | Get-Disk
@@ -332,6 +532,24 @@ function Invoke-Prepare {
         if (-not $root) { throw 'No Windows folder was found in the copy. A volume protected by BitLocker on the source cannot be read here. Nothing was changed.' }
         $kernel = (Get-Item -LiteralPath (Join-Path $root 'Windows\System32\ntoskrnl.exe')).VersionInfo
         if ($kernel.FileMajorPart -lt 6 -or ($kernel.FileMajorPart -eq 6 -and $kernel.FileMinorPart -lt 2)) { throw 'The copy holds a Windows older than Windows Server 2012, which cannot start from a virtual disk. Nothing was changed.' }
+        $result.step = 'guestdrivers'
+        $guest = @(Get-MissingDevices | Where-Object { $_.virtio })
+        if ($guest.Count -gt 0) {
+            $server = $true
+            try { $server = ([string](Get-WindowsEdition -Path ($root + '\') -ErrorAction Stop).Edition -like 'Server*') } catch { Write-Log 'The copy''s Windows edition could not be read; using the server drivers.' }
+            $tag = Get-OsTag ([int]$kernel.FileBuildPart) $server
+            $roots = @(Get-DriverDiscs) + @($isoRoots)
+            Write-Log ('Looking for signed drivers for ' + $guest.Count + ' device(s) without one, for ' + $tag + ', in ' + (@($roots) -join ', ') + '.')
+            $found = Find-GuestDrivers $roots $guest $tag $server
+            $needed = @(@($found.left) | Where-Object { $_.needed })
+            if ($needed.Count -gt 0) { throw ('No signed driver was found for ' + (@($needed | ForEach-Object { $_.name + ' (' + $_.kind + ')' }) -join ', ') + ', which the moved server needs on this computer. Attach the platform''s guest tools disc (or the virtio-win ISO) to this computer and prepare again. Nothing was changed.') }
+            foreach ($left in @($found.left)) { Write-Log ('No signed driver was found for ' + $left.name + '; the moved server works without it.') }
+            foreach ($pkg in @($found.packages)) {
+                Write-Log ('Adding ' + $pkg.inf + ' (signed by ' + (($pkg.signer -split ',')[0] -replace '^CN=', '') + ') for ' + (@($pkg.devices) -join ', ') + '.')
+                Add-WindowsDriver -Path ($root + '\') -Driver $pkg.inf -ErrorAction Stop | Out-Null
+                $result.guestDrivers += [ordered]@{ inf = $pkg.inf; signer = $pkg.signer; devices = @($pkg.devices) }
+            }
+        }
         if ($result.drivers -gt 0) {
             $result.step = 'adddrivers'
             Write-Log ('Adding ' + $result.drivers + ' driver package(s) of this computer to the copy.')
@@ -346,6 +564,7 @@ function Invoke-Prepare {
     } finally {
         foreach ($p in $paths) { try { Remove-PartitionAccessPath -DiskNumber $p[0] -PartitionNumber $p[1] -AccessPath ($p[2] + '\') } catch { }; Remove-Item -LiteralPath $p[2] -Force -ErrorAction SilentlyContinue }
         if ($mounted) { Dismount-DiskImage -ImagePath $ImagePath -ErrorAction SilentlyContinue }
+        foreach ($iso in $isos) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
         Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
     $result.step = 'boot'

@@ -18,6 +18,10 @@ param(
     [Parameter(Mandatory = $true)][string]$ReceiverExe,
     # Driver folders separated by | (a character Windows paths cannot hold).
     [string]$DriverFolders = '',
+    # A virtio-win ISO the application downloaded for a KVM target with no
+    # driver folders (AGENTS.md rule 203). Opened read only; only the VirtIO
+    # storage and network packages whose catalog Windows verifies are added.
+    [string]$DriverIso = '',
     [ValidateSet('hyperv', 'scale', 'nutanix', 'proxmox', 'physical')][string]$Target = 'proxmox',
     [ValidateRange(1, 65535)][int]$Port = 8443,
     [string]$Disks = 'blank',
@@ -74,7 +78,8 @@ foreach ($folder in $DriverFolder) {
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { [void]$problems.Add("The driver folder $folder was not found.") }
     elseif (@(Get-ChildItem -LiteralPath $folder -Filter *.inf -Recurse -ErrorAction SilentlyContinue).Count -eq 0) { [void]$problems.Add("The driver folder $folder holds no .inf drivers.") }
 }
-if ($Target -in @('scale', 'nutanix', 'proxmox') -and $DriverFolder.Count -eq 0) {
+if ($DriverIso -and ($DriverIso -notmatch '(?i)\.iso$' -or -not (Test-Path -LiteralPath $DriverIso -PathType Leaf))) { [void]$problems.Add("The driver disc image $DriverIso was not found.") }
+if ($Target -in @('scale', 'nutanix', 'proxmox') -and $DriverFolder.Count -eq 0 -and -not $DriverIso) {
     Write-Step 'No driver folder was given. KVM targets usually need the VirtIO storage (viostor or vioscsi) and network (NetKVM) drivers, unless the VM uses SATA/IDE disks and an e1000 network adapter.'
 }
 if ($Target -eq 'physical' -and $DriverFolder.Count -eq 0) {
@@ -96,6 +101,7 @@ if ($Plan -or $problems.Count -gt 0) {
 $mount = Join-Path $WorkFolder 'mount'
 $isoRoot = Join-Path $WorkFolder 'media'
 $mounted = $false
+$isoMounted = $false
 try {
     Write-Step 'Copying the Windows PE files.'
     New-Item -ItemType Directory -Path $mount -Force | Out-Null
@@ -115,6 +121,36 @@ try {
         Write-Step "Adding drivers from $folder."
         & $dism /English "/Image:$mount" /Add-Driver "/Driver:$folder" /Recurse | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "DISM could not add the drivers in $folder (exit $LASTEXITCODE)." }
+    }
+
+    if ($DriverIso) {
+        Write-Step "Opening the VirtIO drivers in $DriverIso read only."
+        Mount-DiskImage -ImagePath $DriverIso -StorageType ISO -Access ReadOnly -ErrorAction Stop | Out-Null
+        $isoMounted = $true
+        $letter = ''
+        for ($i = 0; $i -lt 20 -and -not $letter; $i++) { $letter = [string](Get-DiskImage -ImagePath $DriverIso | Get-Volume).DriveLetter; if (-not $letter) { Start-Sleep -Milliseconds 500 } }
+        if (-not $letter) { throw "Windows gave the driver disc image $DriverIso no drive letter." }
+        $added = 0
+        foreach ($driver in @('viostor', 'vioscsi', 'NetKVM')) {
+            foreach ($tag in @('2k25', '2k22', '2k19', '2k16')) {
+                $folder = $letter + ':\' + $driver + '\' + $tag + '\amd64'
+                if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+                $signed = $false
+                foreach ($cat in @(Get-ChildItem -LiteralPath $folder -Filter *.cat -ErrorAction SilentlyContinue)) {
+                    $sig = Get-AuthenticodeSignature -LiteralPath $cat.FullName
+                    if ([string]$sig.Status -eq 'Valid' -and $sig.SignerCertificate -and [string]$sig.SignerCertificate.Subject -match 'Microsoft Windows Hardware Compatibility Publisher|O=Microsoft Corporation|Red Hat, Inc') { $signed = $true }
+                }
+                if (-not $signed) { Write-Step "Not used, its signature is not one Windows trusts from a driver vendor: $folder"; continue }
+                Write-Step "Adding the $driver driver from $folder."
+                & $dism /English "/Image:$mount" /Add-Driver "/Driver:$folder" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "DISM could not add the drivers in $folder (exit $LASTEXITCODE)." }
+                $added++
+                break
+            }
+        }
+        Dismount-DiskImage -ImagePath $DriverIso -ErrorAction SilentlyContinue | Out-Null
+        $isoMounted = $false
+        if ($added -eq 0) { throw "No signed VirtIO storage or network driver was found in $DriverIso." }
     }
 
     Write-Step 'Adding the receiver.'
@@ -158,6 +194,7 @@ try {
     Write-Result @{ ok = $true; output = $OutputIso; sha256 = $hash; size = (Get-Item -LiteralPath $OutputIso).Length; target = $Target; receiverArguments = $arguments; drivers = @($DriverFolder) }
 }
 catch {
+    if ($isoMounted) { Dismount-DiskImage -ImagePath $DriverIso -ErrorAction SilentlyContinue | Out-Null }
     if ($mounted) {
         & $dism /English /Unmount-Image "/MountDir:$mount" /Discard | Out-Null
     }

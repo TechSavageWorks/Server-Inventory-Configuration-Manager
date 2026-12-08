@@ -35,37 +35,39 @@ var bhEntryPattern = regexp.MustCompile(`^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-
 
 // bhFacts is what Switch-ToCopy.ps1 -Mode Check reads.
 type bhFacts struct {
-	Computer       string   `json:"computer"`
-	Windows        string   `json:"windows"`
-	Build          int      `json:"build"`
-	UEFI           bool     `json:"uefi"`
-	Image          string   `json:"image"`
-	ImageBytes     int64    `json:"imageBytes"`
-	VirtualBytes   int64    `json:"virtualBytes"`
-	Volume         string   `json:"volume"`
-	FileSystem     string   `json:"fileSystem"`
-	FreeBytes      int64    `json:"freeBytes"`
-	NeedBytes      int64    `json:"needBytes"`
-	BitLocker      bool     `json:"bitLocker"`
-	MemoryBytes    int64    `json:"memoryBytes"`
-	RunningFromVHD bool     `json:"runningFromVhd"`
-	Attached       bool     `json:"attached"`
-	Blocks         []string `json:"blocks"`
-	Notes          []string `json:"notes"`
+	Computer       string          `json:"computer"`
+	Windows        string          `json:"windows"`
+	Build          int             `json:"build"`
+	UEFI           bool            `json:"uefi"`
+	Image          string          `json:"image"`
+	ImageBytes     int64           `json:"imageBytes"`
+	VirtualBytes   int64           `json:"virtualBytes"`
+	Volume         string          `json:"volume"`
+	FileSystem     string          `json:"fileSystem"`
+	FreeBytes      int64           `json:"freeBytes"`
+	NeedBytes      int64           `json:"needBytes"`
+	BitLocker      bool            `json:"bitLocker"`
+	MemoryBytes    int64           `json:"memoryBytes"`
+	RunningFromVHD bool            `json:"runningFromVhd"`
+	Attached       bool            `json:"attached"`
+	GuestDrivers   *bhGuestDrivers `json:"guestDrivers"`
+	Blocks         []string        `json:"blocks"`
+	Notes          []string        `json:"notes"`
 }
 
 // bhResult is the script's answer for any mode.
 type bhResult struct {
-	OK          bool            `json:"ok"`
-	Error       string          `json:"error"`
-	Step        string          `json:"step"`
-	Facts       *bhFacts        `json:"facts"`
-	Drivers     int             `json:"drivers"`
-	BootDrivers json.RawMessage `json:"bootDrivers"`
-	Entry       string          `json:"entry"`
-	Removed     bool            `json:"removed"`
-	Path        string          `json:"path"`
-	Letters     json.RawMessage `json:"letters"`
+	OK           bool            `json:"ok"`
+	Error        string          `json:"error"`
+	Step         string          `json:"step"`
+	Facts        *bhFacts        `json:"facts"`
+	Drivers      int             `json:"drivers"`
+	GuestDrivers json.RawMessage `json:"guestDrivers"`
+	BootDrivers  json.RawMessage `json:"bootDrivers"`
+	Entry        string          `json:"entry"`
+	Removed      bool            `json:"removed"`
+	Path         string          `json:"path"`
+	Letters      json.RawMessage `json:"letters"`
 }
 
 // bhRecord is kept in LocalAppData Replication\boothere.json: the boot

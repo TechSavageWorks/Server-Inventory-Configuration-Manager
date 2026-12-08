@@ -29,6 +29,9 @@ type vmReceiverMediaOptions struct {
 	Port    int      `json:"port"`
 	Disks   string   `json:"disks"`
 	AdkRoot string   `json:"adkRoot,omitempty"`
+	// DriverIso is a virtio-win ISO the application downloaded for a KVM
+	// target with no driver folders (rule 203).
+	DriverIso string `json:"driverIso,omitempty"`
 	// Plan checks the inputs and reports what would be built.
 	Plan bool `json:"plan"`
 }
@@ -84,6 +87,9 @@ func vmBuildReceiverMedia(ctx context.Context, powershell, receiverExe string, o
 			}
 		}
 		arguments = append(arguments, "-DriverFolders", strings.Join(options.Drivers, "|"))
+	}
+	if options.DriverIso != "" {
+		arguments = append(arguments, "-DriverIso", options.DriverIso)
 	}
 	if options.AdkRoot != "" {
 		arguments = append(arguments, "-AdkRoot", options.AdkRoot)

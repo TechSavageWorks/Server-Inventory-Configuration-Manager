@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -302,7 +303,17 @@ func (a *application) bhRun(action, folder string, copy replCopyInfo, receiver *
 		a.bhFinish(nil, err.Error())
 		return
 	}
-	result, err := a.bhScript("Prepare", image, "", map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy())})
+	input := map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy())}
+	if check, checkErr := a.bhScript("Check", image, "", nil); checkErr == nil && bhWantsVirtIODownload(check.Facts) {
+		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
+		if downloadErr != nil {
+			release()
+			a.bhFinish(check, "This computer runs on "+check.Facts.GuestDrivers.PlatformName+" and its VirtIO drivers could not be downloaded ("+downloadErr.Error()+"). Attach the platform's guest tools disc (or the virtio-win ISO) to this computer and choose Prepare again. Nothing was changed.")
+			return
+		}
+		input["driverIsos"] = []string{iso}
+	}
+	result, err := a.bhScript("Prepare", image, "", input)
 	if err == nil && result.Facts != nil {
 		if blocks := bhJudge(*result.Facts, copy); len(blocks) > len(result.Facts.Blocks) {
 			err = errors.New(strings.Join(blocks, " "))
