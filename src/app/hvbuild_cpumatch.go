@@ -20,13 +20,15 @@ const hvBuildCPUMatchPrefix = "cpumatch:"
 
 // hvBuildCPUMatchSettings are the registry values the step may set: what
 // validation's processor capability test is changed by on a host.
-var hvBuildCPUMatchSettings = []struct{ Path, Name, Title string }{
-	{`HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard`, "EnableVirtualizationBasedSecurity", "Virtualization-based security"},
-	{`HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity`, "Enabled", "Memory integrity (HVCI)"},
-	{`HKLM:\SYSTEM\CurrentControlSet\Control\Lsa`, "LsaCfgFlags", "Credential Guard"},
-	{`HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`, "FeatureSettingsOverride", "Processor security mitigations (FeatureSettingsOverride)"},
-	{`HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`, "FeatureSettingsOverrideMask", "Processor security mitigations (FeatureSettingsOverrideMask)"},
-	{`HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization`, "MinVmVersionForCpuBasedMitigations", "Processor mitigations for VMs (MinVmVersionForCpuBasedMitigations)"},
+// Kind is the registry type: DWord, or String for MinVmVersionForCpuBasedMitigations, which
+// Microsoft documents as a REG_SZ such as "1.0".
+var hvBuildCPUMatchSettings = []struct{ Path, Name, Title, Kind string }{
+	{`HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard`, "EnableVirtualizationBasedSecurity", "Virtualization-based security", "DWord"},
+	{`HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity`, "Enabled", "Memory integrity (HVCI)", "DWord"},
+	{`HKLM:\SYSTEM\CurrentControlSet\Control\Lsa`, "LsaCfgFlags", "Credential Guard", "DWord"},
+	{`HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`, "FeatureSettingsOverride", "Processor security mitigations (FeatureSettingsOverride)", "DWord"},
+	{`HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`, "FeatureSettingsOverrideMask", "Processor security mitigations (FeatureSettingsOverrideMask)", "DWord"},
+	{`HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization`, "MinVmVersionForCpuBasedMitigations", "Processor mitigations for VMs (MinVmVersionForCpuBasedMitigations)", "String"},
 }
 
 func hvBuildCPUMatchNode(id string) string {
@@ -82,7 +84,7 @@ func hvBuildCPUMatchScript(full hvBuildPlan, node string) string {
 	ref := hvBuildCPUMatchReference(full, node)
 	rows := []string{}
 	for _, setting := range hvBuildCPUMatchSettings {
-		rows = append(rows, "@{ path = "+vmPSQuote(setting.Path)+"; name = "+vmPSQuote(setting.Name)+"; title = "+vmPSQuote(setting.Title)+" }")
+		rows = append(rows, "@{ path = "+vmPSQuote(setting.Path)+"; name = "+vmPSQuote(setting.Name)+"; title = "+vmPSQuote(setting.Title)+"; kind = "+vmPSQuote(setting.Kind)+" }")
 	}
 	return `
 $node = ` + vmPSQuote(node) + `
@@ -94,7 +96,7 @@ $readCaps = {
     foreach ($s in $list) {
         $v = $null
         try { $v = (Get-ItemProperty -LiteralPath $s.path -Name $s.name -ErrorAction Stop).($s.name) } catch { }
-        if ($null -eq $v) { $out[$s.path + '|' + $s.name] = $null } else { $out[$s.path + '|' + $s.name] = [int64]$v }
+        if ($null -eq $v) { $out[$s.path + '|' + $s.name] = $null } elseif ($s.kind -eq 'String') { $out[$s.path + '|' + $s.name] = ([string]$v).Trim() } else { try { $out[$s.path + '|' + $s.name] = [string][int64]$v } catch { $out[$s.path + '|' + $s.name] = [string]$v } }
     }
     $kind = $null
     try { $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 2 } -MaxEvents 1 -ErrorAction Stop; $kind = [int]$e.Properties[0].Value } catch { }
@@ -118,12 +120,13 @@ else {
             }
             Plan-Change ('Set ' + $s.title + ' on ' + $node + ' to ' + [string]$want + ' (now ' + (& $show $have) + '), as on ' + $ref) {
                 param($a)
-                Invoke-Command -ComputerName $a.node -ErrorAction Stop -ArgumentList $a.path, $a.name, $a.value -ScriptBlock {
-                    param($path, $name, $value)
+                Invoke-Command -ComputerName $a.node -ErrorAction Stop -ArgumentList $a.path, $a.name, $a.value, $a.kind -ScriptBlock {
+                    param($path, $name, $value, $kind)
                     if (-not (Test-Path -LiteralPath $path)) { [void](New-Item -Path $path -Force) }
-                    [void](New-ItemProperty -LiteralPath $path -Name $name -PropertyType DWord -Value ([int]$value) -Force)
+                    if ($kind -eq 'String') { [void](New-ItemProperty -LiteralPath $path -Name $name -PropertyType String -Value ([string]$value) -Force) }
+                    else { [void](New-ItemProperty -LiteralPath $path -Name $name -PropertyType DWord -Value ([int]$value) -Force) }
                 }
-            } @{ node = $node; path = $s.path; name = $s.name; value = $want }
+            } @{ node = $node; path = $s.path; name = $s.name; value = $want; kind = $s.kind }
         }
         $names = @{ 1 = 'classic'; 2 = 'classic'; 3 = 'core'; 4 = 'root' }
         $want = $names[[int]$theirs['scheduler']]; $have = $names[[int]$mine['scheduler']]

@@ -478,3 +478,17 @@ func TestValidationRerunThatFailsReplacesTheEarlierPass(t *testing.T) {
 		t.Fatalf("an empty reason still says what happened: %q", text)
 	}
 }
+
+func TestCPUMatchKeepsTheStringMitigationSettingAString(t *testing.T) {
+	plan := hvBuildPlan{Nodes: []hvBuildNode{{Name: "HV-HOST01"}, {Name: "HV-HOST03"}}}
+	script := hvBuildCPUMatchScript(plan, "HV-HOST03")
+	if !strings.Contains(script, "name = 'MinVmVersionForCpuBasedMitigations'; title = 'Processor mitigations for VMs (MinVmVersionForCpuBasedMitigations)'; kind = 'String'") {
+		t.Fatal("MinVmVersionForCpuBasedMitigations is read and written as REG_SZ")
+	}
+	if !strings.Contains(script, "-PropertyType String -Value ([string]$value)") || !strings.Contains(script, "-PropertyType DWord -Value ([int]$value)") {
+		t.Fatal("each setting is written with its own registry type")
+	}
+	if strings.Contains(script, "= [int64]$v }") {
+		t.Fatal("a string value is never converted to a number when read")
+	}
+}
