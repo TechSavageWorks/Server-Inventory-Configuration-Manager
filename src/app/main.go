@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.26"
-	collectorVersion   = "3.5.26"
+	appVersion         = "3.5.27"
+	collectorVersion   = "3.5.27"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -373,6 +373,8 @@ type application struct {
 	transfers *vmTransferBoard
 	repl      replRuntime
 	boothere  bhState
+	volsync   vsState
+	livecut   lcRunner
 	servers   asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore
@@ -2640,6 +2642,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/servers/report", a.handleServersReport)
 	mux.HandleFunc("/api/support/bundle", a.handleSupportBundle)
 	go a.startPlans()
+	go a.volSyncScheduler()
 	go a.startBackups()
 	go a.startAlerts()
 	go a.remoteDiscoveryRunner()
@@ -2673,6 +2676,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)
 	mux.HandleFunc("/api/repl/local", a.handleReplLocal)

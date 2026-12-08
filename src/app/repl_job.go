@@ -43,9 +43,12 @@ const (
 	replLogFileLimit    = 4 << 20
 	replDefaultRPO      = 15
 	replTickInterval    = 5 * time.Second
-	replShutdownDelay   = 30 * time.Second
 	replFailuresToAlert = 3
 )
+
+// replShutdownDelay is how long a shutdown waits after it is asked for (a
+// variable so tests need not wait).
+var replShutdownDelay = 30 * time.Second
 
 // The stall watchdog: a round that makes no progress for replStallAfter
 // (no chunk read and sent) is stopped and tried again; a read or write that
@@ -985,6 +988,22 @@ func (a *replAgent) Action(id, action string) error {
 		}
 		a.logLocked(job, "The operator marked the cutover as finished by hand; replication stopped. Nothing on this server was changed.")
 		a.releaseTrackingLocked(job)
+	case "shutdown":
+		// The console that runs a live target move (livecut_windows.go) has
+		// made its last copy of the other drives after this job's cutover and
+		// shuts this server down. Only after a finished cutover.
+		if !done {
+			return errors.New("the job is not cut over, so this server is not shut down")
+		}
+		log := a.jobLog(job)
+		a.logLocked(job, "The console asked to shut this server down after its cutover.")
+		job.status.Message += " This server shuts down in 30 seconds."
+		go func() {
+			time.Sleep(replShutdownDelay)
+			if err := a.platform.Shutdown(log); err != nil {
+				log("This server could not be shut down: " + err.Error())
+			}
+		}()
 	case "rollback":
 		// Roll back a finished cutover (rollback.go): the console has turned
 		// the new VM off. Start the services the cutover stopped and pause

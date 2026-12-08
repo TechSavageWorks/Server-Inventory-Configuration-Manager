@@ -1,0 +1,136 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+const vsSampleOutput = `
+-------------------------------------------------------------------------------
+   ROBOCOPY     ::     Robust File Copy for Windows
+-------------------------------------------------------------------------------
+  Source : \\SRV\D$\
+    Dest : X:\
+2026/12/08 10:00:01 ERROR 32 (0x00000020) Copying File \\SRV\D$\data\open.mdf
+The process cannot access the file because it is being used by another process.
+------------------------------------------------------------------------------
+
+               Total    Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :       120        3       117         0         0         1
+   Files :      5400       12      5387         0         1         2
+   Bytes : 395000000000 2048000 394997952000 0 512000 0
+   Times :   0:01:02   0:00:10                       0:00:00   0:00:52
+   Ended : Monday, December 8, 2026 10:01:03 AM
+`
+
+func TestVolSyncParsesRobocopySummaryByPosition(t *testing.T) {
+	s := vsParseSummary(vsSampleOutput)
+	if !s.Found {
+		t.Fatal("summary not found")
+	}
+	if s.Files[0] != 5400 || s.Files[1] != 12 || s.Files[4] != 1 || s.Dirs[5] != 1 || s.Bytes[1] != 2048000 {
+		t.Fatalf("summary %+v", s)
+	}
+	if got := vsFailedFiles(vsSampleOutput, 10); len(got) != 1 || !strings.Contains(got[0], "open.mdf") {
+		t.Fatalf("failed files %v", got)
+	}
+	if vsParseSummary("nothing here").Found {
+		t.Fatal("found a summary in plain text")
+	}
+	if !vsPassOK(3) || vsPassOK(8) || vsPassOK(-1) {
+		t.Fatal("exit codes")
+	}
+}
+
+func TestVolSyncRobocopyArgumentsKeepSecurity(t *testing.T) {
+	live := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, false, true, 0), " ")
+	for _, want := range []string{"/MIR", "/B", "/COPYALL", "/DCOPY:DAT", "/SJ", "/SL", "/R:1", "/W:1", "/MT:16", "System Volume Information", "pagefile.sys"} {
+		if !strings.Contains(live, want) {
+			t.Fatalf("live pass lacks %s: %s", want, live)
+		}
+	}
+	final := strings.Join(vsRobocopyArgs(`\\SRV\D$\`, `X:\`, true, false, 8), " ")
+	if !strings.Contains(final, "/R:3") || !strings.Contains(final, "/XJ") || strings.Contains(final, "/SJ") || !strings.Contains(final, "/MT:8") {
+		t.Fatalf("final pass %s", final)
+	}
+}
+
+func TestVolSyncSizesAndSuggestsSmallerVolumes(t *testing.T) {
+	used := int64(360) * vsGiB
+	if vsMinBytes(used) != used+used/20+vsGiB {
+		t.Fatal("minimum")
+	}
+	if got := vsSuggestBytes(10 * vsGiB); got != 30*vsGiB {
+		t.Fatalf("small suggest %d", got/vsGiB)
+	}
+	if got := vsSuggestBytes(3080 * vsGiB); got != 3850*vsGiB {
+		t.Fatalf("large suggest %d", got/vsGiB)
+	}
+	pairs := []vsPair{{Letter: "D", UsedBytes: 360 * vsGiB, TotalBytes: 5580 * vsGiB}, {Letter: "E", UsedBytes: 3080 * vsGiB, TotalBytes: 11160 * vsGiB}}
+	dests := []vsDest{
+		{Path: `C:\`, FileSystem: "NTFS", TotalBytes: 500 * vsGiB, Why: "holds Windows"},
+		{Path: `Y:\`, FileSystem: "NTFS", TotalBytes: 4096 * vsGiB},
+		{Path: `X:\`, FileSystem: "NTFS", TotalBytes: 600 * vsGiB},
+	}
+	out := vsSuggest(pairs, dests)
+	if out[0].Dest != `X:\` || out[1].Dest != `Y:\` {
+		t.Fatalf("suggested %s and %s", out[0].Dest, out[1].Dest)
+	}
+	if why := vsDestProblem(pairs[1], dests[2], nil); !strings.Contains(why, "needs at least") {
+		t.Fatalf("too small: %q", why)
+	}
+	if why := vsDestProblem(pairs[0], dests[2], map[string]string{`x:\`: "E"}); !strings.Contains(why, "already takes E:") {
+		t.Fatalf("taken: %q", why)
+	}
+	if why := vsDestProblem(pairs[0], vsDest{Path: `Z:\`, FileSystem: "ReFS", TotalBytes: 900 * vsGiB}, nil); !strings.Contains(why, "NTFS") {
+		t.Fatalf("file system: %q", why)
+	}
+	if vsDestProblem(pairs[0], dests[2], nil) != "" {
+		t.Fatal("a fitting volume was refused")
+	}
+	if vsCheckEvery(0) != nil || vsCheckEvery(15) != nil || vsCheckEvery(5) == nil || vsCheckEvery(2000) == nil {
+		t.Fatal("every")
+	}
+}
+
+func TestVolSyncPrepareWaitsForEveryFinalCopy(t *testing.T) {
+	plan := &vsPlan{Source: "SRV", Pairs: []vsPair{{Letter: "D", Dest: `X:\`, FinalOK: true}, {Letter: "E", Dest: `Y:\`, State: "done"}, {Letter: "F"}}}
+	if why := vsReadyForPrepare(plan); !strings.Contains(why, "E:") || strings.Contains(why, "F:") {
+		t.Fatalf("ready: %q", why)
+	}
+	plan.Pairs[1].State = "running"
+	if why := vsReadyForPrepare(plan); !strings.Contains(why, "being copied") {
+		t.Fatalf("running: %q", why)
+	}
+	plan.Pairs[1].State, plan.Pairs[1].FinalOK = "done", true
+	if why := vsReadyForPrepare(plan); why != "" {
+		t.Fatalf("all final: %q", why)
+	}
+	if vsReadyForPrepare(nil) != "" {
+		t.Fatal("no plan blocks prepare")
+	}
+	letters := vsDriveLetters(plan)
+	if len(letters) != 2 || letters[0]["letter"] != "D" || letters[1]["path"] != `Y:\` {
+		t.Fatalf("letters %v", letters)
+	}
+}
+
+func TestSwitchToCopyMapsLettersOnlyThroughMountedDevices(t *testing.T) {
+	data, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"MountedDevices", "DMIO:ID:", "Get-VolumeId", "Invoke-NewVolume"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Switch-ToCopy.ps1 lacks %s", want)
+		}
+	}
+	lower := strings.ToLower(text)
+	for _, bad := range []string{"clear-disk", "remove-partition ", "diskpart"} {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("Switch-ToCopy.ps1 uses %s", bad)
+		}
+	}
+}

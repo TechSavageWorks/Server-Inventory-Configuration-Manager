@@ -1,6 +1,6 @@
 package main
 
-// Start this computer as the moved server (AGENTS.md rule 195). A running
+// Start this computer as the moved server (AGENTS.md rule 198). A running
 // Windows target that received a whole server's copy (Replicate servers, a
 // job to this computer's receiver) starts from that copy with Windows' own
 // native boot from a virtual disk, the way Double-Take turns a running target
@@ -64,6 +64,8 @@ type bhResult struct {
 	BootDrivers json.RawMessage `json:"bootDrivers"`
 	Entry       string          `json:"entry"`
 	Removed     bool            `json:"removed"`
+	Path        string          `json:"path"`
+	Letters     json.RawMessage `json:"letters"`
 }
 
 // bhRecord is kept in LocalAppData Replication\boothere.json: the boot

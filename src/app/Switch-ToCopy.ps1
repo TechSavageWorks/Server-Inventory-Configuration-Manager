@@ -10,11 +10,15 @@
 #            adds a boot entry for the copy that is used for the next start
 #            only (bcdedit /bootsequence). This computer's own Windows stays
 #            the default until the copy has started once.
+#            The old server's other drives, copied as files into volumes
+#            of this computer, get their old letters in the copy.
+#   NewVolume makes one NTFS volume on an empty disk of this computer for an
+#            old drive, mounted in a folder with no drive letter.
 #   Undo     removes the boot entry this script added (never another entry).
 # Nothing is installed or started on this computer, no service or task is
 # made and no shadow copy is touched. Windows PowerShell 3.0 compatible.
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo', 'NewVolume')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$ImagePath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
     [Parameter(Mandatory = $true)][string]$WorkPath,
@@ -168,7 +172,7 @@ function Add-StartupScript([string]$Root, [hashtable]$Files) {
 # The storage drivers this computer starts with are given boot start in the
 # copy, so the copy finds its disk on this hardware. Every value is recorded
 # before it is changed.
-function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath) {
+function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [object[]]$Letters) {
     $hiveName = 'SIMMCopy_' + [guid]::NewGuid().ToString('N')
     $hive = Join-Path $Root 'Windows\System32\config\SYSTEM'
     $r = Invoke-Native $script:Reg @('load', ('HKLM\' + $hiveName), $hive)
@@ -203,6 +207,31 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath) {
             Set-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -Value 4 -Type DWord
             $changed += [pscustomobject]@{ service = 'FsDepends\Parameters'; value = 'VirtualDiskExpandOnMount'; before = $expand }
         }
+        # The old server's other drives were copied as files into volumes of
+        # this computer: the copy gives each one its old letter.
+        if (@($Letters).Count -gt 0) {
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($hiveName + '\MountedDevices', $true)
+            if (-not $key) { throw 'The copy has no list of drive letters (MountedDevices).' }
+            try {
+                foreach ($l in $Letters) {
+                    $name = '\DosDevices\' + $l.letter + ':'
+                    foreach ($other in @($key.GetValueNames())) {
+                        if ($other -notmatch '^\\DosDevices\\[A-Z]:$' -or $other -eq $name) { continue }
+                        $v = $key.GetValue($other)
+                        if ($v -is [byte[]] -and [Convert]::ToBase64String($v) -eq [Convert]::ToBase64String($l.id)) {
+                            $changed += [pscustomobject]@{ service = 'MountedDevices'; value = $other; before = [Convert]::ToBase64String($v) }
+                            $key.DeleteValue($other)
+                        }
+                    }
+                    $was = $key.GetValue($name)
+                    $before = $null
+                    if ($was -is [byte[]]) { $before = [Convert]::ToBase64String($was) }
+                    $key.SetValue($name, [byte[]]$l.id, [Microsoft.Win32.RegistryValueKind]::Binary)
+                    $changed += [pscustomobject]@{ service = 'MountedDevices'; value = $name; before = $before }
+                    Write-Log ('The copy gives ' + $l.letter + ': to ' + $l.path + '.')
+                }
+            } finally { $key.Close() }
+        }
     } finally {
         [gc]::Collect(); [gc]::WaitForPendingFinalizers()
         for ($i = 0; $i -lt 10; $i++) {
@@ -215,8 +244,49 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath) {
     return $changed
 }
 
+# The mount manager names a volume by its GPT partition ID ("DMIO:ID:" and
+# the ID), or on an MBR disk by the disk signature and partition offset.
+function Get-VolumeId([string]$Path) {
+    $part = $null
+    if ($Path -match '^([A-Za-z]):\\?$') { $part = Get-Partition -DriveLetter $Matches[1] -ErrorAction SilentlyContinue }
+    else {
+        $want = $Path.TrimEnd('\') + '\'
+        foreach ($p in @(Get-Partition)) { foreach ($a in @($p.AccessPaths)) { if ([string]$a -ieq $want) { $part = $p } } }
+    }
+    if (-not $part) { throw ('No volume of this computer is at ' + $Path + '. Nothing was changed.') }
+    $disk = Get-Disk -Number $part.DiskNumber
+    if ($disk.IsBoot -or $disk.IsSystem) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
+    if ([string]$disk.PartitionStyle -eq 'GPT') {
+        return [byte[]]([Text.Encoding]::ASCII.GetBytes('DMIO:ID:') + ([guid][string]$part.Guid).ToByteArray())
+    }
+    return [byte[]]([BitConverter]::GetBytes([uint32]$disk.Signature) + [BitConverter]::GetBytes([int64]$part.Offset))
+}
+
+function Invoke-NewVolume {
+    $in = Read-Input
+    if (-not $in) { throw 'No disk was named.' }
+    $number = [int]$in.disk
+    $path = [string]$in.path
+    $label = ([string]$in.label)
+    if ($label.Length -gt 32) { $label = $label.Substring(0, 32) }
+    $cluster = [int]$in.cluster
+    $disk = Get-Disk -Number $number
+    if ($disk.IsBoot -or $disk.IsSystem) { throw ('Disk ' + $number + ' holds this computer''s Windows.') }
+    if ([string]$disk.PartitionStyle -ne 'RAW') { throw ('Disk ' + $number + ' is not empty, so it was left alone.') }
+    if ((Test-Path -LiteralPath $path) -and @(Get-ChildItem -LiteralPath $path -Force).Count -gt 0) { throw ($path + ' is not empty.') }
+    New-Item -ItemType Directory -Path $path -Force | Out-Null
+    if ($disk.IsOffline) { Set-Disk -Number $number -IsOffline $false }
+    if ($disk.IsReadOnly) { Set-Disk -Number $number -IsReadOnly $false }
+    Write-Log ('Making an NTFS volume "' + $label + '" on disk ' + $number + '.')
+    Initialize-Disk -Number $number -PartitionStyle GPT -ErrorAction Stop
+    $part = New-Partition -DiskNumber $number -UseMaximumSize -AssignDriveLetter:$false -ErrorAction Stop
+    Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel $label -AllocationUnitSize $cluster -Confirm:$false -Force -ErrorAction Stop | Out-Null
+    Add-PartitionAccessPath -DiskNumber $number -PartitionNumber $part.PartitionNumber -AccessPath ($path.TrimEnd('\') + '\') -ErrorAction Stop
+    return [ordered]@{ ok = $true; path = $path }
+}
+
 function Invoke-Prepare {
-    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; bootDrivers = @(); entry = ''; error = ''; step = 'check' }
+    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; bootDrivers = @(); letters = @(); entry = ''; error = ''; step = 'check' }
     $facts = Get-CheckFacts
     $result.facts = $facts
     if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
@@ -229,6 +299,13 @@ function Invoke-Prepare {
     $result.step = 'drivers'
     Write-Log 'Copying this computer''s own drivers.'
     $driverFolder = Join-Path $WorkPath ('Drivers-' + $stamp)
+    $letters = @()
+    if ($in.letters) {
+        foreach ($l in @($in.letters)) {
+            if ([string]$l.letter -notmatch '^[D-Zd-z]$') { throw 'A drive letter was not valid.' }
+            $letters += [pscustomobject]@{ letter = ([string]$l.letter).ToUpper(); path = [string]$l.path; id = (Get-VolumeId ([string]$l.path)) }
+        }
+    }
     $result.drivers = Export-OwnDrivers $driverFolder
     $boot = @(Get-CimInstance -ClassName Win32_SystemDriver -Filter "StartMode='Boot' AND State='Running'" | ForEach-Object { [string]$_.Name })
     $result.step = 'mount'
@@ -261,7 +338,8 @@ function Invoke-Prepare {
             Add-WindowsDriver -Path ($root + '\') -Driver $driverFolder -Recurse -ErrorAction Stop | Out-Null
         }
         $result.step = 'bootdrivers'
-        $result.bootDrivers = @(Set-BootDrivers $root $boot (Join-Path $WorkPath ('Boot-Drivers-' + $stamp + '.json')))
+        $result.bootDrivers = @(Set-BootDrivers $root $boot (Join-Path $WorkPath ('Boot-Drivers-' + $stamp + '.json')) $letters)
+        $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
         $result.step = 'stage'
         Write-Log 'Writing the one-time fix-up into the copy.'
         Add-StartupScript $root $files
@@ -280,11 +358,11 @@ function Invoke-Prepare {
     $id = $Matches[1]
     $result.entry = $id
     $device = 'vhd=[' + $facts.volume + ']' + $ImagePath.Substring(2)
-    foreach ($args in @(@('/set', $id, 'device', $device), @('/set', $id, 'osdevice', $device), @('/bootsequence', $id))) {
-        $r = Invoke-Native $script:Bcd $args
+    foreach ($bcdArgs in @(@('/set', $id, 'device', $device), @('/set', $id, 'osdevice', $device), @('/bootsequence', $id))) {
+        $r = Invoke-Native $script:Bcd $bcdArgs
         if ($r.Code -ne 0) {
             [void](Invoke-Native $script:Bcd @('/delete', $id))
-            throw ('The boot entry could not be set (' + ($args -join ' ') + '): ' + $r.Text + '. It was removed again.')
+            throw ('The boot entry could not be set (' + ($bcdArgs -join ' ') + '): ' + $r.Text + '. It was removed again.')
         }
     }
     $result.ok = $true
@@ -311,6 +389,7 @@ try {
         'Check' { $f = Get-CheckFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }
         'Prepare' { Write-Result (Invoke-Prepare) }
         'Undo' { Write-Result (Invoke-Undo) }
+        'NewVolume' { Write-Result (Invoke-NewVolume) }
     }
 } catch {
     Write-Result ([ordered]@{ ok = $false; error = $_.Exception.Message })

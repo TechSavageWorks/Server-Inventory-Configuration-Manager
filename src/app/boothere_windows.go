@@ -139,25 +139,11 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 		return
 	}
 	switch input.Action {
-	case "check", "prepare":
+	case "check":
 		copy, m := bhPickCopy(copies, input.Copy)
 		if m != nil {
 			fail(http.StatusBadRequest, m)
 			return
-		}
-		if input.Action == "prepare" {
-			if !input.SourceDown {
-				fail(http.StatusBadRequest, &userMsg{Say: "The old server must be shut down first.", Do: "Cut its job over in Replicate servers (the final round shuts it down), then tick that it is shut down."})
-				return
-			}
-			if !strings.EqualFold(strings.TrimSpace(input.Confirm), computer) {
-				fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
-				return
-			}
-			if rec := a.bhLoadRecord(); rec != nil && !rec.Removed {
-				fail(http.StatusConflict, &userMsg{Say: "This computer already has a boot entry for the copy " + rec.Copy + ".", Do: "Restart into it, or remove that entry first."})
-				return
-			}
 		}
 		a.boothere.mu.Lock()
 		if a.boothere.running != "" {
@@ -165,44 +151,34 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			fail(http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."})
 			return
 		}
-		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = input.Action, copy.Name, nil, nil, ""
+		a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "check", copy.Name, nil, nil, ""
 		a.boothere.mu.Unlock()
-		if input.Action == "prepare" {
-			if !a.beginCriticalOperation() {
-				a.bhFinish(nil, "An update is being installed.")
-				fail(http.StatusConflict, &userMsg{Say: "An update is being installed.", Do: "Try again after it finishes."})
-				return
-			}
-			if receiver != nil {
-				if err := receiver.Hold([]string{copy.Name}, bhHoldReason); err != nil {
-					a.endCriticalOperation()
-					a.bhFinish(nil, err.Error())
-					fail(http.StatusConflict, &userMsg{Say: copy.Name + " is being received right now.", Do: "Wait for the round to finish."})
-					return
-				}
-			}
-		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-		go a.bhRun(input.Action, folder, copy, receiver)
-	case "restart":
-		rec := a.bhLoadRecord()
-		if rec == nil || rec.Removed {
-			fail(http.StatusBadRequest, &userMsg{Say: "This computer has no boot entry for a copy yet.", Do: "Prepare it first."})
+		go a.bhRun("check", folder, copy, receiver)
+	case "prepare":
+		if !input.SourceDown {
+			fail(http.StatusBadRequest, &userMsg{Say: "The old server must be shut down first.", Do: "Cut its job over in Replicate servers (its Cut over shuts it down), then tick that it is shut down."})
 			return
 		}
 		if !strings.EqualFold(strings.TrimSpace(input.Confirm), computer) {
 			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
 			return
 		}
-		shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
-		command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", "Starting as the moved server from its copy.")
-		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-		if out, err := command.CombinedOutput(); err != nil {
-			fail(http.StatusInternalServerError, &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; it starts from the copy once.", Details: strings.TrimSpace(string(out))})
+		status, m := a.bhStartPrepare(input.Copy)
+		if m != nil {
+			fail(status, m)
 			return
 		}
-		rec.RestartAt = time.Now().UTC()
-		_ = a.bhSaveRecord(*rec)
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "restart":
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), computer) {
+			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
+			return
+		}
+		if m := a.bhRestart(); m != nil {
+			fail(http.StatusBadRequest, m)
+			return
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "restartIn": 30})
 	case "undo":
 		rec := a.bhLoadRecord()
@@ -224,6 +200,64 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 	default:
 		fail(http.StatusBadRequest, &userMsg{Say: "Unknown step."})
 	}
+}
+
+// bhStartPrepare starts preparing this computer to start from one copy: its
+// checks, the hold on the receiver, then bhRun in the background. The
+// caller has checked that the old server is shut down and the confirmation.
+func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
+	folder, copies, receiver, err := a.bhCopies()
+	if err != nil {
+		return http.StatusInternalServerError, &userMsg{Say: "The copies in " + folder + " could not be listed.", Details: err.Error()}
+	}
+	copy, m := bhPickCopy(copies, copyName)
+	if m != nil {
+		return http.StatusBadRequest, m
+	}
+	if why := vsReadyForPrepare(a.vsPlanCopy()); why != "" {
+		return http.StatusBadRequest, &userMsg{Say: "The old server's other drives are not ready.", Do: why}
+	}
+	if rec := a.bhLoadRecord(); rec != nil && !rec.Removed {
+		return http.StatusConflict, &userMsg{Say: "This computer already has a boot entry for the copy " + rec.Copy + ".", Do: "Restart into it, or remove that entry first."}
+	}
+	a.boothere.mu.Lock()
+	if a.boothere.running != "" {
+		a.boothere.mu.Unlock()
+		return http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."}
+	}
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", copy.Name, nil, nil, ""
+	a.boothere.mu.Unlock()
+	if !a.beginCriticalOperation() {
+		a.bhFinish(nil, "An update is being installed.")
+		return http.StatusConflict, &userMsg{Say: "An update is being installed.", Do: "Try again after it finishes."}
+	}
+	if receiver != nil {
+		if err := receiver.Hold([]string{copy.Name}, bhHoldReason); err != nil {
+			a.endCriticalOperation()
+			a.bhFinish(nil, err.Error())
+			return http.StatusConflict, &userMsg{Say: copy.Name + " is being received right now.", Do: "Wait for the round to finish."}
+		}
+	}
+	go a.bhRun("prepare", folder, copy, receiver)
+	return 0, nil
+}
+
+// bhRestart restarts this computer in 30 seconds; it starts from the copy
+// once (the boot entry is set with /bootsequence).
+func (a *application) bhRestart() *userMsg {
+	rec := a.bhLoadRecord()
+	if rec == nil || rec.Removed {
+		return &userMsg{Say: "This computer has no boot entry for a copy yet.", Do: "Prepare it first."}
+	}
+	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
+	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", "Starting as the moved server from its copy.")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	if out, err := command.CombinedOutput(); err != nil {
+		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; it starts from the copy once.", Details: strings.TrimSpace(string(out))}
+	}
+	rec.RestartAt = time.Now().UTC()
+	_ = a.bhSaveRecord(*rec)
+	return nil
 }
 
 func (a *application) bhFinish(result *bhResult, message string) {
@@ -268,7 +302,7 @@ func (a *application) bhRun(action, folder string, copy replCopyInfo, receiver *
 		a.bhFinish(nil, err.Error())
 		return
 	}
-	result, err := a.bhScript("Prepare", image, "", map[string]any{"files": files})
+	result, err := a.bhScript("Prepare", image, "", map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy())})
 	if err == nil && result.Facts != nil {
 		if blocks := bhJudge(*result.Facts, copy); len(blocks) > len(result.Facts.Blocks) {
 			err = errors.New(strings.Join(blocks, " "))

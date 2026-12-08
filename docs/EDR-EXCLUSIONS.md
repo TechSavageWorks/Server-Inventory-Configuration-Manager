@@ -195,9 +195,11 @@ installed.
 
 ### Make this computer the moved server (Start VMs from copies, optional)
 
-On a running Windows target that received a whole server's copy through
-Replicate servers, **Make this computer the moved server** prepares that copy
-and starts this computer from it once. It runs on the target only, as
+On a running Windows target that receives a whole server through one
+Replicate servers job (the disk Windows starts from as a copy, the other drives
+as files), the job's **Cut over** makes the last copies, shuts the old server
+down, prepares the copy and, when asked, restarts this computer into it.
+**Make this computer the moved server** does the same steps by hand. It runs on the target only, as
 administrator, through `Switch-ToCopy.ps1` (signed, `-ExecutionPolicy
 RemoteSigned`).
 
@@ -208,10 +210,14 @@ RemoteSigned`).
 | One `[Startup]` line in the copy's local Group Policy (`scripts.ini`, `gpt.ini`) | Inside the copy, written offline | Runs the one-time fix-up as SYSTEM at the copy's first start (the old server's IP settings onto this computer's adapter), then removes itself |
 | `bcdedit /export`, `/copy {current}`, `/set device vhd=`, `/set osdevice vhd=`, `/bootsequence` | The target's boot settings | A boot entry for the copy for the next start only; this computer's own Windows stays the default. The copy makes its entry the default with `bcdedit /default {current}` once it has started. The backup and the entry's removal are the way back |
 | `shutdown.exe /r /t 30` | The target | Only after **Restart into it**, confirmed with this computer's name |
+| `robocopy.exe` (backup mode, `/MIR` into the chosen volume only) from `\\<old server>\<letter>$`, with `WNetAddConnection2` to that server's `IPC$` only when a different account was typed | The target, pulling from the old server | Copies the other drives as files into volumes that need only the room their data uses; repeat passes copy only changes, and the job's Cut over makes the last pass |
+| `Initialize-Disk -PartitionStyle GPT`, `New-Partition`, `Format-Volume -FileSystem NTFS`, `Add-PartitionAccessPath` | The target, on a disk the operator picked that has no partitions | **Format empty disk N**, confirmed with the disk's number; a disk with any partition is refused |
+| `shutdown.exe /s /t 10` started by the replication agent | The old server | Only after the job's cutover finished and the console's last copies of the other drives succeeded, and only when **Shut the old server down after the last copy** is ticked |
 
 No shadow copy is made or deleted, nothing is installed as a service or task,
-no recovery or boot status policy is changed, and nothing reaches another
-computer.
+no recovery or boot status policy is changed, and the only other computer
+reached is the old server, through its administrative shares and the agent's
+own pinned connection.
 
 ### Prepare and fix up a Linux machine, over SSH
 
