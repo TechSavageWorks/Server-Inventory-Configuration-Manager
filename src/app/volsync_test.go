@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const vsSampleOutput = `
@@ -132,5 +133,22 @@ func TestSwitchToCopyMapsLettersOnlyThroughMountedDevices(t *testing.T) {
 		if strings.Contains(lower, bad) {
 			t.Fatalf("Switch-ToCopy.ps1 uses %s", bad)
 		}
+	}
+}
+
+func TestSavingAJobStartsOnlyDrivesNeverCopied(t *testing.T) {
+	pairs := []vsPair{
+		{Letter: "D", Dest: `C:\Vol\D`},
+		{Letter: "E", Dest: `C:\Vol\E`, LastPass: time.Now()},
+		{Letter: "F"},
+		{Letter: "G", Dest: `C:\Vol\G`, State: "running"},
+		{Letter: "H", Dest: `C:\Vol\H`, FinalOK: true},
+	}
+	got := vsNeverCopied(pairs)
+	if len(got) != 1 || got[0] != "D" {
+		t.Fatalf("drives to start = %v, want [D]", got)
+	}
+	if vsCheckEvery(vsJobEvery) != nil {
+		t.Fatalf("the job's default drive schedule %d is not a valid schedule", vsJobEvery)
 	}
 }

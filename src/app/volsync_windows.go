@@ -578,8 +578,22 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Read the old server's drives first."})
 			return
 		}
+		start := []string{}
 		if input.Action == "bind" {
 			plan.Agent, plan.Job = input.Agent, input.Job
+			// The drives follow the job: they are copied again on the job's
+			// schedule, and saving the job starts their first pass.
+			if input.Every > 0 && vsCheckEvery(input.Every) == nil {
+				plan.Every = input.Every
+			} else if plan.Every == 0 {
+				plan.Every = vsJobEvery
+			}
+			if input.Password != "" {
+				a.volsync.password = input.Password
+			}
+			if !a.volsync.running && (plan.User == "" || a.volsync.password != "") {
+				start = vsNeverCopied(plan.Pairs)
+			}
 		}
 		if input.Shutdown != nil {
 			plan.Shutdown = *input.Shutdown
@@ -588,6 +602,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			plan.Restart = *input.Restart
 		}
 		a.vsSaveLocked()
+		if len(start) > 0 {
+			go a.vsRunPasses(start, false)
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
 	case "every":
 		if err := vsCheckEvery(input.Every); err != nil {

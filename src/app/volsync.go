@@ -20,6 +20,9 @@ import (
 const (
 	vsMinEvery = 15
 	vsMaxEvery = 1440
+	// vsJobEvery is how often a job's drives are copied again when the job
+	// replicates continuously or more often than vsMinEvery.
+	vsJobEvery = 60
 	vsGiB      = int64(1) << 30
 )
 
@@ -266,6 +269,18 @@ func vsDriveLetters(plan *vsPlan) []map[string]string {
 	for _, p := range plan.Pairs {
 		if p.Dest != "" && vsLetterPattern.MatchString(p.Letter) {
 			out = append(out, map[string]string{"letter": strings.ToUpper(p.Letter), "path": p.Dest})
+		}
+	}
+	return out
+}
+
+// vsNeverCopied lists the drives that have a volume but no pass yet, so
+// saving the job starts them without a separate Copy now.
+func vsNeverCopied(pairs []vsPair) []string {
+	out := []string{}
+	for _, p := range pairs {
+		if p.Dest != "" && !p.FinalOK && p.LastPass.IsZero() && p.State != "running" {
+			out = append(out, p.Letter)
 		}
 	}
 	return out

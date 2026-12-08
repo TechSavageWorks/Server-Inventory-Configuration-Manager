@@ -2667,7 +2667,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
               <div class="rp-two"><label class="vm-field">Old server<input id="vsSource" type="text" autocomplete="off" spellcheck="false" placeholder="SERVER01"></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="vsRead" type="button">Read its drives</button><button class="secondary-button" id="vsForget" type="button" aria-haspopup="dialog" disabled>Forget&hellip;</button></div></div></div>
               <div id="vsSignIn"></div>
               <div class="vm-table-wrap"><table class="vm-table" id="vsTable"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="vsBody"></tbody></table></div>
-              <div class="migrate-row"><button class="secondary-button" id="vsSync" type="button" disabled>Copy now</button><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Copy again every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
+              <div class="migrate-row"><button class="secondary-button hidden" id="vsSync" type="button" disabled>Copy now</button><button class="secondary-button hidden" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button hidden" id="vsStop" type="button" disabled>Stop the drive copy</button><label class="vm-field vs-every hidden">Copy again every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
               <p class="vm-note fv-why" id="vsWhy" role="status" aria-live="polite"></p>
             </div>
             <div class="rp-subhead">Schedule and network</div>
@@ -14345,7 +14345,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
     if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of this computer, or an empty disk to format, for each drive whose files you want.',true);return;}
     rpPost('/api/repl/job',body,'rpJobStatus',function(err,data){if(err){return;}var agent=rpEditing.agent;
-      if(files&&data.job&&data.job.spec){vsPost({action:'bind',agent:agent,job:data.job.spec.id});}rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));vmSetStatus('rpDetailsStatus',msg,false);}});
+      if(files&&data.job&&data.job.spec){var iv=Number(spec.intervalMinutes)||0;vsPost({action:'bind',agent:agent,job:data.job.spec.id,every:iv<15?60:Math.min(1440,iv),password:vsAccount().password});}rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));vmSetStatus('rpDetailsStatus',msg,false);}});
   }
   function checkRpReceiver(){
     clearTimeout(rpRecvRecheck);
@@ -14739,12 +14739,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var ev=byId('vsEvery');if(document.activeElement!==ev){ev.value=String(plan&&plan.every||0);}
     ev.disabled=!plan;
     byId('vsRead').disabled=running;byId('vsForget').disabled=running||!plan;
-    byId('vsSync').disabled=running||!ready;byId('vsFinal').disabled=running||!ready;byId('vsStop').disabled=!running;
+    byId('vsSync').disabled=running||!ready;byId('vsFinal').disabled=running||!ready;byId('vsStop').disabled=!running;byId('vsStop').classList.toggle('hidden',!running);
     var why='';
     if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
     else if(plan&&!ready){why='Pick a volume of this computer, or an empty disk to format, for each drive you want.';}
-    else if(plan&&pairs.some(function(p){return p.dest&&!p.finalOk;})){why='The job\'s Cut over makes the last copy of every drive for you, after it stops the old server\'s services.';}
+    else if(plan&&pairs.some(function(p){return p.dest&&!p.finalOk;})){why='Saving the job starts copying these drives, and they are copied again on the job\'s schedule (at least once an hour). Only what changed is sent. Cut over makes the last copy after it stops the old server\'s services.';}
     byId('vsWhy').textContent=why;
   }
   byId('vsRead').addEventListener('click',function(){var a=vsAccount(),src=trimText(byId('vsSource').value);if(!src){vmSetStatus(vsStatusId(),'Type the old server\'s name.',true);return;}vmSetStatus(vsStatusId(),'Reading '+src+'…',false);byId('vsRead').disabled=true;vsPost({action:'read',source:src,agent:rpEditing?rpEditing.agent:'',user:a.user,password:a.password});});
