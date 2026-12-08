@@ -91,12 +91,14 @@ func TestPairingReKeysTheRunningAgentWithoutARestart(t *testing.T) {
 	if port != 44395 || thumb != vmNormalizeThumbprint(thumbprint) || key == oldKey {
 		t.Fatalf("pair gave port %d thumb %q", port, thumb)
 	}
+	// The old console keeps asking with its old key and nobody has used the
+	// new one yet: once the reload interval passes, the old key is refused.
 	server.reloaded = time.Time{}
-	if !ask(key) {
-		t.Fatal("the running agent did not take the new key")
-	}
 	if ask(oldKey) {
 		t.Fatal("the old key still works after pairing")
+	}
+	if !ask(key) {
+		t.Fatal("the running agent did not take the new key")
 	}
 	config, _ := loadReplAgentConfig(dir)
 	if config.Console != "ADMIN01" || config.Port != 44395 {
