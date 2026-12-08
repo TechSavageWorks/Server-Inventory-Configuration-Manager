@@ -1,3 +1,7 @@
+## Release preparation for 3.5.25
+
+On a server with no Edge, Chrome or WebView2 Runtime the application offers to install Microsoft's WebView2 Runtime (downloaded from Microsoft, beside the application, or picked), checks it is signed by Microsoft, runs it and opens the built-in window (rule 195). Not field-validated on Windows Server 2016, 2019 or 2012 R2.
+
 ## Release preparation for 3.5.24
 
 Build Hyper-V hosts: the host time zone is no longer fixed. It is suggested from the existing cluster or host (ReadExisting), then from ESXi hosts that all report one zone, else left empty; Host settings has a configurable Time zone field (#658, rule 194). Not field-validated on a real cluster read.
