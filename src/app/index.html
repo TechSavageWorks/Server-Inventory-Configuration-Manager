@@ -6142,7 +6142,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function hbValOpen(section){var d=byId('hbValDialog'),f=byId('hbValFrame');f.src='/api/hvbuild/validationreport?token='+encodeURIComponent(token)+'&t='+Date.now()+(section?'#'+encodeURIComponent(section):'');actShow(d,true);}
   function hbValOpenFile(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}
   // Warnings of the latest current validation run, not yet reviewed.
-  var hbValAgain=null;
+  var hbValAgain=null,hbFixPending=null;
+  // hbFixFollow opens the approval of a per-node fix step (one outside the
+  // step list, such as cpumatch:<node>) as soon as its new preview arrives,
+  // or says in plain words why there is nothing to approve.
+  function hbFixFollow(s){var p=hbFixPending;if(!p){return;}var res=s.results&&s.results[p.id];if(!res||res.at===p.at||res.mode!=='preview'||res.revision!==s.revision){return;}hbFixPending=null;
+    var errs=[];vmArr(res.runs).forEach(function(r){var o=r.output;if(r.error){errs.push(r.error);}if(o){errs=errs.concat(vmArr(o.blocks));if(o.error){errs.push(o.error);}if(o.refused){errs.push(o.refused);}}});
+    if(errs.length){notice(p.title+': '+errs.join(' '),true);return;}if(!res.changes){notice(p.title+': nothing to change.');return;}
+    if(!res.approvable||hbDirty){notice(p.title+': the preview cannot be applied yet. Save the plan and try the Fix again.',true);return;}
+    hbApply({id:p.id,title:p.title},res,s);}
   function hbValState(s){var run=hbCheckRun(s,'validate');if(!run||run.error||!s.plan){return null;}var res=vmArr(run.results).filter(function(r){return r.id==='validation'&&(r.status!=='skip'||r.old);}),cur=res.filter(function(r){return !r.old;});if(!res.length){return null;}
     var st={run:run,headline:hbValHeadline(run),fail:cur.filter(function(r){return r.status==='fail';}).length,warn:cur.filter(function(r){return r.status==='warn';}).length,expected:cur.filter(function(r){return r.status==='expected';}).length,old:res.length-cur.length,key:'hbval:'+s.plan.name+'|'+run.at};
     st.reviewed=!st.warn||!!(place.info&&place.info[st.key]);return st;}
@@ -6161,6 +6169,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var step=String(f.step||'').replace('%s',r.node||'');if(!step||step.slice(-1)===':'){notice('This fix needs a node.',true);return;}
     if(r.fixId==='updates'&&hbPlan&&!(hbPlan.settings&&hbPlan.settings.updatePackage)){hbShowPage(4,false);var up=byId('hbUpdatePackage');notice('Choose the update package in Host settings first: Windows Update cannot install from a remote session, so the node installs the file you downloaded.',true);if(up){var settings=up.closest('details');if(settings){settings.open=true;}up.focus();if(up.scrollIntoView){up.scrollIntoView({block:'center'});}}return;}
     if(r.fixId==='timezone'&&hbPlan){hbPlan.settings=hbPlan.settings||{};hbPlan.settings.timeZone=r.expected;hbDirty=true;}
+    // A per-node fix step is not in the step list, so its preview has no
+    // row: once it arrives the approval opens by itself (hbFixFollow).
+    var cur=hbState()||{};if(!vmArr(cur.steps).some(function(x){return x.id===step;})){var prev=cur.results&&cur.results[step];hbFixPending={id:step,title:f.title+(r.node?' on '+r.node:''),at:prev?prev.at:''};hbPreview(step);return;}
     hbShowPage(5,false);hbOpenSteps[step]=true;hbPreview(step);var row=document.querySelector('[data-hb-step="'+step+'"]');if(row&&row.scrollIntoView){row.scrollIntoView({block:'nearest'});}}
   function hbChecksTable(results,s,key){
     var t=el('table','vm-table hb-check-table');t.setAttribute('data-hb-checks',key||'');var hd=el('tr');[['','hb-cs'],['Check',''],['Computer',''],['Expected',''],['Found',''],['','hb-cfix']].forEach(function(h){var th=el('th',h[1],h[0]);hd.appendChild(th);});t.appendChild(hd);
@@ -6304,6 +6315,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var logs=vmArr(v.logs),lk=logs.length+':'+(logs.length?logs[logs.length-1].index:'');
     hbFbLive();
     if(lk!==hbLogKey){hbLogKey=lk;var log=byId('hbLog');log.textContent='';logs.slice(-200).forEach(function(line){log.appendChild(el('div','',line.text));});log.scrollTop=log.scrollHeight;}
+    hbFixFollow(s);
     hbSync();
   }
   byId('hbSave').addEventListener('click',function(){hbSave();});

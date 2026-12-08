@@ -3192,6 +3192,15 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await row.locator('[data-hb-val-section="t5"]').click();await f.page.waitForFunction(()=>document.querySelector('#hbValDialog').open);
   assert((await f.page.locator('#hbValFrame').getAttribute('src')).includes('/api/hvbuild/validationreport')&&(await f.page.locator('#hbValFrame').getAttribute('src')).endsWith('#t5'),'the row opens its section');
   await f.page.locator('#hbValClose').click();
+  // The processor Fix is a per-node step outside the step list: its preview opens its approval by itself.
+  await row.locator('tr[data-hb-status="fail"] [data-hb-fix="cpumatch"]').click();
+  for(let i=0;i<50&&(vmwareCalls(f,'hvbuild/preview').at(-1)||{body:{}}).body.step!=='cpumatch:HV2.example.com';i++){await f.page.waitForTimeout(100);}
+  assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'cpumatch:HV2.example.com','the processor Fix previews its node step');
+  f.state.vmware.running=false;hb.results=Object.assign({},hb.results,{'cpumatch:HV2.example.com':{step:'cpumatch:HV2.example.com',revision:hb.revision,mode:'preview',at:new Date(Date.now()+2000).toISOString(),changes:1,approvable:true,runs:[{computer:'HV2.example.com',ok:true,output:{changes:['Turn on memory integrity (HVCI)'],notes:[],blocks:[]}}]}});hb.serial++;
+  await f.page.locator('#migrateDialog[open]').waitFor();
+  const fixText=await f.page.locator('#migrateDialog').textContent();
+  assert(fixText.includes('Match Windows settings')&&fixText.includes('Turn on memory integrity'),'the Fix approval lists the node step\'s changes');
+  await f.page.locator('#migrateDialog').evaluate(d=>d.close());
   // The failure fixed: warnings now need the tick; expected rows need nothing.
   run.results=run.results.slice(1);run.worst='warn';run.counts={warn:2,expected:1};run.results.forEach(x=>x.headline='0 need fixing, 2 warnings, 1 expected before join, 0 failed tests');hb.serial++;
   await f.page.waitForFunction(()=>/2 warnings to review/.test(document.querySelector('[data-hb-step="validate"]').textContent));
