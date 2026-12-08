@@ -424,6 +424,8 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 3.5.22 release preparation (2026-12-08). Build Hyper-V hosts' storage array card detects the array, shows what it read and prepares the array per node (#632), Pure, Nimble and PowerStore arrays are read with console checklists (#650, rule 97), and Compare, Validate and step ownership get the #637 review fixes (#646). Validate's Microsoft levels (#641) follow in 3.5.23. The published upgrade starts from v3.5.8.
 
+3.5.23 release preparation (2026-12-08). Validate the cluster keeps Microsoft's result levels, names each test and node with a read-only link to its report section, groups repeated findings and gates later steps only on real failures (#641, rule 192). The published upgrade starts from v3.5.8.
+
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.

@@ -8,6 +8,10 @@ Same review, step order: steps now run in dependency order (Roles, Restart, Netw
 
 3.5.5 release preparation (2026-12-02). Write reports lists every report again (#554). Role badges come from a read-only check of what Windows reports, with automatic detection that Help > Settings can turn off (#552, rule 169). Tools in Customize toolbar, rolling stages and the wave board's waves are put in order by dragging a grip, with a drop line, or by the arrow keys on the focused grip; the up and down arrow buttons are gone (#551, rule 171). The published upgrade starts from the signed v3.5.4 executable, SHA-256 eaae3ab5e7dca96ab722a4cd6049fa44f15b04729619cdf666b29c8265beeb2d. Dragging with a real mouse and touch screen on Windows still needs field validation.
 
+## Release preparation for 3.5.23
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on the merged pull request (#641). Not field-validated beyond HV-HOST03's validation report.
+
 ## Release preparation for 3.5.22
 
 Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on each merged pull request (#632, #646, #650). Not field-validated on a real array or cluster.
