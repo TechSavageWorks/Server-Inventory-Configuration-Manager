@@ -162,6 +162,8 @@ async function nativeProcess(exe,args,env){const child=spawn(exe,args,{env,windo
  // Close the automation page before stopping the native host, then launch the
  // same shortcut again to prove its actual post-upgrade launch behavior.
  await page.locator('#tabButtonDiscovery').click();await page.locator('[data-tool="server"]').click();
+ // Since 3.5.15 Servers opens at the server list; What to collect holds the choices.
+ await page.locator('[data-srv-mode="server"]:visible').click();
  await page.locator('#presetCore').click();
  await page.locator('#saveChoicesButton').click();
  await until(async()=>{const s=await state(newURL);return s.collectionPreferences&&s.collectionPreferences.options.inventoryCategories.length===12});
