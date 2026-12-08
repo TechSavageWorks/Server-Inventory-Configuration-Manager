@@ -603,6 +603,7 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 	}
 	key := strings.ToLower(body.Name)
 	stoppedRescan := false
+	trustOwn := false
 retry:
 	r.mu.Lock()
 	if reason, held := r.holds[key]; held {
@@ -699,6 +700,18 @@ claim:
 		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions()}
 		state, resumed, err = local.Open(body.Source, body.Size, body.ChunkSize)
 		sink = local
+		if err == nil {
+			if body.Rescan && state.Passes > 0 && vmReceiverTrustsRecord(local.target, state, body.Owner) {
+				// The same sender wrote every chunk since the record was
+				// saved and nothing has written the file after it: the
+				// record already matches, so a compare of a large disk would
+				// only stall the round (2026-12-08, a paused 2.2 TB copy).
+				trustOwn = true
+			}
+			if body.Owner != "" && local.state != nil && (!body.Rescan || trustOwn || state.Passes == 0) {
+				local.state.Writer = body.Owner
+			}
+		}
 	}
 	if err == nil && state.Complete {
 		// Mark the record unfinished before any chunk lands, so a copy whose
@@ -724,6 +737,11 @@ claim:
 	}
 	session.progress = vmTransfer{ID: id, Kind: "receive", Label: body.Name, Source: body.Source, Target: body.Name, Peer: peer, Size: body.Size,
 		Chunks: len(state.Hashes), Pass: state.Passes + 1, Started: time.Now(), State: "running"}
+	if body.Rescan && trustOwn {
+		body.Rescan = false
+		session.rescanned = true
+		r.log(fmt.Sprintf("%s was last written by this same sender and not changed since; its record already matches the file, so it is not compared again.", body.Name))
+	}
 	if body.Rescan && !raw && state.Passes == 0 {
 		// A copy this receiver has never finished was written only by
 		// rounds through its own record, and no VM can have run from it,
@@ -745,6 +763,13 @@ claim:
 			return
 		}
 		session.rescanning = true
+		local, _ := sink.(*vmLocalSink)
+		if local != nil && local.state != nil {
+			// Until the compare ends the record cannot be trusted: a
+			// stopped compare leaves hashes from before it.
+			local.state.Writer = vmReceiverComparing
+			saveVMCopyState(local.state)
+		}
 		rescanCtx, stop := context.WithCancel(context.Background())
 		session.rescanStop, session.rescanEnded = stop, make(chan struct{})
 		go func() {
@@ -759,6 +784,9 @@ claim:
 			session.rescanning, session.rescanned, session.seen = false, err == nil, time.Now()
 			if err != nil {
 				session.rescanErr = err.Error()
+			} else if local != nil && local.state != nil && body.Owner != "" {
+				local.state.Writer = body.Owner
+				saveVMCopyState(local.state)
 			}
 			session.mu.Unlock()
 			if err == nil {
@@ -1317,3 +1345,32 @@ func (s *vmRemoteSink) Close() error {
 	s.ctx, s.session = saved, ""
 	return err
 }
+
+// vmReceiverTrustsRecord reports whether a copy's record can stand in for a
+// compare the sender asked for: the same sender (owner) wrote it last
+// through this receiver, and the VHDX has not been written after the record
+// was saved (a VM started on the copy, or a receiver stopped mid-write,
+// changes the file later). A failback or a copy written by another job is
+// always compared.
+func vmReceiverTrustsRecord(target string, state *vmCopyState, owner string) bool {
+	if owner == "" || state == nil || state.Updated.IsZero() {
+		return false
+	}
+	// A record saved before writers were recorded is trusted only while a
+	// pass is unfinished: that pass was written by rounds, never by a VM.
+	if state.Writer != owner && (state.Writer != "" || state.Complete) {
+		return false
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return false
+	}
+	return !info.ModTime().After(state.Updated.Add(vmReceiverTrustSlack))
+}
+
+// vmReceiverTrustSlack allows for the file's time being set when the disk
+// closes, just after the record is saved.
+const vmReceiverTrustSlack = 2 * time.Minute
+
+// vmReceiverComparing marks a record whose compare has not finished.
+const vmReceiverComparing = "comparing"
