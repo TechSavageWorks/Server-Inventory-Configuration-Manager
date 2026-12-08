@@ -107,6 +107,10 @@ func hvBuildCheckSettings(plan *hvBuildPlan) error {
 		settings.RemoteDesktop = "on"
 	}
 	settings.TimeZone = strings.TrimSpace(settings.TimeZone)
+	settings.TimeZoneFrom = strings.TrimSpace(settings.TimeZoneFrom)
+	if settings.TimeZone == "" || len(settings.TimeZoneFrom) > 200 {
+		settings.TimeZoneFrom = ""
+	}
 	if settings.TimeZone != "" && !hvBuildTimeZonePattern.MatchString(settings.TimeZone) {
 		return fmt.Errorf("%q is not a Windows time zone name such as Eastern Standard Time", settings.TimeZone)
 	}

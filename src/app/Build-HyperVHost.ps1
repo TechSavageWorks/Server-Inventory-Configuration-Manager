@@ -306,6 +306,7 @@ $readTemplate = {
                 numaSpanning = $(if ($vmHost.NumaSpanningEnabled) { 'on' } else { 'off' })
                 macMin = [string]$vmHost.MacAddressMinimum; macMax = [string]$vmHost.MacAddressMaximum
                 powerPlan = $(try { $p = [string](& powercfg.exe /getactivescheme 2>$null); if ($p -match '([0-9a-fA-F-]{36})') { $Matches[1].ToLower() } else { '' } } catch { '' })
+                timeZone = $(try { [string]([TimeZoneInfo]::Local.Id) } catch { '' })
             }
         } catch { [void]$warnings.Add('Live migration settings: ' + $_.Exception.Message) }
     }
