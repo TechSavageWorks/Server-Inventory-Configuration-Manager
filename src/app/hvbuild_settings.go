@@ -19,7 +19,7 @@ import (
 )
 
 // hvBuildSettingKeys are the plan's suggestion keys for the host settings.
-var hvBuildSettingKeys = []string{"set:migrationAuth", "set:performance", "set:maxMigrations", "set:maxStorageMigrations", "set:enhancedSession", "set:numaSpanning", "set:powerPlan"}
+var hvBuildSettingKeys = []string{"set:migrationAuth", "set:performance", "set:maxMigrations", "set:maxStorageMigrations", "set:enhancedSession", "set:numaSpanning", "set:powerPlan", "set:remoteDesktop"}
 
 // hvBuildMaxSettingsHosts limits how many existing hosts one plan changes.
 const hvBuildMaxSettingsHosts = 16
@@ -32,7 +32,32 @@ var hvBuildTimeZonePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 .()+-]{0,63
 
 // hvBuildRecommendedSettings are the values a new plan starts with.
 func hvBuildRecommendedSettings() hvBuildSettings {
-	return hvBuildSettings{MigrationAuth: "Kerberos", MaxMigrations: 2, MaxStorageMigrations: 2, Performance: "Compression", EnhancedSession: "on", NumaSpanning: "on", PowerPlan: "high"}
+	return hvBuildSettings{MigrationAuth: "Kerberos", MaxMigrations: 2, MaxStorageMigrations: 2, Performance: "Compression", EnhancedSession: "on", NumaSpanning: "on", PowerPlan: "high", RemoteDesktop: "on"}
+}
+
+// hvBuildSuggestRemoteDesktop gives a plan saved before Remote Desktop was
+// a host setting (2026-12-08) the suggested "on", unless the operator chose
+// a value: a plan whose suggestions hold "!set:remoteDesktop" keeps its
+// choice, and so does a plan that already says "on". It reports whether it
+// changed the plan.
+func hvBuildSuggestRemoteDesktop(plan *hvBuildPlan) bool {
+	if plan.Settings.RemoteDesktop != "" {
+		return false
+	}
+	for _, key := range plan.Suggested {
+		if key == "!set:remoteDesktop" {
+			return false
+		}
+	}
+	plan.Settings.RemoteDesktop = "on"
+	keys := []string{}
+	for _, key := range plan.Suggested {
+		if key != "set:remoteDesktop" {
+			keys = append(keys, key)
+		}
+	}
+	plan.Suggested = append(keys, "set:remoteDesktop")
+	return true
 }
 
 func hvBuildOnOff(value string) string {
@@ -75,6 +100,11 @@ func hvBuildCheckSettings(plan *hvBuildPlan) error {
 	settings.NumaSpanning = hvBuildOnOff(settings.NumaSpanning)
 	if settings.PowerPlan != "high" {
 		settings.PowerPlan = ""
+	}
+	if hvBuildOnOff(settings.RemoteDesktop) != "on" {
+		settings.RemoteDesktop = ""
+	} else {
+		settings.RemoteDesktop = "on"
 	}
 	settings.TimeZone = strings.TrimSpace(settings.TimeZone)
 	if settings.TimeZone != "" && !hvBuildTimeZonePattern.MatchString(settings.TimeZone) {
@@ -178,6 +208,9 @@ func hvBuildSettingsSummary(plan hvBuildPlan) string {
 	if s.PowerPlan == "high" {
 		parts = append(parts, "High performance power plan")
 	}
+	if s.RemoteDesktop == "on" {
+		parts = append(parts, "Remote Desktop on")
+	}
 	if s.MACBase != "" {
 		parts = append(parts, "a MAC address range per host from "+s.MACBase)
 	}
@@ -243,6 +276,9 @@ elseif ($active -notmatch $high) {
 }
 `)
 	}
+	if settings.RemoteDesktop == "on" {
+		s.WriteString(hvBuildRemoteDesktopScript)
+	}
 	return s.String()
 }
 
@@ -292,3 +328,22 @@ foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) 
 }
 `, strings.Join(names, ", "), strings.Join(macs, ", "))
 }
+
+// hvBuildRemoteDesktopScript turns on Remote Desktop the way the hands-off
+// answer ISO's FirstBoot.ps1 does (rule 98): connections allowed, Network
+// Level Authentication required and the built-in Remote Desktop firewall
+// rules on, each only where it differs. It never turns Remote Desktop off,
+// adds a firewall rule of its own or restarts anything.
+const hvBuildRemoteDesktopScript = `
+$tsKey = 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
+$deny = (Get-ItemProperty -Path $tsKey -Name 'fDenyTSConnections' -ErrorAction SilentlyContinue).fDenyTSConnections
+$nla = (Get-ItemProperty -Path ($tsKey + '\WinStations\RDP-Tcp') -Name 'UserAuthentication' -ErrorAction SilentlyContinue).UserAuthentication
+$rdpRules = @(Get-NetFirewallRule -Name 'RemoteDesktop-UserMode-In-TCP', 'RemoteDesktop-UserMode-In-UDP' -ErrorAction SilentlyContinue)
+$rdpOff = @($rdpRules | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { [string]$_.Name })
+$rdpDone = $true
+if ($deny -ne 0) { $rdpDone = $false; Plan-Change 'Turn on Remote Desktop' { Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0 -ErrorAction Stop } }
+if ($nla -ne 1) { $rdpDone = $false; Plan-Change 'Require Network Level Authentication for Remote Desktop' { Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 1 -ErrorAction Stop } }
+if ($rdpRules.Count -eq 0) { $rdpDone = $false; Note 'Windows Firewall has no built-in Remote Desktop rules on this computer, so they are left as they are. If Remote Desktop does not answer, allow TCP port 3389 in the firewall that protects it.' }
+elseif ($rdpOff.Count -gt 0) { $rdpDone = $false; Plan-Change ('Allow Remote Desktop through Windows Firewall (' + ($rdpOff -join ', ') + ')') { param($names) Enable-NetFirewallRule -Name $names -ErrorAction Stop } $rdpOff }
+if ($rdpDone) { Met 'Remote Desktop is on, with Network Level Authentication and its firewall rules.' }
+`

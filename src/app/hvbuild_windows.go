@@ -837,6 +837,7 @@ func (a *application) handleHVBuildOpen(response http.ResponseWriter, request *h
 		hvBuildFail(response, http.StatusBadRequest, "That plan is not valid: "+err.Error())
 		return
 	}
+	hvBuildSuggestRemoteDesktop(&plan)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.vmwareBusyLocked() {
