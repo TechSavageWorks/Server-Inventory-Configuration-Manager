@@ -122,7 +122,7 @@ async function fixture(browser,old=false){
  const rollbackCalls=[];
  const customers={names:[],tags:{plans:{},agents:{},servers:{}}},customerCalls=[];
  const support={polls:0,posts:0,running:false};
- const ncCalls=[];const nc={switchVendors:[{id:'procurve',label:'HPE Aruba ProCurve / ArubaOS-Switch'},{id:'ios',label:'Cisco IOS / IOS-XE'}],arrayVendors:[{id:'detect',label:'Detect the array',ready:true,fieldTested:true},{id:'me',label:'Dell PowerVault ME4 / ME5 / HPE MSA',ready:true,fieldTested:false},{id:'pure',label:'Pure Storage FlashArray',ready:false}],switches:[],arrays:[],log:[]};
+ const ncCalls=[];const nc={switchVendors:[{id:'procurve',label:'HPE Aruba ProCurve / ArubaOS-Switch'},{id:'ios',label:'Cisco IOS / IOS-XE'}],arrayVendors:[{id:'detect',label:'Detect the array',ready:true,fieldTested:true},{id:'me',label:'Dell PowerVault ME4 / ME5 / HPE MSA',ready:true,fieldTested:false},{id:'pure',label:'Pure Storage FlashArray',ready:true,fieldTested:false},{id:'unity',label:'Dell Unity',ready:false}],switches:[],arrays:[],log:[]};
  const sqlCalls=[];
  const dcCalls=[];
  const dcFix=dcFixture();
@@ -143,6 +143,13 @@ async function fixture(browser,old=false){
    if(p.endsWith('/state')){send(200,{ok:true,state:nc});return;}
    if(p==='/api/netconn/connect'){if(!data.hostKey){send(400,{error:'not trusted yet',trust:'SHA256:q2Fz0kE7cW1example',state:nc});return;}
     nc.switches=[{host:data.host,vendor:data.vendor,user:data.user,label:'HPE Aruba ProCurve / ArubaOS-Switch',saved:true,readAt:new Date().toISOString(),ports:52,macs:118,lldp:6}];nc.log.push('Switch '+data.host+': 52 ports');send(200,{ok:true,state:nc});return;}
+   if((p==='/api/san/connect'||p==='/api/san/read')&&data.vendor==='pure'){
+    const node='HV2.example.com',iqn='iqn.1991-05.com.microsoft:hv3.example.com',ready=!!nc.pureDone;
+    const snap={array:data.host,vendor:'pure',system:'pure-a',model:'FA-X20R3',firmware:'Purity//FA 6.5.4',transport:'iscsi',controllers:[{name:'CT0',state:'ready'},{name:'CT1',state:'ready'}],ports:[],initiators:[],hosts:[],groups:[{name:'HVCL01',hosts:['hv1','hv2']}],volumes:[{name:'CSV01',sizeBytes:2199023255552,wwn:'624a9370f4252922ade248cf000113e6'}],mappings:[{volume:'CSV01',kind:'group',target:'HVCL01',lun:1}],at:new Date().toISOString()};
+    const st=ready?{label:node,node,state:'ready',text:node+': mapped like the other nodes (HVCL01)',canApply:false}:{label:node,node,state:'nohost',text:node+' has no host on the array yet.',canApply:false,why:'This app does not change Pure Storage FlashArray arrays; make these steps on the array\'s own console, then read it again.',
+     steps:[{kind:'host',text:'Create host '+node+' with initiator '+iqn,command:'purehost create --iqnlist '+iqn+' '+node},{kind:'group',text:'Add host '+node+' to host group HVCL01',command:'purehgroup setattr --addhostlist '+node+' HVCL01'}]};
+    nc.arrays=[{host:data.host,vendor:'pure',user:data.user,label:'Pure Storage FlashArray',detected:'Pure Storage FlashArray (FA-X20R3)',changes:false,saved:true,readAt:new Date().toISOString(),system:'pure-a',model:'FA-X20R3',snapshot:snap,analysis:{clusterHost:'hv1',clusterGroup:'HVCL01',volumes:{CSV01:{use:'cluster',disk:'Cluster Disk 1',via:'via group HVCL01'}},vmwareHosts:[],vmwareGroups:[],nodes:[st]}}];
+    send(200,{ok:true,state:nc,snapshot:snap});return;}
    if(p==='/api/san/connect'){if(!data.thumbprint){send(400,{error:'The array\'s certificate is not trusted by this computer.',trust:'46:81:74:FD:18:AE',state:nc});return;}
     const snap={array:data.host,vendor:'me',system:'ME5-01',model:'ME5024',firmware:'ME5.1.2.0.5',transport:'iscsi',controllers:[{name:'A',address:'192.0.2.36',state:'Operational'},{name:'B',address:'192.0.2.37',state:'Operational'}],ports:[],
      initiators:[{id:'iqn.1991-05.com.microsoft:hv1.example.com',nickname:'hv1-iSCSI',host:'hv1',discovered:true,mapped:true},{id:'iqn.1991-05.com.microsoft:hv2.example.com',nickname:'hv2-iSCSI',host:'hv2',discovered:true,mapped:true},{id:'iqn.1998-01.com.vmware:esx01',host:'esx01',discovered:false,mapped:true}],
@@ -3434,7 +3441,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(()=>!!document.querySelector('#hbLoadBalance'));
   assert(f.ncCalls.some(c=>c.path==='/api/netconn/state'),'the connectors are read when the tool opens');
   assert(await f.page.locator('#ncSwVendor option').count()>=2,'the switch systems are offered');
-  assert(await f.page.locator('#ncSanVendor option[value="pure"]').evaluate(o=>o.disabled),'an array not supported yet cannot be chosen');
+  assert(await f.page.locator('#ncSanVendor option[value="unity"]').evaluate(o=>o.disabled&&o.textContent.includes('(not yet)')),'an array not supported yet cannot be chosen');
+  assert(await f.page.locator('#ncSanVendor option[value="pure"]').evaluate(o=>!o.disabled&&o.textContent.includes('(not field-tested)')),'a family read only from recorded answers says so');
   await f.page.locator('#ncSwHost').fill('core-sw1.example.com');await f.page.locator('#ncSwUser').fill('manager');await f.page.locator('#ncSwPass').fill('sw-secret');
   await f.page.locator('#ncSwConnect').click();await f.page.locator('#ncSwTrust').waitFor({state:'visible'});
   assert((await f.page.locator('#ncSwTrustText').textContent()).includes('SHA256:q2Fz0kE7cW1example'),'the host key is shown before anything is trusted');
@@ -3471,6 +3479,15 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#ncSanStatus').textContent.includes('3 step'));
   const apply=f.ncCalls.at(-1);assert.equal(apply.body.hash,'h1');assert.equal(apply.body.confirm,'Join HVCLU01','the plan\'s name approves the changes');
   assert(!JSON.stringify(f.ncCalls.filter(c=>c.path.endsWith('/state')||c.path.endsWith('/apply'))).includes('secret'),'no password is sent outside the connect request');
+  // A family this app only reads: the steps are a checklist with the console command and Check again.
+  await f.page.locator('#ncSanHost').fill('pure-a.example.com');await f.page.locator('#ncSanVendor').selectOption('pure');await f.page.locator('#ncSanUser').fill('pureuser');await f.page.locator('#ncSanPass').fill('pure-secret');
+  await f.page.locator('#ncSanConnect').click();const pc=f.page.locator('[data-nc-array="pure-a.example.com"]');await pc.waitFor();
+  assert.equal(await pc.locator('[data-nc-prepare]').count(),0,'nothing is offered to change a Pure array');
+  const man=await pc.locator('[data-nc-manual="HV2.example.com"]').textContent();assert(man.includes('purehost create --iqnlist')&&man.includes('purehgroup setattr --addhostlist HV2.example.com HVCL01'),'the checklist names the console commands: '+man);
+  assert((await pc.textContent()).includes('own console'),'the card says where to make the steps');
+  f.state.vmware.hvBuild&&(f.ncCalls.length,null);nc_mark:{const mark=f.ncCalls.length;
+   await pc.getByRole('button',{name:'Check again'}).click();await f.page.waitForFunction(m=>true,mark);
+   await f.page.waitForTimeout(300);assert(f.ncCalls.slice(mark).some(c=>c.path==='/api/san/read'&&c.body.vendor==='pure'),'Check again reads the array again');}
   assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});
  await check('Build Hyper-V hosts: a rebuilt host keeps its ESXi ports by MAC, ports show their address, a VLAN or APIPA mismatch is named and the layout of the next host can be saved first',async()=>{const f=await fixture(browser);hvBuildJoinOverride=JSON.parse(JSON.stringify(hvBuildFieldJoinPlan));hvBuildJoinOverride.switches[0].managementVlan='';hvBuildJoinOverride.existing.managementVlans={SETswitch:'120'};try{

@@ -211,7 +211,7 @@ func TestSANDetectsTheFamilyWithoutAnAccount(t *testing.T) {
 		}
 	}
 	got, err = sanDetect(ctx, strings.TrimPrefix(pure.URL, "https://"), sanThumbOf(t, pure), nil)
-	if err != nil || got.Vendor != "pure" || got.Ready {
+	if err != nil || got.Vendor != "pure" || !got.Ready {
 		t.Fatalf("Pure detection = %+v, %v", got, err)
 	}
 	if len(lines) == 0 || !strings.Contains(lines[0], "GET /api/show/system: HTTP") {
