@@ -106,13 +106,17 @@ const tcScanPrefix = "SIMM-TCSCAN "
 // this computer, "Write-Output (%s)" through remoting).
 func tcScanScript(report string) string {
 	var s strings.Builder
-	s.WriteString("$ErrorActionPreference = 'Stop'\nImport-Module Hyper-V\n$out = @()\n")
+	s.WriteString("$ErrorActionPreference = 'Stop'\nImport-Module Hyper-V\n$out = @()\n$all = @()\n")
 	s.WriteString("foreach ($vm in @(Hyper-V\\Get-VM)) {\n")
 	s.WriteString("  $cps = @(Hyper-V\\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | ForEach-Object { @{ id = [string]$_.Id; name = [string]$_.Name; created = $_.CreationTime.ToUniversalTime().ToString('o'); type = [string]$_.SnapshotType } })\n")
 	s.WriteString("  $av = @(Hyper-V\\Get-VMHardDiskDrive -VM $vm -ErrorAction SilentlyContinue | Where-Object { [string]$_.Path -like '*.avhdx' } | ForEach-Object { [string]$_.Path })\n")
+	s.WriteString("  $all += [string]$vm.Id\n")
 	s.WriteString("  if ($cps.Count -gt 0 -or $av.Count -gt 0) { $out += @{ id = [string]$vm.Id; name = [string]$vm.Name; state = [string]$vm.State; checkpoints = $cps; avhdx = $av } }\n")
 	s.WriteString("}\n")
-	fmt.Fprintf(&s, report+"\n", "'"+tcScanPrefix+"' + (@{ computer = $env:COMPUTERNAME; vms = $out } | ConvertTo-Json -Depth 5 -Compress)")
+	// The failover cluster's Up nodes, read only, so one scan of any node
+	// reaches every node a clustered VM may have moved to.
+	s.WriteString("$nodes = @()\ntry { if (Get-Command -Module FailoverClusters -Name Get-ClusterNode -ErrorAction SilentlyContinue) { $nodes = @(FailoverClusters\\Get-ClusterNode -ErrorAction Stop | Where-Object { [string]$_.State -eq 'Up' } | ForEach-Object { [string]$_.Name }) } } catch { $nodes = @() }\n")
+	fmt.Fprintf(&s, report+"\n", "'"+tcScanPrefix+"' + (@{ computer = $env:COMPUTERNAME; vms = $out; all = $all; nodes = $nodes; listed = $true } | ConvertTo-Json -Depth 5 -Compress)")
 	return s.String()
 }
 
@@ -134,6 +138,11 @@ type tcScanVM struct {
 type tcScanAnswer struct {
 	Computer string           `json:"computer"`
 	VMs      dxList[tcScanVM] `json:"vms"`
+	// All lists every VM on the computer and Listed says it was read, so
+	// a record of a VM no computer holds can be closed (rule 184).
+	All    dxList[string] `json:"all"`
+	Nodes  dxList[string] `json:"nodes"`
+	Listed bool           `json:"listed"`
 }
 
 func tcParseScan(lines []string) (tcScanAnswer, bool) {
@@ -174,6 +183,9 @@ type tcScanView struct {
 	Errors    map[string]string `json:"errors,omitempty"`
 	Findings  []tcFinding       `json:"findings"`
 	Running   bool              `json:"running,omitempty"`
+	// Nodes are the cluster nodes the computers read named, so the next
+	// scan and every owner lookup reach them too.
+	Nodes []string `json:"nodes,omitempty"`
 }
 
 // tcScanResult is what tcJudgeScan works out: the view, checkpoints to
@@ -182,6 +194,8 @@ type tcScanResult struct {
 	View  tcScanView
 	Adopt []tcRecord
 	Gone  []string
+	// GoneWhy says, per record in Gone, why it is closed.
+	GoneWhy map[string]string
 }
 
 // tcJudgeScan turns the answers into findings. known maps the Hyper-V IDs
@@ -195,20 +209,48 @@ func tcJudgeScan(answers []tcScanAnswer, errs map[string]string, records []tcRec
 	warn := time.Duration(warnHours) * time.Hour
 	byCp := map[string]tcRecord{}
 	for _, r := range records {
-		if r.CheckpointID != "" {
-			byCp[strings.ToLower(r.CheckpointID)] = r
+		if r.CheckpointID == "" {
+			continue
+		}
+		// The newest kept record of a checkpoint owns it.
+		key := strings.ToLower(r.CheckpointID)
+		if prev, ok := byCp[key]; !ok || (tcKeptState(r.State) && (!tcKeptState(prev.State) || r.Created.After(prev.Created))) {
+			byCp[key] = r
 		}
 	}
-	res := tcScanResult{View: tcScanView{At: now.UTC(), Errors: errs, Findings: []tcFinding{}}}
+	res := tcScanResult{View: tcScanView{At: now.UTC(), Errors: errs, Findings: []tcFinding{}}, GoneWhy: map[string]string{}}
 	seenVM := map[string]map[string]bool{}
+	allVM := map[string]bool{}
+	complete := len(errs) == 0 && len(answers) > 0
+	seenCp := map[string]bool{}
+	seenNode := map[string]bool{}
 	for _, answer := range answers {
 		res.View.Computers = append(res.View.Computers, answer.Computer)
+		if !answer.Listed {
+			complete = false
+		}
+		for _, id := range answer.All {
+			allVM[strings.ToLower(id)] = true
+		}
+		for _, node := range answer.Nodes {
+			if node = strings.TrimSpace(node); node != "" && !seenNode[strings.ToLower(node)] {
+				seenNode[strings.ToLower(node)] = true
+				res.View.Nodes = append(res.View.Nodes, node)
+			}
+		}
 		for _, vm := range answer.VMs {
 			vmKey := strings.ToLower(vm.ID)
+			allVM[vmKey] = true
 			if seenVM[vmKey] == nil {
 				seenVM[vmKey] = map[string]bool{}
 			}
 			for _, cp := range vm.Checkpoints {
+				// A clustered VM read through two nodes is one finding.
+				cpKey := vmKey + "|" + strings.ToLower(cp.ID)
+				if seenCp[cpKey] {
+					continue
+				}
+				seenCp[cpKey] = true
 				seenVM[vmKey][strings.ToLower(cp.ID)] = true
 				f := tcFinding{Computer: answer.Computer, VM: vm.Name, VMID: vm.ID, VMState: vm.State, CheckpointID: cp.ID, Name: cp.Name, Type: cp.Type, AVHDX: []string(vm.AVHDX)}
 				if t, err := time.Parse(time.RFC3339, cp.Created); err == nil {
@@ -256,14 +298,37 @@ func tcJudgeScan(answers []tcScanAnswer, errs map[string]string, records []tcRec
 	}
 	// A kept record whose VM was found without its checkpoint: removed
 	// outside this application.
+	// A record never invents a checkpoint: a record whose checkpoint the
+	// read does not find is closed, whatever VM it names.
+	newest := map[string]tcRecord{}
 	for _, r := range records {
 		if !tcKeptState(r.State) || r.CheckpointID == "" {
 			continue
 		}
-		if cps, ok := seenVM[strings.ToLower(r.HyperVID)]; ok && !cps[strings.ToLower(r.CheckpointID)] {
-			res.Gone = append(res.Gone, r.ID)
+		key := strings.ToLower(r.HyperVID) + "|" + strings.ToLower(r.CheckpointID)
+		if prev, ok := newest[key]; !ok || r.Created.After(prev.Created) {
+			newest[key] = r
 		}
 	}
+	for _, r := range records {
+		if !tcKeptState(r.State) || r.CheckpointID == "" {
+			continue
+		}
+		vmKey := strings.ToLower(r.HyperVID)
+		key := vmKey + "|" + strings.ToLower(r.CheckpointID)
+		switch {
+		case newest[key].ID != r.ID:
+			res.Gone = append(res.Gone, r.ID)
+			res.GoneWhy[r.ID] = "Another record names the same checkpoint; this one is closed so it is counted once."
+		case allVM[vmKey] && !seenVM[vmKey][strings.ToLower(r.CheckpointID)]:
+			res.Gone = append(res.Gone, r.ID)
+			res.GoneWhy[r.ID] = "Already gone: the VM no longer has this checkpoint."
+		case complete && !allVM[vmKey] && tcHostWasRead(r.Host, res.View.Computers):
+			res.Gone = append(res.Gone, r.ID)
+			res.GoneWhy[r.ID] = "Already gone: no Hyper-V host read has this VM any more (" + strings.Join(tcSortedCopy(res.View.Computers), ", ") + ")."
+		}
+	}
+	sort.Strings(res.View.Nodes)
 	sort.SliceStable(res.View.Findings, func(i, j int) bool {
 		rank := map[string]int{hvCheckFail: 0, hvCheckWarn: 1, hvCheckPass: 2}
 		a, b := res.View.Findings[i], res.View.Findings[j]
@@ -337,4 +402,24 @@ func init() {
 		view, _ := in.Sources[tcCheckSource].(*tcScanView)
 		return tcCheckResults(view, in.Now)
 	}})
+}
+
+func tcSortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+// tcHostWasRead says the record's host, or this computer for "", was among
+// the computers the scan read, so a VM missing there really left it.
+func tcHostWasRead(host string, computers []string) bool {
+	if strings.TrimSpace(host) == "" {
+		return len(computers) > 0
+	}
+	for _, c := range computers {
+		if mbSameNode(c, host) {
+			return true
+		}
+	}
+	return false
 }
