@@ -156,8 +156,12 @@ type hvBuildOutput struct {
 	Hash     string    `json:"hash"`
 	Refused  string    `json:"refused"`
 	Error    string    `json:"error"`
-	Report   string    `json:"report"`
-	Restart  bool      `json:"restart"`
+	// ErrorDetail and ErrorCode are Windows' own text and code of the
+	// failed change, shown under the plain Error.
+	ErrorDetail string `json:"errorDetail,omitempty"`
+	ErrorCode   string `json:"errorCode,omitempty"`
+	Report      string `json:"report"`
+	Restart     bool   `json:"restart"`
 	// StorageReport and StorageWarnings are the Storage tests on the plan's
 	// test disk, kept apart from the main validation.
 	StorageReport   string    `json:"storageReport"`
@@ -200,6 +204,10 @@ type hvBuildStepResult struct {
 	// Auto says the application previewed this step by itself after an
 	// earlier step was applied.
 	Auto bool `json:"auto,omitempty"`
+	// LastApply is the apply this preview followed by itself: after a
+	// failed apply it lists what was done, what failed and what did not run,
+	// while the preview says what is left to retry.
+	LastApply *hvBuildStepResult `json:"lastApply,omitempty"`
 	// Approved holds the change hash of each computer from the preview.
 	Approved map[string]string `json:"-"`
 	// CheckPhase and CheckWorst are the built-in checks run with this
@@ -1502,8 +1510,11 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		// After an apply, the step and the step after it are previewed again
 		// by themselves (changing nothing), so "Waits for step N" and the
 		// next step's changes are current without a click.
-		if apply && !result.Failed && runErr == nil {
-			a.hvBuildFollowUp(ctx, plan, revision, step, input.Recheck, user, password, keys)
+		// After a failed apply the step alone is previewed again (read only),
+		// so what is left shows as "Retry remaining changes (N)" with fresh
+		// notes, and the failed apply stays beside it.
+		if apply && runErr == nil {
+			a.hvBuildFollowUp(ctx, plan, revision, step, input.Recheck, user, password, keys, result)
 		}
 		a.finishVMwareAction(idle, message)
 	}()
@@ -1512,18 +1523,12 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 
 // hvBuildFollowUp previews the applied step and the next step of the plan
 // again, quietly, and keeps their results. It only previews.
-func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, revision string, applied hvBuildStepInfo, recheck string, user, password string, keys hvBuildKeys) {
+func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, revision string, applied hvBuildStepInfo, recheck string, user, password string, keys hvBuildKeys, appliedResult *hvBuildStepResult) {
 	steps := hvBuildSteps(plan)
-	targets := []hvBuildStepInfo{}
-	for index, step := range steps {
-		if step.ID == applied.ID {
-			targets = append(targets, step)
-			if index+1 < len(steps) {
-				targets = append(targets, steps[index+1])
-			}
-		}
-	}
-	if hvBuildISCSIStepNode(applied.ID)+hvBuildISCSIDedupeNode(applied.ID) != "" {
+	targets := hvBuildFollowUpTargets(steps, applied.ID, appliedResult != nil && appliedResult.Failed)
+	if appliedResult != nil && appliedResult.Failed {
+		// Only the failed step: the steps after it wait for it.
+	} else if hvBuildISCSIStepNode(applied.ID)+hvBuildISCSIDedupeNode(applied.ID) != "" {
 		// The per-node iSCSI service step: the storage step is next.
 		for _, step := range steps {
 			if step.ID == "storage" {
@@ -1531,7 +1536,9 @@ func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, rev
 			}
 		}
 	}
-	targets = hvBuildAddRecheck(steps, targets, recheck)
+	if appliedResult == nil || !appliedResult.Failed {
+		targets = hvBuildAddRecheck(steps, targets, recheck)
+	}
 	for _, step := range targets {
 		if ctx.Err() != nil || step.Missing != "" {
 			continue
@@ -1559,6 +1566,11 @@ func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, rev
 		}
 		hvBuildSummarize(result)
 		result.Auto = true
+		if step.ID == applied.ID && appliedResult != nil {
+			kept := *appliedResult
+			kept.LastApply = nil
+			result.LastApply = &kept
+		}
 		a.mu.Lock()
 		if a.hvBuild.plan != nil && hvBuildRevision(*a.hvBuild.plan) == revision {
 			if a.hvBuild.results == nil {
