@@ -6221,7 +6221,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function renderHvBuild(state){
     var s=hbState();if(!s){return;}
-    if(s.serial!==hbSerial){hbSerial=s.serial;if(!hbDirty){hbPlan=hbClone(s.plan);}if(byId('tabHvBuild').classList.contains('active')||!byId('hbEditor').childNodes.length){hbRenderEditor();}else{byId('hbEditor').setAttribute('data-stale','1');}}
+    if(s.serial!==hbSerial){hbSerial=s.serial;if(!hbDirty){hbPlan=hbClone(s.plan);}if(byId('hbConnectors')&&byId('hbConnectors').open){ncLoad();}if(byId('tabHvBuild').classList.contains('active')||!byId('hbEditor').childNodes.length){hbRenderEditor();}else{byId('hbEditor').setAttribute('data-stale','1');}}
     var inventoryKey=vmInventory?(vmInventory.server||'')+':'+(((vmwareState()||{}).inventorySerial)||0):'';
     if(inventoryKey!==hbInventoryKey){hbInventoryKey=inventoryKey;if(!hbPlan){byId('hbEditor').setAttribute('data-stale','1');}}
     if(byId('hbEditor').getAttribute('data-stale')&&byId('tabHvBuild').classList.contains('active')){byId('hbEditor').removeAttribute('data-stale');hbRenderEditor();}
