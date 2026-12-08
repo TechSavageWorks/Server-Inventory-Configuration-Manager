@@ -3169,7 +3169,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
   const hb=f.state.vmware.hvBuild,at=new Date().toISOString();
-  assert(await f.page.locator('[data-hb-verify="storage"]').isDisabled(),'Verify is off where no check applies');
+  {const vs=f.page.locator('[data-hb-verify="storage"]');const dis=await vs.isDisabled(),tt=await vs.getAttribute('title');assert(!dis&&String(tt).includes('reads the computers again'),'Verify works where no check applies: '+dis+' '+tt);}
   hb.checkCatalog=[{id:'identity',number:1,title:'Computer identity',gates:[{step:'read',phase:'pre'},{step:'hostsettings',phase:'post'}]},{id:'iscsi-name',number:3,title:'iSCSI initiator',gates:[{step:'storage',phase:'pre'}]},{id:'disks',number:9,title:'Each SAN disk seen once',gates:[{step:'storage',phase:'post'}]}];
   hb.checkFixes={iscsiservice:{id:'iscsiservice',title:'Start the iSCSI service on this node',kind:'step',step:'iscsiservice:%s'},timezone:{id:'timezone',title:'Use this time zone and preview Host settings',kind:'step',step:'hostsettings'},guidance:{id:'guidance',title:'What to do',kind:'guidance'}};
   const r=(o)=>Object.assign({at,evidence:[]},o);
@@ -3183,7 +3183,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
     r({id:'disks',number:9,title:'Each SAN disk seen once',target:'HV2',item:'ARRAY LUN 4 TB',status:'fail',expected:'Seen once',actual:'Seen 2 times (disks 1, 2)',fixId:'guidance',evidence:['Windows shows one disk per path, so MPIO is not claiming it.']})]}}};
   hb.serial++;
   await f.page.waitForFunction(()=>/Blocked by a check/.test(document.querySelector('[data-hb-step="storage"]').textContent));
-  assert(await f.page.locator('[data-hb-verify="storage"]').isEnabled(),'a step with checks can be verified');assert(await f.page.locator('[data-hb-verify="roles"]').isDisabled());
+  assert(await f.page.locator('[data-hb-verify="storage"]').isEnabled(),'a step with checks can be verified');assert(await f.page.locator('[data-hb-verify="roles"]').isEnabled(),'Verify works on every step');
   const reason=await f.page.locator('[data-hb-reason="storage"]').textContent();assert(reason.includes('Stopped, Manual')&&reason.includes('Running, starts automatically'),'the row says what failed: '+reason);
   const table=f.page.locator('[data-hb-checks="storage"]');await table.waitFor();
   assert((await table.textContent()).includes('Windows Server installs MSiSCSI stopped'),'evidence of a failure is shown');
@@ -3496,6 +3496,22 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert((await f.page.locator('#migrateDialog').textContent()).includes('Set the time zone to Eastern Standard Time'),'the approval lists the fix');
   await f.page.locator('#migrateConfirmInput').fill(hb.plan.name);await f.page.locator('#migrateConfirmButton').click();
   const ap=vmwareCalls(f,'hvbuild/apply').at(-1).body;assert.equal(ap.step,'hostsettings');assert.equal(ap.recheck,'compare','Compare is checked again after the apply');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ // 2026-12-08, MCHC after HV-HOST03 joined: the join step's own preview said
+ // "Already a member" yet it showed "Waits for step 7" with Verify greyed out.
+ await check('Build Hyper-V hosts: a step a live read confirms is Done whatever earlier steps say, and Verify works on every step',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbSuggest').click();
+  await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
+  const hb=f.state.vmware.hvBuild;const now=new Date().toISOString();
+  hb.results={validate:{step:'validate',revision:hb.revision,mode:'preview',at:now,changes:1,approvable:true,runs:[{computer:'.',ok:true,output:{changes:['Run cluster validation'],notes:[],blocks:[],warnings:['Updates pending reboot on HV1'],hash:'a'.repeat(64)}}]},
+   cluster:{step:'cluster',revision:hb.revision,mode:'preview',at:now,changes:0,approvable:false,runs:[{computer:'.',ok:true,output:{changes:[],notes:[],met:['Already a member: HV2 is a node of cluster HVCLU01'],blocks:[]}}]}};hb.serial++;
+  await f.page.waitForFunction(()=>{const c=document.querySelector('[data-hb-step="cluster"] .run-chip');return c&&c.textContent==='Done';});
+  assert(!(await f.page.locator('[data-hb-step="cluster"]').textContent()).includes('Waits for step'),'a confirmed step does not wait for an earlier one');
+  assert((await f.page.locator('[data-hb-step="validate"] .run-chip').textContent()).includes('to review'),'the earlier step keeps its own status');
+  assert(!(await f.page.locator('[data-hb-verify="cluster"]').isDisabled()),'Verify is enabled on the confirmed step');
+  for(const id of ['csv','quorum','clusternetworks','localtools']){if(await f.page.locator('[data-hb-verify="'+id+'"]').count()){assert(!(await f.page.locator('[data-hb-verify="'+id+'"]').isDisabled()),'Verify is enabled on '+id+' even while it waits');}}
+  assert(await f.page.locator('[data-hb-apply="csv"]').isDisabled(),'a step that waits still cannot be applied');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Build Hyper-V hosts: a joining node matches the existing node\'s adapter settings and names its spare port the same way',async()=>{const f=await fixture(browser);hvBuildJoinOverride=JSON.parse(JSON.stringify(hvBuildFieldJoinPlan));const ex=hvBuildJoinOverride.existing;ex.adapters.push({name:'LM-2',role:'unused',speedMb:1000});ex.adapterSettings=[{name:'NIC1',jumbo:9014,mtu:9000,dhcp:false,hasIp:false,switch:true},{name:'LM-2',jumbo:9014,mtu:9000,dhcp:false,hasIp:false},{name:'Mgmt',jumbo:-1,dhcp:true,hasIp:true,gateway:true}];try{

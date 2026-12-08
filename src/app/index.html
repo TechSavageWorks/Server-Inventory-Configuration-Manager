@@ -6000,7 +6000,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function hbFirstBlock(result){var t='';vmArr(result&&result.runs).forEach(function(r){if(!t&&r.error){t=r.error;}var o=r.output;if(!t&&o){t=vmArr(o.blocks)[0]||o.error||o.refused||'';}});return t;}
   // hbWaits is the first earlier step this one needs that is not done yet,
   // with a one-line reason.
-  function hbWaits(step,s){var steps=vmArr(s.steps),found=null;vmArr(step.depends).forEach(function(id){if(found){return;}var idx=-1;steps.forEach(function(x,i){if(x.id===id){idx=i;}});if(idx<0){return;}var r=s.results&&s.results[id];if(!hbStepDone(r,s)){var dep=steps[idx],why=hbFirstBlock(r);
+  function hbWaits(step,s){var steps=vmArr(s.steps),found=null;
+    // A step a live read already confirms (no changes, no blocks) is Done,
+    // whatever the earlier steps say: dependencies gate Approve and apply only.
+    if(hbStepDone(s.results&&s.results[step.id],s)){return null;}
+   vmArr(step.depends).forEach(function(id){if(found){return;}var idx=-1;steps.forEach(function(x,i){if(x.id===id){idx=i;}});if(idx<0){return;}var r=s.results&&s.results[id];if(!hbStepDone(r,s)){var dep=steps[idx],why=hbFirstBlock(r);
       if(!why){why=!r||r.revision!==s.revision?'not checked yet':(r.mode==='preview'&&r.changes>0?r.changes+' change'+(r.changes===1?'':'s')+' not applied yet':(r.mode==='apply'?'applied, preview it to confirm':'not done'));}found={n:idx+1,title:dep.title,reason:why};}});
     if(!found&&step.id==='validate'){var cb=hbCompareBlock(s);if(cb){var ci=-1;steps.forEach(function(x,i){if(x.id==='compare'){ci=i;}});found={n:ci+1,title:ci>=0?steps[ci].title:'Compare',reason:hbFindingShort(cb),finding:cb,text:'Validate is waiting on: '+hbFindingShort(cb)+(cb.owner?'. Fix it in '+hbOwnerTitle(cb.owner,s)+'.':'. See Compare.')};return found;}}
     if(found){var own=hbFirstBlock(s.results&&s.results[step.id]);if(own){found.reason=own.replace(/^Install roles first:\s*/,'').replace(/^Waits for step \d+ \([^)]*\):\s*/,'');}}return found;}
@@ -6222,7 +6226,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var row=el('div','hb-actions'),pv=hbButton(hbDirty?'Save and preview':'Preview','',function(){hbPreview(step.id);});pv.setAttribute('data-hb-preview',step.id);pv.disabled=locked||(!!step.missing&&!hbDirty);row.appendChild(pv);
       var ok=!!(result&&result.mode==='preview'&&result.approvable&&result.revision===s.revision&&!hbDirty);
       var ap=hbButton('Approve and apply\u2026','',function(){hbApply(step,result,s);},'primary-button');ap.setAttribute('data-hb-apply',step.id);ap.disabled=locked||!ok;row.appendChild(ap);
-      var vf=hbButton(s.verifying&&s.verifyStep===step.id?'Verifying\u2026':'Verify','',function(){hbVerify(step.id);});vf.setAttribute('data-hb-verify',step.id);vf.disabled=!!s.verifying||!hbCheckGated(s,step.id)||!!(s.live);if(!hbCheckGated(s,step.id)){vf.title='No built-in check applies to this step.';}row.appendChild(vf);
+      var vf=hbButton(s.verifying&&s.verifyStep===step.id?'Verifying\u2026':'Verify','',function(){if(hbCheckGated(s,step.id)){hbVerify(step.id);}else{hbPreview(step.id);}});vf.setAttribute('data-hb-verify',step.id);vf.disabled=!!s.verifying||!!(s.live);if(!hbCheckGated(s,step.id)){vf.title='No built-in check covers this step, so Verify reads the computers again and shows whether the step is done. It changes nothing.';}row.appendChild(vf);
       if(result&&result.reportPath){row.appendChild(hbButton('Open validation report','',function(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}));}
       if(result&&result.storageReportPath){row.appendChild(hbButton('Open storage test report','',function(){request('POST','/api/open',{kind:'hvbuildstoragereport'},function(err){if(err){notice(err,true);}});}));}
       li.appendChild(row);
