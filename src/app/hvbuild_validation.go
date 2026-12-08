@@ -453,14 +453,16 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 		// row for the test itself so the failure blocks the join, unless every
 		// message is one that is expected before the join.
 		if test.Result == hvValFailed {
-			accounted := false
+			hasFail, allExpected := false, true
 			for _, message := range problems {
-				if message.Level == hvValLevelFail || hvValCLIUSRRe.MatchString(message.Text) || hvValNotMemberRe.MatchString(message.Text) {
-					accounted = true
-					break
+				if message.Level == hvValLevelFail {
+					hasFail = true
+				}
+				if !hvValCLIUSRRe.MatchString(message.Text) && !hvValNotMemberRe.MatchString(message.Text) {
+					allExpected = false
 				}
 			}
-			if !accounted {
+			if !hasFail && !allExpected {
 				queue = append(queue, pending{key: "test:" + test.Name, test: test})
 			}
 		}
