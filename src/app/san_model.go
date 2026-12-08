@@ -853,7 +853,21 @@ func sanAccessDifferences(snap sanSnapshot, ref sanHost, initiators []string) []
 	if !ok {
 		return nil
 	}
-	return sanMappingDifferences(snap, host, sanEffective(snap, ref), "the other nodes")
+	want := sanEffective(snap, ref)
+	if ref.Group != "" && strings.EqualFold(host.Group, ref.Group) {
+		// Check 11's rule: a volume only the existing node's own host map
+		// gives is that host's private access, not what the cluster shares,
+		// so a node in the group is not blocked for lacking it.
+		access := sanEffectiveAccess(snap, ref)
+		for v := range want {
+			if a := access[v]; a.Group == "" && a.Direct {
+				if _, ok := sanEffective(snap, host)[v]; !ok {
+					delete(want, v)
+				}
+			}
+		}
+	}
+	return sanMappingDifferences(snap, host, want, "the other nodes")
 }
 
 // sanMappingDifferences compares what a host sees with what the existing

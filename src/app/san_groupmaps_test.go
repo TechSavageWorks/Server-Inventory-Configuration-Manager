@@ -188,3 +188,24 @@ func TestSANParsesGroupMapsFromOtherFirmwareShapes(t *testing.T) {
 		t.Fatalf("unreadable maps note = %v", snap.Notes)
 	}
 }
+
+// A volume only the existing node's own host map gives is its private access:
+// a joining node already in the group is ready on the card, as check 11 says
+// it is only a warning, and nothing is planned to copy it.
+func TestSANCardTreatsAReferenceOnlyHostMapAsNotRequired(t *testing.T) {
+	snap := sanJoinedHost03(sanGoldenME4())
+	snap.Volumes = append(snap.Volumes, sanVolume{Name: "HV-HOST01-SCRATCH", SizeBytes: 100 << 30})
+	snap.Mappings = append(snap.Mappings, sanMapping{Volume: "HV-HOST01-SCRATCH", Kind: "host", Target: "HV-HOST01", LUN: 9, Access: "read-write", Ports: "0,1,2,3"})
+	an := sanAnalyze(snap, sanGoldenContext())
+	if an.Nodes[0].State != "ready" || len(an.Nodes[0].Steps) != 0 {
+		t.Fatalf("joining node with a reference-only host map = %+v", an.Nodes[0])
+	}
+	if r := sanGroupCheck(t, snap, sanCheckSource{}, nil); r.Status != hvCheckWarn {
+		t.Fatalf("check 11 = %+v", r)
+	}
+	// A group volume the node does not see still blocks.
+	snap.Mappings = append(snap.Mappings, sanMapping{Volume: "HV-CSV01", Kind: "host", Target: "HV-HOST03", LUN: 5, Access: "read-write", Ports: "0,1,2,3"})
+	if an := sanAnalyze(snap, sanGoldenContext()); an.Nodes[0].State != "blocked" {
+		t.Fatalf("a different group volume mapping must still block: %+v", an.Nodes[0])
+	}
+}
