@@ -14182,7 +14182,17 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(l.running){folder.value=l.folder||'';folder.readOnly=true;note.textContent='The receiver here is running and saves every copy in this folder, each server\'s disks named after it. To use another folder, stop it in Receive and send disks while nothing is being received.';}
     else{folder.readOnly=false;if(!trimText(folder.value)){folder.value=l.defaultFolder||'';}note.textContent='The receiver here starts when you save and keeps this folder for every job. Choose a Cluster Shared Volume folder if the new VMs will be highly available.';}
     byId(prefix==='rp'?'rpLocalBrowse':'asJobBrowse').disabled=!!l.running;
+    // A computer that is not a Hyper-V host keeps the copies on its Windows
+    // drive by itself (rule 199): no folder to fill in unless asked for.
+    var row=folder.closest('.vm-field'),auto=!l.hyperV&&!rpFolderOpen[prefix];
+    row.classList.toggle('hidden',auto);
+    if(auto){
+      var where=trimText(folder.value)||l.defaultFolder||'';
+      note.textContent=(l.running?'The copies are kept in ':'The copies will be kept in ')+where+', on the drive Windows runs from. ';
+      if(!l.running){var other=el('button','link-button','Use another folder');other.type='button';other.setAttribute('data-rp-folder-open',prefix);other.addEventListener('click',function(){rpFolderOpen[prefix]=true;rpLocalTexts(prefix,info);folder.focus();});note.appendChild(other);}
+    }
   }
+  var rpFolderOpen={};
   function rpSetTarget(which){
     var local=which==='local';byId('rpTargetLocal').checked=local;byId('rpTargetRemote').checked=!local;
     byId('rpLocalBox').classList.toggle('hidden',!local);byId('rpRemoteBox').classList.toggle('hidden',local);
