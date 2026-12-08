@@ -375,6 +375,18 @@ var sanTitleWords = []struct{ Word, Vendor string }{
 // sanDetect finds the family of the array at host with requests that send
 // no account. The certificate is checked as for a read: an unknown one
 // stops detection so the operator can check and trust it first.
+// errSANNotReached says detection got no HTTPS answer at all from the
+// address, as opposed to an answer it could not recognise.
+var errSANNotReached = errors.New("no answer")
+
+type sanNotReached struct{ host string }
+
+func (e sanNotReached) Error() string {
+	return e.host + " did not answer on HTTPS (port 443); check the address is the array's management address"
+}
+
+func (e sanNotReached) Unwrap() error { return errSANNotReached }
+
 func sanDetect(ctx context.Context, host, thumbprint string, log func(string)) (sanDetected, error) {
 	name := host
 	if h, _, err := net.SplitHostPort(host); err == nil {
@@ -411,7 +423,7 @@ func sanDetect(ctx context.Context, host, thumbprint string, log func(string)) (
 		}
 	}
 	if !reached {
-		return sanDetected{}, fmt.Errorf("%s did not answer on HTTPS (port 443); check the address is the array's management address", host)
+		return sanDetected{}, sanNotReached{host}
 	}
 	if status, body, err := call.once(ctx, http.MethodGet, "/", nil, nil); err == nil && status < 500 {
 		page := strings.ToLower(string(body))

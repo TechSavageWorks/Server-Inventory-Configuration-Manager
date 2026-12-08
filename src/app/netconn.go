@@ -552,6 +552,12 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	case derr == nil && found.Vendor != vendor:
 		picked, _ := sanAdapterByID(vendor)
 		return connAnswer{Error: "You picked " + picked.Label + ", but " + host + " answers as " + found.Label + ". Pick Detect the array, or the right family."}
+	case derr != nil && vendor == sanDetectID && errors.Is(derr, errSANNotReached) && saved.Vendor != "" && len(saved.Alternates) > 0:
+		// A saved array whose address does not answer: read it as the
+		// family saved, so its other controllers are tried, each with its
+		// own trusted certificate.
+		vendor = saved.Vendor
+		m.logLine("Detection: " + host + " did not answer; trying this array's other controllers")
 	case derr != nil && vendor == sanDetectID:
 		m.logLine("Detection: " + derr.Error())
 		return connAnswer{Error: derr.Error()}

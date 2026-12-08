@@ -118,3 +118,56 @@ func TestSANPrepareUsesTheControllerThatAnswers(t *testing.T) {
 		t.Fatalf("the controller that answered last must be tried first: %q %v %d", from, err, len(reads))
 	}
 }
+
+// With Detect the array picked (the default), a saved array whose typed
+// address does not answer still reaches its other controller: the
+// certificate is offered for that controller, and the read goes through it.
+// An address that answers but is not recognised still stops at detection.
+func TestSANDetectFallsBackToTheOtherControllerOfASavedArray(t *testing.T) {
+	const primary, alt, altThumb = "192.0.2.37", "192.0.2.36", "AA:BB:CC"
+	m := newConnManager(t.TempDir()+"/connectors.json", &connMemoryStore{})
+	m.settings.Arrays = []connArray{{Host: primary, Vendor: "me", User: "manage", Thumbprint: "PRIMARY", Alternates: []string{alt}}}
+	if err := m.store.Save("san", primary, "manage", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	m.detect = func(ctx context.Context, host, thumbprint string, log func(string)) (sanDetected, error) {
+		return sanDetected{}, sanNotReached{host}
+	}
+	m.openArray = func(a connArray, password string) (sanArray, error) {
+		return sanAltFake{read: func() (sanSnapshot, error) {
+			switch {
+			case a.Host == primary:
+				return sanSnapshot{}, &sanCallError{Call: "GET /api/show/system", Err: errors.New("could not be reached")}
+			case a.Thumbprint != altThumb:
+				return sanSnapshot{}, &vmCertificateError{Thumbprint: altThumb, Reason: "unknown authority"}
+			}
+			return sanSnapshot{Vendor: "me", System: "ME4012"}, nil
+		}}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	answer := m.serve(ctx, "/api/san/connect", connRequest{Host: primary, Vendor: sanDetectID})
+	if answer.OK || answer.Trust != altThumb || answer.TrustHost != alt {
+		t.Fatalf("detection must not stop the saved array's other controller: %+v", answer)
+	}
+	answer = m.serve(ctx, "/api/san/connect", connRequest{Host: primary, Vendor: sanDetectID, Thumbprint: altThumb, TrustHost: alt})
+	if !answer.OK || answer.Snapshot == nil {
+		t.Fatalf("connect through the trusted other controller = %+v", answer)
+	}
+	if got := m.settings.Arrays[0]; got.Vendor != "me" || got.Thumbprint != "PRIMARY" || got.Thumbprints[alt] != altThumb {
+		t.Fatalf("the saved family and pins must stay as they were: %+v", got)
+	}
+
+	// An array never saved has no other controllers to try.
+	if fresh := m.serve(ctx, "/api/san/connect", connRequest{Host: "198.51.100.5", Vendor: sanDetectID, User: "manage", Password: "secret"}); fresh.OK || !strings.Contains(fresh.Error, "did not answer on HTTPS") {
+		t.Fatalf("an unsaved address that does not answer must say so: %+v", fresh)
+	}
+	// An address that answers but is not recognised still stops at detection.
+	m.detect = func(ctx context.Context, host, thumbprint string, log func(string)) (sanDetected, error) {
+		return sanDetected{}, errors.New(host + " answered, but not as a storage array this app knows")
+	}
+	if other := m.serve(ctx, "/api/san/connect", connRequest{Host: primary, Vendor: sanDetectID}); other.OK || !strings.Contains(other.Error, "not as a storage array") {
+		t.Fatalf("an unrecognised answer must not be read as the saved family: %+v", other)
+	}
+}
