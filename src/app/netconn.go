@@ -263,7 +263,9 @@ type connAnswer struct {
 	Done     []sanStep    `json:"done,omitempty"`
 	View     *swView      `json:"view,omitempty"`
 	Snapshot *sanSnapshot `json:"snapshot,omitempty"`
-	State    connView     `json:"connectors"`
+	// State is read by the page as data.state (3.5.17 sent "connectors",
+	// which the page never read, so a working read looked like nothing).
+	State    connView     `json:"state"`
 }
 
 // connectSwitch reads a switch with the typed (or saved) password and,
