@@ -761,7 +761,8 @@ func hvCheckDisksRun(in *hvCheckInput) []hvCheckResult {
 
 // hvCheckMPIOWaitsForRestart says whether the node's MPIO is set to claim
 // its SAN disks and only a restart is missing: Multipath-IO is installed
-// or waits to finish installing, and for iSCSI the automatic claim is on.
+// or waits to finish installing, and the claim is set: for iSCSI the
+// automatic claim is on, for Fibre Channel the array hardware is registered.
 func hvCheckMPIOWaitsForRestart(plan hvBuildPlan, facts *hvCheckNode) bool {
 	if !plan.Storage.MPIO {
 		return false
@@ -773,7 +774,15 @@ func hvCheckMPIOWaitsForRestart(plan hvBuildPlan, facts *hvCheckNode) bool {
 	if !m.Installed {
 		return false
 	}
-	return plan.Storage.Kind != "iscsi" || m.ClaimISCSI
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return m.ClaimISCSI
+	case "fc":
+		// A Fibre Channel array must be registered with Microsoft DSM
+		// first; until then the storage step (not a restart) is the fix.
+		return m.ClaimFC
+	}
+	return true
 }
 
 // hvCheckSANDisksSeen says whether a disk of the plan's own SAN transport

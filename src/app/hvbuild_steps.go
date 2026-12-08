@@ -1284,7 +1284,7 @@ $mpioKind = ` + vmPSQuote(plan.Storage.Kind) + `
 if (($mpioKind -eq 'iscsi' -or $mpioKind -eq 'fc') -and (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) {
     $claimOn = $false
     if ($mpioKind -eq 'iscsi') { $claimOn = [bool]((Get-MSDSMAutomaticClaimSettings)['iSCSI']) }
-    else { $claimOn = @(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue).Count -gt 0 }
+    else { $claimOn = @(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' }).Count -gt 0 }
     $mpioTwice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match ` + vmPSQuote(hvBuildMPIOBusPattern(plan.Storage.Kind)) + ` -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
     $mpioWait = $claimOn -and $mpioTwice.Count -gt 0
 }

@@ -140,3 +140,30 @@ func TestHVCheckMPIOIgnoresLocalDataDisks(t *testing.T) {
 		t.Fatal("a Fibre Channel disk did not count for a Fibre Channel plan")
 	}
 }
+
+// A Fibre Channel array not yet registered with Microsoft DSM needs the
+// storage step, not a restart: a restart alone never sets up the claim.
+func TestHVCheckFibreChannelRestartNeedsTheArrayRegistered(t *testing.T) {
+	in := hvMPIOTestInput(true, 2)
+	in.Plan.Storage.Kind = "fc"
+	node := in.Nodes["HV-HOST02"]
+	node.Disks[1].Bus = "Fibre Channel"
+	node.MPIO.Installed = true
+	node.MPIO.PendingInstall = false
+	node.MPIO.ClaimFC = false
+	if hvCheckMPIOWaitsForRestart(in.Plan, node) {
+		t.Fatal("an unregistered Fibre Channel array was taken as waiting only for a restart")
+	}
+	for _, m := range hvCheckRun(t, "mpio", in) {
+		if m.Target == "HV-HOST02" && m.FixID == hvFixRestart {
+			t.Fatalf("restart offered before the array is registered: %+v", m)
+		}
+	}
+	node.MPIO.ClaimFC = true
+	if !hvCheckMPIOWaitsForRestart(in.Plan, node) {
+		t.Fatal("a registered Fibre Channel array with a disk once per path did not wait for a restart")
+	}
+	if !strings.Contains(hvCheckScript(hvCheckWant{}), "claimFc") {
+		t.Fatal("the check script does not read the Fibre Channel claim")
+	}
+}

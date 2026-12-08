@@ -194,7 +194,11 @@ type hvCheckMPIO struct {
 	Policy    string `json:"policy"`
 	// ClaimISCSI is Microsoft DSM's automatic claim for iSCSI;
 	// PendingInstall says Multipath-IO waits for a restart.
-	ClaimISCSI     bool `json:"claimIscsi"`
+	ClaimISCSI bool `json:"claimIscsi"`
+	// ClaimFC says array hardware other than Windows' own default entries
+	// is registered with Microsoft DSM (Get-MSDSMSupportedHW), which a
+	// Fibre Channel LUN needs before MPIO claims it.
+	ClaimFC        bool `json:"claimFc"`
 	PendingInstall bool `json:"pendingInstall"`
 	// Disks lists each MPIO disk as mpclaim -s -d and Get-MSDSM* report it.
 	Disks []hvCheckMPIODisk `json:"disks"`

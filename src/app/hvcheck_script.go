@@ -336,6 +336,7 @@ Try-Read 'MPIO' {
     if ($m.installed -and (Get-Command Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction SilentlyContinue)) { $m.policy = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy) }
     $m.pendingInstall = [bool]($feature -and [string]$feature.InstallState -eq 'InstallPending')
     if ($m.installed -and (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) { $claim = Get-MSDSMAutomaticClaimSettings; $m.claimIscsi = [bool]$claim['iSCSI'] }
+    if ($m.installed -and (Get-Command Get-MSDSMSupportedHW -ErrorAction SilentlyContinue)) { $m.claimFc = [bool](@(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' }).Count -gt 0) }
     $mpclaim = Join-Path $env:SystemRoot 'System32\mpclaim.exe'
     if ($m.installed -and (Test-Path -LiteralPath $mpclaim)) {
         $serials = @{}; foreach ($d in @($result.disks)) { if ($d.serial) { $serials[[string]$d.serial] = [string]$d.uniqueId } }
