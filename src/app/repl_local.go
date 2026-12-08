@@ -46,3 +46,14 @@ func replJobsUseLocal(rows []replAgentRow, local map[string]bool) bool {
 	}
 	return false
 }
+
+// replNonHostReceiveFolder is the receive folder of a computer that is not a
+// Hyper-V host: \Received on the drive Windows runs from (C: when Windows
+// does not say).
+func replNonHostReceiveFolder(systemDrive string) string {
+	drive := strings.TrimSpace(systemDrive)
+	if len(drive) < 2 || drive[1] != ':' {
+		drive = "C:"
+	}
+	return strings.ToUpper(drive[:1]) + `:\Received`
+}
