@@ -77,7 +77,7 @@ func (a *application) handleVMLog(response http.ResponseWriter, request *http.Re
 	} else {
 		vm = strings.TrimSpace(request.URL.Query().Get("vm"))
 	}
-	path, label := logs.SharedPath(), "VMware"
+	path, label := logs.SharedPath(), "Application"
 	if vm != "" {
 		path, label = logs.Path(vm), vmLogFileName(vm)
 	}

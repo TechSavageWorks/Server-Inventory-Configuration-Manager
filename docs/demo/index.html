@@ -2002,9 +2002,9 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
             </div>
           </div>
           <details class="migrate-log-block" id="vmLogBlock">
-            <summary>VMware log</summary>
+            <summary>Log</summary>
             <div class="vl-actions"><button class="secondary-button" type="button" data-vm-log="">Open the whole log&hellip;</button><button class="secondary-button" type="button" id="vmLogFolderButton">Open log folder</button><span class="vm-note">Every VM also has its own log: use Log on its row in Migration plans, Move VMs or All jobs and servers.</span></div>
-            <div class="log-view migrate-log" id="vmLog" tabindex="0" aria-label="VMware log"></div>
+            <div class="log-view migrate-log" id="vmLog" tabindex="0" aria-label="Log"></div>
           </details>
         </div>
         <div class="action-bar setup-action-bar hidden" id="vmActionBar"><div class="scope-note"><span id="vmFooter">Reading vCenter or ESXi changes nothing there. Every change asks first.</span></div><div class="setup-actions"><button class="secondary-button danger-button hidden" id="vmStop" type="button">Stop</button></div></div>
@@ -3855,7 +3855,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function openVmLog(name){
     var d=byId('vmLogDialog');vmLogOpen=String(name||'');vmLogLast='';vmLogActsSig='';byId('vmLogActionsRows').textContent='';byId('vmLogActionsSummary').textContent='Recent actions';byId('vmLogActions').classList.toggle('hidden',!vmLogOpen);var box=byId('vmLogText');box.textContent='Loading\u2026';delete box.dataset.loaded;vmLogStatus('');
-    byId('vmLogTitle').textContent=vmLogOpen?'Log: '+vmLogOpen:'VMware log';
+    byId('vmLogTitle').textContent=vmLogOpen?'Log: '+vmLogOpen:'Log';
     if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}
     vmLogLoad();if(vmLogTimer){window.clearInterval(vmLogTimer);}vmLogTimer=window.setInterval(vmLogLoad,3000);
   }
@@ -9643,7 +9643,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderVmMedia(v){
     var t=v.target||{},running=!!(v.running&&v.action==='media');
     byId('vmMediaBuild').disabled=vmLocked();byId('vmMediaTarget').disabled=running;byId('vmMediaDrivers').disabled=running;
-    if(running){vmSetStatus('vmMediaStatus','Building receiver media. This takes several minutes; the VMware and Hyper-V log shows each step.',false);}
+    if(running){vmSetStatus('vmMediaStatus','Building receiver media. This takes several minutes; the log shows each step.',false);}
     else if(vmMediaAsked&&t.message){vmSetStatus('vmMediaStatus',t.message,!!t.failed);}
     else if(t.mediaPath){vmSetStatus('vmMediaStatus','Built: '+t.mediaPath,false);}
   }

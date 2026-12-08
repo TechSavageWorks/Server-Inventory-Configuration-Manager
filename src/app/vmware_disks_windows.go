@@ -258,12 +258,29 @@ type vmReceiverStart struct {
 // vmReceiverLogPath is the receiver's log file (no pairing code is ever
 // written to it).
 func (a *application) vmReceiverLogPath() string {
-	return filepath.Join(a.vmwareRoot(), "Receiver", "receiver.log")
+	return filepath.Join(a.receiverDir(), "receiver.log")
 }
 
 func (a *application) vmReceiverStartPath() string {
-	return filepath.Join(a.vmwareRoot(), "Receiver", "autostart.json")
+	return filepath.Join(a.receiverDir(), "autostart.json")
 }
+
+// receiverDir is LocalAppData\Receiver. The receiver takes copies from any
+// source (physical servers, Scale, Nutanix, Proxmox), so it no longer lives
+// under VMware. Versions before 3.5.31 kept it in VMware\Receiver: that
+// folder is moved once; if it cannot move (a file held open), it is used
+// where it is so the identity jobs have pinned is never lost.
+func (a *application) receiverDir() string {
+	receiverDirOnce.Do(func() {
+		receiverDirPath = receiverFolderMove(filepath.Join(a.vmwareRoot(), "Receiver"), filepath.Join(a.update.appDataRoot, "Receiver"))
+	})
+	return receiverDirPath
+}
+
+var (
+	receiverDirOnce sync.Once
+	receiverDirPath string
+)
 
 // startVMReceiverFromWindow starts this computer's receiver. It returns 0
 // on success, or an HTTP status and the reason.
@@ -309,7 +326,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
 	hostName, _ := os.Hostname()
-	identityPath := filepath.Join(a.vmwareRoot(), "Receiver", "identity.json")
+	identityPath := filepath.Join(a.receiverDir(), "identity.json")
 	if !options.NewIdentity {
 		// The receiver service's identity wins: another administrator
 		// opening the application keeps the certificate jobs have pinned.
