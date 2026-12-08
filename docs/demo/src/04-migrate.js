@@ -294,7 +294,12 @@ on('/api/repl/push',function(q){var hosts=(q.data.hosts||String(q.data.host||'')
 on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
  if(d.action==='disks'){return ok({disks:[{id:'0',size:GB(80),system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(79.9)}]},{id:'1',size:GB(400),system:false,volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]}]});}
  if(d.action==='receiverdisks'){return ok({from:'agent',address:d.address,folder:true,disks:[]});}
- if(d.action==='forget'||d.action==='uninstall'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
+ if(d.action==='forget'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
+ if(d.action==='uninstall'){if(!a){return bad('That agent is no longer listed. Refresh the list.');}var nm=a.name,u={id:a.id,name:nm,target:nm,running:true,started:iso(),log:[]};REPL.uninstall=u;
+  var steps=[nm+': connecting through PowerShell remoting as this Windows account.',nm+': removing the agent.',nm+': the agent was removed and taken off the list.'],k=0;
+  var iv2=setInterval(function(){if(k<steps.length){u.log.push(hhmmss()+'  '+steps[k]);k++;return;}clearInterval(iv2);u.running=false;u.ok=true;u.ended=iso();REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;},900);
+  return J(202,{ok:true,started:true});}
+ if(d.action==='clear-uninstall'){if(REPL.uninstall&&!REPL.uninstall.running){REPL.uninstall=null;}return ok();}
  if(d.action==='add'){REPL.agents.push({id:'ag'+(REPL.agents.length+1),name:d.name||d.address,address:d.address,thumbprint:d.thumbprint||'',os:'windows',pushed:false,live:{reachable:true,checked:iso(),version:'3.3.0',computer:d.name||'',platform:'Windows Server 2022',jobs:[],alerts:[]}});REPL.serial++;return ok();}
  return ok();});
 on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return bad('That agent is not in the console.');}

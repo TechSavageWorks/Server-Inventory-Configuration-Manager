@@ -1,3 +1,7 @@
+## Uninstall agent works and shows its result (unreleased, AGENTS rule 123)
+
+Uninstall agent on a Replicate servers agent card opens its own window, removes the agent in the background through the same PowerShell remoting path as the push, by the agent's computer name when it was added by address, shows each step live and ends with a plain result or a plain error with Try again, Use a different account or Remove from list only. Tests: `TestUninstallReachesAServerAddedByAddressByItsName`, `TestUninstallFailuresAreExplainedWithAFix`, workspace check "Uninstall agent opens its own window". Not field-validated on a real server.
+
 ## Release preparation for 3.5.27
 
 Live target move as one job (#663, rules 197 and 198): Replicate servers' editor ticks every disk with a Goes to choice; the system disk is a VHDX copy, the other drives are copied as files by robocopy into volumes that need only their used space (or an empty disk formatted for them); the job's Cut over runs the final round, the final file passes, the old server's shutdown, Prepare and the optional restart (`livecut.go`). Not field-validated on Scale HyperCore.

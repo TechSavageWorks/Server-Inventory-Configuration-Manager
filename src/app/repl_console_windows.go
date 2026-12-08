@@ -59,6 +59,10 @@ type replRuntime struct {
 	serial    int
 	cancel    context.CancelFunc
 	refreshed time.Time
+	// uninstall is the agent removal running or last finished, and
+	// uninstallCancel stops it.
+	uninstall       *replUninstall
+	uninstallCancel context.CancelFunc
 }
 
 type replPushResult struct {
@@ -316,11 +320,90 @@ func (a *application) replPushLinux(ctx context.Context, target replSSHTarget, a
 	return nil
 }
 
-// replUninstallOne removes the agent from one server through PowerShell
-// remoting: the server runs the agent's own --agent-uninstall.
-func (a *application) replUninstallOne(ctx context.Context, host, user, password string) error {
-	_, err := a.replAgentScript(ctx, "Uninstall", host, user, password, replAgentPort, func(string) {})
-	return err
+// startReplUninstall removes one agent in the background: Windows through
+// PowerShell remoting (the server runs the agent's own --agent-uninstall),
+// Linux over SSH. The Uninstall agent window shows its steps live from
+// /api/repl/state; on success the agent leaves the list.
+func (a *application) startReplUninstall(record replAgentRecord, user, password, hostKey string) error {
+	target := replUninstallTarget(record.Address, record.Name)
+	if record.OS == "Linux" {
+		// SSH pins the host key, not a name: keep the address it was added by.
+		target = replUninstallTarget(record.Address, "")
+	}
+	name := record.Name
+	if name == "" {
+		name = target
+	}
+	a.mu.Lock()
+	if a.repl.uninstall != nil && a.repl.uninstall.Running {
+		running := a.repl.uninstall.Name
+		a.mu.Unlock()
+		return errors.New("The agent is already being removed from " + running + ". Wait for it to finish.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	a.repl.uninstall = &replUninstall{ID: record.ID, Name: name, Target: target, Running: true, Started: time.Now().UTC(), Log: []string{}}
+	a.repl.uninstallCancel = cancel
+	a.mu.Unlock()
+	log := func(text string) {
+		line := uiClockSec(time.Now()) + "  " + text
+		a.mu.Lock()
+		if u := a.repl.uninstall; u != nil && u.ID == record.ID {
+			u.Log = append(u.Log, line)
+			if len(u.Log) > 200 {
+				u.Log = u.Log[len(u.Log)-200:]
+			}
+		}
+		a.mu.Unlock()
+		a.replLog(text)
+	}
+	go func() {
+		defer cancel()
+		var err error
+		var reply replAgentScriptReply
+		if record.OS == "Linux" {
+			key := record.SSHHostKey
+			if hostKey != "" {
+				key = hostKey
+			}
+			log(target + ": connecting over SSH to remove the agent.")
+			err = replSSHUninstallAgent(ctx, replSSHTarget{Host: target, Port: record.SSHPort, User: user, Password: password, HostKey: key})
+			reply.Removed = err == nil
+		} else {
+			reply, err = a.replAgentScript(ctx, "Uninstall", target, user, password, replAgentPort, log)
+		}
+		password = ""
+		done := &replUninstall{}
+		if err != nil {
+			text := err.Error()
+			if ctx.Err() == context.Canceled {
+				text = "stopped before it finished"
+			}
+			advice := replUninstallExplain(name, text)
+			if ctx.Err() == context.Canceled {
+				advice = replUninstallAdvice{"Removing the agent from " + name + " was stopped.", "Try again to finish removing it.", "retry"}
+			}
+			done.Say, done.Do, done.Fix, done.Details = advice.Say, advice.Do, advice.Fix, text
+			log(target + ": the agent was not removed: " + text)
+		} else {
+			done.OK = true
+			done.Leftover = record.OS != "Linux" && !reply.Removed
+			a.mu.Lock()
+			console := a.replConsoleLocked()
+			a.mu.Unlock()
+			if console != nil {
+				console.Forget(record.ID)
+			}
+			log(target + ": the agent was removed and taken off the list.")
+		}
+		a.mu.Lock()
+		if u := a.repl.uninstall; u != nil && u.ID == record.ID {
+			u.Running, u.Ended = false, time.Now().UTC()
+			u.OK, u.Leftover, u.Say, u.Do, u.Fix, u.Details = done.OK, done.Leftover, done.Say, done.Do, done.Fix, done.Details
+		}
+		a.repl.uninstallCancel = nil
+		a.mu.Unlock()
+	}()
+	return nil
 }
 
 func replSplitHosts(text string) ([]string, error) {
@@ -367,6 +450,11 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked()}
 	if !a.repl.refreshed.IsZero() {
 		state["refreshed"] = a.repl.refreshed.UTC()
+	}
+	if u := a.repl.uninstall; u != nil {
+		copied := *u
+		copied.Log = append([]string(nil), u.Log...)
+		state["uninstall"] = copied
 	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
@@ -568,28 +656,27 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	case "uninstall":
 		record, ok := console.Record(input.ID)
 		if !ok {
-			a.replFail(response, http.StatusBadRequest, "That agent is not listed.")
+			a.replFail(response, http.StatusBadRequest, "That agent is no longer listed. Refresh the list.")
 			return
 		}
-		host := record.Address
-		if index := strings.LastIndex(host, ":"); index > 0 {
-			host = strings.Trim(host[:index], "[]")
-		}
-		var err error
-		if record.OS == "Linux" {
-			hostKey := record.SSHHostKey
-			if input.HostKey != "" {
-				hostKey = input.HostKey
-			}
-			err = replSSHUninstallAgent(ctx, replSSHTarget{Host: host, Port: record.SSHPort, User: strings.TrimSpace(input.User), Password: input.Password, HostKey: hostKey})
-		} else {
-			err = a.replUninstallOne(ctx, host, strings.TrimSpace(input.User), input.Password)
-		}
-		if err != nil {
-			a.replFail(response, http.StatusBadRequest, "The agent was not removed from "+host+": "+err.Error())
+		if err := a.startReplUninstall(record, strings.TrimSpace(input.User), input.Password, input.HostKey); err != nil {
+			a.replFail(response, http.StatusConflict, err.Error())
 			return
 		}
-		console.Forget(input.ID)
+		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "started": true})
+	case "stop-uninstall":
+		a.mu.Lock()
+		if a.repl.uninstallCancel != nil {
+			a.repl.uninstallCancel()
+		}
+		a.mu.Unlock()
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "clear-uninstall":
+		a.mu.Lock()
+		if a.repl.uninstall != nil && !a.repl.uninstall.Running {
+			a.repl.uninstall = nil
+		}
+		a.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "stop-push":
 		a.mu.Lock()

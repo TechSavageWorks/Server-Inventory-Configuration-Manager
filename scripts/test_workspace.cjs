@@ -459,6 +459,8 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
    if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
+   if(action==='agent'&&data.action==='uninstall'){repl.uninstall={id:data.id,name:'APP01',target:'app01.example.com',running:true,started:new Date().toISOString(),log:['2:02:10 PM  Removing the agent from app01.example.com through PowerShell remoting.']};send(202,{ok:true,started:true});return;}
+   if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint}}),status:{state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
@@ -5234,6 +5236,31 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='agent'&&c.body.action==='add').map(c=>c.body),[{action:'add',address:'web01.example.com:44390',thumbprint:'3F9A',key:'abcdefghijklmnopqrstuvwxyz234567'}]);
   assert.equal(await f.page.locator('#rpAddKey').inputValue(),'','the pairing key is cleared once sent');
   assert.equal(await f.page.locator('#rpSetup').getAttribute('open'),null,'setup collapses after pairing');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
+ await check('Replicate servers: Uninstall agent opens its own window, shows live steps and ends with a plain result or a fix',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'replicate');
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'192.0.2.20:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:true,version:'3.5.26',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await f.page.waitForFunction(()=>document.querySelector('[data-rp-uninstall="ag1"]'));
+  await f.page.locator('[data-rp-uninstall="ag1"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpUnForm').classList.contains('hidden'));
+  assert((await f.page.locator('#rpUnTitle').textContent()).includes('APP01'));
+  assert(await f.page.locator('#rpUnGo').isDisabled(),'nothing starts before the confirmation');
+  assert((await f.page.locator('#rpUnWhy').textContent()).length>0,'the window says why Uninstall is off');
+  await f.page.locator('#rpUnTyped').fill('APP01');await f.page.locator('#rpUnGo').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpUnProgress').classList.contains('hidden'));
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='agent'&&c.body.action==='uninstall').map(c=>c.body),[{action:'uninstall',id:'ag1'}],'the current sign-in sends no account');
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnStep').textContent.includes('PowerShell remoting'));
+  // A refused account: plain words and the fix buttons, raw text under Details.
+  Object.assign(f.repl.uninstall,{running:false,ended:new Date().toISOString(),ok:false,say:'Windows refused the account on APP01.',do:'Use an account that is an administrator on APP01.',fix:'account',details:'Access is denied.'});
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnResult').textContent.includes('refused the account'),null,{timeout:8000});
+  const res=await f.page.locator('#rpUnResult').textContent();
+  for(const b of ['Try again','Use a different account','Remove from list only']){assert(res.includes(b),'failure offers '+b);}
+  // Success: the agent leaves the list.
+  Object.assign(f.repl.uninstall,{ok:true,say:'',do:'',fix:'',details:''});f.repl.agents=[];f.repl.summary.agents=0;
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnResult').textContent.includes('was removed from APP01'),null,{timeout:8000});
+  assert(await f.page.locator('#rpUnGo').isHidden(),'nothing more to start');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 

@@ -2743,6 +2743,19 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <div class="migrate-inline-status" id="rpCutStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="rpCutover" type="button">Cut over now</button><button class="secondary-button" id="rpSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="rpFinishByHand" type="button" title="Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes.">Finish cutover by hand</button><button class="secondary-button" id="rpCutCancel" type="button">Cancel</button></div>
           </div></dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="rpUnForm" aria-labelledby="rpUnTitle">
+            <div class="shortcuts-head"><h2 id="rpUnTitle">Uninstall agent</h2><button class="secondary-button" id="rpUnClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help" id="rpUnText"></p>
+            <div id="rpUnSetup">
+              <div id="rpUnSignIn"></div>
+              <div class="rp-two" id="rpUnAccountRow"><label class="vm-field">Account<input id="rpUnUser" type="text" spellcheck="false" autocomplete="off" placeholder="EXAMPLE\admin"></label><label class="vm-field">Password<input id="rpUnPassword" type="password" autocomplete="off"></label></div>
+              <label class="vm-field">Type the server name to confirm<input id="rpUnTyped" type="text" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <div class="rp-un-progress hidden" id="rpUnProgress" role="status" aria-live="polite"><div class="rp-un-step"><strong id="rpUnStep"></strong> <span class="vm-note" id="rpUnElapsed"></span></div><div id="rpUnBar"></div><pre class="rp-log" id="rpUnLog"></pre></div>
+            <div class="rp-un-result hidden" id="rpUnResult" role="status" aria-live="polite"></div>
+            <div class="fv-why" id="rpUnWhy"></div>
+            <div class="about-actions"><button class="primary-button" id="rpUnGo" type="button">Uninstall agent</button><button class="secondary-button hidden" id="rpUnStop" type="button">Stop</button><button class="secondary-button" id="rpUnForget" type="button" title="Takes the agent off this list only. It keeps running on the server.">Remove from list only</button><button class="secondary-button" id="rpUnCancel" type="button">Cancel</button></div>
+          </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="ttForm" aria-labelledby="ttFormTitle">
             <div class="shortcuts-head"><h2 id="ttFormTitle">Test failover on the target platform</h2><button class="secondary-button" id="ttFormClose" type="button">Close</button></div><div class="about-body" id="ttFormBody"></div>
           </dialog>
@@ -14101,7 +14114,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers);
     if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New migration installs the agent, starts the jobs and shows their status for you; or install the agents below and create each job yourself.',[{label:'Start in New migration',primary:true,id:'rpEmptyWizard',run:function(){nwStartWith('servers');}},{label:'Install agents here',run:function(){byId('rpHosts').focus();byId('rpHosts').scrollIntoView({block:'center'});}}]));}
-    renderRpPush(s);renderRpAlerts();renderRpAgents();
+    renderRpPush(s);renderRpAlerts();renderRpAgents();rpUnRender();
     if(rpDetail){renderRpDetails();}
     syncRpButtons();
   }
@@ -14151,7 +14164,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var actions=el('div','rp-agent-actions');
       actions.appendChild(rpButton('New job','data-rp-new',a.id,true));actions.appendChild(rpButton('Refresh','data-rp-refresh',a.id));
       actions.appendChild(rpButton(rpArm['forget'+a.id]?'Confirm remove from list':'Remove from list','data-rp-forget',a.id));
-      actions.appendChild(rpButton(rpArm['uninstall'+a.id]?'Confirm uninstall':'Uninstall agent','data-rp-uninstall',a.id));
+      var unb=rpButton('Uninstall agent…','data-rp-uninstall',a.id);unb.setAttribute('aria-haspopup','dialog');actions.appendChild(unb);
       head.appendChild(actions);card.appendChild(head);
       if(!live.reachable&&live.error){card.appendChild(el('div','vm-note rp-error',live.error));if(live.hint){card.appendChild(el('div','vm-note rp-error',live.hint));}}
       if(live.reachable&&live.lastStop){card.appendChild(el('div','vm-note rp-error','Earlier: '+live.lastStop));}
@@ -14546,17 +14559,104 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if((id=b.getAttribute('data-rp-new'))){openRpEditor(id,null);return;}
     if((id=b.getAttribute('data-rp-refresh'))){rpPost('/api/repl/agent',{action:'refresh',id:id},null,null);return;}
     if((id=b.getAttribute('data-rp-open'))){rpOpenJob(id);byId('rpDetails').scrollIntoView({block:'nearest'});return;}
-    var kinds=['forget','uninstall'];
+    if((id=b.getAttribute('data-rp-uninstall'))){rpUnOpen(id);return;}
+    var kinds=['forget'];
     for(var i=0;i<kinds.length;i++){
       if((id=b.getAttribute('data-rp-'+kinds[i]))){
         var key=kinds[i]+id;
         if(!rpArm[key]){rpArm={};rpArm[key]=true;renderRpAgents();syncRpButtons();setTimeout(function(){if(rpArm[key]){delete rpArm[key];renderRpAgents();syncRpButtons();}},6000);return;}
         rpArm={};
-        rpPost('/api/repl/agent',{action:kinds[i],id:id,user:trimText(byId('rpUser').value),password:byId('rpPassword').value},'rpPushStatus',function(err){if(!err){vmSetStatus('rpPushStatus',kinds[i]==='uninstall'?'The agent was uninstalled and removed from the list. Its jobs stopped; the copies on receivers were left as they are.':'Removed from the list. The agent keeps running on the server; add it again with its key to manage it.',false);}});
+        rpPost('/api/repl/agent',{action:kinds[i],id:id},null,function(err){if(!err){notice('Removed from the list. The agent keeps running on the server; add it again with its key to manage it.',false);}});
         return;
       }
     }
   }
+
+  // Uninstall agent (rule 123): its own window with the account, live steps and a plain
+  // result with a fix. The removal runs in the background (/api/repl/state "uninstall").
+  var rpUn={id:'',name:'',os:'',sent:false};
+  function rpUnAgent(id){return rpAgents().filter(function(a){return a.id===id;})[0]||null;}
+  function rpUnState(){var u=rpState&&rpState.uninstall;return u&&u.id===rpUn.id?u:null;}
+  var rpUnSign=signInChoice({key:'rpUninstall',idPrefix:'rpUn',fields:[byId('rpUnAccountRow')],clear:function(){byId('rpUnUser').value='';byId('rpUnPassword').value='';},
+    cant:function(){return rpUn.os==='Linux'?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},
+    locked:function(){var u=rpUnState();return !!(u&&u.running);},focus:function(){return byId('rpUnUser');},onCurrent:function(){rpUnSync();},onOther:function(){rpUnSync();},
+    note:function(){return 'Your account needs administrator rights on the server.';}});
+  byId('rpUnSignIn').appendChild(rpUnSign.el);
+  cfmBox(byId('rpUnTyped'),{what:function(){return 'I understand the agent is removed from '+(rpUn.name||'this server')+' and its jobs stop';}});
+  function rpUnOpen(id){
+    var a=rpUnAgent(id),run=rpState&&rpState.uninstall;
+    if(run&&run.running&&run.id!==id){notice('The agent is already being removed from '+run.name+'. Wait for it to finish.',true);return;}
+    if(!a&&!(run&&run.id===id)){return;}
+    rpUn={id:id,name:(a&&(a.name||a.address))||(run&&run.name)||'',os:a&&a.os||'',sent:false};
+    if(run&&run.id===id&&!run.running){request('POST','/api/repl/agent',{action:'clear-uninstall'},function(){});if(rpState){rpState.uninstall=null;}}
+    byId('rpUnTitle').textContent='Uninstall agent from '+rpUn.name;
+    byId('rpUnText').textContent='This removes the replication agent from '+rpUn.name+' through '+(rpUn.os==='Linux'?'SSH':'PowerShell remoting, signed in by the server\'s name')+', then takes it off this list. Its jobs stop. Copies already on receivers are left as they are.';
+    byId('rpUnTyped').value='';byId('rpUnPassword').value='';rpUnSign.refresh();
+    actShow(byId('rpUnForm'),true,function(){rpUnSign.refresh();});rpUnRender();
+    var f=rpUnSign.current()?byId('rpUnGo'):byId('rpUnUser');if(f&&!f.disabled){f.focus();}
+  }
+  function rpUnWhy(){
+    var u=rpUnState();if(u&&u.running){return 'Removing the agent now.';}
+    if(!rpUnSign.current()){if(!trimText(byId('rpUnUser').value)){return 'Type the account to sign in with, or choose your current sign-in.';}if(!byId('rpUnPassword').value){return 'Type the account\'s password.';}}
+    if(!cfmOk(byId('rpUnTyped'),rpUn.name)){return cfmStyle()==='typed'?'Type '+rpUn.name+' to confirm.':'Tick the box to confirm.';}
+    return '';
+  }
+  function rpUnSync(){var why=rpUnWhy(),u=rpUnState(),go=byId('rpUnGo');go.disabled=!!why;byId('rpUnWhy').textContent=u&&u.running?'':why;if(why){offWhy(go,why);}}
+  function rpUnStart(){
+    if(rpUnWhy()){rpUnSync();return;}
+    var body={action:'uninstall',id:rpUn.id};if(!rpUnSign.current()){body.user=trimText(byId('rpUnUser').value);body.password=byId('rpUnPassword').value;}
+    cfmAsk({title:'Uninstall agent',text:'The agent is removed from '+rpUn.name+' and its jobs stop.',button:'Uninstall agent'},function(){
+      if(rpState){rpState.uninstall={id:rpUn.id,name:rpUn.name,running:true,started:new Date().toISOString(),log:[]};}rpUnRender();
+      request('POST','/api/repl/agent',body,function(err){byId('rpUnPassword').value='';body.password='';
+        if(err){if(rpState){rpState.uninstall={id:rpUn.id,name:rpUn.name,running:false,ok:false,say:'The removal did not start.',do:String(err),fix:'retry'};}rpUnRender();return;}
+        rpUn.sent=true;rpRefresh();});
+    });
+  }
+  function rpUnRender(){
+    var d=byId('rpUnForm');if(!d||d.classList.contains('hidden')||!rpUn.id){return;}
+    var u=rpUnState(),running=!!(u&&u.running),done=!!(u&&!u.running&&u.started);
+    byId('rpUnSetup').classList.toggle('hidden',running||!!(u&&u.ok));
+    var prog=byId('rpUnProgress');prog.classList.toggle('hidden',!u||!u.started);
+    if(u&&u.started){
+      var log=vmArr(u.log),last=log.length?log[log.length-1].replace(/^\S+(\s[AP]M)?\s+/,''):'Connecting to '+(u.target||rpUn.name)+'…';
+      byId('rpUnStep').textContent=running?last:(u.ok?'Done':'Stopped');
+      var el2=byId('rpUnElapsed');if(running){el2.setAttribute('data-elapsed-since',u.started);el2.textContent=vmElapsedText(u.started);}else{el2.removeAttribute('data-elapsed-since');el2.textContent='';}
+      var bar=byId('rpUnBar');bar.textContent='';if(running){bar.appendChild(dpBar(0,true,'','Removing the agent'));}
+      var pre=byId('rpUnLog');pre.textContent=log.join('\n');pre.classList.toggle('hidden',!log.length);pre.scrollTop=pre.scrollHeight;
+    }
+    var res=byId('rpUnResult');res.textContent='';res.classList.toggle('hidden',!done&&!(u&&u.say));
+    if(u&&!running&&(u.ok||u.say)){
+      if(u.ok){res.appendChild(el('div','restore-alert good',u.leftover?'The agent was removed from '+rpUn.name+' and taken off the list. Its program folder could not be deleted yet; Windows removes it once nothing holds it open.':'The agent was removed from '+rpUn.name+' and taken off the list. Its jobs stopped; the copies on receivers were left as they are.'));}
+      else{
+        var box=el('div','restore-alert danger');box.appendChild(el('strong','',u.say||'The agent was not removed.'));if(u.do){box.appendChild(document.createTextNode(' '+u.do));}res.appendChild(box);
+        var acts=el('div','migrate-row');
+        function fix(label,primary,run){var b=el('button',primary?'primary-button':'secondary-button',label);b.type='button';b.addEventListener('click',run);acts.appendChild(b);return b;}
+        if(u.fix!=='forget'){fix('Try again',u.fix!=='account',function(){rpUnReset();rpUnStart();});}
+        if(u.fix==='account'||u.fix==='retry'){fix('Use a different account',u.fix==='account',function(){rpUnReset();signInChoices.rpUninstall='other';rpUnSign.refresh();byId('rpUnUser').focus();rpUnSync();});}
+        fix('Remove from list only',u.fix==='forget',rpUnForget);
+        res.appendChild(acts);
+        if(u.details){detailFold(res,u.details,'rpun');}
+      }
+    }
+    var go=byId('rpUnGo');go.classList.toggle('hidden',running||!!(u&&(u.ok||u.say)));
+    byId('rpUnStop').classList.toggle('hidden',!running);
+    byId('rpUnForget').classList.toggle('hidden',running||!!(u&&(u.ok||u.say)));
+    byId('rpUnCancel').textContent=u&&u.ok?'Close':'Cancel';
+    rpUnSync();
+    if(running&&!rpUn.timer){rpUn.timer=setTimeout(function(){rpUn.timer=0;rpRefresh();},1500);}
+  }
+  function rpUnReset(){if(rpState&&rpState.uninstall&&!rpState.uninstall.running){rpState.uninstall=null;}request('POST','/api/repl/agent',{action:'clear-uninstall'},function(){});rpUnRender();}
+  function rpUnForget(){
+    cfmAsk({title:'Remove from list only',text:'The agent keeps running on '+rpUn.name+'. Add it again with its key to manage it.',button:'Remove from list'},function(){
+      request('POST','/api/repl/agent',{action:'forget',id:rpUn.id},function(err){if(err){byId('rpUnWhy').textContent=String(err);return;}actShow(byId('rpUnForm'),false);notice('Removed '+rpUn.name+' from the list. The agent keeps running there.',false);rpRefresh();});});
+  }
+  byId('rpUnGo').addEventListener('click',rpUnStart);
+  byId('rpUnStop').addEventListener('click',function(){request('POST','/api/repl/agent',{action:'stop-uninstall'},function(){rpRefresh();});});
+  byId('rpUnForget').addEventListener('click',rpUnForget);
+  ['rpUnClose','rpUnCancel'].forEach(function(x){byId(x).addEventListener('click',function(){actShow(byId('rpUnForm'),false);});});
+  ['rpUnUser','rpUnPassword','rpUnTyped'].forEach(function(x){byId(x).addEventListener('input',rpUnSync);});
+  byId('rpUnForm').addEventListener('change',rpUnSync);
+  byId('rpUnPassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpUnStart();}});
   byId('rpAgents').addEventListener('click',onRpAgentClick);byId('rpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-rp-filter]');if(b){setRpFilter(b.getAttribute('data-rp-filter'));}});
   function rpLinux(){return byId('rpPlatform').value==='linux';}
   function syncRpPlatform(){

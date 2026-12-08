@@ -190,7 +190,9 @@ try {
     $runId = ''
     if ($Mode -eq 'Install') { $runId = [guid]::NewGuid().ToString('N') }
     $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId) -ErrorAction Stop
-    if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. Installing the agent needs an administrator account there.') }
+    $needs = 'Installing'
+    if ($Mode -eq 'Uninstall') { $needs = 'Removing' }
+    if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. ' + $needs + ' the agent needs an administrator account there.') }
     if (-not $info.is64) { throw ($Target + ' runs 32-bit Windows; the agent needs 64-bit Windows.') }
     $run = [string]$info.run
 
