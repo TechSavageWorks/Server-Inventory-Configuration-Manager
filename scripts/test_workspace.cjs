@@ -5327,11 +5327,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#rpFinishByHand').isDisabled(),'finishing by hand needs the typed name');
   await f.page.locator('#rpCutoverTyped').fill('app01');assert(await f.page.locator('#rpCutover').isEnabled());assert(await f.page.locator('#rpFinishByHand').isEnabled());
   await f.page.locator('#rpCutCancel').click();await f.page.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
-<<<<<<< HEAD
   await viaTask(f,'#rpLogButton');await f.page.waitForFunction(()=>document.querySelector('#rpLog').textContent.includes('Round 2 finished'));
-=======
-  await f.page.locator('#rpMore > summary').click();await f.page.locator('#rpLogButton').click();await f.page.waitForFunction(()=>document.querySelector('#rpLog').textContent.includes('Round 2 finished'));
->>>>>>> fdcc7ef79f3eecee7909f5d16bcaf17c2dde4593
   // Receiver-media jobs offer the platform test failover.
   await f.page.waitForFunction(()=>!document.querySelector('#ttSection').classList.contains('hidden'));
   await viaTask(f,'#ttOpen');await f.page.waitForFunction(()=>document.querySelector('#ttForm').open);
@@ -7717,11 +7713,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents .rp-progress-text').textContent==='Final round, verifying'&&document.querySelector('#rpDetailsFacts').textContent.includes('The receiver is verifying the copy (attempt 2)'),null,{timeout:15000});
   await viaTask(f,'#rpUnschedule');await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cancelling'));
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cancel-cutover').map(c=>c.body),[{agent:'ag1',id:'j1',action:'cancel-cutover'}]);
-<<<<<<< HEAD
   await viaTask(f,'#rpReceiverLog');await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('receiver log opened'));assert.deepEqual(f.opens.slice(-1),['receiverlog']);
-=======
-  await f.page.locator('#rpMore > summary').click();await f.page.locator('#rpReceiverLog').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('receiver log opened'));assert.deepEqual(f.opens.slice(-1),['receiverlog']);
->>>>>>> fdcc7ef79f3eecee7909f5d16bcaf17c2dde4593
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live transfers: the receiver lists connected senders with each copy\'s progress, speed and time left; the sender and a VM move show theirs',async()=>{const f=await fixture(browser);try{
