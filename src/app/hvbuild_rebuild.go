@@ -589,11 +589,6 @@ func hvRebuildCheckpointsLeft(view *tcScanView) ([]string, error) {
 	if view == nil {
 		return nil, errors.New("the Hyper-V nodes were not read")
 	}
-	if len(view.Computers) == 0 && len(view.Errors) > 0 {
-		for computer, err := range view.Errors {
-			return nil, fmt.Errorf("%s: %s", computer, err)
-		}
-	}
 	seen, left := map[string]bool{}, []string{}
 	for _, f := range view.Findings {
 		if f.Owned && f.CheckpointID != "" && !seen[strings.ToLower(f.VMID)] {
@@ -601,7 +596,45 @@ func hvRebuildCheckpointsLeft(view *tcScanView) ([]string, error) {
 			left = append(left, f.VM)
 		}
 	}
+	if len(left) > 0 {
+		// A checkpoint found is enough to say the step is not done.
+		return left, nil
+	}
+	if len(view.Errors) > 0 {
+		// A host that did not answer may still hold a checkpoint, so an
+		// incomplete scan never counts as none left.
+		computers := make([]string, 0, len(view.Errors))
+		for computer := range view.Errors {
+			computers = append(computers, computer)
+		}
+		sort.Strings(computers)
+		parts := make([]string, 0, len(computers))
+		for _, computer := range computers {
+			parts = append(parts, computer+": "+view.Errors[computer])
+		}
+		return nil, fmt.Errorf("not every Hyper-V host answered (%s)", strings.Join(parts, "; "))
+	}
 	return left, nil
+}
+
+// hvRebuildCutOverFrom lists the lower-case names of VMs that migration
+// plans of the given source server cut over and did not roll back. A plan
+// of another vCenter or host never counts, because names repeat across
+// customers. An empty source keeps every plan.
+func hvRebuildCutOverFrom(views []mbPlanView, source string) map[string]bool {
+	out := map[string]bool{}
+	source = strings.TrimSpace(source)
+	for _, p := range views {
+		if source != "" && !strings.EqualFold(strings.TrimSpace(p.Server), source) {
+			continue
+		}
+		for _, vm := range p.VMs {
+			if !vm.CutOver.IsZero() && vm.RolledBack == nil {
+				out[strings.ToLower(vm.Name)] = true
+			}
+		}
+	}
+	return out
 }
 
 // hvRebuildDial says whether a vSphere server answers on 443.

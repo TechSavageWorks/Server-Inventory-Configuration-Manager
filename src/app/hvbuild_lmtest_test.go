@@ -8,16 +8,30 @@ import (
 
 func TestHVBuildLiveMigrationTestStepAndScript(t *testing.T) {
 	plan := hvCheckTestPlan()
-	if node, vm := hvBuildLMTestParts("lmtest:HV-HOST02|APP 01"); node != "HV-HOST02" || vm != "APP 01" {
-		t.Fatalf("parts %q %q", node, vm)
+	if node, vm, stay := hvBuildLMTestParts("lmtest:HV-HOST02|APP 01"); node != "HV-HOST02" || vm != "APP 01" || stay {
+		t.Fatalf("parts %q %q %v", node, vm, stay)
 	}
-	for _, bad := range []string{"lmtest:", "lmtest:|vm", "lmtest:HV-HOST02|", "storage"} {
-		if node, _ := hvBuildLMTestParts(bad); node != "" {
+	if node, vm, stay := hvBuildLMTestParts("lmtest:HV-HOST02!|APP 01"); node != "HV-HOST02" || vm != "APP 01" || !stay {
+		t.Fatalf("stay parts %q %q %v", node, vm, stay)
+	}
+	if id := hvBuildLMTestID("HV-HOST03", "PRINT", true); id != "lmtest:HV-HOST03!|PRINT" {
+		t.Fatalf("stay id %q", id)
+	}
+	for _, bad := range []string{"lmtest:", "lmtest:|vm", "lmtest:!|vm", "lmtest:HV-HOST02|", "storage"} {
+		if node, _, _ := hvBuildLMTestParts(bad); node != "" {
 			t.Errorf("%q parsed", bad)
 		}
 	}
-	if _, ok := hvBuildStepByID(plan, "lmtest:NOT-A-NODE|APP01"); ok {
-		t.Fatal("a node outside the plan is accepted")
+	if _, ok := hvBuildStepByID(plan, "lmtest:NOT A NODE|APP01"); ok {
+		t.Fatal("a name that cannot be a computer is accepted")
+	}
+	// An existing member is a target too, so a VM already on the new node
+	// can go to it and back; the script checks it is an Up cluster node.
+	if step, ok := hvBuildStepByID(plan, "lmtest:HV-HOST01|APP01"); !ok || step.Where != hvWhereHere {
+		t.Fatal("an existing member is not offered as a target")
+	}
+	if step, ok := hvBuildStepByID(plan, "lmtest:hv-host02!|APP01"); !ok || !strings.HasSuffix(step.Title, "to HV-HOST02") {
+		t.Fatalf("stay step %+v", step)
 	}
 	step, ok := hvBuildStepByID(plan, "lmtest:hv-host02|O'Brien VM")
 	if !ok || step.Where != hvWhereHere || step.Missing != "" {
@@ -38,7 +52,20 @@ func TestHVBuildLiveMigrationTestStepAndScript(t *testing.T) {
 			t.Errorf("script lacks %q", want)
 		}
 	}
-	body := hvBuildLMTestScript(plan, "HV-HOST02", "APP01")
+	body := hvBuildLMTestScript(plan, "HV-HOST02", "APP01", false)
+	// The preview refuses a target the VM already runs on instead of
+	// quietly picking another node, and lists what the move needs.
+	for _, want := range []string{"already runs on", "MemoryAssigned", "Get-VMProcessor", "CompatibilityForMigrationEnabled", "Get-VMSecurity", "Shielded VM Local Certificates", "MigrationExcludeNetworks", "can give", "finalOwner", "$stay = $false"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("preview lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "$to = $other") {
+		t.Error("the test still swaps the target by itself")
+	}
+	if !strings.Contains(hvBuildLMTestScript(plan, "HV-HOST02", "APP01", true), "$stay = $true") {
+		t.Error("a one-way test does not say so")
+	}
 	for _, bad := range []string{"Remove-", "Stop-VM", "Set-VM", "Restart-", "Set-Cluster", "-Force", "Start-Job", "Start-Process"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("script contains %q", bad)
@@ -81,6 +108,17 @@ func TestHVCheckLiveMigrationResults(t *testing.T) {
 		if !strings.Contains(hvCheckLMExplain(text), want) {
 			t.Errorf("%q explained as %q", text, hvCheckLMExplain(text))
 		}
+	}
+	// A one-way test the operator chose does not ask for the way back, and
+	// each move says where the VM ended up.
+	in.LiveMigration = &hvCheckLMResult{VM: "PRINT", Stay: true, FinalOwner: "HV-HOST03", Legs: []hvCheckLMLeg{{From: "HV-HOST01", To: "HV-HOST03", OK: true, Seconds: 9, Owner: "HV-HOST03"}}}
+	got = hvCheckLiveMigration(in)
+	if len(got) != 1 || got[0].Status != hvCheckPass || !strings.Contains(strings.Join(got[0].Evidence, " "), "Ended on HV-HOST03") {
+		t.Fatalf("one-way %+v", got)
+	}
+	in.LiveMigration.Stay = false
+	if got = hvCheckLiveMigration(in); len(got) != 2 || got[1].Status != hvCheckFail {
+		t.Fatalf("a round trip that never came back passed: %+v", got)
 	}
 	if hvCheckDecodeLM(json.RawMessage("null")) != nil || hvCheckDecodeLM(nil) != nil {
 		t.Fatal("empty output decoded")
