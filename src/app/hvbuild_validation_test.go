@@ -503,3 +503,11 @@ func TestCPUMatchUsesThePlansAccountForEveryRemoteCall(t *testing.T) {
 		t.Fatalf("every Invoke-Command (both reads, the registry and scheduler writes) passes the plan's account: %d calls", n)
 	}
 }
+
+func TestValidationFindsWarningsInsideClassedContainers(t *testing.T) {
+	section := `<div class="section"><p class="warn">Node HV-HOST03 is not a member of the cluster.</p><div class="box"><span class="error">Processor capability differs.</span></div></div>`
+	got := hvValMessages(section, "")
+	if len(got) != 2 || got[0].Level != hvValLevelWarn || got[0].Text != "Node HV-HOST03 is not a member of the cluster." || got[1].Level != hvValLevelFail || got[1].Text != "Processor capability differs." {
+		t.Fatalf("nested findings are kept: %+v", got)
+	}
+}

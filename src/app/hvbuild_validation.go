@@ -175,7 +175,9 @@ var (
 	hvValTargetRe  = regexp.MustCompile(`(?is)<a\s[^>]*\b(?:name|id)\s*=\s*["']?([^"'\s>]+)["']?[^>]*>`)
 	hvValRowRe     = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
 	hvValResultRe  = regexp.MustCompile(`(?i)>\s*(success|succeeded|warning|warnings|failed|failure|not applicable|canceled|cancelled)\s*<`)
-	hvValMsgRe     = regexp.MustCompile(`(?is)<(div|span|td|p|li)[^>]*class\s*=\s*["']?([^"'>]*)["']?[^>]*>(.*?)</(?:div|span|td|p|li)>`)
+	// Only the opening tag is matched, so a warning inside another classed
+	// container (a section div) is still found.
+	hvValMsgRe     = regexp.MustCompile(`(?is)<(div|span|td|p|li)\b[^>]*class\s*=\s*["']?([^"'>]*)["']?[^>]*>`)
 	hvValHeadingRe = regexp.MustCompile(`(?is)<(h[1-4]|div|span|td)[^>]*>\s*((?:Validate|List|Inventory)\s[^<]{3,140}?)\s*</(?:h[1-4]|div|span|td)>`)
 )
 
@@ -295,8 +297,9 @@ func hvValParse(report string) hvValReport {
 func hvValMessages(section, testName string) []hvValMessage {
 	out := []hvValMessage{}
 	seen := map[string]bool{}
-	for _, match := range hvValMsgRe.FindAllStringSubmatch(section, -1) {
-		class := strings.ToLower(match[2])
+	for _, loc := range hvValMsgRe.FindAllStringSubmatchIndex(section, -1) {
+		tag := strings.ToLower(section[loc[2]:loc[3]])
+		class := strings.ToLower(section[loc[4]:loc[5]])
 		level := ""
 		switch {
 		case strings.Contains(class, "error") || strings.Contains(class, "fail"):
@@ -306,7 +309,12 @@ func hvValMessages(section, testName string) []hvValMessage {
 		default:
 			continue
 		}
-		text := hvValText(match[3])
+		rest := section[loc[1]:]
+		end := strings.Index(strings.ToLower(rest), "</"+tag)
+		if end < 0 {
+			continue
+		}
+		text := hvValText(rest[:end])
 		if text == "" || hvBuildReportStatus.MatchString(text) || len(text) > 4000 || strings.EqualFold(text, testName) || seen[text] {
 			continue
 		}
