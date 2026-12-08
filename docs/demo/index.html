@@ -5845,7 +5845,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
           if(f.cluster){facts.appendChild(el('li',join&&plan.cluster.name&&migrateShortName(f.cluster).toLowerCase()===migrateShortName(plan.cluster.name).toLowerCase()?'good':'','Already in cluster '+f.cluster+'.'));}
           var svc=vmArr(f.shieldedCerts),vt=vmArr(f.vtpmVMs);var cli=el('li','','Shielded VM local certificates: '+(svc.length?svc.length+' ('+svc.map(function(c){return c.thumbprint.slice(0,8)+'\u2026'+(c.hasPrivateKey?'':' without its private key');}).join(', ')+')':'none')+'. VMs with a virtual TPM: '+(vt.length?vt.join(', '):'none')+'.');cli.setAttribute('data-hb-svm-node',f.computer||'');facts.appendChild(cli);
           vmArr(f.warnings).forEach(function(w){facts.appendChild(el('li','warning',w));});}
-        list.appendChild(facts);}});
+        list.appendChild(facts);}
+      if(!node.later&&trimText(node.name)){list.appendChild(hbWorkgroupBox(plan,node,read,s));}});
     nodes.appendChild(list);
     var nrow=el('div','hb-actions');var readable=plan.nodes.some(function(n){return !n.later&&trimText(n.name);});var rd=hbButton('Read nodes','hbRead',function(){hbReadNodes();},'primary-button');hbOff(rd,!readable);nrow.appendChild(rd);
     nrow.appendChild(el('span','hb-why hb-read-why',readable?'Reads each ready node\'s Windows, roles, ports, disks and storage names, then fills in the choices below. Changes nothing.':'Type a ready node\'s name to read it.'));
@@ -6077,6 +6078,39 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(any){box.appendChild(t);}}
     else{box.appendChild(el('div','hb-why','Nothing is removed until you check and approve. The last login of a path is never removed.'));}
     return box;}
+  // A new server not in the domain yet (rule 189): read at its temporary
+  // address with its local administrator account, the exact TrustedHosts
+  // entry added and removed by approved steps, and the domain join step.
+  function hbNodeStepBox(id,s,o){
+    var res=s.results&&s.results[id],box=el('div','hb-wg-step');box.setAttribute('data-hb-wgstep',id);
+    var row=el('div','hb-actions'),pv=hbButton(o.preview,'',function(){hbPreview(id);});pv.setAttribute('data-hb-wg-preview',id);hbOff(pv,vmLocked()||!!o.off);if(o.off){offWhy(pv,o.off);}row.appendChild(pv);
+    var ok=!!(res&&res.mode==='preview'&&res.approvable&&res.revision===s.revision&&!hbDirty);
+    var ap=hbButton(o.apply,'',function(){hbApply({id:id,title:o.title},res,s);},'primary-button');ap.setAttribute('data-hb-wg-apply',id);ap.setAttribute('aria-haspopup','dialog');if(!ok){ap.disabled=true;ap.setAttribute('data-hb-off','1');}row.appendChild(ap);box.appendChild(row);
+    var line=o.help,warn=false;
+    if(res){var changes=[],blocks=[],notes=[],errs=[],met=[];vmArr(res.runs).forEach(function(r){var x=r.output;if(r.error){errs.push(r.error);}if(x){changes=changes.concat(vmArr(x.changes));blocks=blocks.concat(vmArr(x.blocks));notes=notes.concat(vmArr(x.notes));met=met.concat(vmArr(x.met));if(x.error){errs.push(x.error);}if(x.refused){errs.push(x.refused);}}});
+      if(errs.length||blocks.length){line=errs.concat(blocks).join(' ');warn=true;}
+      else if(res.mode==='preview'){line=changes.length?'Preview: '+changes.join(' · ')+'.'+(notes.length?' '+notes.join(' '):'')+' Approve to make this change.':(met.concat(notes).join(' ')||'Nothing to change.');}
+      else{line=o.done;}}
+    var st=el('div','hb-why'+(warn?' hb-warn':''),line);st.setAttribute('data-hb-wg-result',id);box.appendChild(st);return box;}
+  function hbWorkgroupBox(plan,node,read,s){
+    var f=read&&read.facts,inDomain=!!(f&&f.partOfDomain),addr=trimText(node.reach||''),held=vmArr(s.localHeld).some(function(n){return migrateShortName(n).toLowerCase()===migrateShortName(node.name).toLowerCase();});
+    var d=document.createElement('details');d.className='hb-wg';d.setAttribute('data-hb-wg',node.name);keepOpen(d,'hbwg:'+node.name);if(addr||node.trusted||(read&&!read.ok&&!inDomain)){d.open=true;}
+    var sm=document.createElement('summary');sm.textContent=inDomain?'In the domain: read by name':(addr?'Not in the domain yet: read at '+addr+(held?'':' (type its password)'):'Not in the domain yet?');d.appendChild(sm);
+    d.appendChild(el('div','migrate-help','A server that is not in the domain yet has no name Kerberos can sign in to, so it is read at its temporary IPv4 address with its local administrator account (NTLM over WinRM). Domain servers are always read by name. The password stays in memory only.'));
+    var g=el('div','hb-grid');g.appendChild(hbInput(node,'reach','Temporary IPv4 address',{max:15,placeholder:'192.0.2.34'}));g.appendChild(hbInput(node,'localUser','Local administrator',{max:256,placeholder:'.\\Administrator'}));
+    var pw=el('label','vm-field hb-field'),pi=document.createElement('input');pi.type='password';pi.autocomplete='new-password';pi.setAttribute('data-hb-wg-password',node.name);pw.appendChild(el('span','',held?'Password (held)':'Password'));pw.appendChild(pi);g.appendChild(pw);d.appendChild(g);
+    var kr=el('div','hb-actions'),kb=hbButton(held?'Use this password instead':'Keep the password for this run','',function(){var send=function(){var pv=pi.value;pi.value='';vmPost('/api/hvbuild/workgroup',{node:node.name,password:pv},'hbSaveStatus',function(err){if(!err){hbStatus('The local password for '+node.name+' is held in memory. Read nodes reads it at '+trimText(node.reach)+'.',false);}});};if(hbDirty){hbSave(function(e){if(!e){send();}});}else{send();}});kb.setAttribute('data-hb-wg-keep',node.name);kr.appendChild(kb);d.appendChild(kr);
+    if(!inDomain){var tline=el('div','hb-why');tline.setAttribute('data-hb-wg-trust',node.name);
+      if(addr){tline.appendChild(el('span','','Windows signs in to an address only when it is in this computer\'s WinRM TrustedHosts list. The step below adds exactly '));var te=el('strong','selectable',addr);tline.appendChild(te);tline.appendChild(el('span','',' and nothing else; it is removed again after the join.'));}
+      else{tline.textContent='Type the address to see the TrustedHosts entry it needs.';}d.appendChild(tline);
+      d.appendChild(hbNodeStepBox('trustedhosts:'+node.name,s,{preview:'Check the TrustedHosts entry',apply:'Add it to TrustedHosts…',title:'Let this computer reach '+node.name+' at '+addr,help:'Preview first: it reads the list and changes nothing.',done:'Added. Read nodes now reads it at '+addr+'.',off:addr?'':'Type its address first.'}));
+      var dg=el('div','hb-grid');dg.appendChild(hbInput(node,'joinDomain','Domain to join',{max:253,placeholder:'corp.example.com'}));
+      var ju=el('label','vm-field hb-field'),jui=document.createElement('input');jui.type='text';jui.autocomplete='off';jui.value=s.joinUser||'';jui.placeholder='CORP\\joinadmin';jui.setAttribute('data-hb-wg-joinuser','1');ju.appendChild(el('span','','Domain account that joins it'));ju.appendChild(jui);dg.appendChild(ju);
+      var jp=el('label','vm-field hb-field'),jpi=document.createElement('input');jpi.type='password';jpi.autocomplete='new-password';jpi.setAttribute('data-hb-wg-joinpassword','1');jp.appendChild(el('span','',s.joinUser?'Its password (held)':'Its password'));jp.appendChild(jpi);dg.appendChild(jp);d.appendChild(dg);
+      var jr=el('div','hb-actions'),jb=hbButton('Keep the domain account for this run','',function(){var send=function(){var jv=jpi.value;jpi.value='';vmPost('/api/hvbuild/workgroup',{joinUser:trimText(jui.value),joinPassword:jv},'hbSaveStatus',function(err){if(!err){hbStatus('The domain account '+trimText(jui.value)+' is held in memory for the join.',false);}});};if(hbDirty){hbSave(function(e){if(!e){send();}});}else{send();}});jb.setAttribute('data-hb-wg-keepjoin','1');jr.appendChild(jb);d.appendChild(jr);
+      d.appendChild(hbNodeStepBox('domainjoin:'+node.name,s,{preview:'Check before joining',apply:'Join the domain and restart…',title:'Join '+node.name+' to '+(node.joinDomain||'the domain'),help:'Preview first: it checks that the node finds a domain controller in DNS, that '+migrateShortName(node.name)+' is free in the domain and that its clock is within 5 minutes. Nothing changes until you approve.',done:'Joined and restarted. It is read again by its name.',off:!s.joinUser?'Keep the domain account first.':(!node.joinDomain?'Type the domain to join first.':'')}));}
+    if(inDomain&&node.trusted){d.appendChild(el('div','hb-why','This computer\'s TrustedHosts list still holds '+node.trusted+' from before the join.'));d.appendChild(hbNodeStepBox('untrust:'+node.name,s,{preview:'Check the TrustedHosts entry',apply:'Remove it from TrustedHosts…',title:'Remove '+node.trusted+' from TrustedHosts',help:'Removes only that address; other entries stay.',done:'Removed.'}));}
+    return d;}
   function hbPreview(id){var go=function(){vmPost('/api/hvbuild/preview',{step:id},'hbSaveStatus',function(err){if(!err){hbOpenSteps[id]=true;vmMarkRunning('hvbuild','hvbuilding','Previewing.');}});};if(hbDirty){hbSave(function(err){if(!err){go();}});}else{go();}}
   function hbApply(step,result,s){
     var items=[];vmArr(result.runs).forEach(function(r){var where=r.computer==='.'||!r.computer?'this computer':hbLabelFor(r.computer);vmArr(r.output&&r.output.changes).forEach(function(c){items.push(where+': '+c);});});

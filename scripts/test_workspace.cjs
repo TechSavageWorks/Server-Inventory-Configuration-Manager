@@ -258,6 +258,7 @@ async function fixture(browser,old=false){
    if(action==='hvbuild/apply'){if(data.confirm!==hb.plan.name){send(400,{error:'Type the plan\'s name to approve.'});return;}Object.assign(v,{running:true,action:'hvbuild',status:'hvbuilding'});send(202,{ok:true});return;}
    if(action==='hvbuild/layout'){if(!hb.plan||!data.host){send(400,{error:'Choose the ESXi host.'});return;}const plan=JSON.parse(JSON.stringify(hb.plan));plan.layouts=(plan.layouts||[]).filter(l=>l.host!==data.host).concat([{host:data.host,managementIp:'192.0.2.53/24',nics:[{device:'vmnic2',mac:'00:15:5d:00:02:01',speedMb:25000,link:true,switch:'vSwitch0',roles:['management','vm']}],vmkernel:[{device:'vmk0',portgroup:'Management Network',switch:'vSwitch0',ip:'192.0.2.53/24',role:'management'}],savedAt:'2026-11-29T10:00:00Z',from:'inventory'}]);Object.assign(hb,{plan,serial:hb.serial+1});send(200,{ok:true,plan});return;}
    if(action==='hvbuild/networkmap'){send(200,{ok:true,changed:2});return;}
+   if(action==='hvbuild/workgroup'){if(data.node){hb.localHeld=(hb.localHeld||[]).concat([data.node]);}if(data.joinUser){hb.joinUser=data.joinUser;}hb.serial++;send(200,{ok:true});return;}
    if(action==='hvbuild/verify'){if(!hb.plan){send(400,{error:'Save the plan first.'});return;}Object.assign(hb,{verifying:true,verifyStep:data.step,serial:hb.serial+1});send(202,{ok:true});return;}
    if(action==='hvbuild/verifyreport'){if(!hb.plan){send(400,{error:'Save the plan first.'});return;}Object.assign(hb,{verifyReport:'C:\\Out\\Verification-'+(data.scope||'Cluster')+'.html',serial:hb.serial+1});send(200,{ok:true,path:hb.verifyReport,note:'Verification of '+(data.scope||'cluster')+'\n- Result: 3 passed, 1 failed\n- Failed on HV2: ARRAY LUN 4 TB, found Seen 2 times'});return;}
    if(action==='hvbuild/watch'){if(!hb.plan){send(400,{error:'Save the plan first.'});return;}hb.checks=hb.checks||{plan:hb.plan.name,runs:{}};if(data.days){const now=Date.now();hb.checks.watch={started:new Date(now).toISOString(),until:new Date(now+data.days*864e5).toISOString(),minutes:data.minutes};hb.watchText='Checking every '+data.minutes+' minutes until later, while this plan is open in the application.';}else{delete hb.checks.watch;hb.watchText='';}hb.serial++;send(200,{ok:true});return;}
@@ -3586,6 +3587,40 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   Object.assign(failed.facts,{iscsiError:'',iscsiState:'noport'});hb.facts={nodes:{'HV2.example.com':failed}};hb.serial++;
   await f.page.waitForFunction(s=>{const e=document.querySelector(s);return e&&e.getAttribute('data-hb-iscsi-state')==='noport';},box);
   assert((await f.page.locator(box).textContent()).includes('service is running, but Windows reports no iSCSI initiator port'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{hvBuildJoinOverride=null;await f.close();}});
+ await check('Build Hyper-V hosts: a node not in the domain yet is read at its address, gets one TrustedHosts entry and joins only after a preview and approval',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
+  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();
+  const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#hbExisting')&&!document.querySelector('#hbSuggest').disabled);
+  await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(()=>!!document.querySelector('#hbLoadBalance'));
+  const wg=JSON.parse(JSON.stringify(hvBuildFieldFacts));wg.ok=false;wg.error='Access is denied.';wg.facts.partOfDomain=false;hb.facts={nodes:{'HV2.example.com':wg}};hb.serial++;
+  const box='[data-hb-wg="HV2.example.com"]';await f.page.waitForFunction(s=>{const d=document.querySelector(s);return d&&d.open;},box);
+  const field=label=>f.page.locator(box+' label.vm-field',{hasText:label}).locator('input');
+  await field('Temporary IPv4 address').fill('192.0.2.34');await field('Local administrator').fill('.\\Administrator');await field('Domain to join').fill('example.com');
+  await f.page.locator('#hbSave').click();await f.page.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
+  const saved=vmwareCalls(f,'hvbuild/save').at(-1).body.plan.nodes[0];assert.equal(saved.reach,'192.0.2.34');assert.equal(saved.localUser,'.\\Administrator');assert.equal(saved.joinDomain,'example.com');
+  await f.page.waitForFunction(()=>{const e=document.querySelector('[data-hb-wg-trust="HV2.example.com"] strong');return e&&e.textContent==='192.0.2.34';});
+  const text=await f.page.locator(box).textContent();assert(text.includes('Domain servers are always read by name')&&text.includes('memory only'),text);
+  const tapply='[data-hb-wg-apply="trustedhosts:HV2.example.com"]';assert(await f.page.locator(tapply).isDisabled(),'nothing is approved before a preview');
+  assert(await f.page.locator('[data-hb-wg-preview="domainjoin:HV2.example.com"]').isDisabled(),'the join waits for the domain account');
+  await f.page.locator('[data-hb-wg-password="HV2.example.com"]').fill('Local-Pass-1');await f.page.locator('[data-hb-wg-keep="HV2.example.com"]').click();
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/workgroup').length;i++){await f.page.waitForTimeout(100);}
+  assert.deepEqual(vmwareCalls(f,'hvbuild/workgroup').at(-1).body,{node:'HV2.example.com',password:'Local-Pass-1'});
+  assert.equal(await f.page.locator('[data-hb-wg-password="HV2.example.com"]').inputValue(),'','the password is cleared from the page');
+  await f.page.locator('[data-hb-wg-preview="trustedhosts:HV2.example.com"]').click();
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/preview').length;i++){await f.page.waitForTimeout(100);}
+  assert.deepEqual(vmwareCalls(f,'hvbuild/preview').at(-1).body,{step:'trustedhosts:HV2.example.com'});assert.equal(vmwareCalls(f,'hvbuild/apply').length,0);
+  Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.joinUser='EXAMPLE\\joinadmin';
+  hb.results={'trustedhosts:HV2.example.com':{step:'trustedhosts:HV2.example.com',revision:hb.revision,mode:'preview',at:new Date().toISOString(),changes:1,approvable:true,runs:[{computer:'ADMIN',ok:true,output:{changes:['Add 192.0.2.34 to this computer\'s WinRM TrustedHosts list'],notes:[],blocks:[],hash:'d'.repeat(64)}}]}};hb.serial++;
+  await f.page.waitForFunction(s=>!document.querySelector(s).disabled,tapply);
+  assert((await f.page.locator('[data-hb-wg-result="trustedhosts:HV2.example.com"]').textContent()).includes('Add 192.0.2.34 to this computer'));
+  assert(!(await f.page.locator('[data-hb-wg-preview="domainjoin:HV2.example.com"]').isDisabled()),'the join can be previewed once the account is held');
+  await f.page.locator(tapply).click();await f.page.locator('#migrateDialog[open]').waitFor();
+  await f.page.locator('#migrateConfirmInput').fill(hb.plan.name);await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/apply').length;i++){await f.page.waitForTimeout(100);}
+  assert.deepEqual(vmwareCalls(f,'hvbuild/apply').at(-1).body,{step:'trustedhosts:HV2.example.com',confirm:hb.plan.name});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});
  await check('Build Hyper-V hosts: a cluster with live migration on a physical adapter drafts that adapter and its address for the joining node',async()=>{const f=await fixture(browser);
