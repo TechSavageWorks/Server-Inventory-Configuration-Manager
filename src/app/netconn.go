@@ -272,6 +272,9 @@ type connRequest struct {
 	Password   string `json:"password"`
 	HostKey    string `json:"hostKey"`
 	Thumbprint string `json:"thumbprint"`
+	// TrustHost is the other controller Thumbprint is trusted for (from
+	// an answer's trustHost); empty trusts it for Host.
+	TrustHost string `json:"trustHost"`
 	// SAN apply: Target is the check result's target, Hash the previewed
 	// steps' hash and Confirm the node's name.
 	Target  string `json:"target"`
@@ -282,14 +285,17 @@ type connRequest struct {
 
 // connAnswer is a connector response's extra fields.
 type connAnswer struct {
-	OK       bool         `json:"ok"`
-	Error    string       `json:"error,omitempty"`
-	Trust    string       `json:"trust,omitempty"`
-	Changed  bool         `json:"changed,omitempty"`
-	Preview  *sanPreview  `json:"preview,omitempty"`
-	Done     []sanStep    `json:"done,omitempty"`
-	View     *swView      `json:"view,omitempty"`
-	Snapshot *sanSnapshot `json:"snapshot,omitempty"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Trust   string `json:"trust,omitempty"`
+	Changed bool   `json:"changed,omitempty"`
+	// TrustHost names the other controller whose certificate Trust is,
+	// when the address typed did not answer and that controller did.
+	TrustHost string       `json:"trustHost,omitempty"`
+	Preview   *sanPreview  `json:"preview,omitempty"`
+	Done      []sanStep    `json:"done,omitempty"`
+	View      *swView      `json:"view,omitempty"`
+	Snapshot  *sanSnapshot `json:"snapshot,omitempty"`
 	// State is read by the page as data.state (3.5.17 sent "connectors",
 	// which the page never read, so a working read looked like nothing).
 	State connView `json:"state"`
@@ -505,6 +511,26 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 		return connAnswer{Error: "Type the array account and its password."}
 	}
 	thumb := strings.TrimSpace(req.Thumbprint)
+	if alt := strings.TrimSpace(req.TrustHost); alt != "" {
+		// The operator trusted the other controller's certificate: keep it
+		// for that controller only, never as the typed address's own.
+		known := false
+		for _, a := range saved.Alternates {
+			if strings.EqualFold(a, alt) {
+				alt, known = a, true
+			}
+		}
+		if !known || thumb == "" {
+			return connAnswer{Error: alt + " is not one of this array's other controllers. Read the array again."}
+		}
+		pins := map[string]string{}
+		for k, v := range saved.Thumbprints {
+			pins[k] = v
+		}
+		pins[alt] = thumb
+		saved.Thumbprints = pins
+		thumb = ""
+	}
 	if thumb == "" {
 		thumb = saved.Thumbprint
 	}
@@ -535,6 +561,10 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	a := saved
 	a.Host, a.Vendor, a.User, a.Thumbprint = host, vendor, user, thumb
 	snap, err := m.readArray(ctx, a, password)
+	var altErr *sanAltCertError
+	if errors.As(err, &altErr) {
+		return connAnswer{Error: host + " did not answer, and the other controller " + altErr.Host + " has a certificate this computer does not trust. Check its thumbprint on the array, then trust it.", Trust: altErr.Cert.Thumbprint, Changed: altErr.Cert.Mismatch, TrustHost: altErr.Host}
+	}
 	if errors.As(err, &certErr) {
 		return connAnswer{Error: "The array's certificate is not trusted by this computer. Check its thumbprint on the array, then trust it.", Trust: certErr.Thumbprint, Changed: certErr.Mismatch}
 	}
@@ -554,6 +584,19 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	_ = m.saveLocked()
 	m.mu.Unlock()
 	return connAnswer{OK: true, Snapshot: &snap}
+}
+
+// sanAltCertError says the typed address did not answer and the other
+// controller answered with a certificate this computer does not trust yet.
+// It does not unwrap to the certificate error, so it is never taken as the
+// typed address's own certificate.
+type sanAltCertError struct {
+	Host string
+	Cert *vmCertificateError
+}
+
+func (e *sanAltCertError) Error() string {
+	return "the other controller " + e.Host + " has a certificate this computer does not trust"
 }
 
 // sanAlternates are the other controllers' management addresses.
@@ -612,15 +655,28 @@ func (m *connManager) readArray(ctx context.Context, a connArray, password strin
 	snap, err := m.readOnce(ctx, a, password)
 	// The other controller answers when this one's address does not.
 	if sanNetworkError(err) {
+		var altCert *sanAltCertError
 		for _, alt := range a.Alternates {
 			other := a
 			other.Host, other.Thumbprint = alt, a.Thumbprints[alt]
 			m.logLine(a.Host + " did not answer; trying the other controller at " + alt)
 			s, aerr := m.readOnce(ctx, other, password)
 			if aerr == nil {
-				snap, err, from = s, nil, alt
+				snap, err, from, altCert = s, nil, alt, nil
 				break
 			}
+			var ce *vmCertificateError
+			if errors.As(aerr, &ce) && altCert == nil {
+				altCert = &sanAltCertError{Host: alt, Cert: ce}
+			}
+			m.logLine("The other controller at " + alt + ": " + replSSHScrub(aerr.Error(), password))
+		}
+		if altCert != nil {
+			// Its certificate is shown to trust; nothing was read.
+			m.mu.Lock()
+			m.busy = ""
+			m.mu.Unlock()
+			return sanSnapshot{}, altCert
 		}
 	}
 	m.mu.Lock()

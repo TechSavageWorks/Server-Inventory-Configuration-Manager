@@ -528,7 +528,7 @@ type sanNodeStatus struct {
 	Label     string `json:"label"`
 	Node      string `json:"node"`
 	Initiator string `json:"initiator,omitempty"`
-	// State is noinitiator, unknown, nohost, nogroup, maps, ready or blocked.
+	// State is noinitiator, unknown, nohost, nogroup, maps, ready, incomplete or blocked.
 	State string    `json:"state"`
 	Text  string    `json:"text"`
 	Steps []sanStep `json:"steps,omitempty"`
@@ -681,6 +681,7 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 		}
 		out.Volumes[v.Name] = use
 	}
+	incomplete := ""
 	ref, haveRef := sanReferenceHost(snap, ctx.Reference)
 	if !haveRef && len(ctx.Members) > 0 {
 		ref, haveRef = sanHostByNames(snap, ctx.Members)
@@ -708,6 +709,7 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 		}
 		if msg := sanIncompleteRead(snap, ref, access, ctx.Disks); msg != "" {
 			out.Notes = append(out.Notes, msg)
+			incomplete = msg
 		}
 	} else if len(ctx.Reference) > 0 {
 		out.Notes = append(out.Notes, "None of the existing nodes' initiators ("+strings.Join(ctx.Reference, ", ")+") is in a host on this array.")
@@ -716,7 +718,7 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 	}
 	adapter, _ := sanAdapterByID(snap.Vendor)
 	for _, n := range ctx.Nodes {
-		out.Nodes = append(out.Nodes, sanJudgeNodeLine(snap, adapter, ref, haveRef, ctx, n, out.Blocked))
+		out.Nodes = append(out.Nodes, sanJudgeNodeLine(snap, adapter, ref, haveRef, ctx, n, out.Blocked, incomplete))
 	}
 	return out
 }
@@ -737,7 +739,7 @@ func sanHostByNames(snap sanSnapshot, members []string) (sanHost, bool) {
 
 // sanJudgeNodeLine says in one line where a new node's initiator stands on
 // the array, with the steps that would give it the cluster's access.
-func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, haveRef bool, ctx sanContext, n sanContextNode, blocked string) sanNodeStatus {
+func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, haveRef bool, ctx sanContext, n sanContextNode, blocked, incomplete string) sanNodeStatus {
 	st := sanNodeStatus{Label: n.Label, Node: n.Node}
 	if len(n.Initiators) == 0 {
 		st.State, st.Text = "noinitiator", n.Label+": its initiator name is not known yet. "+vmNonEmpty(n.Why, "Read nodes in step 2 first.")
@@ -773,6 +775,13 @@ func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, have
 	}
 	if !haveRef {
 		st.Why = "The existing nodes' host is not on the array, so there is nothing to copy access from."
+		return st
+	}
+	if incomplete != "" {
+		// Nothing can be judged or planned from a read that is missing the
+		// cluster's own mappings: never say ready, never offer changes.
+		st.State = "incomplete"
+		st.Why = incomplete + " Read the array again; nothing is judged or changed for this node until its mappings show."
 		return st
 	}
 	steps, err := sanPlanJoinWith(snap, sanJoinRequest{Reference: ctx.Reference, Node: n.Node, Initiators: n.Initiators, Members: ctx.Members, VMware: ctx.VMwareInitiators, VMwareWWNs: ctx.VMwareWWNs}, adapter.Caps)

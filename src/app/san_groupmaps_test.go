@@ -106,6 +106,11 @@ func TestSANEmptyMapsReadWithTheClusterOnlineIsAConnectorWarning(t *testing.T) {
 	if !strings.Contains(strings.Join(an.Notes, " "), "connector read is incomplete") {
 		t.Fatalf("card notes = %v", an.Notes)
 	}
+	// HV-HOST03 is already in the group, but nothing proves it sees the
+	// cluster's volumes: the card must not say ready or offer changes.
+	if len(an.Nodes) != 1 || an.Nodes[0].State == "ready" || an.Nodes[0].CanApply || len(an.Nodes[0].Steps) > 0 || !strings.Contains(an.Nodes[0].Why, "connector read is incomplete") {
+		t.Fatalf("node status = %+v", an.Nodes)
+	}
 }
 
 func TestSANDatastoreReachableThroughTheGroupFailsHard(t *testing.T) {
