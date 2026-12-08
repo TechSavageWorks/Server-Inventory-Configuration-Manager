@@ -914,7 +914,14 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 		return err
 	}
 	resultPath := filepath.Join(directory, "Result.json")
-	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", mode, "-ResultPath", resultPath, "-Computers", strings.Join(computers, ",")}
+	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", mode, "-ResultPath", resultPath}
+	// An empty list means this computer. It is left out rather than passed
+	// as "": Windows PowerShell's -File drops an empty argument, so the
+	// next switch's name became -Computers' value and the engine never ran
+	// (every step that runs here, the live migration test first, 2026-12-08).
+	if list := strings.Join(hvBuildNonEmpty(computers), ","); list != "" {
+		arguments = append(arguments, "-Computers", list)
+	}
 	if stepBody != "" {
 		path := filepath.Join(directory, "Step.ps1")
 		if err := os.WriteFile(path, []byte(stepBody), 0600); err != nil {
@@ -948,7 +955,10 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 		line, _ := json.Marshal(payload)
 		command.Stdin = bytes.NewReader(append(line, '\n'))
 	}
+	a.vmwareLog("Hyper-V build engine: %s", hvBuildCommandText(a.powerShellPath, arguments))
+	tail := &hvBuildEngineTail{}
 	waitErr := a.runEngineProcess(command, func(line string) {
+		tail.Add(line)
 		a.mu.Lock()
 		if live := a.hvBuild.live; live != nil && a.hvBuild.liveComputer != "" {
 			text, progress := live.Line(a.hvBuild.liveComputer, line, time.Now())
@@ -970,10 +980,17 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 	}
 	data, readErr := os.ReadFile(resultPath)
 	if readErr != nil {
-		if waitErr != nil {
-			return fmt.Errorf("the Hyper-V build engine stopped: %v", waitErr)
+		code := -1
+		if command.ProcessState != nil {
+			code = command.ProcessState.ExitCode()
 		}
-		return errors.New("the Hyper-V build engine wrote no result")
+		lines := tail.Lines()
+		if code < 0 && waitErr != nil {
+			lines = append(lines, waitErr.Error())
+		}
+		err := hvBuildNoResultError(mode, code, lines)
+		a.vmwareLog("%s", err.Error())
+		return err
 	}
 	return hvRemoteParseResult(data, into)
 }
