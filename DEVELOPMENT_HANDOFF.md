@@ -1,3 +1,7 @@
+## Release preparation for 3.5.22
+
+Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
+
 ## Release preparation for 3.5.21
 
 Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
