@@ -1454,6 +1454,9 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		if apply && runErr == nil && !result.Failed && !strings.Contains(step.ID, ":") {
 			a.hvCheckNoteApplied(plan, step.ID, time.Now())
 		}
+		// Whether the step finished before its post checks ran: a validation
+		// that finished keeps its own findings even when a check fails it.
+		finished := result.Done
 		// Built-in checks after the step (rule 99): the step is Done only
 		// when they pass. Validate's report is read from the result.
 		if apply && runErr == nil && (!result.Failed || strings.HasPrefix(step.ID, hvBuildLMTestPrefix)) {
@@ -1469,7 +1472,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		}
 		// Validate the cluster applied but did not finish: the last good
 		// validation no longer stands for the cluster as it is now.
-		if apply && step.ID == "validate" && !errors.Is(runErr, context.Canceled) && (runErr != nil || result.Failed || !result.Done) {
+		if apply && step.ID == "validate" && !errors.Is(runErr, context.Canceled) && (runErr != nil || result.Failed || !finished) {
 			reason := ""
 			if runErr != nil {
 				reason = runErr.Error()
