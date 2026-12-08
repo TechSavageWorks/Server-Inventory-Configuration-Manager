@@ -356,9 +356,25 @@ func replInstallLocal(port int, out io.Writer) error {
 	if !isAdministrator() {
 		return errors.New("run the command from an administrator prompt")
 	}
-	self, err := os.Executable()
+	key, thumbprint, err := replInstallHere(port)
 	if err != nil {
 		return err
+	}
+	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
+	return nil
+}
+
+// replInstallHere installs this executable as the agent service on this
+// computer and returns the new agent key (shown once, only its hash is kept)
+// and the agent's certificate thumbprint. The window's one-click install and
+// --agent-install both use it (AGENTS rule 123).
+func replInstallHere(port int) (string, string, error) {
+	if !isAdministrator() {
+		return "", "", errors.New("administrator rights are needed")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return "", "", err
 	}
 	programFiles := os.Getenv("ProgramFiles")
 	if programFiles == "" {
@@ -366,32 +382,73 @@ func replInstallLocal(port int, out io.Writer) error {
 	}
 	folder := filepath.Join(programFiles, replAgentFolderName)
 	if err := os.MkdirAll(folder, 0755); err != nil {
-		return err
+		return "", "", err
 	}
 	target := filepath.Join(folder, replAgentExeName)
 	if !strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
+		replStopAgentService() // a running agent holds its program open
 		if err := replCopyFile(self, target); err != nil {
-			return fmt.Errorf("copying the agent: %w", err)
+			return "", "", fmt.Errorf("copying the agent: %w", err)
 		}
 	}
 	key := replNewAgentKey()
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
-		return err
+		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
 	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
-		return err
+		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if err := replCreateService(target); err != nil {
-		return err
+		return "", "", err
 	}
-	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
-	return nil
+	return key, vmNormalizeThumbprint(thumbprint), nil
+}
+
+// replStopAgentService stops the agent service when it is installed, so its
+// program can be replaced. It changes nothing else.
+func replStopAgentService() {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return
+	}
+	defer service.Close()
+	service.Control(svc.Stop)
+	replServiceWait(service, svc.Stopped, time.Minute)
+}
+
+// replAgentHere says whether the agent service is installed and running on
+// this computer, and its port, for the window's "This server" card.
+func replAgentHere() map[string]any {
+	state := map[string]any{"installed": false, "running": false}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return state
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return state
+	}
+	defer service.Close()
+	state["installed"] = true
+	if status, err := service.Query(); err == nil {
+		state["running"] = status.State == svc.Running
+	}
+	if config, err := loadReplAgentConfig(replAgentDataDir()); err == nil && config.Port > 0 {
+		state["port"] = config.Port
+	}
+	return state
 }
 
 func replCopyFile(from, to string) error {

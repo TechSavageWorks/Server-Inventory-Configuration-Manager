@@ -63,6 +63,8 @@ type replRuntime struct {
 	// uninstallCancel stops it.
 	uninstall       *replUninstall
 	uninstallCancel context.CancelFunc
+	// installingHere is set while the window installs the agent on this computer.
+	installingHere bool
 }
 
 type replPushResult struct {
@@ -447,7 +449,7 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	}
 	a.mu.Lock()
 	console := a.replConsoleLocked()
-	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked()}
+	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked(), "here": replAgentHere(), "computer": replThisComputer()}
 	if !a.repl.refreshed.IsZero() {
 		state["refreshed"] = a.repl.refreshed.UTC()
 	}
@@ -629,8 +631,14 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 		HostKey    string `json:"hostKey"`
 		// Alternates are the receiver's other addresses (receiverdisks).
 		Alternates []string `json:"alternates"`
+		// Port is the agent's port for install-here (0 is the default).
+		Port int `json:"port"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	if input.Action == "install-here" {
+		a.replInstallHereRequest(response, input.Port)
 		return
 	}
 	console := a.replConsoleFor(response)
@@ -845,4 +853,57 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 	}
+}
+
+// replInstallHereRequest installs the replication agent service on the
+// computer this window runs on: the one-click form of --agent-install
+// (AGENTS rule 123). The key is answered once and never logged or saved; the
+// agent keeps only its hash.
+func (a *application) replInstallHereRequest(response http.ResponseWriter, port int) {
+	if port == 0 {
+		port = replAgentPort
+	}
+	if port < 1024 || port > 65535 {
+		writeUserError(response, http.StatusBadRequest, &userMsg{Say: "That port can't be used.", Do: "Use a port from 1024 to 65535, or leave it empty for " + strconv.Itoa(replAgentPort) + "."})
+		return
+	}
+	if !isAdministrator() {
+		writeUserError(response, http.StatusForbidden, &userMsg{Say: "Installing the agent needs administrator rights on this computer.", Do: "Close the application and open it again with Run as administrator, then try again."})
+		return
+	}
+	a.mu.Lock()
+	if a.repl.installingHere {
+		a.mu.Unlock()
+		writeUserError(response, http.StatusConflict, &userMsg{Say: "The agent is already being installed on this computer.", Do: "Wait for it to finish."})
+		return
+	}
+	a.repl.installingHere = true
+	a.mu.Unlock()
+	defer func() { a.mu.Lock(); a.repl.installingHere = false; a.mu.Unlock() }()
+	a.replLog("Installing the replication agent on this computer.")
+	key, thumbprint, err := replInstallHere(port)
+	if err != nil {
+		a.replLog("The agent was not installed on this computer: " + err.Error())
+		writeUserError(response, http.StatusInternalServerError, &userMsg{Say: "The agent was not installed on this computer.", Do: "Check that no other program uses port " + strconv.Itoa(port) + " and that security software allowed the service, then try again.", Fix: &userFix{Label: "Try again", Action: "retry"}, Details: err.Error()})
+		return
+	}
+	a.replLog("The replication agent is installed and running on this computer.")
+	address := vmDefaultRouteAddress()
+	server := replThisComputer()
+	if port != replAgentPort {
+		server += ":" + strconv.Itoa(port)
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "computer": replThisComputer(), "server": server, "address": address, "port": port, "thumbprint": thumbprint, "key": key})
+}
+
+// replThisComputer is this computer's DNS name when it has one, else its
+// NetBIOS name: the name a console reaches it by with Kerberos (rule 185).
+func replThisComputer() string {
+	name, _ := os.Hostname()
+	if full, err := net.LookupCNAME(name); err == nil {
+		if full = strings.TrimSuffix(full, "."); strings.Contains(full, ".") && strings.HasPrefix(strings.ToLower(full), strings.ToLower(name)+".") {
+			return full
+		}
+	}
+	return name
 }
