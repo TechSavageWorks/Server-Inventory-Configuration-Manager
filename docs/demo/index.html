@@ -4623,6 +4623,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!rdPickMode&&(rdPickFrom==='agents'||rdPickFrom==='read')){rdPickFrom='vm';}
     if(rdPickMode&&rdPickMode.from){rdPickFrom=rdPickMode.from;}
     actShow(d,true);rdPickDraw();}
+  // rdPickVmWhy says why a Discovery VM cannot be picked for the caller's
+  // platform: New migration installs Windows only, Replicate servers the
+  // platform chosen under The servers run.
+  function rdPickVmWhy(vm){if(vm.template){return 'A template';}if(vm.powerState!=='poweredOn'&&vm.powerState!=='running'){return 'Turned off';}
+    var plat=rdPickMode&&rdPickMode.platform?rdPickMode.platform():'',lin=cxIsLinux(vm),win=/windows/i.test(vm.guestOsRunning||vm.guestOs||'');
+    if(plat==='windows'&&lin){return rdPickMode.linuxWhy||'A Linux server: pick Linux under The servers run to install it over SSH';}
+    if(plat==='linux'&&win){return 'A Windows server: pick Windows under The servers run to install it';}return '';}
   function rdPickInList(name){if(rdPickMode){return rdPickMode.inList?rdPickMode.inList(name):'';}var k=rdKeyOf(name);return rdRows().some(function(r){return rdKeyOf(r.name)===k;})?'Already in the list':'';}
   function rdPickDraw(){
     Array.prototype.forEach.call(document.querySelectorAll('[data-rd-from]'),function(b){b.setAttribute('aria-selected',String(b.getAttribute('data-rd-from')===rdPickFrom));});
@@ -4630,7 +4637,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(rdPickFrom==='vm'){
       if(!vmInventory&&(vmwareState()||{}).inventorySerial&&rdPickWait<40){why.textContent='Reading the VMs of the server shown in Discovery…';if(!vmInvLoading){loadVmInventory(0);}rdPickWait++;setTimeout(function(){if(rdPickFrom==='vm'&&byId('rdPickDialog').open){rdPickDraw();}},250);rdPickList();return;}
       if(!vmInventory){why.textContent='No VMware or Hyper-V server is open in Discovery. Read one there, or use Active Directory.';}
-      else{why.textContent='VMs of '+(vmInventory.server||'the server shown in Discovery')+'. Windows VMs that are on can be read.';rdPickRows=rdVmEntries().map(function(vm){return {name:rdNameForVm(vm),label:vm.name,os:vm.guestOsRunning||vm.guestOs||'',detail:vmArr([vm.ipAddress,vm.host]).filter(Boolean).join(' · '),off:rdPickMode?(vm.template?'A template':(vm.powerState!=='poweredOn'&&vm.powerState!=='running'?'Turned off':'')):rdVmWhyNot(vm),source:'vm'};});}
+      else{why.textContent='VMs of '+(vmInventory.server||'the server shown in Discovery')+'. Windows VMs that are on can be read.';rdPickRows=rdVmEntries().map(function(vm){return {name:rdNameForVm(vm),label:vm.name,os:vm.guestOsRunning||vm.guestOs||'',detail:vmArr([vm.ipAddress,vm.host]).filter(Boolean).join(' · '),off:rdPickMode?rdPickVmWhy(vm):rdVmWhyNot(vm),source:'vm'};});}
     }else if(rdPickFrom==='host'){
       var take=function(){rdPickRows=vmArr(haRecords).filter(function(r){return r.kind==='host'&&r.platform==='hyperv';}).map(function(r){var n=r.hostName||r.managementIp&&r.managementIp.split('/')[0]||r.name;return {name:n,label:r.name,os:r.version||'',detail:(r.server||'')+(r.status==='removed'?' · removed':''),off:rdNamePattern.test(n)?'':'No name or address on record',source:'host'};});
         if(!rdPickRows.length){why.textContent='No Hyper-V host is recorded yet. ESXi hosts run no Windows, so they are not listed.';}else{why.textContent='Hyper-V hosts recorded on this computer.';}};
@@ -14675,13 +14682,18 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // servers and the agents found on this network, each marked when its
   // agent is installed or already added (rule 202).
   function rpShort(n){n=String(n||'').trim().toLowerCase();return /^[0-9.]+$/.test(n)?n:n.split('.')[0];}
-  function rpNamesIn(text){return String(text||'').split(/[\s,;]+/).map(rpShort).filter(Boolean);}
+  function rpNamesIn(text){return String(text||'').split(/[\s,;]+/).map(function(n){return n.trim().toLowerCase();}).filter(Boolean);}
+  // rpSameName treats two names as one server only when they match in full,
+  // or when one of them has no domain and the first labels match, so
+  // app01.alpha.example and app01.beta.example stay two servers.
+  function rpSameName(a,b){a=String(a||'').trim().toLowerCase().replace(/\.$/,'');b=String(b||'').trim().toLowerCase().replace(/\.$/,'');if(!a||!b){return false;}if(a===b){return true;}
+    var ip=/^[0-9.]+$/;if(ip.test(a)||ip.test(b)){return false;}if(a.indexOf('.')>=0&&b.indexOf('.')>=0){return false;}return rpShort(a)===rpShort(b);}
   function rpPickMode(get,set){
     return {title:'Pick servers to replicate',from:'ad',found:null,
-      inList:function(name){var k=rpShort(name);
-        if(rpAgents().some(function(a){return rpShort(a.name)===k||rpShort(String(a.address||'').replace(/:[0-9]+$/,''))===k;})){return 'Agent already added';}
-        if(rpNamesIn(get()).indexOf(k)>=0){return 'Already in the list';}return '';},
-      note:function(name){var k=rpShort(name),hit=vmArr(this.found||rpFound).some(function(a){return rpShort(a.host)===k||rpShort(a.name)===k||rpShort(a.dns)===k;});return hit?'Agent installed':'';},
+      inList:function(name){
+        if(rpAgents().some(function(a){return rpSameName(a.name,name)||rpSameName(String(a.address||'').replace(/:[0-9]+$/,''),name);})){return 'Agent already added';}
+        if(rpNamesIn(get()).some(function(n){return rpSameName(n,name);})){return 'Already in the list';}return '';},
+      note:function(name){var hit=vmArr(this.found||rpFound).some(function(a){return rpSameName(a.host,name)||rpSameName(a.name,name)||rpSameName(a.dns,name);});return hit?'Agent installed':'';},
       add:function(names){var cur=trimText(get());set((cur?cur+(/[\n,]\s*$/.test(cur)?'':', '):'')+names.join(', '));}};
   }
   function rpOpenPicker(get,set,platform,linuxWhy){
