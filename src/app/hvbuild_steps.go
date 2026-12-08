@@ -41,6 +41,8 @@ type hvBuildStepInfo struct {
 	// Depends lists the earlier steps this one needs applied first; the
 	// page shows "Waits for step N" while one of them is not done.
 	Depends []string `json:"depends,omitempty"`
+	// PostJoin marks steps that run once the nodes are cluster members.
+	PostJoin bool `json:"postJoin,omitempty"`
 }
 
 // hvBuildCheckIPv4CIDR checks "10.0.0.11/24".
@@ -738,6 +740,16 @@ func hvBuildSteps(full hvBuildPlan) []hvBuildStepInfo {
 	if len(plan.Storage.Disks) > 0 {
 		add("disks", "Prepare disks", fmt.Sprintf("Initialize and format %d empty disk(s) on the first node. Disks that hold partitions are never changed.", len(plan.Storage.Disks)), hvWhereFirst, nodesMissing)
 	}
+	// Host settings come before Compare and Validate: they set the time zone
+	// and the other settings those steps compare (step contracts,
+	// hvbuild_contracts.go).
+	settingsMissing := nodesMissing
+	if len(hvBuildSettingsComputers(plan)) > 0 && len(full.SettingsHosts) > 0 {
+		// Existing hosts take the settings even while the plan's own nodes
+		// still wait for names or for their turn.
+		settingsMissing = ""
+	}
+	add("hostsettings", "Host settings", hvBuildSettingsSummary(plan), hvWhereEach, settingsMissing)
 	if clustered {
 		clusterMissing := nodesMissing
 		if clusterMissing == "" && !join && len(full.Nodes) < 2 {
@@ -804,19 +816,12 @@ func hvBuildSteps(full hvBuildPlan) []hvBuildStepInfo {
 			add("clusternetworks", "Cluster networks", "Names the cluster networks after the host adapters, sets their roles and keeps live migration on its own network.", hvWhereHere, clusterMissing)
 		}
 	}
-	settingsMissing := nodesMissing
-	if len(hvBuildSettingsComputers(plan)) > 0 && len(full.SettingsHosts) > 0 {
-		// Existing hosts take the settings even while the plan's own nodes
-		// still wait for names or for their turn.
-		settingsMissing = ""
-	}
-	add("hostsettings", "Host settings", hvBuildSettingsSummary(plan), hvWhereEach, settingsMissing)
-	has := map[string]bool{}
-	for _, step := range steps {
-		has[step.ID] = true
+	if clustered && hvBuildFoldersOnNewCSV(plan) {
+		add("hostfolders", "Default VM folders on the cluster volume", "After the Cluster Shared Volume exists, creates "+strings.Join(hvBuildCSVFolders(plan), " and ")+" and makes them each node's default folders. Host settings leaves them until then, so no local folder is made under C:\\ClusterStorage.", hvWhereEach, nodesMissing)
 	}
 	for index := range steps {
-		steps[index].Depends = hvBuildDependsAmong(steps[index].ID, has)
+		steps[index].Depends = hvBuildDependsFor(steps, steps[index].ID)
+		steps[index].PostJoin = hvBuildStepPostJoin(steps[index].ID)
 	}
 	return steps
 }
@@ -1168,8 +1173,8 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 		if computer != hvBuildHere {
 			return "", errors.New("the live migration test runs on this computer")
 		}
-		node, vm := hvBuildLMTestParts(step.ID)
-		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm) + hvBuildEpilogue, nil
+		node, vm, stay := hvBuildLMTestParts(step.ID)
+		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm, stay) + hvBuildEpilogue, nil
 	}
 	var body string
 	switch stepID {
@@ -1207,6 +1212,11 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 		body = hvBuildQuorumScript(plan)
 	case "clusternetworks":
 		body = hvBuildClusterNetworksScript(plan)
+	case "hostfolders":
+		if _, found := hvBuildNodeByName(plan, computer); !found {
+			return "", fmt.Errorf("%s is not a node of this plan", computer)
+		}
+		body = hvBuildLateFoldersScript(full)
 	case "hostsettings":
 		known := false
 		for _, name := range hvBuildSettingsComputers(full) {
@@ -1891,22 +1901,83 @@ $have = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction SilentlyContinue | ForEach
 foreach ($subnet in $subnets) { if ($have -notcontains $subnet) { Plan-Change ('Add ' + $subnet + ' as a live migration network') { param($n) Hyper-V\Add-VMMigrationNetwork $n } $subnet } }
 `, psList(subnets))
 	}
-	for _, folder := range []struct{ path, property, flag, what string }{
-		{settings.VHDPath, "VirtualHardDiskPath", "VirtualHardDiskPath", "virtual hard disk"},
-		{settings.VMPath, "VirtualMachinePath", "VirtualMachinePath", "virtual machine"},
-	} {
-		if folder.path == "" {
-			continue
-		}
-		fmt.Fprintf(&s, `
-$folder = %[1]s
-if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Plan-Change ('Create the folder ' + $folder) { param($p) New-Item -ItemType Directory -Path $p -Force | Out-Null } $folder }
-if ([string]$vmHost.%[2]s -ne $folder) { Plan-Change ('Make ' + $folder + ' the default %[4]s folder') { param($p) Hyper-V\Set-VMHost -%[3]s $p } $folder }
-`, vmPSQuote(folder.path), folder.property, folder.flag, folder.what)
-	}
+	s.WriteString(hvBuildFoldersScript(plan, false))
 	s.WriteString(hvBuildMoreSettingsScript(plan, computer))
 	s.WriteString("}\n")
 	return s.String()
+}
+
+// hvBuildCSVFolders lists the plan's default VM and disk folders that sit on
+// a Cluster Shared Volume.
+func hvBuildCSVFolders(plan hvBuildPlan) []string {
+	out := []string{}
+	for _, path := range []string{plan.Settings.VHDPath, plan.Settings.VMPath} {
+		if hvBuildOnClusterStorage(path) && !vmContainsFold(out, path) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func hvBuildOnClusterStorage(path string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.ReplaceAll(path, "/", `\`)), `c:\clusterstorage\`)
+}
+
+// hvBuildFoldersOnNewCSV says whether Host settings runs before the plan's
+// Cluster Shared Volume exists: a new cluster whose default folders are on
+// one. A join finds the volume already there.
+func hvBuildFoldersOnNewCSV(plan hvBuildPlan) bool {
+	return plan.Cluster.Enabled && !plan.Cluster.Join && len(hvBuildCSVFolders(plan)) > 0
+}
+
+// hvBuildFoldersScript sets the default VM and disk folders. In Host
+// settings (late false) a folder on a Cluster Shared Volume that does not
+// exist yet is left for the post-join step, so New-Item never makes a local
+// C:\ClusterStorage\VolumeN; that step (late true) sets only those folders.
+func hvBuildFoldersScript(plan hvBuildPlan, late bool) string {
+	var s strings.Builder
+	deferCSV := hvBuildFoldersOnNewCSV(plan)
+	for _, folder := range []struct{ path, property, flag, what string }{
+		{plan.Settings.VHDPath, "VirtualHardDiskPath", "VirtualHardDiskPath", "virtual hard disk"},
+		{plan.Settings.VMPath, "VirtualMachinePath", "VirtualMachinePath", "virtual machine"},
+	} {
+		if folder.path == "" || (late && !hvBuildOnClusterStorage(folder.path)) {
+			continue
+		}
+		onCSV := hvBuildOnClusterStorage(folder.path)
+		volume := ""
+		if onCSV {
+			parts := strings.SplitN(strings.ReplaceAll(folder.path, "/", `\`), `\`, 4)
+			if len(parts) >= 3 {
+				volume = strings.Join(parts[:3], `\`)
+			}
+		}
+		fmt.Fprintf(&s, "\n$folder = %s\n$volume = %s\n", vmPSQuote(folder.path), vmPSQuote(volume))
+		if onCSV {
+			if deferCSV && !late {
+				s.WriteString("if ($volume -and -not (Test-Path -LiteralPath $volume -PathType Container)) { Note ($folder + ' is on a Cluster Shared Volume that does not exist yet. The post-join step Default VM folders on the cluster volume sets it once the volume is there.') } else {\n")
+			} else {
+				s.WriteString("if ($volume -and -not (Test-Path -LiteralPath $volume -PathType Container)) { Block ($volume + ' does not exist on this node. Add the disk as a Cluster Shared Volume first.') } else {\n")
+			}
+		} else {
+			s.WriteString("if ($true) {\n")
+		}
+		fmt.Fprintf(&s, `if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Plan-Change ('Create the folder ' + $folder) { param($p) New-Item -ItemType Directory -Path $p -Force | Out-Null } $folder }
+if ([string]$vmHost.%[1]s -ne $folder) { Plan-Change ('Make ' + $folder + ' the default %[3]s folder') { param($p) Hyper-V\Set-VMHost -%[2]s $p } $folder }
+}
+`, folder.property, folder.flag, folder.what)
+	}
+	return s.String()
+}
+
+// hvBuildLateFoldersScript is the post-join step that sets the default
+// folders on the Cluster Shared Volume.
+func hvBuildLateFoldersScript(plan hvBuildPlan) string {
+	return `
+if (-not (Get-Command -Module Hyper-V -Name Get-VMHost -ErrorAction SilentlyContinue)) { Block 'Install roles first: the Hyper-V module is missing (and restart the node).' }
+else {
+$vmHost = Hyper-V\Get-VMHost
+` + hvBuildFoldersScript(plan, true) + "}\n"
 }
 
 // hvBuildNetworkMap returns the plan's VM networks as the migration plan's

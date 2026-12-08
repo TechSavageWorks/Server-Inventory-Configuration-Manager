@@ -30,6 +30,10 @@ type hvCheckRunView struct {
 	Worst    string          `json:"worst"`
 	Counts   map[string]int  `json:"counts"`
 	Error    string          `json:"error,omitempty"`
+	// Steps groups the results by the step that owns them, and StepText
+	// says it in a line ("Step 4: all passed · Step 5: not run yet").
+	Steps    []hvCheckStepGroup `json:"steps,omitempty"`
+	StepText string             `json:"stepText,omitempty"`
 }
 
 // hvCheckRecord is everything verified for one plan.
@@ -43,6 +47,12 @@ type hvCheckRecord struct {
 	// ClusterVMs lists the cluster's VM roles from the last cluster read,
 	// for the live migration test (check 16).
 	ClusterVMs []hvCheckClusterGroup `json:"clusterVMs,omitempty"`
+	// Applied holds when each step was last applied without failing, so
+	// checks owned by a step grade once it ran (hvcheck_owner.go).
+	Applied map[string]time.Time `json:"applied,omitempty"`
+	// Compare is the latest side-by-side comparison of every computer
+	// (rule 192), from the last run that read the computers.
+	Compare *hvCmpView `json:"compare,omitempty"`
 	// Watch is the schedule of the watch after the build, if any.
 	Watch *hvCheckWatch `json:"watch,omitempty"`
 	// History lists every run's time, key and counts, newest last, at most
@@ -285,6 +295,35 @@ func hvCheckClusterFrom(answer hvCheckEngineAnswer, runErr error) (*hvCheckClust
 	return nil, errors.New("the cluster gave no answer")
 }
 
+// hvCheckVMRolesWith lists a read cluster's VM roles with each VM's memory
+// from the computers read (the VM's own name on its owner, else any
+// clustered VM of that name).
+func hvCheckVMRolesWith(cluster *hvCheckCluster, nodes map[string]*hvCheckNode) []hvCheckClusterGroup {
+	roles := hvCheckVMRoles(cluster)
+	for i := range roles {
+		best := int64(0)
+		for name, node := range nodes {
+			if node == nil {
+				continue
+			}
+			for _, guest := range node.Guests {
+				if !strings.EqualFold(guest.Name, roles[i].Name) || guest.MemoryMB <= 0 {
+					continue
+				}
+				if hvCheckKey(name) == hvCheckKey(roles[i].Owner) || hvCheckKey(node.Computer) == hvCheckKey(roles[i].Owner) {
+					best = guest.MemoryMB
+					break
+				}
+				if guest.Clustered && best == 0 {
+					best = guest.MemoryMB
+				}
+			}
+		}
+		roles[i].MemoryMB = best
+	}
+	return roles
+}
+
 // hvCheckVMRoles lists a read cluster's VM roles.
 func hvCheckVMRoles(cluster *hvCheckCluster) []hvCheckClusterGroup {
 	if cluster == nil || cluster.Error != "" {
@@ -330,10 +369,17 @@ func hvCheckSummaryText(run *hvCheckRunView) string {
 	if n := run.Counts[hvCheckFail]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", n))
 	}
+	if n := run.Counts[hvCheckWait]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d waiting for later steps", n))
+	}
 	if n := run.Counts[hvCheckSkip]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d not applicable", n))
 	}
-	return fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	text := fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	if run.StepText != "" && (run.Counts[hvCheckWait] > 0 || run.Key == hvCheckStepAll) {
+		text += " " + run.StepText + "."
+	}
+	return text
 }
 
 // hvCheckGateBlocks says whether pre-check results stop an apply: any Fail.
