@@ -1,3 +1,7 @@
+## Next release (after 3.5.18): rebuild checklist sees what is done
+
+Build Hyper-V hosts' next-host checklist reads, without changing anything, whether each step of converting an ESXi host is already done (VMs moved, layout saved, no checkpoint left, out of vCenter, Windows installed, domain and name, read) and shows the evidence; a host whose address answers as Windows leaves Still ESXi by itself unless the operator set it, and any step can be marked done outside the app with a note (rule 188). Tests: `go test -run 'Rebuild|WSMan' ./src/app` and the workspace check "a rebuilt host shows Done for what is already done". Not field-validated: WSMan Identify against a fresh Windows Server 2025 node and a vCenter that still answers after the host was removed.
+
 ## Release preparation for 3.5.18
 
 Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left with short columns on one line (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8. The new tool order on a real Windows screen still needs field validation.
