@@ -218,6 +218,8 @@ type hvCheckHost struct {
 	NUMASpanning    string   `json:"numaSpanning"`
 	EnhancedSession string   `json:"enhancedSession"`
 	PowerPlan       string   `json:"powerPlan"`
+	// RemoteDesktop is on, "on, firewall rule off" or off.
+	RemoteDesktop string `json:"remoteDesktop"`
 }
 
 // hvCheckCluster is the failover cluster as read from one member or this
@@ -250,6 +252,9 @@ type hvCheckClusterGroup struct {
 	Type  string `json:"type"`
 	State string `json:"state"`
 	Owner string `json:"owner"`
+	// MemoryMB is the VM's memory from its owner's read (0 when not read),
+	// so the live migration test can pick a small VM.
+	MemoryMB int64 `json:"memoryMB,omitempty"`
 }
 
 type hvCheckClusterCSV struct {

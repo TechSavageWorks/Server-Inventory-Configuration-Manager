@@ -249,6 +249,10 @@ type hvBuildSettings struct {
 	// PowerPlan is "high" (the High performance power plan) or "" (left as
 	// it is).
 	PowerPlan string `json:"powerPlan,omitempty"`
+	// RemoteDesktop is "on" (Remote Desktop allowed with Network Level
+	// Authentication and its Windows Firewall rules on) or "" (left as it
+	// is; plans saved before 3.5.20 have none).
+	RemoteDesktop string `json:"remoteDesktop,omitempty"`
 	// MACBase is the first four bytes (00-15-5D-0A) of a MAC address range
 	// per host, or "" to keep the range Hyper-V chose. Each host gets its
 	// own 256 addresses: the fifth byte is the host's place in the plan

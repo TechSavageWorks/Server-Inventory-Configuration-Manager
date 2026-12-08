@@ -25,6 +25,12 @@ type hvBuildLiveItem struct {
 	Output  string    `json:"output,omitempty"`
 	Error   string    `json:"error,omitempty"`
 	Restart bool      `json:"restart,omitempty"`
+	// Detail is what a running change does now ("Waiting for 10.10.100.13
+	// to come up..."); Raw and Code are Windows' own words and error code
+	// beside the plain Error.
+	Detail string `json:"detail,omitempty"`
+	Raw    string `json:"raw,omitempty"`
+	Code   string `json:"code,omitempty"`
 }
 
 type hvBuildLiveRun struct {
@@ -134,6 +140,9 @@ func (l *hvBuildLive) Line(computer, line string, now time.Time) (string, bool) 
 		Output  string `json:"output"`
 		Error   string `json:"error"`
 		Restart bool   `json:"restart"`
+		Detail  string `json:"detail"`
+		Raw     string `json:"raw"`
+		Code    string `json:"code"`
 	}
 	if json.Unmarshal([]byte(strings.TrimPrefix(text, hvBuildLivePrefix)), &event) != nil || event.I < 0 || event.I > 10000 {
 		return "", true
@@ -148,17 +157,27 @@ func (l *hvBuildLive) Line(computer, line string, now time.Time) (string, bool) 
 	readable := ""
 	switch event.State {
 	case "running":
+		if event.Detail != "" && item.State == "running" {
+			item.Detail = hvBuildClip(event.Detail, 300)
+			readable = who + ": " + item.Detail
+			break
+		}
 		item.State, item.Started = "running", now
+		item.Detail = hvBuildClip(event.Detail, 300)
 		readable = who + ": " + item.Text + "..."
 	case "done":
-		item.State, item.Ended, item.Output, item.Restart = "done", now, hvBuildClip(event.Output, 1500), event.Restart
+		item.State, item.Ended, item.Output, item.Restart, item.Detail = "done", now, hvBuildClip(event.Output, 1500), event.Restart, ""
 		readable = who + ": done: " + item.Text
 		if event.Restart {
 			readable += " (needs a restart)"
 		}
 	case "failed":
-		item.State, item.Ended, item.Error = "failed", now, hvBuildClip(event.Error, 600)
+		item.State, item.Ended, item.Error, item.Detail = "failed", now, hvBuildClip(event.Error, 600), ""
+		item.Raw, item.Code = hvBuildClip(event.Raw, 1200), hvBuildClip(event.Code, 16)
 		readable = who + ": failed: " + item.Text + ": " + item.Error
+		if item.Raw != "" && item.Raw != item.Error {
+			readable += "\n    Windows said: " + item.Raw
+		}
 	default:
 		return "", true
 	}

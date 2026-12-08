@@ -236,7 +236,10 @@ Try-Read 'Network adapters' {
     foreach ($a in @(Get-NetAdapter -Physical)) {
         $o = & $nicOf $a.ifIndex $a.Name
         $bound = $false; try { $bound = [bool](Get-NetAdapterBinding -Name $a.Name -ComponentID vms_pp -ErrorAction Stop).Enabled } catch { }
-        $vlan = 0; $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword 'VlanID' -ErrorAction SilentlyContinue; if ($v) { try { $vlan = [int]([string]$v.RegistryValue) } catch { } }
+        $vlan = 0; $v = $null
+        foreach ($k in @('VlanID', '*VLANID')) { if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $k -ErrorAction SilentlyContinue } }
+        if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -DisplayName 'VLAN ID' -ErrorAction SilentlyContinue }
+        if ($v) { $raw = [string](@(@($v)[0].RegistryValue)[0]); $n = 0; if ([int]::TryParse($raw, [ref]$n)) { $vlan = $n } }
         $o.name = [string]$a.Name; $o.description = [string]$a.InterfaceDescription; $o.mac = ([string]$a.MacAddress).ToUpper().Replace(':', '-'); $o.status = [string]$a.Status; $o.speedMb = [int]([uint64]$a.Speed / 1000000); $o.vlan = $vlan; $o.switchBound = $bound
         [void]$list.Add($o)
     }
@@ -265,13 +268,16 @@ if (Get-Command -Module Hyper-V -Name Get-VMSwitch -ErrorAction SilentlyContinue
     }
     Try-Read 'Hyper-V host settings' {
         $vmHost = Hyper-V\Get-VMHost
-        $h = @{ vmPath = [string]$vmHost.VirtualMachinePath; vhdPath = [string]$vmHost.VirtualHardDiskPath; migrationOn = [bool]$vmHost.VirtualMachineMigrationEnabled; auth = [string]$vmHost.VirtualMachineMigrationAuthenticationType; max = [int]$vmHost.MaximumVirtualMachineMigrations; maxStorage = [int]$vmHost.MaximumStorageMigrations; useAnyNetwork = [bool]$vmHost.UseAnyNetworkForMigration; performance = ''; enhancedSession = ''; numaSpanning = 'off'; powerPlan = '' }
+        $h = @{ vmPath = [string]$vmHost.VirtualMachinePath; vhdPath = [string]$vmHost.VirtualHardDiskPath; migrationOn = [bool]$vmHost.VirtualMachineMigrationEnabled; auth = [string]$vmHost.VirtualMachineMigrationAuthenticationType; max = [int]$vmHost.MaximumVirtualMachineMigrations; maxStorage = [int]$vmHost.MaximumStorageMigrations; useAnyNetwork = [bool]$vmHost.UseAnyNetworkForMigration; performance = ''; enhancedSession = ''; numaSpanning = 'off'; powerPlan = ''; remoteDesktop = '' }
         if ($vmHost.PSObject.Properties['VirtualMachineMigrationPerformanceOption']) { $h.performance = [string]$vmHost.VirtualMachineMigrationPerformanceOption }
         if ($vmHost.PSObject.Properties['EnableEnhancedSessionMode']) { if ($vmHost.EnableEnhancedSessionMode) { $h.enhancedSession = 'on' } else { $h.enhancedSession = 'off' } }
         if ($vmHost.NumaSpanningEnabled) { $h.numaSpanning = 'on' }
         $h.networks = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Subnet })
         $plan = [string](Invoke-Quiet (Join-Path $env:SystemRoot 'System32\powercfg.exe') @('/getactivescheme'))
         if ($plan -match '([0-9a-fA-F-]{36})') { $h.powerPlan = $Matches[1].ToLower() }
+        $deny = (Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -ErrorAction SilentlyContinue).fDenyTSConnections
+        $rdpTcp = Get-NetFirewallRule -Name ('RemoteDesktop-UserMode-In' + '-TCP') -ErrorAction SilentlyContinue
+        if ($deny -eq 0 -and $rdpTcp -and [string]$rdpTcp.Enabled -eq 'True') { $h.remoteDesktop = 'on' } elseif ($deny -eq 0) { $h.remoteDesktop = 'on, firewall rule off' } else { $h.remoteDesktop = 'off' }
         $result.host = $h
     }
     Try-Read 'VMs with a virtual TPM' { $result.vtpmVMs = @(Hyper-V\Get-VM | Where-Object { $s = Hyper-V\Get-VMSecurity -VM $_ -ErrorAction SilentlyContinue; $s -and $s.TpmEnabled } | ForEach-Object { [string]$_.Name }) }

@@ -41,6 +41,8 @@ type hvBuildStepInfo struct {
 	// Depends lists the earlier steps this one needs applied first; the
 	// page shows "Waits for step N" while one of them is not done.
 	Depends []string `json:"depends,omitempty"`
+	// PostJoin marks steps that run once the nodes are cluster members.
+	PostJoin bool `json:"postJoin,omitempty"`
 }
 
 // hvBuildCheckIPv4CIDR checks "10.0.0.11/24".
@@ -738,6 +740,16 @@ func hvBuildSteps(full hvBuildPlan) []hvBuildStepInfo {
 	if len(plan.Storage.Disks) > 0 {
 		add("disks", "Prepare disks", fmt.Sprintf("Initialize and format %d empty disk(s) on the first node. Disks that hold partitions are never changed.", len(plan.Storage.Disks)), hvWhereFirst, nodesMissing)
 	}
+	// Host settings come before Compare and Validate: they set the time zone
+	// and the other settings those steps compare (step contracts,
+	// hvbuild_contracts.go).
+	settingsMissing := nodesMissing
+	if len(hvBuildSettingsComputers(plan)) > 0 && len(full.SettingsHosts) > 0 {
+		// Existing hosts take the settings even while the plan's own nodes
+		// still wait for names or for their turn.
+		settingsMissing = ""
+	}
+	add("hostsettings", "Host settings", hvBuildSettingsSummary(plan), hvWhereEach, settingsMissing)
 	if clustered {
 		clusterMissing := nodesMissing
 		if clusterMissing == "" && !join && len(full.Nodes) < 2 {
@@ -804,19 +816,12 @@ func hvBuildSteps(full hvBuildPlan) []hvBuildStepInfo {
 			add("clusternetworks", "Cluster networks", "Names the cluster networks after the host adapters, sets their roles and keeps live migration on its own network.", hvWhereHere, clusterMissing)
 		}
 	}
-	settingsMissing := nodesMissing
-	if len(hvBuildSettingsComputers(plan)) > 0 && len(full.SettingsHosts) > 0 {
-		// Existing hosts take the settings even while the plan's own nodes
-		// still wait for names or for their turn.
-		settingsMissing = ""
-	}
-	add("hostsettings", "Host settings", hvBuildSettingsSummary(plan), hvWhereEach, settingsMissing)
-	has := map[string]bool{}
-	for _, step := range steps {
-		has[step.ID] = true
+	if clustered && hvBuildFoldersOnNewCSV(plan) {
+		add("hostfolders", "Default VM folders on the cluster volume", "After the Cluster Shared Volume exists, creates "+strings.Join(hvBuildCSVFolders(plan), " and ")+" and makes them each node's default folders. Host settings leaves them until then, so no local folder is made under C:\\ClusterStorage.", hvWhereEach, nodesMissing)
 	}
 	for index := range steps {
-		steps[index].Depends = hvBuildDependsAmong(steps[index].ID, has)
+		steps[index].Depends = hvBuildDependsFor(steps, steps[index].ID)
+		steps[index].PostJoin = hvBuildStepPostJoin(steps[index].ID)
 	}
 	return steps
 }
@@ -993,10 +998,105 @@ function Get-Build { return [int]([Environment]::OSVersion.Version.Build) }
 function Test-HasAddress { param([string]$Alias, [string]$Address)
     return [bool](Get-NetIPAddress -InterfaceAlias $Alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $Address })
 }
+# Step-Detail reports what a running change is doing now (a SIMM-STEP line
+# with a detail); it never changes what is approved or applied.
+$script:stepIndex = -1
+function Step-Detail { param([string]$Text)
+    if ($script:stepIndex -ge 0) { Write-Output ('SIMM-STEP ' + (ConvertTo-Json -InputObject @{ i = $script:stepIndex; state = 'running'; detail = $Text } -Compress)) }
+}
+# A new address is Tentative for a few seconds while Windows checks that no
+# other device uses it; iSCSI and other services refuse it until it is
+# Preferred (HV-HOST03, 2026-12-07: the portal add right after the address
+# failed with "An internal error occurred").
+function Wait-AddressReady { param([string]$Address, [int]$Seconds = 30)
+    $until = (Get-Date).AddSeconds($Seconds)
+    $said = $false
+    while ($true) {
+        $ip = Get-NetIPAddress -IPAddress $Address -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+        $now = 'missing'
+        if ($ip) { $now = [string]$ip.AddressState }
+        if ($now -eq 'Preferred') { return }
+        if ($now -eq 'Duplicate') { throw ('Another device on the network already uses ' + $Address + ', so Windows will not use it here. Give that device another address, or change this address in the plan.') }
+        if (-not $said) { Step-Detail ('Waiting for ' + $Address + ' to come up...'); $said = $true }
+        if ((Get-Date) -ge $until) {
+            $why = 'Windows reports it as ' + $now
+            if ($ip) {
+                $nic = Get-NetAdapter -InterfaceIndex $ip.InterfaceIndex -ErrorAction SilentlyContinue
+                if ($nic -and [string]$nic.Status -ne 'Up') { $why = [string]$nic.Name + ' (MAC ' + [string]$nic.MacAddress + ') has no link, status ' + [string]$nic.Status }
+            }
+            throw ($Address + ' did not come up within ' + $Seconds + ' seconds (' + $why + '). Check the cable and that the switch port is enabled, then retry.')
+        }
+        Start-Sleep -Seconds 1
+    }
+}
 function Set-StaticAddress { param($x)
     Set-NetIPInterface -InterfaceAlias $x.alias -Dhcp Disabled
-    New-NetIPAddress -InterfaceAlias $x.alias -IPAddress $x.ip -PrefixLength $x.prefix | Out-Null
+    if (-not (Test-HasAddress $x.alias $x.ip)) { New-NetIPAddress -InterfaceAlias $x.alias -IPAddress $x.ip -PrefixLength $x.prefix | Out-Null }
     Set-DnsClient -InterfaceAlias $x.alias -RegisterThisConnectionsAddress $false
+    Wait-AddressReady $x.ip 30
+}
+# Format-StepError turns a failure into a plain meaning, the raw text Windows
+# gave and its error code, so the step shows more than "An internal error
+# occurred". Already says the change was there already (counts as done).
+$script:stepErrorMeanings = @{
+    'EFFF0002' = 'The array refused this node''s iSCSI login. Check that this node''s initiator name has access on the array.'
+    'EFFF0003' = 'This node could not connect to the iSCSI portal. Check the cable, the switch port VLAN, the portal address and that the source address is on the iSCSI network.'
+    'EFFF0006' = 'The array moved the login to another portal address. Check the array''s portal addresses in the plan.'
+    'EFFF0007' = 'The array moved the login to another portal address. Check the array''s portal addresses in the plan.'
+    'EFFF0008' = 'The iSCSI initiator on this node reported an error. Restart the Microsoft iSCSI Initiator service and retry.'
+    'EFFF0009' = 'The array refused this node''s credentials (CHAP). Check the CHAP settings on the array.'
+    'EFFF000A' = 'The array did not allow this node. Give its initiator name access to the LUNs on the array.'
+    'EFFF0017' = 'The source address is not an iSCSI initiator address on this node yet (wrong initiator portal address, or the address is not ready). Preview again once the iSCSI addresses are up.'
+    'EFFF0021' = 'The portal address is not a kind Windows iSCSI accepts. Check the portal address in the plan.'
+    'EFFF0022' = 'The iSCSI login failed. Check that this node''s initiator name has access on the array.'
+    'EFFF0024' = 'The network dropped the iSCSI connection. Check the cable, the switch port VLAN and jumbo frames.'
+    'EFFF0029' = 'The array does not list that target for this node. Give its initiator name access on the array, then preview again.'
+    'EFFF002D' = 'The portal port number is not valid. iSCSI normally uses port 3260.'
+    'EFFF0039' = 'The Microsoft iSCSI Initiator service did not answer. Restart it on the node and retry.'
+    'EFFF003E' = 'The Microsoft iSCSI Initiator service is not running. Start it (the step does this when it is planned) and retry.'
+    'EFFF0043' = 'Windows does not know that portal. Preview the step again.'
+    'EFFF0044' = 'The source address is not an iSCSI initiator address on this node (wrong initiator portal address, or the address is not ready). Preview again once the iSCSI addresses are up.'
+}
+$script:stepAlreadyCodes = @('EFFF0004', 'EFFF0015', 'EFFF0016', 'EFFF0018', 'EFFF0032', 'EFFF0033', 'EFFF003F')
+function Format-StepError { param($Record)
+    $e = $Record.Exception
+    $message = [string]$e.Message
+    $texts = @([string]$Record.FullyQualifiedErrorId, $message)
+    $inner = ''
+    try { if ($e.InnerException -and [string]$e.InnerException.Message -ne $message) { $inner = [string]$e.InnerException.Message; $texts += $inner } } catch { }
+    try {
+        $data = $e.ErrorData
+        if ($data) {
+            foreach ($name in @('error_Code', 'MessageId', 'NativeErrorCode', 'StatusCode', 'error_WindowsErrorMessage')) {
+                try {
+                    $value = $data.CimInstanceProperties[$name].Value
+                    if ($value -ne $null) {
+                        $texts += [string]$value
+                        if ($value -is [int] -or $value -is [uint32] -or $value -is [long] -or $value -is [uint64]) { $texts += ('0x' + ([uint32]([int64]$value -band 4294967295)).ToString('X8')) }
+                    }
+                } catch { }
+            }
+        }
+    } catch { }
+    try { if ($e.HResult) { $texts += ('0x' + ([uint32]([int64]$e.HResult -band 4294967295)).ToString('X8')) } } catch { }
+    $code = ''
+    $joined = $texts -join ' '
+    $match = [regex]::Match($joined, '(?i)\b(?:0x)?(efff[0-9a-f]{4})\b')
+    if ($match.Success) { $code = $match.Groups[1].Value.ToUpper() }
+    $meaning = ''
+    if ($code -and $script:stepErrorMeanings.ContainsKey($code)) { $meaning = $script:stepErrorMeanings[$code] }
+    elseif ($joined -match '(?i)iscsi' -and $message -match '(?i)internal error|general failure') { $meaning = 'Windows'' iSCSI service gave a general failure. This usually means the source address was not ready yet, or this node cannot reach the portal from it.' }
+    $already = ($code -and $script:stepAlreadyCodes -contains $code) -or ($message -match '(?i)already (exists|been logged in|logged in)')
+    $raw = $message
+    if ($inner) { $raw += ' ' + $inner }
+    $where = @()
+    if ($Record.FullyQualifiedErrorId) { $where += [string]$Record.FullyQualifiedErrorId }
+    try { if ($Record.CategoryInfo) { $where += [string]$Record.CategoryInfo.ToString() } } catch { }
+    if ($code -and $joined -notmatch ('(?i)0x' + $code)) { $where += ('0x' + $code) }
+    if ($where.Count -gt 0) { $raw += ' [' + ($where -join '; ') + ']' }
+    $shown = $message
+    if ($meaning) { $shown = $meaning }
+    return @{ message = $shown; meaning = $meaning; raw = $raw; code = $code; already = [bool]$already }
 }
 # The host's management adapter on a switch, found by switch (Hyper-V names
 # it after the switch, but nothing here depends on that): the one named after
@@ -1060,7 +1160,7 @@ const hvBuildEpilogue = `
 $texts = @($plan | ForEach-Object { [string]$_.text })
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $hash = (($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($texts -join [string][char]10))) | ForEach-Object { $_.ToString('x2') }) -join '')
-$result = @{ computer = [string]$env:COMPUTERNAME; changes = $texts; notes = @($notes); met = @($met); blocks = @($blocks); hash = $hash; applied = @(); skipped = @(); refused = ''; error = ''; restart = $false; report = ''; warnings = @() }
+$result = @{ computer = [string]$env:COMPUTERNAME; changes = $texts; notes = @($notes); met = @($met); blocks = @($blocks); hash = $hash; applied = @(); skipped = @(); refused = ''; error = ''; errorDetail = ''; errorCode = ''; restart = $false; report = ''; warnings = @() }
 if ($Apply) {
     if ($blocks.Count -gt 0) {
         $result.refused = 'Nothing was changed: fix what is listed first.'
@@ -1075,15 +1175,24 @@ if ($Apply) {
             Write-Output ('SIMM-STEP ' + (ConvertTo-Json -InputObject @{ i = $index; state = 'running' } -Compress))
             $before = [bool]$state.restart
             try {
-                $out = @(& $item.do $item.arg)
+                # Progress lines a change writes (Step-Detail) go out at once;
+                # the rest is its output.
+                $script:stepIndex = $index
+                $out = New-Object System.Collections.ArrayList
+                & $item.do $item.arg | ForEach-Object { if ($_ -is [string] -and $_.StartsWith('SIMM-STEP ')) { Write-Output $_ } else { [void]$out.Add($_) } }
+                $script:stepIndex = -1
                 $text = ''
                 try { $text = (($out | Where-Object { $_ -ne $null } | Out-String -Width 160).Trim()) } catch { }
                 if ($text.Length -gt 1500) { $text = $text.Substring(0, 1500) + ' ...' }
                 [void]$applied.Add($item.text)
                 Write-Output ('SIMM-STEP ' + (ConvertTo-Json -InputObject @{ i = $index; state = 'done'; output = $text; restart = ([bool]$state.restart -and -not $before) } -Compress))
             } catch {
-                $result.error = $item.text + ': ' + $_.Exception.Message
-                Write-Output ('SIMM-STEP ' + (ConvertTo-Json -InputObject @{ i = $index; state = 'failed'; error = [string]$_.Exception.Message } -Compress))
+                $script:stepIndex = -1
+                $failure = Format-StepError $_
+                $result.error = $item.text + ': ' + $failure.message
+                $result.errorDetail = $failure.raw
+                $result.errorCode = $failure.code
+                Write-Output ('SIMM-STEP ' + (ConvertTo-Json -InputObject @{ i = $index; state = 'failed'; error = [string]$failure.message; raw = [string]$failure.raw; code = [string]$failure.code } -Compress))
                 # The changes after a failed one are not run, and say so.
                 $result.skipped = @($texts | Select-Object -Skip ($applied.Count + 1))
                 break
@@ -1147,8 +1256,8 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 		if computer != hvBuildHere {
 			return "", errors.New("the live migration test runs on this computer")
 		}
-		node, vm := hvBuildLMTestParts(step.ID)
-		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm) + hvBuildEpilogue, nil
+		node, vm, stay := hvBuildLMTestParts(step.ID)
+		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm, stay) + hvBuildEpilogue, nil
 	}
 	var body string
 	switch stepID {
@@ -1186,6 +1295,11 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 		body = hvBuildQuorumScript(plan)
 	case "clusternetworks":
 		body = hvBuildClusterNetworksScript(plan)
+	case "hostfolders":
+		if _, found := hvBuildNodeByName(plan, computer); !found {
+			return "", fmt.Errorf("%s is not a node of this plan", computer)
+		}
+		body = hvBuildLateFoldersScript(full)
 	case "hostsettings":
 		known := false
 		for _, name := range hvBuildSettingsComputers(full) {
@@ -1855,22 +1969,83 @@ $have = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction SilentlyContinue | ForEach
 foreach ($subnet in $subnets) { if ($have -notcontains $subnet) { Plan-Change ('Add ' + $subnet + ' as a live migration network') { param($n) Hyper-V\Add-VMMigrationNetwork $n } $subnet } }
 `, psList(subnets))
 	}
-	for _, folder := range []struct{ path, property, flag, what string }{
-		{settings.VHDPath, "VirtualHardDiskPath", "VirtualHardDiskPath", "virtual hard disk"},
-		{settings.VMPath, "VirtualMachinePath", "VirtualMachinePath", "virtual machine"},
-	} {
-		if folder.path == "" {
-			continue
-		}
-		fmt.Fprintf(&s, `
-$folder = %[1]s
-if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Plan-Change ('Create the folder ' + $folder) { param($p) New-Item -ItemType Directory -Path $p -Force | Out-Null } $folder }
-if ([string]$vmHost.%[2]s -ne $folder) { Plan-Change ('Make ' + $folder + ' the default %[4]s folder') { param($p) Hyper-V\Set-VMHost -%[3]s $p } $folder }
-`, vmPSQuote(folder.path), folder.property, folder.flag, folder.what)
-	}
+	s.WriteString(hvBuildFoldersScript(plan, false))
 	s.WriteString(hvBuildMoreSettingsScript(plan, computer))
 	s.WriteString("}\n")
 	return s.String()
+}
+
+// hvBuildCSVFolders lists the plan's default VM and disk folders that sit on
+// a Cluster Shared Volume.
+func hvBuildCSVFolders(plan hvBuildPlan) []string {
+	out := []string{}
+	for _, path := range []string{plan.Settings.VHDPath, plan.Settings.VMPath} {
+		if hvBuildOnClusterStorage(path) && !vmContainsFold(out, path) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func hvBuildOnClusterStorage(path string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.ReplaceAll(path, "/", `\`)), `c:\clusterstorage\`)
+}
+
+// hvBuildFoldersOnNewCSV says whether Host settings runs before the plan's
+// Cluster Shared Volume exists: a new cluster whose default folders are on
+// one. A join finds the volume already there.
+func hvBuildFoldersOnNewCSV(plan hvBuildPlan) bool {
+	return plan.Cluster.Enabled && !plan.Cluster.Join && len(hvBuildCSVFolders(plan)) > 0
+}
+
+// hvBuildFoldersScript sets the default VM and disk folders. In Host
+// settings (late false) a folder on a Cluster Shared Volume that does not
+// exist yet is left for the post-join step, so New-Item never makes a local
+// C:\ClusterStorage\VolumeN; that step (late true) sets only those folders.
+func hvBuildFoldersScript(plan hvBuildPlan, late bool) string {
+	var s strings.Builder
+	deferCSV := hvBuildFoldersOnNewCSV(plan)
+	for _, folder := range []struct{ path, property, flag, what string }{
+		{plan.Settings.VHDPath, "VirtualHardDiskPath", "VirtualHardDiskPath", "virtual hard disk"},
+		{plan.Settings.VMPath, "VirtualMachinePath", "VirtualMachinePath", "virtual machine"},
+	} {
+		if folder.path == "" || (late && !hvBuildOnClusterStorage(folder.path)) {
+			continue
+		}
+		onCSV := hvBuildOnClusterStorage(folder.path)
+		volume := ""
+		if onCSV {
+			parts := strings.SplitN(strings.ReplaceAll(folder.path, "/", `\`), `\`, 4)
+			if len(parts) >= 3 {
+				volume = strings.Join(parts[:3], `\`)
+			}
+		}
+		fmt.Fprintf(&s, "\n$folder = %s\n$volume = %s\n", vmPSQuote(folder.path), vmPSQuote(volume))
+		if onCSV {
+			if deferCSV && !late {
+				s.WriteString("if ($volume -and -not (Test-Path -LiteralPath $volume -PathType Container)) { Note ($folder + ' is on a Cluster Shared Volume that does not exist yet. The post-join step Default VM folders on the cluster volume sets it once the volume is there.') } else {\n")
+			} else {
+				s.WriteString("if ($volume -and -not (Test-Path -LiteralPath $volume -PathType Container)) { Block ($volume + ' does not exist on this node. Add the disk as a Cluster Shared Volume first.') } else {\n")
+			}
+		} else {
+			s.WriteString("if ($true) {\n")
+		}
+		fmt.Fprintf(&s, `if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Plan-Change ('Create the folder ' + $folder) { param($p) New-Item -ItemType Directory -Path $p -Force | Out-Null } $folder }
+if ([string]$vmHost.%[1]s -ne $folder) { Plan-Change ('Make ' + $folder + ' the default %[3]s folder') { param($p) Hyper-V\Set-VMHost -%[2]s $p } $folder }
+}
+`, folder.property, folder.flag, folder.what)
+	}
+	return s.String()
+}
+
+// hvBuildLateFoldersScript is the post-join step that sets the default
+// folders on the Cluster Shared Volume.
+func hvBuildLateFoldersScript(plan hvBuildPlan) string {
+	return `
+if (-not (Get-Command -Module Hyper-V -Name Get-VMHost -ErrorAction SilentlyContinue)) { Block 'Install roles first: the Hyper-V module is missing (and restart the node).' }
+else {
+$vmHost = Hyper-V\Get-VMHost
+` + hvBuildFoldersScript(plan, true) + "}\n"
 }
 
 // hvBuildNetworkMap returns the plan's VM networks as the migration plan's

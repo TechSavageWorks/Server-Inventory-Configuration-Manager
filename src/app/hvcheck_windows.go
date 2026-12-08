@@ -54,6 +54,40 @@ func (a *application) hvCheckSave(record *hvCheckRecord) {
 	}
 }
 
+// hvCheckDoneLocked lists the steps that count as done for check ownership:
+// the record's applied steps and post runs, this session's applies that did
+// not fail, and previews with nothing left to change.
+func (a *application) hvCheckDoneLocked() map[string]bool {
+	more := map[string]bool{}
+	for id, result := range a.hvBuild.results {
+		if result == nil || result.Failed {
+			continue
+		}
+		if (result.Mode == "apply" && result.Done) || (result.Mode != "apply" && result.Approvable && result.Changes == 0) {
+			more[id] = true
+		}
+	}
+	return hvCheckDoneSteps(a.hvCheckRecordLocked(), more)
+}
+
+// hvCheckNoteApplied records that a step was applied without failing, so the
+// checks it owns grade from now on (hvcheck_owner.go).
+func (a *application) hvCheckNoteApplied(plan hvBuildPlan, step string, at time.Time) {
+	a.mu.Lock()
+	record := a.hvCheckRecordLocked()
+	if record == nil || !strings.EqualFold(record.Plan, plan.Name) {
+		a.mu.Unlock()
+		return
+	}
+	if record.Applied == nil {
+		record.Applied = map[string]time.Time{}
+	}
+	record.Applied[step] = at
+	copyOf := *record
+	a.mu.Unlock()
+	a.hvCheckSave(&copyOf)
+}
+
 // hvCheckRunNow reads what the checks need and runs them. It never changes
 // anything on any computer.
 func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step, phase, user, password string, facts ...func(*hvCheckInput)) *hvCheckRunView {
@@ -115,12 +149,25 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 	}
 	in.Sources, in.Errors = hvCheckSourcesFor(ctx, plan, defs)
 	view := run(hvRunChecks(defs, in), nil)
-	if roles := hvCheckVMRoles(in.Cluster); roles != nil {
+	a.mu.Lock()
+	done := a.hvCheckDoneLocked()
+	a.mu.Unlock()
+	hvCheckApplyOwners(plan, view, done)
+	if roles := hvCheckVMRolesWith(in.Cluster, in.Nodes); roles != nil {
 		a.mu.Lock()
 		if record := a.hvCheckRecordLocked(); record != nil {
 			record.ClusterVMs = roles
 		}
 		a.mu.Unlock()
+	}
+	if len(in.Nodes) > 0 {
+		if compare := hvCheckCompare(in); compare != nil {
+			a.mu.Lock()
+			if record := a.hvCheckRecordLocked(); record != nil {
+				record.Compare = compare
+			}
+			a.mu.Unlock()
+		}
 	}
 	if step == "restart" && phase == hvCheckPre {
 		a.mu.Lock()

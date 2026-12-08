@@ -1,3 +1,13 @@
+## Release preparation for 3.5.21
+
+Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
+## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
+
+From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
+
+Same review, step order: steps now run in dependency order (Roles, Restart, Network, Storage, Disks, Host settings, Compare, Validate, Shielded VM certificates, Join, then the after-the-join steps), each declaring what it needs and provides, with a test that fails on a forward dependency. Host settings runs before Compare and Validate, so a time zone difference is fixed before validation; on a new cluster a VM folder on the cluster volume is set by a new after-the-join step instead of making a local C:\ClusterStorage folder. Compare's findings say whether they block Validate and name the node; a time zone or update difference has Fix on its row, which previews and applies the owning step and checks Compare again without leaving the page, and Validate says what it waits on. Projects saved under the old order keep their done steps (steps are kept by ID). Fixture-tested in `hvbuild_contracts_test.go` and the workspace check; not yet run on a real host.
+
 ## Release preparation for 3.5.20
 
 Build Hyper-V hosts reads a node not in the domain yet at its temporary address with its local account and guides its domain join (#630, rule 189), and its built-in checks add checks 19 to 26: cluster VMs, checkpoints, integration services, node ports, SMB sessions, service accounts, the backup agent and endpoint protection (#631, rule 190). Reading a real workgroup node and the new checks on a real cluster still need field validation.

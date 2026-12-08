@@ -52,17 +52,17 @@ func init() {
 	hvRegisterCheck(hvCheckDef{ID: "identity", Number: 1, Title: "Computer identity", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"validate", hvCheckPre}, {"hostsettings", hvCheckPost}}, Run: hvCheckIdentityRun})
 	hvRegisterCheck(hvCheckDef{ID: "updates", Number: 2, Title: "Windows updates", Gates: []hvCheckGate{read, {"restart", hvCheckPre}, {"cluster", hvCheckPre}}, Run: hvCheckUpdatesRun})
 	hvRegisterCheck(hvCheckDef{ID: "iscsi-name", Number: 3, Title: "iSCSI initiator", Gates: []hvCheckGate{read, {"storage", hvCheckPre}}, Run: hvCheckISCSINameRun})
-	hvRegisterCheck(hvCheckDef{ID: "adapters", Number: 4, Title: "Network adapters", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"storage", hvCheckPost}, watch}, Run: hvCheckAdaptersRun})
-	hvRegisterCheck(hvCheckDef{ID: "management", Number: 6, Title: "Management network", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"cluster", hvCheckPre}, watch}, Run: hvCheckManagementRun})
-	hvRegisterCheck(hvCheckDef{ID: "jumbo", Number: 7, Title: "Jumbo frames end to end", Gates: []hvCheckGate{{"network", hvCheckPost}, {"storage", hvCheckPost}}, Run: hvCheckJumboRun})
-	hvRegisterCheck(hvCheckDef{ID: "iscsi-paths", Number: 8, Title: "iSCSI sessions and persistent logins", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Run: hvCheckISCSIPathsRun})
-	hvRegisterCheck(hvCheckDef{ID: "disks", Number: 9, Title: "Each SAN disk seen once", Gates: []hvCheckGate{{"storage", hvCheckPost}, {"csv", hvCheckPre}, watch}, Run: hvCheckDisksRun})
-	hvRegisterCheck(hvCheckDef{ID: "mpio", Number: 10, Title: "Multipath I/O", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Run: hvCheckMPIORun})
-	hvRegisterCheck(hvCheckDef{ID: "host-settings", Number: 12, Title: "Hyper-V host settings", Gates: []hvCheckGate{read, {"hostsettings", hvCheckPost}, {"cluster", hvCheckPre}}, Run: hvCheckHostSettingsRun})
-	hvRegisterCheck(hvCheckDef{ID: "svm-certs", Number: 13, Title: "Shielded VM local certificates", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"svmcerts", hvCheckPost}, watch}, Run: hvCheckSVMCertsRun})
-	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}}, Run: hvCheckValidationRun})
-	hvRegisterCheck(hvCheckDef{ID: "cluster-health", Number: 15, Title: "Cluster health", Gates: []hvCheckGate{{"cluster", hvCheckPost}, {"csv", hvCheckPost}, {"quorum", hvCheckPost}, {"clusternetworks", hvCheckPost}, watch}, Run: hvCheckClusterRun})
-	hvRegisterCheck(hvCheckDef{ID: "restart", Number: 17, Title: "Restart happened", Gates: []hvCheckGate{{"restart", hvCheckPost}}, Run: hvCheckRestartRun})
+	hvRegisterCheck(hvCheckDef{ID: "adapters", Number: 4, Title: "Network adapters", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"storage", hvCheckPost}, watch}, Owner: "network", Run: hvCheckAdaptersRun})
+	hvRegisterCheck(hvCheckDef{ID: "management", Number: 6, Title: "Management network", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"cluster", hvCheckPre}, watch}, Owner: "network", Run: hvCheckManagementRun})
+	hvRegisterCheck(hvCheckDef{ID: "jumbo", Number: 7, Title: "Jumbo frames end to end", Gates: []hvCheckGate{{"network", hvCheckPost}, {"storage", hvCheckPost}}, Owner: "network", Run: hvCheckJumboRun})
+	hvRegisterCheck(hvCheckDef{ID: "iscsi-paths", Number: 8, Title: "iSCSI sessions and persistent logins", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Owner: "storage", Run: hvCheckISCSIPathsRun})
+	hvRegisterCheck(hvCheckDef{ID: "disks", Number: 9, Title: "Each SAN disk seen once", Gates: []hvCheckGate{{"storage", hvCheckPost}, {"csv", hvCheckPre}, watch}, Owner: "storage", Run: hvCheckDisksRun})
+	hvRegisterCheck(hvCheckDef{ID: "mpio", Number: 10, Title: "Multipath I/O", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Owner: "storage", Run: hvCheckMPIORun})
+	hvRegisterCheck(hvCheckDef{ID: "host-settings", Number: 12, Title: "Hyper-V host settings", Gates: []hvCheckGate{read, {"hostsettings", hvCheckPost}, {"cluster", hvCheckPre}}, Owner: "hostsettings", Run: hvCheckHostSettingsRun})
+	hvRegisterCheck(hvCheckDef{ID: "svm-certs", Number: 13, Title: "Shielded VM local certificates", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"svmcerts", hvCheckPost}, watch}, Owner: "svmcerts", Run: hvCheckSVMCertsRun})
+	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}}, Owner: "validate", Run: hvCheckValidationRun})
+	hvRegisterCheck(hvCheckDef{ID: "cluster-health", Number: 15, Title: "Cluster health", Gates: []hvCheckGate{{"cluster", hvCheckPost}, {"csv", hvCheckPost}, {"quorum", hvCheckPost}, {"clusternetworks", hvCheckPost}, watch}, Owner: "cluster", Run: hvCheckClusterRun})
+	hvRegisterCheck(hvCheckDef{ID: "restart", Number: 17, Title: "Restart happened", Gates: []hvCheckGate{{"restart", hvCheckPost}}, Owner: "restart", Run: hvCheckRestartRun})
 }
 
 // hvCheckKey is how computers are matched: the short name in lower case,
@@ -220,7 +220,7 @@ func hvCheckIdentityRun(in *hvCheckInput) []hvCheckResult {
 		}
 		// Time zone.
 		if wantZone != "" && id.TimeZone != "" && !strings.EqualFold(wantZone, id.TimeZone) {
-			out = append(out, hvCheckR(target, "Time zone", hvCheckWarn, wantZone, id.TimeZone, hvFixTimeZone, "The time zone on "+zoneFrom+" is "+wantZone+". Cluster validation warns about different time zones, and logs are harder to read side by side. The fix sets it with the Host settings step."))
+			out = append(out, hvCheckOwnedBy(hvCheckR(target, "Time zone", hvCheckWarn, wantZone, id.TimeZone, hvFixTimeZone, "The time zone on "+zoneFrom+" is "+wantZone+". Cluster validation warns about different time zones, and logs are harder to read side by side. The fix sets it with the Host settings step."), "hostsettings", false))
 		} else {
 			out = append(out, hvCheckR(target, "Time zone", hvCheckPass, hvCheckEmpty(wantZone, id.TimeZone), id.TimeZone, ""))
 		}
@@ -476,13 +476,25 @@ func hvCheckAdaptersRun(in *hvCheckInput) []hvCheckResult {
 			if nic.Jumbo > 0 {
 				actual += fmt.Sprintf(", jumbo %d", nic.Jumbo)
 			}
+			// iSCSI adapters get their address from Connect storage; an
+			// address already there (set outside the application) grades.
+			owner, met := "network", false
+			if want.Role == "storage" {
+				owner, met = "storage", want.IP != "" && hvCheckHasIP(nic, want.IP)
+			}
 			switch {
 			case len(problems) > 0:
-				out = append(out, hvCheckR(target, item, hvCheckFail, expected, actual, fix, append(evidence, problems...)...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, expected, actual, fix, append(evidence, problems...)...), owner, met))
 			case len(warns) > 0:
-				out = append(out, hvCheckR(target, item, hvCheckWarn, expected, actual, fix, append(evidence, warns...)...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckWarn, expected, actual, fix, append(evidence, warns...)...), owner, met))
 			default:
-				out = append(out, hvCheckR(target, item, hvCheckPass, expected, actual, "", evidence...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, expected, actual, "", evidence...), owner, met))
+			}
+			// A switch member keeps no VLAN ID of its own: the switch's
+			// adapters carry their VLANs, and a tag on the port as well
+			// drops their traffic.
+			if want.Role == "switch" {
+				out = append(out, hvCheckPortVLAN(in.Plan, target, want.Switch, nic))
 			}
 		}
 		for sw, bySpeed := range speeds {
@@ -502,10 +514,34 @@ func hvCheckAdaptersRun(in *hvCheckInput) []hvCheckResult {
 			if used[hvCheckMAC(nic.MAC)] || nic.SwitchBound || len(nic.APIPA) == 0 || len(nic.IPs) > 0 {
 				continue
 			}
-			out = append(out, hvCheckR(target, nic.Name+" (not in the plan)", hvCheckWarn, "No address, or a planned one", "APIPA "+strings.Join(nic.APIPA, ", "), hvFixGuidance, "This port has link but got no DHCP answer. If it is meant to carry traffic, put it in the plan; otherwise leave it unplugged or turn DHCP off so it never registers in DNS."))
+			if nic.DHCP {
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, nic.Name+" (spare port)", hvCheckWarn, "DHCP off on a spare port", "DHCP on, APIPA "+strings.Join(nic.APIPA, ", "), hvFixHostSettings, "Spare port with DHCP on and no address. Step "+hvCheckStepNumber(in.Plan, "hostsettings")+" (Host settings) turns DHCP off.", "It has link but got no DHCP answer. If it should carry traffic, put it in the plan instead."), "hostsettings", false))
+				continue
+			}
+			out = append(out, hvCheckR(target, nic.Name+" (not in the plan)", hvCheckWarn, "No address, or a planned one", "APIPA "+strings.Join(nic.APIPA, ", "), hvFixGuidance, "This port has link and an automatic private address. If it is meant to carry traffic, put it in the plan; otherwise leave it unplugged."))
 		}
 	}
 	return out
+}
+
+// hvCheckPortVLAN checks that a switch member's own VLAN ID is 0 (or that
+// its driver has none): the switch's host and VM adapters carry the VLANs.
+func hvCheckPortVLAN(plan hvBuildPlan, target, switchName string, nic *hvCheckNIC) hvCheckResult {
+	item := nic.Name + " VLAN ID"
+	if nic.VLAN == 0 {
+		return hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, "0 (none on the port)", "0", ""), "network", false)
+	}
+	carries := "the switch's adapters carry their own VLANs"
+	for _, sw := range plan.Switches {
+		if strings.EqualFold(sw.Name, switchName) {
+			if number := hvBuildVLANNumber(sw); number > 0 {
+				carries = fmt.Sprintf("the management vNIC carries VLAN %d", number)
+			}
+		}
+	}
+	return hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, "0 (none on the port)", fmt.Sprintf("VLAN ID %d", nic.VLAN), hvFixNetwork,
+		fmt.Sprintf("VLAN ID %d is still set on %s's card. Set it to 0; %s.", nic.VLAN, nic.Name, carries),
+		"The network step sets it to 0 when it builds the switch; preview it again, or set the adapter's VLAN ID to 0 in its driver settings."), "network", false)
 }
 
 // --- 6. Management network ----------------------------------------------
@@ -597,15 +633,21 @@ func hvCheckJumboRun(in *hvCheckInput) []hvCheckResult {
 			any = true
 			item := "Path " + ping.From + " to " + ping.To
 			want := fmt.Sprintf("%d bytes, don't fragment", ping.Size)
+			// A path from an iSCSI address waits for Connect storage until
+			// that address is on the node.
+			owner, met := "network", hvCheckNodeHasIP(facts, ping.From)
+			if hvCheckIsStorageIP(in.Plan, ping.From) {
+				owner = "storage"
+			}
 			if ping.OK {
-				out = append(out, hvCheckR(target, item, hvCheckPass, want, "Answers", ""))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, want, "Answers", ""), owner, met))
 				continue
 			}
 			advice := "A smaller ping may still pass: something on the path (the adapter, a switch port, the array port) has a lower MTU. Set jumbo frames on every hop, then verify again."
 			if ping.Size <= 1472 {
 				advice = "Even a standard ping does not answer: check the address, VLAN and cabling."
 			}
-			out = append(out, hvCheckR(target, item, hvCheckFail, want, "No answer", hvFixGuidance, ping.Note, fmt.Sprintf("ping.exe -f -l %d -S %s %s", ping.Size, ping.From, ping.To), advice))
+			out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, want, "No answer", hvFixGuidance, ping.Note, fmt.Sprintf("ping.exe -f -l %d -S %s %s", ping.Size, ping.From, ping.To), advice), owner, met))
 		}
 	}
 	if !any && len(out) == 0 {
@@ -876,6 +918,7 @@ func hvCheckHostSettingList(plan hvBuildSettings, host *hvCheckHost, ref *hvChec
 		{"NUMA spanning", pick(plan.NumaSpanning, r.NUMASpanning), host.NUMASpanning},
 		{"Enhanced session mode policy", pick(plan.EnhancedSession, r.EnhancedSession), host.EnhancedSession},
 		{"Power plan", power, hvCheckPowerText(host.PowerPlan)},
+		{"Remote Desktop", pick(plan.RemoteDesktop, r.RemoteDesktop), host.RemoteDesktop},
 	}
 }
 
