@@ -452,7 +452,7 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 3.5.29 release preparation (2026-12-08). Restart as administrator from the status bar, admin notices and refusals, and a startup prompt that explains and retries (#676, rule 201). The published upgrade starts from v3.5.8.
 
-3.5.30 release preparation (2026-12-08). A replication job installs and starts the receiver on the new server from the admin computer, Replicate servers offers New job when empty, and account fields warn when the current sign-in is local (rule 200). The published upgrade starts from v3.5.8.
+3.5.30 release preparation (2026-12-08). The receiver never rescans a VHDX copy it has never finished (Passes 0: its record already matches), a round of the same job cancels and takes over its own rescanning session, rescan progress counts as round activity, and the job view shows a change saved during a round (`pending`) so Change keeps it; unticking compare-first on a job with no finished round drops the rescan (`TestRescanIsSkippedOnACopyNeverFinishedAndItsOwnerTakesOver`). A replication job installs and starts the receiver on the new server from the admin computer, Replicate servers offers New job when empty, and account fields warn when the current sign-in is local (rule 200). The published upgrade starts from v3.5.8.
 
 ## Cloud agent handoffs
 
