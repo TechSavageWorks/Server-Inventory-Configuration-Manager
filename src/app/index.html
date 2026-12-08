@@ -544,7 +544,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .migrate-card h4{margin:0 0 calc(4*var(--sp));font-size:max(10.5px,calc(13*var(--fz)));color:#1b2942}
 .migrate-table{width:100%;margin-top:calc(8*var(--sp));border-collapse:collapse;font-size:max(10.5px,calc(12*var(--fz)));table-layout:fixed}.migrate-table th,.migrate-table td{text-align:left;padding:calc(4*var(--sp)) calc(6*var(--sp));border-top:1px solid #edf1f6;overflow-wrap:anywhere;vertical-align:top}.migrate-table th{color:#334156;font-weight:650}
 .migrate-guidance{margin-top:calc(10*var(--sp));font-size:max(10.5px,calc(12*var(--fz)));color:#52647c}
-.migrate-log-block{margin-top:calc(12*var(--sp))}.migrate-log{min-height:calc(110*var(--fz));max-height:240px;overflow:auto;margin-top:calc(6*var(--sp))}
+.migrate-log-block{margin-top:calc(12*var(--sp))}.vm-options{margin-top:var(--s2)}.vm-options>summary{cursor:pointer;color:#1f5fbf;font-weight:600;font-size:max(10.5px,calc(12.5*var(--fz)))}.vm-options[open]>summary{margin-bottom:var(--s1)}.migrate-log{min-height:calc(110*var(--fz));max-height:240px;overflow:auto;margin-top:calc(6*var(--sp))}
 .migrate-detail{margin-top:calc(6*var(--sp));font-size:max(10.5px,calc(11*var(--fz)));color:#6a7a8e}
 @media(max-width:900px){.migrate-cards{grid-template-columns:1fr}.migrate-dest{grid-template-columns:1fr}
  /* Seven tabs: keep each label and its status badge on one line, never
@@ -984,7 +984,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 /* Wide windows: the two ways to read an inventory sit side by side, so the inventory starts higher. */
 @media(min-width:1600px){.vm-read-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px;align-items:start}}.vm-ctx-plain #vmRoles,.vm-ctx-notarget .vm-target{display:none}
 .vm-tool-runs{margin:0}
-.rp-where{margin-top:2px}
+.rp-where{margin-top:2px}.rp-more{display:inline-block}.rp-more .dp-task-menu{left:0;right:auto}.rp-more .dp-task-menu .secondary-button{justify-content:flex-start;width:100%;white-space:nowrap}
 @media(max-width:1100px){
  .tool-layout{flex-direction:column;gap:6px}
  .tool-nav{flex:0 0 auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;gap:6px;padding-bottom:3px}
@@ -1933,26 +1933,28 @@ body{background:#f3f5f9;color:#1b2333}
             </div>
           </div>
           <div class="hidden" id="vmViewDisks">
-            <p class="migrate-help">Every copy, whether from Move VMs, Replicate servers or Send here, goes to a <strong>receiver</strong> on the new machine. On a Hyper-V host or any Windows computer, start <strong>Receive</strong> here: each disk is saved as a VHDX file. A new HyperCore, Nutanix, Proxmox or physical machine boots <strong>receiver media</strong> instead and writes each disk straight onto its own disks. <strong>Send</strong> copies the disks of the computer it runs on by hand, for one machine without the replication agent; sending again later sends only what changed. To keep servers in sync until a scheduled cutover, use Replicate servers; to move a VMware or Hyper-V VM with nothing installed in it, use Move VMs.</p>
-            <div class="vm-role-pick" role="group" aria-label="Which computer is this?"><span>Which computer is this?</span><button class="vm-role-choice" type="button" data-diskrole="send" aria-pressed="false"><strong>The machine being moved</strong>Send its disks</button><button class="vm-role-choice" type="button" data-diskrole="receive" aria-pressed="false"><strong>The computer receiving the disks</strong>Usually the new Hyper-V host</button></div>
-            <div class="vm-flow" aria-label="Where the disks go"><span class="vm-flow-box" id="vmFlowSend"><b>Machine being moved</b>: Send</span><span class="vm-flow-arrow">&rarr; network (HTTPS, port 44380, pairing code) &rarr;</span><span class="vm-flow-box" id="vmFlowReceive"><b>Receiving computer</b>: Receive, saves VHDX files or writes its own disks</span></div>
+            
+            <div class="vm-role-pick" role="group" aria-label="Which computer is this?" title="Every copy, whether from Move VMs, Replicate servers or Send here, goes to a receiver on the new machine. On a Hyper-V host or any Windows computer, start Receive here: each disk is saved as a VHDX file. A new HyperCore, Nutanix, Proxmox or physical machine boots receiver media instead and writes each disk straight onto its own disks. Send copies the disks of the computer it runs on by hand, for one machine without the replication agent; sending again later sends only what changed. To keep servers in sync until a scheduled cutover, use Replicate servers; to move a VMware or Hyper-V VM with nothing installed in it, use Move VMs."><span>Which computer is this?</span><button class="vm-role-choice" type="button" data-diskrole="send" aria-pressed="false"><strong>The machine being moved</strong>Send its disks</button><button class="vm-role-choice" type="button" data-diskrole="receive" aria-pressed="false"><strong>The computer receiving the disks</strong>Usually the new Hyper-V host</button></div>
+            
             <div class="vm-two" id="vmDiskCards">
               <section class="migrate-card" aria-labelledby="vmReceiveTitle">
                 <h4 id="vmReceiveTitle">Receive: run on the computer receiving the disks</h4>
                 <div id="vmReceiveIdle">
                   <div class="restore-alert hidden" id="vmReceiveServiceRunning">This computer is receiving through the receiver service, which keeps receiving while the application is closed and after a restart. Run the application as administrator to see its transfers and pairing requests here.</div>
                   <label class="vm-field">Save received disks in<input id="vmReceiveFolder" type="text" spellcheck="false" autocomplete="off" data-browse="folder" data-browse-title="Choose the folder on this computer for the received disks. It needs room for every disk."></label>
+                  <details class="vm-options" id="vmReceiveOptions"><summary>Options</summary>
                   <label class="vm-field">Port<input id="vmReceivePort" type="text" inputmode="numeric" value="44380" maxlength="5"></label>
                   <label class="vm-check"><input id="vmReceiveFirewall" type="checkbox" checked> Allow this port through Windows Firewall while receiving</label>
-                  <label class="vm-check"><input id="vmReceiveNewIdentity" type="checkbox"> Make a new pairing code and certificate (senders and replication jobs then need the new ones)</label>
-                  <label class="vm-check"><input id="vmReceiveDiscover" type="checkbox" checked> Let senders on this network find this receiver (they still need your approval here, or the pairing code)</label>
+                  <label class="vm-check" title="Senders and replication jobs then need the new ones."><input id="vmReceiveNewIdentity" type="checkbox"> Make a new pairing code and certificate</label>
+                  <label class="vm-check" title="They still need your approval here, or the pairing code."><input id="vmReceiveDiscover" type="checkbox" checked> Let senders on this network find this receiver</label>
+                  </details>
                   <div class="migrate-row"><button class="primary-button" id="vmReceiveStart" type="button">Start receiving</button></div>
                 </div>
                 <div class="hidden" id="vmReceiveRunning">
                   <div class="vm-receive-code"><span class="restore-fact-label">Pairing code</span><strong id="vmReceiveCode"></strong> <button class="link-button" id="vmCopyCode" type="button" data-copy="code">Copy</button></div>
                   <dl class="vm-kv"><dt>Address</dt><dd><span id="vmReceiveAddress"></span> <button class="link-button" id="vmCopyAddress" type="button" data-copy="address">Copy</button></dd><dt>Certificate thumbprint</dt><dd><span id="vmReceiveThumbprint" class="vm-mono"></span> <button class="link-button" id="vmCopyThumbprint" type="button" data-copy="thumbprint">Copy</button></dd><dt>Fingerprint</dt><dd><span id="vmReceiveFingerprint" class="vm-mono"></span> <span class="vm-note" id="vmReceiveDiscoverNote"></span></dd><dt>Saving in</dt><dd id="vmReceiveSaving"></dd><dt>Connected senders</dt><dd id="vmReceiveSessions"></dd></dl>
                   <div class="vm-pairs" id="vmReceivePairs" aria-live="polite"></div>
-                  <p class="vm-note">Copy all three at once and paste them into the receiver address box where the copy is started: Send, a replication job or a VM's Move section. The code and certificate stay the same when the receiver restarts, and a receiver left running starts again by itself when this application opens (after a restart or an update), so jobs carry on; tick Make a new pairing code and certificate before starting to change them.</p>
+                  <p class="vm-note" title="Copy all three at once and paste them into the receiver address box where the copy is started: Send, a replication job or a VM's Move section. The code and certificate stay the same when the receiver restarts, and a receiver left running starts again by itself when this application opens (after a restart or an update), so jobs carry on; tick Make a new pairing code and certificate before starting to change them.">Paste all three where the copy starts: Send, a replication job or a VM's Move section. They stay the same across restarts.</p>
                   <label class="vm-check"><input id="vmReceiveService" type="checkbox"> Keep receiving after a reboot and while this application is closed</label>
                   <p class="vm-note" id="vmReceiveServiceNote">Installs a Windows service on this computer only (needs administrator rights). This window still receives while it is open; when the application closes, or Windows restarts, the service receives with the same folder, port, certificate and pairing code, so replication jobs carry on. Untick to remove the service, its firewall rules and its folders.</p>
                   <div class="migrate-row"><button class="secondary-button" id="vmCopyAll" type="button" data-copy="all">Copy all connection details</button><button class="secondary-button" id="vmReceiveStop" type="button">Stop receiving</button><button class="secondary-button" id="vmReceiveOpen" type="button">Open folder</button></div>
@@ -1966,16 +1968,18 @@ body{background:#f3f5f9;color:#1b2333}
                 <div class="restore-alert danger hidden" id="vmSendAdmin"><strong>Run the application as administrator</strong> to read this computer's disks. <button class="secondary-button admin-restart" type="button" data-elevate>Restart as administrator</button></div>
                 <div class="migrate-row"><button class="secondary-button" id="vmSendFind" type="button">Find disks</button><span class="vm-note" id="vmSendComputer"></span></div>
                 <div id="vmSendDisks"></div>
-                <label class="vm-field">Receiving computer, as shown in its Receive panel (name or address, with :port if not 44380)<input id="vmSendAddress" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the copied connection details, or type hv01.example.com"></label>
+                <label class="vm-field" title="As shown in its Receive panel: name or address, with :port if not 44380.">Receiving computer<input id="vmSendAddress" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the copied connection details, or type hv01.example.com"></label>
                 <div class="vm-finder" id="vmSendFinder"></div>
                 <label class="vm-field">Certificate thumbprint<input id="vmSendThumbprint" type="text" spellcheck="false" autocomplete="off"></label>
                 <label class="vm-field">Pairing code<input id="vmSendCode" type="password" spellcheck="false" autocomplete="off"></label>
                 <div class="migrate-row"><button class="secondary-button" id="vmSendCheck" type="button">Check receiver</button><span class="vm-note" id="vmSendReceiverNote">Shows where each disk goes: a VHDX file, or a disk of the new VM or server.</span></div>
                 <div id="vmSendTargets"></div>
+                <details class="vm-options" id="vmSendOptions"><summary>Options</summary>
                 <div class="compress-row"><label class="vm-check"><input id="vmSendCompress" type="checkbox" checked> Compress data on the network</label><select id="vmSendCompressLevel" aria-label="Compression level" class="compress-level"><option value="">Fast: least processor time</option><option value="normal">Normal: smaller on slow links</option><option value="best">Best: smallest, for slow WAN links</option></select></div>
                 <label class="vm-field">Bandwidth limit in Mbps (0 for no limit)<input id="vmSendLimit" type="text" inputmode="numeric" value="0" maxlength="6"></label>
                 <label class="vm-check"><input id="vmSendVerify" type="checkbox" checked> Check every disk against its recorded hashes when it is done</label>
-                <label class="vm-check"><input id="vmSendLive" type="checkbox"> If Volume Shadow Copy is unavailable, copy volumes as they are (the copy may be inconsistent)</label>
+                <label class="vm-check"><input id="vmSendLive" type="checkbox"> Copy volumes as they are if Volume Shadow Copy is unavailable (may be inconsistent)</label>
+                </details>
                 <div class="migrate-row"><button class="primary-button" id="vmSendStart" type="button">Send disks</button></div>
                 <div class="migrate-inline-status" id="vmSendStatus" role="status" aria-live="polite"></div>
                 <div class="vm-transfers" id="vmSendTransfers" aria-live="off"></div>
@@ -1984,7 +1988,7 @@ body{background:#f3f5f9;color:#1b2333}
             </div>
             <section class="migrate-card" id="vmMediaCard" aria-labelledby="vmMediaTitle">
               <h4 id="vmMediaTitle">Receiver media: for a new HyperCore, Nutanix AHV, Proxmox VE or physical machine</h4>
-              <p class="migrate-help">Builds a Windows PE ISO with this program as the receiver, using the Windows ADK and its Windows PE add-on on this computer. Boot the new machine from it: the receiver takes every blank disk and shows its address, thumbprint and pairing code on the console. Add the drivers the new machine needs to see its disks and network, such as the VirtIO drivers (virtio-win) for HyperCore, Nutanix and Proxmox, or the server vendor's storage and network drivers.</p>
+              <p class="migrate-help" title="Builds a Windows PE ISO with this program as the receiver, using the Windows ADK and its Windows PE add-on on this computer. Boot the new machine from it: the receiver takes every blank disk and shows its address, thumbprint and pairing code on the console. Add the drivers the new machine needs to see its disks and network, such as the VirtIO drivers (virtio-win) for HyperCore, Nutanix and Proxmox, or the server vendor's storage and network drivers.">A Windows PE ISO the new machine boots to receive its disks, built with the Windows ADK on this computer.</p>
               <div class="rp-two"><label class="vm-field">The new machine runs on<select id="vmMediaTarget"><option value="scale">Scale Computing HyperCore</option><option value="nutanix">Nutanix AHV</option><option value="proxmox">Proxmox VE (KVM)</option><option value="physical">Physical server</option></select></label><label class="vm-field">Driver folders (separate with ;)<input id="vmMediaDrivers" type="text" spellcheck="false" autocomplete="off" placeholder="D:\virtio-win\amd64\2k22" data-browse="folder" data-browse-append data-browse-title="Choose a drivers folder to add, for example D:\virtio-win\amd64\2k22. Each Browse adds one more folder."></label></div>
               <div class="migrate-row"><button class="secondary-button" id="vmMediaBuild" type="button">Build receiver media</button><span class="vm-note">Runs on this computer. To have the VM created and started for you, use Move VMs instead.</span></div>
               <div class="migrate-inline-status" id="vmMediaStatus" role="status" aria-live="polite"></div>
@@ -2044,9 +2048,9 @@ body{background:#f3f5f9;color:#1b2333}
             </div>
           </div>
           <details class="migrate-log-block" id="vmLogBlock">
-            <summary>VMware log</summary>
+            <summary>Log</summary>
             <div class="vl-actions"><button class="secondary-button" type="button" data-vm-log="">Open the whole log&hellip;</button><button class="secondary-button" type="button" id="vmLogFolderButton">Open log folder</button><span class="vm-note">Every VM also has its own log: use Log on its row in Migration plans, Move VMs or All jobs and servers.</span></div>
-            <div class="log-view migrate-log" id="vmLog" tabindex="0" aria-label="VMware log"></div>
+            <div class="log-view migrate-log" id="vmLog" tabindex="0" aria-label="Log"></div>
           </details>
         </div>
         <div class="action-bar setup-action-bar hidden" id="vmActionBar"><div class="scope-note"><span id="vmFooter">Reading vCenter or ESXi changes nothing there. Every change asks first.</span></div><div class="setup-actions"><button class="secondary-button danger-button hidden" id="vmStop" type="button">Stop</button></div></div>
@@ -2636,7 +2640,7 @@ body{background:#f3f5f9;color:#1b2333}
           <div class="rp-grid">
             <section class="migrate-card" aria-labelledby="rpPushTitle">
               <h4 id="rpPushTitle">Install the agent on the servers you are copying</h4>
-              <p class="migrate-help rp-where"><strong>Only the source servers get the agent.</strong> The new machines run a receiver instead, which a job starts for you under <strong>Where the copy goes</strong>.</p>
+              <p class="migrate-help rp-where" title="The new machines run a receiver instead, which a job starts for you under Where the copy goes.">Only the source servers get the agent.</p>
               <div class="rp-find" id="rpFind" aria-labelledby="rpFindTitle">
                 <h5 id="rpFindTitle">Agents already installed on this network</h5>
                 <div class="migrate-row"><label class="vm-field rp-find-host">Look on one computer (for another subnet; leave empty to ask this network)<input id="rpFindHost" type="text" spellcheck="false" autocomplete="off" placeholder="app01.example.com"></label><button class="secondary-button" id="rpFindButton" type="button">Find agents</button></div>
@@ -2644,8 +2648,8 @@ body{background:#f3f5f9;color:#1b2333}
                 <table class="vm-table rp-find-table hidden" id="rpFindTable"><thead><tr><th>Server</th><th>Agent</th><th>Port</th><th>Certificate</th><th>State</th><th></th></tr></thead><tbody id="rpFindRows"></tbody></table>
               </div>
               <label class="vm-field">The servers run<select id="rpPlatform"><option value="windows">Windows (installed through PowerShell remoting)</option><option value="linux">Linux (installed over SSH)</option></select></label>
-              <p class="migrate-help" id="rpPushHelp">Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).</p>
-              <p class="migrate-help hidden" id="rpPushHelpLinux">Runs on this computer and installs the agent as a systemd service on each server over SSH, using <span class="vm-mono">simm-agent-linux-amd64</span> from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run <span class="vm-mono">sudo ./simm-agent-linux-amd64 --agent-install</span> on the server and add it below.</p>
+              <p class="migrate-help" id="rpPushHelp" title="Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. A server that already runs a current agent is paired as it is, without installing again; an older agent is upgraded in place. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).">Installs over PowerShell remoting, signed in with Kerberos. Needs administrator rights on the server and WinRM (on by default).</p>
+              <p class="migrate-help hidden" id="rpPushHelpLinux" title="Runs on this computer and installs the agent as a systemd service on each server over SSH, using simm-agent-linux-amd64 from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run sudo ./simm-agent-linux-amd64 --agent-install on the server and add it below.">Installs over SSH as a systemd service, from <span class="vm-mono">simm-agent-linux-amd64</span> beside this program. Use root or an account that may use sudo.</p>
               <div class="migrate-row"><button class="secondary-button" id="rpPickServers" type="button" aria-haspopup="dialog">Pick servers…</button><span class="migrate-help">From Active Directory, Discovery, recorded hosts and agents on this network, with installed agents marked.</span></div>
               <label class="vm-field">Servers (names or addresses, one per line or separated by commas)<textarea id="rpHosts" rows="3" spellcheck="false" autocomplete="off" placeholder="app01.example.com&#10;sql01.example.com"></textarea></label>
               <div id="rpSignIn"></div>
@@ -2757,7 +2761,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <dl class="vm-kv" id="rpDetailsFacts"></dl>
             <table class="vm-table rp-disk-table"><thead><tr><th scope="col">Disk</th><th scope="col">Goes to</th><th scope="col">Size</th><th scope="col">This round</th><th scope="col">Speed</th><th scope="col">Time left</th><th scope="col">Verified</th></tr></thead><tbody id="rpDetailsDisks"></tbody></table>
             <div class="hidden" id="rpLiveBox"><div class="rp-subhead">Drives copied as files</div><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="rpLiveDrives"></tbody></table></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
-            <div class="migrate-row"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button><button class="secondary-button" id="rpDetailsClose" type="button">Close</button></div>
+            <div class="migrate-row"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpEdit" type="button">Change</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details><button class="secondary-button" id="rpDetailsClose" type="button">Close</button></div>
             <p class="vm-note hidden" id="rpButtonsReason"></p>
             <div class="hidden" id="ttSection">
               <div class="rp-subhead">Test failover on the target platform</div>
@@ -3881,7 +3885,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function openVmLog(name){
     var d=byId('vmLogDialog');vmLogOpen=String(name||'');vmLogLast='';vmLogActsSig='';byId('vmLogActionsRows').textContent='';byId('vmLogActionsSummary').textContent='Recent actions';byId('vmLogActions').classList.toggle('hidden',!vmLogOpen);var box=byId('vmLogText');box.textContent='Loading\u2026';delete box.dataset.loaded;vmLogStatus('');
-    byId('vmLogTitle').textContent=vmLogOpen?'Log: '+vmLogOpen:'VMware log';
+    byId('vmLogTitle').textContent=vmLogOpen?'Log: '+vmLogOpen:'Log';
     if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}
     vmLogLoad();if(vmLogTimer){window.clearInterval(vmLogTimer);}vmLogTimer=window.setInterval(vmLogLoad,3000);
   }
@@ -9996,7 +10000,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     Array.prototype.forEach.call(document.querySelectorAll('[data-diskrole]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-diskrole')===role?'true':'false');});
     byId('vmReceiveTitle').parentNode.classList.toggle('hidden',role==='send');byId('vmSendTitle').parentNode.classList.toggle('hidden',role==='receive');byId('vmMediaCard').classList.toggle('hidden',role==='send');
     byId('vmDiskCards').classList.toggle('vm-one',!!role);
-    byId('vmFlowSend').classList.toggle('here',role==='send');byId('vmFlowReceive').classList.toggle('here',role==='receive');
+
   }
   // Live transfers: one row per disk with where it comes from and goes to,
   // progress, bytes, speed, time left and the result. Rows are rebuilt on
@@ -10102,7 +10106,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var svcBox=byId('vmReceiveService'),admin=!!(state&&state.isAdministrator);
     if(!vmReceiveServiceBusy){svcBox.checked=!!r.serviceInstalled;}
     svcBox.disabled=vmReceiveServiceBusy||!admin||!running;
-    byId('vmReceiveServiceNote').textContent=admin?'Installs a Windows service on this computer only. This window still receives while it is open; when the application closes, or Windows restarts, the service receives with the same folder, port, certificate and pairing code, so replication jobs carry on. Untick to remove the service, its firewall rules and its folders.':'Run the application as administrator to keep receiving after a reboot: it installs a Windows service on this computer.';
+    byId('vmReceiveService').parentNode.title='Installs a Windows service on this computer only. This window still receives while it is open; when the application closes, or Windows restarts, the service receives with the same folder, port, certificate and pairing code, so replication jobs carry on. Untick to remove the service, its firewall rules and its folders.';byId('vmReceiveServiceNote').textContent=admin?'':'Run the application as administrator to keep receiving after a reboot: it installs a Windows service on this computer.';
     if(running){
       byId('vmReceiveCode').textContent=r.code||'';byId('vmReceiveThumbprint').textContent=r.thumbprint||'';byId('vmReceiveSaving').textContent=(r.folder||'')+(r.freeBytes?' ('+formatBytesShort(r.freeBytes)+' free)':'');
       var addresses=vmArr(r.addresses).map(function(a){return (a.indexOf(':')>=0?'['+a+']':a)+(r.port===44380?'':':'+r.port);});
@@ -14985,6 +14989,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpRunbookDocx').addEventListener('click',function(){openKind('replrunbookdocx');});
   byId('rpRunbookPdf').addEventListener('click',function(){openKind('replrunbookpdf');});
   byId('rpPause').addEventListener('click',function(){var j=rpJob(rpDetail.agent,rpDetail.id);rpJobAction(j&&j.status.state==='paused'?'resume':'pause');});
+  byId('rpMore').addEventListener('click',function(e){if(e.target.closest('.dp-task-menu button')){byId('rpMore').open=false;}});
+  document.addEventListener('click',function(e){var m=byId('rpMore');if(m&&m.open&&!m.contains(e.target)){m.open=false;}},true);
   byId('rpRescan').addEventListener('click',function(){rpJobAction('rescan');});
   byId('rpClear').addEventListener('click',function(){rpJobAction('clear');});
   byId('rpLogButton').addEventListener('click',function(){rpJobAction('log');});
