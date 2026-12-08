@@ -14644,9 +14644,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var host=trimText(byId('rpFindHost').value);
     rpFinding=true;rpFindAt=Date.now();byId('rpFindButton').disabled=true;
     if(!quiet){vmSetStatus('rpFindStatus','Asking '+(host||'this network')+'…',false);}
-    rpPost('/api/repl/findagents',{host:host},quiet?null:'rpFindStatus',function(err,data){
+    // A read-only search: sent by itself, so another replication request
+    // that is running (rpBusy) never leaves the search stuck.
+    request('POST','/api/repl/findagents',{host:host},function(err,data){
       rpFinding=false;byId('rpFindButton').disabled=false;
-      if(err){if(quiet){vmSetStatus('rpFindStatus','',false);}return;}
+      if(err){vmSetStatus('rpFindStatus',quiet?'':err,!quiet);return;}
       rpFound=(data&&data.agents)||[];rpRenderFound();
       vmSetStatus('rpFindStatus',rpFound.length?(rpFound.length===1?'1 agent answered.':rpFound.length+' agents answered.'):'No agent answered'+(host?' on '+host:' on this network')+'. Agents on another subnet answer when you type the computer\'s name.',false);
     });
