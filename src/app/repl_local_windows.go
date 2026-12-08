@@ -34,9 +34,22 @@ type replLocalState struct {
 	Addresses []string `json:"addresses"`
 }
 
+// replLocalDefaultFolderLocked is where this computer keeps the copies it
+// receives when the operator chooses none. A Hyper-V host keeps them with its
+// virtual hard disks; any other computer (a running target VM on HyperCore,
+// Nutanix or Proxmox, or a physical server) keeps them in \Received on the
+// drive Windows runs from, because the output folder is in the profile, which
+// the receiver refuses, and the other volumes take the old server's drives.
+func (a *application) replLocalDefaultFolderLocked() string {
+	if vmHyperVHere() {
+		return filepath.Join(a.vmwareCopyRootLocked(), "Received")
+	}
+	return replNonHostReceiveFolder(os.Getenv("SystemDrive"))
+}
+
 func (a *application) replLocalStateLocked() replLocalState {
 	name, _ := os.Hostname()
-	s := replLocalState{HyperV: vmHyperVHere(), Computer: name, DefaultFolder: filepath.Join(a.vmwareCopyRootLocked(), "Received"), Port: vmReceiverDefaultPort, Addresses: vmLocalAddresses()}
+	s := replLocalState{HyperV: vmHyperVHere(), Computer: name, DefaultFolder: a.replLocalDefaultFolderLocked(), Port: vmReceiverDefaultPort, Addresses: vmLocalAddresses()}
 	if s.Addresses == nil {
 		s.Addresses = []string{}
 	}
@@ -71,7 +84,7 @@ func (a *application) replLocalReceiver(agentAddress, folder string) (replReceiv
 	a.mu.Lock()
 	r, closing := a.vmReceive.receiver, a.closing
 	if folder == "" {
-		folder = filepath.Join(a.vmwareCopyRootLocked(), "Received")
+		folder = a.replLocalDefaultFolderLocked()
 	}
 	a.mu.Unlock()
 	if closing {

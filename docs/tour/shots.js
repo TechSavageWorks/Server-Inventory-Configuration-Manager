@@ -1,6 +1,6 @@
 // Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).
 window.TOUR_SHOTS = {
- "version": "3.5.27",
+ "version": "3.5.28",
  "width": 1440,
  "height": 900,
  "shots": {
