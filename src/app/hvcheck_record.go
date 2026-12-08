@@ -199,6 +199,13 @@ func hvCheckWants(plan hvBuildPlan, members []string) []hvCheckWant {
 		seen[hvCheckKey(member)] = true
 		out = append(out, hvCheckWant{Computer: member, PingSize: hvCheckJumboMTU(plan) - 28})
 	}
+	for i := range out {
+		for j, other := range out {
+			if i != j {
+				out[i].Peers = append(out[i].Peers, other.Computer)
+			}
+		}
+	}
 	return out
 }
 
