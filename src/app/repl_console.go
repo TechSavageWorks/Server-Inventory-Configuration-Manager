@@ -211,7 +211,9 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, existing := range c.agents {
-		if strings.EqualFold(existing.Address, address) {
+		// The same agent found again under another name (its DNS name after
+		// a short name, rule 202) keeps its record and jobs.
+		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint {
 			record.ID = existing.ID
 			c.agents[i] = record
 			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
@@ -414,4 +416,16 @@ func (c *replConsole) Live(id string) (reachable, ok bool) {
 		return live.Reachable, true
 	}
 	return false, false
+}
+
+// KnownThumbprints lists the certificate thumbprints of the agents this
+// console already has, so a found agent can say it is added (rule 202).
+func (c *replConsole) KnownThumbprints() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]string{}
+	for _, record := range c.agents {
+		out[record.Thumbprint] = record.ID
+	}
+	return out
 }

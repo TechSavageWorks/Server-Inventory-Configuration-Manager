@@ -55,10 +55,13 @@ func (e *replUntrustedHostKey) Error() string {
 }
 
 var (
-	replSSHTempDir    = regexp.MustCompile(`^/tmp/simm-agent\.[A-Za-z0-9]{6,12}$`)
-	replSSHKeyLine    = regexp.MustCompile(`Agent key:\s+([a-z2-7]{32})`)
-	replSSHThumbLine  = regexp.MustCompile(`Certificate thumbprint:\s+([0-9A-F:]{95})`)
-	replSSHUserPatten = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$`)
+	replSSHTempDir   = regexp.MustCompile(`^/tmp/simm-agent\.[A-Za-z0-9]{6,12}$`)
+	replSSHKeyLine   = regexp.MustCompile(`Agent key:\s+([a-z2-7]{32})`)
+	replSSHThumbLine = regexp.MustCompile(`Certificate thumbprint:\s+([0-9A-F:]{95})`)
+	replSSHPortLine  = regexp.MustCompile(`Agent port:\s+(\d{4,5})`)
+	// replSSHVersionPattern is a version safe to quote in a shell test.
+	replSSHVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-test\.[0-9]+)?$`)
+	replSSHUserPatten     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$`)
 )
 
 func replSSHDial(ctx context.Context, target replSSHTarget) (*ssh.Client, error) {
@@ -212,16 +215,39 @@ func replLoadLinuxAgent(path string) ([]byte, error) {
 
 // replSSHInstallAgent uploads and installs the agent and returns the key
 // and certificate thumbprint it printed.
-func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte, port int, log func(string)) (key, thumbprint string, err error) {
+func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte, missing error, version string, port int, log func(string)) (key, thumbprint string, agentPort int, err error) {
 	client, err := replSSHDial(ctx, target)
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	defer client.Close()
+	agentPort = port
+	// An agent of this version that is already running is only paired:
+	// its own --agent-pair writes a new key it reads on the next request,
+	// so its rounds keep running and nothing is copied (rule 202).
+	if replSSHVersionPattern.MatchString(version) {
+		check := "[ -x " + replLinuxAgentPath + " ] && [ \"$(" + replLinuxAgentPath + " --version 2>/dev/null)\" = '" + version + "' ] && " + replSSHServiceCheck + " && echo SIMM-CURRENT"
+		if out, _ := replSSHRun(ctx, client, check, nil); strings.Contains(out, "SIMM-CURRENT") {
+			log(fmt.Sprintf("%s: the agent is installed and current; pairing it.", target.Host))
+			command, stdin := replSSHSudo(target, replLinuxAgentPath+" --agent-pair")
+			out, err := replSSHRun(ctx, client, command, stdin)
+			out = replSSHScrub(out, target.Password)
+			if err != nil {
+				return "", "", 0, replSSHSudoError(target, "pairing", out)
+			}
+			return replSSHAgentResult(target, out, port)
+		}
+	}
+	if agent == nil {
+		if missing == nil {
+			missing = errors.New("the Linux agent is not beside this application")
+		}
+		return "", "", 0, fmt.Errorf("%s has no running agent of this version to pair, and %v", target.Host, missing)
+	}
 	log(fmt.Sprintf("%s: copying the agent over SSH.", target.Host))
 	dir, err := replSSHRun(ctx, client, `umask 077 && d=$(mktemp -d /tmp/simm-agent.XXXXXXXX) && cat > "$d/simm-agent" && chmod 700 "$d/simm-agent" && printf '%s' "$d"`, bytes.NewReader(agent))
 	if err != nil || !replSSHTempDir.MatchString(dir) {
-		return "", "", fmt.Errorf("the agent could not be copied to %s: %s", target.Host, replSSHScrub(strings.TrimSpace(dir+" "+fmt.Sprint(err)), target.Password))
+		return "", "", 0, fmt.Errorf("the agent could not be copied to %s: %s", target.Host, replSSHScrub(strings.TrimSpace(dir+" "+fmt.Sprint(err)), target.Password))
 	}
 	defer replSSHRun(context.Background(), client, "rm -rf '"+dir+"'", nil)
 	log(fmt.Sprintf("%s: installing the agent service.", target.Host))
@@ -229,20 +255,43 @@ func replSSHInstallAgent(ctx context.Context, target replSSHTarget, agent []byte
 	out, err := replSSHRun(ctx, client, command, stdin)
 	out = replSSHScrub(out, target.Password)
 	if err != nil {
-		if strings.Contains(out, "a terminal is required") || strings.Contains(out, "no tty present") {
-			return "", "", fmt.Errorf("sudo on %s needs a terminal; allow this account to use sudo without one, or use root", target.Host)
-		}
-		if strings.Contains(out, "incorrect password") || strings.Contains(out, "is not in the sudoers") || strings.Contains(out, "not allowed to") {
-			return "", "", fmt.Errorf("%s did not let this account use sudo: %s", target.Host, out)
-		}
-		return "", "", fmt.Errorf("the install on %s failed: %s", target.Host, out)
+		return "", "", 0, replSSHSudoError(target, "install", out)
 	}
+	return replSSHAgentResult(target, out, port)
+}
+
+// replSSHSudoError says why a command run with sudo failed.
+func replSSHSudoError(target replSSHTarget, what, out string) error {
+	if strings.Contains(out, "a terminal is required") || strings.Contains(out, "no tty present") {
+		return fmt.Errorf("sudo on %s needs a terminal; allow this account to use sudo without one, or use root", target.Host)
+	}
+	if strings.Contains(out, "incorrect password") || strings.Contains(out, "is not in the sudoers") || strings.Contains(out, "not allowed to") {
+		return fmt.Errorf("%s did not let this account use sudo: %s", target.Host, out)
+	}
+	return fmt.Errorf("the %s on %s failed: %s", what, target.Host, out)
+}
+
+// replSSHAgentResult reads the key, thumbprint and port the agent printed.
+func replSSHAgentResult(target replSSHTarget, out string, port int) (string, string, int, error) {
 	keyMatch, thumbMatch := replSSHKeyLine.FindStringSubmatch(out), replSSHThumbLine.FindStringSubmatch(out)
 	if keyMatch == nil || thumbMatch == nil {
-		return "", "", fmt.Errorf("the agent on %s did not report its key and thumbprint: %s", target.Host, out)
+		return "", "", 0, fmt.Errorf("the agent on %s did not report its key and thumbprint: %s", target.Host, out)
 	}
-	return keyMatch[1], thumbMatch[1], nil
+	if m := replSSHPortLine.FindStringSubmatch(out); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n >= 1024 && n <= 65535 {
+			port = n
+		}
+	}
+	return keyMatch[1], thumbMatch[1], port, nil
 }
+
+// replLinuxAgentPath is where --agent-install puts the Linux agent
+// (replLinuxBinary in repl_agent_linux.go).
+var (
+	replLinuxAgentPath = "/usr/local/sbin/simm-agent"
+	// replSSHServiceCheck succeeds while the agent service runs.
+	replSSHServiceCheck = "systemctl is-active --quiet simm-replication-agent"
+)
 
 // replSSHUninstallAgent removes the agent from a Linux server.
 func replSSHUninstallAgent(ctx context.Context, target replSSHTarget) error {
@@ -251,7 +300,7 @@ func replSSHUninstallAgent(ctx context.Context, target replSSHTarget) error {
 		return err
 	}
 	defer client.Close()
-	command, stdin := replSSHSudo(target, "/usr/local/sbin/simm-agent --agent-uninstall")
+	command, stdin := replSSHSudo(target, replLinuxAgentPath+" --agent-uninstall")
 	if out, err := replSSHRun(ctx, client, command, stdin); err != nil {
 		return fmt.Errorf("%s: %s", err, replSSHScrub(out, target.Password))
 	}
