@@ -24,7 +24,7 @@ var hvBuildIANAWindowsZones = map[string]string{
 	"utc": "UTC", "etc/utc": "UTC", "gmt": "UTC", "etc/gmt": "UTC", "universal": "UTC", "zulu": "UTC",
 	"america/new_york": "Eastern Standard Time", "us/eastern": "Eastern Standard Time", "america/detroit": "Eastern Standard Time", "america/toronto": "Eastern Standard Time",
 	"america/indiana/indianapolis": "US Eastern Standard Time",
-	"america/chicago": "Central Standard Time", "us/central": "Central Standard Time", "america/winnipeg": "Central Standard Time",
+	"america/chicago":              "Central Standard Time", "us/central": "Central Standard Time", "america/winnipeg": "Central Standard Time",
 	"america/denver": "Mountain Standard Time", "us/mountain": "Mountain Standard Time", "america/edmonton": "Mountain Standard Time",
 	"america/phoenix": "US Mountain Standard Time", "us/arizona": "US Mountain Standard Time",
 	"america/los_angeles": "Pacific Standard Time", "us/pacific": "Pacific Standard Time", "america/vancouver": "Pacific Standard Time",
