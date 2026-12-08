@@ -485,7 +485,13 @@ func hvBuildAdopt(base *hvBuildPlan, read hvBuildExistingRead) (hvBuildPlan, err
 		return hvBuildPlan{}, fmt.Errorf("%s has no external virtual switch to match", t.Computer)
 	}
 	switchMap := map[string]string{}
+	lmOnPhysical := hvBuildClusterLMOnPhysical(t, read.Cluster)
 	for _, sw := range plan.Switches {
+		if lmOnPhysical && hvBuildMigrationOnlySwitch(plan, sw) {
+			switchMap[sw.Name] = ""
+			notes = append(notes, hvBuildLeftOutSwitchNote(sw, t.Computer))
+			continue
+		}
 		target := hvBuildMatchSwitch(sw, switches)
 		switchMap[sw.Name] = target
 		for index := range switches {
