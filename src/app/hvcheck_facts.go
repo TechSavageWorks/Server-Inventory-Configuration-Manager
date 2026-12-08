@@ -232,6 +232,8 @@ type hvCheckHost struct {
 	NUMASpanning    string   `json:"numaSpanning"`
 	EnhancedSession string   `json:"enhancedSession"`
 	PowerPlan       string   `json:"powerPlan"`
+	// RemoteDesktop is on, "on, firewall rule off" or off.
+	RemoteDesktop string `json:"remoteDesktop"`
 }
 
 // hvCheckCluster is the failover cluster as read from one member or this

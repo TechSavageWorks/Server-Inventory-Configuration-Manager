@@ -4145,7 +4145,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   ['ncSwPass','ncSanPass'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ncConnect(id==='ncSwPass'?'switch':'san');}});});
   function hbState(){var v=vmwareState();return (v&&v.hvBuild)||null;}
   function hbClone(value){return value?JSON.parse(JSON.stringify(value)):value;}
-  function hbBlankPlan(){return {name:'Hyper-V',noVmware:true,nodes:[{name:'',esxi:'',switches:{'SET-Converged':[]},hostIps:{},storage:[]}],switches:[{name:'SET-Converged',from:[],managementOs:true,managementVlan:'',loadBalancing:'HyperVPort',mtu:1500}],hostNics:[],networks:[],storage:{kind:'none',mpio:false,portals:[],targetFilter:'',jumbo:false,arrays:[],disks:[]},cluster:{enabled:false,name:'',addresses:[],witness:'fileshare',witnessShare:'',cloudAccount:'',storageTests:true},settings:{migrationAuth:'Kerberos',maxMigrations:2,maxStorageMigrations:2,performance:'Compression',vmPath:'',vhdPath:'',enhancedSession:'on',numaSpanning:'on',powerPlan:'high',macBase:''},settingsHosts:[],sizing:[],notes:[],suggested:hbSettingKeys.slice()};}
+  function hbBlankPlan(){return {name:'Hyper-V',noVmware:true,nodes:[{name:'',esxi:'',switches:{'SET-Converged':[]},hostIps:{},storage:[]}],switches:[{name:'SET-Converged',from:[],managementOs:true,managementVlan:'',loadBalancing:'HyperVPort',mtu:1500}],hostNics:[],networks:[],storage:{kind:'none',mpio:false,portals:[],targetFilter:'',jumbo:false,arrays:[],disks:[]},cluster:{enabled:false,name:'',addresses:[],witness:'fileshare',witnessShare:'',cloudAccount:'',storageTests:true},settings:{migrationAuth:'Kerberos',maxMigrations:2,maxStorageMigrations:2,performance:'Compression',vmPath:'',vhdPath:'',enhancedSession:'on',numaSpanning:'on',powerPlan:'high',remoteDesktop:'on',macBase:''},settingsHosts:[],sizing:[],notes:[],suggested:hbSettingKeys.slice()};}
   function hbFacts(name){var s=hbState(),nodes=s&&s.facts&&s.facts.nodes;if(!nodes||!name){return null;}for(var k in nodes){if(nodes.hasOwnProperty(k)&&migrateShortName(k).toLowerCase()===migrateShortName(name).toLowerCase()){return nodes[k];}}return null;}
   function hbTouch(){hbDirty=true;hbRunLive();if(hbShowAll||hbPage===5){hbReviewPlan();}hbSync();}
   function hbSection(parent,page,title,where,help){var box=el('div','hb-section'),head=el('div','hb-section-head');box.setAttribute('data-hb-page',page);var m=/^(\d+\. )(.*)$/.exec(title),t=el('strong','');if(m){t.appendChild(el('span','hb-sec-num',m[1]));t.appendChild(document.createTextNode(m[2]));}else{t.textContent=title;}head.appendChild(t);if(where){head.appendChild(el('span','vm-step-where',where));}box.appendChild(head);if(help){box.appendChild(el('div','migrate-help',help));}parent.appendChild(box);return box;}
@@ -5374,14 +5374,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   });
   // Host settings (2026-11-29): each key is a suggestion until the operator
   // changes it, with the reason shown under the value.
-  var hbSettingKeys=['set:migrationAuth','set:performance','set:maxMigrations','set:maxStorageMigrations','set:enhancedSession','set:numaSpanning','set:powerPlan'];
+  var hbSettingKeys=['set:migrationAuth','set:performance','set:maxMigrations','set:maxStorageMigrations','set:enhancedSession','set:numaSpanning','set:powerPlan','set:remoteDesktop'];
   var hbSettingWhy={'set:migrationAuth':'Kerberos works from any admin computer and inside the cluster; CredSSP only works while you are signed in on the source host.',
     'set:performance':'Compression uses spare processor time to send less over the network. SMB is faster only with RDMA adapters of 10 Gbps or more.',
     'set:maxMigrations':'Two at a time is Hyper-V\'s default; more rarely finishes sooner and can fill the live migration network.',
     'set:maxStorageMigrations':'Two at a time keeps storage moves from slowing the VMs that stay on the same disks.',
     'set:enhancedSession':'Lets Virtual Machine Connection and this application\'s console share the clipboard, drives and screen size with Windows VMs. Windows Server leaves it off.',
     'set:numaSpanning':'On lets a VM use more memory than one processor socket holds and start on a busy node after a failover. Off only for workloads tuned to one NUMA node; keep every node the same.',
-    'set:powerPlan':'Microsoft\'s guidance for Hyper-V hosts: Balanced parks processor cores and adds latency for VMs. Set the firmware power profile to OS control or maximum performance too.'};
+    'set:powerPlan':'Microsoft\'s guidance for Hyper-V hosts: Balanced parks processor cores and adds latency for VMs. Set the firmware power profile to OS control or maximum performance too.',
+    'set:remoteDesktop':'Lets you sign in to the host with Remote Desktop to use Hyper-V Manager and Failover Cluster Manager there. Network Level Authentication is required and the built-in firewall rules are turned on. Windows Server leaves it off.'};
   function hbSugList(o){o.suggested=vmArr(o.suggested);return o.suggested;}
   function hbIsSug(o,k){return hbSugList(o).indexOf(k)>=0;}
   function hbIsMine(o,k){return hbSugList(o).indexOf('!'+k)>=0;}
@@ -6016,6 +6017,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     mg.appendChild(hbSelect(se,'enhancedSession','Enhanced session mode policy',on,{id:'hbEnhancedSession',sug:{o:plan,k:'set:enhancedSession'}}));
     mg.appendChild(hbSelect(se,'numaSpanning','NUMA spanning',on,{id:'hbNumaSpanning',sug:{o:plan,k:'set:numaSpanning'}}));
     mg.appendChild(hbSelect(se,'powerPlan','Power plan',[['high','High performance'],['','Leave as it is']],{id:'hbPowerPlan',sug:{o:plan,k:'set:powerPlan'}}));
+    mg.appendChild(hbSelect(se,'remoteDesktop','Remote Desktop',[['on','On, with Network Level Authentication'],['','Leave as it is']],{id:'hbRemoteDesktop',sug:{o:plan,k:'set:remoteDesktop'}}));
     var mac=hbInput(se,'macBase','MAC address range per host (optional)',{id:'hbMacBase',max:11,placeholder:'00-15-5D-0A'});mac.appendChild(el('div','hb-why hb-why-fixed','Four bytes: each host then hands out its own 256 addresses (01 for node 1, 02 for node 2), and VMs keep the ones they have. Left empty, hosts keep the range Hyper-V picked from their address, which hosts whose addresses end alike can share.'));mg.appendChild(mac);
     var upd=hbInput(se,'updatePackage','Update package for Install updates (optional, .msu or .cab)',{id:'hbUpdatePackage',max:260,placeholder:'D:\\Updates\\windows-kb.msu'});mg.appendChild(upd);pathBrowse(upd.querySelector('input'),{kind:'file',filter:'update',title:'Choose the update package to install'});
     cs.appendChild(mg);
