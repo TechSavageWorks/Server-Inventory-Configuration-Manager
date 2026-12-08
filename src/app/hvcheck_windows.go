@@ -153,12 +153,21 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 	done := a.hvCheckDoneLocked()
 	a.mu.Unlock()
 	hvCheckApplyOwners(plan, view, done)
-	if roles := hvCheckVMRoles(in.Cluster); roles != nil {
+	if roles := hvCheckVMRolesWith(in.Cluster, in.Nodes); roles != nil {
 		a.mu.Lock()
 		if record := a.hvCheckRecordLocked(); record != nil {
 			record.ClusterVMs = roles
 		}
 		a.mu.Unlock()
+	}
+	if len(in.Nodes) > 0 {
+		if compare := hvCheckCompare(in); compare != nil {
+			a.mu.Lock()
+			if record := a.hvCheckRecordLocked(); record != nil {
+				record.Compare = compare
+			}
+			a.mu.Unlock()
+		}
 	}
 	if step == "restart" && phase == hvCheckPre {
 		a.mu.Lock()

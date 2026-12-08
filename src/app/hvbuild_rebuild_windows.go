@@ -77,13 +77,11 @@ func (a *application) handleHVBuildRebuild(response http.ResponseWriter, request
 
 	if runner != nil {
 		views, _, _ := runner.View()
-		for _, p := range views {
-			for _, vm := range p.VMs {
-				if !vm.CutOver.IsZero() && vm.RolledBack == nil {
-					in.CutOver[strings.ToLower(vm.Name)] = true
-				}
-			}
+		source := plan.Source
+		if source == "" && in.Inventory != nil {
+			source = in.Inventory.Server
 		}
+		in.CutOver = hvRebuildCutOverFrom(views, source)
 	}
 	in.Archive = a.hostArchiveStore().Records()
 

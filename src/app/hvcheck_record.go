@@ -50,6 +50,9 @@ type hvCheckRecord struct {
 	// Applied holds when each step was last applied without failing, so
 	// checks owned by a step grade once it ran (hvcheck_owner.go).
 	Applied map[string]time.Time `json:"applied,omitempty"`
+	// Compare is the latest side-by-side comparison of every computer
+	// (rule 192), from the last run that read the computers.
+	Compare *hvCmpView `json:"compare,omitempty"`
 	// Watch is the schedule of the watch after the build, if any.
 	Watch *hvCheckWatch `json:"watch,omitempty"`
 	// History lists every run's time, key and counts, newest last, at most
@@ -290,6 +293,35 @@ func hvCheckClusterFrom(answer hvCheckEngineAnswer, runErr error) (*hvCheckClust
 		return cluster, nil
 	}
 	return nil, errors.New("the cluster gave no answer")
+}
+
+// hvCheckVMRolesWith lists a read cluster's VM roles with each VM's memory
+// from the computers read (the VM's own name on its owner, else any
+// clustered VM of that name).
+func hvCheckVMRolesWith(cluster *hvCheckCluster, nodes map[string]*hvCheckNode) []hvCheckClusterGroup {
+	roles := hvCheckVMRoles(cluster)
+	for i := range roles {
+		best := int64(0)
+		for name, node := range nodes {
+			if node == nil {
+				continue
+			}
+			for _, guest := range node.Guests {
+				if !strings.EqualFold(guest.Name, roles[i].Name) || guest.MemoryMB <= 0 {
+					continue
+				}
+				if hvCheckKey(name) == hvCheckKey(roles[i].Owner) || hvCheckKey(node.Computer) == hvCheckKey(roles[i].Owner) {
+					best = guest.MemoryMB
+					break
+				}
+				if guest.Clustered && best == 0 {
+					best = guest.MemoryMB
+				}
+			}
+		}
+		roles[i].MemoryMB = best
+	}
+	return roles
 }
 
 // hvCheckVMRoles lists a read cluster's VM roles.

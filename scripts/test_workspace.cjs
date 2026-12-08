@@ -2052,7 +2052,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='true');
   assert.deepEqual(f.uiCalls,[{theme:'dark'}]);assert.equal(f.state.ui.theme,'dark');
   await f.page.locator('#statusLight').click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
-  assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);assert.equal(await f.page.locator('#statusDark').getAttribute('aria-pressed'),'false');
+  await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='false');assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);
  }finally{await f.close();}});
  await check('A VMware VM a plan cut over opens its new VM\'s console and its plan row from Discovery',async()=>{const f=await fixture(browser);try{
   const id='0f0e0d0c-1111-2222-3333-444455556666';
@@ -3265,6 +3265,44 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(id=>!!document.querySelector('#hbLmTest [data-hb-checks="'+id+'"]'),lmId);
   assert((await f.page.locator('#hbLmTest').textContent()).includes('replies stopped for 4.5 s'));
   await layoutAt(f,'Build Hyper-V hosts live migration test');
+  // The VM's own node is never a target; the suggested VM is a small running one on an existing node, never a domain controller.
+  const lmNew=hb.plan.nodes.find(n=>!n.later).name;
+  hb.checks.clusterVMs=[{name:'MATCHC-DC02',type:'VirtualMachine',state:'Online',owner:'HV-HOST01',memoryMB:2048},{name:'MATCHC-Print',type:'VirtualMachine',state:'Online',owner:'HV-HOST01',memoryMB:4096},{name:'BIG01',type:'VirtualMachine',state:'Online',owner:'HV-HOST02',memoryMB:65536},{name:'ONNEW',type:'VirtualMachine',state:'Online',owner:lmNew,memoryMB:1024}];hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('#hbLmVm option').length===4);
+  assert.equal(await f.page.locator('#hbLmVm').inputValue(),'MATCHC-Print','a small VM on an existing node is suggested, not the domain controller');
+  const lmTargets=()=>f.page.locator('#hbLmNode option').evaluateAll(o=>o.map(x=>x.value));
+  assert(!(await lmTargets()).includes('HV-HOST01'),'the VM\'s own node is not offered');assert.equal(await f.page.locator('#hbLmNode').inputValue(),lmNew,'it moves to the new node');
+  await f.page.locator('#hbLmVm').selectOption('ONNEW');
+  await f.page.waitForFunction(n=>![...document.querySelectorAll('#hbLmNode option')].some(o=>o.value===n),lmNew);
+  const lmBack=await f.page.locator('#hbLmNode').inputValue();assert(lmBack&&lmBack!==lmNew,'a VM on the new node goes to another node: '+lmBack);
+  await f.page.locator('#hbLmVm').selectOption('MATCHC-Print');await f.page.locator('#hbLmStay').check();
+  const stayId='lmtest:'+lmNew+'!|MATCHC-Print';
+  await f.page.locator('#hbLmPreview').click();assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,stayId,'Leave it on that node marks the step');
+  Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});
+  hb.results[stayId]={step:stayId,revision:hb.revision,mode:'preview',approvable:false,changes:1,runs:[{computer:'.',ok:true,output:{changes:['Live migrate MATCHC-Print from HV-HOST01 to '+lmNew],notes:['Runs on HV-HOST01 now; moves to '+lmNew+' and stays there.'],blocks:['MATCHC-Print needs 4,096 MB of memory; '+lmNew+' can give 1,024 MB. Pick a smaller VM or free memory on '+lmNew+'.']}}]};hb.serial++;
+  await f.page.waitForFunction(()=>/4,096 MB/.test(document.querySelector('#hbLmStatus').textContent));
+  assert(await f.page.locator('#hbLmApply').isDisabled(),'too little memory on the target blocks the test');
+  hb.results[stayId]={step:stayId,revision:hb.revision,mode:'preview',approvable:false,changes:0,runs:[{computer:'.',ok:false,error:'The Hyper-V build engine (Run) ended without an answer (exit code 1). It wrote: Get-VM : access denied. Press Preview again to re-run it; the Messages log has the full command.'}]};hb.serial++;
+  await f.page.waitForFunction(()=>/exit code 1/.test(document.querySelector('#hbLmStatus').textContent));
+  const lmErr=await f.page.locator('#hbLmStatus').textContent();assert(lmErr.includes('access denied')&&lmErr.includes('Messages')&&!lmErr.includes('wrote no result'),'the engine\'s own words and what to do: '+lmErr);
+  await f.page.locator('#hbLmStay').uncheck();
+  // Compare the nodes: every computer, adapters by role, a reason for a value not read, differences marked with a Fix.
+  hb.checkFixes.network={id:'network',title:'Preview Virtual switches and host adapters',kind:'step',step:'network'};
+  const cmpCell=(v,o)=>Object.assign({value:v},o||{});
+  hb.checks.compare={at,computers:[{name:lmNew,label:lmNew,reached:true},{name:'HV-HOST01',label:'HV-HOST01',existing:true,reached:true},{name:'HV-HOST02',label:'HV-HOST02',existing:true,reached:true}],groups:[
+   {title:'Computer',rows:[{label:'Firmware',cells:[cmpCell('2.19.1',{differs:true}),cmpCell('2.21.2'),cmpCell('2.21.2')]},{label:'Restart pending',cells:[cmpCell('No restart pending'),cmpCell('Waiting for a restart',{differs:true}),cmpCell('No restart pending')]}]},
+   {title:'Network adapters, by what they do',rows:[{label:'Live migration',cells:[cmpCell('LM-1 · 00-15-5D-00-00-05 · MTU 1500 · untagged',{differs:true,fixId:'network',node:lmNew}),cmpCell('LM-1 · 00-15-5D-00-01-05 · MTU 9014 · untagged'),cmpCell('LM-1 · 00-15-5D-00-02-05 · MTU 9014 · untagged')]}]},
+   {title:'iSCSI and Multipath I/O',rows:[{label:'MPIO disk 1',cells:[cmpCell('MPIO Disk1: Microsoft DSM, Round Robin with Subset, 4 paths (2 Active/Optimized, 2 Active/Unoptimized)'),cmpCell('MPIO Disk1: Microsoft DSM, Round Robin with Subset, 4 paths (2 Active/Optimized, 2 Active/Unoptimized)'),{missing:'Not read: WinRM timeout'}]}]}]};hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('#hbCompare [data-hb-cmp-col]').length===3);
+  assert.equal(await f.page.locator('#hbCompare [data-hb-cmp="Firmware"] [data-hb-cmp-cell="HV-HOST01"]').textContent(),'2.21.2','the existing node\'s firmware is shown');
+  assert.equal(await f.page.locator('#hbCompare [data-hb-cmp="Restart pending"] [data-hb-cmp-cell="HV-HOST01"]').textContent(),'Waiting for a restart');
+  assert((await f.page.locator('#hbCompare [data-hb-cmp="MPIO disk 1"] [data-hb-cmp-cell="HV-HOST02"]').textContent()).includes('WinRM timeout'),'a value not read says why');
+  assert.equal(await f.page.locator('#hbCompare td.hb-cmp-diff').count(),3,'cells unlike most are marked');
+  await f.page.locator('#hbCompare [data-hb-cmp-fix="network"]').click();
+  for(let i=0;i<50&&vmwareCalls(f,'hvbuild/preview').at(-1).body.step!=='network';i++){await f.page.waitForTimeout(100);}
+  assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'network','Fix previews the step that changes it');
+  Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.serial++;
+  await layoutAt(f,'Build Hyper-V hosts node comparison');
   await f.page.locator('#hbVerifyAll').click();
   assert.deepEqual(vmwareCalls(f,'hvbuild/verify').at(-1).body,{step:'all'});
   await f.page.waitForFunction(()=>document.querySelector('#hbVerifyAll').disabled&&!document.querySelector('#hbVerifyStop').disabled);
