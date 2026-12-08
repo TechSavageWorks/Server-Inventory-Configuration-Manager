@@ -3953,8 +3953,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const methods=()=>f.page.locator('[data-nw-method]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-method')));
   assert.deepEqual(await methods(),['plans','movevms','replicate']);assert.equal(await f.page.locator('#gdSteps').count(),0,'a way that runs here from start to finish needs no step list');
   {const other=f.page.locator('#nwOtherWays');assert.equal(await other.evaluate(d=>d.open),false,'other ways are folded by default');
-   assert.equal(await other.locator('summary').textContent(),'Other ways (3)');
-   assert.deepEqual(await other.locator('[data-nw-other]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-other'))),['onevmhv','sendbyhand','convert']);
+   assert.equal(await other.locator('summary').textContent(),'Other ways (4)');
+   assert.deepEqual((await other.locator('[data-nw-other]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-other')))).filter(x=>x!=='livetarget'),['onevmhv','sendbyhand','convert'],'a running target server is listed too');
    await other.locator('summary').click();assert((await other.locator('[data-nw-other="onevmhv"]').textContent()).includes('the target here is this Hyper-V host'));
    assert((await other.locator('[data-nw-other="convert"]').textContent()).includes('choose Disk image files as what to move'));
    await other.locator('summary').click();}
