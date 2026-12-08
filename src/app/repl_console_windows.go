@@ -226,7 +226,9 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 		if err != nil {
 			return reply, err
 		}
-		arguments = append(arguments, "-AgentPath", self)
+		// An agent already installed at this version or newer is only
+		// paired (rule 202).
+		arguments = append(arguments, "-AgentPath", self, "-AppVersion", appVersion)
 	}
 	input, _ := json.Marshal(map[string]string{"user": user, "password": password})
 	input = append(input, '\n')
@@ -265,7 +267,7 @@ func (a *application) replPushOne(ctx context.Context, host, user, password stri
 	if err != nil {
 		return err
 	}
-	_, err = a.replRegister(ctx, host, port, reply.Thumbprint, reply.Key, log)
+	_, err = a.replRegister(ctx, host, replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
 	return err
 }

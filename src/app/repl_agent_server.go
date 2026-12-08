@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -150,6 +151,12 @@ type replAgentServer struct {
 	listener   net.Listener
 	server     *http.Server
 	version    string
+	// configDir is the agent's data folder; a key that does not match is
+	// checked again against agent.json, at most every two seconds, so a key
+	// set by --agent-pair works without restarting the agent (rule 202).
+	configDir string
+	keyMu     sync.Mutex
+	reloaded  time.Time
 }
 
 func startReplAgentServer(address string, agent *replAgent, config replAgentConfig, certificate tls.Certificate, thumbprint, version string) (*replAgentServer, error) {
@@ -181,7 +188,20 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 	if given == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(replKeyHash(given)), []byte(s.keyHash)) == 1
+	hash := replKeyHash(given)
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(s.keyHash)) == 1 {
+		return true
+	}
+	if s.configDir == "" || time.Since(s.reloaded) < 2*time.Second {
+		return false
+	}
+	s.reloaded = time.Now()
+	if config, err := loadReplAgentConfig(s.configDir); err == nil {
+		s.keyHash = config.KeyHash
+	}
+	return subtle.ConstantTimeCompare([]byte(hash), []byte(s.keyHash)) == 1
 }
 
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {
@@ -467,8 +487,20 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		return fmt.Errorf("the agent could not listen on port %d: %w", config.Port, err)
 	}
+	server.keyMu.Lock()
+	server.configDir = dir
+	server.keyMu.Unlock()
 	log(fmt.Sprintf("Replication agent %s listening on port %d, certificate %s.", version, server.Port(), thumbprint))
+	finder, err := startAgentFindResponder(fmt.Sprintf(":%d", agentFindPort), func() vmReceiverAnnouncement {
+		return agentAnnouncement(config.Port, thumbprint, version)
+	})
+	if err != nil {
+		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
+	}
 	agent.Run(ctx)
+	if finder != nil {
+		finder.Close()
+	}
 	server.Stop()
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
