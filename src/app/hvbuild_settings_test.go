@@ -254,3 +254,20 @@ func TestHVBuildHostSettingsTurnOnRemoteDesktopOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestHVBuildSavedPlansGetRemoteDesktopSuggestedUnlessChosen(t *testing.T) {
+	old := hvBuildPlan{Name: "Prod", Suggested: []string{"set:powerPlan"}}
+	if !hvBuildSuggestRemoteDesktop(&old) || old.Settings.RemoteDesktop != "on" {
+		t.Fatalf("a plan saved before Remote Desktop should get the suggested on: %+v", old.Settings)
+	}
+	if got := strings.Join(old.Suggested, ","); got != "set:powerPlan,set:remoteDesktop" {
+		t.Fatalf("suggested keys = %s", got)
+	}
+	if hvBuildSuggestRemoteDesktop(&old) {
+		t.Fatal("a second call should change nothing")
+	}
+	chosen := hvBuildPlan{Name: "Prod", Suggested: []string{"!set:remoteDesktop"}}
+	if hvBuildSuggestRemoteDesktop(&chosen) || chosen.Settings.RemoteDesktop != "" {
+		t.Fatal("Leave as it is, chosen by the operator, must stay")
+	}
+}

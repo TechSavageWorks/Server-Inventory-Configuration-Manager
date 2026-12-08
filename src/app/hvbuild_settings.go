@@ -35,6 +35,31 @@ func hvBuildRecommendedSettings() hvBuildSettings {
 	return hvBuildSettings{MigrationAuth: "Kerberos", MaxMigrations: 2, MaxStorageMigrations: 2, Performance: "Compression", EnhancedSession: "on", NumaSpanning: "on", PowerPlan: "high", RemoteDesktop: "on"}
 }
 
+// hvBuildSuggestRemoteDesktop gives a plan saved before Remote Desktop was
+// a host setting (2026-12-08) the suggested "on", unless the operator chose
+// a value: a plan whose suggestions hold "!set:remoteDesktop" keeps its
+// choice, and so does a plan that already says "on". It reports whether it
+// changed the plan.
+func hvBuildSuggestRemoteDesktop(plan *hvBuildPlan) bool {
+	if plan.Settings.RemoteDesktop != "" {
+		return false
+	}
+	for _, key := range plan.Suggested {
+		if key == "!set:remoteDesktop" {
+			return false
+		}
+	}
+	plan.Settings.RemoteDesktop = "on"
+	keys := []string{}
+	for _, key := range plan.Suggested {
+		if key != "set:remoteDesktop" {
+			keys = append(keys, key)
+		}
+	}
+	plan.Suggested = append(keys, "set:remoteDesktop")
+	return true
+}
+
 func hvBuildOnOff(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "on":
