@@ -1977,7 +1977,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
             </section>
             <section class="migrate-card" id="bhCard" aria-labelledby="bhTitle">
               <h4 id="bhTitle">Make this computer the moved server</h4>
-              <p class="migrate-help">For a running Windows target that received a whole server's copy, on any platform. Restarting starts this computer from the copy with Windows' own boot from a virtual disk: the copy gets this computer's drivers, takes the old server's IP settings and becomes the default once it starts. This computer's own Windows stays in the boot menu as the way back. The volume holding the copy needs room for the copy's full size plus this computer's memory.</p>
+              <p class="migrate-help">For a running Windows target that received a whole server's copy, on any platform. Restarting starts this computer from the copy with Windows' own boot from a virtual disk: the copy gets this computer's drivers, takes the old server's IP settings and becomes the default once it starts. This computer's own Windows stays in the boot menu as the way back. The volume holding the copy needs room for the old server's used data, some for growth and a page file the size of this computer's memory; Windows is set not to grow the copy to its full disk size.</p>
               <div class="rp-two"><label class="vm-field">Copy of the server<select id="bhCopy"></select></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="bhCheck" type="button">Check</button><button class="primary-button" id="bhPrepare" type="button" aria-haspopup="dialog" disabled>Prepare&hellip;</button><button class="secondary-button" id="bhRestart" type="button" aria-haspopup="dialog" disabled>Restart into it&hellip;</button><button class="secondary-button" id="bhUndo" type="button" aria-haspopup="dialog" disabled>Remove the boot entry&hellip;</button></div></div></div>
               <p class="vm-note fv-why" id="bhWhy" role="status" aria-live="polite"></p>
               <ul class="vm-findings" id="bhFacts"></ul>
@@ -14479,8 +14479,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var last=st.last,facts=last&&last.facts,running=!!st.running,list=byId('bhFacts');list.textContent='';
     if(facts){
       vmArr(facts.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
-      list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' now, '+bhGB(facts.virtualBytes)+' when started from.'));
-      list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' are needed.'));
+      list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' of data on a '+bhGB(facts.virtualBytes)+' disk.'));
+      list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' more are needed for growth and the page file.'));
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
     if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer were added to the copy and its boot entry is set for the next start only.'));}

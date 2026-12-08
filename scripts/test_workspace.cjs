@@ -5105,7 +5105,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await vmwareConnected(f);await goTool(f,'failover');
   await f.page.waitForFunction(()=>document.querySelector('#bhCopy option[value="OLDSRV-disk0.vhdx"]'),null,{timeout:10000});
   assert(await f.page.locator('#bhPrepare').isDisabled(),'Prepare waits for a check');assert((await f.page.locator('#bhWhy').textContent()).includes('Check the copy first'));
-  await f.page.locator('#bhCheck').click();await f.page.waitForFunction(()=>document.querySelector('#bhFacts').textContent.includes('70.0 GB are needed'),null,{timeout:10000});
+  await f.page.locator('#bhCheck').click();await f.page.waitForFunction(()=>document.querySelector('#bhFacts').textContent.includes('70.0 GB more are needed'),null,{timeout:10000});
   assert(await f.page.locator('#bhPrepare').isEnabled());await f.page.locator('#bhPrepare').click();await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);
   await f.page.locator('#migrateConfirmInput').fill('NEWSRV');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>document.querySelector('#bhWhy').textContent.includes('Restart to start as the moved server'),null,{timeout:10000});

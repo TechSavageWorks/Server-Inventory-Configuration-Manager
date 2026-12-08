@@ -83,8 +83,11 @@ function Get-CheckFacts {
     } catch { }
     # A dynamic virtual disk grows to its full size when Windows starts from
     # it, and the page file goes on this volume.
-    $facts.needBytes = [Math]::Max([int64]0, $facts.virtualBytes - $facts.imageBytes) + $facts.memoryBytes + 2GB
-    if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; starting from the copy needs {2:N1} GB (the copy grows to its full size, plus the page file).' -f $facts.volume, ($facts.freeBytes / 1GB), ($facts.needBytes / 1GB))) }
+    # Prepare sets VirtualDiskExpandOnMount to 4 in the copy, so Windows does not grow the
+    # copy to its full size when it starts from it: it needs room only for what the moved
+    # server writes (at least 10 GB, or a tenth of its data) and a page file.
+    $facts.needBytes = [Math]::Max([int64]10GB, [int64]($facts.imageBytes / 10)) + $facts.memoryBytes + 2GB
+    if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; starting from the copy needs {2:N1} GB more for what the moved server writes and its page file.' -f $facts.volume, ($facts.freeBytes / 1GB), ($facts.needBytes / 1GB))) }
     [void]$notes.Add('This computer''s own Windows stays in the boot menu, so you can go back to it.')
     $facts.blocks = @($blocks)
     $facts.notes = @($notes)
@@ -190,6 +193,15 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath) {
                     Remove-ItemProperty -LiteralPath $override -Name $p.Name
                 }
             }
+        }
+        # Windows grows a dynamic VHDX to its full size when it boots from it unless
+        # VirtualDiskExpandOnMount is 4 (Microsoft's native boot documentation).
+        $fs = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services\FsDepends\Parameters'
+        if (-not (Test-Path -LiteralPath $fs)) { New-Item -Path $fs -Force | Out-Null }
+        $expand = (Get-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -ErrorAction SilentlyContinue).VirtualDiskExpandOnMount
+        if ($null -eq $expand -or [int]$expand -ne 4) {
+            Set-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -Value 4 -Type DWord
+            $changed += [pscustomobject]@{ service = 'FsDepends\Parameters'; value = 'VirtualDiskExpandOnMount'; before = $expand }
         }
     } finally {
         [gc]::Collect(); [gc]::WaitForPendingFinalizers()

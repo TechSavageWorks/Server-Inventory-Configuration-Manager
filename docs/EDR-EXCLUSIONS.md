@@ -192,7 +192,7 @@ RemoteSigned`).
 | Behaviour | Where | Why |
 | --- | --- | --- |
 | `Get-WindowsDriver -Online`, copy of each driver's own folder | The target, into LocalAppData | This computer's drivers (HyperCore VirtIO, Nutanix, Proxmox or vendor) are added to the copy so it starts on this hardware |
-| `Mount-DiskImage`, `Add-WindowsDriver -Path` (offline), `reg.exe load`/`unload` of the copy's SYSTEM hive, `Dismount-DiskImage` | The target, on the copy only | Adds the drivers and sets the storage drivers this computer boots with to start at boot. Every value changed is recorded first |
+| `Mount-DiskImage`, `Add-WindowsDriver -Path` (offline), `reg.exe load`/`unload` of the copy's SYSTEM hive, `Dismount-DiskImage` | The target, on the copy only | Adds the drivers, sets the storage drivers this computer boots with to start at boot, and sets `VirtualDiskExpandOnMount` to 4 so Windows does not grow the copy to its full size. Every value changed is recorded first |
 | One `[Startup]` line in the copy's local Group Policy (`scripts.ini`, `gpt.ini`) | Inside the copy, written offline | Runs the one-time fix-up as SYSTEM at the copy's first start (the old server's IP settings onto this computer's adapter), then removes itself |
 | `bcdedit /export`, `/copy {current}`, `/set device vhd=`, `/set osdevice vhd=`, `/bootsequence` | The target's boot settings | A boot entry for the copy for the next start only; this computer's own Windows stays the default. The copy makes its entry the default with `bcdedit /default {current}` once it has started. The backup and the entry's removal are the way back |
 | `shutdown.exe /r /t 30` | The target | Only after **Restart into it**, confirmed with this computer's name |
