@@ -4628,7 +4628,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       why.textContent=rdPickRows.length?'Servers listed in Discovery\'s Other servers.':'No other server is listed in Discovery yet.';
     }else if(rdPickFrom==='agents'){
       if(!rdPickMode.found){why.textContent='Asking this network for installed agents…';request('POST','/api/repl/findagents',{host:''},function(err,data){if(rdPickFrom!=='agents'||!rdPickMode){return;}rdPickMode.found=err?[]:vmArr(data&&data.agents);if(err){rdPickMode.findError=err;}if(typeof rpFound!=='undefined'&&!err){rpFound=rdPickMode.found;}rdPickDraw();});rdPickList();return;}
-      rdPickRows=rdPickMode.found.filter(function(a){return !!a.host;}).map(function(a){return {name:a.host,label:a.name||a.host,os:(a.os==='linux'?'Linux':'Windows'),detail:'Agent '+(a.version||'')+' on port '+(a.port||''),off:'',source:'agent'};});
+      var plat=rdPickMode.platform?rdPickMode.platform():'',lx=function(a){return a.os==='linux';};
+      rdPickRows=rdPickMode.found.filter(function(a){return !!a.host;}).map(function(a){var off='';if(plat==='windows'&&lx(a)){off=rdPickMode.linuxWhy||'A Linux server: pick Linux under The servers run to pair it over SSH';}else if(plat==='linux'&&!lx(a)){off='A Windows server: pick Windows under The servers run to pair it';}return {name:a.host,label:a.name||a.host,os:(lx(a)?'Linux':'Windows'),detail:'Agent '+(a.version||'')+' on port '+(a.port||''),off:off,source:'agent'};});
       why.textContent=rdPickMode.findError||(rdPickRows.length?'Agents that answered on this network. Adding one pairs it; a current agent is not installed again.':'No agent answered on this network. Agents on another subnet answer to Find agents with the computer\'s name.');
     }else{
       if(!rdDirectory){why.textContent='Reading this computer\'s domain…';rdPost({action:'directory'},function(err,data){if(rdPickFrom!=='ad'){return;}if(err){why.textContent=err;rdDirectory=null;rdPickList();return;}rdDirectory={domain:data.domain,list:vmArr(data.computers)};rdPickDraw();});rdPickList();return;}
@@ -14670,12 +14671,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       note:function(name){var k=rpShort(name),hit=vmArr(this.found||rpFound).some(function(a){return rpShort(a.host)===k||rpShort(a.name)===k||rpShort(a.dns)===k;});return hit?'Agent installed':'';},
       add:function(names){var cur=trimText(get());set((cur?cur+(/[\n,]\s*$/.test(cur)?'':', '):'')+names.join(', '));}};
   }
-  function rpOpenPicker(get,set){
-    var mode=rpPickMode(get,set);rdPickOpen(mode);
+  function rpOpenPicker(get,set,platform,linuxWhy){
+    var mode=rpPickMode(get,set);mode.platform=platform;mode.linuxWhy=linuxWhy;rdPickOpen(mode);
     request('POST','/api/repl/findagents',{host:''},function(err,data){if(err||mode.found){return;}mode.found=vmArr(data&&data.agents);rpFound=mode.found;rpRenderFound();if(rdPickMode===mode&&byId('rdPickDialog').open){rdPickDraw();}});
   }
   byId('rpFindButton').addEventListener('click',function(){rpFindAgents(false);});
-  byId('rpPickServers').addEventListener('click',function(){rpOpenPicker(function(){return byId('rpHosts').value;},function(v){byId('rpHosts').value=v;syncRpButtons();});});
+  byId('rpPickServers').addEventListener('click',function(){rpOpenPicker(function(){return byId('rpHosts').value;},function(v){byId('rpHosts').value=v;syncRpButtons();},function(){return byId('rpPlatform').value;});});
   byId('rpFindHost').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpFindAgents(false);}});
   byId('rpFindRows').addEventListener('click',function(e){
     var b=e.target.closest('[data-rp-pair]');if(!b||b.disabled){return;}
@@ -17491,7 +17492,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(t.id==='nwSrvOpenStatus'){nw.statusKind='servers';nw.source='servers';nw.step=5;nw.reached=5;nwSrvChosen={};nwSrvLoad();renderNw();return;}
     if(t.id==='nwSrvSetup'){rpOpenSetup('',true);return;}
     if(t.id==='nwSrvInstall'){nwSrvInstall();return;}
-    if(t.id==='nwSrvPick'){rpOpenPicker(function(){return nw.srv.hosts||'';},function(v){nw.srv.hosts=v;var h=byId('nwSrvHosts');if(h){h.value=v;}var ib=byId('nwSrvInstall');if(ib){ib.disabled=!!(rpState&&rpState.pushing)||!trimText(v);}});return;}
+    if(t.id==='nwSrvPick'){rpOpenPicker(function(){return nw.srv.hosts||'';},function(v){nw.srv.hosts=v;var h=byId('nwSrvHosts');if(h){h.value=v;}var ib=byId('nwSrvInstall');if(ib){ib.disabled=!!(rpState&&rpState.pushing)||!trimText(v);}},function(){return 'windows';},'A Linux server: add it in All jobs and servers, which checks its SSH host key first');return;}
     if(t.id==='nwSrvAll'){nwSrvCandidates().forEach(function(r){if(!nwSrvPickWhy(r)){nw.srv.picks[r.key]=true;}});renderNw();return;}
     if(t.id==='nwSrvNone'){nw.srv.picks={};renderNw();return;}
     if(t.id==='nwSrvRun'){nwSrvRun();return;}

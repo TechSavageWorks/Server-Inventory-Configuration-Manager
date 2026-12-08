@@ -5234,6 +5234,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpPickServers').click();await f.page.locator('#rdPickAgentsTab').click();
   await f.page.waitForFunction(()=>document.querySelector('#rdPickBody [data-rd-pick="lin01.example.com"]'));
   assert(await f.page.locator('[data-rd-pick="app02.example.com"]').isDisabled(),'a server already in the field is not offered again');
+  assert(await f.page.locator('[data-rd-pick="lin01.example.com"]').isDisabled(),'a Linux agent is not offered while the servers run Windows');
+  assert((await f.page.locator('#rdPickBody tr:has([data-rd-pick="lin01.example.com"])').textContent()).includes('pick Linux'));
   await f.page.locator('[data-rd-pick-close]').first().click();
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
