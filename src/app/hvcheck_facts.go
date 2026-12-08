@@ -30,8 +30,13 @@ type hvCheckNode struct {
 	// member has it; a node before joining does not).
 	ClusterUser bool `json:"clusterUser"`
 	// Tools are the Windows features check 18 (Management tools) reads.
-	Tools   hvCheckTools `json:"tools"`
-	Cluster string       `json:"cluster"`
+	Tools hvCheckTools `json:"tools"`
+	// Health facts (rule 190).
+	Guests   []hvCheckGuest   `json:"guests"`
+	SMB      hvCheckSMB       `json:"smb"`
+	Services []hvCheckService `json:"services"`
+	Ports    []hvCheckPort    `json:"ports"`
+	Cluster  string           `json:"cluster"`
 	// ClusterNodeState is this member's state (Up, Paused, Down) and
 	// ClusterVMRoles how many virtual machine roles it owns (-1 when the
 	// cluster could not be read), so a restart is offered only once it is
