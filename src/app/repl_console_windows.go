@@ -213,7 +213,7 @@ func replConnectIPCShared(host, user, password string) (func(), error) {
 // replAgentScript runs Install-ReplicationAgent.ps1 for one server and
 // returns its @@AGENT@@ answer. Other lines go to log; the answer line
 // carries the agent key, so it is never logged.
-func (a *application) replAgentScript(ctx context.Context, mode, host, user, password string, port int, log func(string)) (replAgentScriptReply, error) {
+func (a *application) replAgentScript(ctx context.Context, mode, host, user, password string, port int, log func(string), extra ...string) (replAgentScriptReply, error) {
 	var reply replAgentScriptReply
 	directory, runner, err := a.prepareRestoreEngineNamed("Agent-Setup-", replAgentScriptName)
 	if err != nil {
@@ -221,7 +221,8 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 	}
 	defer os.RemoveAll(directory)
 	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, replAgentFolderName, replAgentExeName)
-	if mode == "Install" {
+	arguments = append(arguments, extra...)
+	if mode == "Install" || mode == "Receiver" {
 		self, err := os.Executable()
 		if err != nil {
 			return reply, err

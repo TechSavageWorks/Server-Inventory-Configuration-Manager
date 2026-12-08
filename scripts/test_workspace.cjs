@@ -458,6 +458,7 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
+   if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}send(200,{ok:true,computer:data.computer.toUpperCase(),address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:data.folder||'C:\\Received',thumbprint:'AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899',code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
@@ -2920,6 +2921,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Empty screens offer New migration.
   await goTool(f,'plans');await f.page.locator('#mpEmptyWizard').click();assert.equal(await f.page.locator('[data-tool="wizard"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('[data-nw-source="vms"]').getAttribute('aria-pressed'),'true','it opens with VMs chosen');
   await goTool(f,'replicate');await f.page.waitForSelector('#rpEmptyWizard');assert(await f.page.locator('#rpSummary').isHidden(),'no row of zero tiles');
+  await f.page.locator('#rpEmptyNewJob').click();assert(await f.page.locator('#rpHosts').isVisible(),'New job asks for the old server first');assert(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id==='rpHosts'));
   await f.page.locator('#rpEmptyWizard').click();assert.equal(await f.page.locator('[data-nw-source="servers"]').getAttribute('aria-pressed'),'true','Replicate servers starts New migration with servers chosen');
   // The VM table sorts, ticks every VM shown and folds the VMs that cannot move.
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
@@ -7556,6 +7558,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');assert.equal(saved.body.local,true);assert.equal(saved.body.folder,'C:\\ClusterStorage\\Volume1\\Replicas');assert.equal(saved.body.spec.receiver.code,'');assert.equal(saved.body.spec.disks[0].target,'APP01-disk0.vhdx');
   await f.page.locator('[data-rp-new="ag1"]').click();await f.page.locator('#rpTargetRemote').check();assert(await f.page.locator('#rpRecvAddress').isVisible());assert(await f.page.locator('#rpLocalBox').isHidden());
+  await f.page.locator('#rpRecvComputer').fill('newsrv');await f.page.locator('#rpRecvStart').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpRecvCode').value!=='',null,{timeout:10000});
+  const rpush=f.replCalls.find(c=>c.action==='receiverpush');assert.equal(rpush.body.computer,'newsrv');assert.equal(rpush.body.folder,'','an empty folder lets the target pick Received');assert(!('password' in rpush.body)||!rpush.body.password,'the current sign-in sends no password');
+  assert.equal(await f.page.locator('#rpRecvAddress').inputValue(),'198.51.100.40');assert.equal((await f.page.locator('#rpRecvThumbprint').inputValue()).length,64);
+  assert.match(await f.page.locator('#rpRecvStartNote').textContent(),/The receiver is running on NEWSRV/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
@@ -7750,7 +7757,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    if(size.width===784&&!withUpdate){await f.page.locator('.cv-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/convert-800x600.png'});}
    await goTool(f,'replicate');await inView('.rp-body',withUpdate?110:150);
    if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}if(await f.page.locator('#rpManual').getAttribute('open')===null){await f.page.locator('#rpManual > summary').click();}
-   for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpReceiverLink','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
+   for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
    assert.deepEqual(await smallText(),[],label+' replication text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' replication overflow');
    assert(await f.page.locator('.rp-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' replication panel overflow');
    await goTool(f,'hvbuild');if(await f.page.locator('#hbGuideView').getAttribute('aria-pressed')==='false'){await f.page.locator('#hbGuideView').click();}await f.page.waitForSelector('#hbBlank');await f.page.locator('#hbBlank').scrollIntoViewIfNeeded();await inView('#hbBlank',24);

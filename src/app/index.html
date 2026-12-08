@@ -2591,7 +2591,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
           <div class="rp-grid">
             <section class="migrate-card" aria-labelledby="rpPushTitle">
               <h4 id="rpPushTitle">Install the agent on the servers you are copying</h4>
-              <p class="migrate-help rp-where"><strong>Only the source servers get the agent.</strong> The new machines run a receiver instead: Receive on a Hyper-V host or other Windows computer, or receiver media on a new HyperCore, Nutanix, Proxmox or physical machine. <button class="link-button" id="rpReceiverLink" type="button">Set up a receiver</button></p>
+              <p class="migrate-help rp-where"><strong>Only the source servers get the agent.</strong> The new machines run a receiver instead, which a job starts for you under <strong>Where the copy goes</strong>.</p>
               <label class="vm-field">The servers run<select id="rpPlatform"><option value="windows">Windows (installed through PowerShell remoting)</option><option value="linux">Linux (installed over SSH)</option></select></label>
               <p class="migrate-help" id="rpPushHelp">Runs on this computer and installs the agent on each server through PowerShell remoting (WinRM, signed in with Kerberos by the server's name). The signed program travels inside that session, its SHA-256 and signature are checked on the server, and it installs itself there as a service, exactly as a local install does. Nothing goes through the administrative share or the remote service manager. You need administrator rights on the server and WinRM turned on (it is by default on Windows Server 2012 and later).</p>
               <p class="migrate-help hidden" id="rpPushHelpLinux">Runs on this computer and installs the agent as a systemd service on each server over SSH, using <span class="vm-mono">simm-agent-linux-amd64</span> from the folder this program is in (download it from the same release). Use root or an account that may use sudo. The first time, the server's SSH key is shown so you can check and trust it. Logical volumes on LVM are copied from LVM snapshots; other mounted partitions are copied as they are. To install by hand, run <span class="vm-mono">sudo ./simm-agent-linux-amd64 --agent-install</span> on the server and add it below.</p>
@@ -2645,7 +2645,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
               <p class="migrate-help" id="rpLocalNote"></p>
             </div>
             <div id="rpRemoteBox">
-            <p class="migrate-help">Start a receiver on the new machine first: Receive on a Hyper-V host or other Windows computer, or receiver media on a new HyperCore, Nutanix, Proxmox or physical machine. Choose <strong>Find receivers</strong> to pick it from the network, or type the address, thumbprint and pairing code it shows. <button class="link-button" id="rpEditorReceiverLink" type="button">Set up a receiver</button></p>
+            <div class="rp-recv-start" id="rpRecvStartBox">
+              <div class="rp-two"><label class="vm-field">New computer (its name)<input id="rpRecvComputer" type="text" spellcheck="false" autocomplete="off" placeholder="NEWSERVER01"></label><label class="vm-field">Folder on it for the copies (optional)<input id="rpRecvFolder" type="text" spellcheck="false" autocomplete="off" placeholder="Received, on the drive its Windows runs from"></label></div>
+              <div id="rpRecvSignIn"></div>
+              <div class="rp-two" id="rpRecvAccountRow"><label class="vm-field">Account<input id="rpRecvUser" type="text" spellcheck="false" autocomplete="off" placeholder="EXAMPLE\admin"></label><label class="vm-field">Password<input id="rpRecvPassword" type="password" autocomplete="off"></label></div>
+              <div class="migrate-row"><button class="secondary-button" id="rpRecvStart" type="button">Start the receiver on it</button><span class="vm-note" id="rpRecvStartNote" role="status" aria-live="polite"></span></div>
+              <p class="migrate-help">Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with <strong>Find receivers</strong> instead.</p>
+            </div>
             <label class="vm-field">Receiver (name or address, with :port if not 44380)<input id="rpRecvAddress" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the copied connection details, or type the address"></label>
             <div class="vm-finder" id="rpRecvFinder"></div>
             <label class="vm-field">Receiver certificate thumbprint<input id="rpRecvThumbprint" type="text" spellcheck="false" autocomplete="off"></label>
@@ -8299,6 +8305,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(now&&now!==input._acctAuto){return;}
     input.value=v;input._acctAuto=v;if(!quiet){input.dispatchEvent(new Event('input',{bubbles:true}));}
   }
+  // A local account of this computer (not in a domain) cannot sign in to
+  // another computer through PowerShell remoting: say so where the current
+  // sign-in would reach another computer (2026-12-08, owner on a Scale VM
+  // whose Administrator could not reach the old server).
+  function signInLocalNote(){var acct=String((latestState&&latestState.signedInAccount)||''),dom=acct.indexOf('\\')>0?acct.split('\\')[0].toUpperCase():'',here=String(vmComputer()||'').toUpperCase().split('.')[0];
+    return acct&&dom&&here&&dom===here?'You are signed in with a local account of this computer ('+acct+'), which cannot sign in to other computers. Choose A different account and use a domain administrator.':'';}
   function signInChoice(o){
     // An account the server already holds is never shown as the sign-in.
     if(o.held&&o.held()){signInChoices[o.key]='other';}else if(!signInChoices[o.key]){signInChoices[o.key]='current';}
@@ -8314,7 +8326,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       cur.input.checked=c;oth.input.checked=!c;cur.input.disabled=locked||!!r;oth.input.disabled=locked;
       cur.label.classList.toggle('disabled',!!r);cur.text.textContent=signInLabel();
       why.textContent=r?'Your current sign-in cannot be used here: '+r:'';why.classList.toggle('hidden',!r);
-      var n=c&&o.note?o.note():'';note.textContent=n||'';note.classList.toggle('hidden',!n);
+      var n=c?(o.note?o.note():(o.remote?signInLocalNote():'')):'';note.textContent=n||'';note.classList.toggle('hidden',!n);
       (o.fields||[]).forEach(function(f){if(f){f.classList.toggle('hidden',c);}});
       if(c&&o.clear){o.clear();}
       if(!c&&!locked){var u=o.user?o.user():(o.focus&&o.focus());acctFill(u,o.key,!!o.quietFill,o.suggest?o.suggest():'');}
@@ -13571,7 +13583,28 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   Array.prototype.forEach.call(document.querySelectorAll('[data-diskrole]'),function(b){b.addEventListener('click',function(){setVmDiskRole(b.getAttribute('data-diskrole'));});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-tool');if(id==='server'&&b.classList.contains('tool-item')&&activeTool.discovery!=='server'){id=srvLast;}showTool(id);});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-srv-mode]'),function(b){b.addEventListener('click',function(){showTool(b.getAttribute('data-srv-mode'));});});
-  byId('rpReceiverLink').addEventListener('click',vmOpenReceiverSetup);byId('rpEditorReceiverLink').addEventListener('click',vmOpenReceiverSetup);
+  // Start the receiver on the new computer from the job editor (rule 200).
+  // A local account (this computer is not in a domain) cannot sign in to
+  // another computer through PowerShell remoting with Kerberos: say so.
+  function rpRecvAccountNote(){return signInLocalNote()||'Your account needs administrator rights on that computer.';}
+  var rpRecvSignIn=signInChoice({key:'rpPush',keep:true,idPrefix:'rpRecv',fields:[byId('rpRecvAccountRow')],clear:function(){byId('rpRecvUser').value='';byId('rpRecvPassword').value='';},locked:function(){return byId('rpRecvStart').disabled&&byId('rpRecvStart').classList.contains('busy');},focus:function(){return byId('rpRecvUser');},note:rpRecvAccountNote});
+  byId('rpRecvSignIn').appendChild(rpRecvSignIn.el);
+  byId('rpRecvStart').addEventListener('click',function(){
+    var b=byId('rpRecvStart'),computer=trimText(byId('rpRecvComputer').value),folder=trimText(byId('rpRecvFolder').value);
+    if(!computer){vmSetStatus('rpRecvStartNote','Type the new computer\'s name.',true);return;}
+    var body={computer:computer,folder:folder};
+    if(!rpRecvSignIn.current()){body.user=trimText(byId('rpRecvUser').value);body.password=byId('rpRecvPassword').value;if(!body.user||!body.password){vmSetStatus('rpRecvStartNote','Type the account and its password, or choose your current sign-in.',true);return;}acctRemember('rpPush',body.user);}
+    b.disabled=true;b.classList.add('busy');vmSetStatus('rpRecvStartNote','Starting the receiver on '+computer+'. Sending the program takes a minute or two…',false);
+    request('POST','/api/repl/receiverpush',body,function(err,data){
+      body.password='';byId('rpRecvPassword').value='';b.disabled=false;b.classList.remove('busy');
+      if(err){vmSetStatus('rpRecvStartNote',err,true);return;}
+      var port=data.port&&data.port!==44380?':'+data.port:'';
+      byId('rpRecvAddress').value=data.address+port;byId('rpRecvThumbprint').value=data.thumbprint;byId('rpRecvCode').value=data.code;
+      vmSetAlternates(byId('rpRecvAddress'),vmArr(data.addresses).filter(function(x){return x!==data.address;}).slice(0,8));
+      vmSetStatus('rpRecvStartNote','The receiver is running on '+(data.computer||computer)+' and keeps the copies in '+(data.folder||folder||'Received on its Windows drive')+'. It keeps running after a restart.',false);
+      byId('rpRecvCheck').click();
+    });
+  });
   byId('vmMediaBuild').addEventListener('click',vmBuildMedia);
   ['vmCopyCode','vmCopyAddress','vmCopyThumbprint','vmCopyAll'].forEach(function(id){byId(id).addEventListener('click',function(){vmCopyReceiver(byId(id));});});
   vmAcceptReceiverPaste({address:byId('vmSendAddress'),thumbprint:byId('vmSendThumbprint'),code:byId('vmSendCode')});
@@ -14087,10 +14120,25 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('rpError').textContent=s.error?'The console\'s records could not be opened: '+s.error:'';byId('rpError').classList.toggle('hidden',!s.error);
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers);
-    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New migration installs the agent, starts the jobs and shows their status for you; or install the agents below and create each job yourself.',[{label:'Start in New migration',primary:true,id:'rpEmptyWizard',run:function(){nwStartWith('servers');}},{label:'Install agents here',run:function(){byId('rpHosts').focus();byId('rpHosts').scrollIntoView({block:'center'});}}]));}
+    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New job asks for the server you are moving, installs its agent and opens the settings of the job.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
     renderRpPush(s);renderRpAlerts();renderRpAgents();
     if(rpDetail){renderRpDetails();}
     syncRpButtons();
+  }
+  // New job from the empty list (2026-12-08, owner: "what new job?"): ask
+  // for the server, install its agent, then open the job's settings at once.
+  var rpNewJobAfter=null;
+  function rpStartNewJob(){
+    var fold=byId('rpSetupFold');if(fold&&!fold.open){fold.open=true;}
+    rpNewJobAfter={at:Date.now()};vmSetStatus('rpPushStatus','Type the server you are moving, then Install. Its job settings open as soon as its agent answers.',false);
+    byId('rpHosts').scrollIntoView({block:'center'});byId('rpHosts').focus();
+  }
+  function rpOpenNewJobFor(results){
+    if(!rpNewJobAfter){return;}
+    var done=vmArr(results).filter(function(r){return r.ok;});if(!done.length){return;}
+    var want=String(done[0].host||'').toLowerCase(),short=want.split('.')[0];
+    var agent=rpAgents().filter(function(a){var n=String(a.name||'').toLowerCase(),ad=String(a.address||'').toLowerCase().replace(/:\d+$/,'');return n===want||n.split('.')[0]===short||ad===want;})[0];
+    if(agent){rpNewJobAfter=null;openRpEditor(agent.id,null);}
   }
   function renderRpPush(s){
     byId('rpPushStop').classList.toggle('hidden',!s.pushing);
@@ -14103,7 +14151,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         list.appendChild(item);
       });
       list.classList.toggle('hidden',!list.childNodes.length);
-      if(rpPushSerial>=0&&!s.pushing){vmSetStatus('rpPushStatus','',false);}
+      if(rpPushSerial>=0&&!s.pushing){vmSetStatus('rpPushStatus','',false);rpOpenNewJobFor(s.pushResults);}
       rpPushSerial=s.serial||0;
     }
     if(s.pushing){vmSetStatus('rpPushStatus','Installing. Each server takes about a minute.',false);}
@@ -14553,7 +14601,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('rpUser').parentNode.firstChild.nodeValue=linux?'Account (root or a sudo account)':'Account';
     rpSignIn.refresh();
   }
-  var rpSignIn=signInChoice({key:'rpPush',keep:true,fields:[byId('rpAccountRow')],clear:function(){byId('rpUser').value='';byId('rpPassword').value='';},cant:function(){return rpLinux()?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},locked:function(){return byId('rpHosts').disabled;},focus:function(){return byId('rpUser');},note:function(){return rpLinux()?'':'Your account needs administrator rights on each server. Windows signs you in to it with Kerberos over WinRM.';}});
+  var rpSignIn=signInChoice({key:'rpPush',keep:true,remote:true,fields:[byId('rpAccountRow')],clear:function(){byId('rpUser').value='';byId('rpPassword').value='';},cant:function(){return rpLinux()?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},locked:function(){return byId('rpHosts').disabled;},focus:function(){return byId('rpUser');},note:function(){return rpLinux()?'':'Your account needs administrator rights on each server. Windows signs you in to it with Kerberos over WinRM.';}});
   byId('rpSignIn').appendChild(rpSignIn.el);
   byId('rpPlatform').addEventListener('change',syncRpPlatform);
   function rpStartPush(hosts){
@@ -15628,7 +15676,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   cfmBox(byId('asTestConfirm'),{what:function(n){return asForm==='endtest'?'I understand the test VMs of '+vmPlural(Number(n),'server')+' are removed':'I understand '+vmPlural(Number(n),'test VM')+' will be started';}});
   ['asInstHosts','asInstUser','asJobAddress','asJobThumb','asJobCode','asWaveNumber','asCutAt','asCutConfirm','asTestConfirm'].forEach(function(id){byId(id).addEventListener('input',asFormSync);});
   ['asInstPlatform','asCutWhen','asCutStagger','asCutAt'].forEach(function(id){byId(id).addEventListener('change',asFormSync);});
-  var asInstSignIn=signInChoice({key:'asInstall',keep:true,fields:[byId('asInstUserField'),byId('asInstPasswordField')],clear:function(){byId('asInstUser').value='';byId('asInstPassword').value='';},cant:function(){return byId('asInstPlatform').value==='linux'?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},focus:function(){return byId('asInstUser');},note:function(){return 'Your account needs administrator rights on each server.';}});
+  var asInstSignIn=signInChoice({key:'asInstall',keep:true,remote:true,fields:[byId('asInstUserField'),byId('asInstPasswordField')],clear:function(){byId('asInstUser').value='';byId('asInstPassword').value='';},cant:function(){return byId('asInstPlatform').value==='linux'?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},focus:function(){return byId('asInstUser');},note:function(){return 'Your account needs administrator rights on each server.';}});
   byId('asInstSignIn').appendChild(asInstSignIn.el);byId('asInstPlatform').addEventListener('change',function(){asInstSignIn.refresh();});
   byId('asInstRun').addEventListener('click',function(){
     var hosts=trimText(byId('asInstHosts').value),port;
@@ -17054,7 +17102,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     box.appendChild(two);
     var user=nwInput('nwSrvUser',nw.srv.user,'EXAMPLE\\admin'),pw=document.createElement('input');pw.type='password';pw.id='nwSrvPassword';pw.autocomplete='off';pw.value=nwSrvPw;
     var acct=el('div','rp-two');acct.appendChild(nwField('Administrator account (DOMAIN\\user)',user));acct.appendChild(nwField('Password',pw,'Used for this install only; it is not kept.'));
-    box.appendChild(signInChoice({key:'nwSrv',fields:[acct],clear:function(){nw.srv.user='';nwSrvPw='';user.value='';pw.value='';},locked:function(){return !!(rpState&&rpState.pushing);},focus:function(){return byId('nwSrvUser');},note:function(){return 'Your account needs administrator rights on each server.';}}).el);box.appendChild(acct);
+    box.appendChild(signInChoice({key:'nwSrv',remote:true,fields:[acct],clear:function(){nw.srv.user='';nwSrvPw='';user.value='';pw.value='';},locked:function(){return !!(rpState&&rpState.pushing);},focus:function(){return byId('nwSrvUser');},note:function(){return 'Your account needs administrator rights on each server.';}}).el);box.appendChild(acct);
     var row2=el('div','migrate-row'),inst=el('button','secondary-button',(rpState&&rpState.pushing&&nw.srv.watch)?'Installing…':'Install the agent');inst.type='button';inst.id='nwSrvInstall';inst.disabled=!!(rpState&&rpState.pushing)||!trimText(nw.srv.hosts);row2.appendChild(inst);
     var setup=el('button','link-button','Or set it up on the server itself');setup.type='button';setup.id='nwSrvSetup';row2.appendChild(setup);var lin=el('button','link-button','Linux servers: install in All jobs and servers');lin.type='button';lin.setAttribute('data-nw-console','');row2.appendChild(lin);box.appendChild(row2);
     var msg=el('div','migrate-inline-status'+(nw.srv.instError?' error':''),nw.srv.instError||'');msg.id='nwSrvInstStatus';msg.setAttribute('role','status');box.appendChild(msg);
