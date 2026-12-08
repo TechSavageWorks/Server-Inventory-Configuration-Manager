@@ -8,6 +8,10 @@ Same review, step order: steps now run in dependency order (Roles, Restart, Netw
 
 3.5.5 release preparation (2026-12-02). Write reports lists every report again (#554). Role badges come from a read-only check of what Windows reports, with automatic detection that Help > Settings can turn off (#552, rule 169). Tools in Customize toolbar, rolling stages and the wave board's waves are put in order by dragging a grip, with a drop line, or by the arrow keys on the focused grip; the up and down arrow buttons are gone (#551, rule 171). The published upgrade starts from the signed v3.5.4 executable, SHA-256 eaae3ab5e7dca96ab722a4cd6049fa44f15b04729619cdf666b29c8265beeb2d. Dragging with a real mouse and touch screen on Windows still needs field validation.
 
+## Release preparation for 3.5.21
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on each merged pull request (#637, #639, #640, #644, #645). Not field-validated on a real cluster.
+
 ## Release preparation for 3.5.20
 
 Build Hyper-V hosts reads a node not in the domain yet at its temporary address with its local account and guides its domain join (#630, rule 189), and its built-in checks add checks 19 to 26: cluster VMs, checkpoints, integration services, node ports, SMB sessions, service accounts, the backup agent and endpoint protection (#631, rule 190). Reading a real workgroup node and the new checks on a real cluster still need field validation.
