@@ -31,7 +31,7 @@ func TestReceiverTrustsItsOwnRecordOnlyWhenNothingElseWroteTheCopy(t *testing.T)
 		{"another job", record("job-2", false, now), "job-1", false},
 		{"compare not finished", record(vmReceiverComparing, false, now), "job-1", false},
 		{"older record, pass unfinished", record("", false, now), "job-1", true},
-		{"older record, finished copy", record("", true, now), "job-1", false},
+		{"older record, finished copy", record("", true, now), "job-1", true},
 		{"file written after the record", record("job-1", false, now.Add(-10*time.Minute)), "job-1", false},
 		{"no owner", record("job-1", false, now), "", false},
 	}

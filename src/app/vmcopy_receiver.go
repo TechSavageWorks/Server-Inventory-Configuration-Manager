@@ -1356,9 +1356,10 @@ func vmReceiverTrustsRecord(target string, state *vmCopyState, owner string) boo
 	if owner == "" || state == nil || state.Updated.IsZero() {
 		return false
 	}
-	// A record saved before writers were recorded is trusted only while a
-	// pass is unfinished: that pass was written by rounds, never by a VM.
-	if state.Writer != owner && (state.Writer != "" || state.Complete) {
+	// A record saved before writers were recorded (3.5.33 and older) names
+	// no writer; the file time below still shows whether anything wrote the
+	// copy after it, so it is trusted on that alone.
+	if state.Writer != owner && state.Writer != "" {
 		return false
 	}
 	info, err := os.Stat(target)

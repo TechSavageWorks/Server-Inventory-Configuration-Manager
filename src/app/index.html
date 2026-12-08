@@ -14594,7 +14594,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // The receiving side of a disk, when this computer receives it (the
   // job and its receiver on one screen, rule 197).
   function rpReceiverSide(target){
-    var r=state&&state.vmware&&state.vmware.receiver,name=String(target||'').toLowerCase();
+    var r=(vmwareState()||{}).receiver,name=String(target||'').toLowerCase();
     if(!r||!r.running||!name){return null;}
     var t=vmArr(r.transfers).filter(function(x){return x.state==='running'&&String(x.target||x.label||'').toLowerCase()===name;})[0];
     if(!t){return null;}
