@@ -1,3 +1,7 @@
+## Release preparation for 3.5.21
+
+Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
 ## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
 
 From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
