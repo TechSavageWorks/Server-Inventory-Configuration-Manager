@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.24"
-	collectorVersion   = "3.5.24"
+	appVersion         = "3.5.25"
+	collectorVersion   = "3.5.25"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -305,6 +305,7 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	webViewSetupRunning     bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -1301,6 +1302,12 @@ func newApplication() (*application, error) {
 	setVDDKFolder(loadVDDKSettings(app.update.settingsDir).Folder)
 	app.connectors()
 	return app, nil
+}
+
+func (a *application) setWebViewSetupRunning(on bool) {
+	a.mu.Lock()
+	a.webViewSetupRunning = on
+	a.mu.Unlock()
 }
 
 func (a *application) setLastClientActivity() {
@@ -2491,6 +2498,11 @@ func (a *application) idleMonitor() {
 			if a.restore.status == "running" || a.migrate.action != "" {
 				idleFor = 0
 			}
+			// Asking about, downloading or installing the WebView2 Runtime can
+			// take many minutes before any interface exists.
+			if a.webViewSetupRunning {
+				idleFor = 0
+			}
 			// Until the interface has painted once, a slow browser or a first
 			// WebView2 start (which can take over 30 seconds) is still opening
 			// it, so allow longer before treating the interface as closed.
@@ -2769,8 +2781,27 @@ func main() {
 		// Managed PCs often turn off guest browsing. Show the same interface in
 		// the built-in WebView2 window instead of any personal browser profile.
 		host, hostErr := startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
+		cancelled := false
 		if hostErr != nil {
-			messageBox("The application interface could not open.\r\n\r\nA private Edge or Chrome guest window was not available:\r\n"+openErr.Error()+"\r\n\r\nThe built-in window is also unavailable: "+hostErr.Error()+". Installing the Microsoft Edge WebView2 Runtime, or allowing guest browsing, lets the application open.", displayName, mbOK|mbIconError)
+			// No browser and no WebView2 Runtime (Windows Server 2016 and 2019
+			// ship without Edge): offer to install Microsoft's runtime.
+			if reason := webViewRuntimeUnavailable(); reason != "" {
+				app.logUpdate("No window could open: %v; built-in window: %v", strings.ReplaceAll(openErr.Error(), "\r\n", " "), hostErr)
+				var installed bool
+				app.setWebViewSetupRunning(true)
+				installed, cancelled = offerWebViewSetup(app, reason)
+				app.setLastClientActivity()
+				app.setWebViewSetupRunning(false)
+				if installed {
+					host, hostErr = startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
+					cancelled = false
+				}
+			}
+		}
+		if hostErr != nil {
+			if !cancelled {
+				messageBox(webViewNoWindowText(openErr.Error(), hostErr.Error()), displayName, mbOK|mbIconError)
+			}
 			app.stopServer()
 			_ = os.Remove(urlFile)
 			return
