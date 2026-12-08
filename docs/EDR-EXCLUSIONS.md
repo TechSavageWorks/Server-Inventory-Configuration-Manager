@@ -181,6 +181,26 @@ removes the engine and itself. No account or password is read, created or
 changed, no hive is loaded, and no service, scheduled task or program is
 installed.
 
+### Make this computer the moved server (Start VMs from copies, optional)
+
+On a running Windows target that received a whole server's copy through
+Replicate servers, **Make this computer the moved server** prepares that copy
+and starts this computer from it once. It runs on the target only, as
+administrator, through `Switch-ToCopy.ps1` (signed, `-ExecutionPolicy
+RemoteSigned`).
+
+| Behaviour | Where | Why |
+| --- | --- | --- |
+| `Get-WindowsDriver -Online`, copy of each driver's own folder | The target, into LocalAppData | This computer's drivers (HyperCore VirtIO, Nutanix, Proxmox or vendor) are added to the copy so it starts on this hardware |
+| `Mount-DiskImage`, `Add-WindowsDriver -Path` (offline), `reg.exe load`/`unload` of the copy's SYSTEM hive, `Dismount-DiskImage` | The target, on the copy only | Adds the drivers and sets the storage drivers this computer boots with to start at boot. Every value changed is recorded first |
+| One `[Startup]` line in the copy's local Group Policy (`scripts.ini`, `gpt.ini`) | Inside the copy, written offline | Runs the one-time fix-up as SYSTEM at the copy's first start (the old server's IP settings onto this computer's adapter), then removes itself |
+| `bcdedit /export`, `/copy {current}`, `/set device vhd=`, `/set osdevice vhd=`, `/bootsequence` | The target's boot settings | A boot entry for the copy for the next start only; this computer's own Windows stays the default. The copy makes its entry the default with `bcdedit /default {current}` once it has started. The backup and the entry's removal are the way back |
+| `shutdown.exe /r /t 30` | The target | Only after **Restart into it**, confirmed with this computer's name |
+
+No shadow copy is made or deleted, nothing is installed as a service or task,
+no recovery or boot status policy is changed, and nothing reaches another
+computer.
+
 ### Prepare and fix up a Linux machine, over SSH
 
 Linux VMs are fixed up through SSH from the computer running the

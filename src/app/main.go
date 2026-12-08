@@ -371,6 +371,7 @@ type application struct {
 	vmReceive vmReceiverRuntime
 	transfers *vmTransferBoard
 	repl      replRuntime
+	boothere  bhState
 	servers   asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore
@@ -2659,6 +2660,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
+	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)
 	mux.HandleFunc("/api/repl/local", a.handleReplLocal)

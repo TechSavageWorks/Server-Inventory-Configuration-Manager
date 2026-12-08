@@ -127,6 +127,7 @@ async function fixture(browser,old=false){
  const dcCalls=[];
  const dcFix=dcFixture();
  const sqlFix=sqlFixture();
+ const boothere={record:null,last:null};
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
@@ -439,6 +440,12 @@ async function fixture(browser,old=false){
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(action==='state'){send(200,repl);return;}
    if(action==='local'){send(200,{ok:true,selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});return;}
+   if(action==='boothere'){const B=boothere;if(req.method==='GET'){send(200,Object.assign({ok:true,folder:'D:\\Received',computer:'NEWSRV',administrator:true,copies:[{name:'OLDSRV-disk0.vhdx',size:107374182400,complete:true,busy:false}],running:'',runningCopy:'',lines:[],lastError:''},B));return;}
+    if(data.action==='check'){B.last={ok:true,facts:{computer:'NEWSRV',windows:'Windows Server 2025 Standard',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:42949672960,virtualBytes:107374182400,freeBytes:214748364800,needBytes:75161927680,blocks:[],notes:[]}};send(200,{ok:true});return;}
+    if(data.action==='prepare'){if(data.confirm!=='NEWSRV'||!data.sourceDown){send(400,{error:'Type NEWSRV to confirm.'});return;}B.record={image:'D:\\Received\\OLDSRV-disk0.vhdx',copy:data.copy,entry:'{11111111-2222-3333-4444-555555555555}',drivers:14,preparedAt:'2026-12-08T15:30:00Z'};B.last=Object.assign({},B.last,{entry:B.record.entry,drivers:14});send(200,{ok:true});return;}
+    if(data.action==='restart'){send(200,{ok:true});return;}
+    if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
+    send(400,{error:'unknown'});return;}
    if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
    if(action==='failover'&&data.action==='start'){failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
    if(action==='targettest'&&req.method==='GET'){const t=(state.vmware&&state.vmware.target)||{};send(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},targetTest));return;}
@@ -5092,6 +5099,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#cvStart').click();await f.page.waitForTimeout(1300);
   const start=f.convertCalls.filter(c=>c.action==='start').pop();assert.equal(start.body.source,'\\\\.\\PhysicalDrive0');assert.equal(start.body.format,'vhdx');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
+ await check('A running target server checks the copy, prepares a one-time boot into it after the old server is shut down, and can remove the boot entry',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);await goTool(f,'failover');
+  await f.page.waitForFunction(()=>document.querySelector('#bhCopy option[value="OLDSRV-disk0.vhdx"]'),null,{timeout:10000});
+  assert(await f.page.locator('#bhPrepare').isDisabled(),'Prepare waits for a check');assert((await f.page.locator('#bhWhy').textContent()).includes('Check the copy first'));
+  await f.page.locator('#bhCheck').click();await f.page.waitForFunction(()=>document.querySelector('#bhFacts').textContent.includes('70.0 GB are needed'),null,{timeout:10000});
+  assert(await f.page.locator('#bhPrepare').isEnabled());await f.page.locator('#bhPrepare').click();await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);
+  await f.page.locator('#migrateConfirmInput').fill('NEWSRV');await f.page.locator('#migrateConfirmButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#bhWhy').textContent.includes('Restart to start as the moved server'),null,{timeout:10000});
+  const prep=f.replCalls.filter(c=>c.action==='boothere'&&c.body.action==='prepare').pop().body;assert.equal(prep.sourceDown,true);assert.equal(prep.copy,'OLDSRV-disk0.vhdx');
+  assert(await f.page.locator('#bhRestart').isEnabled());assert(await f.page.locator('#bhPrepare').isDisabled());
+  await f.page.locator('#bhUndo').click();await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);await f.page.locator('#migrateConfirmInput').fill('OLDSRV-disk0.vhdx');await f.page.locator('#migrateConfirmButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#bhUndo').disabled,null,{timeout:10000});assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
  await check('Test failover: copies from one round start a disconnected test VM after the typed name; the copies show as held and End test asks for the name again in its own window',async()=>{const f=await fixture(browser);try{

@@ -1975,6 +1975,14 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
               <div class="hidden" id="fvRunning"><div class="vm-counts-title">VMs started from copies</div><ul class="vm-findings" id="fvList"></ul></div>
               <div class="fv-next hidden" id="fvNext" role="status"></div>
             </section>
+            <section class="migrate-card" id="bhCard" aria-labelledby="bhTitle">
+              <h4 id="bhTitle">Make this computer the moved server</h4>
+              <p class="migrate-help">For a running Windows target that received a whole server's copy, on any platform. Restarting starts this computer from the copy with Windows' own boot from a virtual disk: the copy gets this computer's drivers, takes the old server's IP settings and becomes the default once it starts. This computer's own Windows stays in the boot menu as the way back. The volume holding the copy needs room for the copy's full size plus this computer's memory.</p>
+              <div class="rp-two"><label class="vm-field">Copy of the server<select id="bhCopy"></select></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="bhCheck" type="button">Check</button><button class="primary-button" id="bhPrepare" type="button" aria-haspopup="dialog" disabled>Prepare&hellip;</button><button class="secondary-button" id="bhRestart" type="button" aria-haspopup="dialog" disabled>Restart into it&hellip;</button><button class="secondary-button" id="bhUndo" type="button" aria-haspopup="dialog" disabled>Remove the boot entry&hellip;</button></div></div></div>
+              <p class="vm-note fv-why" id="bhWhy" role="status" aria-live="polite"></p>
+              <ul class="vm-findings" id="bhFacts"></ul>
+              <div class="migrate-inline-status" id="bhStatus" role="status" aria-live="polite"></div>
+            </section>
           </div>
           <div class="hidden" id="vmViewCompare">
             <p class="migrate-help">Collect an inventory of the server with Discovery, This server, before the move, and again once it runs on the new platform. Then compare the two packages. Changes you would expect from a move, such as VMware Tools going away, are counted separately from the ones to check.</p>
@@ -3242,7 +3250,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     replicate:{tab:'migration',pane:'tabReplication',legacy:'replication'},
     plans:{tab:'migration',pane:'tabPlans',legacy:'plans'},
     diskcopy:{tab:'migration',pane:'tabVmware',view:'disks',legacy:'vmware',title:'Receive and send disks',subtitle:'Set up the receiver that every copy goes to, or send one machine\'s disks by hand without the replication agent.',runs:'Receive and receiver media on the computer getting the disks; Send inside the machine being moved.'},
-    failover:{tab:'migration',pane:'tabVmware',view:'failover',legacy:'vmware',title:'Start VMs from copies',subtitle:'Start a test VM on differencing disks, or the production VM after cutover, from copies this Hyper-V host received from Move VMs, Replicate servers or Send.',runs:'the Hyper-V host that receives the copies, as administrator.'},
+    failover:{tab:'migration',pane:'tabVmware',view:'failover',legacy:'vmware',title:'Start VMs from copies',subtitle:'Start a test VM on differencing disks, or the production VM after cutover, from copies this Hyper-V host received from Move VMs, Replicate servers or Send; or make this running server the moved server from the copy it received.',runs:'the Hyper-V host that receives the copies, or the running target server, as administrator.'},
     shares:{tab:'migration',pane:'tabMigrate',legacy:'migrate'},
     sqlmove:{tab:'migration',pane:'tabSql',legacy:'sqlmove'},
     dcmove:{tab:'migration',pane:'tabDc',legacy:'dcmove'},
@@ -3261,6 +3269,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     {id:'plans',when:'many VMware or Hyper-V VMs go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0) or a Hyper-V host',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
     {id:'onevmhv',when:'you work from an admin computer and the VM goes to a Hyper-V host or failover cluster you reach with PowerShell remoting.',tool:'movevms',name:'Move VMs from one console',from:['vmware'],to:['hyperv'],agent:'agentless',live:'live',fromText:'VMware VMs on vCenter Server or ESXi 6.5 to 8.0',toText:'a remote Hyper-V host or failover cluster (Windows Server 2012 R2 to 2025, Hyper-V Server 2012 R2 to 2019)',note:'Run from your admin computer: it connects to vCenter and to the Hyper-V host over PowerShell remoting, writes the disks onto the node (a Cluster Shared Volume on a cluster) and creates the VM there, highly available if you ask. Nothing is installed on the host.'},
     {id:'replicate',when:'the source is a physical server, a VM on another hypervisor or a VM with encrypted disks, or the copy must stay minutes behind for days until a scheduled cutover.',tool:'replicate',card:true,name:'Replicate servers',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server or Linux server, physical or a VM on any hypervisor',note:'An agent on the source keeps the copy minutes behind until a cutover you schedule.'},
+    {id:'livetarget',when:'the target is a Windows server already installed and running on any platform, and it should become the old server, as Double-Take does: replicate into a receiver on it, cut the job over, then restart it into the copy.',tool:'failover',name:'Make a running server the moved server',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server 2012 or later, physical or virtual',toText:'a running Windows Server 2012 or later on any platform, with room on an NTFS volume for the copy',note:'Replicate the old server with Replicate servers into a receiver on the new one. After cutover, run Start VMs from copies on the new server: Make this computer the moved server adds its drivers to the copy, sets a one-time boot into it and puts the old server\'s IP settings on its adapter. Its own Windows stays in the boot menu as the way back.'},
     {id:'sendbyhand',when:'you want a one-off copy of a running Windows computer without installing a service: run this application inside it and send.',tool:'diskcopy',card:true,name:'Send disks by hand',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'inguest',live:'live',fromText:'A running Windows computer, physical or virtual',note:'Run this application inside the source and send; send again for the changes. No service installed.'},
     {id:'convert',when:'the VM is shut down or exported and you have its disk files, or to copy this computer\'s own disks (P2V).',tool:'convert',card:true,name:'Convert disk images',flow:'image',from:['image','vmware','hyperv','server'],to:['hyperv','vsphere','scale','nutanix','proxmox'],agent:'agentless',live:'offline',fromText:'VMDK, VHD, VHDX, qcow2 or raw files from a VM that is shut down or exported, or this computer\'s own disks (P2V)',note:'Reads the files only. The source must not change while it is read.'},
     {id:'shares',when:'only the file shares, files and permissions move to a new file server, not the whole server. Run it on the new file server, or on any admin computer: the new server then copies straight from the old one through PowerShell remoting.',tool:'shares',card:true,name:'Move file shares',from:['shares'],to:['fileserver','fileremote'],agent:'agentless',live:'live',fromText:'Windows file server shares, files and permissions (Windows Server 2012 or later)',toText:'a new Windows file server (Windows Server 2012 or later): this computer or another server',note:'Copies while users keep working, again and again until cutover; the shares move at cutover. Nothing is installed on either server.'},
@@ -3278,7 +3287,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     plan:{works:'Inventories read from VMware or Hyper-V, for every target',tags:['readonly']},
     hvbuild:{works:'New Hyper-V hosts on Windows Server 2012 R2 to 2025, standalone or clustered, with optional settings from a VMware inventory',when:'you want to set up networking and storage on Windows Server, build a failover cluster or add another node',tags:['hyperv']},
     servers:{works:'Agent replication jobs (Windows and Linux, physical or virtual), Migration plans and Move VMs copies from VMware or Hyper-V, and the VMs of the inventory read in Discovery',when:'you move or replicate many servers and want one list of their status, or the same action on many at once',tags:['agent','agentless']},
-    failover:{works:'Copies received on a Hyper-V host from Move VMs, Replicate servers or Send',tags:['hyperv']},
+    failover:{works:'Copies received on a Hyper-V host from Move VMs, Replicate servers or Send, or by a running Windows target server',tags:['hyperv']},
     rollback:{works:'Built in for Move VMs, Migration plans and New migration (VMware or Hyper-V to this Hyper-V host or a remote host or cluster), moves to HyperCore, Nutanix AHV or Proxmox VE, and production VMs started from agent replication copies; steps for P2V, V2P, conversions, file shares, restores and rebuilt hosts',when:'a migrated server does not work after its cutover and you need the original back',tags:[]},
     guest:{works:'Windows Server 2008 R2 and later, and Windows clients, on any platform: from vCenter, PowerShell Direct, PowerShell remoting, or inside the machine as a fallback',tags:['agentless']},
     compare:{works:'Two inventories collected by this application',tags:['readonly']},
@@ -14457,6 +14466,45 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   cfmBox(byId('rpCutoverTyped'),{what:'I understand cutover stops the listed services on the server and, if the job is set to, shuts it down'});
   ['rpAddAddress','rpAddThumbprint','rpAddKey','rpCutoverTyped','rpCutoverAt'].forEach(function(id){byId(id).addEventListener('input',syncRpButtons);});
   byId('rpSync').addEventListener('click',function(){rpJobAction('sync');});
+  // Make this computer the moved server (rule 195): a running target starts
+  // from the copy it received, with Windows' own boot from a virtual disk.
+  var bh={state:null,busy:false,poll:0};
+  function bhGB(n){return (Number(n||0)/1073741824).toFixed(1)+' GB';}
+  function bhLoad(){request('GET','/api/repl/boothere',null,function(err,data){if(err){vmSetStatus('bhStatus',err,true);return;}bh.state=data||{};bhRender();});}
+  function bhRender(){
+    var st=bh.state||{},sel=byId('bhCopy'),keep=sel.value,rec=st.record&&!st.record.removed?st.record:null;
+    var copies=vmArr(st.copies).filter(function(c){return /\.vhdx$/i.test(c.name);});
+    var sig=copies.map(function(c){return c.name+(c.complete?'1':'0')+(c.busy?'b':'')+(c.held||'');}).join('|');
+    if(sel.getAttribute('data-sig')!==sig){sel.textContent='';if(!copies.length){sel.appendChild(el('option','','No copies in '+(st.folder||'the receive folder')));}copies.forEach(function(c){var o=el('option','',c.name+(c.complete?'':' (not finished)')+(c.held?' (held)':''));o.value=c.name;sel.appendChild(o);});sel.setAttribute('data-sig',sig);if(keep){sel.value=keep;}if(rec){sel.value=rec.copy;}}
+    var last=st.last,facts=last&&last.facts,running=!!st.running,list=byId('bhFacts');list.textContent='';
+    if(facts){
+      vmArr(facts.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
+      list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' now, '+bhGB(facts.virtualBytes)+' when started from.'));
+      list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' are needed.'));
+      vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
+    }
+    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer were added to the copy and its boot entry is set for the next start only.'));}
+    var ok=facts&&!vmArr(facts.blocks).length&&last.ok&&!st.lastError;
+    var why='';
+    if(!st.administrator){why='Starting from a copy changes this computer\'s boot settings, so the application must run as an administrator.';}
+    else if(running){why=(st.running==='prepare'?'Preparing ':'Checking ')+st.runningCopy+'…'+(vmArr(st.lines).length?' '+st.lines[st.lines.length-1]:'');}
+    else if(st.lastError){why=st.lastError;}
+    else if(rec){why='Prepared '+fmtWhen(rec.preparedAt)+'. Restart to start as the moved server.';}
+    else if(!facts){why='Check the copy first.';}
+    byId('bhWhy').textContent=why;
+    byId('bhCheck').disabled=running||!copies.length||!st.administrator;
+    byId('bhPrepare').disabled=running||!!rec||!ok||!st.administrator;
+    byId('bhRestart').disabled=running||!rec;
+    byId('bhUndo').disabled=running||!rec;
+  }
+  byId('bhCheck').addEventListener('click',function(){vmSetStatus('bhStatus','',false);request('POST','/api/repl/boothere',{action:'check',copy:byId('bhCopy').value},function(err){if(err){vmSetStatus('bhStatus',err,true);}bhLoad();});});
+  byId('bhPrepare').addEventListener('click',function(){var st=bh.state||{},c=byId('bhCopy').value;
+    openMigrateDialog({title:'Prepare '+st.computer+' to start as the moved server',paragraphs:['The copy '+c+' gets this computer\'s drivers and a one-time fix-up that puts the old server\'s IP settings on this computer\'s network adapter. A boot entry for the copy is added for the next start only; this computer\'s own Windows stays the default until the copy has started once.','Replication into this copy stops now. Cut the job over in Replicate servers first, so the copy holds the old server\'s last state and the old server is shut down.'],understand:'I understand the old server is shut down and '+st.computer+' will start as it',path:'/api/repl/boothere',field:'confirm',body:{action:'prepare',copy:c,sourceDown:true},expected:st.computer,label:'Type this computer\'s name',button:'Prepare',after:function(){bhLoad();}});});
+  byId('bhRestart').addEventListener('click',function(){var st=bh.state||{};
+    openMigrateDialog({title:'Restart '+st.computer+' into the moved server',paragraphs:['This computer restarts in 30 seconds and starts from the copy. The first start installs devices and can restart once more. If the copy does not start, the next start goes back to this computer\'s own Windows.'],understand:'I understand '+st.computer+' restarts now',path:'/api/repl/boothere',field:'confirm',body:{action:'restart'},expected:st.computer,label:'Type this computer\'s name',button:'Restart',after:function(){vmSetStatus('bhStatus','Restarting in 30 seconds.',false);}});});
+  byId('bhUndo').addEventListener('click',function(){var st=bh.state||{},rec=st.record||{};
+    openMigrateDialog({title:'Remove the boot entry for '+rec.copy,paragraphs:['Only the boot entry this application added is removed. The copy keeps the drivers and fix-up, and replication into it starts again on its next round.'],understand:'I understand the boot entry for the copy is removed',path:'/api/repl/boothere',field:'confirm',body:{action:'undo'},expected:rec.copy,label:'Type the copy\'s name',button:'Remove',after:function(){bhLoad();}});});
+  setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   byId('fvRefresh').addEventListener('click',function(){vmSetStatus('fvStatus','',false);fvLoad(true);});
   byId('fvCopies').addEventListener('change',function(e){
     var b=e.target.closest('[data-fv-copy]');if(!b){return;}
