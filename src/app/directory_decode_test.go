@@ -73,3 +73,17 @@ func TestDirectoryReaderRemovesTheArrayTypeData(t *testing.T) {
 		t.Fatal("Read-Directory.ps1 no longer removes System.Array's type data, so Windows PowerShell 5.1 can wrap lists")
 	}
 }
+
+func TestDirectoryReadLeavesNoPartOfAFieldItLeftOut(t *testing.T) {
+	var ad dxAD
+	left, err := dxDecodeRead([]byte(`{"domain":"example.com","users":{"total":100,"enabled":{"unexpected":true}}}`), &ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 {
+		t.Fatalf("want one warning, got %q", left)
+	}
+	if ad.Users != (dxUserCounts{}) {
+		t.Fatalf("users were reported left out but kept %+v", ad.Users)
+	}
+}

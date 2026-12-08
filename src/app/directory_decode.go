@@ -97,11 +97,15 @@ func dxDecodeRead(raw []byte, v any) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("the answer is not an object")
 	}
+	typ := reflect.TypeOf(v).Elem()
+	// A failed Unmarshal can leave parts of a field it gave up on in v, so
+	// every later attempt decodes into a cleared destination.
+	reset := func() { reflect.ValueOf(v).Elem().Set(reflect.Zero(typ)) }
 	clean, _ := json.Marshal(top)
+	reset()
 	if err := json.Unmarshal(clean, v); err == nil {
 		return nil, nil
 	}
-	typ := reflect.TypeOf(v).Elem()
 	fits := func(key string, val any) bool {
 		one, err := json.Marshal(map[string]any{key: val})
 		if err != nil {
@@ -138,6 +142,7 @@ func dxDecodeRead(raw []byte, v any) ([]string, error) {
 		warnings = append(warnings, fmt.Sprintf("The %s were in a form this version did not expect and were left out; the rest of the read was saved.", dxFieldName(k)))
 	}
 	clean, _ = json.Marshal(top)
+	reset()
 	if err := json.Unmarshal(clean, v); err != nil {
 		return warnings, err
 	}
