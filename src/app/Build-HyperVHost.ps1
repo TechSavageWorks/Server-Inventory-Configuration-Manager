@@ -463,7 +463,15 @@ try {
             $credential = New-Object System.Management.Automation.PSCredential([string]$account.user, $secure)
             $invoke.Credential = $credential
         }
-        if ($account.secrets) { $secrets = @{ cloudKey = [string]$account.secrets.cloudKey } }
+        if ($account.secrets) {
+            $secrets = @{ cloudKey = [string]$account.secrets.cloudKey }
+            # A domain join (rule 189) takes the domain account on the node
+            # itself; it travels only inside the encrypted remoting session.
+            if ($account.secrets.joinUser) {
+                $secrets.joinUser = [string]$account.secrets.joinUser
+                $secrets.joinPassword = [string]$account.secrets.joinPassword
+            }
+        }
         $account = $null
     }
     $targets = @($Computers.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -618,7 +626,9 @@ try {
             if (Test-Local $computer) {
                 $output = & $block ([bool]$Apply) $hash $secrets | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
             } else {
-                $output = Invoke-Command @invoke -ComputerName $computer -ScriptBlock $block -ArgumentList ([bool]$Apply), $hash, $null | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
+                $remoteSecrets = $null
+                if ($secrets -and $secrets.joinUser) { $remoteSecrets = @{ joinUser = $secrets.joinUser; joinPassword = $secrets.joinPassword } }
+                $output = Invoke-Command @invoke -ComputerName $computer -ScriptBlock $block -ArgumentList ([bool]$Apply), $hash, $remoteSecrets | ForEach-Object -Process { $text = [string]$_; if ($text.StartsWith('SIMM-STEP ')) { Write-Line $text } else { $_ } }
             }
             $run.output = ConvertFrom-StepOutput $output
             $run.ok = $true
