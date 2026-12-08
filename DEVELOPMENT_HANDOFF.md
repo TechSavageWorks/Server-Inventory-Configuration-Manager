@@ -1,3 +1,7 @@
+## Release preparation for 3.5.19
+
+Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.
+
 ## Log wording and checkpoint lookups (unreleased, AGENTS rules 187 and 184)
 
 From the MCHC field review of 7 December 2026 (VMHOST003 being joined to MCHC-HVCL01). Remote steps log what they do: "Creating the VM" appears only when New-VM runs; background work says "Background (...)"; engine times follow the 12/24-hour setting; a retired vCenter's old VM check is logged once. The checkpoint scan reads every node at once, learns the cluster's nodes, deduplicates by VM ID and checkpoint ID and closes records whose checkpoint or VM is gone; removal looks for the VM on every known host first. Covered by `logwording_test.go` and `tcheckpoint_lookup_test.go` with fake reads. Not field-validated: the scan of MCHC-HVCL01 from MATCHC-DC02 (not a cluster member) and the live merge of MCHCDentalSQL-Replacement's checkpoint on HV-HOST02. Not built yet: holding automatic removal while an Acronis backup runs (the Acronis client reads no job state); the rebuild checklist reads, the workgroup node read and domain join step, and the read-only cluster checks follow in their own pull requests.
