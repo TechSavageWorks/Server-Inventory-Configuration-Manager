@@ -563,7 +563,7 @@ func TestHVBuildInitiatorNameAndTheDomainJoin(t *testing.T) {
 	script, _ = hvBuildScript(named, "storage", "HV1.example.com")
 	set := strings.Index(script, "Set-InitiatorPort -NodeAddress $x.from -NewNodeAddress $x.to")
 	connect := strings.Index(script, "Connect-IscsiTarget ")
-	portal := strings.Index(script, "New-IscsiTargetPortal @a")
+	portal := strings.Index(script, "{ param($p) Add-ISCSIPortal $p }")
 	if set < 0 || set > connect || set > portal || !strings.Contains(script, "$wantedIqn = 'iqn.2000-01.com.example:node1'") {
 		t.Fatal("the initiator name is not set before the portals and connects")
 	}
