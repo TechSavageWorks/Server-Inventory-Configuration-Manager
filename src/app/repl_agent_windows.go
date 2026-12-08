@@ -92,7 +92,7 @@ func (replWindowsPlatform) ListDisks() ([]replDiskInfo, error) {
 	}
 	list := []replDiskInfo{}
 	for _, disk := range disks {
-		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, System: disk.System}
+		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, Model: disk.Model, Serial: disk.Serial, Removable: disk.Removable, Bus: disk.Bus, System: disk.System}
 		for _, volume := range disk.Volumes {
 			info.Volumes = append(info.Volumes, replVolumeInfo{Name: volume.Name, Mounts: volume.Mounts, FileSystem: volume.FileSystem, Length: volume.Length, Kind: volume.Kind})
 		}
