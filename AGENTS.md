@@ -408,6 +408,8 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 3.5.18 release preparation (2026-12-08). Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8.
 
+3.5.19 release preparation (2026-12-08). Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8.
+
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.
