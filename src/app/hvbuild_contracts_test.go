@@ -204,3 +204,22 @@ func TestHVBuildOldOrderProjectKeepsItsDoneSteps(t *testing.T) {
 		t.Fatalf("validate waits for host settings by ID: %v", deps)
 	}
 }
+
+// Virtualization is judged against what Hyper-V needs, never the majority:
+// a member with it off is named and the healthy new node is not.
+func TestHVBuildCompareVirtualizationNamesTheNodeWithItOff(t *testing.T) {
+	plan := hvContractsJoinPlan(t)
+	members := hvBuildMembers(plan)
+	off := hvCompareMember(members[0])
+	off.SLAT = false
+	_, findings := hvBuildCompareJudge(plan, []hvBuildCompareFact{off, hvCompareMember(plan.Nodes[0].Name)})
+	var virt []hvBuildCompareFinding
+	for _, f := range findings {
+		if f.Kind == "virt" {
+			virt = append(virt, f)
+		}
+	}
+	if len(virt) != 1 || !strings.EqualFold(virt[0].Node, members[0]) || !virt[0].Blocks {
+		t.Fatalf("virt findings = %+v", virt)
+	}
+}

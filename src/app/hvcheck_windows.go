@@ -63,7 +63,9 @@ func (a *application) hvCheckDoneLocked() map[string]bool {
 		if result == nil || result.Failed {
 			continue
 		}
-		if (result.Mode == "apply" && result.Done) || (result.Mode != "apply" && result.Approvable && result.Changes == 0) {
+		// hvBuildSummarize makes a preview Done only with nothing to change, no
+		// block and no error (a zero-change preview is never Approvable).
+		if result.Done {
 			more[id] = true
 		}
 	}

@@ -1,3 +1,7 @@
+## Release preparation for 3.5.21
+
+Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
 ## Cluster validation results (unreleased, AGENTS rule 192)
 
 Build Hyper-V hosts step 7 keeps Microsoft's result levels (needs fixing, warning, expected before join), names each test and node with a link to its section of the report (opened read only in the app), groups pending reboots, SET adapter models and update levels, and shows processor capability as one row with a capability table and a Match Windows settings fix. Later steps wait only for real failures and a tick on the warnings; pre-join findings are marked old once the node joins. Tests: `go test -run 'TestValidation|TestHVCheck|TestHVBuild' ./src/app`, `SIMM_CHECK='Build Hyper-V hosts' node scripts/test_workspace.cjs`. Shared step status (Done by live read, Verify always on) is PR 637's. Not field-validated beyond HV-HOST03's report.

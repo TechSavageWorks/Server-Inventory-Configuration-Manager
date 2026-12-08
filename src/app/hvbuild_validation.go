@@ -171,10 +171,10 @@ func hvValDecode(report string) string {
 // --- Parsing ----------------------------------------------------------
 
 var (
-	hvValAnchorRe  = regexp.MustCompile(`(?is)<a\s[^>]*\bhref\s*=\s*["']?#([^"'\s>]+)["']?[^>]*>(.*?)</a>`)
-	hvValTargetRe  = regexp.MustCompile(`(?is)<a\s[^>]*\b(?:name|id)\s*=\s*["']?([^"'\s>]+)["']?[^>]*>`)
-	hvValRowRe     = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
-	hvValResultRe  = regexp.MustCompile(`(?i)>\s*(success|succeeded|warning|warnings|failed|failure|not applicable|canceled|cancelled)\s*<`)
+	hvValAnchorRe = regexp.MustCompile(`(?is)<a\s[^>]*\bhref\s*=\s*["']?#([^"'\s>]+)["']?[^>]*>(.*?)</a>`)
+	hvValTargetRe = regexp.MustCompile(`(?is)<a\s[^>]*\b(?:name|id)\s*=\s*["']?([^"'\s>]+)["']?[^>]*>`)
+	hvValRowRe    = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
+	hvValResultRe = regexp.MustCompile(`(?i)>\s*(success|succeeded|warning|warnings|failed|failure|not applicable|canceled|cancelled)\s*<`)
 	// Only the opening tag is matched, so a warning inside another classed
 	// container (a section div) is still found.
 	hvValMsgRe     = regexp.MustCompile(`(?is)<(div|span|td|p|li)\b[^>]*class\s*=\s*["']?([^"'>]*)["']?[^>]*>`)
