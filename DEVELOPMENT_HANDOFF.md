@@ -1,3 +1,6 @@
+## Release preparation for 3.5.19
+
+Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.
 ## Next release (after 3.5.18): rebuild checklist sees what is done
 
 Build Hyper-V hosts' next-host checklist reads, without changing anything, whether each step of converting an ESXi host is already done (VMs moved, layout saved, no checkpoint left, out of vCenter, Windows installed, domain and name, read) and shows the evidence; a host whose address answers as Windows leaves Still ESXi by itself unless the operator set it, and any step can be marked done outside the app with a note (rule 188). Tests: `go test -run 'Rebuild|WSMan' ./src/app` and the workspace check "a rebuilt host shows Done for what is already done". Not field-validated: WSMan Identify against a fresh Windows Server 2025 node and a vCenter that still answers after the host was removed.
