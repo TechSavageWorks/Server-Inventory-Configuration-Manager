@@ -214,4 +214,31 @@ func TestRebuildCheckpointsLeftCountsOnlyOurs(t *testing.T) {
 	if _, err := hvRebuildCheckpointsLeft(&tcScanView{Errors: map[string]string{"HV1": "access denied"}}); err == nil {
 		t.Fatal("no node answered")
 	}
+	// One node answered with nothing of ours while another did not answer:
+	// the step is not known to be done (Codex review of PR 634).
+	partial := &tcScanView{Computers: []string{"HV1"}, Errors: map[string]string{"HV2": "timed out"}}
+	if left, err := hvRebuildCheckpointsLeft(partial); err == nil || len(left) != 0 {
+		t.Fatalf("partial scan counted as done: %v %v", left, err)
+	}
+	// A checkpoint found still says not done, whatever else failed.
+	partial.Findings = []tcFinding{{VM: "SQL01", VMID: "a", CheckpointID: "1", Owned: true}}
+	if left, err := hvRebuildCheckpointsLeft(partial); err != nil || len(left) != 1 {
+		t.Fatalf("found checkpoint lost: %v %v", left, err)
+	}
+}
+
+func TestRebuildCutOverCountsOnlyPlansOfTheSameServer(t *testing.T) {
+	done := time.Now()
+	views := []mbPlanView{
+		{Server: "vcenter-a.example.com", VMs: []mbVMView{{mbVM: mbVM{Name: "APP01", CutOver: done}}}},
+		{Server: "vcenter-b.example.com", VMs: []mbVMView{{mbVM: mbVM{Name: "SQL01", CutOver: done}}, {mbVM: mbVM{Name: "WEB01"}}}},
+		{Server: "VCENTER-A.example.com", VMs: []mbVMView{{mbVM: mbVM{Name: "DC01", CutOver: done, RolledBack: &mbRollback{}}}}},
+	}
+	got := hvRebuildCutOverFrom(views, "vcenter-a.example.com")
+	if !got["app01"] || got["sql01"] || got["dc01"] || len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
+	if all := hvRebuildCutOverFrom(views, ""); !all["app01"] || !all["sql01"] {
+		t.Fatalf("no source keeps every plan: %v", all)
+	}
 }

@@ -224,6 +224,8 @@ foreach ($computer in $computers) {
         $zone = Get-CimInstance -CimSession $cim -ClassName Win32_TimeZone -ErrorAction Stop
         $ubr = 0
         try { $r = Invoke-CimMethod -CimSession $cim -ClassName StdRegProv -MethodName GetDWORDValue -Arguments @{ hDefKey = [uint32]2147483650; sSubKeyName = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion'; sValueName = 'UBR' } -ErrorAction Stop; if ($r.ReturnValue -eq 0) { $ubr = [int]$r.uValue } } catch { }
+        $zoneId = ''
+        try { $r = Invoke-CimMethod -CimSession $cim -ClassName StdRegProv -MethodName GetStringValue -Arguments @{ hDefKey = [uint32]2147483650; sSubKeyName = 'SYSTEM\CurrentControlSet\Control\TimeZoneInformation'; sValueName = 'TimeZoneKeyName' } -ErrorAction Stop; if ($r.ReturnValue -eq 0) { $zoneId = ([string]$r.sValue).Trim([char]0).Trim() } } catch { }
         $kb = ''
         try {
             $fixes = @(Get-CimInstance -CimSession $cim -ClassName Win32_QuickFixEngineering -ErrorAction Stop | Where-Object { [string]$_.Description -match 'Update' })
@@ -238,29 +240,18 @@ foreach ($computer in $computers) {
             cpu = ([string]$cpu.Name).Trim(); sockets = $cpus.Count; cores = [int](($cpus | Measure-Object -Property NumberOfCores -Sum).Sum)
             slat = [bool]$cpu.SecondLevelAddressTranslationExtensions; vtx = [bool]$cpu.VirtualizationFirmwareEnabled
             build = ([string]$os.BuildNumber + $(if ($ubr) { '.' + $ubr } else { '' })); kb = $kb
-            zone = [string]$zone.Caption; bias = [int]$zone.Bias
+            zone = [string]$zone.Caption; zoneId = $zoneId; bias = [int]$zone.Bias
         })
     } catch {
         [void]$facts.Add(@{ computer = $computer; ok = $false; error = $_.Exception.Message })
     } finally { if ($cim) { Remove-CimSession -CimSession $cim -ErrorAction SilentlyContinue } }
 }
-$readable = @($facts | Where-Object { $_.ok })
 foreach ($f in $facts) {
-    if (-not $f.ok) { Report ($f.computer + ' could not be read for the comparison: ' + $f.error + '. Check that WinRM answers from this computer, then preview again.'); continue }
-    Note ($f.computer + ': ' + $f.model + ', BIOS ' + $f.bios + ', ' + $f.sockets + ' x ' + $f.cpu + ' (' + $f.cores + ' cores), Windows build ' + $f.build + $(if ($f.kb) { ' (latest update ' + $f.kb + ')' } else { '' }) + ', time zone ' + $f.zone)
+    if ($f.ok) { Note ($f.computer + ': ' + $f.model + ', BIOS ' + $f.bios + ', ' + $f.sockets + ' x ' + $f.cpu + ' (' + $f.cores + ' cores), Windows build ' + $f.build + $(if ($f.kb) { ' (latest update ' + $f.kb + ')' } else { '' }) + ', time zone ' + $f.zone) }
 }
-if ($readable.Count -ge 2) {
-    $ref = $readable[0]
-    foreach ($f in @($readable | Select-Object -Skip 1)) {
-        if ($f.bios -ne $ref.bios) { Report ('BIOS differs: ' + $f.computer + ' has ' + $f.bios + ', ' + $ref.computer + ' has ' + $ref.bios + '. Keep the firmware the same on every node; if validation reports processor capability differences, match the BIOS version and its processor settings.') }
-        if ($f.cpu -ne $ref.cpu) { Report ('Processors differ: ' + $f.computer + ' has ' + $f.cpu + ', ' + $ref.computer + ' has ' + $ref.cpu + '. Live migration between different processors needs processor compatibility mode on each VM (set while the VM is off).') }
-        if ($f.slat -ne $ref.slat -or $f.vtx -ne $ref.vtx) { Report ('Processor virtualization features differ on ' + $f.computer + ' (second level address translation ' + $f.slat + ', virtualization in firmware ' + $f.vtx + '; ' + $ref.computer + ': ' + $ref.slat + ', ' + $ref.vtx + '). Turn on virtualization in the BIOS and update it to match.') }
-        if ($f.build -ne $ref.build -or ($f.kb -and $ref.kb -and $f.kb -ne $ref.kb)) { Report ('Update level differs: ' + $f.computer + ' is on build ' + $f.build + $(if ($f.kb) { ' (' + $f.kb + ')' } else { '' }) + ', ' + $ref.computer + ' on ' + $ref.build + $(if ($ref.kb) { ' (' + $ref.kb + ')' } else { '' }) + '. Install the same cumulative update on every node and restart before joining.') }
-        if ($f.bias -ne $ref.bias -or $f.zone -ne $ref.zone) { Report ('Time zone differs: ' + $f.computer + ' is set to ' + $f.zone + ', ' + $ref.computer + ' to ' + $ref.zone + '. Set the same time zone on every node (Settings > Time & language, or tzutil /s) before joining.') }
-    }
-    if (@($readable | Select-Object -Skip 1 | Where-Object { $_.bios -ne $ref.bios -or $_.cpu -ne $ref.cpu -or $_.build -ne $ref.build -or $_.zone -ne $ref.zone }).Count -eq 0) { Note ('Every node matches ' + $ref.computer + ': BIOS, processors, update level and time zone.') }
-}
-`, strings.Join(list, ", "))
+# The application judges the facts (hvBuildCompareJudge) and removes this note.
+Note ('%s' + (ConvertTo-Json -InputObject @{ facts = @($facts) } -Compress -Depth 4))
+`, strings.Join(list, ", "), hvBuildCompareFactsTag)
 }
 
 // hvBuildFinding is one validation report finding in plain words.

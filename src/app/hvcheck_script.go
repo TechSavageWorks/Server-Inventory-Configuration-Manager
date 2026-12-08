@@ -268,7 +268,10 @@ Try-Read 'Network adapters' {
     foreach ($a in @(Get-NetAdapter -Physical)) {
         $o = & $nicOf $a.ifIndex $a.Name
         $bound = $false; try { $bound = [bool](Get-NetAdapterBinding -Name $a.Name -ComponentID vms_pp -ErrorAction Stop).Enabled } catch { }
-        $vlan = 0; $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword 'VlanID' -ErrorAction SilentlyContinue; if ($v) { try { $vlan = [int]([string]$v.RegistryValue) } catch { } }
+        $vlan = 0; $v = $null
+        foreach ($k in @('VlanID', '*VLANID')) { if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $k -ErrorAction SilentlyContinue } }
+        if (-not $v) { $v = Get-NetAdapterAdvancedProperty -Name $a.Name -DisplayName 'VLAN ID' -ErrorAction SilentlyContinue }
+        if ($v) { $raw = [string](@(@($v)[0].RegistryValue)[0]); $n = 0; if ([int]::TryParse($raw, [ref]$n)) { $vlan = $n } }
         $o.name = [string]$a.Name; $o.description = [string]$a.InterfaceDescription; $o.mac = ([string]$a.MacAddress).ToUpper().Replace(':', '-'); $o.status = [string]$a.Status; $o.speedMb = [int]([uint64]$a.Speed / 1000000); $o.vlan = $vlan; $o.switchBound = $bound
         [void]$list.Add($o)
     }

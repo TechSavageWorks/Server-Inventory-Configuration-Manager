@@ -112,7 +112,7 @@ func TestHVBuildComparesTheNodesBeforeValidateAndChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Win32_BIOS", "Win32_Processor", "Win32_QuickFixEngineering", "Win32_TimeZone", "'UBR'", "BIOS differs", "Update level differs", "Time zone differs", "Processors differ"} {
+	for _, want := range []string{"Win32_BIOS", "Win32_Processor", "Win32_QuickFixEngineering", "Win32_TimeZone", "'UBR'", "TimeZoneKeyName", "zoneId", hvBuildCompareFactsTag} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("compare script misses %q", want)
 		}

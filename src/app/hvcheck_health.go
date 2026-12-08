@@ -30,6 +30,8 @@ type hvCheckGuest struct {
 	KVP       string `json:"kvp"`
 	GSI       string `json:"gsi"`
 	Heartbeat string `json:"heartbeat"`
+	// MemoryMB is the memory the VM holds (its startup memory while off).
+	MemoryMB int64 `json:"memoryMB"`
 }
 
 // hvCheckSMB is what a host's SMB server and client hold.
@@ -67,7 +69,8 @@ const hvCheckHealthBody = `Try-Read 'Virtual machines' {
     if (Get-Command -Module Hyper-V -Name Get-VM -ErrorAction SilentlyContinue) {
         $result.guests = @(Hyper-V\Get-VM | ForEach-Object {
             $vm = $_
-            $g = @{ name = [string]$vm.Name; id = [string]$vm.Id; state = [string]$vm.State; clustered = [bool]$vm.IsClustered; checkpoints = @(); diffDisks = @(); kvp = ''; gsi = ''; heartbeat = '' }
+            $g = @{ name = [string]$vm.Name; id = [string]$vm.Id; state = [string]$vm.State; clustered = [bool]$vm.IsClustered; checkpoints = @(); diffDisks = @(); kvp = ''; gsi = ''; heartbeat = ''; memoryMB = [int64]([double]$vm.MemoryAssigned / 1MB) }
+            if ($g.memoryMB -le 0) { $g.memoryMB = [int64]([double]$vm.MemoryStartup / 1MB) }
             try { $g.checkpoints = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction Stop | ForEach-Object { [string]$_.Name }) } catch { }
             try { $g.diffDisks = @(Hyper-V\Get-VMHardDiskDrive -VM $vm | Where-Object { [string]$_.Path -match '\.avhdx?$' } | ForEach-Object { [string]$_.Path }) } catch { }
             try {

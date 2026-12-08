@@ -265,6 +265,9 @@ type hvCheckClusterGroup struct {
 	Type  string `json:"type"`
 	State string `json:"state"`
 	Owner string `json:"owner"`
+	// MemoryMB is the VM's memory from its owner's read (0 when not read),
+	// so the live migration test can pick a small VM.
+	MemoryMB int64 `json:"memoryMB,omitempty"`
 }
 
 type hvCheckClusterCSV struct {
