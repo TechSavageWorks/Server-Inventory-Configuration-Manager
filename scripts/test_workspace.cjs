@@ -2052,7 +2052,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='true');
   assert.deepEqual(f.uiCalls,[{theme:'dark'}]);assert.equal(f.state.ui.theme,'dark');
   await f.page.locator('#statusLight').click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
-  assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);assert.equal(await f.page.locator('#statusDark').getAttribute('aria-pressed'),'false');
+  await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='false');assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);
  }finally{await f.close();}});
  await check('A VMware VM a plan cut over opens its new VM\'s console and its plan row from Discovery',async()=>{const f=await fixture(browser);try{
   const id='0f0e0d0c-1111-2222-3333-444455556666';
