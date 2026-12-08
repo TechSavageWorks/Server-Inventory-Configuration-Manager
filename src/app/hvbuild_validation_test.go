@@ -399,3 +399,20 @@ func TestValidationGroupedFailuresStayFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestValidationFailedTestWithOnlyWarningsStillBlocks(t *testing.T) {
+	report := strings.Replace(hvValFixture, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="warn">Warning</div>`, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="error">Failed</div>`, 1)
+	findings := hvValJudge(hvValParse(report), hvValFixtureContext())
+	blocked := false
+	for _, finding := range findings {
+		if finding.Level == hvValLevelFail && finding.Test == "Validate Software Update Levels" {
+			blocked = true
+		}
+	}
+	if !blocked {
+		t.Fatalf("a failed test with only warning messages must keep a blocking row: %+v", findings)
+	}
+	if reboot := hvValByKey(findings, "reboot"); len(reboot) != 1 || reboot[0].Level != hvValLevelWarn {
+		t.Fatalf("its warnings stay warnings: %+v", reboot)
+	}
+}

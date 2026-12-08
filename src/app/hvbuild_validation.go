@@ -449,6 +449,21 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 			}
 			continue
 		}
+		// A failed test whose messages are only warnings still fails: keep a
+		// row for the test itself so the failure blocks the join, unless every
+		// message is one that is expected before the join.
+		if test.Result == hvValFailed {
+			accounted := false
+			for _, message := range problems {
+				if message.Level == hvValLevelFail || hvValCLIUSRRe.MatchString(message.Text) || hvValNotMemberRe.MatchString(message.Text) {
+					accounted = true
+					break
+				}
+			}
+			if !accounted {
+				queue = append(queue, pending{key: "test:" + test.Name, test: test})
+			}
+		}
 		for _, message := range problems {
 			key := ""
 			text := message.Text
