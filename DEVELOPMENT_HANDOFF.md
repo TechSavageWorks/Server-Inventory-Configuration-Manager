@@ -1,3 +1,7 @@
+## Release preparation for 3.5.23
+
+Build Hyper-V hosts: Validate the cluster keeps Microsoft's levels (needs fixing, warning, expected before join), names each test and node with a link to its section, groups repeated findings and gates later steps only on real failures (#641, rule 192). Not field-validated beyond HV-HOST03's report.
+
 ## Release preparation for 3.5.22
 
 Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
