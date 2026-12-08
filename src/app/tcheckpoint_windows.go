@@ -90,6 +90,7 @@ func (a *application) checkpointBeforeFixup(name, hyperVID, host string) {
 	record := tcRecord{VM: name, HyperVID: hyperVID, Host: host, Name: tcFixupName, Why: "fix-up", Created: now, RemoveAfter: now.Add(time.Duration(a.tcHours()) * time.Hour)}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	ctx = hvRemoteWithPurpose(ctx, "Taking the checkpoint of "+name+" on {host} through PowerShell remoting.")
 	lines, err := a.tcRun(ctx, host, hyperVID, name, tcTakeScript(record), func(text string) { a.vmwareLogFor(name, "%s", text) })
 	id, _ := tcParseKept(lines)
 	if err != nil || id == "" {
@@ -202,6 +203,21 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 		script = tcRollbackScript(record)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tcRemoveLimit)
+	if manual {
+		ctx = hvRemoteWithPurpose(ctx, "Removing the checkpoint of "+record.VM+" on {host} through PowerShell remoting.")
+	} else {
+		ctx = hvRemoteWithPurpose(ctx, vmBackgroundLine("checkpoint clean-up", "removing the checkpoint of "+record.VM+" on {host} ("+why+")."))
+	}
+	// A VM no host has any more leaves nothing to remove: close the record
+	// rather than keep failing on the host it was recorded on.
+	if nowhere, where := a.tcVMNowhere(ctx, record); nowhere {
+		cancel()
+		store.End(id, func(r *tcRecord) {
+			r.State, r.Hold, r.Note = tcStateGone, "", "Already gone: no Hyper-V host has this VM any more ("+where+")."
+		})
+		log(fmt.Sprintf("The checkpoint %q needs no removal: no Hyper-V host has %s any more (%s).", tcLabel(record.Name), record.VM, where))
+		return nil
+	}
 	lines, err := a.tcRun(ctx, record.Host, record.HyperVID, record.VM, script, log)
 	cancel()
 	outcome := tcOutcome(lines)
@@ -233,6 +249,7 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 	for {
 		time.Sleep(tcMergeEvery)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx = hvRemoteWithPurpose(ctx, vmBackgroundLine("checkpoint clean-up", "checking how far the merge of "+record.VM+"'s checkpoint is on {host}."))
 		lines, err := a.tcRun(ctx, record.Host, record.HyperVID, record.VM, tcMergeScript(record), nil)
 		cancel()
 		state, ok := tcParseMerge(lines)
@@ -303,7 +320,25 @@ func (a *application) tcScanComputers() []string {
 		remote = append(remote, vmOwnerUpNodes(info.Nodes)...)
 	}
 	a.mu.Unlock()
-	return a.vmOwnerNormalize(vmOwnerCandidates(self, local, remote))
+	return a.vmOwnerNormalize(vmOwnerCandidates(self, local, remote, a.tcLearnedHosts()))
+}
+
+// tcLearnedHosts are the hosts kept checkpoint records name and the
+// cluster nodes the last scan reported, so an admin computer that is no
+// cluster member, with no host connected, still reads every node a VM may
+// have moved to (rule 184).
+func (a *application) tcLearnedHosts() []string {
+	out := []string{}
+	store := a.tcStoreNow()
+	for _, r := range store.List() {
+		if tcKeptState(r.State) && strings.TrimSpace(r.Host) != "" {
+			out = append(out, r.Host)
+		}
+	}
+	if view := store.Scan(); view != nil {
+		out = append(out, view.Nodes...)
+	}
+	return out
 }
 
 // tcKnownVMs maps the Hyper-V IDs of the VMs this application made to
@@ -341,30 +376,61 @@ func (a *application) tcKnownVMs() map[string]string {
 	return known
 }
 
-// tcReadComputers runs the read-only scan on each computer.
+// tcReadComputers runs the read-only scan on each computer at once, then
+// on any cluster node the answers name that was not read yet.
 func (a *application) tcReadComputers(ctx context.Context, computers []string) ([]tcScanAnswer, map[string]string) {
 	answers := []tcScanAnswer{}
 	errs := map[string]string{}
-	for _, node := range computers {
-		name := node
-		if name == "" {
-			name = a.computerName
+	read := map[string]bool{}
+	for round := 0; round < 2 && len(computers) > 0; round++ {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, node := range computers {
+			read[strings.ToLower(a.vmOwnerLocal(node))] = true
+			wg.Add(1)
+			go func(node string) {
+				defer wg.Done()
+				name := node
+				if name == "" {
+					name = a.computerName
+				}
+				ctx, cancel := context.WithTimeout(hvRemoteWithPurpose(ctx, vmBackgroundLine("checkpoint scan", "reading the checkpoints on {host}.")), tcScanLimit)
+				lines, err := a.runHostScript(ctx, node, tcScanScript(a.guestOfflineReport(node)))
+				cancel()
+				answer, ok := tcParseScan(lines)
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case ok:
+					if answer.Computer == "" {
+						answer.Computer = name
+					}
+					answers = append(answers, answer)
+				case err != nil:
+					errs[name] = err.Error()
+				default:
+					errs[name] = "the host gave no answer"
+				}
+			}(node)
 		}
-		ctx, cancel := context.WithTimeout(ctx, tcScanLimit)
-		lines, err := a.runHostScript(ctx, node, tcScanScript(a.guestOfflineReport(node)))
-		cancel()
-		answer, ok := tcParseScan(lines)
-		switch {
-		case ok:
-			if answer.Computer == "" {
-				answer.Computer = name
+		wg.Wait()
+		next := []string{}
+		for _, answer := range answers {
+			for _, node := range answer.Nodes {
+				local := a.vmOwnerLocal(node)
+				already := read[strings.ToLower(local)]
+				for _, other := range answers {
+					if mbSameNode(other.Computer, node) {
+						already = true
+					}
+				}
+				if !already {
+					read[strings.ToLower(local)] = true
+					next = append(next, local)
+				}
 			}
-			answers = append(answers, answer)
-		case err != nil:
-			errs[name] = err.Error()
-		default:
-			errs[name] = "the host gave no answer"
 		}
+		computers = next
 	}
 	return answers, errs
 }
@@ -429,6 +495,7 @@ func (a *application) tcRestore(id string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		a.vmwareLogFor(record.VM, "Going back to the checkpoint %q.", tcLabel(record.Name))
+		ctx = hvRemoteWithPurpose(ctx, "Going back to the checkpoint of "+record.VM+" on {host} through PowerShell remoting.")
 		lines, err := a.tcRun(ctx, record.Host, record.HyperVID, record.VM, tcRestoreScript(record), func(text string) { a.vmwareLogFor(record.VM, "%s", text) })
 		outcome := tcOutcome(lines)
 		now := time.Now().UTC()
@@ -565,4 +632,29 @@ func (a *application) runTargetCheckpoints() {
 		a.removeDueCheckpoints()
 		a.kicks.Wait(waitKickKey(tcKickSweep, ""), tcSweepEvery)
 	}
+}
+
+// tcVMNowhere asks every host this application knows whether it holds the
+// record's VM. It answers true only when every host answered and none has
+// it, with the hosts asked.
+func (a *application) tcVMNowhere(ctx context.Context, r tcRecord) (bool, string) {
+	if r.HyperVID == "" {
+		return false, ""
+	}
+	candidates := a.vmOwnerNormalize(vmOwnerCandidates([]string{a.vmOwnerLocal(r.Host)}, a.tcScanComputers()))
+	ctx = hvRemoteLookupPurpose(ctx, r.VM)
+	result, err := vmOwnerResolve(ctx, r.VM, candidates, func(ctx context.Context, node string) ([]string, error) {
+		return a.runHostScript(ctx, node, vmOwnerScript(r.HyperVID, a.guestOfflineReport(node)))
+	})
+	if err != nil || result.Found || len(result.Failures) > 0 || result.Answered == 0 {
+		return false, ""
+	}
+	names := []string{}
+	for _, c := range candidates {
+		if c == "" {
+			c = a.computerName
+		}
+		names = append(names, c)
+	}
+	return true, strings.Join(names, ", ")
 }

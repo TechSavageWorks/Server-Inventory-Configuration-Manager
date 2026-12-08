@@ -68,6 +68,9 @@ func (a *application) renameAfterWindows() {
 	}
 }
 
+// mbOldVMFailures says each server's failure once (rule 187).
+var mbOldVMFailures vmOnceLog
+
 // recheckOldVMs reads the old VMs that are due (all cut-over ones with
 // force) of every plan whose vSphere server this application holds a
 // sign-in to, in any Discovery tab, and records what they look like now.
@@ -94,7 +97,12 @@ func (a *application) recheckOldVMs(force bool) {
 	for _, key := range order {
 		due := byServer[key]
 		if _, err := a.readPlanOldVMs(runner, due); err != nil {
-			a.vmwareLog("Plan: the old VMs on %s could not be read again: %v", due[0].Server, err)
+			text := oldVMReadFailureText(due[0].Server, errors.Is(err, errMBOldVMNoSignIn), err)
+			if mbOldVMFailures.Say(key, text) {
+				a.vmwareLog("%s", text)
+			}
+		} else {
+			mbOldVMFailures.Clear(key)
 		}
 	}
 }

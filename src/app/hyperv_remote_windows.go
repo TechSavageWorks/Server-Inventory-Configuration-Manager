@@ -123,7 +123,7 @@ func (a *application) runHVRemote(ctx context.Context, host, user, password, mod
 		if err := os.WriteFile(body, []byte(scriptBody), 0600); err != nil {
 			return err
 		}
-		arguments = append(arguments, "-ScriptPath", body)
+		arguments = append(arguments, "-ScriptPath", body, "-Purpose", hvRemotePurpose(ctx, host, scriptBody))
 	}
 	if user != "" {
 		arguments = append(arguments, "-CredentialFromInput")
