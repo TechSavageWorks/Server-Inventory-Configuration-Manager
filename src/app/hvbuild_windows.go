@@ -240,8 +240,12 @@ type hvBuildRuntime struct {
 	ambiguous map[string][]hvBuildLayoutMatch
 	// checks is the plan's verification record (rule 99); verifying says a
 	// Verify runs now, for verifyStep.
-	checks       *hvCheckRecord
-	verifying    bool
+	checks    *hvCheckRecord
+	verifying bool
+	// rebuild holds the last rebuild checklist per ESXi host (rule 188)
+	// and rebuildMarks the items marked done outside the app.
+	rebuild      map[string]hvRebuildStatus
+	rebuildMarks *hvRebuildMarks
 	verifyCancel context.CancelFunc
 	verifyStep   string
 	// firstBoot holds answer ISO approvals, hash checks and controller
@@ -296,6 +300,8 @@ type hvBuildStateResponse struct {
 	// held; JoinUser the domain join account (rule 189). No password.
 	LocalHeld []string `json:"localHeld"`
 	JoinUser  string   `json:"joinUser,omitempty"`
+	// Rebuild is the last rebuild checklist per ESXi host (rule 188).
+	Rebuild map[string]hvRebuildStatus `json:"rebuild,omitempty"`
 }
 
 func (a *application) hvBuildRoot() string {
@@ -321,6 +327,12 @@ func (a *application) hvBuildStateLocked() *hvBuildStateResponse {
 	}
 	response.SourceHosts = []hvBuildSourceHost{}
 	response.FirstBoot = a.hvBuildFirstBootStateLocked()
+	if len(a.hvBuild.rebuild) > 0 {
+		response.Rebuild = map[string]hvRebuildStatus{}
+		for k, v := range a.hvBuild.rebuild {
+			response.Rebuild[k] = v
+		}
+	}
 	if r.plan != nil {
 		response.Revision = hvBuildRevision(*r.plan)
 		response.Steps = hvBuildSteps(*r.plan)
@@ -472,6 +484,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVBuildNetworkMap(response, request)
 	case "layout":
 		a.handleHVBuildLayout(response, request)
+	case "rebuild":
+		a.handleHVBuildRebuild(response, request)
 	case "verify":
 		a.handleHVCheckVerify(response, request)
 	case "verifystop":

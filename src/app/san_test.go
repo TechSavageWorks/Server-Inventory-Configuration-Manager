@@ -362,3 +362,26 @@ func TestSANPlanRefusesAConflictingHost(t *testing.T) {
 		t.Fatal("a host name taken by other initiators was accepted")
 	}
 }
+
+// TestConnectorAnswersCarryTheStateThePageReads guards the 3.5.17 field
+// failure: the page reads data.state, and the server sent "connectors", so
+// every read looked like nothing (empty drop-downs, no log, no array row).
+func TestConnectorAnswersCarryTheStateThePageReads(t *testing.T) {
+	m := newConnManager("", &connMemoryStore{})
+	data, err := json.Marshal(m.serve(context.Background(), "/api/san/state", connRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		State struct {
+			Switch []map[string]any `json:"switchVendors"`
+			Array  []map[string]any `json:"arrayVendors"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(data, &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.State.Switch) == 0 || len(page.State.Array) == 0 {
+		t.Fatalf("the page would get no vendor lists from %s", data)
+	}
+}

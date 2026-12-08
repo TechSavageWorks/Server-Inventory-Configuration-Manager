@@ -413,6 +413,15 @@ function demoBuildSteps(plan){
  });
 }
 on(/^\/api\/hvbuild\/([a-z]+)$/,function(q){var a=q.match[1],hb=V.hvBuild,d=q.data;if(a==='checkall'){a='preview';}
+ if(a==='rebuild'){var esx=String(d.node||''),marks=hb.rebuildMarks=hb.rebuildMarks||{},k=esx+'|'+d.item;
+  if(d.action==='mark'){marks[k]={by:'EXAMPLE\\admin',at:iso(),note:String(d.note||'').slice(0,300)};}if(d.action==='unmark'){delete marks[k];}
+  var lay=(hb.plan&&hb.plan.layouts||[]).filter(function(l){return l.host===esx;})[0];
+  // The demo host is still on ESXi: its layout and checkpoints may be done, the rest is still to do.
+  var found={layout:lay?'Saved in this plan.':'',checkpoints:'No migrated VM keeps a checkpoint of this application (read every Hyper-V node).'};
+  var todo={move:'VMs still on it: APP03, FILE02.',layout:'Not saved in this plan yet.',vcenter:'vCenter vc01.example.com lists '+esx+'.',windows:(esx||'The host')+' does not answer as Windows yet.',domain:'It is not on Windows yet.',read:'Not read by Read nodes yet.'};
+  var items=['move','layout','checkpoints','vcenter','windows','domain','read'].map(function(id){var m=marks[esx+'|'+id];if(found[id]){return {id:id,state:'done',evidence:found[id]};}
+   if(m){return {id:id,state:'marked',evidence:'Marked done outside the app by '+m.by+' '+m.at.slice(0,16).replace('T',' ')+(m.note?': '+m.note:'')+'.',mark:m,conflict:todo[id]};}return {id:id,state:'todo',evidence:todo[id]};});
+  var st={esxi:esx,at:iso(),items:items,windows:false,facts:{address:'192.0.2.34'}};hb.rebuild=hb.rebuild||{};hb.rebuild[esx.toLowerCase()]=st;hb.serial++;return J(200,{ok:true,status:st});}
  if(a==='suggest'){
   if(d.existing&&!hb.existing){return bad('Read the existing Hyper-V cluster or host first.');}
   var draft=clone(d.existing?D.hvBuildAdopted[hb.existing.kind]:D.hvBuildPlan);
