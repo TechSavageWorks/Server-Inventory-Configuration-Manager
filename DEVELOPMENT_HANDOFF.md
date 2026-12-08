@@ -1,3 +1,7 @@
+## New Hyper-V node not in the domain yet (unreleased, AGENTS rule 189)
+
+Build Hyper-V hosts reads a workgroup node at its temporary address with its local administrator account, adds and later removes exactly that address in this computer's WinRM TrustedHosts through approved steps, and joins it to the domain with `domainjoin:<node>` after SRV, name and clock checks. No offline-join blob is reused (rule 98 always deletes the djoin data). Tests: `go test -run Workgroup ./src/app`, workspace check "a node not in the domain yet". Not field-validated: NTLM over WinRM to a real Windows Server 2025 workgroup server (VMHOST003 at MCHC), the checks there, and the join with a rename and restart.
+
 ## Host health checks (unreleased, AGENTS rule 190)
 
 Build Hyper-V hosts' built-in checks read, without changing anything, cluster VMs and duplicates, checkpoints and differencing disks, guest integration services, TCP 445 and 135 between the computers, leftover SMB sessions and temporary shares (and the error 1219 pattern), services running as a person's account, the backup agent and endpoint protection (information only). Tests: `hvcheck_health_test.go`. Not field-validated on a real cluster.
