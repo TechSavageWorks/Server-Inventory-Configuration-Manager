@@ -1,0 +1,112 @@
+//go:build windows
+
+package main
+
+// Start the receiver on the new computer from Replicate servers (2026-12-08,
+// owner: "replicate server has a set up receiver button that then jumps to
+// an other tool. seems confusing"; AGENTS rule 200). The job editor's
+// "Another computer" target posts the computer, its folder and an optional
+// account here; Install-ReplicationAgent.ps1 (Receiver mode) sends this
+// program through PowerShell remoting and runs its own
+// --receiver-service-install there. The answer fills the job's receiver
+// (address, thumbprint, pairing code) so nothing is typed or copied by hand.
+// The account is used for this request only; the pairing code goes back to
+// the page only and is never logged or saved.
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+)
+
+func (a *application) handleReplReceiverPush(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Computer string `json:"computer"`
+		Folder   string `json:"folder"`
+		Port     int    `json:"port"`
+		User     string `json:"user"`
+		Password string `json:"password"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	defer func() { input.Password = "" }()
+	hosts, err := replSplitHosts(input.Computer)
+	if err != nil || len(hosts) != 1 {
+		a.replFail(response, http.StatusBadRequest, "Type the new computer's name.")
+		return
+	}
+	host := hosts[0]
+	folder := strings.TrimSpace(input.Folder)
+	// An empty folder lets the new computer keep the copies in Received on
+	// the drive its Windows runs from (rule 199), so nothing is typed.
+	if why := vmReceiverInstallFolderProblem(folder); folder != "" && why != "" {
+		a.replFail(response, http.StatusBadRequest, "The folder was not accepted: "+why+".")
+		return
+	}
+	port := input.Port
+	if port == 0 {
+		port = vmReceiverDefaultPort
+	}
+	if port < 1024 || port > 65535 {
+		a.replFail(response, http.StatusBadRequest, "Choose a receiver port from 1024 to 65535.")
+		return
+	}
+	user := strings.TrimSpace(input.User)
+	if user != "" && input.Password == "" {
+		a.replFail(response, http.StatusBadRequest, "Type the account's password, or choose My current sign-in.")
+		return
+	}
+	if !a.beginCriticalOperation() {
+		a.replFail(response, http.StatusConflict, "An update is being installed.")
+		return
+	}
+	defer a.endCriticalOperation()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	a.replLog(host + ": starting the receiver through PowerShell remoting.")
+	lines := []string{}
+	log := func(line string) {
+		a.replLog(line)
+		lines = append(lines, line)
+	}
+	extra := []string{}
+	if folder != "" {
+		extra = append(extra, "-ReceiverFolder", folder)
+	}
+	reply, err := a.replAgentScript(ctx, "Receiver", host, user, input.Password, port, log, extra...)
+	if err != nil {
+		a.replLog(host + ": the receiver was not started: " + err.Error())
+		writeUserError(response, http.StatusBadGateway, &userMsg{
+			Say:     "The receiver was not started on " + host + ".",
+			Do:      "Check that PowerShell remoting answers on it and that the account is an administrator there, then try again.",
+			Details: err.Error() + "\n" + strings.Join(lines, "\n"),
+		})
+		return
+	}
+	address := host
+	if len(reply.Addresses) > 0 && !strings.Contains(host, ".") {
+		// The name typed may not resolve from every server; its own
+		// default-route address does.
+		address = reply.Addresses[0]
+	}
+	if reply.Port == 0 {
+		reply.Port = port
+	}
+	a.replLog(host + ": the receiver is running and ready for the job.")
+	writeJSON(response, http.StatusOK, map[string]any{
+		"ok":         true,
+		"computer":   reply.Computer,
+		"address":    address,
+		"addresses":  reply.Addresses,
+		"port":       reply.Port,
+		"folder":     reply.Folder,
+		"thumbprint": reply.Thumbprint,
+		"code":       reply.Code,
+	})
+	reply.Code = ""
+}

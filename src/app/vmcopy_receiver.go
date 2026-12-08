@@ -220,9 +220,13 @@ type vmReceiverSession struct {
 	// A rescan rebuilds the record from the target's content in the
 	// background; chunks are refused until it ends.
 	rescanning bool
-	rescanDone int
-	rescanErr  string
-	rescanned  bool
+	// rescanStop ends a running rescan and rescanEnded closes when it has
+	// ended, so the same sender can take its own session over.
+	rescanStop  context.CancelFunc
+	rescanEnded chan struct{}
+	rescanDone  int
+	rescanErr   string
+	rescanned   bool
 
 	// Progress for the Receive panel. The sender's address is shown so the
 	// operator can see who is connected; nothing secret is kept.
@@ -598,6 +602,8 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	key := strings.ToLower(body.Name)
+	stoppedRescan := false
+retry:
 	r.mu.Lock()
 	if reason, held := r.holds[key]; held {
 		r.mu.Unlock()
@@ -610,6 +616,20 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 		// take over, resuming from the saved record.
 		if old := r.sessions[id]; old != nil && old.mu.TryLock() {
 			own := body.Owner != "" && body.Owner == old.owner
+			if own && old.rescanning && old.rescanStop != nil && !stoppedRescan {
+				// The same job started its round again (its last round was
+				// stopped): end the old rescan, wait for it, then take over.
+				stop, ended := old.rescanStop, old.rescanEnded
+				old.mu.Unlock()
+				r.mu.Unlock()
+				stop()
+				select {
+				case <-ended:
+				case <-time.After(30 * time.Second):
+				}
+				stoppedRescan = true
+				goto retry
+			}
 			if (own || time.Since(old.seen) > 2*time.Minute) && !old.rescanning {
 				old.sink.Close()
 				old.progress.Error = "the sender stopped answering; another sender took over"
@@ -685,6 +705,16 @@ claim:
 	}
 	session.progress = vmTransfer{ID: id, Kind: "receive", Label: body.Name, Source: body.Source, Target: body.Name, Peer: peer, Size: body.Size,
 		Chunks: len(state.Hashes), Pass: state.Passes + 1, Started: time.Now(), State: "running"}
+	if body.Rescan && !raw && state.Passes == 0 {
+		// A copy this receiver has never finished was written only by
+		// rounds through its own record, and no VM can have run from it,
+		// so the record already matches the file: comparing a large
+		// disk chunk by chunk would only cost time (2026-12-08: a 2.2 TB
+		// first copy rescanned for longer than the sender waits).
+		body.Rescan = false
+		session.rescanned = true
+		r.log(fmt.Sprintf("%s has never been copied whole; its record already matches the file, so it is not compared again.", body.Name))
+	}
 	if body.Rescan {
 		rescanner, ok := sink.(vmRescanner)
 		if !ok {
@@ -696,8 +726,12 @@ claim:
 			return
 		}
 		session.rescanning = true
+		rescanCtx, stop := context.WithCancel(context.Background())
+		session.rescanStop, session.rescanEnded = stop, make(chan struct{})
 		go func() {
-			err := rescanner.Rescan(context.Background(), func(done, total int) {
+			defer close(session.rescanEnded)
+			defer stop()
+			err := rescanner.Rescan(rescanCtx, func(done, total int) {
 				session.mu.Lock()
 				session.rescanDone, session.seen = done, time.Now()
 				session.mu.Unlock()

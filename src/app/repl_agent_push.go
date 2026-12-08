@@ -29,6 +29,11 @@ type replAgentScriptReply struct {
 	Port    int    `json:"port"`
 	Paired  bool   `json:"paired"`
 	Version string `json:"version"`
+	// A receiver started by Receiver mode (rule 200). Code is its pairing
+	// code; it is never logged.
+	Code      string   `json:"code"`
+	Folder    string   `json:"folder"`
+	Addresses []string `json:"addresses"`
 }
 
 // replAgentScriptArguments builds the PowerShell command line. It never
@@ -50,6 +55,12 @@ func replParseAgentAnswer(text string) (replAgentScriptReply, error) {
 			reply.Error = "the setup failed without saying why"
 		}
 		return reply, errors.New(strings.TrimRight(reply.Error, ". "))
+	}
+	if reply.Code != "" {
+		if vmNormalizeThumbprint(reply.Thumbprint) == "" || len(vmNormalizePairingCode(reply.Code)) != 20 {
+			return reply, errors.New("the receiver did not report a valid certificate thumbprint and pairing code")
+		}
+		return reply, nil
 	}
 	if reply.Key != "" || reply.Thumbprint != "" {
 		if reply.Key == "" || vmNormalizeThumbprint(reply.Thumbprint) == "" {

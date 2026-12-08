@@ -53,6 +53,12 @@ func (o *lcWindowsOps) JobCutDone() (bool, error) {
 }
 
 func (o *lcWindowsOps) Cutover() error {
+	// A last copy made before this cutover (a rehearsal while the old
+	// server's applications still ran) is not the last copy: the drives are
+	// copied again once the old server's final round has finished.
+	for _, letter := range o.letters() {
+		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	j, err := o.status(ctx)
 	if err == nil && j.Spec.ShutdownAfterCutover {

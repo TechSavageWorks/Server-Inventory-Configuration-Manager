@@ -59,7 +59,18 @@ No administrative share, remote SCM, WMI process start, scheduled task,
 CredSSP, encoded command or TrustedHosts change is used. On the server,
 EDR sees `wsmprovhost.exe` start `SIMM-Agent.exe --agent-install`, which
 installs the service. Linux servers are installed over SSH (pinned host
-key, `sudo -S`). Local setup still works:
+key, `sudo -S`).
+
+**Start the receiver on it** in a replication job's editor (the target is
+another computer) uses the same script with `-Mode Receiver` and the same
+remoting, staging and checks; the copy then runs its own
+`--receiver-service-install --port N [--folder <path>]`, which installs the
+receiver service `SIMMReceiver` through that computer's own service manager,
+keeps its certificate and pairing code sealed with machine DPAPI and adds its
+two fixed-name firewall rules. The pairing code comes back only on the
+`@@AGENT@@` line and is never logged.
+
+Local setup still works:
 copy the EXE, run `--agent-install` as administrator, then **Add an
 existing agent**.
 
