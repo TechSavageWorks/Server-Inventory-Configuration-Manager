@@ -25,7 +25,7 @@ func TestHVBuildDraftsRecommendedHostSettingsAsSuggestions(t *testing.T) {
 	}
 	// A plan saved before these settings existed leaves them as they are.
 	old := drafted
-	old.Settings.EnhancedSession, old.Settings.NumaSpanning, old.Settings.PowerPlan = "", "", ""
+	old.Settings.EnhancedSession, old.Settings.NumaSpanning, old.Settings.PowerPlan, old.Settings.RemoteDesktop = "", "", "", ""
 	old.Nodes[0].Name = "HV1.example.com"
 	old.Nodes[0].Switches = map[string][]string{}
 	checked, err := hvBuildCheckPlan(old)
@@ -33,7 +33,7 @@ func TestHVBuildDraftsRecommendedHostSettingsAsSuggestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := hvBuildHostSettingsScript(checked, "HV1.example.com")
-	for _, word := range []string{"EnableEnhancedSessionMode", "NumaSpanningEnabled", "powercfg", "MacAddressMinimum"} {
+	for _, word := range []string{"EnableEnhancedSessionMode", "NumaSpanningEnabled", "powercfg", "MacAddressMinimum", "fDenyTSConnections", "RemoteDesktop-UserMode"} {
 		if strings.Contains(script, word) {
 			t.Fatalf("an old plan must not change %s:\n%s", word, script)
 		}
@@ -213,5 +213,61 @@ func TestHVBuildRecognisesTheESXiHostAlreadyRebuilt(t *testing.T) {
 	}
 	if len(plan.Nodes) != len(drafted.Nodes) {
 		t.Fatalf("no match must keep every node: %d of %d", len(plan.Nodes), len(drafted.Nodes))
+	}
+}
+
+func TestHVBuildHostSettingsTurnOnRemoteDesktopOnly(t *testing.T) {
+	if hvBuildRecommendedSettings().RemoteDesktop != "on" {
+		t.Fatal("new plans turn Remote Desktop on")
+	}
+	plan := hvBuildPlan{Name: "Prod", Settings: hvBuildRecommendedSettings(), Nodes: []hvBuildNode{{Name: "HV1.example.com"}}, Switches: []hvBuildSwitch{{Name: "SET", ManagementOS: true}}}
+	checked, err := hvBuildCheckPlan(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := hvBuildScript(checked, "hostsettings", "HV1.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"-Name 'fDenyTSConnections' -Value 0", "-Name 'UserAuthentication' -Value 1", "Enable-NetFirewallRule -Name $names", "'RemoteDesktop-UserMode-In-TCP', 'RemoteDesktop-UserMode-In-UDP'", "Met 'Remote Desktop is on"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script lacks %q", want)
+		}
+	}
+	for _, never := range []string{"-Value 1 -ErrorAction Stop } }\nif ($nla", "Disable-NetFirewallRule", "New-NetFirewallRule", "Restart-Service", "Restart-Computer"} {
+		if strings.Contains(hvBuildRemoteDesktopScript, never) {
+			t.Fatalf("Remote Desktop must never %q", never)
+		}
+	}
+	if !strings.Contains(hvBuildSettingsSummary(checked), "Remote Desktop on") {
+		t.Fatalf("summary = %s", hvBuildSettingsSummary(checked))
+	}
+	for _, value := range []string{"off", "maybe", ""} {
+		p := plan
+		p.Settings.RemoteDesktop = value
+		c, err := hvBuildCheckPlan(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Settings.RemoteDesktop != "" {
+			t.Fatalf("%q must leave Remote Desktop as it is, not %q", value, c.Settings.RemoteDesktop)
+		}
+	}
+}
+
+func TestHVBuildSavedPlansGetRemoteDesktopSuggestedUnlessChosen(t *testing.T) {
+	old := hvBuildPlan{Name: "Prod", Suggested: []string{"set:powerPlan"}}
+	if !hvBuildSuggestRemoteDesktop(&old) || old.Settings.RemoteDesktop != "on" {
+		t.Fatalf("a plan saved before Remote Desktop should get the suggested on: %+v", old.Settings)
+	}
+	if got := strings.Join(old.Suggested, ","); got != "set:powerPlan,set:remoteDesktop" {
+		t.Fatalf("suggested keys = %s", got)
+	}
+	if hvBuildSuggestRemoteDesktop(&old) {
+		t.Fatal("a second call should change nothing")
+	}
+	chosen := hvBuildPlan{Name: "Prod", Suggested: []string{"!set:remoteDesktop"}}
+	if hvBuildSuggestRemoteDesktop(&chosen) || chosen.Settings.RemoteDesktop != "" {
+		t.Fatal("Leave as it is, chosen by the operator, must stay")
 	}
 }

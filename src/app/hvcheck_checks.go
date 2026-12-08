@@ -878,6 +878,7 @@ func hvCheckHostSettingList(plan hvBuildSettings, host *hvCheckHost, ref *hvChec
 		{"NUMA spanning", pick(plan.NumaSpanning, r.NUMASpanning), host.NUMASpanning},
 		{"Enhanced session mode policy", pick(plan.EnhancedSession, r.EnhancedSession), host.EnhancedSession},
 		{"Power plan", power, hvCheckPowerText(host.PowerPlan)},
+		{"Remote Desktop", pick(plan.RemoteDesktop, r.RemoteDesktop), host.RemoteDesktop},
 	}
 }
 
