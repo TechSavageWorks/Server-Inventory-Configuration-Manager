@@ -1,10 +1,12 @@
 param(
     [Parameter(Mandatory = $true)][string]$Target,
-    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver')][string]$Mode,
     [string]$AgentPath = '',
+    [string]$ReceiverFolder = '',
     [ValidateRange(1024, 65535)][int]$Port = 44390,
     [Parameter(Mandatory = $true)][string]$AgentFolder,
     [Parameter(Mandatory = $true)][string]$AgentExe,
+    [string]$AppVersion = '',
     [switch]$InputFromStdin
 )
 
@@ -23,10 +25,18 @@ param(
 # no administrative share, remote service manager, WMI process start,
 # scheduled task, credential delegation or encoded command is used, and no
 # TrustedHosts setting is changed. The staging folder is always removed.
+# An agent already installed at this version or newer is not reinstalled:
+# its own --agent-pair gives it a new key for this console and keeps its
+# port, certificate and jobs (2026-12-08, owner: "i'd like auto detection
+# of installed agents"; AGENTS rule 202). An older one is upgraded.
 # The account arrives as one JSON line on standard input {"user","password"},
 # never on a command line. An empty account uses this Windows account.
 # The agent key goes back only on the line starting @@AGENT@@, which the
 # application reads and never logs.
+# Receiver mode (AGENTS rule 200) sends the same program the same way and
+# runs its --receiver-service-install, which installs the disk receiver
+# service on that computer; its certificate thumbprint and pairing code go
+# back on the @@AGENT@@ line only.
 # Compatible with Windows PowerShell 3.0 and later.
 
 $ErrorActionPreference = 'Stop'
@@ -64,11 +74,12 @@ function Get-Sha256([string]$Path) {
 
 if ($Target -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$') { Write-Line 'The server name is not valid.'; exit 3 }
 if ($AgentFolder -notmatch '^[A-Za-z0-9 ]{1,100}$' -or $AgentExe -notmatch '^[A-Za-z0-9.\-]{1,60}\.exe$') { Write-Line 'The agent names are not valid.'; exit 3 }
-if ($Mode -eq 'Install' -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
+if ($Mode -eq 'Receiver' -and $ReceiverFolder -and ($ReceiverFolder -notmatch '^[A-Za-z]:[\x5c][^\x00-\x1f<>"|?*]{1,240}$' -or $ReceiverFolder -match '\.\.')) { Write-Line 'The receiver folder is not valid.'; exit 3 }
+if ($Mode -ne 'Uninstall' -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
 
 # Runs on the server: checks the account and makes the staging folder.
 $prepare = {
-    param([string]$RunId)
+    param([string]$RunId, [string]$Folder, [string]$Exe)
     $ErrorActionPreference = 'Stop'
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $admin = (New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -90,8 +101,21 @@ $prepare = {
         if (Test-Path -LiteralPath $run) { throw 'The staging folder already exists on the server.' }
         New-Item -ItemType Directory -Path $run -Force | Out-Null
     }
+    # An agent already installed here: its version, port and service state.
+    $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
+    $existing = @{ present = $false; version = ''; port = 0; running = $false }
+    if ($Folder -and (Test-Path -LiteralPath $program -PathType Leaf)) {
+        $existing.present = $true
+        try { $existing.version = [string](Get-Item -LiteralPath $program).VersionInfo.ProductVersion } catch { }
+        try {
+            $settings = Join-Path (Join-Path $env:ProgramData $Folder) 'agent.json'
+            if (Test-Path -LiteralPath $settings) { $existing.port = [int](ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($settings))).port }
+        } catch { }
+        try { $existing.running = ((Get-Service -Name 'SIMMReplicationAgent' -ErrorAction Stop).Status -eq 'Running') } catch { }
+    }
     return @{
         computer = [string]$env:COMPUTERNAME
+        existing = $existing
         admin = [bool]$admin
         is64 = [Environment]::Is64BitOperatingSystem
         programFiles = [string]$env:ProgramFiles
@@ -107,7 +131,7 @@ $append = {
 
 # Checks the copy, then runs the agent's own local setup on the server.
 $install = {
-    param([string]$Path, [string]$Hash, [string]$Signer, [int]$Port)
+    param([string]$Path, [string]$Hash, [string]$Signer, [string[]]$Arguments)
     $ErrorActionPreference = 'Stop'
     $stream = [IO.File]::OpenRead($Path)
     try { $found = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream))).Replace('-', '') }
@@ -122,12 +146,40 @@ $install = {
     $folder = Split-Path -Path $Path -Parent
     $out = Join-Path $folder 'setup-output.txt'
     $err = Join-Path $folder 'setup-errors.txt'
-    $process = Start-Process -FilePath $Path -ArgumentList @('--agent-install', '--port', [string]$Port) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $text = ''
     if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
     $errors = ''
     if (Test-Path -LiteralPath $err) { $errors = [IO.File]::ReadAllText($err) }
     return @{ exit = [int]$process.ExitCode; text = $text; errors = $errors }
+}
+
+# Gives the installed agent a new key with its own --agent-pair.
+$pair = {
+    param([string]$Folder, [string]$Exe, [string]$Run)
+    $ErrorActionPreference = 'Stop'
+    $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
+    $out = Join-Path $Run 'pair-output.txt'
+    $err = Join-Path $Run 'pair-errors.txt'
+    $process = Start-Process -FilePath $program -ArgumentList @('--agent-pair') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $text = ''
+    if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
+    $errors = ''
+    if (Test-Path -LiteralPath $err) { $errors = [IO.File]::ReadAllText($err) }
+    return @{ exit = [int]$process.ExitCode; text = $text; errors = $errors }
+}
+
+# True when the installed agent is this version or newer, so pairing it is
+# enough; anything that cannot be compared is reinstalled.
+function Test-InstalledIsCurrent([string]$Installed, [string]$Wanted) {
+    if (-not $Installed -or -not $Wanted) { return $false }
+    $a = $null; $b = $null
+    $installedBase = ($Installed -split '[-+ ]')[0]
+    $wantedBase = ($Wanted -split '[-+ ]')[0]
+    if ([Version]::TryParse($installedBase, [ref]$a) -and [Version]::TryParse($wantedBase, [ref]$b)) {
+        if ($a -ne $b) { return ($a -gt $b) }
+    }
+    return ($Installed -eq $Wanted)
 }
 
 $uninstall = {
@@ -188,9 +240,9 @@ try {
     $session = New-PSSession @sessionArguments
 
     $runId = ''
-    if ($Mode -eq 'Install') { $runId = [guid]::NewGuid().ToString('N') }
-    $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId) -ErrorAction Stop
-    if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. Installing the agent needs an administrator account there.') }
+    if ($Mode -ne 'Uninstall') { $runId = [guid]::NewGuid().ToString('N') }
+    $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId, $AgentFolder, $AgentExe) -ErrorAction Stop
+    if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. Installing needs an administrator account there.') }
     if (-not $info.is64) { throw ($Target + ' runs 32-bit Windows; the agent needs 64-bit Windows.') }
     $run = [string]$info.run
 
@@ -200,6 +252,33 @@ try {
         if ([int]$result.exit -ne 0) { throw ('The agent was not removed: ' + ([string]$result.text).Trim()) }
         Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; removed = [bool]$result.removed; computer = [string]$info.computer }))
         exit 0
+    }
+
+    $found = $info.existing
+    if ($Mode -eq 'Install' -and $found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion)) {
+        Write-Log ($Target + ': found the agent already installed (version ' + [string]$found.version + ', port ' + [int]$found.port + '); pairing it with this console without reinstalling.')
+        $result = Invoke-Command -Session $session -ScriptBlock $pair -ArgumentList @($AgentFolder, $AgentExe, $run) -ErrorAction Stop
+        if ([int]$result.exit -ne 0) {
+            $why = ([string]$result.errors).Trim()
+            if (-not $why) { $why = 'pairing ended with exit code ' + [int]$result.exit }
+            throw ('The agent was not paired: ' + $why)
+        }
+        $agentKey = ''; $thumbprint = ''; $agentPort = 0
+        foreach ($row in (([string]$result.text) -split "`r?`n")) {
+            if ($row -match '^\s*Agent key:\s*(\S+)\s*$') { $agentKey = $Matches[1] }
+            elseif ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $thumbprint = $Matches[1] }
+            elseif ($row -match '^\s*Agent port:\s*(\d+)\s*$') { $agentPort = [int]$Matches[1] }
+        }
+        $result = $null
+        if (-not $agentKey -or -not $thumbprint) { throw 'The agent was paired but did not report its key and certificate thumbprint.' }
+        Write-Log ($Target + ': the agent has a new key for this console. A console that used its old key must pair it again.')
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $agentPort; paired = $true; version = [string]$found.version }))
+        $agentKey = $null
+        exit 0
+    }
+    if ($found -and $found.present) {
+        Write-Log ($Target + ': found an agent already installed (version ' + [string]$found.version + '); updating it to ' + $AppVersion + '.')
+        if ([int]$found.port -ge 1024 -and [int]$found.port -le 65535) { $Port = [int]$found.port }
     }
 
     $hash = Get-Sha256 $AgentPath
@@ -226,12 +305,36 @@ try {
     finally { $reader.Dispose() }
 
     Write-Log ($Target + ': checking the copy and running the agent''s setup on the server.')
-    $result = Invoke-Command -Session $session -ScriptBlock $install -ArgumentList @($remotePath, $hash, $signer, $Port) -ErrorAction Stop
+    $arguments = @('--agent-install', '--port', [string]$Port)
+    if ($Mode -eq 'Receiver') {
+        $arguments = @('--receiver-service-install', '--port', [string]$Port)
+        # Start-Process joins its arguments with spaces, so a folder with a
+        # space is quoted (the folder check above refuses quote characters).
+        if ($ReceiverFolder) { $arguments += @('--folder', ('"' + $ReceiverFolder + '"')) }
+    }
+    $result = Invoke-Command -Session $session -ScriptBlock $install -ArgumentList @($remotePath, $hash, $signer, $arguments) -ErrorAction Stop
     $text = [string]$result.text
     if ([int]$result.exit -ne 0) {
         $why = ([string]$result.errors).Trim()
         if (-not $why) { $why = 'setup ended with exit code ' + [int]$result.exit }
+        if ($Mode -eq 'Receiver') { throw ('The receiver was not started: ' + $why) }
         throw ('The agent was not installed: ' + $why)
+    }
+    if ($Mode -eq 'Receiver') {
+        $reply = @{ ok = $true; computer = [string]$info.computer; addresses = @() }
+        foreach ($row in ($text -split "`r?`n")) {
+            if ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $reply.thumbprint = $Matches[1] }
+            elseif ($row -match '^\s*Pairing code:\s*(\S+)\s*$') { $reply.code = $Matches[1] }
+            elseif ($row -match '^\s*Port:\s*(\d+)\s*$') { $reply.port = [int]$Matches[1] }
+            elseif ($row -match '^\s*Folder:\s*(.+?)\s*$') { $reply.folder = $Matches[1] }
+            elseif ($row -match '^\s*Address:\s*(\S+)\s*$') { $reply.addresses += $Matches[1] }
+        }
+        $text = $null
+        if (-not $reply.thumbprint -or -not $reply.code) { throw 'The receiver started but did not report its certificate and pairing code.' }
+        Write-Log ($Target + ': the receiver service is installed and running.')
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject $reply))
+        $reply = $null
+        exit 0
     }
     $agentKey = ''
     $thumbprint = ''
@@ -242,7 +345,7 @@ try {
     $text = $null
     if (-not $agentKey -or -not $thumbprint) { throw 'The agent setup finished but did not report its key and certificate thumbprint.' }
     Write-Log ($Target + ': the agent service is installed and running.')
-    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer }))
+    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $Port }))
     $agentKey = $null
 }
 catch {

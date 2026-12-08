@@ -119,3 +119,36 @@ func TestRescanSendsOnlyWhatDiffersOnADiskThatHoldsData(t *testing.T) {
 		t.Fatalf("wrote %d bytes; only the 2 changed chunks should travel", target.written)
 	}
 }
+
+func TestRescanIsSkippedOnACopyNeverFinishedAndItsOwnerTakesOver(t *testing.T) {
+	// 2026-12-08: every round of a first copy asked the receiver to compare
+	// the whole (2.2 TB) copy, the round was stopped before that ended and
+	// the next was refused as "already being received". A copy never
+	// finished is not compared, and the same job takes over its session.
+	folder := t.TempDir()
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: folder}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	address := "127.0.0.1:" + strconv.Itoa(receiver.Port())
+	ctx := context.Background()
+	open := func() (*vmRemoteSink, error) {
+		sink, err := newVMRemoteSink(ctx, address, receiver.Thumbprint(), receiver.Code(), "server-disk0.vhdx")
+		if err != nil {
+			return nil, err
+		}
+		sink.Rescan, sink.Owner, sink.delay = true, "job-1", 10*time.Millisecond
+		_, _, err = sink.Open("source disk 0", 64<<20, 1<<20)
+		return sink, err
+	}
+	if _, err := open(); err != nil {
+		t.Fatalf("first open: %v", err)
+	}
+	// The round stopped without closing; the same job opens again at once.
+	second, err := open()
+	if err != nil {
+		t.Fatalf("the same job could not take its copy over: %v", err)
+	}
+	second.Close()
+}

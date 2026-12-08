@@ -1250,7 +1250,7 @@ function New-GhostCapture {
         $ifKey = Join-Path $tcpip $guid
         if (-not (Test-Path -LiteralPath $ifKey)) { continue }
         if ([int](Get-RegistryValue $ifKey 'EnableDHCP') -ne 0) { continue }
-        $ips = @(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' }
+        $ips = @(@(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' })
         $masks = @(Get-RegistryValue $ifKey 'SubnetMask')
         if ($ips.Count -eq 0) { continue }
         $addresses = @()

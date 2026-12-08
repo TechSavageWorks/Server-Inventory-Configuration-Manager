@@ -721,9 +721,17 @@ func (a *replAgent) Jobs() []replJobView {
 
 // Caller holds a.mu.
 func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
-	view := replJobView{Spec: job.spec, Status: job.status, HasCode: job.spec.Receiver.Code != ""}
+	// A change saved while a round runs is applied when the round ends;
+	// until then the editor shows it, so reopening Change never shows the
+	// old settings (2026-12-08: services and an untick seemed lost).
+	spec := job.spec
+	if job.pending != nil {
+		spec = *job.pending
+	}
+	view := replJobView{Spec: spec, Status: job.status, HasCode: spec.Receiver.Code != ""}
 	view.Spec.Receiver.Code = ""
-	view.Spec.StopServices = append([]string(nil), job.spec.StopServices...)
+	view.Spec.StopServices = append([]string(nil), spec.StopServices...)
+	view.Spec.Disks = append([]replDiskMap(nil), spec.Disks...)
 	view.Status.Disks = append([]replDiskStatus(nil), job.status.Disks...)
 	if !job.status.RecoveryPoint.IsZero() {
 		view.RPOSecond = int64(now.Sub(job.status.RecoveryPoint) / time.Second)
@@ -827,6 +835,11 @@ func (a *replAgent) applySpecLocked(existing *replJob, spec replJobSpec) {
 		existing.spec = spec
 		a.logLocked(existing, "Job created: %s.", replDescribeSpec(spec))
 	} else {
+		// Unticking "compare first" on a job that never finished a round
+		// also drops the rescan it asked for; ticking it asks for one.
+		if existing.status.Rounds == 0 && existing.spec.RescanFirst != spec.RescanFirst {
+			existing.status.RescanNext = spec.RescanFirst
+		}
 		existing.spec = spec
 		a.logLocked(existing, "Job changed: %s.", replDescribeSpec(spec))
 	}
@@ -1306,6 +1319,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			sink.Configure(spec.Compress, job.throttle, rescan)
 			if remote, ok := sink.(*vmRemoteSink); ok {
 				remote.Owner = spec.ID
+				// A rescan of a large disk takes minutes: its progress is
+				// activity, so the stall watch never stops a working rescan.
+				remote.RescanProgress = func(done, total int) { activity("rescanning") }
 				remote.Level = vmCompressFlateLevel(spec.CompressLevel)
 			}
 			if rescan {
@@ -1522,7 +1538,7 @@ func (a *replAgent) watchRound(roundCtx, ctx context.Context, stopRound context.
 			if phase == "finishing" || idle < replStallAfter {
 				continue
 			}
-			what := map[string]string{"opening": "taking the snapshots", "copying": "reading and sending the disks"}[phase]
+			what := map[string]string{"opening": "taking the snapshots", "copying": "reading and sending the disks", "rescanning": "the receiver compared its copy"}[phase]
 			if what == "" {
 				what = phase
 			}

@@ -81,12 +81,12 @@ func TestSwitchToCopyScriptOnlyUsesBuiltInBootTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.ToLower(string(data))
-	for _, bad := range []string{"recoveryenabled", "bootstatuspolicy", "vssadmin", "wmic", "-encodedcommand", "new-service", "register-scheduledtask", "invoke-wmimethod", "add-type", "cmd.exe", "bypass"} {
+	for _, bad := range []string{"recoveryenabled", "bootstatuspolicy", "vssadmin", "wmic", "-encodedcommand", "new-service", "register-scheduledtask", "invoke-wmimethod", "add-type", "cmd.exe", "bypass", "pnputil", "install-"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("Switch-ToCopy.ps1 contains %q", bad)
 		}
 	}
-	for _, need := range []string{"/bootsequence", "/export", "mount-diskimage", "dismount-diskimage", "reg.exe"} {
+	for _, need := range []string{"/bootsequence", "/export", "mount-diskimage", "dismount-diskimage", "reg.exe", "get-authenticodesignature", "-access readonly", "add-windowsdriver"} {
 		if !strings.Contains(text, need) {
 			t.Errorf("Switch-ToCopy.ps1 lacks %q", need)
 		}
