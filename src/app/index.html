@@ -8345,7 +8345,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       cur.input.checked=c;oth.input.checked=!c;cur.input.disabled=locked||!!r;oth.input.disabled=locked;
       cur.label.classList.toggle('disabled',!!r);cur.text.textContent=signInLabel();
       why.textContent=r?'Your current sign-in cannot be used here: '+r:'';why.classList.toggle('hidden',!r);
-      var n=c?(o.note?o.note():(o.remote?signInLocalNote():'')):'';note.textContent=n||'';note.classList.toggle('hidden',!n);
+      var n=c?[o.remote?signInLocalNote():'',o.note?o.note():''].filter(function(x,i,a){return x&&a.indexOf(x)===i;}).join(' '):'';note.textContent=n||'';note.classList.toggle('hidden',!n);
       (o.fields||[]).forEach(function(f){if(f){f.classList.toggle('hidden',c);}});
       if(c&&o.clear){o.clear();}
       if(!c&&!locked){var u=o.user?o.user():(o.focus&&o.focus());acctFill(u,o.key,!!o.quietFill,o.suggest?o.suggest():'');}
@@ -13608,20 +13608,23 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function rpRecvAccountNote(){return signInLocalNote()||'Your account needs administrator rights on that computer.';}
   var rpRecvSignIn=signInChoice({key:'rpPush',keep:true,idPrefix:'rpRecv',fields:[byId('rpRecvAccountRow')],clear:function(){byId('rpRecvUser').value='';byId('rpRecvPassword').value='';},locked:function(){return byId('rpRecvStart').disabled&&byId('rpRecvStart').classList.contains('busy');},focus:function(){return byId('rpRecvUser');},note:rpRecvAccountNote});
   byId('rpRecvSignIn').appendChild(rpRecvSignIn.el);
+  pathBrowse(byId('rpRecvFolder'),{remote:function(){return byId('rpRecvComputer').value;},noHost:'Type the new computer\'s name first.',title:'Choose the folder for the copies.'});
   byId('rpRecvStart').addEventListener('click',function(){
     var b=byId('rpRecvStart'),computer=trimText(byId('rpRecvComputer').value),folder=trimText(byId('rpRecvFolder').value);
     if(!computer){vmSetStatus('rpRecvStartNote','Type the new computer\'s name.',true);return;}
     var body={computer:computer,folder:folder};
     if(!rpRecvSignIn.current()){body.user=trimText(byId('rpRecvUser').value);body.password=byId('rpRecvPassword').value;if(!body.user||!body.password){vmSetStatus('rpRecvStartNote','Type the account and its password, or choose your current sign-in.',true);return;}acctRemember('rpPush',body.user);}
+    var editing=rpEditing;
     b.disabled=true;b.classList.add('busy');vmSetStatus('rpRecvStartNote','Starting the receiver on '+computer+'. Sending the program takes a minute or two…',false);
     request('POST','/api/repl/receiverpush',body,function(err,data){
       body.password='';byId('rpRecvPassword').value='';b.disabled=false;b.classList.remove('busy');
       if(err){vmSetStatus('rpRecvStartNote',err,true);return;}
+      if(rpEditing!==editing){vmSetStatus('rpRecvStartNote','The receiver is running on '+(data.computer||computer)+'. Open that job again and start the receiver there to fill in its details.',false);return;}
       var port=data.port&&data.port!==44380?':'+data.port:'';
       byId('rpRecvAddress').value=data.address+port;byId('rpRecvThumbprint').value=data.thumbprint;byId('rpRecvCode').value=data.code;
       vmSetAlternates(byId('rpRecvAddress'),vmArr(data.addresses).filter(function(x){return x!==data.address;}).slice(0,8));
       vmSetStatus('rpRecvStartNote','The receiver is running on '+(data.computer||computer)+' and keeps the copies in '+(data.folder||folder||'Received on its Windows drive')+'. It keeps running after a restart.',false);
-      byId('rpRecvCheck').click();
+      checkRpReceiver();
     });
   });
   byId('vmMediaBuild').addEventListener('click',vmBuildMedia);
