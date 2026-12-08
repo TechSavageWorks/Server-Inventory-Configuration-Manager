@@ -16452,11 +16452,17 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function siDraw(){
     if(!siState.open){return;}var d=byId('siDialog'),body=byId('siBody');
-    var a=document.activeElement;if(a&&body.contains(a)&&(a.type==='text'||a.type==='password')){return;}
     var v=vmwareState()||{},reading=v.running&&(v.action==='connect'||v.action==='hyperv');
+    // The read's failure, or a message for this window, shows inside it (rule 204).
+    var st=byId('siSourceStatus'),failed=siState.started&&v.status==='connectfailed';
+    if(st){st.className='migrate-inline-status'+(failed||srcState.error&&srcState.msgFor==='si'?' error':'');st.textContent=reading?'':failed?(v.message||'The sign-in did not work.'):(srcState.msg&&srcState.msgFor==='si'?srcState.msg:'');}
     if(reading){siState.started=true;body.textContent='';var r=el('div','dp-work');r.appendChild(el('span','',v.message||'Reading…'));var bar=document.createElement('progress');bar.setAttribute('aria-label','Reading');r.appendChild(bar);body.appendChild(r);return;}
     if(siState.started&&srcState.connect!=='si'&&v.status!=='connectfailed'&&!v.certificate){var f=siState.done;siState.open=false;actShow(d,false);notice('Read '+(siState.server||'the server')+'. The work carries on by itself.');if(f){f();}return;}
     if(srcState.connect!=='si'){srcState.connect='si';}
+    // Keep what the person is typing while the form waits; a running read,
+    // a certificate to trust or the end of the read always redraws above.
+    var a=document.activeElement,cert=!!v.certificate&&!byId('siSrcTrust');
+    if(!cert&&a&&body.contains(a)&&(a.type==='text'||a.type==='password')){return;}
     body.textContent='';body.appendChild(srcConnectPanel({kinds:[siState.kind]},'si',v));
     var go=byId('siSrcRead');if(go){go.addEventListener('click',function(){siState.started=true;},true);}
     var pw=byId('siSrcPassword')||byId('siSrcHvPassword');if(pw){pw.addEventListener('keydown',function(e){if(e.key==='Enter'){siState.started=true;}},true);}
