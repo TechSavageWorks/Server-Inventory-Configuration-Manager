@@ -969,6 +969,27 @@ function Test-RestartPending {
     }
     return $false
 }
+# Get-ClusterDrain only reads: whether this node is a cluster member, and
+# whether it is paused with no virtual machine role left on it.
+function Get-ClusterDrain {
+    $r = @{ member = $false; cluster = ''; drained = $false }
+    $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if (-not $key -or -not $svc -or [string]$svc.Status -ne 'Running') { return $r }
+    $r.member = $true; $r.cluster = [string]$key.ClusterName
+    try {
+        $me = FailoverClusters\Get-ClusterNode -Name $env:COMPUTERNAME -ErrorAction Stop
+        $roles = @(FailoverClusters\Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.OwnerNode -eq $env:COMPUTERNAME -and [string]$_.GroupType -eq 'VirtualMachine' })
+        $r.drained = ([string]$me.State -eq 'Paused' -and $roles.Count -eq 0)
+    } catch { }
+    return $r
+}
+function Get-RestartSafety {
+    $d = Get-ClusterDrain
+    if (-not $d.member) { return ('Restart ' + $env:COMPUTERNAME + ' (not a cluster member yet, so a restart is safe).') }
+    if ($d.drained) { return ('Restart ' + $env:COMPUTERNAME + ' (it is paused and drained in cluster ' + $d.cluster + ', so a restart is safe).') }
+    return ('Drain ' + $env:COMPUTERNAME + ' in cluster ' + $d.cluster + ' first (Pause, Drain Roles), then restart it.')
+}
 function Get-Build { return [int]([Environment]::OSVersion.Version.Build) }
 function Test-HasAddress { param([string]$Alias, [string]$Address)
     return [bool](Get-NetIPAddress -InterfaceAlias $Alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $Address })
@@ -1233,7 +1254,10 @@ else {
 
 func hvBuildRestartScript() string {
 	return `
-if (Test-RestartPending) {
+$drain = Get-ClusterDrain
+if ($drain.member -and -not $drain.drained -and ((Test-RestartPending) -or @(Get-WindowsFeature -ErrorAction SilentlyContinue | Where-Object { [string]$_.InstallState -eq 'InstallPending' }).Count -gt 0)) {
+    Block ($env:COMPUTERNAME + ' is a member of cluster ' + $drain.cluster + ' and is not drained. Pause it and drain its roles first (Failover Cluster Manager: Pause, Drain Roles), then preview again.')
+} elseif (Test-RestartPending) {
     Plan-Change ('Restart ' + $env:COMPUTERNAME + ' (it waits for a restart to finish installing)') { $state.restart = $true }
 } else {
     $pending = @(Get-WindowsFeature -ErrorAction SilentlyContinue | Where-Object { [string]$_.InstallState -eq 'InstallPending' })
