@@ -164,6 +164,18 @@ func TestSANParsesGroupMapsFromOtherFirmwareShapes(t *testing.T) {
 			t.Fatalf("%s: mappings = %+v notes %v", name, snap.Mappings, snap.Notes)
 		}
 	}
+	// A volume group mapped to the host group, as Dell's own show maps
+	// output lists it: the group's mapping row, then each volume at its LUN.
+	var grp map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(`{"volume-group-view":[{"serial-number":"00c0ff00000000aa","group-name":"HV-VOLS.*","volume-group-view-mappings":[{"ports":"0-3","access":"read-write","identifier":"00c0ff00000000bb","nickname":"HV-CLUSTER.*.*","host-profile":"Standard"}],"volumes":[{"volume-name":"HV-CSV01","serial-number":"00c0ff0000000001","lun":"0"},{"volume-name":"HV-WITNESS","serial-number":"00c0ff0000000002","lun":"1"}]}],"volume-view":[{"volume-name":"Datastore001","volume-view-mappings":[{"mapped-id":"esx01.*","ports":"0-3","lun":"5","access":"read-write"}]}]}`), &grp)
+	gs := sanParseME(map[string]map[string]json.RawMessage{"maps": grp})
+	got := map[string]sanMapping{}
+	for _, m := range gs.Mappings {
+		got[m.Volume] = m
+	}
+	if len(gs.Mappings) != 3 || got["HV-CSV01"].Kind != "group" || got["HV-CSV01"].Target != "HV-CLUSTER" || got["HV-CSV01"].LUN != 0 || got["HV-WITNESS"].LUN != 1 || got["HV-WITNESS"].Serial != "00c0ff0000000002" || got["Datastore001"].Kind != "host" {
+		t.Fatalf("volume group view: mappings = %+v notes %v", gs.Mappings, gs.Notes)
+	}
 	var raw map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(`{"volume-view":[{"volume-name":"HV-CSV01","weird":"x"}]}`), &raw)
 	snap := sanParseME(map[string]map[string]json.RawMessage{"maps": raw})

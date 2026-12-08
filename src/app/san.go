@@ -305,11 +305,15 @@ func (m *sanME) Read(ctx context.Context) (sanSnapshot, error) {
 	return snap, nil
 }
 
-// sanMEMapViews finds show maps' volume views. Firmware names the list
-// volume-view; any other top-level list whose items name a volume and
-// carry mappings is taken too, so a renamed list is still read.
+// sanMEMapViews finds show maps' views. Firmware lists volume-view for
+// single volumes and volume-group-view for volume groups (Dell's own CLI
+// shows "Volume Group View [... Group Name (x.*)] Mapping:" with the mapping
+// rows, then each volume with its own LUN); both are read. Any other
+// top-level list whose items name a volume or group and carry mappings is
+// taken too, so a renamed list is still read.
 func sanMEMapViews(raw map[string]json.RawMessage) []map[string]any {
-	if views := sanObjects(raw, "volume-view"); len(views) > 0 {
+	views := append(sanObjects(raw, "volume-view"), sanObjects(raw, "volume-group-view")...)
+	if len(views) > 0 {
 		return views
 	}
 	keys := []string{}
@@ -323,20 +327,30 @@ func sanMEMapViews(raw map[string]json.RawMessage) []map[string]any {
 		}
 		items := sanObjects(raw, k)
 		for _, it := range items {
-			if (sanStr(it, "volume-name") != "" || sanStr(it, "volume") != "") && len(sanMEMappingItems(it)) > 0 {
-				return items
+			named := sanStr(it, "volume-name") != "" || sanStr(it, "volume") != "" || sanStr(it, "group-name") != ""
+			if named && len(sanMEMappingItems(it)) > 0 {
+				views = append(views, items...)
+				break
 			}
 		}
 	}
-	return nil
+	return views
 }
 
-// sanMEMappingItems lists one volume view's mappings: the
-// volume-view-mappings list, else any list whose items carry a mapped ID,
-// else the view itself when it carries one (a flattened answer).
+// sanMEIsVolume says whether a child item is a volume of a group view
+// rather than a mapping row: it names a volume and says nothing of whom.
+func sanMEIsVolume(it map[string]any) bool {
+	return (sanStr(it, "volume-name") != "" || sanStr(it, "name") != "") && sanStr(it, "mapped-id") == "" && sanStr(it, "identifier") == "" && sanStr(it, "nickname") == ""
+}
+
+// sanMEMappingItems lists one view's mappings: the volume-view-mappings or
+// volume-group-view-mappings list, else any list whose items carry a mapped
+// ID, else the view itself when it carries one (a flattened answer).
 func sanMEMappingItems(v map[string]any) []map[string]any {
-	if items := sanChildren(v, "volume-view-mappings"); len(items) > 0 {
-		return items
+	for _, k := range []string{"volume-view-mappings", "volume-group-view-mappings"} {
+		if items := sanChildren(v, k); len(items) > 0 {
+			return items
+		}
 	}
 	keys := []string{}
 	for k := range v {
@@ -346,6 +360,9 @@ func sanMEMappingItems(v map[string]any) []map[string]any {
 	for _, k := range keys {
 		items := sanChildren(v, k)
 		for _, it := range items {
+			if sanMEIsVolume(it) {
+				break
+			}
 			if sanMEMappedID(it) != "" || sanStr(it, "lun") != "" {
 				return items
 			}
@@ -355,6 +372,36 @@ func sanMEMappingItems(v map[string]any) []map[string]any {
 		return []map[string]any{v}
 	}
 	return nil
+}
+
+// sanMEGroupVolumes lists the volumes of a volume-group view with their
+// own LUNs; a single-volume view has none.
+type sanMEVolumeRef struct{ Name, Serial, LUN string }
+
+func sanMEGroupVolumes(v map[string]any) []sanMEVolumeRef {
+	keys := []string{}
+	for k := range v {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := []sanMEVolumeRef{}
+	for _, k := range keys {
+		for _, it := range sanChildren(v, k) {
+			if !sanMEIsVolume(it) {
+				continue
+			}
+			name := sanStr(it, "volume-name")
+			if name == "" {
+				name = sanStr(it, "name")
+			}
+			serial := sanStr(it, "serial-number")
+			if serial == "" {
+				serial = sanStr(it, "volume-serial")
+			}
+			out = append(out, sanMEVolumeRef{Name: name, Serial: serial, LUN: sanStr(it, "lun")})
+		}
+	}
+	return out
 }
 
 // sanMEMappedID reads whom a mapping is for: mapped-id, else a nickname or
@@ -466,24 +513,37 @@ func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
 		if volume == "" {
 			volume = sanStr(v, "volume")
 		}
+		// A volume-group view's mapping rows apply to each of its volumes,
+		// each at its own LUN unless the row names one.
+		targets := []sanMEVolumeRef{{Name: volume, Serial: serial}}
+		if vols := sanMEGroupVolumes(v); len(vols) > 0 && volume == "" {
+			targets = vols
+		}
 		for _, mp := range sanMEMappingItems(v) {
-			id := sanMEMappedID(mp)
-			kind, target := "initiator", id
-			switch {
-			case strings.EqualFold(id, "all other initiators") || id == "":
-				kind, target = "all", "all other initiators"
-			case strings.HasSuffix(id, ".*.*"):
-				kind, target = "group", strings.TrimSuffix(id, ".*.*")
-			case strings.HasSuffix(id, ".*"):
-				kind, target = "host", strings.TrimSuffix(id, ".*")
+			for _, tv := range targets {
+				volume, serial := tv.Name, tv.Serial
+				id := sanMEMappedID(mp)
+				kind, target := "initiator", id
+				switch {
+				case strings.EqualFold(id, "all other initiators") || id == "":
+					kind, target = "all", "all other initiators"
+				case strings.HasSuffix(id, ".*.*"):
+					kind, target = "group", strings.TrimSuffix(id, ".*.*")
+				case strings.HasSuffix(id, ".*"):
+					kind, target = "host", strings.TrimSuffix(id, ".*")
+				}
+				lunText := sanStr(mp, "lun")
+				if lunText == "" {
+					lunText = tv.LUN
+				}
+				lun, _ := strconv.Atoi(lunText)
+				access := strings.ToLower(sanStr(mp, "access"))
+				if access == "not-mapped" || access == "no-access" {
+					continue
+				}
+				parsed++
+				snap.Mappings = append(snap.Mappings, sanMapping{Volume: volume, Serial: serial, Kind: kind, Target: target, LUN: lun, Access: access, Ports: sanStr(mp, "ports")})
 			}
-			lun, _ := strconv.Atoi(sanStr(mp, "lun"))
-			access := strings.ToLower(sanStr(mp, "access"))
-			if access == "not-mapped" || access == "no-access" {
-				continue
-			}
-			parsed++
-			snap.Mappings = append(snap.Mappings, sanMapping{Volume: volume, Serial: serial, Kind: kind, Target: target, LUN: lun, Access: access, Ports: sanStr(mp, "ports")})
 		}
 	}
 	if len(views) > 0 && parsed == 0 {
