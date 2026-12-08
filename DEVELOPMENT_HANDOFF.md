@@ -6,6 +6,10 @@ Build Hyper-V hosts reads a node not in the domain yet at its temporary address 
 
 Build Hyper-V hosts reads a workgroup node at its temporary address with its local administrator account, adds and later removes exactly that address in this computer's WinRM TrustedHosts through approved steps, and joins it to the domain with `domainjoin:<node>` after SRV, name and clock checks. No offline-join blob is reused (rule 98 always deletes the djoin data). Tests: `go test -run Workgroup ./src/app`, workspace check "a node not in the domain yet". Not field-validated: NTLM over WinRM to a real Windows Server 2025 workgroup server (VMHOST003 at MCHC), the checks there, and the join with a rename and restart.
 
+## Host health checks (unreleased, AGENTS rule 190)
+
+Build Hyper-V hosts' built-in checks read, without changing anything, cluster VMs and duplicates, checkpoints and differencing disks, guest integration services, TCP 445 and 135 between the computers, leftover SMB sessions and temporary shares (and the error 1219 pattern), services running as a person's account, the backup agent and endpoint protection (information only). Tests: `hvcheck_health_test.go`. Not field-validated on a real cluster.
+
 ## Release preparation for 3.5.19
 
 Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.

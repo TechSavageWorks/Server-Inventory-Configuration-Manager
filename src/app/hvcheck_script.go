@@ -35,6 +35,9 @@ type hvCheckWant struct {
 	Pings            []hvCheckPingPair
 	// PingSize is the payload of each ping (MTU less 28).
 	PingSize int
+	// Peers are the other computers checked; TCP 445 and 135 are tried to
+	// each (check 22).
+	Peers []string
 }
 
 // hvCheckJumboMTU is the largest MTU the plan uses on storage and live
@@ -164,7 +167,7 @@ $wantCluster = %s
 $wantPings = @(
 %s    $null) | Where-Object { $_ }
 $pingSize = %d
-%s`, vmPSQuote(want.Management), hvCheckPSList(want.ClusterAddresses), pings.String(), size, hvCheckScriptBody)
+%s`, vmPSQuote(want.Management), hvCheckPSList(want.ClusterAddresses), pings.String(), size, hvCheckHealthScript(hvCheckScriptBody, want.Peers))
 }
 
 // hvCheckClusterScript reads the failover cluster (check 15) from the
@@ -179,7 +182,7 @@ function Invoke-Quiet { param([string]$Path, [string[]]$Arguments)
     $ErrorActionPreference = 'Continue'
     return @(& $Path @Arguments 2>$null | ForEach-Object { [string]$_ })
 }
-$result = @{ computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; cluster = ''; warnings = @() }
+$result = @{ guests = @(); services = @(); ports = @(); smb = @{ read = $false }; computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; cluster = ''; warnings = @() }
 $id = $result.identity
 Try-Read 'Windows' {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
