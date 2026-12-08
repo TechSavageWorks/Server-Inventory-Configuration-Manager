@@ -68,7 +68,7 @@ func writeDiscoveryReport(root string, input discoveryReportRequest, version str
 func writeDiscoveryReportFormat(path, format string, doc srDoc, version string) error {
 	switch format {
 	case srFormatHTML:
-		page, err := srReportHTML(doc, version)
+		page, err := srReportHTML(discoveryPagedDoc(doc), version)
 		if err != nil {
 			return err
 		}
@@ -82,4 +82,24 @@ func writeDiscoveryReportFormat(path, format string, doc srDoc, version string) 
 	default:
 		return fmt.Errorf("unsupported discovery report format %q", format)
 	}
+}
+
+// discoveryPagedDoc puts every section without an environment under the
+// report's scope, so the web page gives each object of the scope its own page
+// with a breadcrumb and an entry in the side tree, as the discovery tree has,
+// instead of listing them all on the summary page.
+func discoveryPagedDoc(doc srDoc) srDoc {
+	scope := doc.Title
+	if scope == "" {
+		scope = "Discovery"
+	}
+	sections := make([]srSection, len(doc.Sections))
+	for i, s := range doc.Sections {
+		if s.Group == "" {
+			s.Group = scope
+		}
+		sections[i] = s
+	}
+	doc.Sections = sections
+	return doc
 }

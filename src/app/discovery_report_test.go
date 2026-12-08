@@ -42,3 +42,28 @@ func TestWriteDiscoveryReport(t *testing.T) {
 		t.Fatalf("repeat export did not get its own folder: %q, %v", next, err)
 	}
 }
+
+// Each object of a scoped report gets its own page in the web report, not a
+// list on the summary page.
+func TestScopedDiscoveryReportGivesEachObjectItsOwnPage(t *testing.T) {
+	doc := discoveryPagedDoc(srDoc{Title: "Cluster CL01", Sections: []srSection{
+		{ID: "h1", Title: "host1.example.com", Blocks: []srBlock{{Kind: "para", Text: "one"}}},
+		{ID: "h2", Title: "host2.example.com", Blocks: []srBlock{{Kind: "para", Text: "two"}}},
+	}})
+	loose, groups := srHTMLPages(doc)
+	if len(loose) != 0 || len(groups) != 1 || len(groups[0].Pages) != 2 || groups[0].Name != "Cluster CL01" {
+		t.Fatalf("pages: loose %d, groups %+v", len(loose), groups)
+	}
+	page, err := srReportHTML(doc, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := page[bytes.Index(page, []byte(`id="rpt-summary"`)):]
+	summary = summary[:bytes.Index(summary, []byte("</section>\n<section"))+1]
+	if bytes.Contains(summary, []byte("host2.example.com</h2>")) {
+		t.Errorf("object pages are drawn on the summary page")
+	}
+	if !bytes.Contains(page, []byte(`class="crumb"`)) {
+		t.Errorf("object pages have no breadcrumb")
+	}
+}
