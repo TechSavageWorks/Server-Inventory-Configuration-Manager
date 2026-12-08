@@ -306,6 +306,7 @@ type application struct {
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
 	webViewSetupRunning     bool
+	elevationPending        bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -2516,6 +2517,11 @@ func (a *application) idleMonitor() {
 			// Asking about, downloading or installing the WebView2 Runtime can
 			// take many minutes before any interface exists.
 			if a.webViewSetupRunning {
+				idleFor = 0
+			}
+			// Windows' administrator prompt can stay open as long as the
+			// person likes; answering No must leave this window working.
+			if a.elevationPending {
 				idleFor = 0
 			}
 			// Until the interface has painted once, a slow browser or a first
