@@ -429,6 +429,10 @@ func hvValMSLevel(test hvValTest, message hvValMessage) string {
 	if test.Result == hvValSuccess {
 		return hvValLevelWarn
 	}
+	// A canceled test never finished, so nothing it said can count as done.
+	if test.Result == hvValCanceled {
+		return hvValLevelFail
+	}
 	if message.Level == hvValLevelFail || (test.Result == hvValFailed && message.Level != hvValLevelWarn) {
 		return hvValLevelFail
 	}
@@ -469,7 +473,7 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 		// A failed test whose messages are only warnings still fails: keep a
 		// row for the test itself so the failure blocks the join, unless every
 		// message is one that is expected before the join.
-		if test.Result == hvValFailed {
+		if test.Result == hvValFailed || test.Result == hvValCanceled {
 			hasFail, allExpected := false, true
 			for _, message := range problems {
 				if message.Level == hvValLevelFail {
@@ -520,7 +524,7 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 			if hvValMSLevel(item.test, item.message) == hvValLevelFail {
 				finding.Level = hvValLevelFail
 			}
-		} else if item.test.Result == hvValFailed {
+		} else if item.test.Result == hvValFailed || item.test.Result == hvValCanceled {
 			finding.Level = hvValLevelFail
 		}
 		if finding.Test != item.test.Name && !strings.Contains(finding.Test, item.test.Name) {
@@ -543,6 +547,9 @@ func hvValJudge(report hvValReport, ctx hvValContext) []hvValFinding {
 		case strings.HasPrefix(finding.Key, "test:"):
 			finding.Title = finding.Test
 			finding.Advice = "The report gives no sentence for this test. Open its section in the full report to see what it found."
+			if finding.MSResult == hvValCanceled {
+				finding.Advice = "This test was canceled before it finished, so the cluster is not validated yet. Run validation again."
+			}
 			final = append(final, finding)
 		default:
 			final = append(final, hvValPlainFinding(finding))

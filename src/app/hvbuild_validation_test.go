@@ -444,6 +444,28 @@ func TestValidationFailedTestWithOnlyWarningsStillBlocks(t *testing.T) {
 	}
 }
 
+// A canceled test never finished: its findings block, so the review tick
+// cannot mark the step done.
+func TestValidationCanceledTestBlocks(t *testing.T) {
+	report := strings.Replace(hvValFixture, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="warn">Warning</div>`, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="warn">Canceled</div>`, 1)
+	if report == hvValFixture {
+		t.Fatal("fixture changed")
+	}
+	findings := hvValJudge(hvValParse(report), hvValFixtureContext())
+	blocked := false
+	for _, finding := range findings {
+		if strings.Contains(finding.Test, "Validate Software Update Levels") && finding.Level != hvValLevelFail {
+			t.Fatalf("a canceled test's finding must block: %+v", finding)
+		}
+		if strings.Contains(finding.Test, "Validate Software Update Levels") {
+			blocked = true
+		}
+	}
+	if !blocked {
+		t.Fatalf("a canceled test must keep a blocking row: %+v", findings)
+	}
+}
+
 // The CPU Fix goes to the joining node whose Windows setting differs, not
 // the first joining node the grouped finding names.
 func TestValidationProcessorFixTargetsTheNodeThatDiffers(t *testing.T) {
