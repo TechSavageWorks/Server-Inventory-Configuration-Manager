@@ -14265,7 +14265,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var keyWrong=/agent key/i.test(live.error),eb=el('div','vm-note rp-error');
         if(keyWrong&&!found&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}
         eb.appendChild(document.createTextNode(keyWrong?'This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. ':live.error));
-        if(keyWrong){var pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',aHost);pb.setAttribute('data-port',aPort);pb.setAttribute('data-os',(found&&found.os)||(live.platform&&/linux/i.test(live.platform)?'linux':'windows'));eb.appendChild(pb);}
+        if(keyWrong){var pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',aHost);pb.setAttribute('data-port',aPort);pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));eb.appendChild(pb);}
         card.appendChild(eb);if(live.hint&&!keyWrong){card.appendChild(el('div','vm-note rp-error',live.hint));}
       }
       if(live.reachable&&live.lastStop){card.appendChild(el('div','vm-note rp-error','Earlier: '+live.lastStop));}
