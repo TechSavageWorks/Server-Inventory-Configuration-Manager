@@ -323,3 +323,19 @@ func TestValidationAfterTheJoinMarksPreJoinFindingsOld(t *testing.T) {
 		}
 	}
 }
+
+func TestValidationIsNotAgedByACLIUSRWarningOnAMember(t *testing.T) {
+	findings := []hvValFinding{
+		{Key: "cliusr:HV-HOST02", Nodes: []string{"HV-HOST02"}},
+		{Key: "cpu:HV-HOST03", Nodes: []string{"HV-HOST03"}},
+	}
+	in := hvCheckTestInput()
+	in.Members = append(in.Members, "HV-HOST02")
+	if got := hvValJoinedSince(findings, hvValContextFor(in)); len(got) != 0 {
+		t.Fatalf("a CLIUSR warning on a member aged the report: %v", got)
+	}
+	findings = append(findings, hvValFinding{Key: "notmember:HV-HOST02", Nodes: []string{"HV-HOST02"}})
+	if got := hvValJoinedSince(findings, hvValContextFor(in)); len(got) != 1 {
+		t.Fatalf("a node reported as not a member and now a member: %v", got)
+	}
+}

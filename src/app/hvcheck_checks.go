@@ -1091,7 +1091,10 @@ func hvValContextFor(in *hvCheckInput) hvValContext {
 func hvValJoinedSince(findings []hvValFinding, ctx hvValContext) []string {
 	out := []string{}
 	for _, finding := range findings {
-		if !strings.HasPrefix(finding.Key, "cliusr:") && !strings.HasPrefix(finding.Key, "notmember:") {
+		// Only "not a member of the cluster" proves the node was outside the
+		// cluster when the report ran; a CLIUSR warning can also come from an
+		// existing member, so it never ages a report on its own.
+		if !strings.HasPrefix(finding.Key, "notmember:") {
 			continue
 		}
 		for _, node := range finding.Nodes {
