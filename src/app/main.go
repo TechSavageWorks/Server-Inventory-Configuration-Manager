@@ -305,6 +305,7 @@ type application struct {
 	shutdown                chan struct{}
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
+	webViewSetupRunning     bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -1301,6 +1302,12 @@ func newApplication() (*application, error) {
 	setVDDKFolder(loadVDDKSettings(app.update.settingsDir).Folder)
 	app.connectors()
 	return app, nil
+}
+
+func (a *application) setWebViewSetupRunning(on bool) {
+	a.mu.Lock()
+	a.webViewSetupRunning = on
+	a.mu.Unlock()
 }
 
 func (a *application) setLastClientActivity() {
@@ -2491,6 +2498,11 @@ func (a *application) idleMonitor() {
 			if a.restore.status == "running" || a.migrate.action != "" {
 				idleFor = 0
 			}
+			// Asking about, downloading or installing the WebView2 Runtime can
+			// take many minutes before any interface exists.
+			if a.webViewSetupRunning {
+				idleFor = 0
+			}
 			// Until the interface has painted once, a slow browser or a first
 			// WebView2 start (which can take over 30 seconds) is still opening
 			// it, so allow longer before treating the interface as closed.
@@ -2776,7 +2788,10 @@ func main() {
 			if reason := webViewRuntimeUnavailable(); reason != "" {
 				app.logUpdate("No window could open: %v; built-in window: %v", strings.ReplaceAll(openErr.Error(), "\r\n", " "), hostErr)
 				var installed bool
+				app.setWebViewSetupRunning(true)
 				installed, cancelled = offerWebViewSetup(app, reason)
+				app.setLastClientActivity()
+				app.setWebViewSetupRunning(false)
 				if installed {
 					host, hostErr = startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
 					cancelled = false
