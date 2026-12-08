@@ -92,6 +92,12 @@ const hvBuildNodeFacts={ok:true,facts:{computer:'HV2',caption:'Windows Server 20
 // two array controllers with a portal in each, and an existing node whose
 // MPIO policy and adapter names the joining node copies.
 let hvBuildJoinOverride=null;
+// Rebuild checklist reads (rule 188): per ESXi host, which items the live
+// reads found done; anything unnamed is todo, checkpoints default to done.
+let hvRebuildDone=null;
+function hvRebuildStatusFor(esxi,marks){const done=(hvRebuildDone&&hvRebuildDone[esxi])||{checkpoints:true};const ev={move:'All 3 VMs that ran on it are on Hyper-V or off and named MIGRATED.',layout:'Saved in this plan.',checkpoints:'No migrated VM keeps a checkpoint of this application.',vcenter:'vCenter 192.0.2.35 does not answer.',windows:'192.0.2.34 answers as Windows Server 2025 (10.0.26100).',domain:'Read as HV3 in example.com.',read:'Read by Read nodes.'};
+ const items=['move','layout','checkpoints','vcenter','windows','domain','read'].map(id=>{const m=marks[esxi+'|'+id];if(done[id])return{id,state:'done',evidence:ev[id]};if(m)return{id,state:'marked',evidence:'Marked done outside the app by EXAMPLE\\admin: '+(m.note||'')+'.',mark:m,conflict:id==='windows'?'192.0.2.34 does not answer.':''};return{id,state:'todo',evidence:id==='windows'?'192.0.2.34 does not answer.':''};});
+ return{esxi,name:'',at:new Date().toISOString(),items,windows:!!done.windows,facts:{address:'192.0.2.34'}};}
 const hvBuildFieldPortals=['198.51.100.5:3260','198.51.100.6:3260','203.0.113.5:3260','203.0.113.6:3260'];
 const hvBuildFieldJoinPlan=Object.assign(JSON.parse(JSON.stringify(hvBuildJoinPlan)),{storage:{kind:'iscsi',mpio:true,loadBalance:'LQD',portals:hvBuildFieldPortals,targetFilter:'',jumbo:false,arrays:null,disks:[]}});
 hvBuildFieldJoinPlan.layouts=[{host:'esx02.example.com',managementIp:'192.0.2.52/24',nics:[{device:'vmnic0',mac:'00:15:5d:00:00:01',speedMb:1000,link:true,roles:['none']},{device:'vmnic2',mac:'00:15:5d:00:01:01',speedMb:25000,link:true,switch:'vSwitch0',portgroups:['Management Network','VM Network'],roles:['management','vm']},{device:'vmnic3',mac:'00:15:5d:00:01:02',speedMb:25000,link:true,switch:'vSwitch0',portgroups:['Management Network','VM Network'],roles:['management','vm']}],vmkernel:[{device:'vmk0',portgroup:'Management Network',switch:'vSwitch0',ip:'192.0.2.52/24',role:'management'}],savedAt:'2026-11-27T10:00:00Z',from:'inventory'}];
@@ -263,6 +269,7 @@ async function fixture(browser,old=false){
    if(action==='hvbuild/bmc/read'){if(!data.thumbprint){send(200,{ok:false,error:'The certificate of 192.0.2.80 is not trusted.',certificate:{thumbprint:'AB:CD'}});return;}send(200,{ok:true,view:{address:'192.0.2.80',model:'Example R760',serial:'SN123',power:'Off',slots:[{id:'CD1'},{id:'CD2'}]},plan:{changes:['Insert the Windows Server ISO into Virtual CD1 (read only).','Insert the answer ISO into Virtual CD2 (read only).','Start once from the virtual CD/DVD at the next start (later starts boot as before).','Power on the server, so it starts Windows Setup.'],met:[],blocks:[],notes:[],hash:'c'.repeat(64)}});return;}
    if(action==='hvbuild/bmc/apply'){if(data.confirm!=='HV1'||data.hash!=='c'.repeat(64)){send(400,{error:'Confirm with the computer name HV1.'});return;}send(200,{ok:true,done:['Insert the Windows Server ISO into Virtual CD1 (read only).']});return;}
    if(action==='hvbuild/bmc/forget'){send(200,{ok:true});return;}
+   if(action==='hvbuild/rebuild'){hb.rebuildMarks=hb.rebuildMarks||{};const k=data.node+'|'+data.item;if(data.action==='mark'){hb.rebuildMarks[k]={by:'EXAMPLE\\admin',at:new Date().toISOString(),note:data.note||''};}if(data.action==='unmark'){delete hb.rebuildMarks[k];}const st=hvRebuildStatusFor(data.node,hb.rebuildMarks);hb.rebuild=hb.rebuild||{};hb.rebuild[data.node.toLowerCase()]=st;send(200,{ok:true,status:st});return;}
    if(action==='hvbuild/account'){hb.user=data.forget?'':data.user;hb.serial++;send(200,{ok:true});return;}
    send(404,{});return;
   }
@@ -3289,6 +3296,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const lm=f.page.locator('label.hb-field',{hasText:'Address on HV2.example.com'});assert.equal(await lm.locator('input').inputValue(),'10.0.30.12 / 255.255.255.0','the next live migration address after the existing node\'s');
   assert.equal(await lm.locator('.hb-tag').textContent(),'Suggested: check it is free');
   assert((await f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).locator('select').first().inputValue())==='SLOT 3 Port 1','the port already in the iSCSI subnet is the iSCSI adapter');
+  {const card=f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).first();const sel=await card.locator('.hb-grid select').first().boundingBox();const rm=await card.locator('.hb-grid>button',{hasText:'Remove'}).first().boundingBox();
+    assert(Math.abs((rm.y+rm.height/2)-(sel.y+sel.height/2))<=2,'Remove lines up with its own row\'s boxes, not their labels ('+JSON.stringify({rm,sel})+')');}
   assert((await f.page.locator('#hbSaveStatus').textContent()).includes('Filled in'),'the page says it filled values in');
   await layoutAt(f,'Build Hyper-V hosts join');
   await f.page.locator(ports+' [data-hb-port="SLOT 1 Port 1"]').check();assert.equal(await f.page.locator(ports+' .hb-tag').textContent(),'Set by you');
@@ -3305,6 +3314,34 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(vmwareCalls(f,'hvbuild/read').length,reads+1,'and it is read');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Build Hyper-V hosts: a rebuilt host shows Done for what is already done, leaves Still ESXi by itself and keeps marks made outside the app',async()=>{const f=await fixture(browser);hvRebuildDone={'esx03.example.com':{move:true,checkpoints:true,vcenter:true,windows:true}};try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
+  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');
+  await f.page.locator('#hbReadExisting').click();const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#hbExisting')&&document.querySelector('#hbExisting').textContent.includes('Cluster HVCLU01'));
+  await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(()=>!!document.querySelector('#hbNext'));
+  // The checklist is read by itself when it opens.
+  await f.page.waitForSelector('[data-hb-rb="windows"][data-hb-rb-state="done"]');
+  assert.equal(vmwareCalls(f,'hvbuild/rebuild')[0].body.node,'esx03.example.com','the host is read as soon as the checklist opens');
+  for(const id of ['move','checkpoints','vcenter','windows']){assert.equal(await f.page.locator('[data-hb-rb="'+id+'"]').getAttribute('data-hb-rb-state'),'done',id+' is done');assert(await f.page.locator('[data-hb-rb="'+id+'"] .run-chip').isVisible(),id+' shows Done');}
+  assert((await f.page.locator('[data-hb-rb-evidence="windows"]').textContent()).includes('answers as Windows Server 2025'),'each done item shows its evidence');
+  assert.equal(await f.page.locator('[data-hb-rb="move"] button',{hasText:'Open Migration plans'}).count(),0,'a done move offers no Migration plans button');
+  assert.equal(await f.page.locator('#hbNextFirstBoot').textContent(),'Reinstall with an answer ISO\u2026','a host already on Windows is only offered a reinstall, as a small link');
+  // It answers as Windows, so it left Still ESXi by itself and is saved so.
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/save').some(c=>c.body.plan.nodes.some(n=>n.esxi==='esx03.example.com'&&!n.later));i++){await f.page.waitForTimeout(100);}
+  const node=vmwareCalls(f,'hvbuild/save').at(-1).body.plan.nodes.find(n=>n.esxi==='esx03.example.com');assert(!node.later,'it is ready');assert(node.suggested.includes('later')&&!node.suggested.includes('!later'),'as a suggestion the operator can change');
+  assert(await f.page.locator('#hbNext').isVisible(),'the checklist stays until the host is read');
+  // Mark as done outside the app, with a note; undo the mark.
+  await f.page.locator('[data-hb-rb-markbtn="domain"]').click();await f.page.locator('#hbRbDialog').waitFor();await f.page.locator('#hbRbNote').fill('Joined by hand');await f.page.locator('#hbRbGo').click();
+  await f.page.waitForSelector('[data-hb-rb="domain"][data-hb-rb-state="marked"]');
+  assert.deepEqual(vmwareCalls(f,'hvbuild/rebuild').at(-1).body,{node:'esx03.example.com',action:'mark',item:'domain',note:'Joined by hand'});
+  assert((await f.page.locator('[data-hb-rb-evidence="domain"]').textContent()).includes('Joined by hand'),'the mark shows who and the note');
+  await f.page.locator('[data-hb-rb-undo="domain"]').click();await f.page.waitForSelector('[data-hb-rb="domain"][data-hb-rb-state="todo"]');
+  // Read again asks again.
+  const before=vmwareCalls(f,'hvbuild/rebuild').length;await f.page.locator('#hbRbAgain').click();for(let i=0;i<30&&vmwareCalls(f,'hvbuild/rebuild').length<=before;i++){await f.page.waitForTimeout(100);}assert.equal(vmwareCalls(f,'hvbuild/rebuild').at(-1).body.node,'esx03.example.com');
+  await layoutAt(f,'Build Hyper-V hosts rebuild checklist');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{hvRebuildDone=null;await f.close();}});
  await check('Build Hyper-V hosts: a joining node copies the MPIO policy, plans a session for every path, shows its initiator name and names its adapters by MAC',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();
@@ -3449,6 +3486,59 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#hbSave').click();await f.page.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
   const plan=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;assert.equal(plan.skipAdapterMatch,true,'the operator\'s choice is saved');
   assert.deepEqual(plan.nodes[0].adapterNames.find(n=>n.mac==='00-15-5D-00-04-01'),{mac:'00-15-5D-00-04-01',name:'LM-2',from:'NIC3'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{hvBuildJoinOverride=null;await f.close();}});
+ // 2026-12-08, MCHC-HVCL01 on 3.5.17: VMHOST003's vMotion switch was merged
+ // into the cluster's only VM switch, so the vMotion ports became team
+ // members, names went by order and the live migration adapter stayed empty.
+ // This plan is one saved before the fix (vSwitch-VM still lists vSwitch1).
+ await check('Build Hyper-V hosts: a rebuilt ESXi host joining a cluster gets the cluster\'s port layout',async()=>{const f=await fixture(browser);
+  const mac=x=>x;const ly={host:'vmhost003.example.com',managementIp:'192.168.120.34/24',nics:[
+   {device:'vmnic0',mac:mac('00-0A-F7-00-C6-5C'),speedMb:1000,link:true,switch:'iSCSI-100',roles:['iscsi']},{device:'vmnic1',mac:mac('00-0A-F7-00-C6-5D'),speedMb:1000,link:true,switch:'vSwitch1',roles:['vmotion']},
+   {device:'vmnic2',mac:mac('00-0A-F7-00-C6-5E'),speedMb:1000,link:true,switch:'vSwitch1',roles:['vmotion']},{device:'vmnic3',mac:mac('00-0A-F7-00-C6-5F'),speedMb:1000,link:true,switch:'vSwitch0',roles:['management','vm']},
+   {device:'vmnic4',mac:mac('A0-36-9F-B3-C0-94'),speedMb:1000,link:true,switch:'iSCSI-200',roles:['iscsi']},{device:'vmnic5',mac:mac('A0-36-9F-B3-C0-95'),speedMb:1000,link:true,switch:'vSwitch0',roles:['management','vm']}],
+   vmkernel:[{device:'vmk0',portgroup:'Management Network',switch:'vSwitch0',ip:'192.168.120.34/24',vlan:'120',role:'management'},{device:'vmk1',portgroup:'iSCSI-100',switch:'iSCSI-100',ip:'10.10.100.13/24',role:'iscsi'},
+    {device:'vmk2',portgroup:'iSCSI-200',switch:'iSCSI-200',ip:'10.10.200.13/24',role:'iscsi'},{device:'vmk3',portgroup:'vMotion',switch:'vSwitch1',ip:'10.10.111.13/24',role:'vmotion'}],savedAt:'2026-12-07T10:00:00Z',from:'inventory'};
+  hvBuildJoinOverride=Object.assign(JSON.parse(JSON.stringify(hvBuildJoinPlan)),{name:'Join MCHC-HVCL01',nodes:[{name:'HV3.example.com',esxi:'vmhost003.example.com',switches:{},hostIps:{},storage:[]}],
+   switches:[{name:'vSwitch-VM',from:['vSwitch0','vSwitch1'],existing:true,managementOs:true,managementVlan:'120',loadBalancing:'HyperVPort',mtu:1500,uplinks:2,uplinkSpeedsMb:[1000,1000]}],
+   hostNics:[{name:'LiveMigration',switch:'',vlan:'',role:'livemigration'}],storage:{kind:'iscsi',mpio:true,portals:['10.10.100.5:3260','10.10.200.5:3260'],targetFilter:'',jumbo:false,arrays:null,disks:[]},layouts:[ly],
+   existing:{kind:'join',name:'MCHC-HVCL01',readFrom:'HV-HOST01.example.com',members:[{name:'HV-HOST01',state:'Up'},{name:'HV-HOST02',state:'Up'}],witness:'File share witness',hostIps:{LiveMigration:'10.10.111.11/24'},managementVlans:{'vSwitch-VM':'120'},readAt:'2026-12-07T10:00:00Z',
+    adapters:[{name:'VM-1',role:'switch:vSwitch-VM',speedMb:1000},{name:'VM-2',role:'switch:vSwitch-VM',speedMb:1000},{name:'LM-1',role:'host:LiveMigration',speedMb:1000,ip:'10.10.111.11/24'},{name:'iSCSI-A',role:'iscsi',ip:'10.10.100.11/24'},{name:'iSCSI-B',role:'iscsi',ip:'10.10.200.11/24'},{name:'LM-2',role:'unused',speedMb:1000}]}});
+  try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
+  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();
+  const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#hbExisting')&&!document.querySelector('#hbSuggest').disabled);
+  await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(()=>!!document.querySelector('#hbRead'));
+  await f.page.locator('#hbRead').click();Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});
+  const port=(name,m,extra)=>Object.assign({name,status:'Up',mac:m,speedBits:1000000000,ips:[]},extra||{});
+  const facts=JSON.parse(JSON.stringify(hvBuildNodeFacts));Object.assign(facts.facts,{computer:'HV3',build:26100,initiator:'iqn.1991-05.com.microsoft:hv3.example.com',adapters:[
+   port('NIC1','00-0A-F7-00-C6-5C'),port('NIC2','00-0A-F7-00-C6-5D'),port('NIC3','00-0A-F7-00-C6-5E'),port('NIC4','00-0A-F7-00-C6-5F',{ips:['192.168.120.34/24'],gateway:true,vlanId:120}),
+   port('SLOT 1 Port 1','A0-36-9F-B3-C0-94'),port('SLOT 1 Port 2','A0-36-9F-B3-C0-95')]});
+  hb.facts={nodes:{'HV3.example.com':facts}};hb.serial++;
+  const ports='[data-hb-ports="HV3.example.com|vSwitch-VM"]';await f.page.waitForSelector(ports+' [data-hb-port]');
+  const ticked=async name=>f.page.locator(ports+' [data-hb-port="'+name+'"]').isChecked();
+  // The switch gets the management and VM uplinks only, as many as the
+  // existing nodes' team has.
+  for(const name of ['NIC4','SLOT 1 Port 2']){assert(await ticked(name),name+' carried management and VMs under ESXi, so it joins vSwitch-VM');}
+  for(const name of ['NIC1','NIC2','NIC3','SLOT 1 Port 1']){assert(!await ticked(name),name+' is not a member of vSwitch-VM');}
+  assert((await f.page.locator(ports+' .hb-why').first().textContent()).includes('NIC2 and NIC3 carried vMotion under ESXi; on the existing nodes live migration is on LM-1, not in vSwitch-VM'),'the reason says why the vMotion ports are left out');
+  const bits=async name=>f.page.locator(ports+' label.hb-port',{has:f.page.locator('[data-hb-port="'+name+'"]')}).locator('.hb-port-bits').textContent();
+  assert((await bits('NIC4')).includes('VLAN ID 120 on the port'),'a port VLAN ID is shown');
+  // Live migration: the former vMotion port, with its address.
+  assert.equal(await f.page.locator('[data-hb-hostad="LiveMigration"] select').inputValue(),'NIC2','the live migration adapter is the port that carried vmk3');
+  assert((await f.page.locator('body').textContent()).includes('NIC2 was vmnic1, vMotion 10.10.111.13 / 255.255.255.0'),'the live migration adapter says what it was');
+  // Names follow the role, not the order.
+  const named=async m=>f.page.locator('#hbAdapterNames [data-hb-adname="'+m+'"]').inputValue();await f.page.waitForSelector('#hbAdapterNames [data-hb-adname="00-0A-F7-00-C6-5F"]');
+  const want={'00-0A-F7-00-C6-5F':'VM-1','A0-36-9F-B3-C0-95':'VM-2','00-0A-F7-00-C6-5D':'LM-1','00-0A-F7-00-C6-5E':'LM-2','00-0A-F7-00-C6-5C':'iSCSI-A','A0-36-9F-B3-C0-94':'iSCSI-B'};
+  for(const m of Object.keys(want)){assert.equal(await named(m),want[m],m+' is named by its role');}
+  const team=f.page.locator('[data-hb-team="HV3.example.com|vSwitch-VM"]');assert.equal(await team.isVisible(),false,'the cluster\'s layout raises no team warning');
+  // A vMotion port ticked by hand: the warning points at the plan, with the fix.
+  await f.page.locator(ports+' [data-hb-port="NIC3"]').check();await team.waitFor();
+  assert.equal(await team.getAttribute('data-hb-team-kind'),'roles');
+  assert((await team.textContent()).includes('NIC3 carried vMotion under ESXi; on the existing nodes live migration is on LM-1, not in vSwitch-VM.'),await team.textContent());
+  await team.locator('[data-hb-use-layout]').click();await f.page.waitForFunction(()=>{const t=document.querySelector('[data-hb-team="HV3.example.com|vSwitch-VM"]');return t&&t.style.display==='none';});
+  assert(!await ticked('NIC3')&&await ticked('NIC4')&&await ticked('SLOT 1 Port 2'),'the existing nodes\' layout is back');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});
  await check('Build Hyper-V hosts: a fresh node with the iSCSI service stopped shows the name it will get and starts the service only after a preview and approval',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{

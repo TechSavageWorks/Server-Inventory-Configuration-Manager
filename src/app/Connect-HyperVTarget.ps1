@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)][ValidateSet('Read', 'Create')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$ResultPath,
     [string]$ScriptPath = '',
+    [string]$Purpose = '',
     [switch]$CredentialFromInput
 )
 
@@ -14,9 +15,11 @@ param(
 #   Read   reads the host: Windows version, Hyper-V default folders, virtual
 #          switches, VM names in use, and on a cluster its nodes and Cluster
 #          Shared Volumes with their free space. It changes nothing.
-#   Create runs the VM creation script written by the application (the file
-#          at -ScriptPath, generated from vmHyperVPlan.Script) on the host.
-#          That script refuses an existing VM name and never deletes anything.
+#   Create runs a script written by the application (the file at
+#          -ScriptPath) on the host: the VM creation script, or a read or a
+#          step of its own. -Purpose is the log line that says which; the
+#          creation script refuses an existing VM name and never deletes
+#          anything.
 # With -CredentialFromInput the account arrives as one JSON line on standard
 # input, never on a command line, and is used only for this run. The result
 # is written to -ResultPath as {"ok":..,"error":..,"result":..}.
@@ -136,7 +139,7 @@ try {
     } else {
         if (-not $ScriptPath -or -not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) { throw 'The VM creation script is missing.' }
         $body = [IO.File]::ReadAllText($ScriptPath)
-        Write-Log ('Creating the VM on ' + $ComputerName + ' through PowerShell remoting.')
+        if ($Purpose) { Write-Log $Purpose } else { Write-Log ('Running a step on ' + $ComputerName + ' through PowerShell remoting.') }
         $lines = @(Invoke-Command @invoke -ScriptBlock ([scriptblock]::Create($body)) | ForEach-Object { [string]$_ })
         Write-Result $true '' @{ lines = $lines }
     }
