@@ -749,6 +749,54 @@ func (m *connManager) sanSnapshotSource(ctx context.Context) (any, error) {
 	return out, nil
 }
 
+// openReachable opens the array through the first controller that answers:
+// the one the last read used, the saved address, then the other controllers,
+// each with its own trusted certificate. The array is returned open with its
+// read, so a preview or apply runs through the controller that answered.
+func (m *connManager) openReachable(ctx context.Context, a connArray, password string) (sanArray, sanSnapshot, string, error) {
+	m.mu.Lock()
+	last := m.readFrom[strings.ToLower(a.Host)]
+	m.mu.Unlock()
+	order := []string{}
+	seen := map[string]bool{}
+	for _, h := range append([]string{last, a.Host}, a.Alternates...) {
+		if h != "" && !seen[strings.ToLower(h)] {
+			seen[strings.ToLower(h)] = true
+			order = append(order, h)
+		}
+	}
+	var first error
+	for _, h := range order {
+		other := a
+		if !strings.EqualFold(h, a.Host) {
+			other.Host, other.Thumbprint = h, a.Thumbprints[h]
+		}
+		array, err := m.arrayFor(other, password)
+		if err == nil {
+			readCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			var snap sanSnapshot
+			snap, err = array.Read(readCtx)
+			cancel()
+			if err == nil {
+				if !strings.EqualFold(h, a.Host) {
+					m.logLine(a.Host + " did not answer; using the other controller at " + h)
+				}
+				return array, snap, h, nil
+			}
+			sanClose(array)
+		}
+		if first == nil || strings.EqualFold(h, a.Host) {
+			first = err
+		}
+		var ce *vmCertificateError
+		if !sanNetworkError(err) && !(errors.As(err, &ce) && !strings.EqualFold(h, a.Host)) {
+			return nil, sanSnapshot{}, h, err
+		}
+		m.logLine("Controller " + h + ": " + replSSHScrub(err.Error(), password))
+	}
+	return nil, sanSnapshot{}, a.Host, first
+}
+
 // sanSplitTarget reads a check 11 target, "<node label> on <array>".
 func sanSplitTarget(target string) (node, array string, ok bool) {
 	i := strings.LastIndex(target, " on ")
@@ -787,19 +835,27 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 	if err != nil || !found {
 		return connAnswer{Error: "The array's password is not in Windows Credential Manager; connect the array again."}
 	}
-	array, err := m.arrayFor(a, password)
+	confirm := vmNonEmpty(join.Plan, join.Node)
+	key := strings.ToLower(a.Host) + "|" + strings.ToLower(node)
+	if req.Hash != "" {
+		// A refused apply never reaches the array.
+		m.mu.Lock()
+		preview, havePreview := m.pending[key]
+		m.mu.Unlock()
+		if !havePreview || preview.Hash != req.Hash || time.Since(preview.At) > 30*time.Minute {
+			return connAnswer{Error: "Preview the steps again; the approved list is missing or older than 30 minutes."}
+		}
+		if !strings.EqualFold(strings.TrimSpace(req.Confirm), confirm) {
+			return connAnswer{Error: "Confirm with the plan's name, " + confirm + "."}
+		}
+	}
+	array, snap, from, err := m.openReachable(ctx, a, password)
 	if err != nil {
-		return connAnswer{Error: err.Error()}
+		return connAnswer{Error: replSSHScrub(err.Error(), password)}
 	}
 	defer sanClose(array)
 	adapter, _ := sanAdapterByID(a.Vendor)
-	confirm := vmNonEmpty(join.Plan, join.Node)
-	key := strings.ToLower(a.Host) + "|" + strings.ToLower(node)
 	if req.Hash == "" {
-		snap, err := array.Read(ctx)
-		if err != nil {
-			return connAnswer{Error: replSSHScrub(err.Error(), password)}
-		}
 		steps, err := sanPlanJoinWith(snap, join, adapter.Caps)
 		if err != nil {
 			return connAnswer{Error: err.Error()}
@@ -813,21 +869,12 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 		preview := sanPreview{Array: a.Host, Node: node, Confirm: confirm, Req: join, Steps: steps, Hash: sanStepsHash(steps), At: time.Now()}
 		m.mu.Lock()
 		m.pending[key] = preview
-		m.logf("Previewed %d step(s) on %s for %s", len(steps), a.Host, node)
+		m.logf("Previewed %d step(s) on %s (%s) for %s", len(steps), a.Host, from, node)
 		m.mu.Unlock()
 		return connAnswer{OK: true, Preview: &preview}
 	}
 	m.mu.Lock()
-	preview, havePreview := m.pending[key]
-	m.mu.Unlock()
-	if !havePreview || preview.Hash != req.Hash || time.Since(preview.At) > 30*time.Minute {
-		return connAnswer{Error: "Preview the steps again; the approved list is missing or older than 30 minutes."}
-	}
-	if !strings.EqualFold(strings.TrimSpace(req.Confirm), confirm) {
-		return connAnswer{Error: "Confirm with the plan's name, " + confirm + "."}
-	}
-	m.mu.Lock()
-	m.busy = "Changing " + a.Host
+	m.busy = "Changing " + a.Host + " (" + from + ")"
 	m.mu.Unlock()
 	done, err := sanApplyPlan(ctx, array, join, req.Hash, func(line string) {
 		m.mu.Lock()

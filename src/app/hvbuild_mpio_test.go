@@ -43,9 +43,18 @@ func TestHVBuildStorageStepSaysWhetherMPIONeedsARestart(t *testing.T) {
 		t.Fatal("the storage script still says only that a restart is needed, not whether this node needs one")
 	}
 	// The restart step never restarts a cluster member that is not drained.
-	restart := hvBuildRestartScript()
+	restart := hvBuildRestartScript(plan)
 	if !strings.Contains(restart, "$drain.member -and -not $drain.drained") || !strings.Contains(restart, "Block (") {
 		t.Fatal("the restart step does not refuse an undrained cluster member")
+	}
+	// An outstanding MPIO claim is a restart change, so check 10's fix can do what it says.
+	for _, want := range []string{"$mpioKind = 'iscsi'", "Get-MSDSMAutomaticClaimSettings)['iSCSI']", "-match '^iSCSI$'", "elseif ($mpioWait) { Plan-Change ('Restart '", "-or $mpioWait -or"} {
+		if !strings.Contains(restart, want) {
+			t.Fatalf("the restart step does not handle an outstanding MPIO claim: missing %q", want)
+		}
+	}
+	if !strings.Contains(hvBuildRestartScript(hvBuildPlan{}), "$mpioKind = ''") {
+		t.Fatal("a plan without SAN storage must not look for MPIO disks")
 	}
 }
 

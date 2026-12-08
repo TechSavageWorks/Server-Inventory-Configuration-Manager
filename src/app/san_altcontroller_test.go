@@ -72,3 +72,49 @@ func TestSANOtherControllerCertificateCanBeTrustedForItself(t *testing.T) {
 		}
 	}
 }
+
+// Prepare previews and applies through the controller that answers, with
+// that controller's own trusted certificate, when the saved one does not.
+func TestSANPrepareUsesTheControllerThatAnswers(t *testing.T) {
+	const primary, alt, altThumb = "192.0.2.37", "192.0.2.36", "AA:BB:CC"
+	m := newConnManager(t.TempDir()+"/connectors.json", &connMemoryStore{})
+	m.settings.Arrays = []connArray{{Host: primary, Vendor: "me", User: "manage", Thumbprint: "PRIMARY", Alternates: []string{alt}, Thumbprints: map[string]string{alt: altThumb}}}
+	if err := m.store.Save("san", primary, "manage", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	var reads []connArray
+	m.openArray = func(a connArray, password string) (sanArray, error) {
+		return sanAltFake{read: func() (sanSnapshot, error) {
+			reads = append(reads, a)
+			if a.Host == primary {
+				return sanSnapshot{}, &sanCallError{Call: "GET /api/show/system", Err: errors.New("could not be reached")}
+			}
+			if a.Thumbprint != altThumb {
+				return sanSnapshot{}, &vmCertificateError{Thumbprint: altThumb}
+			}
+			return sanSnapshot{Vendor: "me", System: "ME4012"}, nil
+		}}, nil
+	}
+	ctx := context.Background()
+	array, _, from, err := m.openReachable(ctx, m.settings.Arrays[0], "secret")
+	if err != nil || from != alt {
+		t.Fatalf("openReachable = %q, %v; want the other controller", from, err)
+	}
+	sanClose(array)
+	m.joinFor = func(node string) (sanJoinRequest, error) { return sanJoinRequest{Node: node, Plan: "Plan"}, nil }
+	answer := m.sanApply(ctx, connRequest{Target: "HV-HOST03 on " + primary})
+	if strings.Contains(answer.Error, "could not be reached") {
+		t.Fatalf("preview must not stop at the controller that does not answer: %+v", answer)
+	}
+	for _, a := range reads {
+		if a.Host == primary && a.Thumbprint == altThumb {
+			t.Fatalf("the other controller's pin was used for the saved address: %+v", a)
+		}
+	}
+	// Once a read went through the other controller, it is tried first.
+	m.readFrom[primary] = alt
+	reads = nil
+	if _, _, from, err := m.openReachable(ctx, m.settings.Arrays[0], "secret"); err != nil || from != alt || len(reads) != 1 {
+		t.Fatalf("the controller that answered last must be tried first: %q %v %d", from, err, len(reads))
+	}
+}
