@@ -3289,6 +3289,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const lm=f.page.locator('label.hb-field',{hasText:'Address on HV2.example.com'});assert.equal(await lm.locator('input').inputValue(),'10.0.30.12 / 255.255.255.0','the next live migration address after the existing node\'s');
   assert.equal(await lm.locator('.hb-tag').textContent(),'Suggested: check it is free');
   assert((await f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).locator('select').first().inputValue())==='SLOT 3 Port 1','the port already in the iSCSI subnet is the iSCSI adapter');
+  {const card=f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).first();const sel=await card.locator('.hb-grid select').first().boundingBox();const rm=await card.locator('.hb-grid>button',{hasText:'Remove'}).first().boundingBox();
+    assert(Math.abs((rm.y+rm.height/2)-(sel.y+sel.height/2))<=2,'Remove lines up with its own row\'s boxes, not their labels ('+JSON.stringify({rm,sel})+')');}
   assert((await f.page.locator('#hbSaveStatus').textContent()).includes('Filled in'),'the page says it filled values in');
   await layoutAt(f,'Build Hyper-V hosts join');
   await f.page.locator(ports+' [data-hb-port="SLOT 1 Port 1"]').check();assert.equal(await f.page.locator(ports+' .hb-tag').textContent(),'Set by you');
@@ -3449,6 +3451,59 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#hbSave').click();await f.page.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
   const plan=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;assert.equal(plan.skipAdapterMatch,true,'the operator\'s choice is saved');
   assert.deepEqual(plan.nodes[0].adapterNames.find(n=>n.mac==='00-15-5D-00-04-01'),{mac:'00-15-5D-00-04-01',name:'LM-2',from:'NIC3'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{hvBuildJoinOverride=null;await f.close();}});
+ // 2026-12-08, MCHC-HVCL01 on 3.5.17: VMHOST003's vMotion switch was merged
+ // into the cluster's only VM switch, so the vMotion ports became team
+ // members, names went by order and the live migration adapter stayed empty.
+ // This plan is one saved before the fix (vSwitch-VM still lists vSwitch1).
+ await check('Build Hyper-V hosts: a rebuilt ESXi host joining a cluster gets the cluster\'s port layout',async()=>{const f=await fixture(browser);
+  const mac=x=>x;const ly={host:'vmhost003.example.com',managementIp:'192.168.120.34/24',nics:[
+   {device:'vmnic0',mac:mac('00-0A-F7-00-C6-5C'),speedMb:1000,link:true,switch:'iSCSI-100',roles:['iscsi']},{device:'vmnic1',mac:mac('00-0A-F7-00-C6-5D'),speedMb:1000,link:true,switch:'vSwitch1',roles:['vmotion']},
+   {device:'vmnic2',mac:mac('00-0A-F7-00-C6-5E'),speedMb:1000,link:true,switch:'vSwitch1',roles:['vmotion']},{device:'vmnic3',mac:mac('00-0A-F7-00-C6-5F'),speedMb:1000,link:true,switch:'vSwitch0',roles:['management','vm']},
+   {device:'vmnic4',mac:mac('A0-36-9F-B3-C0-94'),speedMb:1000,link:true,switch:'iSCSI-200',roles:['iscsi']},{device:'vmnic5',mac:mac('A0-36-9F-B3-C0-95'),speedMb:1000,link:true,switch:'vSwitch0',roles:['management','vm']}],
+   vmkernel:[{device:'vmk0',portgroup:'Management Network',switch:'vSwitch0',ip:'192.168.120.34/24',vlan:'120',role:'management'},{device:'vmk1',portgroup:'iSCSI-100',switch:'iSCSI-100',ip:'10.10.100.13/24',role:'iscsi'},
+    {device:'vmk2',portgroup:'iSCSI-200',switch:'iSCSI-200',ip:'10.10.200.13/24',role:'iscsi'},{device:'vmk3',portgroup:'vMotion',switch:'vSwitch1',ip:'10.10.111.13/24',role:'vmotion'}],savedAt:'2026-12-07T10:00:00Z',from:'inventory'};
+  hvBuildJoinOverride=Object.assign(JSON.parse(JSON.stringify(hvBuildJoinPlan)),{name:'Join MCHC-HVCL01',nodes:[{name:'HV3.example.com',esxi:'vmhost003.example.com',switches:{},hostIps:{},storage:[]}],
+   switches:[{name:'vSwitch-VM',from:['vSwitch0','vSwitch1'],existing:true,managementOs:true,managementVlan:'120',loadBalancing:'HyperVPort',mtu:1500,uplinks:2,uplinkSpeedsMb:[1000,1000]}],
+   hostNics:[{name:'LiveMigration',switch:'',vlan:'',role:'livemigration'}],storage:{kind:'iscsi',mpio:true,portals:['10.10.100.5:3260','10.10.200.5:3260'],targetFilter:'',jumbo:false,arrays:null,disks:[]},layouts:[ly],
+   existing:{kind:'join',name:'MCHC-HVCL01',readFrom:'HV-HOST01.example.com',members:[{name:'HV-HOST01',state:'Up'},{name:'HV-HOST02',state:'Up'}],witness:'File share witness',hostIps:{LiveMigration:'10.10.111.11/24'},managementVlans:{'vSwitch-VM':'120'},readAt:'2026-12-07T10:00:00Z',
+    adapters:[{name:'VM-1',role:'switch:vSwitch-VM',speedMb:1000},{name:'VM-2',role:'switch:vSwitch-VM',speedMb:1000},{name:'LM-1',role:'host:LiveMigration',speedMb:1000,ip:'10.10.111.11/24'},{name:'iSCSI-A',role:'iscsi',ip:'10.10.100.11/24'},{name:'iSCSI-B',role:'iscsi',ip:'10.10.200.11/24'},{name:'LM-2',role:'unused',speedMb:1000}]}});
+  try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
+  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();
+  const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#hbExisting')&&!document.querySelector('#hbSuggest').disabled);
+  await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(()=>!!document.querySelector('#hbRead'));
+  await f.page.locator('#hbRead').click();Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});
+  const port=(name,m,extra)=>Object.assign({name,status:'Up',mac:m,speedBits:1000000000,ips:[]},extra||{});
+  const facts=JSON.parse(JSON.stringify(hvBuildNodeFacts));Object.assign(facts.facts,{computer:'HV3',build:26100,initiator:'iqn.1991-05.com.microsoft:hv3.example.com',adapters:[
+   port('NIC1','00-0A-F7-00-C6-5C'),port('NIC2','00-0A-F7-00-C6-5D'),port('NIC3','00-0A-F7-00-C6-5E'),port('NIC4','00-0A-F7-00-C6-5F',{ips:['192.168.120.34/24'],gateway:true,vlanId:120}),
+   port('SLOT 1 Port 1','A0-36-9F-B3-C0-94'),port('SLOT 1 Port 2','A0-36-9F-B3-C0-95')]});
+  hb.facts={nodes:{'HV3.example.com':facts}};hb.serial++;
+  const ports='[data-hb-ports="HV3.example.com|vSwitch-VM"]';await f.page.waitForSelector(ports+' [data-hb-port]');
+  const ticked=async name=>f.page.locator(ports+' [data-hb-port="'+name+'"]').isChecked();
+  // The switch gets the management and VM uplinks only, as many as the
+  // existing nodes' team has.
+  for(const name of ['NIC4','SLOT 1 Port 2']){assert(await ticked(name),name+' carried management and VMs under ESXi, so it joins vSwitch-VM');}
+  for(const name of ['NIC1','NIC2','NIC3','SLOT 1 Port 1']){assert(!await ticked(name),name+' is not a member of vSwitch-VM');}
+  assert((await f.page.locator(ports+' .hb-why').first().textContent()).includes('NIC2 and NIC3 carried vMotion under ESXi; on the existing nodes live migration is on LM-1, not in vSwitch-VM'),'the reason says why the vMotion ports are left out');
+  const bits=async name=>f.page.locator(ports+' label.hb-port',{has:f.page.locator('[data-hb-port="'+name+'"]')}).locator('.hb-port-bits').textContent();
+  assert((await bits('NIC4')).includes('VLAN ID 120 on the port'),'a port VLAN ID is shown');
+  // Live migration: the former vMotion port, with its address.
+  assert.equal(await f.page.locator('[data-hb-hostad="LiveMigration"] select').inputValue(),'NIC2','the live migration adapter is the port that carried vmk3');
+  assert((await f.page.locator('body').textContent()).includes('NIC2 was vmnic1, vMotion 10.10.111.13 / 255.255.255.0'),'the live migration adapter says what it was');
+  // Names follow the role, not the order.
+  const named=async m=>f.page.locator('#hbAdapterNames [data-hb-adname="'+m+'"]').inputValue();await f.page.waitForSelector('#hbAdapterNames [data-hb-adname="00-0A-F7-00-C6-5F"]');
+  const want={'00-0A-F7-00-C6-5F':'VM-1','A0-36-9F-B3-C0-95':'VM-2','00-0A-F7-00-C6-5D':'LM-1','00-0A-F7-00-C6-5E':'LM-2','00-0A-F7-00-C6-5C':'iSCSI-A','A0-36-9F-B3-C0-94':'iSCSI-B'};
+  for(const m of Object.keys(want)){assert.equal(await named(m),want[m],m+' is named by its role');}
+  const team=f.page.locator('[data-hb-team="HV3.example.com|vSwitch-VM"]');assert.equal(await team.isVisible(),false,'the cluster\'s layout raises no team warning');
+  // A vMotion port ticked by hand: the warning points at the plan, with the fix.
+  await f.page.locator(ports+' [data-hb-port="NIC3"]').check();await team.waitFor();
+  assert.equal(await team.getAttribute('data-hb-team-kind'),'roles');
+  assert((await team.textContent()).includes('NIC3 carried vMotion under ESXi; on the existing nodes live migration is on LM-1, not in vSwitch-VM.'),await team.textContent());
+  await team.locator('[data-hb-use-layout]').click();await f.page.waitForFunction(()=>{const t=document.querySelector('[data-hb-team="HV3.example.com|vSwitch-VM"]');return t&&t.style.display==='none';});
+  assert(!await ticked('NIC3')&&await ticked('NIC4')&&await ticked('SLOT 1 Port 2'),'the existing nodes\' layout is back');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});
  await check('Build Hyper-V hosts: a fresh node with the iSCSI service stopped shows the name it will get and starts the service only after a preview and approval',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{

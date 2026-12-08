@@ -327,7 +327,7 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 
 // Caller holds a.mu.
 func (a *application) appendVMwareLogLocked(text string) {
-	text = strings.TrimRight(text, "\r\n")
+	text = vmLogLocalStamp(strings.TrimRight(text, "\r\n"))
 	if text == "" {
 		return
 	}
