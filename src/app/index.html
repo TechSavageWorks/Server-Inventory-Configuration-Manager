@@ -14730,7 +14730,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' more are needed for growth and the page file.'));
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
-    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer were added to the copy and its boot entry is set for the next start only.'));}
+    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer'+(vmArr(last.guestDrivers).length?' and '+vmArr(last.guestDrivers).length+' signed guest driver package(s) for this platform':'')+' were added to the copy and its boot entry is set for the next start only.'));}
     var ok=facts&&!vmArr(facts.blocks).length&&last.ok&&!st.lastError;
     var why='';
     if(!st.administrator){why='Starting from a copy changes this computer\'s boot settings, so the application must run as an administrator.';}
