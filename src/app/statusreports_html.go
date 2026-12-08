@@ -287,5 +287,6 @@ func srReportHTML(doc srDoc, version string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	// The block definitions above the page leave blank lines; start the file at its doctype.
+	return bytes.TrimLeft(out.Bytes(), " \t\r\n"), nil
 }
