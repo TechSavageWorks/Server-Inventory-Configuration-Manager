@@ -386,3 +386,16 @@ func TestValidationProcessorWarningStaysAWarning(t *testing.T) {
 		t.Fatalf("a processor warning must stay a warning: %+v", cpu)
 	}
 }
+
+func TestValidationGroupedFailuresStayFailures(t *testing.T) {
+	report := strings.Replace(hvValFixture, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="warn">Warning</div>`, `<a href="#t3">Validate Software Update Levels</a></td><td><div class="error">Failed</div>`, 1)
+	report = strings.Replace(report, `<div class="warn">Node HV-HOST01 is waiting for a reboot`, `<div class="error">Software update levels could not be read on HV-HOST03.</div>
+<div class="error">Node HV-HOST01 is waiting for a reboot`, 1)
+	findings := hvValJudge(hvValParse(report), hvValFixtureContext())
+	for _, key := range []string{"reboot", "updates"} {
+		got := hvValByKey(findings, key)
+		if len(got) != 1 || got[0].Level != hvValLevelFail {
+			t.Fatalf("%s: a Microsoft failure must stay a failure: %+v", key, got)
+		}
+	}
+}

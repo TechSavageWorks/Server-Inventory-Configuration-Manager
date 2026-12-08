@@ -673,7 +673,9 @@ func (c hvValContext) memberIs(name string) bool {
 
 // hvValRebootFinding is one row for every "pending restart" finding.
 func hvValRebootFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
-	finding.Level = hvValLevelWarn
+	if finding.Level != hvValLevelFail {
+		finding.Level = hvValLevelWarn
+	}
 	if len(finding.Nodes) == 0 {
 		for _, name := range ctx.all() {
 			if fact := ctx.fact(name); fact != nil && fact.Identity.PendingRestart {
@@ -721,7 +723,9 @@ func hvValRebootFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 // hvValSETFinding is one Warning row for mixed adapter makes in SET
 // switches, with each node's members. Same layout on every node is fine.
 func hvValSETFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
-	finding.Level = hvValLevelWarn
+	if finding.Level != hvValLevelFail {
+		finding.Level = hvValLevelWarn
+	}
 	layouts := map[string]string{}
 	order := []string{}
 	for _, name := range ctx.all() {
@@ -778,7 +782,9 @@ func hvValSETFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 
 // hvValUpdatesFinding compares the real update levels.
 func hvValUpdatesFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
-	finding.Level = hvValLevelWarn
+	if finding.Level != hvValLevelFail {
+		finding.Level = hvValLevelWarn
+	}
 	builds := map[string]string{}
 	cus := map[string]string{}
 	read := []string{}
