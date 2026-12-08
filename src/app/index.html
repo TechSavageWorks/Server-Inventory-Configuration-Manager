@@ -4040,7 +4040,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // only after a preview and approval. The password fields are cleared once
   // sent; passwords live in Windows Credential Manager.
   var ncState=null,ncBusy=false;
-  function ncFill(sel,list,ready){if(sel.options.length){return;}list.forEach(function(v){var o=document.createElement('option');o.value=v.id;o.textContent=v.label+(ready&&!v.ready?' (not yet)':'');if(ready&&!v.ready){o.disabled=true;}sel.appendChild(o);});}
+  function ncFill(sel,list,ready){if(!sel||(sel.options.length&&sel.options.length>=list.length)){return;}var keep=sel.value;sel.textContent='';list.forEach(function(v){var o=document.createElement('option');o.value=v.id;o.textContent=v.label+(ready&&!v.ready?' (not yet)':'');if(ready&&!v.ready){o.disabled=true;}sel.appendChild(o);});if(keep){sel.value=keep;}}
   function ncTime(t){return fmtWhen(t);}
   function ncRender(st){if(!st){return;}ncState=st;ncFill(byId('ncSwVendor'),vmArr(st.switchVendors),false);ncFill(byId('ncSanVendor'),vmArr(st.arrayVendors),true);
     var box=byId('ncDevices');box.textContent='';
@@ -4070,13 +4070,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ncPost(path,body,statusId,done){if(ncBusy){return;}ncBusy=true;ncStatus(statusId,'Working…',false);if(ncState){ncRender(ncState);}
     request('POST',path,body,function(err,data){ncBusy=false;data=data||{};if(data.state){ncRender(data.state);}
       if(err){ncStatus(statusId,err,true);}else{ncStatus(statusId,data.preview?'':'Done.',false);}if(done){done(data,err);}});}
-  function ncLoad(){request('GET','/api/netconn/state',null,function(err,data){if(!err&&data&&data.state){ncRender(data.state);}});}
+  function ncLoad(){request('GET','/api/netconn/state',null,function(err,data){if(!err&&data&&data.state){ncRender(data.state);}else{ncStatus('ncSanStatus',err||'The connectors could not be read. Open this section again.',true);}});}
   function ncConnect(kind,thumb){var sw=kind==='switch',pre=sw?'ncSw':'ncSan',host=trimText(byId(pre+'Host').value),user=trimText(byId(pre+'User').value),pass=byId(pre+'Pass').value;
     if(!host){ncStatus(pre+'Status','Type the '+(sw?'switch':'array')+' address first.',true);return;}
     var body={host:host,vendor:byId(pre+'Vendor').value,user:user,password:pass};if(thumb){body[sw?'hostKey':'thumbprint']=thumb;}
     ncPost(sw?'/api/netconn/connect':'/api/san/connect',body,pre+'Status',function(data,err){var trust=byId(pre+'Trust');
       if(data.trust){trust.classList.remove('hidden');byId(pre+'TrustText').textContent=(data.changed?'The '+(sw?'SSH host key':'certificate')+' of '+host+' CHANGED since you trusted it. Check with the '+(sw?'switch':'array')+'\'s console before trusting: ':'This computer does not know '+host+' yet. Check that this '+(sw?'SSH host key':'certificate thumbprint')+' is the '+(sw?'switch':'array')+'\'s own: ')+data.trust;trust.setAttribute('data-trust',data.trust);return;}
       trust.classList.add('hidden');if(!err){byId(pre+'Pass').value='';}});}
+  byId('hbConnectors').addEventListener('toggle',function(){if(byId('hbConnectors').open){ncLoad();}});
   byId('ncSwConnect').addEventListener('click',function(){ncConnect('switch');});
   byId('ncSanConnect').addEventListener('click',function(){ncConnect('san');});
   byId('ncSwTrustButton').addEventListener('click',function(){ncConnect('switch',byId('ncSwTrust').getAttribute('data-trust'));});
