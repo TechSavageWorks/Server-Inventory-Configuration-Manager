@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -56,7 +57,12 @@ var replShutdownDelay = 30 * time.Second
 // disk or network never holds a job (or a cutover) for good. A cutover's
 // final round is tried replCutoverAttempts times before it is rolled back.
 var (
-	replStallAfter      = 5 * time.Minute
+	replStallAfter = 5 * time.Minute
+	// replStallOpening is the limit while a round takes its shadow copies
+	// and works out what changed (VSS on a busy SQL Server and the MFT scan
+	// of a large volume take minutes, with nothing to report; 2026-12-08 a
+	// 2.2 TB system disk was stopped every round before it read a byte).
+	replStallOpening    = 30 * time.Minute
 	replStallGrace      = 2 * time.Minute
 	replStallCheck      = 15 * time.Second
 	replCutoverAttempts = 3
@@ -251,7 +257,11 @@ type replDiskStatus struct {
 	Read     int64  `json:"read"`
 	Sent     int64  `json:"sent"`
 	Changed  int    `json:"changed"`
-	Error    string `json:"error,omitempty"`
+	// WorkTotal and WorkDone are the round's bytes of data in use and how
+	// many of them are done (vmCopyProgress), for an honest bar and ETA.
+	WorkTotal int64  `json:"workTotal,omitempty"`
+	WorkDone  int64  `json:"workDone,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type replJobStatus struct {
@@ -736,6 +746,9 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	if !job.status.RecoveryPoint.IsZero() {
 		view.RPOSecond = int64(now.Sub(job.status.RecoveryPoint) / time.Second)
 	}
+	if job.status.Phase == "opening" {
+		view.Status.StallAfterSeconds = int64(replStallOpening / time.Second)
+	}
 	if job.running && !job.status.LastProgress.IsZero() {
 		view.IdleSeconds = int64(now.Sub(job.status.LastProgress) / time.Second)
 	}
@@ -805,6 +818,15 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 			}
 		}
 	}
+	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
+		// Nothing the running round copies changed (schedule, alerts,
+		// cutover settings): keep the round and apply the rest now.
+		a.applySpecLocked(existing, spec)
+		if err := a.saveLocked(); err != nil {
+			return replJobView{}, err
+		}
+		return a.viewLocked(existing, a.now()), nil
+	}
 	if existing != nil && existing.running {
 		pending := spec
 		existing.pending = &pending
@@ -824,6 +846,17 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		return replJobView{}, err
 	}
 	return a.viewLocked(a.jobs[spec.ID], a.now()), nil
+}
+
+// replSpecChangesCopy says whether a change touches what a running round
+// copies or how it sends it, so the round must stop to apply it. Schedule,
+// RPO, cutover and service settings apply without stopping the round.
+func replSpecChangesCopy(old, next replJobSpec) bool {
+	return !reflect.DeepEqual(old.Disks, next.Disks) ||
+		!reflect.DeepEqual(old.Receiver, next.Receiver) ||
+		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
+		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
+		!reflect.DeepEqual(old.Throttle, next.Throttle) || !reflect.DeepEqual(old.Space, next.Space)
 }
 
 // applySpecLocked stores spec as the job's settings, creating the job when
@@ -1252,11 +1285,19 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	live := func() bool { return job.generation == generation }
 	var activityMu sync.Mutex
 	lastActivity, phase := a.now(), "opening"
+	// lastShown is when the status last took the time: compared with it,
+	// not with lastActivity, so chunks arriving faster than every 5 seconds
+	// still move LastProgress (3.5.31 showed "No progress for 18 minutes"
+	// while data flowed, because every chunk reset the 5 second window).
+	lastShown := lastActivity
 	activity := func(p string) {
 		activityMu.Lock()
 		now := a.now()
-		changed := p != phase || now.Sub(lastActivity) >= 5*time.Second
+		changed := p != phase || now.Sub(lastShown) >= 5*time.Second
 		lastActivity, phase = now, p
+		if changed {
+			lastShown = now
+		}
 		activityMu.Unlock()
 		if changed {
 			a.mu.Lock()
@@ -1280,7 +1321,10 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 		}
 		spec.Receiver = a.reachReceiver(roundCtx, job, spec.Receiver, log)
-		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, log)
+		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
+			activity("opening")
+			log(line)
+		})
 		if err != nil {
 			return err
 		}
@@ -1341,9 +1385,13 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = p.Chunks, p.Done, p.BytesRead, p.BytesSent, p.Changed
+					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
 			}}
+			if !rescan {
+				options.Work = opened.Used[disk.Source]
+			}
 			result, err := vmCopyTo(roundCtx, source, sink, options)
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
@@ -1354,6 +1402,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead, result.Progress.BytesSent, result.Progress.Changed
+					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
 				}
 			}
 			a.mu.Unlock()
@@ -1535,7 +1584,11 @@ func (a *replAgent) watchRound(roundCtx, ctx context.Context, stopRound context.
 			}
 			at, phase := last()
 			idle := a.now().Sub(at)
-			if phase == "finishing" || idle < replStallAfter {
+			limit := replStallAfter
+			if phase == "opening" {
+				limit = replStallOpening
+			}
+			if phase == "finishing" || idle < limit {
 				continue
 			}
 			what := map[string]string{"opening": "taking the snapshots", "copying": "reading and sending the disks", "rescanning": "the receiver compared its copy"}[phase]

@@ -93,7 +93,7 @@ type migrateShareState struct {
 	Verified         bool             `json:"verified"`
 	// Check is the engine's own check of the last copy or cutover of this
 	// share: files on the old share against files in the new folder, what
-	// was skipped or failed and why (rule 205).
+	// was skipped or failed and why (rule 207).
 	Check *migrateShareCheck `json:"check,omitempty"`
 }
 

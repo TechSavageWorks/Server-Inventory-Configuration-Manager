@@ -10,6 +10,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -46,7 +47,33 @@ type vsPair struct {
 	Failed      int64     `json:"failed"`
 	FailedFiles []string  `json:"failedFiles,omitempty"`
 	Error       string    `json:"error,omitempty"`
+	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
+	Resume      bool      `json:"resume,omitempty"`
+	// StartedAt is when the running copy began; SampledAt and Rate follow
+	// how fast this computer's volume fills, so the row can show speed and
+	// time left from what is really being written.
+	StartedAt time.Time `json:"startedAt,omitempty"`
+	SampledAt time.Time `json:"sampledAt,omitempty"`
+	Rate      int64     `json:"rate,omitempty"` // bytes a second
+}
+
+// vsSample notes the destination's used space and how fast it grows. The
+// rate is smoothed over samples; a shrinking volume resets it.
+func vsSample(q *vsPair, used, total int64, now time.Time) {
+	if !q.SampledAt.IsZero() && now.After(q.SampledAt) && used >= q.DestUsed {
+		secs := now.Sub(q.SampledAt).Seconds()
+		if secs >= 1 {
+			rate := float64(used-q.DestUsed) / secs
+			if q.Rate > 0 && used > q.DestUsed {
+				rate = 0.7*float64(q.Rate) + 0.3*rate
+			}
+			q.Rate = int64(rate)
+		}
+	} else if used < q.DestUsed {
+		q.Rate = 0
+	}
+	q.DestUsed, q.DestTotal, q.SampledAt = used, total, now
 }
 
 // vsPlan is the old server and its drives, saved without a password.
@@ -158,8 +185,10 @@ func vsCheckEvery(m int) error {
 	return nil
 }
 
-// vsRobocopyArgs copies one drive: mirror with security, owner and auditing,
-// back-up semantics, folder dates; never the drive's system folders or page
+// vsRobocopyArgs copies one drive: mirror with data, attributes, times and
+// permissions (never the owner or auditing records: a target outside the old
+// server's domain refuses its domain owners, and every such file then failed
+// with code 8, 2026-12-08), back-up semantics, folder dates; never the drive's system folders or page
 // files. A live pass tries a locked file once (the final pass, with the old
 // server's applications stopped, tries harder). Links are copied as links
 // when this robocopy can (/SJ /SL), else junctions are skipped.
@@ -167,7 +196,7 @@ func vsRobocopyArgs(source, dest string, final, links bool, threads int) []strin
 	if threads < 1 || threads > 64 {
 		threads = 16
 	}
-	args := []string{source, dest, "/MIR", "/B", "/COPYALL", "/DCOPY:DAT"}
+	args := []string{source, dest, "/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT"}
 	if links {
 		args = append(args, "/SJ", "/SL")
 	} else {
@@ -215,19 +244,140 @@ func vsParseSummary(text string) vsRobocopySummary {
 }
 
 // vsErrorLine finds robocopy's per-file errors ("ERROR 32 (0x00000020) ...").
-var vsErrorLine = regexp.MustCompile(`ERROR\s+\d+\s+\(0x[0-9A-Fa-f]{8}\)\s+(.*)$`)
+// The line after it is Windows' own words for the error.
+var vsErrorLine = regexp.MustCompile(`ERROR\s+(\d+)\s+\(0x[0-9A-Fa-f]{8}\)\s+(.*)$`)
 
+// vsErrorMeanings says in plain words what the common errors mean.
+var vsErrorMeanings = map[string]string{
+	"32":   "in use by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"33":   "part of it is locked by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"5":    "access denied: the account cannot read it",
+	"1307": "Windows here refused the old owner",
+	"1314": "this account lacks a right Windows needs to copy it",
+	"2":    "it was deleted on the old server while copying",
+	"3":    "its folder was removed on the old server while copying",
+	"64":   "the network connection to the old server dropped",
+	"53":   "the old server could not be reached",
+	"112":  "the drive it goes to is full",
+	"1920": "Windows could not open it (often a file held by security or backup software)",
+}
+
+// vsFailedFiles lists the files robocopy could not copy, each with why.
 func vsFailedFiles(text string, limit int) []string {
 	var out []string
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		if m := vsErrorLine.FindStringSubmatch(line); m != nil {
-			out = append(out, strings.TrimSpace(m[1]))
-			if len(out) >= limit {
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	for i, line := range lines {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		what := strings.TrimSpace(m[2])
+		for _, verb := range []string{"Copying File ", "Copying NTFS Security to Destination File ", "Copying NTFS Security to Destination Directory ", "Scanning Source Directory ", "Scanning Destination Directory ", "Creating Destination Directory ", "Changing File Attributes ", "Deleting Extra File ", "Deleting Extra Directory "} {
+			if strings.HasPrefix(what, verb) {
+				what = strings.TrimSpace(strings.TrimPrefix(what, verb))
 				break
 			}
 		}
+		why := vsErrorMeanings[m[1]]
+		if why == "" && i+1 < len(lines) {
+			why = strings.TrimSuffix(strings.TrimSpace(lines[i+1]), ".")
+		}
+		if why == "" {
+			why = "error " + m[1]
+		}
+		out = append(out, what+": "+why+" (error "+m[1]+")")
+		if len(out) >= limit {
+			break
+		}
 	}
 	return out
+}
+
+// vsOnlyRootFailed: every error robocopy reported is on the destination's
+// top folder itself (setting the old drive root's owner or permissions,
+// which Windows can refuse for a mounted volume's root, error 1307 on a
+// workgroup computer) and no file failed. Everything inside was copied.
+func vsOnlyRootFailed(text, dest string, s vsRobocopySummary) bool {
+	if !s.Found || s.Files[4] != 0 {
+		return false
+	}
+	root := strings.ToLower(strings.TrimRight(dest, `\`))
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		seen = true
+		msg := strings.ToLower(strings.TrimRight(strings.TrimSpace(m[2]), `\`))
+		if !strings.HasSuffix(msg, " "+root) {
+			return false
+		}
+	}
+	return seen
+}
+
+// vsOnlyInUse: every file robocopy could not copy was held open by a program
+// on the old server (errors 32 and 33). During live copies that is expected:
+// the final copy, run with the old server's applications stopped, takes them.
+func vsOnlyInUse(text string) bool {
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if m[1] != "32" && m[1] != "33" {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
+// vsInUseNote explains a live pass whose only failures were files in use.
+func vsInUseNote(n int64) string {
+	return fmt.Sprintf("Copied, except %d file(s) a program on the old server holds open (often SQL Server databases). The final copy at Cut over takes them once the old server's applications are stopped: list those services in the job.", n)
+}
+
+// vsRootNote explains a pass whose only failure was the top folder.
+const vsRootNote = "Copied. Windows kept this computer's owner on the drive's top folder (it refused the old one); every file and folder inside has its own permissions."
+
+// vsInterruptedNote says a copy the application stopped (an update or a
+// restart) starts again by itself.
+const vsInterruptedNote = "The application stopped during the last copy, so it starts again by itself; only what is missing is sent."
+
+// vsPasswordNote replaces vsInterruptedNote while the copy cannot start
+// again by itself: the old server's account was typed and its password,
+// kept only in memory, went when the application restarted.
+func vsPasswordNote(user string) string {
+	return "Waiting for the password of " + user + ": the application restarted and keeps it only in memory. Choose Sync now and type it; with Remember sign-ins on in Help > Settings it is kept for next time."
+}
+
+// vsRememberKey is the drive copies' key in the remembered sign-ins.
+func vsRememberKey(host string) string { return "volsync:" + strings.ToLower(strings.TrimSpace(host)) }
+
+// vsDue: a drive whose last copy was interrupted copies again at once; others
+// when their schedule says so.
+func vsDue(p vsPair, every int, now time.Time) bool {
+	if p.Dest == "" || p.FinalOK {
+		return false
+	}
+	// A copy left running when the application restarted still fills the
+	// volume: wait for it rather than start a second one beside it.
+	if vsStillFilling(p, now) {
+		return false
+	}
+	if p.Resume {
+		return true
+	}
+	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
+}
+
+// vsStillFilling says the destination grew at more than 1 MB a second at
+// its last sample, taken in the last two minutes.
+func vsStillFilling(p vsPair, now time.Time) bool {
+	return p.State != "running" && p.Rate > 1<<20 && !p.SampledAt.IsZero() && now.Sub(p.SampledAt) < 2*time.Minute
 }
 
 // vsPassOK: robocopy codes 0 to 7 mean done (8 and above: some failed).
@@ -269,4 +419,11 @@ func vsDriveLetters(plan *vsPlan) []map[string]string {
 		}
 	}
 	return out
+}
+
+func vsMax64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
 }

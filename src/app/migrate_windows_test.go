@@ -397,7 +397,7 @@ func TestMigrateToAnotherServerFromAnAdminComputer(t *testing.T) {
 }
 
 // TestShareResultsCarryTheirOwnCheck: a copy's check reaches the share and a
-// failure says why from the engine's own words, never "see the log" (rule 205).
+// failure says why from the engine's own words, never "see the log" (rule 207).
 func TestShareResultsCarryTheirOwnCheck(t *testing.T) {
 	a := &application{}
 	a.migrate.plan = []migrateShareState{{Name: "Finance"}}
