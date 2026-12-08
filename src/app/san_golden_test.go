@@ -133,6 +133,48 @@ func TestSANGoldenME4NodeAlreadyInTheGroupIsReady(t *testing.T) {
 	}
 }
 
+func TestSANGoldenME4GuardsAVolumeMappedToAnESXiInitiatorByNickname(t *testing.T) {
+	snap, ctx2 := sanGoldenME4(), sanGoldenContext()
+	snap.Volumes = append(snap.Volumes, sanVolume{Name: "Datastore002", SizeBytes: 2 << 40, WWN: "600C0FF000AAAAAA0000000004000000"})
+	for i := range snap.Initiators {
+		if strings.HasPrefix(snap.Initiators[i].ID, "iqn.1998-01.com.vmware:") {
+			snap.Initiators[i].Nickname = "esx01-iscsi"
+		}
+	}
+	// The ESXi initiator sees Datastore002 by its nickname, and so does the
+	// existing Hyper-V node by mistake: the planner must never copy it.
+	snap.Mappings = append(snap.Mappings,
+		sanMapping{Volume: "Datastore002", Kind: "initiator", Target: "esx01-iscsi", LUN: 5, Access: "read-write", Ports: "0,1,2,3"},
+		sanMapping{Volume: "Datastore002", Kind: "host", Target: "HV-HOST01", LUN: 5, Access: "read-write", Ports: "0,1,2,3"})
+	an := sanAnalyze(snap, ctx2)
+	if u := an.Volumes["Datastore002"]; u.Use != "vmware" {
+		t.Fatalf("a volume mapped to an ESXi initiator by its nickname is VMware's: %+v", u)
+	}
+	for _, st := range an.Nodes {
+		for _, step := range st.Steps {
+			if step.Volume == "Datastore002" {
+				t.Fatalf("the VMware volume was offered to %s: %+v", st.Node, step)
+			}
+		}
+	}
+}
+
+func TestSANGoldenME4NodeOnOtherPortsIsNotReady(t *testing.T) {
+	snap, ctx := sanGoldenME4(), sanGoldenContext()
+	// In the cluster's group like a finished node, but its own mappings
+	// (read after the group's) give the same LUNs through two ports only.
+	snap.Hosts = append(snap.Hosts, sanHost{Name: "HV-HOST03", Group: "HV-CLUSTER", Initiators: ctx.Nodes[0].Initiators})
+	snap.Groups[0].Hosts = append(snap.Groups[0].Hosts, "HV-HOST03")
+	snap.Initiators[2].Host, snap.Initiators[2].Nickname = "HV-HOST03", "HV-HOST03-iSCSI"
+	snap.Mappings = append(snap.Mappings,
+		sanMapping{Volume: "HV-CSV01", Kind: "host", Target: "HV-HOST03", LUN: 0, Access: "read-write", Ports: "0,1"},
+		sanMapping{Volume: "HV-WITNESS", Kind: "host", Target: "HV-HOST03", LUN: 1, Access: "read-write", Ports: "0,1"})
+	st := sanAnalyze(snap, ctx).Nodes[0]
+	if st.State != "blocked" || !strings.Contains(st.Why, "ports 0,1") || st.CanApply {
+		t.Fatalf("a node that sees the volumes through other ports must not be ready: %+v", st)
+	}
+}
+
 func sanThumbOf(t *testing.T, server *httptest.Server) string {
 	t.Helper()
 	sum := sha256.Sum256(server.Certificate().Raw)

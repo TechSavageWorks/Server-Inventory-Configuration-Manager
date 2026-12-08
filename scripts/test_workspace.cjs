@@ -3417,6 +3417,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(await f.page.locator('#ncSanVendor option[value="me"]').evaluate(o=>o.textContent.includes('(not field-tested)')),'a family tested only against recorded answers says so');
   assert.equal(await f.page.locator('#ncSanVendor option').first().getAttribute('value'),'detect','Detect is offered first');
   assert((await card.locator('[data-nc-node="HV2.example.com"]').textContent()).includes('not known to the array'),'each new node has a status line');
+  {const before=f.ncCalls.filter(c=>c.path==='/api/netconn/state').length,mark=f.ncCalls.length;f.state.vmware.hvBuild.serial++;
+   await f.page.waitForTimeout(1500);
+   assert(f.ncCalls.filter(c=>c.path==='/api/netconn/state').length>before,'a changed plan (Read nodes, another plan) refreshes the card without reading the array again');
+   assert(!f.ncCalls.slice(mark).some(c=>c.path==='/api/san/read'||c.path==='/api/san/connect'),'the refresh does not read the array');}
   await layoutAt(f,'Build Hyper-V hosts connectors');
   const before=f.ncCalls.filter(c=>c.path==='/api/san/apply').length;
   await card.locator('[data-nc-prepare]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});

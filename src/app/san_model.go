@@ -631,7 +631,10 @@ func sanVMwareUses(snap sanSnapshot, initiators, wwns []string) (hosts, groups m
 				volumes[key] = "mapped to VMware host " + mp.Target
 			}
 		case "initiator":
-			if sanVMwareInitiator(mp.Target, initiators) {
+			// A mapping may name the initiator by its nickname, as
+			// sanEffective accepts: resolve it to the initiator's ID first.
+			target := sanResolveInitiator(snap, mp.Target)
+			if sanVMwareInitiator(target, initiators) || hosts[strings.ToLower(sanHostNameOfInitiator(snap, target))] {
 				volumes[key] = "mapped to ESXi initiator " + mp.Target
 			}
 		}
@@ -765,6 +768,10 @@ func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, have
 	st.Steps = steps
 	st.CanApply = len(steps) > 0 && adapter.render != nil && adapter.Caps.Changes()
 	if len(steps) == 0 {
+		if diff := sanAccessDifferences(snap, ref, n.Initiators); len(diff) > 0 {
+			st.State, st.Why = "blocked", "It sees the cluster's volumes differently from the other nodes: "+strings.Join(diff, "; ")+". Check its mappings on the array's own console; this app never changes or removes an existing mapping."
+			return st
+		}
 		group := ref.Group
 		if group == "" {
 			group = ref.Name
@@ -774,6 +781,58 @@ func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, have
 		st.Why = "This app does not change " + adapter.Label + " arrays; make these steps on the array's own console, then read it again."
 	}
 	return st
+}
+
+// sanResolveInitiator turns a mapping target that names an initiator by its
+// nickname into the initiator's ID; any other target is returned as it is.
+func sanResolveInitiator(snap sanSnapshot, target string) string {
+	for _, i := range snap.Initiators {
+		if strings.EqualFold(i.ID, target) {
+			return i.ID
+		}
+	}
+	for _, i := range snap.Initiators {
+		if i.Nickname != "" && strings.EqualFold(i.Nickname, target) {
+			return i.ID
+		}
+	}
+	return target
+}
+
+// sanHostNameOfInitiator is the host an initiator belongs to, or "".
+func sanHostNameOfInitiator(snap sanSnapshot, id string) string {
+	if h, ok := sanHostOf(snap, []string{id}); ok {
+		return h.Name
+	}
+	return ""
+}
+
+// sanAccessDifferences lists each of the existing nodes' volumes the new
+// node does not see the same way (LUN, access and ports), as check 11 does.
+func sanAccessDifferences(snap sanSnapshot, ref sanHost, initiators []string) []string {
+	host, ok := sanHostOf(snap, initiators)
+	if !ok {
+		return nil
+	}
+	have := sanEffective(snap, host)
+	var out []string
+	want := sanEffective(snap, ref)
+	keys := make([]string, 0, len(want))
+	for k := range want {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, v := range keys {
+		mp := want[v]
+		h, ok := have[v]
+		switch {
+		case !ok:
+			out = append(out, "does not see "+mp.Volume)
+		case h.LUN != mp.LUN || h.Access != mp.Access || !strings.EqualFold(h.Ports, mp.Ports):
+			out = append(out, fmt.Sprintf("sees %s, the other nodes %s", sanMappingText(h), sanMappingText(mp)))
+		}
+	}
+	return out
 }
 
 // sanRenderStep has the adapter fill the step's command and API call.
