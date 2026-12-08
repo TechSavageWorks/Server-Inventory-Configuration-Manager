@@ -1,3 +1,7 @@
+## Release preparation for 3.5.23
+
+Build Hyper-V hosts: Validate the cluster keeps Microsoft's levels (needs fixing, warning, expected before join), names each test and node with a link to its section, groups repeated findings and gates later steps only on real failures (#641, rule 192). Not field-validated beyond HV-HOST03's report.
+
 ## Release preparation for 3.5.22
 
 Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
@@ -5,6 +9,10 @@ Build Hyper-V hosts: the storage array card detects the array, shows what it rea
 ## Release preparation for 3.5.21
 
 Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
+## Cluster validation results (unreleased, AGENTS rule 192)
+
+Build Hyper-V hosts step 7 keeps Microsoft's result levels (needs fixing, warning, expected before join), names each test and node with a link to its section of the report (opened read only in the app), groups pending reboots, SET adapter models and update levels, and shows processor capability as one row with a capability table and a Match Windows settings fix. Later steps wait only for real failures and a tick on the warnings; pre-join findings are marked old once the node joins. Tests: `go test -run 'TestValidation|TestHVCheck|TestHVBuild' ./src/app`, `SIMM_CHECK='Build Hyper-V hosts' node scripts/test_workspace.cjs`. Shared step status (Done by live read, Verify always on) is PR 637's. Not field-validated beyond HV-HOST03's report.
 
 ## Storage array families and node check (unreleased, AGENTS rule 97)
 

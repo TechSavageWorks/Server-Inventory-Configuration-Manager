@@ -92,11 +92,45 @@ func (record *hvCheckRecord) Add(run *hvCheckRunView) {
 	if record.Runs == nil {
 		record.Runs = map[string]*hvCheckRunView{}
 	}
+	run = hvCheckCarryValidation(record.Runs[run.Key], run)
 	record.Runs[run.Key] = run
 	record.History = append(record.History, hvCheckHistoryEntry{Key: run.Key, Phase: run.Phase, At: run.At, Worst: run.Worst, Counts: run.Counts})
 	if len(record.History) > hvCheckHistoryLimit {
 		record.History = append([]hvCheckHistoryEntry(nil), record.History[len(record.History)-hvCheckHistoryLimit:]...)
 	}
+}
+
+// hvCheckCarryValidation keeps a completed cluster validation's findings
+// when a later run of the same key has none, such as the read-only
+// pre-checks a Preview of Validate runs: a preview runs no validation, so it
+// must not hide the report's findings, its review tick or later approvals.
+// The run passed in is never changed; a copy carries the old findings.
+func hvCheckCarryValidation(previous, run *hvCheckRunView) *hvCheckRunView {
+	if previous == nil || run == nil || run.Phase != hvCheckPre {
+		return run
+	}
+	for _, result := range run.Results {
+		if result.ID == "validation" {
+			return run
+		}
+	}
+	var kept []hvCheckResult
+	for _, result := range previous.Results {
+		if result.ID == "validation" {
+			kept = append(kept, result)
+		}
+	}
+	if len(kept) == 0 {
+		return run
+	}
+	merged := *run
+	merged.Results = append(append([]hvCheckResult(nil), run.Results...), kept...)
+	merged.Counts = map[string]int{}
+	for _, result := range merged.Results {
+		merged.Counts[result.Status]++
+	}
+	merged.Worst = hvCheckWorst(merged.Results)
+	return &merged
 }
 
 // Latest is the newest result of every check, target and item across all
@@ -163,7 +197,7 @@ func hvCheckDefsFor(step, phase string) []hvCheckDef {
 // hvCheckNeedsNodes says whether any of the checks read the computers.
 func hvCheckNeedsNodes(defs []hvCheckDef) bool {
 	for _, def := range defs {
-		if def.ID != "validation" && def.ID != "cluster-health" && def.ID != "live-migration" {
+		if def.ID != "cluster-health" && def.ID != "live-migration" {
 			return true
 		}
 	}
@@ -175,7 +209,7 @@ func hvCheckNeedsCluster(plan hvBuildPlan, defs []hvCheckDef) bool {
 		return false
 	}
 	for _, def := range defs {
-		if def.ID == "cluster-health" {
+		if def.ID == "cluster-health" || def.ID == "validation" {
 			return true
 		}
 	}
@@ -368,6 +402,9 @@ func hvCheckSummaryText(run *hvCheckRunView) string {
 	}
 	if n := run.Counts[hvCheckFail]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", n))
+	}
+	if n := run.Counts[hvCheckExpected]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d expected before join", n))
 	}
 	if n := run.Counts[hvCheckWait]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d waiting for later steps", n))

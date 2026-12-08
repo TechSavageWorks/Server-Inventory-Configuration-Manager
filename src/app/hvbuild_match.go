@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"html"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -283,51 +281,22 @@ var hvBuildReportWarn = regexp.MustCompile(`(?is)<(div|span|td|p)[^>]*class="?[^
 var hvBuildReportTag = regexp.MustCompile(`(?s)<[^>]*>`)
 var hvBuildReportStatus = regexp.MustCompile(`(?i)^(warning|warnings|failed|failure|error|success|not applicable|canceled|cancelled)\.?$`)
 
-// hvBuildExplainValidation turns a cluster validation report (the .htm file
-// Test-Cluster writes) into plain-language lines with the fix, at most 30.
-// It only reads the text.
-func hvBuildExplainValidation(report string) []string {
-	found := []string{}
-	for _, match := range hvBuildReportWarn.FindAllStringSubmatch(report, -1) {
-		text := strings.Join(strings.Fields(html.UnescapeString(hvBuildReportTag.ReplaceAllString(match[3], " "))), " ")
-		if text == "" || hvBuildReportStatus.MatchString(text) || len(text) > 1200 {
-			continue
-		}
-		found = append(found, text)
+// hvBuildExplainValidation turns a cluster validation report (the .htm or
+// .mht file Test-Cluster writes) into one plain line per finding, at most
+// 30, at Microsoft's own level (rule 191). It only reads the text.
+func hvBuildExplainValidation(report string, plan hvBuildPlan) []string {
+	ctx := hvValContext{Members: hvBuildMembers(plan)}
+	for _, node := range hvBuildActive(plan).Nodes {
+		ctx.Joining = hvValAdd(ctx.Joining, node.Name)
 	}
 	out := []string{}
-	seen := map[string]bool{}
-	for _, text := range found {
-		line := ""
-		for _, finding := range hvBuildFindings {
-			if finding.pattern.MatchString(text) {
-				line = finding.text + " (The report says: " + hvBuildClip(text, 300) + ")"
-				if seen[finding.text] {
-					line = ""
-					text = ""
-				}
-				seen[finding.text] = true
-				break
-			}
-		}
-		if text == "" {
-			continue
-		}
-		if line == "" {
-			if seen[text] {
-				continue
-			}
-			seen[text] = true
-			line = hvBuildClip(text, 400) + " Open the validation report for the test it belongs to."
-		}
-		out = append(out, line)
+	for _, finding := range hvValJudge(hvValParse(report), ctx) {
+		prefix := map[string]string{hvValLevelFail: "Needs fixing: ", hvValLevelWarn: "Warning: ", hvValLevelExpected: "Expected before join: "}[finding.Level]
+		out = append(out, prefix+hvValLine(finding))
 		if len(out) >= 30 {
 			break
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return strings.Contains(out[i], "(The report says:") && !strings.Contains(out[j], "(The report says:")
-	})
 	return out
 }
 
