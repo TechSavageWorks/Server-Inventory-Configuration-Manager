@@ -591,3 +591,31 @@ func (a *application) handleHVBuildBMCForget(response http.ResponseWriter, reque
 	a.mu.Unlock()
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 }
+
+// hvValReadBIOS reads the BIOS settings of every node whose controller this
+// computer holds a session for (rule 191, cluster validation's processor
+// comparison). Read only; a controller that does not answer is left out.
+func (a *application) hvValReadBIOS(ctx context.Context) map[string]map[string]string {
+	a.mu.Lock()
+	sessions := map[string]hvBuildBMCSession{}
+	for node, session := range a.hvBuild.firstBoot.bmc {
+		if session != nil {
+			sessions[node] = *session
+		}
+	}
+	a.mu.Unlock()
+	out := map[string]map[string]string{}
+	for node, session := range sessions {
+		r, err := newHVRedfish(session.address, session.user, session.password, session.thumbprint)
+		if err != nil {
+			continue
+		}
+		limited, cancel := context.WithTimeout(ctx, 45*time.Second)
+		attrs, err := r.BIOSSettings(limited)
+		cancel()
+		if err == nil && len(attrs) > 0 {
+			out[node] = attrs
+		}
+	}
+	return out
+}

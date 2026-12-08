@@ -134,6 +134,7 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 	a.mu.Lock()
 	record := a.hvCheckRecordLocked()
 	report := a.hvBuild.report
+	reportNodes := a.hvBuild.reportNodes
 	if record != nil {
 		in.BootBefore = record.BootBefore
 	}
@@ -141,6 +142,10 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 	if report != "" {
 		if data, err := os.ReadFile(report); err == nil {
 			in.ValidationReport = string(data)
+			if info, err := os.Stat(report); err == nil {
+				in.ValidationReportAt = info.ModTime()
+			}
+			in.ValidationStale = hvValReportStale(reportNodes, plan)
 		}
 	}
 	if step != hvCheckStepRead && step != hvCheckStepAll && step != "" && step != "restart" {
@@ -150,6 +155,17 @@ func (a *application) hvCheckRunNow(ctx context.Context, plan hvBuildPlan, step,
 		add(in)
 	}
 	in.Sources, in.Errors = hvCheckSourcesFor(ctx, plan, defs)
+	for _, def := range defs {
+		if def.ID == "validation" {
+			if bios := a.hvValReadBIOS(ctx); len(bios) > 0 {
+				if in.Sources == nil {
+					in.Sources = map[string]any{}
+				}
+				in.Sources[hvValBIOSSource] = bios
+			}
+			break
+		}
+	}
 	view := run(hvRunChecks(defs, in), nil)
 	a.mu.Lock()
 	done := a.hvCheckDoneLocked()

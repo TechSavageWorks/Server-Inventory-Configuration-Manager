@@ -209,6 +209,17 @@ func TestHVBuildScriptsParseInWindowsPowerShell(t *testing.T) {
 				count++
 			}
 		}
+		// Per-node fixes outside the step list.
+		if nodes := hvBuildActive(plan).Nodes; len(nodes) > 1 {
+			script, err := hvBuildScript(plan, hvBuildCPUMatchPrefix+nodes[1].Name, hvBuildHere)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, name+"-cpumatch.ps1"), []byte(script), 0600); err != nil {
+				t.Fatal(err)
+			}
+			count++
+		}
 	}
 	check := `$bad = 0; foreach ($file in Get-ChildItem -LiteralPath $args[0] -Filter *.ps1) { $tokens = $null; $errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors); foreach ($e in $errors) { $bad++; [Console]::Out.WriteLine($file.Name + ':' + $e.Extent.StartLineNumber + ': ' + $e.Message) } }; [Console]::Out.WriteLine('bad=' + $bad)`
 	checker := filepath.Join(t.TempDir(), "Check.ps1")

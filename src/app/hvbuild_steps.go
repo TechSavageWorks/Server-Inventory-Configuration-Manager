@@ -883,6 +883,9 @@ func hvBuildStepByID(plan hvBuildPlan, id string) (hvBuildStepInfo, bool) {
 	if hvBuildMgmtToolsNode(id) != "" {
 		return hvBuildMgmtToolsStep(plan, id)
 	}
+	if hvBuildCPUMatchNode(id) != "" {
+		return hvBuildCPUMatchStep(plan, id)
+	}
 	for _, step := range hvBuildSteps(plan) {
 		if step.ID == id {
 			return step, true
@@ -910,6 +913,10 @@ func hvBuildStepComputers(plan hvBuildPlan, step hvBuildStepInfo) []string {
 		// Install updates runs on that one computer: a node or a host of
 		// SettingsHosts.
 		return []string{name}
+	}
+	if hvBuildCPUMatchNode(step.ID) != "" {
+		// Match Windows settings runs here and reaches both computers.
+		return []string{hvBuildHere}
 	}
 	if name := hvBuildMgmtToolsNode(step.ID); name != "" {
 		// Install management tools runs on that one computer: a node, an
@@ -1269,6 +1276,12 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 			return "", fmt.Errorf("this step runs only on %s", name)
 		}
 		return hvBuildPrelude + hvBuildUpdatesScript(full.Settings.UpdatePackage) + hvBuildEpilogue, nil
+	}
+	if name := hvBuildCPUMatchNode(step.ID); name != "" {
+		if computer != hvBuildHere {
+			return "", errors.New("matching Windows settings runs on this computer")
+		}
+		return hvBuildPrelude + hvBuildCPUMatchScript(full, hvBuildCPUMatchNode(step.ID)) + hvBuildEpilogue, nil
 	}
 	if name := hvBuildMgmtToolsNode(step.ID); name != "" {
 		if !strings.EqualFold(name, computer) {

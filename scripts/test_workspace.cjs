@@ -3180,6 +3180,70 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const after=await f.page.locator('#hbBlank').boundingBox();assert.equal(after.x,before.x);assert.equal(after.y,before.y,'the row stays where it was');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Build Hyper-V hosts: cluster validation keeps Microsoft\'s levels, names each test, shows the capability diff and gates on real failures',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
+  await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
+  const hb=f.state.vmware.hvBuild,at=new Date().toISOString(),hl='1 needs fixing, 2 warnings, 1 expected before join, 0 failed tests';
+  hb.checkCatalog=(hb.checkCatalog||[]).concat([{id:'validation',number:14,title:'Cluster validation',gates:[{step:'validate',phase:'post'}]}]);
+  hb.checkFixes=Object.assign({},hb.checkFixes||{},{cpumatch:{id:'cpumatch',title:'Match Windows settings',kind:'step',step:'cpumatch:%s'}});
+  const r=(o)=>Object.assign({id:'validation',number:14,title:'Cluster validation',at,evidence:[],headline:hl},o);
+  const run={key:'validate',step:'validate',phase:'post',revision:hb.revision,at,worst:'fail',counts:{fail:1,warn:2,expected:1},results:[
+   r({target:'HV2.example.com',item:'',status:'fail',expected:'No finding',actual:'Processor/virtualization capabilities differ',test:'Validate Hyper-V Processor Compatibility',section:'t5',node:'HV2.example.com',fixId:'cpumatch',caps:[{key:'hvci',title:'Memory integrity (HVCI)',where:'windows',values:{'HV1.example.com':'On','HV2.example.com':'Off'},differs:['HV2.example.com']},{key:'vt',title:'Virtualization Technology',where:'bios',values:{'HV1.example.com':'read in iDRAC','HV2.example.com':'read in iDRAC'}}],evidence:['If you join anyway, VMs running now can\'t live-migrate onto this node, or VMs restarted later will get fewer CPU features.']}),
+   r({target:'HV1.example.com, HV2.example.com',status:'warn',expected:'No finding',actual:'Updates waiting for a restart',test:'Validate Software Update Levels',section:'t2',fixId:'guidance',evidence:['Existing nodes: drain, then restart one at a time, after the join is fine. New node: restart now.']}),
+   r({target:'HV1.example.com, HV2.example.com',status:'warn',expected:'No finding',actual:'Adapters of SET switch vSwitch-VM differ in model',test:'Validate Network Communication',section:'t7',fixId:'guidance',evidence:['Same layout on every node: OK. Consistent across nodes matters more than identical models.']}),
+   r({target:'HV2.example.com',status:'expected',expected:'Fixed by the join',actual:'CLIUSR is not in the local Users group on HV2.example.com',test:'Validate Cluster Service and Driver Settings',section:'t3'})]};
+  hb.checks={plan:'Prod',runs:{validate:run}};hb.serial++;
+  const row=f.page.locator('[data-hb-step="validate"]');
+  await f.page.waitForFunction(()=>/1 needs fixing/.test(document.querySelector('[data-hb-step="validate"]').textContent));
+  const txt=await row.textContent();assert(txt.includes(hl),'the headline counts by level: '+txt);assert(!/\d+ checks? failed/.test(txt),'never "N failed" for warnings');
+  assert.equal(await row.locator('tr[data-hb-status="warn"]').count(),2,'warnings stay warnings');assert.equal(await row.locator('tr[data-hb-status="expected"]').count(),1);
+  assert((await row.locator('tr[data-hb-status="warn"]').first().textContent()).includes('Warning'));
+  assert((await row.locator('tr[data-hb-status="expected"]').textContent()).includes('Expected before join'));
+  assert((await row.locator('tr[data-hb-status="fail"]').textContent()).includes('Test: Validate Hyper-V Processor Compatibility'),'each row names its test');
+  assert.equal(await row.locator('[data-hb-caps] tr[data-differs]').count(),1,'the capability diff marks the differing setting');
+  assert(await row.locator('[data-hb-val-full]').isVisible()&&await row.locator('[data-hb-val-again]').isVisible(),'Open full report and Validate again');
+  assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'a real failure blocks the join');
+  assert((await f.page.locator('[data-hb-apply="cluster"]').getAttribute('data-why')||'').includes('need fixing'));
+  await row.locator('[data-hb-val-section="t5"]').click();await f.page.waitForFunction(()=>document.querySelector('#hbValDialog').open);
+  assert((await f.page.locator('#hbValFrame').getAttribute('src')).includes('/api/hvbuild/validationreport')&&(await f.page.locator('#hbValFrame').getAttribute('src')).endsWith('#t5'),'the row opens its section');
+  await f.page.locator('#hbValClose').click();
+  // The processor Fix is a per-node step outside the step list: its preview opens its approval by itself.
+  await row.locator('tr[data-hb-status="fail"] [data-hb-fix="cpumatch"]').click();
+  for(let i=0;i<50&&(vmwareCalls(f,'hvbuild/preview').at(-1)||{body:{}}).body.step!=='cpumatch:HV2.example.com';i++){await f.page.waitForTimeout(100);}
+  assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'cpumatch:HV2.example.com','the processor Fix previews its node step');
+  f.state.vmware.running=false;hb.results=Object.assign({},hb.results,{'cpumatch:HV2.example.com':{step:'cpumatch:HV2.example.com',revision:hb.revision,mode:'preview',at:new Date(Date.now()+2000).toISOString(),changes:1,approvable:true,runs:[{computer:'HV2.example.com',ok:true,output:{changes:['Turn on memory integrity (HVCI)'],notes:[],blocks:[]}}]}});hb.serial++;
+  await f.page.locator('#migrateDialog[open]').waitFor();
+  const fixText=await f.page.locator('#migrateDialog').textContent();
+  assert(fixText.includes('Match Windows settings')&&fixText.includes('Turn on memory integrity'),'the Fix approval lists the node step\'s changes');
+  await f.page.locator('#migrateDialog').evaluate(d=>d.close());
+  // The failure fixed: warnings now need the tick; expected rows need nothing.
+  run.results=run.results.slice(1);run.worst='warn';run.counts={warn:2,expected:1};run.results.forEach(x=>x.headline='0 need fixing, 2 warnings, 1 expected before join, 0 failed tests');hb.serial++;
+  await f.page.waitForFunction(()=>/2 warnings to review/.test(document.querySelector('[data-hb-step="validate"]').textContent));
+  {const t2=await row.textContent();assert(/2 warnings to review/.test(t2),'warnings to review: '+t2.slice(0,600));}
+  assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'unreviewed warnings hold the join');
+  await f.page.locator('[data-hb-val-reviewed]').check();
+  await f.page.waitForFunction(()=>!/Review the warnings/.test(document.querySelector('[data-hb-apply="cluster"]').getAttribute('data-why')||''));
+  assert(!/Waits for step/.test(await f.page.locator('[data-hb-step="cluster"]').textContent()),'the join no longer waits on validation');
+  // After the join: the pre-join findings are old, greyed and not counted.
+  run.results=run.results.map(x=>Object.assign({},x,{status:'skip',old:'From the pre-join run (run at 12:22 AM). Run validation again now that HV2.example.com is a member.',headline:'Pre-join results from the run at 12:22 AM: run validation again now that HV2.example.com is a member.'}));run.worst='skip';run.counts={skip:3};hb.serial++;
+  await f.page.waitForFunction(()=>document.querySelectorAll('[data-hb-step="validate"] tr[data-hb-status="old"]').length===3);
+  assert((await row.locator('[data-hb-val-again]').textContent()).includes('Run validation again'));
+  assert(/Pre-join results/.test(await row.textContent()));
+  // Run validation again previews the step, then opens its approval at once.
+  await row.locator('[data-hb-val-again]').click();
+  for(let i=0;i<50&&!vmwareCalls(f,'hvbuild/preview').length;i++){await f.page.waitForTimeout(100);}
+  assert.equal(vmwareCalls(f,'hvbuild/preview').at(-1).body.step,'validate','Run validation again previews validation alone');
+  f.state.vmware.running=false;hb.results=Object.assign({},hb.results,{validate:{step:'validate',revision:hb.revision,mode:'preview',at:new Date(Date.now()+1000).toISOString(),changes:1,approvable:true,runs:[{computer:'.',ok:true,output:{changes:['Run Test-Cluster on HV1.example.com and HV2.example.com'],notes:[],blocks:[]}}]}});hb.serial++;
+  await f.page.locator('#migrateDialog[open]').waitFor();
+  assert((await f.page.locator('#migrateDialog').textContent()).includes('Validate the cluster'),'the approval names the validation step');
+  await f.page.locator('#migrateDialog').evaluate(d=>d.close());
+  // A run with no report yet is not a validation: the step is not done and nothing is counted.
+  run.results=[r({target:'',status:'skip',expected:'',actual:'No validation report yet',headline:''})];run.worst='skip';run.counts={skip:1};hb.serial++;
+  await f.page.waitForFunction(()=>!document.querySelector('[data-hb-step="validate"] [data-hb-val-again]'));
+  assert(await f.page.locator('[data-hb-apply="cluster"]').isDisabled(),'with no validation report the join stays off');
+  await layoutAt(f,'Build Hyper-V hosts validation');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Build Hyper-V hosts: built-in checks show expected, found and evidence, block a step, offer a Fix and compare the nodes',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbSuggest').click();await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
@@ -3525,7 +3589,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbSuggest').click();
   await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
   const hb=f.state.vmware.hvBuild,ids=hb.steps.map(x=>x.id),ri=ids.indexOf('roles'),later=hb.steps.find(x=>x.id==='validate')||hb.steps[ri+1];later.depends=['roles'];hb.serial++;
-  await f.page.waitForFunction(id=>{const e=document.querySelector('[data-hb-reason="'+id+'"]');return e&&e.textContent.length>0;},later.id);
+  await f.page.waitForFunction(id=>{const e=document.querySelector('[data-hb-reason="'+id+'"]');return e&&/^Waits for/.test(e.textContent);},later.id);
   assert.equal(await f.page.locator('[data-hb-reason="'+later.id+'"]').textContent(),'Waits for step '+(ri+1)+' (Install roles): not checked yet','the waiting step says which step and why on one line');
   const at=new Date(Date.now()-5000).toISOString();
   hb.live={step:'roles',runs:[{computer:'HV1.example.com',state:'running',items:[{text:'Install Hyper-V',state:'done',started:at,ended:new Date().toISOString(),restart:true},{text:'Set the iSCSI service to start automatically',state:'running',started:at,output:'Working'},{text:'Add MPIO support for iSCSI',state:'pending'}]},{computer:'HV2.example.com',state:'failed',items:[{text:'Install Hyper-V',state:'failed',error:'Access is denied.'},{text:'Add MPIO support for iSCSI',state:'skipped'}]}],log:['HV1: Install Hyper-V done']};hb.liveSerial=(hb.liveSerial||0)+1;hb.serial++;
@@ -3619,7 +3683,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    cluster:{step:'cluster',revision:hb.revision,mode:'preview',at:now,changes:0,approvable:false,runs:[{computer:'.',ok:true,output:{changes:[],notes:[],met:['Already a member: HV2 is a node of cluster HVCLU01'],blocks:[]}}]}};hb.serial++;
   await f.page.waitForFunction(()=>{const c=document.querySelector('[data-hb-step="cluster"] .run-chip');return c&&c.textContent==='Done';});
   assert(!(await f.page.locator('[data-hb-step="cluster"]').textContent()).includes('Waits for step'),'a confirmed step does not wait for an earlier one');
-  assert((await f.page.locator('[data-hb-step="validate"] .run-chip').textContent()).includes('to review'),'the earlier step keeps its own status');
+  assert.equal(await f.page.locator('[data-hb-step="validate"] .run-chip').textContent(),'Not run','the earlier step keeps its own status (a preview is not a validation run)');
   assert(!(await f.page.locator('[data-hb-verify="cluster"]').isDisabled()),'Verify is enabled on the confirmed step');
   for(const id of ['csv','quorum','clusternetworks','localtools']){if(await f.page.locator('[data-hb-verify="'+id+'"]').count()){assert(!(await f.page.locator('[data-hb-verify="'+id+'"]').isDisabled()),'Verify is enabled on '+id+' even while it waits');}}
   assert(await f.page.locator('[data-hb-apply="csv"]').isDisabled(),'a step that waits still cannot be applied');
