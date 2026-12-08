@@ -38,7 +38,7 @@ function Get-ClusterResource { param($Cluster, $ErrorAction)
     [pscustomobject]@{ Name = 'Virtual Machine APP01'; OwnerGroup = 'APP01'; ResourceType = 'Virtual Machine'; State = 'Online' }
 }
 function Get-ClusterResourceType { param($Cluster, $Name, $ErrorAction) [pscustomobject]@{ Name = $Name } }
-function Get-ClusterParameter { param([Parameter(ValueFromPipeline = $true)]$InputObject, $Name, $ErrorAction)
+function Get-ClusterParameter { param([Parameter(ValueFromPipeline = $true)]$InputObject, $Name)
     process { if ($Name -eq 'VmID') { [pscustomobject]@{ Value = '6c1f2a3b-0000-4000-8000-000000000001' } } else { [pscustomobject]@{ Value = '' } } }
 }
 function Get-ClusterNetwork { param($Cluster, $ErrorAction)
