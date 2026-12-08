@@ -1,3 +1,7 @@
+## Host health checks (unreleased, AGENTS rule 190)
+
+Build Hyper-V hosts' built-in checks read, without changing anything, cluster VMs and duplicates, checkpoints and differencing disks, guest integration services, TCP 445 and 135 between the computers, leftover SMB sessions and temporary shares (and the error 1219 pattern), services running as a person's account, the backup agent and endpoint protection (information only). Tests: `hvcheck_health_test.go`. Not field-validated on a real cluster.
+
 ## Release preparation for 3.5.18
 
 Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left with short columns on one line (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8. The new tool order on a real Windows screen still needs field validation.
