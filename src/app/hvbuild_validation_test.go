@@ -492,3 +492,14 @@ func TestCPUMatchKeepsTheStringMitigationSettingAString(t *testing.T) {
 		t.Fatal("a string value is never converted to a number when read")
 	}
 }
+
+func TestCPUMatchUsesThePlansAccountForEveryRemoteCall(t *testing.T) {
+	plan := hvBuildPlan{Nodes: []hvBuildNode{{Name: "HV-HOST01"}, {Name: "HV-HOST03"}}}
+	script := hvBuildCPUMatchScript(plan, "HV-HOST03")
+	if !strings.Contains(script, "if ($invoke -and $invoke.Credential) { $cmRemote.Credential = $invoke.Credential }") {
+		t.Fatal("the step takes the account the plan uses")
+	}
+	if n := strings.Count(script, "Invoke-Command"); n != strings.Count(script, "Invoke-Command @cmRemote ") || n != 4 {
+		t.Fatalf("every Invoke-Command (both reads, the registry and scheduler writes) passes the plan's account: %d calls", n)
+	}
+}

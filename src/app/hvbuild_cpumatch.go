@@ -103,11 +103,15 @@ $readCaps = {
     $out['scheduler'] = $kind
     $out
 }
+# The account chosen for the plan (Build-HyperVHost.ps1's $invoke) reads and
+# changes both computers, the same one the checks used.
+$cmRemote = @{ ErrorAction = 'Stop' }
+if ($invoke -and $invoke.Credential) { $cmRemote.Credential = $invoke.Credential }
 if (-not $ref) { Block ('There is no other node to compare ' + $node + ' with yet.') }
 else {
     $mine = $null; $theirs = $null
-    try { $theirs = Invoke-Command -ComputerName $ref -ScriptBlock $readCaps -ArgumentList (,$settings) -ErrorAction Stop } catch { Block ('Could not read ' + $ref + ': ' + $_.Exception.Message) }
-    try { $mine = Invoke-Command -ComputerName $node -ScriptBlock $readCaps -ArgumentList (,$settings) -ErrorAction Stop } catch { Block ('Could not read ' + $node + ': ' + $_.Exception.Message) }
+    try { $theirs = Invoke-Command @cmRemote -ComputerName $ref -ScriptBlock $readCaps -ArgumentList (,$settings) } catch { Block ('Could not read ' + $ref + ': ' + $_.Exception.Message) }
+    try { $mine = Invoke-Command @cmRemote -ComputerName $node -ScriptBlock $readCaps -ArgumentList (,$settings) } catch { Block ('Could not read ' + $node + ': ' + $_.Exception.Message) }
     if ($mine -and $theirs) {
         foreach ($s in $settings) {
             $key = $s.path + '|' + $s.name
@@ -120,7 +124,7 @@ else {
             }
             Plan-Change ('Set ' + $s.title + ' on ' + $node + ' to ' + [string]$want + ' (now ' + (& $show $have) + '), as on ' + $ref) {
                 param($a)
-                Invoke-Command -ComputerName $a.node -ErrorAction Stop -ArgumentList $a.path, $a.name, $a.value, $a.kind -ScriptBlock {
+                Invoke-Command @cmRemote -ComputerName $a.node -ArgumentList $a.path, $a.name, $a.value, $a.kind -ScriptBlock {
                     param($path, $name, $value, $kind)
                     if (-not (Test-Path -LiteralPath $path)) { [void](New-Item -Path $path -Force) }
                     if ($kind -eq 'String') { [void](New-ItemProperty -LiteralPath $path -Name $name -PropertyType String -Value ([string]$value) -Force) }
@@ -136,7 +140,7 @@ else {
         else {
             Plan-Change ('Set the hypervisor scheduler on ' + $node + ' to ' + $want + ' (now ' + $have + '), as on ' + $ref) {
                 param($a)
-                Invoke-Command -ComputerName $a.node -ErrorAction Stop -ArgumentList $a.kind -ScriptBlock {
+                Invoke-Command @cmRemote -ComputerName $a.node -ArgumentList $a.kind -ScriptBlock {
                     param($kind)
                     $out = & "$env:windir\System32\bcdedit.exe" /set hypervisorschedulertype $kind 2>&1
                     if ($LASTEXITCODE -ne 0) { throw ('bcdedit could not set the scheduler: ' + ($out -join ' ')) }
