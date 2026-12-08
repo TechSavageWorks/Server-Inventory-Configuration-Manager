@@ -643,9 +643,25 @@ func sanVMwareUses(snap sanSnapshot, initiators, wwns []string) (hosts, groups m
 			}
 		}
 	}
+	// A default mapping reaches every initiator, so it reaches VMware as
+	// soon as the array knows any VMware host or ESXi initiator.
+	vmwareSeen := ""
+	for _, name := range sanSortedBoolKeys(hosts) {
+		vmwareSeen = "VMware host " + name
+		break
+	}
+	for _, i := range snap.Initiators {
+		if vmwareSeen == "" && sanVMwareInitiator(i.ID, initiators) {
+			vmwareSeen = "ESXi initiator " + i.ID
+		}
+	}
 	for _, mp := range snap.Mappings {
 		key := strings.ToLower(mp.Volume)
 		switch mp.Kind {
+		case "all":
+			if vmwareSeen != "" {
+				volumes[key] = "a default mapping, which also reaches " + vmwareSeen
+			}
 		case "group":
 			if groups[strings.ToLower(mp.Target)] {
 				volumes[key] = "mapped to VMware host group " + mp.Target
@@ -671,6 +687,15 @@ func sanVMwareUses(snap sanSnapshot, initiators, wwns []string) (hosts, groups m
 		}
 	}
 	return hosts, groups, volumes
+}
+
+func sanSortedBoolKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // sanAnalyze works out what a read means for the cluster and each new node.

@@ -139,7 +139,24 @@ func TestSANDefaultMappingCountsAndIsNeverPlanned(t *testing.T) {
 	snap := sanGoldenME4()
 	snap.Mappings = append(snap.Mappings, sanMapping{Volume: "HV-WITNESS", Kind: "all", Target: "all other initiators", LUN: 1, Access: "read-write", Ports: "0,1,2,3"})
 	ctx := sanGoldenContext()
-	steps, err := sanPlanJoin(snap, sanJoinRequest{Reference: ctx.Reference, Node: "HV-HOST03", Initiators: ctx.Nodes[0].Initiators, Members: ctx.Members, VMware: ctx.VMwareInitiators, Plan: ctx.Plan})
+	// On this array a VMware host is known, so a default mapping reaches
+	// VMware too and the guard stops the plan.
+	if _, err := sanPlanJoin(snap, sanJoinRequest{Reference: ctx.Reference, Node: "HV-HOST03", Initiators: ctx.Nodes[0].Initiators, Members: ctx.Members, VMware: ctx.VMwareInitiators, Plan: ctx.Plan}); err == nil || !strings.Contains(err.Error(), "default mapping, which also reaches VMware host") {
+		t.Fatalf("a default mapping that reaches VMware was not refused: %v", err)
+	}
+	if an := sanAnalyze(snap, ctx); an.Volumes["HV-WITNESS"].Use != "vmware" {
+		t.Fatalf("card volume = %+v", an.Volumes["HV-WITNESS"])
+	}
+	// Without any VMware host or initiator it counts and is never planned.
+	snap.Hosts = sanWithoutVMwareHosts(snap.Hosts, ctx.VMwareInitiators)
+	var inits []sanInitiator
+	for _, i := range snap.Initiators {
+		if !sanVMwareInitiator(i.ID, ctx.VMwareInitiators) {
+			inits = append(inits, i)
+		}
+	}
+	snap.Initiators = inits
+	steps, err := sanPlanJoin(snap, sanJoinRequest{Reference: ctx.Reference, Node: "HV-HOST03", Initiators: ctx.Nodes[0].Initiators, Members: ctx.Members, Plan: ctx.Plan})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,4 +249,20 @@ func TestSANReferenceOwnMapThatDiffersFromItsGroupMapBlocks(t *testing.T) {
 	if _, err := sanPlanJoin(snap, sanJoinRequest{Reference: ctx.Reference, Node: "HV-HOST03", Initiators: ctx.Nodes[0].Initiators, Members: ctx.Members, Plan: ctx.Plan}); err == nil || !strings.Contains(err.Error(), "two different ways") {
 		t.Fatalf("planner err = %v", err)
 	}
+}
+
+func sanWithoutVMwareHosts(hosts []sanHost, vmware []string) []sanHost {
+	var out []sanHost
+	for _, h := range hosts {
+		keep := !sanVMwareName(h.Name)
+		for _, i := range h.Initiators {
+			if sanVMwareInitiator(i, vmware) {
+				keep = false
+			}
+		}
+		if keep {
+			out = append(out, h)
+		}
+	}
+	return out
 }
