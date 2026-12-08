@@ -477,6 +477,10 @@ The application reaches every other server by its DNS name, so Windows signs in 
 
 Backup products that sign in to guests with a stored account (for example Acronis application-aware backup of Hyper-V or VMware VMs, which pushes a helper into the guest's temp folder and runs it through WMI with cmd.exe and cscript.exe) raise the same alerts from the Hyper-V host; they are not this application.
 
+## Installing the WebView2 Runtime
+
+On a server with no Edge, no Chrome and no Microsoft WebView2 Runtime, the application asks whether to install the runtime. Only after Yes does it download Microsoft's bootstrapper (`MicrosoftEdgeWebview2Setup-<random>.exe`, from go.microsoft.com and Microsoft's download servers only) into `%LOCALAPPDATA%\Server Inventory Configuration Manager\Runtime\WebView2-Setup`, or use an installer the operator chose, and runs it with `/install` only when its Authenticode signature is valid and signed by Microsoft Corporation. The folder is removed afterwards. Nothing else is installed or changed.
+
 ## Exclusions
 
 Use the narrowest form your product allows. Prefer the signer (certificate)
