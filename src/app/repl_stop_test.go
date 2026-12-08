@@ -189,3 +189,34 @@ func TestReplicationJobChangeDuringARoundTakesOneSave(t *testing.T) {
 		t.Fatalf("a paused job should change and stay paused: %v %+v", err, view.Status)
 	}
 }
+
+// Saving a job whose disks, receiver and sending are unchanged (to press
+// Copy now for the drive copies, or to change the schedule) must not stop
+// the running round: the owner's 2.2 TB C: restarted every time.
+func TestReplicationJobScheduleChangeKeepsTheRunningRound(t *testing.T) {
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	platform.gate = make(chan struct{})
+	agent.Tick()
+	changed := view.Spec
+	changed.IntervalMinutes, changed.RPOMinutes, changed.Receiver.Code = 30, 120, ""
+	view, err = agent.SaveJob(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.mu.Lock()
+	job := agent.jobs[id]
+	running, pending := job.running, job.pending
+	agent.mu.Unlock()
+	if !running || pending != nil || strings.Contains(view.Status.Message, "Stopping") || view.Spec.IntervalMinutes != 30 || !view.HasCode {
+		t.Fatalf("the round should keep running with the change applied: running=%v pending=%v %+v", running, pending != nil, view)
+	}
+	close(platform.gate)
+	if view = replWaitIdle(t, agent, id); view.Status.Rounds != 1 || view.Spec.RPOMinutes != 120 {
+		t.Fatalf("the round should finish normally: %+v", view.Status)
+	}
+}
