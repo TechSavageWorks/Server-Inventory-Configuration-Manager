@@ -74,6 +74,12 @@ type vmCopyProgress struct {
 	VerifyBytes      int64     `json:"verifyBytes,omitempty"`
 	VerifyTotalBytes int64     `json:"verifyTotalBytes,omitempty"`
 	VerifyStarted    time.Time `json:"verifyStarted,omitempty"`
+	// WorkTotal is how many bytes of this pass hold data in use (the
+	// chunks it reads that overlap Work, or every chunk it reads when Work
+	// is nil), and WorkDone how many of those are done, so a progress bar
+	// of a large, mostly empty disk moves with the data, not its size.
+	WorkTotal int64 `json:"workTotal,omitempty"`
+	WorkDone  int64 `json:"workDone,omitempty"`
 }
 
 // vmVerifyBytesOf is how many bytes of a copy of size bytes in chunks of
@@ -113,6 +119,9 @@ type vmCopyOptions struct {
 	// ZeroOutside says that, on a first pass with Ranges, everything outside
 	// the ranges is known to be unallocated (zero) on the source.
 	ZeroOutside bool
+	// Work, when set, names the areas that hold data in use; it only
+	// shapes WorkTotal and WorkDone in the progress, never what is read.
+	Work []vmCopyRange
 	// ChangeID is recorded when the pass completes.
 	ChangeID string
 	// Round is recorded when the pass completes (see vmCopyState.Round).
@@ -518,6 +527,19 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 		selected = vmCopySelected(state, options.Ranges)
 	}
+	work := selected
+	if options.Work != nil {
+		inWork := vmCopyInRanges(state, options.Work)
+		work = make([]bool, len(selected))
+		for index := range selected {
+			work[index] = selected[index] && inWork[index]
+		}
+	}
+	for index, w := range work {
+		if w {
+			progress.WorkTotal += vmChunkLength(state, index)
+		}
+	}
 	lastSave := time.Now()
 	sentBase := int64(0)
 	counter, counts := sink.(vmSentCounter)
@@ -587,6 +609,9 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 		item.release()
 		progress.Done++
+		if work[index] {
+			progress.WorkDone += vmChunkLength(state, index)
+		}
 		if options.Activity != nil {
 			options.Activity("copying")
 		}

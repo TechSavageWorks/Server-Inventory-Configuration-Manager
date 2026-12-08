@@ -257,7 +257,11 @@ type replDiskStatus struct {
 	Read     int64  `json:"read"`
 	Sent     int64  `json:"sent"`
 	Changed  int    `json:"changed"`
-	Error    string `json:"error,omitempty"`
+	// WorkTotal and WorkDone are the round's bytes of data in use and how
+	// many of them are done (vmCopyProgress), for an honest bar and ETA.
+	WorkTotal int64  `json:"workTotal,omitempty"`
+	WorkDone  int64  `json:"workDone,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type replJobStatus struct {
@@ -1281,11 +1285,19 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	live := func() bool { return job.generation == generation }
 	var activityMu sync.Mutex
 	lastActivity, phase := a.now(), "opening"
+	// lastShown is when the status last took the time: compared with it,
+	// not with lastActivity, so chunks arriving faster than every 5 seconds
+	// still move LastProgress (3.5.31 showed "No progress for 18 minutes"
+	// while data flowed, because every chunk reset the 5 second window).
+	lastShown := lastActivity
 	activity := func(p string) {
 		activityMu.Lock()
 		now := a.now()
-		changed := p != phase || now.Sub(lastActivity) >= 5*time.Second
+		changed := p != phase || now.Sub(lastShown) >= 5*time.Second
 		lastActivity, phase = now, p
+		if changed {
+			lastShown = now
+		}
 		activityMu.Unlock()
 		if changed {
 			a.mu.Lock()
@@ -1373,9 +1385,13 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = p.Chunks, p.Done, p.BytesRead, p.BytesSent, p.Changed
+					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
 			}}
+			if !rescan {
+				options.Work = opened.Used[disk.Source]
+			}
 			result, err := vmCopyTo(roundCtx, source, sink, options)
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
@@ -1386,6 +1402,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead, result.Progress.BytesSent, result.Progress.Changed
+					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
 				}
 			}
 			a.mu.Unlock()

@@ -14465,22 +14465,32 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // left (bytes read per second, chunks per second).
   function rpMeasure(key,read,done,total){
     var m=rpMeters[key],now=Date.now();
-    if(!m||done<m.done){m=rpMeters[key]={t:now,read:read,done:done,rate:0,crate:0};}
-    else if(now-m.t>=1500){var sec=(now-m.t)/1000,r=Math.max(0,(read-m.read)/sec),c=Math.max(0,(done-m.done)/sec);m.rate=m.rate?0.7*m.rate+0.3*r:r;m.crate=m.crate?0.7*m.crate+0.3*c:c;m.t=now;m.read=read;m.done=done;}
+    if(!m||done<m.done){m=rpMeters[key]={t:now,read:read,done:done,rate:0,crate:0,moved:0};}
+    else if(now-m.t>=1500){var sec=(now-m.t)/1000,r=Math.max(0,(read-m.read)/sec),c=Math.max(0,(done-m.done)/sec);if(read>m.read||done>m.done){m.moved=now;}m.rate=m.rate?0.7*m.rate+0.3*r:r;m.crate=m.crate?0.7*m.crate+0.3*c:c;m.t=now;m.read=read;m.done=done;}
     return {speed:m.rate?formatBytesShort(m.rate)+'/s':'measuring speed',left:done>=total||!m.crate?'':xferDuration((total-done)/m.crate)};
   }
+  // rpMovedAgo is how many seconds ago this page last saw a running round's
+  // data move (-1 when it has not watched it yet), so an older agent whose
+  // own idle time never moves is not called stalled while data flows.
+  function rpMovedAgo(j){var m=j&&j.spec&&rpMeters[j.spec.id];return m&&m.moved?Math.floor((Date.now()-m.moved)/1000):-1;}
   // The job row's progress: the running round (the first full copy or a
   // round of changes) across every disk, or the last result when idle.
   function rpProgressCell(j,short){
-    var st=j.status||{},td=el('td','rp-progress'),disks=vmArr(st.disks),chunks=0,done=0,read=0,sent=0,size=0;
-    disks.forEach(function(d){chunks+=d.chunks||0;done+=d.done||0;read+=d.read||0;sent+=d.sent||0;size+=d.size||0;});
+    var st=j.status||{},td=el('td','rp-progress'),disks=vmArr(st.disks),chunks=0,done=0,read=0,sent=0,size=0,wt=0,wd=0;
+    disks.forEach(function(d){chunks+=d.chunks||0;done+=d.done||0;read+=d.read||0;sent+=d.sent||0;size+=d.size||0;wt+=d.workTotal||0;wd+=d.workDone||0;});
     var running=st.state==='syncing'||st.state==='cutting-over',first=!st.recoveryPoint||/^0001-/.test(st.recoveryPoint);
     var tone={error:'danger',paused:'',held:'','cut-over':'good'}[st.state];if(tone===undefined){tone=running?'active':(rpJobBucket(j)==='behind'?'warning':'good');}
-    var pct=chunks?Math.floor(done*100/chunks):(running?0:(st.rounds?100:0));
+    // A round measures the data in use when the agent reports it (3.5.32
+    // and later): a 2.2 TB disk with 250 GB in use shows 250 GB, so the bar,
+    // the speed and the time left follow the data, not the disk's size.
+    var byData=running&&wt>0;
+    var pct=byData?Math.min(100,Math.floor(wd*100/wt)):(chunks?Math.floor(done*100/chunks):(running?0:(st.rounds?100:0)));
+    var meter=function(){return byData?rpMeasure(j.spec.id,wd,wd,wt):rpMeasure(j.spec.id,read,done,chunks);};
     var bar=el('div','rp-bar '+tone);bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-label',((j.spec&&j.spec.name)||'Job')+' progress');
     var fill=el('span','rp-bar-fill');fill.style.width=pct+'%';bar.appendChild(fill);td.appendChild(bar);
     var line;
-    if(running){var m=rpMeasure(j.spec.id,read,done,chunks);line=first?'Initial copy: '+pct+'%, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' copied ('+formatBytesShort(sent)+' sent after compression and skipping empty space), '+m.speed+(m.left?', '+m.left+' left':''):((st.state==='cutting-over'?'Final round: ':'Round '+((st.rounds||0)+1)+': ')+pct+'% compared, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' checked for changes, '+formatBytesShort(sent)+' of changes sent, '+m.speed+(m.left?', '+m.left+' left':''));}
+    if(running&&byData){var md=meter();line=(first?'Initial copy: ':(st.state==='cutting-over'?'Final round: ':'Round '+((st.rounds||0)+1)+': '))+pct+'%, '+formatBytesShort(wd)+' of '+formatBytesShort(wt)+' in use copied ('+formatBytesShort(sent)+' sent after compression), '+md.speed+(md.left?', about '+md.left+' left':'');}
+    else if(running){var m=meter();line=first?'Initial copy: '+pct+'%, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' copied ('+formatBytesShort(sent)+' sent after compression and skipping empty space), '+m.speed+(m.left?', '+m.left+' left':''):((st.state==='cutting-over'?'Final round: ':'Round '+((st.rounds||0)+1)+': ')+pct+'% compared, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' checked for changes, '+formatBytesShort(sent)+' of changes sent, '+m.speed+(m.left?', '+m.left+' left':''));}
     else if(st.state==='error'){line='Failed'+(st.lastError?': '+st.lastError:'')+'. Retries on its own.';}
     else if(st.state==='paused'||st.state==='held'){line='Paused'+(st.rounds?' after '+vmPlural(st.rounds,'round'):'')+'.';}
     else if(st.rounds){line='Last round sent '+(st.lastSent!=null?formatBytesShort(st.lastSent)+' of changes':'its changes')+(st.lastDurationSeconds?' in '+rpAge(st.lastDurationSeconds):'')+'. The copy matches the source as of the recovery point.';}
@@ -14490,8 +14500,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
       var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held for a test':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
-      var keep=[];if(running){keep.push(pct+'%');var mm=rpMeasure(j.spec.id,read,done,chunks);if(mm.left){keep.push(mm.left+' left');}}
-      var stl=rpStallText(j);if(stl){word+=', '+(st.phase==='finishing'?'verifying':'not moving');line+=' '+stl;}
+      var keep=[];if(running){keep.push(pct+'%');var mm=meter();if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}if(mm.left){keep.push(mm.left+' left');}}
+      var stl=rpStallText(j);if(stl){word+=st.phase==='finishing'?', verifying':(/^No progress/.test(stl)?', not moving':'');line+=' '+stl;}
       var tx=el('span','rp-progress-text',word);cell.appendChild(tx);cell.appendChild(dpPct(keep));td.appendChild(cell);td.title=line;return td;
     }
     td.appendChild(el('div','rp-progress-text',line));
@@ -14505,7 +14515,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var st=j.status||{};if(st.state!=='syncing'&&st.state!=='cutting-over'){return '';}
     var attempt=st.cutoverAttempt>1?' (attempt '+st.cutoverAttempt+')':'';
     if(st.phase==='finishing'){return 'The receiver is verifying the copy'+attempt+': it reads the whole disk back, which can take a while for a large disk.';}
-    var idle=j.idleSeconds||0,limit=st.stallAfterSeconds||300;
+    var idle=j.idleSeconds||0,limit=st.stallAfterSeconds||300,seen=rpMovedAgo(j);
+    // Data this page saw move wins over the agent's idle time (agents
+    // before 3.5.32 reported it wrong while chunks kept arriving).
+    if(seen>=0&&seen<idle){idle=seen;}
     if(idle<60){return attempt?'Final round'+attempt+'.':'';}
     if(st.phase==='opening'&&idle<limit){return 'Taking the snapshots and working out what changed ('+rpAge(idle)+' so far'+attempt+'). On a large or busy disk this takes a while; the copy starts right after.';}
     return 'No progress for '+rpAge(idle)+attempt+'. '+(idle<limit?'If nothing moves for '+rpAge(limit)+', the agent stops this round and tries again, carrying on from where it stopped.':'The agent is stopping this round to try again.')+' Show log has the details.';
@@ -14526,7 +14539,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     add('Schedule',(spec.intervalMinutes?'Every '+spec.intervalMinutes+' minutes':'Continuously')+(spec.compress?', compressed':'')+((spec.throttle&&(spec.throttle.limitMbps||spec.throttle.businessMbps))?', limited':''));
     add('Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?', last took '+rpAge(st.lastDurationSeconds):'')+(st.totalSent?', '+formatBytesShort(st.totalSent)+' sent in all':''));
     var pl=rpProgressCell(j).querySelector('.rp-progress-text');if(pl){add('Progress',pl.textContent);}
-    var stall=rpStallText(j);if(stall){add('Not moving',stall);}
+    var stall=rpStallText(j);if(stall){add(/^No progress/.test(stall)?'Not moving':'Now',stall);}
     if(st.lastError){add('Last error',st.lastError);}
     add('Logs','Show log reads this job\'s log from the agent'+(st.logFolder?' (kept in '+st.logFolder+' on '+(a.name||a.address)+')':'')+'. The receiver\'s log is on the computer that receives the copies: Open this computer\'s receiver log, when that is this computer.');
     add('Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(spec.cutoverAt?'Scheduled for '+rpWhen(spec.cutoverAt):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts the server down after':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':''));
