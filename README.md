@@ -75,16 +75,33 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td width="50%" align="center"><b>New migration: pick the VMs, then where, how and when</b><br><img src="docs/images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory"></td>
-    <td width="50%" align="center"><b>Migration plans: every VM in sync, with cutover controls</b><br><img src="docs/images/migration-plans.png" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>The HTML report opens on an executive summary</b><br><img src="docs/images/report-executive-summary.png" alt="HTML report executive summary"></td>
-    <td align="center"><b>Browse vCenter, ESXi or Hyper-V like the vSphere Client</b><br><img src="docs/images/vmware-browse.png" alt="The inventory tree beside the vCenter's summary page"></td>
-  </tr>
-</table>
+<details>
+<summary>New migration: pick the VMs, then where, how and when</summary>
+
+<img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+
+</details>
+
+<details>
+<summary>Migration plans: every VM in sync, with cutover controls</summary>
+
+<img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+
+</details>
+
+<details>
+<summary>The HTML report opens on an executive summary</summary>
+
+<img src="docs/images/report-executive-summary.png" width="900" alt="HTML report executive summary">
+
+</details>
+
+<details>
+<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client</summary>
+
+<img src="docs/images/vmware-browse.png" width="900" alt="The inventory tree beside the vCenter's summary page">
+
+</details>
 
 More than forty more screenshots, one for each tool, are in the [user guide's screenshot gallery](docs/USER_GUIDE.md#screenshots).
 
