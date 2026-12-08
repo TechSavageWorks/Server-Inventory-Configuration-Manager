@@ -378,3 +378,11 @@ func TestNotAMemberMeansOnlyTheCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestValidationProcessorWarningStaysAWarning(t *testing.T) {
+	report := strings.Replace(strings.Replace(hvValFixture, `<a href="#t5">Validate Hyper-V Processor Compatibility</a></td><td><div class="error">Failed</div>`, `<a href="#t5">Validate Hyper-V Processor Compatibility</a></td><td><div class="warn">Warning</div>`, 1), `<div class="error">The processor of node HV-HOST03`, `<div class="warn">The processor of node HV-HOST03`, 1)
+	cpu := hvValByKey(hvValJudge(hvValParse(report), hvValFixtureContext()), "cpu")
+	if len(cpu) != 1 || cpu[0].Level != hvValLevelWarn {
+		t.Fatalf("a processor warning must stay a warning: %+v", cpu)
+	}
+}

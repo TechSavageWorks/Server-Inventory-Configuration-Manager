@@ -910,9 +910,12 @@ func hvValNewest(builds map[string]string, names []string) string {
 	return best
 }
 
-// hvValCPUFinding is the one real Fail for processor capability findings.
+// hvValCPUFinding groups processor capability findings into one row. It
+// keeps Microsoft's level: only a failed test or message makes it a Fail.
 func hvValCPUFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
-	finding.Level = hvValLevelFail
+	if finding.Level != hvValLevelFail {
+		finding.Level = hvValLevelWarn
+	}
 	finding.Title = "Processor/virtualization capabilities differ"
 	vectors := []string{}
 	for _, said := range finding.Said {
