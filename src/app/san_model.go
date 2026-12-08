@@ -514,6 +514,9 @@ type sanAnalysis struct {
 
 type sanVolumeUse struct {
 	Use string `json:"use"`
+	// Via says where the existing nodes' access to it comes from: "via
+	// group X", "direct", "both" or "default mapping".
+	Via string `json:"via,omitempty"`
 	// Disk is the cluster disk it matched, by WWN or serial.
 	Disk string `json:"disk,omitempty"`
 	Why  string `json:"why,omitempty"`
@@ -684,12 +687,27 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 	}
 	if haveRef {
 		out.ClusterHost, out.ClusterGroup = ref.Name, ref.Group
-		for name, mp := range sanEffective(snap, ref) {
-			_ = name
+		access := sanEffectiveAccess(snap, ref)
+		for _, key := range sanSortedKeys(access) {
+			a := access[key]
+			mp := a.Mapping
 			use := out.Volumes[mp.Volume]
-			if use.Use == "other" {
-				out.Volumes[mp.Volume] = sanVolumeUse{Use: "cluster", Why: "presented to " + ref.Name}
+			switch use.Use {
+			case "other":
+				use = sanVolumeUse{Use: "cluster", Why: "presented to " + ref.Name}
+			case "vmware":
+				if out.Blocked == "" {
+					out.Blocked = fmt.Sprintf("Volume %s is %s and reaches the cluster's host %s (%s); a VMware datastore must never be given to the Hyper-V cluster. Check its mappings on the array.", mp.Volume, use.Why, ref.Name, a.Via())
+				}
 			}
+			use.Via = a.Via()
+			out.Volumes[mp.Volume] = use
+			if a.Via() == "both" {
+				out.Notes = append(out.Notes, fmt.Sprintf("%s is mapped to %s directly and through group %s. That is harmless duplication; removing the host's own map is optional, and the group map must stay.", mp.Volume, ref.Name, a.Group))
+			}
+		}
+		if msg := sanIncompleteRead(snap, ref, access, ctx.Disks); msg != "" {
+			out.Notes = append(out.Notes, msg)
 		}
 	} else if len(ctx.Reference) > 0 {
 		out.Notes = append(out.Notes, "None of the existing nodes' initiators ("+strings.Join(ctx.Reference, ", ")+") is in a host on this array.")
@@ -814,22 +832,48 @@ func sanAccessDifferences(snap sanSnapshot, ref sanHost, initiators []string) []
 	if !ok {
 		return nil
 	}
+	return sanMappingDifferences(snap, host, sanEffective(snap, ref), "the other nodes")
+}
+
+// sanMappingDifferences compares what a host sees with what the existing
+// nodes see, volume by volume. Every mapping that reaches the host counts,
+// so a host map on other ports still shows beside a matching group map.
+func sanMappingDifferences(snap sanSnapshot, host sanHost, want map[string]sanMapping, others string) []string {
 	have := sanEffective(snap, host)
-	var out []string
-	want := sanEffective(snap, ref)
-	keys := make([]string, 0, len(want))
-	for k := range want {
-		keys = append(keys, k)
+	direct := map[string][]sanMapping{}
+	for _, mp := range snap.Mappings {
+		take := mp.Kind == "host" && strings.EqualFold(mp.Target, host.Name)
+		if mp.Kind == "initiator" {
+			for _, i := range host.Initiators {
+				if strings.EqualFold(mp.Target, i) || strings.EqualFold(mp.Target, sanNickname(snap, i)) {
+					take = true
+				}
+			}
+		}
+		if take {
+			key := strings.ToLower(mp.Volume)
+			direct[key] = append(direct[key], mp)
+		}
 	}
-	sort.Strings(keys)
-	for _, v := range keys {
+	differs := func(h, mp sanMapping) bool {
+		return h.LUN != mp.LUN || h.Access != mp.Access || !strings.EqualFold(h.Ports, mp.Ports)
+	}
+	var out []string
+	for _, v := range sanSortedKeys(want) {
 		mp := want[v]
 		h, ok := have[v]
 		switch {
 		case !ok:
 			out = append(out, "does not see "+mp.Volume)
-		case h.LUN != mp.LUN || h.Access != mp.Access || !strings.EqualFold(h.Ports, mp.Ports):
-			out = append(out, fmt.Sprintf("sees %s, the other nodes %s", sanMappingText(h), sanMappingText(mp)))
+		case differs(h, mp):
+			out = append(out, fmt.Sprintf("sees %s, %s %s", sanMappingText(h), others, sanMappingText(mp)))
+		default:
+			for _, d := range direct[v] {
+				if differs(d, mp) {
+					out = append(out, fmt.Sprintf("sees %s, %s %s", sanMappingText(d), others, sanMappingText(mp)))
+					break
+				}
+			}
 		}
 	}
 	return out
@@ -903,4 +947,50 @@ func sanSortedVolumes(want map[string]sanMapping) []sanMapping {
 		return strings.ToLower(list[i].Volume) < strings.ToLower(list[j].Volume)
 	})
 	return list
+}
+
+// sanSortedKeys lists a map's keys in order.
+func sanSortedKeys[T any](m map[string]T) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// sanIncompleteRead says when the array read shows the existing nodes'
+// host seeing no volume although the cluster uses shared disks: the
+// connector did not read the mappings, so nothing is judged from them. It
+// names the volumes on the array that match the cluster's disks by WWN or
+// serial, when there are any.
+func sanIncompleteRead(snap sanSnapshot, ref sanHost, access map[string]sanAccess, disks []sanClusterDisk) string {
+	if len(access) > 0 || len(disks) == 0 {
+		return ""
+	}
+	names, ids := []string{}, []string{}
+	for _, v := range snap.Volumes {
+		for _, d := range disks {
+			if sanSameDevice(v, d.ID) {
+				names = append(names, v.Name)
+				ids = append(ids, vmNonEmpty(v.WWN, d.ID))
+				break
+			}
+		}
+	}
+	if len(names) == 0 {
+		return fmt.Sprintf("The array read didn't show any mappings for %s, but the cluster uses %d shared disk(s). The connector read is incomplete.", ref.Name, len(disks))
+	}
+	return fmt.Sprintf("The array read didn't show the mappings, but the cluster is using %s (WWNs %s). The connector read is incomplete.", sanJoinAnd(names), strings.Join(ids, ", "))
+}
+
+// sanJoinAnd joins names as "A", "A and B" or "A, B and C".
+func sanJoinAnd(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }

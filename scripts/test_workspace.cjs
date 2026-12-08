@@ -150,7 +150,7 @@ async function fixture(browser,old=false){
      groups:[{name:'HVCL01',hosts:['hv1','hv2']},{name:'VMHOST',hosts:['esx01']}],
      volumes:[{name:'CSV01',sizeBytes:2199023255552,wwn:'600C0FF0001111111111111101000000'},{name:'WITNESS',sizeBytes:1073741824,wwn:'600C0FF0001111111111111201000000'},{name:'Datastore001',sizeBytes:4398046511104,wwn:'600C0FF0001111111111111301000000'}],
      mappings:[{volume:'CSV01',kind:'group',target:'HVCL01',lun:0,access:'read-write',ports:'0-3'},{volume:'WITNESS',kind:'group',target:'HVCL01',lun:1,access:'read-write',ports:'0-3'},{volume:'Datastore001',kind:'group',target:'VMHOST',lun:0,access:'read-write',ports:'0-3'}],at:new Date().toISOString()};
-    const analysis={clusterHost:'hv1',clusterGroup:'HVCL01',volumes:{CSV01:{use:'cluster',disk:'Cluster Disk 1'},WITNESS:{use:'cluster',disk:'Cluster Disk 2'},Datastore001:{use:'vmware',why:'Mapped only to VMHOST, a VMware host group.'}},vmwareHosts:['esx01'],vmwareGroups:['VMHOST'],
+    const analysis={clusterHost:'hv1',clusterGroup:'HVCL01',volumes:{CSV01:{use:'cluster',disk:'Cluster Disk 1',via:'via group HVCL01'},WITNESS:{use:'cluster',disk:'Cluster Disk 2'},Datastore001:{use:'vmware',why:'Mapped only to VMHOST, a VMware host group.'}},vmwareHosts:['esx01'],vmwareGroups:['VMHOST'],
      nodes:[{label:'HV2.example.com',node:'HV2.example.com',initiator:'iqn.1991-05.com.microsoft:hv3.example.com',state:'unknown',text:'HV2.example.com\'s initiator iqn.1991-05.com.microsoft:hv3.example.com is not known to the array yet.',canApply:true,steps:[{kind:'host'},{kind:'map'},{kind:'group'}]}]};
     nc.arrays=[{host:data.host,vendor:'me',user:data.user,label:'Dell PowerVault ME4 / ME5 / HPE MSA',detected:'Dell PowerVault ME5 (ME5024, firmware ME5.1.2.0.5)',changes:true,saved:true,readAt:new Date().toISOString(),system:'ME5-01',model:'ME5024',hosts:3,groups:2,volumes:3,snapshot:snap,analysis}];send(200,{ok:true,state:nc,snapshot:snap});return;}
    if(p==='/api/san/apply'){const node=String(data.target||'').split(' on ')[0];
@@ -3413,6 +3413,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await card.locator('[data-nc-volume="Datastore001"]').getAttribute('data-nc-use'),'vmware','the VMware datastore is marked');
   assert((await card.locator('[data-nc-volume="Datastore001"]').textContent()).includes('VMware, never offered'));
   assert((await card.locator('[data-nc-volume="CSV01"]').textContent()).includes('Cluster Disk 1'),'a cluster volume is matched to its disk');
+  assert.equal(await card.locator('[data-nc-volume="CSV01"] [data-nc-via]').getAttribute('data-nc-via'),'via group HVCL01','a cluster volume says where its access comes from');
   await card.locator('[data-nc-groups] summary').click();assert((await card.locator('[data-nc-groups]').textContent()).includes('This cluster'),'the cluster\'s host group is marked');
   assert(await f.page.locator('#ncSanVendor option[value="me"]').evaluate(o=>o.textContent.includes('(not field-tested)')),'a family tested only against recorded answers says so');
   assert.equal(await f.page.locator('#ncSanVendor option').first().getAttribute('value'),'detect','Detect is offered first');

@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -304,6 +305,72 @@ func (m *sanME) Read(ctx context.Context) (sanSnapshot, error) {
 	return snap, nil
 }
 
+// sanMEMapViews finds show maps' volume views. Firmware names the list
+// volume-view; any other top-level list whose items name a volume and
+// carry mappings is taken too, so a renamed list is still read.
+func sanMEMapViews(raw map[string]json.RawMessage) []map[string]any {
+	if views := sanObjects(raw, "volume-view"); len(views) > 0 {
+		return views
+	}
+	keys := []string{}
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if k == "status" {
+			continue
+		}
+		items := sanObjects(raw, k)
+		for _, it := range items {
+			if (sanStr(it, "volume-name") != "" || sanStr(it, "volume") != "") && len(sanMEMappingItems(it)) > 0 {
+				return items
+			}
+		}
+	}
+	return nil
+}
+
+// sanMEMappingItems lists one volume view's mappings: the
+// volume-view-mappings list, else any list whose items carry a mapped ID,
+// else the view itself when it carries one (a flattened answer).
+func sanMEMappingItems(v map[string]any) []map[string]any {
+	if items := sanChildren(v, "volume-view-mappings"); len(items) > 0 {
+		return items
+	}
+	keys := []string{}
+	for k := range v {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		items := sanChildren(v, k)
+		for _, it := range items {
+			if sanMEMappedID(it) != "" || sanStr(it, "lun") != "" {
+				return items
+			}
+		}
+	}
+	if sanMEMappedID(v) != "" {
+		return []map[string]any{v}
+	}
+	return nil
+}
+
+// sanMEMappedID reads whom a mapping is for: mapped-id, else a nickname or
+// identifier in the host-group.*.* or host.* form, else the identifier.
+func sanMEMappedID(mp map[string]any) string {
+	if id := sanStr(mp, "mapped-id"); id != "" {
+		return id
+	}
+	for _, k := range []string{"nickname", "identifier", "host-id"} {
+		if id := sanStr(mp, k); strings.HasSuffix(id, ".*") {
+			return id
+		}
+	}
+	return sanStr(mp, "identifier")
+}
+
 // sanParseME turns ME4/ME5 show output into a snapshot.
 func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
 	snap := sanSnapshot{Vendor: "me", Controllers: []sanController{}, Ports: []sanPort{}, Initiators: []sanInitiator{}, Hosts: []sanHost{}, Groups: []sanGroup{}, Volumes: []sanVolume{}, Mappings: []sanMapping{}}
@@ -393,13 +460,17 @@ func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
 		vol.Thin = strings.EqualFold(sanStr(v, "allocation"), "virtual") || strings.EqualFold(sanStr(v, "allocation"), "thin")
 		snap.Volumes = append(snap.Volumes, vol)
 	}
-	for _, v := range sanObjects(shows["maps"], "volume-view") {
+	views, parsed := sanMEMapViews(shows["maps"]), 0
+	for _, v := range views {
 		volume, serial := sanStr(v, "volume-name"), sanStr(v, "volume-serial")
-		for _, mp := range sanChildren(v, "volume-view-mappings") {
-			id := sanStr(mp, "mapped-id")
+		if volume == "" {
+			volume = sanStr(v, "volume")
+		}
+		for _, mp := range sanMEMappingItems(v) {
+			id := sanMEMappedID(mp)
 			kind, target := "initiator", id
 			switch {
-			case id == "all other initiators" || id == "":
+			case strings.EqualFold(id, "all other initiators") || id == "":
 				kind, target = "all", "all other initiators"
 			case strings.HasSuffix(id, ".*.*"):
 				kind, target = "group", strings.TrimSuffix(id, ".*.*")
@@ -411,8 +482,19 @@ func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
 			if access == "not-mapped" || access == "no-access" {
 				continue
 			}
+			parsed++
 			snap.Mappings = append(snap.Mappings, sanMapping{Volume: volume, Serial: serial, Kind: kind, Target: target, LUN: lun, Access: access, Ports: sanStr(mp, "ports")})
 		}
+	}
+	if len(views) > 0 && parsed == 0 {
+		// Only key names and counts, never values, so the note says what the
+		// firmware sent without copying anything from the array.
+		keys := []string{}
+		for k := range views[0] {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		snap.Notes = append(snap.Notes, fmt.Sprintf("The array listed %d volume mapping views but none could be read (fields: %s). The connector read is incomplete; mappings are shown as none.", len(views), strings.Join(keys, ", ")))
 	}
 	return snap
 }
@@ -509,27 +591,89 @@ func sanReferenceHost(snap sanSnapshot, reference []string) (sanHost, bool) {
 	return sanHost{}, false
 }
 
-// sanEffective lists what a host sees: its group's, its own and its
-// initiators' mappings, by volume.
+// sanEffective lists what a host sees: its group's, its own, its
+// initiators' and the array's default ("all other initiators") mappings,
+// by volume. Where a volume reaches the host more than one way, the group
+// mapping is the one kept, then the host's own, then the default.
 func sanEffective(snap sanSnapshot, host sanHost) map[string]sanMapping {
 	out := map[string]sanMapping{}
+	for key, a := range sanEffectiveAccess(snap, host) {
+		out[key] = a.Mapping
+	}
+	return out
+}
+
+// sanAccess is one volume a host sees and where the access comes from.
+type sanAccess struct {
+	Mapping sanMapping
+	// Group is the host group whose mapping reaches the host, if any.
+	Group string
+	// Direct says the host, or one of its initiators, has its own mapping.
+	Direct bool
+	// All says the array's default mapping reaches it.
+	All bool
+}
+
+// Via says in a few words where the access comes from: "via group X",
+// "direct", "both" (the group and the host's own mapping) or "default
+// mapping".
+func (a sanAccess) Via() string {
+	switch {
+	case a.Group != "" && a.Direct:
+		return "both"
+	case a.Group != "":
+		return "via group " + a.Group
+	case a.Direct:
+		return "direct"
+	case a.All:
+		return "default mapping"
+	}
+	return ""
+}
+
+// sanEffectiveAccess is sanEffective with where each volume's access comes
+// from.
+func sanEffectiveAccess(snap sanSnapshot, host sanHost) map[string]sanAccess {
+	out := map[string]sanAccess{}
+	rank := map[string]int{}
 	for _, mp := range snap.Mappings {
-		take := false
+		kind := ""
 		switch mp.Kind {
 		case "group":
-			take = host.Group != "" && strings.EqualFold(mp.Target, host.Group)
+			if host.Group != "" && strings.EqualFold(mp.Target, host.Group) {
+				kind = "group"
+			}
 		case "host":
-			take = strings.EqualFold(mp.Target, host.Name)
+			if strings.EqualFold(mp.Target, host.Name) {
+				kind = "direct"
+			}
 		case "initiator":
 			for _, i := range host.Initiators {
 				if strings.EqualFold(mp.Target, i) || strings.EqualFold(mp.Target, sanNickname(snap, i)) {
-					take = true
+					kind = "direct"
 				}
 			}
+		case "all":
+			kind = "all"
 		}
-		if take {
-			out[strings.ToLower(mp.Volume)] = mp
+		if kind == "" {
+			continue
 		}
+		key := strings.ToLower(mp.Volume)
+		a := out[key]
+		r := map[string]int{"group": 3, "direct": 2, "all": 1}[kind]
+		switch kind {
+		case "group":
+			a.Group = host.Group
+		case "direct":
+			a.Direct = true
+		case "all":
+			a.All = true
+		}
+		if r > rank[key] {
+			a.Mapping, rank[key] = mp, r
+		}
+		out[key] = a
 	}
 	return out
 }
@@ -660,6 +804,9 @@ func sanPlanJoinWith(snap sanSnapshot, req sanJoinRequest, caps sanCaps) ([]sanS
 		}
 		if inGroup {
 			continue // the group's mapping already covers it
+		}
+		if mp.Kind == "all" {
+			continue // the array's default mapping reaches every host
 		}
 		if useGroup && mp.Kind == "group" && !caps.NeedsHostMapBeforeGroup {
 			continue // joining the group gives it

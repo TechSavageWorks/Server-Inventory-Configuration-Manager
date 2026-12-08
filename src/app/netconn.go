@@ -663,6 +663,10 @@ func (m *connManager) sanSnapshotSource(ctx context.Context) (any, error) {
 		return nil, errors.New("no array is connected")
 	}
 	out := sanCheckSource{Errors: map[string]string{}}
+	if m.contextFor != nil {
+		c := m.contextFor()
+		out.Disks, out.VMware, out.VMwareWWNs = c.Disks, c.VMwareInitiators, c.VMwareWWNs
+	}
 	for _, a := range arrays {
 		m.mu.Lock()
 		snap, fresh := m.snaps[strings.ToLower(a.Host)], false
