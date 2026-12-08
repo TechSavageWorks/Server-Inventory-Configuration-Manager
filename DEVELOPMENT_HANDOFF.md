@@ -2,6 +2,10 @@
 
 Replication: Install agents is back. Windows servers get the agent through PowerShell remoting only (`Install-ReplicationAgent.ps1`, Kerberos by DNS name, the EXE sent in chunks inside the session to a ProgramData folder protected to SYSTEM and Administrators, SHA-256 and Authenticode signer checked there, then the agent's own `--agent-install`; the key and thumbprint come back on stdout only). No admin share, remote service manager, WMI process start, task, CredSSP or cmd.exe. Remove uses the same path; Linux stays on SSH (rule 123). Not field-validated: a push across a real domain, SentinelOne's view of it, and Windows Server 2012 R2.
 
+## Release preparation for 3.5.25
+
+On a server with no Edge, Chrome or WebView2 Runtime the application offers to install Microsoft's WebView2 Runtime (downloaded from Microsoft, beside the application, or picked), checks it is signed by Microsoft, runs it and opens the built-in window (rule 195). Not field-validated on Windows Server 2016, 2019 or 2012 R2.
+
 ## Release preparation for 3.5.24
 
 Build Hyper-V hosts: the host time zone is no longer fixed. It is suggested from the existing cluster or host (ReadExisting), then from ESXi hosts that all report one zone, else left empty; Host settings has a configurable Time zone field (#658, rule 194). Not field-validated on a real cluster read.
