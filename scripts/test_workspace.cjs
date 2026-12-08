@@ -3532,6 +3532,39 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(vmwareCalls(f,'hvbuild/apply').at(-1).body.step,'iscsidedupe:HV1.example.com');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ // 2026-12-08, HV-HOST03 on 3.5.17: step 5 failed adding a portal right after
+ // the iSCSI address was set, every later change was skipped, Approve stayed
+ // grey with no reason and the real error was only in the folded step log.
+ await check('Build Hyper-V hosts: a partly applied step shows the error, opens its log and offers Retry remaining changes',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbSuggest').click();
+  await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
+  const hb=f.state.vmware.hvBuild,ids=hb.steps.map(x=>x.id),si=ids.indexOf('storage');assert(si>=0,'the fixture has a storage step');const after=hb.steps[si+1];
+  const at=new Date(Date.now()-60000).toISOString(),now=new Date().toISOString();
+  const raw='An internal error occurred. [MI RESULT 1; NotSpecified: (MSFT_iSCSITargetPortal)]';
+  const applied={step:'storage',revision:hb.revision,mode:'apply',failed:true,at,changes:0,approvable:false,
+   live:{step:'storage',runs:[{computer:'HV1.example.com',state:'failed',items:[{text:'Set iSCSI-A to 10.10.100.13/24',state:'done'},{text:'Add the iSCSI target portal 10.10.100.100:3260 (discovery from 10.10.100.13)',state:'failed',error:"Windows' iSCSI service gave a general failure. This usually means the source address was not ready yet.",raw},{text:'Connect target iqn.1988-11.com.example:lun1',state:'skipped'}]}],log:['HV1: failed: Add the iSCSI target portal','    Windows said: '+raw]},
+   runs:[{computer:'HV1.example.com',ok:false,output:{computer:'HV1',changes:[],applied:['Set iSCSI-A to 10.10.100.13/24'],skipped:['Connect target iqn.1988-11.com.example:lun1'],notes:['10.10.100.100 does not answer yet.'],blocks:[],error:"Add the iSCSI target portal 10.10.100.100:3260 (discovery from 10.10.100.13): Windows' iSCSI service gave a general failure.",errorDetail:raw}}]};
+  hb.results={storage:applied};hb.serial++;
+  const ap=f.page.locator('[data-hb-apply="storage"]');await f.page.waitForSelector('[data-hb-apply-why="storage"]');
+  assert(await ap.isDisabled());const why=await f.page.locator('[data-hb-apply-why="storage"]').textContent();assert(why.startsWith('Preview again first'),'a greyed Approve says why beside it: '+why);
+  assert.equal(await ap.getAttribute('title'),why,'and on hover');
+  assert(await f.page.locator('[data-hb-preview="storage"]').evaluate(b=>b.classList.contains('primary-button')),'Preview is the button to press');
+  const err=await f.page.locator('[data-hb-error="storage"]').textContent();assert(err.includes('"Add the iSCSI target portal 10.10.100.100:3260 (discovery from 10.10.100.13)" failed')&&err.includes('general failure')&&err.includes('Windows said: An internal error occurred.')&&err.includes('1 change done, 1 not run'),'the first error is on the row: '+err);
+  assert(await f.page.locator('[data-hb-step="storage"] details.hb-result').evaluate(d=>d.open),'the result opens by itself on a failure');
+  assert(await f.page.locator('[data-hb-step="storage"] details.hb-live-log').first().evaluate(d=>d.open),'the step log opens by itself on a failure');
+  const stale=f.page.locator('[data-hb-step="storage"] [data-hb-stale]');assert((await stale.textContent()).startsWith('From the preview at '),'notes read before applying are labelled');
+  assert(await f.page.locator('[data-hb-step="storage"] li.hb-note.hb-stale').count()===1);
+  if(after){assert((await f.page.locator('[data-hb-reason="'+after.id+'"]').textContent()).includes('Waits for step '+(si+1)+' (Connect storage): its last apply failed at "Add the iSCSI target portal'),'the next step waits for the failed one');}
+  // The automatic check after the apply: what is left can be retried.
+  hb.results={storage:{step:'storage',revision:hb.revision,mode:'preview',auto:true,at:now,changes:2,approvable:true,lastApply:applied,runs:[{computer:'HV1.example.com',ok:true,output:{computer:'HV1',changes:['Add the iSCSI target portal 10.10.100.100:3260 (discovery from 10.10.100.13)','Connect target iqn.1988-11.com.example:lun1'],notes:[],met:['iSCSI-A has 10.10.100.13/24'],blocks:[],hash:'e'.repeat(64)}}]}};hb.serial++;
+  await f.page.waitForFunction(()=>{const b=document.querySelector('[data-hb-apply="storage"]');return b&&!b.disabled;});
+  assert.equal((await ap.textContent()).trim(),'Retry remaining changes (2)…');assert.equal(await ap.getAttribute('data-hb-retry'),'2');
+  assert.equal(await f.page.locator('[data-hb-apply-why="storage"]').count(),0,'no reason when it is on');
+  assert((await f.page.locator('[data-hb-step="storage"]').textContent()).includes('Partly applied: 2 left'));
+  assert(await f.page.locator('[data-hb-lastapply="storage"]').count()===1,'the last apply stays visible');
+  assert(await f.page.locator('[data-hb-error="storage"]').count()===1,'and its error');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Build Hyper-V hosts: a Compare finding is fixed in place and Validate says what it waits on',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbSuggest').click();
   await f.page.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);

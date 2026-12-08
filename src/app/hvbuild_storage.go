@@ -254,7 +254,7 @@ else {
 		}
 		portalItems := []string{}
 		for _, portal := range portals {
-			portalItems = append(portalItems, fmt.Sprintf("@{ address = %s; port = %d; via = %s }", vmPSQuote(portal.Address), portal.Port, vmPSQuote(portal.Via)))
+			portalItems = append(portalItems, fmt.Sprintf("@{ address = %s; port = %d; via = %s; jumbo = %s }", vmPSQuote(portal.Address), portal.Port, vmPSQuote(portal.Via), psBool(storage.Jumbo)))
 		}
 		pairItems := []string{}
 		for _, pair := range pairs {
@@ -285,7 +285,7 @@ foreach ($portal in $portals) {
         $allKnown = $false
         $text = 'Add the iSCSI target portal ' + $portal.address + ':' + $portal.port
         if ($portal.via) { $text += ' (discovery from ' + $portal.via + ')' }
-        Plan-Change $text { param($p) $a = @{ TargetPortalAddress = $p.address; TargetPortalPortNumber = $p.port }; if ($p.via) { $a.InitiatorPortalAddress = $p.via }; New-IscsiTargetPortal @a | Out-Null } $portal
+        Plan-Change $text { param($p) Add-ISCSIPortal $p } $portal
     }
 }
 $persistent = @{ ok = $false; list = @() }
@@ -314,10 +314,13 @@ $connect = {
     if ($x.initiator) {
         if ($existing | Where-Object { $_.InitiatorAddress -eq $x.initiator -and $_.TargetAddress -eq $x.portal }) { return }
         if (Test-PersistentLogin (Get-PersistentLogins) $x.target $x.portal $x.initiator $x.perPortal) { return }
-        Connect-IscsiTarget -NodeAddress $x.target -InitiatorPortalAddress $x.initiator -TargetPortalAddress $x.portal -TargetPortalPortNumber $x.port -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null
+        if ($x.initiator) { Wait-AddressReady $x.initiator 30 }
+        try { Connect-IscsiTarget -NodeAddress $x.target -InitiatorPortalAddress $x.initiator -TargetPortalAddress $x.portal -TargetPortalPortNumber $x.port -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null }
+        catch { if (-not (Format-StepError $_).already) { throw }; return 'This path was already connected.' }
     } else {
         if ($existing.Count -gt 0) { return }
-        Connect-IscsiTarget -NodeAddress $x.target -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null
+        try { Connect-IscsiTarget -NodeAddress $x.target -IsPersistent $true -IsMultipathEnabled $x.multipath | Out-Null }
+        catch { if (-not (Format-StepError $_).already) { throw }; return 'This target was already connected.' }
     }
 }
 if ($running -and $allKnown) {
@@ -467,7 +470,72 @@ func hvBuildMPIOClaimedText(kind string) string {
 
 // hvBuildStoragePrelude holds the storage helpers every step script gets
 // (read only: Get-CimInstance, iscsicli ListPersistentTargets, mpclaim -s).
-const hvBuildStoragePrelude = `function Find-AdapterByMac { param([string]$Mac)
+const hvBuildStoragePrelude = `# Adding a portal: already added counts as done; the path from the source
+# address is tested first (link, ping, a jumbo ping when jumbo frames are
+# planned, then the portal's port) so a failure names the adapter and the
+# test; Windows' own add is tried once more after 5 seconds.
+function Test-PortalKnown { param($p)
+    return [bool](@(Get-IscsiTargetPortal -ErrorAction SilentlyContinue) | Where-Object { $_.TargetPortalAddress -eq $p.address -and [int]$_.TargetPortalPortNumber -eq [int]$p.port })
+}
+function Test-SourcePort { param([string]$Source, [string]$Address, [int]$Port)
+    $client = $null
+    try {
+        $local = New-Object System.Net.IPEndPoint -ArgumentList @([System.Net.IPAddress]::Parse($Source), 0)
+        $client = New-Object System.Net.Sockets.TcpClient -ArgumentList $local
+        $wait = $client.BeginConnect($Address, $Port, $null, $null)
+        return [bool]($wait.AsyncWaitHandle.WaitOne(3000) -and $client.Connected)
+    } catch { return $false } finally { if ($client) { $client.Close() } }
+}
+function Test-SourcePing { param([string]$Source, [string]$Address, [int]$Size = 0)
+    $arguments = @('-n', '2', '-w', '1000', '-S', $Source)
+    if ($Size -gt 0) { $arguments += @('-f', '-l', [string]$Size) }
+    try { $lines = @(& (Join-Path $env:SystemRoot 'System32\PING.EXE') @arguments $Address 2>$null | ForEach-Object { [string]$_ }) } catch { return $false }
+    return [bool]($lines | Where-Object { $_ -match 'TTL=' })
+}
+function Test-ISCSIPath { param($p)
+    $target = $p.address + ':' + $p.port
+    $ip = Get-NetIPAddress -IPAddress $p.via -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $ip) { return ('The source address ' + $p.via + ' is not on any adapter of this node, so ' + $target + ' cannot be added from it. Preview this step again.') }
+    $nic = Get-NetAdapter -InterfaceIndex $ip.InterfaceIndex -ErrorAction SilentlyContinue
+    $who = [string]$ip.InterfaceAlias
+    if ($nic) { $who = [string]$nic.Name + ' (MAC ' + [string]$nic.MacAddress + ')' }
+    if ($nic -and [string]$nic.Status -ne 'Up') { return ($who + ' can''t reach ' + $target + ': the link is down (status ' + [string]$nic.Status + '). Check the cable and that the switch port is enabled.') }
+    Wait-AddressReady $p.via 30
+    Step-Detail ('Testing the path from ' + $p.via + ' to ' + $target + '...')
+    $port = Test-SourcePort $p.via $p.address ([int]$p.port)
+    $ping = Test-SourcePing $p.via $p.address 0
+    $jumbo = $true
+    if ($p.jumbo -and $ping) { $jumbo = Test-SourcePing $p.via $p.address 8972 }
+    if ($port -and $jumbo) { return '' }
+    $mtu = ' a 9000-byte ping from ' + $p.via + ' with do-not-fragment gets no reply, so jumbo frames are not on end to end. Turn on jumbo frames (MTU 9000 or more) on the switch ports and the array''s iSCSI ports, or turn them off in the plan.'
+    if ($port) { return ($who + ' reaches ' + $target + ' and answers a normal ping, but' + $mtu) }
+    if (-not $ping) { return ($who + ' can''t reach ' + $target + ': no reply to a ping from ' + $p.via + ' and port ' + $p.port + ' does not answer. Check the cable, the switch port VLAN and the array''s portal address.') }
+    if (-not $jumbo) { return ($who + ' can''t reach ' + $target + ': port ' + $p.port + ' does not answer, and although a normal ping works,' + $mtu) }
+    return ($who + ' can''t reach ' + $target + ': a ping from ' + $p.via + ' works, but port ' + $p.port + ' is closed. Check that ' + $p.address + ' is the array''s iSCSI portal and that iSCSI is on for that port.')
+}
+function Add-ISCSIPortal { param($p)
+    if (Test-PortalKnown $p) { return 'The portal was already added.' }
+    if ($p.via) {
+        # Progress lines (SIMM-STEP) pass on; the rest is the reason.
+        $said = @(Test-ISCSIPath $p)
+        $said | Where-Object { ([string]$_).StartsWith('SIMM-STEP ') }
+        $why = (@($said | Where-Object { -not ([string]$_).StartsWith('SIMM-STEP ') }) -join ' ').Trim()
+        if ($why) { throw $why }
+    }
+    $a = @{ TargetPortalAddress = $p.address; TargetPortalPortNumber = $p.port }
+    if ($p.via) { $a.InitiatorPortalAddress = $p.via }
+    for ($try = 1; $try -le 2; $try++) {
+        try { New-IscsiTargetPortal @a | Out-Null; return }
+        catch {
+            $failure = Format-StepError $_
+            if ($failure.already -or (Test-PortalKnown $p)) { return 'The portal was already added.' }
+            if ($try -ge 2) { throw }
+            Step-Detail ('Adding the portal failed (' + $failure.message + '); trying once more in 5 seconds...')
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+function Find-AdapterByMac { param([string]$Mac)
     return Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { ([string]$_.MacAddress).ToUpper().Replace(':', '-') -eq $Mac } | Select-Object -First 1
 }
 function Resolve-AdapterName { param([string]$Name, [string]$Mac)
