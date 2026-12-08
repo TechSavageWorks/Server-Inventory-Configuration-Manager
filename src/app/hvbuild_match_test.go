@@ -138,7 +138,7 @@ func TestHVBuildExplainsValidationFindingsInPlainWords(t *testing.T) {
 	lines := hvBuildExplainValidation(report, hvBuildPlan{})
 	text := strings.Join(lines, "\n")
 	for _, want := range []string{
-		"Needs fixing: Processor/virtualization capabilities differ",
+		"Warning: Processor/virtualization capabilities differ",
 		"Warning: Software update levels differ",
 		"same Jumbo Packet value",
 		"DHCP on one node",
