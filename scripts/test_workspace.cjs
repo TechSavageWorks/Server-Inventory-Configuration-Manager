@@ -2922,7 +2922,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.keyboard.press('Alt+1');await readmeShot(f,'hero.png');
   await goTool(f,'plans');
   // The list shows each tool's name and one line; Works with and its tags are folded into the tool's About this tool.
-  assert(!await f.page.locator('[data-tool="plans"] .tool-works').isVisible(),'Works with is not on the card');assert(!await f.page.locator('[data-tool="replicate"] .tool-runs').isVisible(),'only the selected card says where it runs');assert(await f.page.locator('[data-tool="plans"] .tool-runs').isVisible());
+  assert(!await f.page.locator('[data-tool="plans"] .tool-works').isVisible(),'Works with is not on the card');assert(!await f.page.locator('[data-tool="replicate"] .tool-runs').isVisible(),'only the selected card says where it runs');assert(!await f.page.locator('[data-tool="plans"] .tool-runs').isVisible(),'the tool list shows icons and names only (rule 205)');assert(await f.page.locator('[data-tool="plans"] .tool-ico').isVisible(),'each tool has its icon');assert((await f.page.locator('[data-tool="plans"]').getAttribute('title')||'').length>10,'what the tool does is its tooltip');
   assert(!await f.page.locator('#toolWorks-tabPlans').isVisible(),'About this tool starts folded');await aboutOpen(f);assert(await f.page.locator('#toolWorks-tabPlans').isVisible());
   const about=await f.page.locator('#toolWorks-tabPlans').textContent();assert(about.includes('Works with')&&about.includes('Pick this when')&&about.includes('Runs on the Hyper-V host'),about);
   assert.equal(await f.page.locator('.hero').count(),0,'no banner above the tabs on any screen');
