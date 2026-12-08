@@ -3011,6 +3011,33 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await w3.locator('.mp-chip').textContent(),'Check first');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Sign-ins and agent install failures are fixed where they happen, never by a trip to another tool',async()=>{const f=await fixture(browser);try{
+  // A plan VM whose vCenter sign-in ended: the fix opens a sign-in window over Migration plans, filled with the plan's server.
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[
+   {id:'vm-b',name:'WEB01',wave:1,state:'failed',seeded:false,failures:1,error:'vc01.example.com: NotAuthenticated: the session is not authenticated'}]}];
+  await goTool(f,'plans');const pane=await mpPick(f,'WEB01');
+  const fix=pane.locator('[data-err-fix="signin"]');assert.equal(await fix.textContent(),'Sign in again…');await fix.click();
+  await f.page.locator('#siDialog').waitFor();assert(await f.page.locator('#tabPlans').isVisible(),'Migration plans stays on screen');
+  assert.equal(await f.page.locator('#siSrcServer').inputValue(),'vc01.example.com','the plan\'s server is filled in');
+  assert(!(await f.page.locator('#siLead').textContent()).includes('Discovery'),'nothing sends the person to Discovery');
+  await f.page.locator('#siSrcUser').fill('administrator@vsphere.local');await f.page.locator('#siSrcPassword').fill('Fict1onal!');await f.page.locator('#siSrcRead').click();
+  for(let i=0;i<50&&!f.vmwareCalls.some(c=>c.action==='connect');i++){await f.page.waitForTimeout(100);}
+  const c=f.vmwareCalls.find(c=>c.action==='connect');assert.equal(c.body.server,'vc01.example.com');assert.equal(c.body.user,'administrator@vsphere.local');
+  // The read ends: the window closes by itself and the plan stays on screen.
+  Object.assign(f.state.vmware,{running:false,action:'',status:'connected'});f.state.vmware.inventorySerial=(f.state.vmware.inventorySerial||0)+1;
+  await f.page.waitForFunction(()=>!document.querySelector('#siDialog').open,null,{timeout:15000});assert(await f.page.locator('#tabPlans').isVisible());
+  // An agent install from a workgroup console: plain words, Windows' words under Details, and the fixes.
+  await goTool(f,'replicate');if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  const raw='Connecting to remote server app02.example.com failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.';
+  Object.assign(f.repl,{pushing:false,serial:7,pushResults:[{host:'app02.example.com',ok:false,error:raw},{host:'app03.example.com',ok:false,error:'Connecting to remote server app03.example.com failed with the following error message : The user name or password is incorrect.'}]});
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpPushResults .err-help').length===2,null,{timeout:15000});
+  const first=f.page.locator('#rpPushResults li').first();assert((await first.locator('.err-help').textContent()).includes('cannot sign in to that server'),await first.textContent());
+  assert(!await first.locator('pre').isVisible(),'Windows\' own words are folded under Details');
+  assert.equal(await first.locator('[data-err-fix="pushlocal"]').textContent(),'Install it on the server itself…');
+  const second=f.page.locator('#rpPushResults li').nth(1);await second.locator('[data-err-fix="account"]').click();
+  assert(await f.page.locator('#rpPushSignInOther').isChecked(),'Use a different account opens the account fields');assert.equal(await f.page.locator('#rpHosts').inputValue(),'app03.example.com');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Migration UX: saved defaults per customer fill New migration and Migration plans, without any password, and a rolling conversion runs stage by stage',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
