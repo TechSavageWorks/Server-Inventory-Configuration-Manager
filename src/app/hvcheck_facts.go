@@ -29,6 +29,10 @@ type hvCheckNode struct {
 	// ClusterUser says whether the local CLIUSR account exists (a cluster
 	// member has it; a node before joining does not).
 	ClusterUser bool `json:"clusterUser"`
+	// ClusterUserInUsers says whether CLIUSR is in the local Users group;
+	// ClusterUserGroupRead says the group was read (otherwise unknown).
+	ClusterUserInUsers   bool `json:"clusterUserInUsers"`
+	ClusterUserGroupRead bool `json:"clusterUserGroupRead"`
 	// Tools are the Windows features check 18 (Management tools) reads.
 	Tools hvCheckTools `json:"tools"`
 	// Health facts (rule 190).

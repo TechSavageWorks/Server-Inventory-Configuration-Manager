@@ -147,6 +147,16 @@ func TestValidationExpectedBeforeJoinAndCheckedAfter(t *testing.T) {
 	ctx.Joining = nil
 	ctx.Members = append(ctx.Members, "HV-HOST03")
 	ctx.Facts["HV-HOST03"].ClusterUser = true
+	ctx.Facts["HV-HOST03"].ClusterUserGroupRead = true
+	if rows := hvValByKey(hvValJudge(report, ctx), "cliusr"); len(rows) != 1 || rows[0].Level != hvValLevelWarn || !strings.Contains(rows[0].Advice, "not in its local Users group") {
+		t.Fatalf("CLIUSR exists but is not in Users is still a warning: %+v", rows)
+	}
+	ctx.Facts["HV-HOST03"].ClusterUserGroupRead = false
+	ctx.Facts["HV-HOST03"].ClusterUserInUsers = true
+	if rows := hvValByKey(hvValJudge(report, ctx), "cliusr"); len(rows) != 1 || rows[0].Level != hvValLevelWarn {
+		t.Fatalf("an unread Users group keeps the warning: %+v", rows)
+	}
+	ctx.Facts["HV-HOST03"].ClusterUserGroupRead = true
 	for _, finding := range hvValJudge(report, ctx) {
 		if strings.HasPrefix(finding.Key, "cliusr") || strings.HasPrefix(finding.Key, "notmember") {
 			if finding.Level != hvValLevelPass {
@@ -293,6 +303,8 @@ func TestValidationAfterTheJoinMarksPreJoinFindingsOld(t *testing.T) {
 	in.Members = append(in.Members, "HV-HOST02", "HV-HOST03")
 	node := hvCheckTestNode("HV-HOST03")
 	node.ClusterUser = true
+	node.ClusterUserGroupRead = true
+	node.ClusterUserInUsers = true
 	in.Nodes["HV-HOST03"] = node
 	results := hvCheckRun(t, "validation", in)
 	old, live := 0, 0
@@ -414,5 +426,20 @@ func TestValidationFailedTestWithOnlyWarningsStillBlocks(t *testing.T) {
 	}
 	if reboot := hvValByKey(findings, "reboot"); len(reboot) != 1 || reboot[0].Level != hvValLevelWarn {
 		t.Fatalf("its warnings stay warnings: %+v", reboot)
+	}
+}
+
+// The CPU Fix goes to the joining node whose Windows setting differs, not
+// the first joining node the grouped finding names.
+func TestValidationProcessorFixTargetsTheNodeThatDiffers(t *testing.T) {
+	ctx := hvValFixtureContext()
+	cpu := "Intel(R) Xeon(R) Gold 6230 CPU @ 2.10GHz"
+	ctx.Joining = []string{"HV-HOST03", "HV-HOST04"}
+	ctx.Facts["HV-HOST04"] = hvValFixtureNode("HV-HOST04", cpu, "2.29.3")
+	ctx.Facts["HV-HOST03"].Identity.Caps["hvci"] = ctx.Facts["HV-HOST01"].Identity.Caps["hvci"]
+	ctx.Facts["HV-HOST04"].Identity.Caps["hvci"] = "1"
+	finding := hvValCPUFinding(hvValFinding{Key: "cpu", Nodes: []string{"HV-HOST03", "HV-HOST04"}}, ctx)
+	if finding.Fix != hvFixCPUMatch || finding.Node != "HV-HOST04" {
+		t.Fatalf("fix went to %q: %+v", finding.Node, finding.Caps)
 	}
 }

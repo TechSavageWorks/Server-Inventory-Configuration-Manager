@@ -182,7 +182,7 @@ function Invoke-Quiet { param([string]$Path, [string[]]$Arguments)
     $ErrorActionPreference = 'Continue'
     return @(& $Path @Arguments 2>$null | ForEach-Object { [string]$_ })
 }
-$result = @{ guests = @(); services = @(); ports = @(); smb = @{ read = $false }; computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; cluster = ''; warnings = @() }
+$result = @{ guests = @(); services = @(); ports = @(); smb = @{ read = $false }; computer = [string]$env:COMPUTERNAME; reached = $true; identity = @{ vbs = -1 }; iscsi = @{ sessions = @(); logins = @() }; adapters = @(); hostNics = @(); switches = @(); reach = @{ dnsServers = @(); srvRecords = @(); dcs = @(); clusterAddr = @() }; pings = @(); disks = @(); mpio = @{ disks = @() }; host = $null; shieldedCerts = @(); vtpmVMs = @(); clusterUser = $false; clusterUserInUsers = $false; clusterUserGroupRead = $false; cluster = ''; warnings = @() }
 $id = $result.identity
 Try-Read 'Windows' {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -434,6 +434,16 @@ Try-Read 'Cluster' {
     $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
     if ($key) { $result.cluster = [string]$key.ClusterName }
     $result.clusterUser = [bool](Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name='CLIUSR'") -ErrorAction SilentlyContinue)
+    if ($result.clusterUser) {
+        # Test-Cluster also warns when CLIUSR is not in the local Users group
+        # (found by SID, because the group's name is localized).
+        $usersGroup = Get-CimInstance -ClassName Win32_Group -Filter ("LocalAccount=True AND SID='S-1-5-32-545'") -ErrorAction Stop
+        if ($usersGroup) {
+            $inUsers = @(Get-CimAssociatedInstance -InputObject $usersGroup -ResultClassName Win32_UserAccount -ErrorAction Stop | Where-Object { $_.LocalAccount -and $_.Name -eq 'CLIUSR' })
+            $result.clusterUserInUsers = ($inUsers.Count -gt 0)
+            $result.clusterUserGroupRead = $true
+        }
+    }
 }
 $result.warnings = @($warnings)
 ConvertTo-Json -InputObject $result -Depth 7 -Compress

@@ -657,9 +657,15 @@ func hvValJoinFindings(finding hvValFinding, ctx hvValContext) []hvValFinding {
 			// The node is a member now (or always was).
 			fact := ctx.fact(node)
 			switch {
-			case cliusr && fact != nil && fact.Reached && fact.ClusterUser:
+			case cliusr && fact != nil && fact.Reached && fact.ClusterUser && fact.ClusterUserGroupRead && fact.ClusterUserInUsers:
 				row.Level = hvValLevelPass
-				row.Advice = "Checked again after the join: CLIUSR exists on " + node + " now."
+				row.Advice = "Checked again after the join: CLIUSR exists on " + node + " and is in its local Users group now."
+			case cliusr && fact != nil && fact.Reached && fact.ClusterUser && fact.ClusterUserGroupRead:
+				row.Level = hvValLevelWarn
+				row.Advice = "CLIUSR exists on " + node + " but is still not in its local Users group. Restart the Cluster service on " + node + " (it adds the account again), then validate again."
+			case cliusr && fact != nil && fact.Reached && fact.ClusterUser:
+				row.Level = hvValLevelWarn
+				row.Advice = "CLIUSR exists on " + node + " now, but its local Users group could not be read. Validate again to confirm."
 			case cliusr && fact != nil && fact.Reached:
 				row.Level = hvValLevelWarn
 				row.Advice = node + " is in the cluster but still has no CLIUSR account. Validate again; if it is still reported, the cluster service could not create it (check the Failover Clustering event log on " + node + ")."
@@ -1005,11 +1011,19 @@ func hvValCPUFinding(finding hvValFinding, ctx hvValContext) hvValFinding {
 	}
 	finding.Advice += effect
 	if windowsDiff {
-		for _, node := range finding.Nodes {
-			if ctx.joining(node) {
-				finding.Fix = hvFixCPUMatch
-				finding.Node = node
-				break
+		// The Fix goes to a joining node whose Windows setting differs, not
+		// merely the first node the grouped finding names.
+	pick:
+		for _, row := range finding.Caps {
+			if row.Where == "bios" {
+				continue
+			}
+			for _, node := range row.Differs {
+				if ctx.joining(node) {
+					finding.Fix = hvFixCPUMatch
+					finding.Node = node
+					break pick
+				}
 			}
 		}
 	}
