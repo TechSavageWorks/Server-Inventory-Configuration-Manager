@@ -367,6 +367,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
 		case err != nil && code < 0:
 			q.State, q.Error = "failed", "Robocopy did not run: "+err.Error()
+		case !final && code >= 8 && code < 16:
+			// Files in use are expected while the old server runs: the pass
+			// is kept as in sync with a note, the schedule copies again and
+			// Cut over's final copy takes them once the services are stopped.
+			q.State, q.Error = "done", ""
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."

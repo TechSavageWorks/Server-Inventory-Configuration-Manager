@@ -14706,7 +14706,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(p.state==='running'){var pct=p.usedBytes>0?Math.min(100,Math.round(100*(p.destUsed||0)/p.usedBytes)):0;return {cls:'run',text:(p.step||'Copying')+' '+pct+'%',pct:pct};}
     if(p.state==='failed'){return {cls:'fail',text:'Failed'+(p.error?': '+p.error:'')};}
     if(p.finalOk){return {cls:'ok',text:'Final copy done'};}
-    if(p.state==='done'){return {cls:'ok',text:'In sync'+(p.failed?', '+p.failed+' file(s) not copied':'')};}
+    if(p.state==='done'){return {cls:'ok',text:'In sync'+(p.failed?'. '+p.failed+' file(s) in use were skipped; the next copy tries them again and Cut over copies them once the services are stopped':'')};}
     return {cls:'',text:p.dest?'Not copied yet':'Pick where it goes'};
   }
   function vsRender(){
