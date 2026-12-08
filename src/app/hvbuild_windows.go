@@ -215,18 +215,24 @@ type hvBuildRuntime struct {
 	cloudKey string
 	// certKey is the backup password of the Shielded VM local
 	// certificates step, in memory only.
-	certKey       string
-	facts         *hvBuildFacts
-	existing      *hvBuildExistingRead
-	results       map[string]*hvBuildStepResult
-	saved         []string
-	savedPlans    []hvBuildSavedPlan
-	message       string
-	failed        bool
-	folder        string
-	report        string
-	storageReport string
-	serial        uint64
+	certKey string
+	// localPasswords holds each workgroup node's local administrator
+	// password by lower-case node name, and joinUser/joinPassword the domain
+	// account the domain join uses (rule 189), in memory only.
+	localPasswords map[string]string
+	joinUser       string
+	joinPassword   string
+	facts          *hvBuildFacts
+	existing       *hvBuildExistingRead
+	results        map[string]*hvBuildStepResult
+	saved          []string
+	savedPlans     []hvBuildSavedPlan
+	message        string
+	failed         bool
+	folder         string
+	report         string
+	storageReport  string
+	serial         uint64
 	// live is the apply running now; liveComputer the computer whose
 	// engine output runHVBuild reads.
 	live         *hvBuildLive
@@ -293,6 +299,10 @@ type hvBuildStateResponse struct {
 	// FirstBoot is the hands-off first boot state (answer ISOs, hash
 	// checks and controllers).
 	FirstBoot *hvBuildFirstBootState `json:"firstBoot"`
+	// LocalHeld lists the nodes whose local administrator password is
+	// held; JoinUser the domain join account (rule 189). No password.
+	LocalHeld []string `json:"localHeld"`
+	JoinUser  string   `json:"joinUser,omitempty"`
 	// Rebuild is the last rebuild checklist per ESXi host (rule 188).
 	Rebuild map[string]hvRebuildStatus `json:"rebuild,omitempty"`
 }
@@ -307,7 +317,7 @@ func (a *application) hvBuildStateLocked() *hvBuildStateResponse {
 	if r.saved == nil {
 		a.hvBuildRefreshSavedLocked()
 	}
-	response := &hvBuildStateResponse{Plans: r.savedPlans, Plan: r.plan, Facts: r.facts, Existing: r.existing, Results: r.results, User: r.user, HasKey: r.cloudKey != "", HasCert: r.certKey != "", Saved: r.saved, Message: r.message, Failed: r.failed, Folder: r.folder, Report: r.report, Serial: r.serial, Steps: []hvBuildStepInfo{}}
+	response := &hvBuildStateResponse{Plans: r.savedPlans, Plan: r.plan, Facts: r.facts, Existing: r.existing, Results: r.results, User: r.user, HasKey: r.cloudKey != "", HasCert: r.certKey != "", LocalHeld: a.hvBuildLocalHeldLocked(), JoinUser: r.joinUser, Saved: r.saved, Message: r.message, Failed: r.failed, Folder: r.folder, Report: r.report, Serial: r.serial, Steps: []hvBuildStepInfo{}}
 	response.Here, _ = os.Hostname()
 	response.Live, response.LiveSerial, response.Ambiguous = r.live, r.liveSerial, r.ambiguous
 	response.Checks = a.hvCheckRecordLocked()
@@ -461,6 +471,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVBuildDelete(response, request)
 	case "account":
 		a.handleHVBuildAccount(response, request)
+	case "workgroup":
+		a.handleHVBuildWorkgroup(response, request)
 	case "read":
 		a.handleHVBuildRead(response, request)
 	case "readexisting":
@@ -502,7 +514,7 @@ func (a *application) handleHVBuildCheckAll(response http.ResponseWriter, reques
 	}
 	a.mu.Lock()
 	planPointer := a.hvBuild.plan
-	user, password, keys := a.hvBuild.user, a.hvBuild.password, hvBuildKeys{cloud: a.hvBuild.cloudKey, cert: a.hvBuild.certKey}
+	user, password, keys := a.hvBuild.user, a.hvBuild.password, a.hvBuildKeysLocked()
 	a.mu.Unlock()
 	if planPointer == nil {
 		hvBuildFail(response, http.StatusBadRequest, "Save the plan first.")
@@ -861,6 +873,7 @@ func (a *application) handleHVBuildAccount(response http.ResponseWriter, request
 	}
 	if input.Forget {
 		a.hvBuild.user, a.hvBuild.password, a.hvBuild.cloudKey, a.hvBuild.certKey = "", "", "", ""
+		a.hvBuild.localPasswords, a.hvBuild.joinUser, a.hvBuild.joinPassword = nil, "", ""
 		a.hvBuild.serial++
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		return
@@ -1023,8 +1036,7 @@ func (a *application) handleHVBuildRead(response http.ResponseWriter, request *h
 	a.vmwareLog("Reading the Hyper-V nodes %s through PowerShell remoting.", strings.Join(computers, ", "))
 	go func() {
 		defer cancel()
-		facts := &hvBuildFacts{}
-		err := a.runHVBuild(ctx, "Read", computers, "", nil, false, false, user, password, nil, facts)
+		facts, err := a.hvBuildReadComputers(ctx, computers, user, password)
 		message := ""
 		a.mu.Lock()
 		if err == nil {
@@ -1226,7 +1238,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 	}
 	a.mu.Lock()
 	planPointer := a.hvBuild.plan
-	user, password, keys := a.hvBuild.user, a.hvBuild.password, hvBuildKeys{cloud: a.hvBuild.cloudKey, cert: a.hvBuild.certKey}
+	user, password, keys := a.hvBuild.user, a.hvBuild.password, a.hvBuildKeysLocked()
 	var previous *hvBuildStepResult
 	if a.hvBuild.results != nil {
 		previous = a.hvBuild.results[input.Step]
@@ -1387,6 +1399,13 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		// (read only) so its real initiator name and Copy button show.
 		if name := hvBuildISCSIStepNode(step.ID); apply && name != "" && result.Done && !result.Failed && runErr == nil {
 			message += " " + a.hvBuildRereadNode(ctx, computers, user, password)
+		}
+		// A TrustedHosts step or a domain join: record it, and after a join
+		// read the node again by its name (rule 189).
+		if prefix, name := hvBuildWorkgroupNodeOf(step.ID); apply && prefix != "" && result.Done && !result.Failed && runErr == nil {
+			if text := a.hvBuildAfterWorkgroupStep(ctx, prefix, name, user, password); text != "" {
+				message += " " + text
+			}
 		}
 		// A restart that came back: read the nodes again so their facts
 		// (roles, pending restart) are current.
@@ -1571,8 +1590,8 @@ func (a *application) hvBuildVerifyAfterNetwork(ctx context.Context, plan hvBuil
 // hvBuildRereadNode reads the given nodes again and puts their facts into
 // the last read, keeping the other nodes' facts. It changes nothing.
 func (a *application) hvBuildRereadNode(ctx context.Context, computers []string, user, password string) string {
-	facts := &hvBuildFacts{}
-	if err := a.runHVBuild(ctx, "Read", computers, "", nil, false, false, user, password, nil, facts); err != nil {
+	facts, err := a.hvBuildReadComputers(ctx, computers, user, password)
+	if err != nil {
 		return "Reading " + strings.Join(computers, ", ") + " again failed: " + err.Error() + " Use Read nodes."
 	}
 	text := []string{}
@@ -1672,6 +1691,27 @@ func (a *application) hvBuildRunStep(ctx context.Context, step hvBuildStepInfo, 
 				runKeys = map[string]string{"certKey": keys.cert}
 			}
 		}
+		// A node not in the domain yet is reached at its address with its
+		// local account (rule 189); its approval is keyed by that address.
+		if computer != hvBuildHere {
+			a.mu.Lock()
+			reach := a.hvBuildReachLocked(computer, runUser, runPassword)
+			a.mu.Unlock()
+			if reach.local {
+				target = []string{reach.target}
+				runUser, runPassword = reach.user, reach.password
+				if apply {
+					approvedOne = map[string]string{reach.target: approved[key]}
+				}
+			}
+		}
+		joining := false
+		if prefix, _ := hvBuildWorkgroupNodeOf(step.ID); prefix == hvBuildJoinPrefix {
+			joining = true
+			if keys.joinUser != "" {
+				runKeys = map[string]string{"joinUser": keys.joinUser, "joinPassword": keys.joinPassword}
+			}
+		}
 		// Install updates: the package is copied to the node for the run
 		// only and the copy deleted afterwards.
 		var err error
@@ -1686,7 +1726,7 @@ func (a *application) hvBuildRunStep(ctx context.Context, step hvBuildStepInfo, 
 			cleanup, err = hvBuildCopyUpdate(computer, pkg, runUser, runPassword)
 		}
 		if err == nil {
-			err = a.runHVBuild(ctx, "Run", target, bodies[computer], approvedOne, apply, apply && step.Where == hvWhereRestart, runUser, runPassword, runKeys, &answer)
+			err = a.runHVBuild(ctx, "Run", target, bodies[computer], approvedOne, apply, apply && (step.Where == hvWhereRestart || joining), runUser, runPassword, runKeys, &answer)
 		}
 		cleanup()
 		if err != nil {

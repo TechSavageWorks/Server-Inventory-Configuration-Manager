@@ -202,6 +202,9 @@ func hvBuildCheckPlan(plan hvBuildPlan) (hvBuildPlan, error) {
 			}
 			nodeNames[short] = true
 		}
+		if err := hvBuildCleanReach(node); err != nil {
+			return plan, err
+		}
 		used := map[string]string{}
 		clean := map[string][]string{}
 		for name, adapters := range node.Switches {
@@ -613,6 +616,10 @@ func hvBuildRevision(plan hvBuildPlan) string {
 	nodes := append([]hvBuildNode{}, plan.Nodes...)
 	for index := range nodes {
 		nodes[index].Computer = ""
+		// How a new node is reached before it is in the domain (rule 189)
+		// changes only the TrustedHosts steps, whose change hash still
+		// guards an approval.
+		nodes[index].Reach, nodes[index].LocalUser, nodes[index].Trusted = "", "", ""
 	}
 	plan.Nodes = nodes
 	data, _ := json.Marshal(plan)
@@ -858,6 +865,9 @@ func hvBuildNetworkSummary(plan hvBuildPlan) string {
 
 // hvBuildStepByID returns a step of the plan.
 func hvBuildStepByID(plan hvBuildPlan, id string) (hvBuildStepInfo, bool) {
+	if prefix, _ := hvBuildWorkgroupNodeOf(id); prefix != "" {
+		return hvBuildWorkgroupStep(plan, id)
+	}
 	if hvBuildISCSIStepNode(id) != "" {
 		return hvBuildISCSIStep(plan, id)
 	}
@@ -885,6 +895,16 @@ func hvBuildStepByID(plan hvBuildPlan, id string) (hvBuildStepInfo, bool) {
 func hvBuildStepComputers(plan hvBuildPlan, step hvBuildStepInfo) []string {
 	if step.ID == "hostsettings" {
 		return hvBuildSettingsComputers(plan)
+	}
+	if prefix, name := hvBuildWorkgroupNodeOf(step.ID); prefix != "" {
+		// TrustedHosts steps run here; the join on that node only.
+		if prefix != hvBuildJoinPrefix {
+			return []string{hvBuildHere}
+		}
+		if node, found := hvBuildNodeByName(hvBuildActive(plan), name); found {
+			return []string{node.Name}
+		}
+		return []string{}
 	}
 	if name := hvBuildUpdatesNode(step.ID); name != "" {
 		// Install updates runs on that one computer: a node or a host of
@@ -1101,6 +1121,9 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 	}
 	full := plan
 	plan = hvBuildActive(plan)
+	if prefix, _ := hvBuildWorkgroupNodeOf(stepID); prefix != "" {
+		return hvBuildWorkgroupScript(full, stepID, computer)
+	}
 	if name := hvBuildISCSIStepNode(stepID); name != "" {
 		if !strings.EqualFold(name, computer) {
 			return "", fmt.Errorf("this step runs only on %s", name)
