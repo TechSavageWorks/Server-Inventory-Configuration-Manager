@@ -41,7 +41,13 @@ type hvCheckNode struct {
 	Services []hvCheckService `json:"services"`
 	Ports    []hvCheckPort    `json:"ports"`
 	Cluster  string           `json:"cluster"`
-	Warnings []string         `json:"warnings"`
+	// ClusterNodeState is this member's state (Up, Paused, Down) and
+	// ClusterVMRoles how many virtual machine roles it owns (-1 when the
+	// cluster could not be read), so a restart is offered only once it is
+	// drained.
+	ClusterNodeState string   `json:"clusterNodeState"`
+	ClusterVMRoles   int      `json:"clusterVMRoles"`
+	Warnings         []string `json:"warnings"`
 }
 
 type hvCheckIdentity struct {
@@ -204,6 +210,14 @@ type hvCheckDisk struct {
 type hvCheckMPIO struct {
 	Installed bool   `json:"installed"`
 	Policy    string `json:"policy"`
+	// ClaimISCSI is Microsoft DSM's automatic claim for iSCSI;
+	// PendingInstall says Multipath-IO waits for a restart.
+	ClaimISCSI bool `json:"claimIscsi"`
+	// ClaimFC says array hardware other than Windows' own default entries
+	// is registered with Microsoft DSM (Get-MSDSMSupportedHW), which a
+	// Fibre Channel LUN needs before MPIO claims it.
+	ClaimFC        bool `json:"claimFc"`
+	PendingInstall bool `json:"pendingInstall"`
 	// Disks lists each MPIO disk as mpclaim -s -d and Get-MSDSM* report it.
 	Disks []hvCheckMPIODisk `json:"disks"`
 }

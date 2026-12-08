@@ -1001,6 +1001,30 @@ function Test-RestartPending {
     }
     return $false
 }
+# Get-ClusterDrain only reads: whether this node is a cluster member, and
+# whether it is paused with no virtual machine role left on it. The cluster
+# registry key decides membership; with the cluster service stopped or
+# starting the drain cannot be read, so the node counts as not drained.
+function Get-ClusterDrain {
+    $r = @{ member = $false; cluster = ''; drained = $false }
+    $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
+    if (-not $key) { return $r }
+    $r.member = $true; $r.cluster = [string]$key.ClusterName
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if (-not $svc -or [string]$svc.Status -ne 'Running') { return $r }
+    try {
+        $me = FailoverClusters\Get-ClusterNode -Name $env:COMPUTERNAME -ErrorAction Stop
+        $roles = @(FailoverClusters\Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.OwnerNode -eq $env:COMPUTERNAME -and [string]$_.GroupType -eq 'VirtualMachine' })
+        $r.drained = ([string]$me.State -eq 'Paused' -and $roles.Count -eq 0)
+    } catch { }
+    return $r
+}
+function Get-RestartSafety {
+    $d = Get-ClusterDrain
+    if (-not $d.member) { return ('Restart ' + $env:COMPUTERNAME + ' (not a cluster member yet, so a restart is safe).') }
+    if ($d.drained) { return ('Restart ' + $env:COMPUTERNAME + ' (it is paused and drained in cluster ' + $d.cluster + ', so a restart is safe).') }
+    return ('Drain ' + $env:COMPUTERNAME + ' in cluster ' + $d.cluster + ' first (Pause, Drain Roles), then restart it.')
+}
 function Get-Build { return [int]([Environment]::OSVersion.Version.Build) }
 function Test-HasAddress { param([string]$Alias, [string]$Address)
     return [bool](Get-NetIPAddress -InterfaceAlias $Alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $Address })
@@ -1279,7 +1303,7 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 	case "roles":
 		body = hvBuildRolesScript(plan)
 	case "restart":
-		body = hvBuildRestartScript()
+		body = hvBuildRestartScript(plan)
 	case "network":
 		node, found := hvBuildNodeByName(plan, computer)
 		if !found {
@@ -1381,13 +1405,28 @@ else {
 `
 }
 
-func hvBuildRestartScript() string {
+func hvBuildRestartScript(plan hvBuildPlan) string {
 	return `
-if (Test-RestartPending) {
+# MPIO set to claim the plan's SAN disks while a LUN still shows once per
+# path: the claim takes effect only after a restart.
+$mpioWait = $false
+$mpioKind = ` + vmPSQuote(plan.Storage.Kind) + `
+if (($mpioKind -eq 'iscsi' -or $mpioKind -eq 'fc') -and (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) {
+    $claimOn = $false
+    if ($mpioKind -eq 'iscsi') { $claimOn = [bool]((Get-MSDSMAutomaticClaimSettings)['iSCSI']) }
+    else { $claimOn = @(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' }).Count -gt 0 }
+    $mpioTwice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match ` + vmPSQuote(hvBuildMPIOBusPattern(plan.Storage.Kind)) + ` -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
+    $mpioWait = $claimOn -and $mpioTwice.Count -gt 0
+}
+$drain = Get-ClusterDrain
+if ($drain.member -and -not $drain.drained -and ((Test-RestartPending) -or $mpioWait -or @(Get-WindowsFeature -ErrorAction SilentlyContinue | Where-Object { [string]$_.InstallState -eq 'InstallPending' }).Count -gt 0)) {
+    Block ($env:COMPUTERNAME + ' is a member of cluster ' + $drain.cluster + ' and is not drained. Pause it and drain its roles first (Failover Cluster Manager: Pause, Drain Roles), then preview again.')
+} elseif (Test-RestartPending) {
     Plan-Change ('Restart ' + $env:COMPUTERNAME + ' (it waits for a restart to finish installing)') { $state.restart = $true }
 } else {
     $pending = @(Get-WindowsFeature -ErrorAction SilentlyContinue | Where-Object { [string]$_.InstallState -eq 'InstallPending' })
     if ($pending.Count -gt 0) { Plan-Change ('Restart ' + $env:COMPUTERNAME + ' to finish installing ' + (($pending | ForEach-Object { $_.DisplayName }) -join ', ')) { $state.restart = $true } }
+    elseif ($mpioWait) { Plan-Change ('Restart ' + $env:COMPUTERNAME + ' so MPIO claims the disks (' + $mpioTwice.Count + ' LUN(s) still show once per path)') { $state.restart = $true } }
     else { Note 'No restart is needed.' }
 }
 `

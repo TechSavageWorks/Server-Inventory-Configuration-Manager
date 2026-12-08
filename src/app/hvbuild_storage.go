@@ -390,17 +390,18 @@ else { Note 'No Fibre Channel ports were found on this node.' }
 		s.WriteString(`
 if (-not (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) { Block 'Install roles first: Multipath I/O is not installed (and restart the node).' }
 else {
+    $mpioNew = $false
 `)
 		if storage.Kind == "iscsi" {
 			s.WriteString(`    $claim = Get-MSDSMAutomaticClaimSettings
-    if (-not $claim['iSCSI']) { Plan-Change 'Let Microsoft MPIO claim iSCSI disks (takes effect after a restart)' { Enable-MSDSMAutomaticClaim -BusType iSCSI -Confirm:$false | Out-Null; $state.restart = $true } }
+    if (-not $claim['iSCSI']) { $mpioNew = $true; Plan-Change 'Let Microsoft MPIO claim iSCSI disks' { Enable-MSDSMAutomaticClaim -BusType iSCSI -Confirm:$false | Out-Null; $state.restart = $true } }
 `)
 		}
 		for _, array := range storage.Arrays {
-			fmt.Fprintf(&s, `    if (-not (Get-MSDSMSupportedHW | Where-Object { $_.VendorId.Trim() -eq %[1]s -and $_.ProductId.Trim() -eq %[2]s })) { Plan-Change ('Let Microsoft MPIO claim ' + %[1]s + ' ' + %[2]s + ' disks (takes effect after a restart)') { param($x) New-MSDSMSupportedHW -VendorId $x.vendor -ProductId $x.product | Out-Null; $state.restart = $true } @{ vendor = %[1]s; product = %[2]s } }
+			fmt.Fprintf(&s, `    if (-not (Get-MSDSMSupportedHW | Where-Object { $_.VendorId.Trim() -eq %[1]s -and $_.ProductId.Trim() -eq %[2]s })) { $mpioNew = $true; Plan-Change ('Let Microsoft MPIO claim ' + %[1]s + ' ' + %[2]s + ' disks') { param($x) New-MSDSMSupportedHW -VendorId $x.vendor -ProductId $x.product | Out-Null; $state.restart = $true } @{ vendor = %[1]s; product = %[2]s } }
 `, vmPSQuote(array.Vendor), vmPSQuote(array.Product))
 		}
-		fmt.Fprintf(&s, `    $policy = %s
+		fmt.Fprintf(&s, `    $policy = %[1]s
     $currentPolicy = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy)
     if ($policy) {
         if ($currentPolicy -ne $policy) { Plan-Change ('Set the MPIO default load balancing policy to ' + $policy + ' (it is ' + $currentPolicy + ' now)') { param($p) Set-MSDSMGlobalDefaultLoadBalancePolicy -Policy $p } $policy }
@@ -408,11 +409,63 @@ else {
     } else {
         Note ('The MPIO default load balancing policy is left as it is (' + $currentPolicy + '): the Microsoft DSM then picks a policy for each disk, which on ALUA arrays keeps I/O on the optimized paths.')
     }
+    # Whether this node needs a restart before MPIO claims its disks.
+    $mpioPaths = %[2]d
+    $mpioFeature = $null; if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) { $mpioFeature = Get-WindowsFeature -Name Multipath-IO -ErrorAction SilentlyContinue }
+    $mpioPending = [bool]($mpioFeature -and [string]$mpioFeature.InstallState -eq 'InstallPending')
+    $mpioShow = 'before MPIO claims the disks.'
+    if ($mpioPaths -gt 0) { $mpioShow = 'before the disks show ' + $mpioPaths + ' paths.' }
+    # A LUN of the plan's transport shown once per path means the claim is
+    # set but not in force yet: a restart is still missing even when the
+    # settings were changed by an earlier apply.
+    $mpioBus = %[3]s
+    $mpioTwice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match $mpioBus -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
+    if ($mpioNew -or $mpioPending) { Note ('A restart of ' + $env:COMPUTERNAME + ' will be needed ' + $mpioShow + ' ' + (Get-RestartSafety)) }
+    elseif ($mpioTwice.Count -gt 0) { Note ('MPIO is set to claim the disks, but ' + $mpioTwice.Count + ' LUN(s) still show once per path, so a restart of ' + $env:COMPUTERNAME + ' is still needed ' + $mpioShow + ' ' + (Get-RestartSafety)) }
+    else { Met %[4]s }
     Show-MpioDisks
 }
-`, vmPSQuote(storage.LoadBalance))
+# After applying: a LUN still shown once per path means MPIO has not claimed it yet.
+After-Apply {
+    $twice = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and [string]$_.BusType -match %[3]s -and [string]$_.UniqueId } | Group-Object -Property { [string]$_.UniqueId } | Where-Object { $_.Count -gt 1 })
+    if ($twice.Count -gt 0) { Report ('MPIO hasn''t claimed the disks yet (' + $twice.Count + ' LUN(s) show once per path). ' + (Get-RestartSafety)) }
+}
+`, vmPSQuote(storage.LoadBalance), hvBuildMPIOPathCount(plan, node), vmPSQuote(hvBuildMPIOBusPattern(storage.Kind)), vmPSQuote(hvBuildMPIOClaimedText(storage.Kind)))
 	}
 	return s.String()
+}
+
+// hvBuildMPIOPathCount is how many paths each LUN should show once MPIO
+// claims it: one per initiator and portal the plan connects (0 when the
+// plan does not say, as for Fibre Channel).
+func hvBuildMPIOPathCount(plan hvBuildPlan, node hvBuildNode) int {
+	if plan.Storage.Kind != "iscsi" {
+		return 0
+	}
+	pairs, _, _ := hvBuildISCSIPlan(plan, node)
+	seen := map[string]bool{}
+	for _, pair := range pairs {
+		seen[pair.Initiator+">"+pair.Portal] = true
+	}
+	return len(seen)
+}
+
+// hvBuildMPIOBusPattern is the Get-Disk BusType pattern of the plan's SAN
+// transport, so local SAS, SATA or NVMe data disks never count as LUNs.
+func hvBuildMPIOBusPattern(kind string) string {
+	if kind == "iscsi" {
+		return "^iSCSI$"
+	}
+	return "Fibre"
+}
+
+// hvBuildMPIOClaimedText is what the preview says when nothing about MPIO
+// changes and no restart is waiting.
+func hvBuildMPIOClaimedText(kind string) string {
+	if kind == "iscsi" {
+		return "MPIO already claims iSCSI disks on this node. No restart needed."
+	}
+	return "MPIO already claims this array's disks on this node. No restart needed."
 }
 
 // hvBuildStoragePrelude holds the storage helpers every step script gets

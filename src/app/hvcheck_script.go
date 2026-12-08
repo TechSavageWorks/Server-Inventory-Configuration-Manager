@@ -375,6 +375,9 @@ Try-Read 'MPIO' {
     $feature = $null; if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) { $feature = Get-WindowsFeature -Name Multipath-IO }
     $m.installed = [bool]($feature -and [string]$feature.InstallState -eq 'Installed')
     if ($m.installed -and (Get-Command Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction SilentlyContinue)) { $m.policy = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy) }
+    $m.pendingInstall = [bool]($feature -and [string]$feature.InstallState -eq 'InstallPending')
+    if ($m.installed -and (Get-Command Get-MSDSMAutomaticClaimSettings -ErrorAction SilentlyContinue)) { $claim = Get-MSDSMAutomaticClaimSettings; $m.claimIscsi = [bool]$claim['iSCSI'] }
+    if ($m.installed -and (Get-Command Get-MSDSMSupportedHW -ErrorAction SilentlyContinue)) { $m.claimFc = [bool](@(Get-MSDSMSupportedHW -ErrorAction SilentlyContinue | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' }).Count -gt 0) }
     $mpclaim = Join-Path $env:SystemRoot 'System32\mpclaim.exe'
     if ($m.installed -and (Test-Path -LiteralPath $mpclaim)) {
         $serials = @{}; foreach ($d in @($result.disks)) { if ($d.serial) { $serials[[string]$d.serial] = [string]$d.uniqueId } }
@@ -436,6 +439,13 @@ if ($wantPings.Count) {
 Try-Read 'Cluster' {
     $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
     if ($key) { $result.cluster = [string]$key.ClusterName }
+    if ($key) {
+        try {
+            $me = FailoverClusters\Get-ClusterNode -Name $env:COMPUTERNAME -ErrorAction Stop
+            $result.clusterNodeState = [string]$me.State
+            $result.clusterVMRoles = @(FailoverClusters\Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.OwnerNode -eq $env:COMPUTERNAME -and [string]$_.GroupType -eq 'VirtualMachine' }).Count
+        } catch { $result.clusterVMRoles = -1 }
+    }
     $result.clusterUser = [bool](Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name='CLIUSR'") -ErrorAction SilentlyContinue)
     if ($result.clusterUser) {
         # Test-Cluster also warns when CLIUSR is not in the local Users group
