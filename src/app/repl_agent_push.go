@@ -24,10 +24,14 @@ type replAgentScriptReply struct {
 	Thumbprint string `json:"thumbprint"`
 	Computer   string `json:"computer"`
 	Removed    bool   `json:"removed"`
+	// Port, Paired and Version describe an agent that was already installed
+	// and only got a new key (rule 202); Port is the port it listens on.
+	Port    int    `json:"port"`
+	Paired  bool   `json:"paired"`
+	Version string `json:"version"`
 	// A receiver started by Receiver mode (rule 200). Code is its pairing
 	// code; it is never logged.
 	Code      string   `json:"code"`
-	Port      int      `json:"port"`
 	Folder    string   `json:"folder"`
 	Addresses []string `json:"addresses"`
 }
@@ -63,5 +67,17 @@ func replParseAgentAnswer(text string) (replAgentScriptReply, error) {
 			return reply, errors.New("the agent setup did not report its key and certificate thumbprint")
 		}
 	}
+	if reply.Port != 0 && (reply.Port < 1024 || reply.Port > 65535) {
+		return reply, errors.New("the agent reported a port that is not valid")
+	}
 	return reply, nil
+}
+
+// replRegisterPort is the port to add a pushed agent on: the one an agent
+// already installed reported, else the one asked for.
+func replRegisterPort(reply replAgentScriptReply, asked int) int {
+	if reply.Port >= 1024 && reply.Port <= 65535 {
+		return reply.Port
+	}
+	return asked
 }

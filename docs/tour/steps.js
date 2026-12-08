@@ -891,7 +891,7 @@ window.TOUR_STEPS = [
      [
       "#rpSetupFold",
       "Add a server",
-      "Folds away once agents are paired. Open the Windows or Linux instructions and run setup on the source server. Add the existing agent here with its key and certificate thumbprint. Remote installation is disabled."
+      "Folds away once agents are paired. Inside: agents already installed on this network, found and paired with one click; Pick servers from Active Directory or Discovery with installed agents marked; and Install agents through PowerShell remoting. Only source servers get the agent; the new machine runs a receiver."
      ],
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",
