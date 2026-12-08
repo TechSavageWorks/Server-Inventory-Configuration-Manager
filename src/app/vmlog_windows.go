@@ -139,6 +139,9 @@ func (a *application) vmLogHistoryFor(vm string, logs *vmLogFiles) string {
 // restore or migration log) with Windows' own Save as box. It writes only
 // the file the operator chose there.
 func (a *application) handleSaveText(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
 	if request.Method != http.MethodPost {
 		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Use POST."})
 		return
