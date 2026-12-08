@@ -59,7 +59,18 @@ No administrative share, remote SCM, WMI process start, scheduled task,
 CredSSP, encoded command or TrustedHosts change is used. On the server,
 EDR sees `wsmprovhost.exe` start `SIMM-Agent.exe --agent-install`, which
 installs the service. Linux servers are installed over SSH (pinned host
-key, `sudo -S`). Local setup still works:
+key, `sudo -S`).
+
+**Start the receiver on it** in a replication job's editor (the target is
+another computer) uses the same script with `-Mode Receiver` and the same
+remoting, staging and checks; the copy then runs its own
+`--receiver-service-install --port N [--folder <path>]`, which installs the
+receiver service `SIMMReceiver` through that computer's own service manager,
+keeps its certificate and pairing code sealed with machine DPAPI and adds its
+two fixed-name firewall rules. The pairing code comes back only on the
+`@@AGENT@@` line and is never logged.
+
+Local setup still works:
 copy the EXE, run `--agent-install` as administrator, then **Add an
 existing agent**.
 
@@ -94,6 +105,9 @@ The SHA-256 must equal the release's `Server-Inventory-Configuration-Manager.exe
 | Raw reads of `\\.\PhysicalDriveN` and shadow copy devices | Copying disks | Every round |
 | `TerminateProcess` of one process of this same application (same executable path or name) that still listens on the receiver's port, after checking its path again | **Close the other copy and start receiving**, when a copy left running without a window holds port 44380 | Only when the operator chooses that button; no other process is ever ended |
 | A listening HTTPS port (44390) and large outbound HTTPS transfers to the receiver (44380) | Console commands, and sending disk data | Always, and during rounds |
+| `netsh advfirewall firewall add rule name="Server Inventory and Migration Manager replication agent discovery"` (UDP 44391, domain and private) | Letting consoles on this network find the agent | Service start |
+| A UDP listener on 44391 that answers only `SIMM-FIND-AGENT/1` requests, to the asker only, with the agent's name, port, certificate thumbprint and version | Letting a console find installed agents; nothing is trusted from the answer | Always |
+| `SIMMReplicationAgent.exe --agent-pair`, started by the remoting install when the agent is already current | Gives the agent a new key for this console without reinstalling or restarting it | Install agents and Pair |
 | `netsh advfirewall firewall add rule name="Server Inventory and Migration Manager replication agent"` | The agent's own inbound rule | Service start |
 | `shutdown.exe /s` | "Shut down after cutover" | Cutover only |
 | One TCP connection to each address of a pasted receiver block (at most 8, the receiver's own port, nothing sent) | Picking the receiver address that answers from this computer | When receiver connection details with several addresses are pasted |

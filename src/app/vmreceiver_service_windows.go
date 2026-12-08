@@ -5,7 +5,8 @@ package main
 // The disk receiver as a Windows service (2026-11-26, owner: replication
 // jobs must survive reboots of the target). The operator turns it on in the
 // window on the receiving computer itself ("Keep receiving after a reboot
-// and while this application is closed"); it is never installed remotely.
+// and while this application is closed"), or Replicate servers starts it
+// from the admin computer through PowerShell remoting (rule 200).
 // While the application is open the window's receiver receives as before
 // (pairing approvals, transfers, failover holds); when the application
 // closes while receiving, the service takes over with the same folder,
@@ -377,6 +378,8 @@ func runVMReceiverServiceCommand(args []string) int {
 		}
 		fmt.Fprintln(os.Stderr, "The service manager starts --receiver-service. Turn the service on or off in the application's Receive panel.")
 		return 2
+	case "--receiver-service-install":
+		return runVMReceiverServiceInstall(args[1:])
 	case "--receiver-service-uninstall":
 		vmReceiverConsole()
 		if err := vmRemoveReceiverService(); err != nil {

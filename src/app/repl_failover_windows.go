@@ -32,7 +32,7 @@ func (a *application) replFailoverFolderLocked() string {
 	if r := a.vmReceive.receiver; r != nil && r.Folder() != "" {
 		return r.Folder()
 	}
-	return filepath.Join(a.vmwareCopyRootLocked(), "Received")
+	return a.replLocalDefaultFolderLocked()
 }
 
 // replApplyFailoverHolds holds every copy a recorded VM uses on a receiver

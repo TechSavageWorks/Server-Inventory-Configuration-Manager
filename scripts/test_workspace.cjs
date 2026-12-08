@@ -439,6 +439,7 @@ async function fixture(browser,old=false){
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{},action=url.pathname.slice(10);replCalls.push({action,method:req.method,body:data,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(action==='state'){send(200,repl);return;}
+   if(action==='findagents'){const all=[{name:'APP02',dns:'app02.example.com',host:'app02.example.com',os:'windows',port:44395,version:'3.5.29',thumbprint:'AB:CD'},{name:'LIN01',dns:'lin01.example.com',host:'lin01.example.com',os:'linux',port:44390,version:'3.5.29',thumbprint:'EF:01'}];const h=String(data.host||'').toLowerCase();send(200,{ok:true,agents:all.filter(a=>!h||a.host===h)});return;}
    if(action==='local'){send(200,{ok:true,selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});return;}
    if(action==='boothere'){const B=boothere;if(req.method==='GET'){send(200,Object.assign({ok:true,folder:'D:\\Received',computer:'NEWSRV',administrator:true,copies:[{name:'OLDSRV-disk0.vhdx',size:107374182400,complete:true,busy:false}],running:'',runningCopy:'',lines:[],lastError:''},B));return;}
     if(data.action==='check'){B.last={ok:true,facts:{computer:'NEWSRV',windows:'Windows Server 2025 Standard',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:42949672960,virtualBytes:107374182400,freeBytes:214748364800,needBytes:75161927680,blocks:[],notes:[]}};send(200,{ok:true});return;}
@@ -458,6 +459,7 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
+   if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}send(200,{ok:true,computer:data.computer.toUpperCase(),address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:data.folder||'C:\\Received',thumbprint:'AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899',code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
@@ -2952,6 +2954,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Empty screens offer New migration.
   await goTool(f,'plans');await f.page.locator('#mpEmptyWizard').click();assert.equal(await f.page.locator('[data-tool="wizard"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('[data-nw-source="vms"]').getAttribute('aria-pressed'),'true','it opens with VMs chosen');
   await goTool(f,'replicate');await f.page.waitForSelector('#rpEmptyWizard');assert(await f.page.locator('#rpSummary').isHidden(),'no row of zero tiles');
+  await f.page.locator('#rpEmptyNewJob').click();assert(await f.page.locator('#rpHosts').isVisible(),'New job asks for the old server first');assert(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id==='rpHosts'));
   await f.page.locator('#rpEmptyWizard').click();assert.equal(await f.page.locator('[data-nw-source="servers"]').getAttribute('aria-pressed'),'true','Replicate servers starts New migration with servers chosen');
   // The VM table sorts, ticks every VM shown and folds the VMs that cannot move.
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
@@ -5244,6 +5247,44 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmButton').click();await f.page.waitForFunction(()=>document.querySelector('#fvRunning').classList.contains('hidden')&&!document.querySelector('#migrateDialog').open);
   assert((await f.page.locator('#fvStatus').textContent()).includes('catches up'));
   assert((await f.page.locator('#fvNext').textContent()).includes('Next: cut over'));await f.page.locator('[data-fv-next="replicate"]').click();await f.page.waitForFunction(()=>!document.querySelector('#tabReplication').classList.contains('hidden'));
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
+ await check('Installed agents are found and paired, and servers are picked from Active Directory with installed agents marked',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'replicate');
+  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpFindRows [data-rp-pair]').length===2);
+  assert.equal(f.replCalls.filter(c=>c.action==='findagents').length,1,'opening Add a server asks this network once');
+  assert((await f.page.locator('#rpFindStatus').textContent()).includes('2 agents answered'));
+  await f.page.locator('#rpFindHost').fill('lin01.example.com');await f.page.locator('#rpFindButton').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpFindRows [data-rp-pair]').length===1);
+  assert.equal(f.replCalls.filter(c=>c.action==='findagents').at(-1).body.host,'lin01.example.com');
+  await f.page.locator('#rpFindHost').fill('');await f.page.locator('#rpFindButton').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpFindRows [data-rp-pair]').length===2);
+  // Pair runs the ordinary install by the agent's DNS name on its own port.
+  await f.page.locator('[data-rp-pair="app02.example.com"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPushStop').classList.contains('hidden'));
+  const push=f.replCalls.filter(c=>c.action==='push').at(-1).body;assert.equal(push.hosts,'app02.example.com');assert.equal(push.port,44395);assert(!push.platform,'a Windows agent pairs over remoting');
+  Object.assign(f.repl,{pushing:false,serial:5,pushResults:[{host:'app02.example.com',ok:true}]});
+  await f.page.waitForFunction(()=>document.querySelector('#rpPushStop').classList.contains('hidden'));
+  // Pick servers: Active Directory first, an installed agent marked.
+  await f.page.locator('#rpHosts').fill('');await f.page.locator('#rpPickServers').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rdPickDialog').open&&document.querySelectorAll('#rdPickBody [data-rd-pick]').length===2);
+  assert.equal(await f.page.locator('#rdPickTitle').textContent(),'Pick servers to replicate');
+  assert(await f.page.locator('#rdPickAgentsTab').isVisible());
+  await f.page.waitForFunction(()=>document.querySelector('#rdPickBody [data-rd-agent]'));
+  assert((await f.page.locator('#rdPickBody tr:has([data-rd-pick="app02.example.com"])').textContent()).includes('Agent installed'));
+  assert.equal(await f.page.locator('#rdPickBody input:checked').count(),0,'nothing is ticked for you');
+  await f.page.locator('[data-rd-pick="fs01.example.com"]').check();await f.page.locator('[data-rd-pick="app02.example.com"]').check();
+  await f.page.locator('#rdPickAdd').click();await f.page.waitForFunction(()=>!document.querySelector('#rdPickDialog').open);
+  assert.equal(await f.page.locator('#rpHosts').inputValue(),'fs01.example.com, app02.example.com');
+  // The agents tab lists the agents that answered.
+  await f.page.locator('#rpPickServers').click();await f.page.locator('#rdPickAgentsTab').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rdPickBody [data-rd-pick="lin01.example.com"]'));
+  assert(await f.page.locator('[data-rd-pick="app02.example.com"]').isDisabled(),'a server already in the field is not offered again');
+  assert(await f.page.locator('[data-rd-pick="lin01.example.com"]').isDisabled(),'a Linux agent is not offered while the servers run Windows');
+  assert((await f.page.locator('#rdPickBody tr:has([data-rd-pick="lin01.example.com"])').textContent()).includes('pick Linux'));
+  await f.page.locator('[data-rd-pick-close]').first().click();
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
@@ -7629,6 +7670,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');assert.equal(saved.body.local,true);assert.equal(saved.body.folder,'C:\\ClusterStorage\\Volume1\\Replicas');assert.equal(saved.body.spec.receiver.code,'');assert.equal(saved.body.spec.disks[0].target,'APP01-disk0.vhdx');
   await f.page.locator('[data-rp-new="ag1"]').click();await f.page.locator('#rpTargetRemote').check();assert(await f.page.locator('#rpRecvAddress').isVisible());assert(await f.page.locator('#rpLocalBox').isHidden());
+  await f.page.locator('#rpRecvComputer').fill('newsrv');await f.page.locator('#rpRecvStart').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpRecvCode').value!=='',null,{timeout:10000});
+  const rpush=f.replCalls.find(c=>c.action==='receiverpush');assert.equal(rpush.body.computer,'newsrv');assert.equal(rpush.body.folder,'','an empty folder lets the target pick Received');assert(!('password' in rpush.body)||!rpush.body.password,'the current sign-in sends no password');
+  assert.equal(await f.page.locator('#rpRecvAddress').inputValue(),'198.51.100.40');assert.equal((await f.page.locator('#rpRecvThumbprint').inputValue()).length,64);
+  assert.match(await f.page.locator('#rpRecvStartNote').textContent(),/The receiver is running on NEWSRV/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
@@ -7823,7 +7869,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    if(size.width===784&&!withUpdate){await f.page.locator('.cv-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/convert-800x600.png'});}
    await goTool(f,'replicate');await inView('.rp-body',withUpdate?110:150);
    if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}if(await f.page.locator('#rpManual').getAttribute('open')===null){await f.page.locator('#rpManual > summary').click();}
-   for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpReceiverLink','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
+   for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
    assert.deepEqual(await smallText(),[],label+' replication text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' replication overflow');
    assert(await f.page.locator('.rp-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' replication panel overflow');
    await goTool(f,'hvbuild');if(await f.page.locator('#hbGuideView').getAttribute('aria-pressed')==='false'){await f.page.locator('#hbGuideView').click();}await f.page.waitForSelector('#hbBlank');await f.page.locator('#hbBlank').scrollIntoViewIfNeeded();await inView('#hbBlank',24);
