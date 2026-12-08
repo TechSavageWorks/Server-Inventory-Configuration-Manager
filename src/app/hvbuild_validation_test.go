@@ -566,3 +566,29 @@ func TestOnlyTheCLIUSRMembershipWarningIsExpectedBeforeJoin(t *testing.T) {
 		}
 	}
 }
+
+// A Preview of Validate runs only its pre-checks: the completed
+// validation's findings stay on the step (Codex review of PR 641).
+func TestValidationFindingsSurviveAPreview(t *testing.T) {
+	record := &hvCheckRecord{}
+	at := time.Now()
+	post := hvCheckNewRun("validate", hvCheckPost, "r1", at, []hvCheckResult{{ID: "validation", Status: hvCheckWarn, At: at}})
+	record.Add(post)
+	pre := hvCheckNewRun("validate", hvCheckPre, "r1", at.Add(time.Minute), []hvCheckResult{{ID: "identity", Status: hvCheckPass, At: at.Add(time.Minute)}})
+	record.Add(pre)
+	kept := record.Runs["validate"]
+	found := 0
+	for _, r := range kept.Results {
+		if r.ID == "validation" {
+			found++
+		}
+	}
+	if found != 1 || kept.Worst != hvCheckWarn || len(pre.Results) != 1 {
+		t.Fatalf("validation findings lost or the preview's run changed: %+v / %+v", kept.Results, pre.Results)
+	}
+	again := hvCheckNewRun("validate", hvCheckPost, "r1", at.Add(2*time.Minute), []hvCheckResult{{ID: "validation", Status: hvCheckPass, At: at.Add(2 * time.Minute)}})
+	record.Add(again)
+	if n := len(record.Runs["validate"].Results); n != 1 {
+		t.Fatalf("a new validation run must replace the old findings, got %d", n)
+	}
+}
