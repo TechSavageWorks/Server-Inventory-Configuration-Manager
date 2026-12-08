@@ -122,7 +122,7 @@ async function fixture(browser,old=false){
  const rollbackCalls=[];
  const customers={names:[],tags:{plans:{},agents:{},servers:{}}},customerCalls=[];
  const support={polls:0,posts:0,running:false};
- const ncCalls=[];const nc={switchVendors:[{id:'procurve',label:'HPE Aruba ProCurve / ArubaOS-Switch'},{id:'ios',label:'Cisco IOS / IOS-XE'}],arrayVendors:[{id:'me',label:'Dell PowerVault ME4 / ME5',ready:true},{id:'pure',label:'Pure Storage FlashArray',ready:false}],switches:[],arrays:[],log:[]};
+ const ncCalls=[];const nc={switchVendors:[{id:'procurve',label:'HPE Aruba ProCurve / ArubaOS-Switch'},{id:'ios',label:'Cisco IOS / IOS-XE'}],arrayVendors:[{id:'detect',label:'Detect the array',ready:true,fieldTested:true},{id:'me',label:'Dell PowerVault ME4 / ME5 / HPE MSA',ready:true,fieldTested:false},{id:'pure',label:'Pure Storage FlashArray',ready:false}],switches:[],arrays:[],log:[]};
  const sqlCalls=[];
  const dcCalls=[];
  const dcFix=dcFixture();
@@ -144,10 +144,18 @@ async function fixture(browser,old=false){
    if(p==='/api/netconn/connect'){if(!data.hostKey){send(400,{error:'not trusted yet',trust:'SHA256:q2Fz0kE7cW1example',state:nc});return;}
     nc.switches=[{host:data.host,vendor:data.vendor,user:data.user,label:'HPE Aruba ProCurve / ArubaOS-Switch',saved:true,readAt:new Date().toISOString(),ports:52,macs:118,lldp:6}];nc.log.push('Switch '+data.host+': 52 ports');send(200,{ok:true,state:nc});return;}
    if(p==='/api/san/connect'){if(!data.thumbprint){send(400,{error:'The array\'s certificate is not trusted by this computer.',trust:'46:81:74:FD:18:AE',state:nc});return;}
-    nc.arrays=[{host:data.host,vendor:'me',user:data.user,label:'Dell PowerVault ME4 / ME5',saved:true,readAt:new Date().toISOString(),system:'ME5-01',model:'ME5024',hosts:1,groups:1,volumes:2}];send(200,{ok:true,state:nc});return;}
+    const snap={array:data.host,vendor:'me',system:'ME5-01',model:'ME5024',firmware:'ME5.1.2.0.5',transport:'iscsi',controllers:[{name:'A',address:'192.0.2.36',state:'Operational'},{name:'B',address:'192.0.2.37',state:'Operational'}],ports:[],
+     initiators:[{id:'iqn.1991-05.com.microsoft:hv1.example.com',nickname:'hv1-iSCSI',host:'hv1',discovered:true,mapped:true},{id:'iqn.1991-05.com.microsoft:hv2.example.com',nickname:'hv2-iSCSI',host:'hv2',discovered:true,mapped:true},{id:'iqn.1998-01.com.vmware:esx01',host:'esx01',discovered:false,mapped:true}],
+     hosts:[{name:'hv1',group:'HVCL01',initiators:['iqn.1991-05.com.microsoft:hv1.example.com']},{name:'hv2',group:'HVCL01',initiators:['iqn.1991-05.com.microsoft:hv2.example.com']},{name:'esx01',group:'VMHOST',initiators:['iqn.1998-01.com.vmware:esx01']}],
+     groups:[{name:'HVCL01',hosts:['hv1','hv2']},{name:'VMHOST',hosts:['esx01']}],
+     volumes:[{name:'CSV01',sizeBytes:2199023255552,wwn:'600C0FF0001111111111111101000000'},{name:'WITNESS',sizeBytes:1073741824,wwn:'600C0FF0001111111111111201000000'},{name:'Datastore001',sizeBytes:4398046511104,wwn:'600C0FF0001111111111111301000000'}],
+     mappings:[{volume:'CSV01',kind:'group',target:'HVCL01',lun:0,access:'read-write',ports:'0-3'},{volume:'WITNESS',kind:'group',target:'HVCL01',lun:1,access:'read-write',ports:'0-3'},{volume:'Datastore001',kind:'group',target:'VMHOST',lun:0,access:'read-write',ports:'0-3'}],at:new Date().toISOString()};
+    const analysis={clusterHost:'hv1',clusterGroup:'HVCL01',volumes:{CSV01:{use:'cluster',disk:'Cluster Disk 1',via:'via group HVCL01'},WITNESS:{use:'cluster',disk:'Cluster Disk 2'},Datastore001:{use:'vmware',why:'Mapped only to VMHOST, a VMware host group.'}},vmwareHosts:['esx01'],vmwareGroups:['VMHOST'],
+     nodes:[{label:'HV2.example.com',node:'HV2.example.com',initiator:'iqn.1991-05.com.microsoft:hv3.example.com',state:'unknown',text:'HV2.example.com\'s initiator iqn.1991-05.com.microsoft:hv3.example.com is not known to the array yet.',canApply:true,steps:[{kind:'host'},{kind:'map'},{kind:'group'}]}]};
+    nc.arrays=[{host:data.host,vendor:'me',user:data.user,label:'Dell PowerVault ME4 / ME5 / HPE MSA',detected:'Dell PowerVault ME5 (ME5024, firmware ME5.1.2.0.5)',changes:true,saved:true,readAt:new Date().toISOString(),system:'ME5-01',model:'ME5024',hosts:3,groups:2,volumes:3,snapshot:snap,analysis}];send(200,{ok:true,state:nc,snapshot:snap});return;}
    if(p==='/api/san/apply'){const node=String(data.target||'').split(' on ')[0];
-    if(!data.hash){send(200,{ok:true,state:nc,preview:{array:'me5-a.example.com',node,hash:'h1',req:{node},steps:[{kind:'host',text:'Create host '+node,command:'create host initiators iqn.x '+node},{kind:'map',text:'Map volume CSV01 to host '+node+' as LUN 1',command:'map volume access read-write lun 1 ports A0,B0 initiator '+node+'.* CSV01'},{kind:'group',text:'Add host '+node+' to host group HVCL01',command:'add host-group-members hosts '+node+' HVCL01'}]}});return;}
-    if(data.confirm!==node){send(400,{error:'Confirm with the node\'s name.',state:nc});return;}
+    if(!data.hash){send(200,{ok:true,state:nc,preview:{array:'me5-a.example.com',node,hash:'h1',confirm:'Join HVCLU01',req:{node,plan:'Join HVCLU01'},steps:[{kind:'host',text:'Create host '+node,command:'create host initiators iqn.x '+node},{kind:'map',text:'Map volume CSV01 to host '+node+' as LUN 1',command:'map volume access read-write lun 1 ports A0,B0 initiator '+node+'.* CSV01'},{kind:'group',text:'Add host '+node+' to host group HVCL01',command:'add host-group-members hosts '+node+' HVCL01'}]}});return;}
+    if(data.confirm!=='Join HVCLU01'){send(400,{error:'Confirm with the plan\'s name, Join HVCLU01.',state:nc});return;}
     send(200,{ok:true,state:nc,done:[{},{},{}]});return;}
    if(p.endsWith('/forget')){nc.switches=nc.switches.filter(x=>x.host!==data.host);nc.arrays=nc.arrays.filter(x=>x.host!==data.host);send(200,{ok:true,state:nc});return;}
    send(200,{ok:true,state:nc});return;
@@ -3418,7 +3426,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#hbLoadBalance').selectOption('');assert((await f.page.locator('#hbLoadBalanceWhy').textContent()).includes('Left alone, Windows picks a policy for each disk'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});
- await check('Build Hyper-V hosts: switches and the storage array are read only, keys are trusted first, passwords are cleared, and array changes run only after a preview and approval',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{
+ await check('Build Hyper-V hosts: the storage array card shows what it read; switches and the storage array are read only, keys are trusted first, passwords are cleared, and array changes run only after a preview and approval',async()=>{const f=await fixture(browser);hvBuildJoinOverride=hvBuildFieldJoinPlan;try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();
   const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
@@ -3436,17 +3444,32 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#ncSanHost').fill('me5-a.example.com');await f.page.locator('#ncSanUser').fill('manage');await f.page.locator('#ncSanPass').fill('array-secret');
   await f.page.locator('#ncSanConnect').click();await f.page.locator('#ncSanTrust').waitFor({state:'visible'});await f.page.locator('#ncSanTrustButton').click();
   await f.page.locator('[data-nc-array="me5-a.example.com"]').waitFor();assert.equal(f.ncCalls.at(-1).body.thumbprint,'46:81:74:FD:18:AE');
-  await f.page.locator('#ncJoin').waitFor({state:'visible'});
+  const card=f.page.locator('[data-nc-array="me5-a.example.com"]');
+  assert((await card.textContent()).includes('Detected: Dell PowerVault ME5'),'the card says what it detected');
+  assert((await f.page.locator('#ncSanStatus').textContent()).includes('Read ME5-01'),'Done is replaced by what was read: '+await f.page.locator('#ncSanStatus').textContent());
+  const facts=await card.locator('[data-nc-summary]').textContent();for(const t of ['ME5024','ME5.1.2.0.5','192.0.2.36','Host groups2','Hosts3','Initiators3 (2 logged in)','Volumes3','Mappings3']){assert(facts.includes(t),'the summary shows '+t+': '+facts);}
+  await card.locator('[data-nc-volumes] summary').click();
+  assert.equal(await card.locator('[data-nc-volume="Datastore001"]').getAttribute('data-nc-use'),'vmware','the VMware datastore is marked');
+  assert((await card.locator('[data-nc-volume="Datastore001"]').textContent()).includes('VMware, never offered'));
+  assert((await card.locator('[data-nc-volume="CSV01"]').textContent()).includes('Cluster Disk 1'),'a cluster volume is matched to its disk');
+  assert.equal(await card.locator('[data-nc-volume="CSV01"] [data-nc-via]').getAttribute('data-nc-via'),'via group HVCL01','a cluster volume says where its access comes from');
+  await card.locator('[data-nc-groups] summary').click();assert((await card.locator('[data-nc-groups]').textContent()).includes('This cluster'),'the cluster\'s host group is marked');
+  assert(await f.page.locator('#ncSanVendor option[value="me"]').evaluate(o=>o.textContent.includes('(not field-tested)')),'a family tested only against recorded answers says so');
+  assert.equal(await f.page.locator('#ncSanVendor option').first().getAttribute('value'),'detect','Detect is offered first');
+  assert((await card.locator('[data-nc-node="HV2.example.com"]').textContent()).includes('not known to the array'),'each new node has a status line');
+  {const before=f.ncCalls.filter(c=>c.path==='/api/netconn/state').length,mark=f.ncCalls.length;f.state.vmware.hvBuild.serial++;
+   await f.page.waitForTimeout(1500);
+   assert(f.ncCalls.filter(c=>c.path==='/api/netconn/state').length>before,'a changed plan (Read nodes, another plan) refreshes the card without reading the array again');
+   assert(!f.ncCalls.slice(mark).some(c=>c.path==='/api/san/read'||c.path==='/api/san/connect'),'the refresh does not read the array');}
   await layoutAt(f,'Build Hyper-V hosts connectors');
   const before=f.ncCalls.filter(c=>c.path==='/api/san/apply').length;
-  await f.page.locator('#ncJoinRows button').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});
+  await card.locator('[data-nc-prepare]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});
   const text=await f.page.locator('#migrateDialog').textContent();assert(/1\. Create host[\s\S]*2\. Map volume CSV01[\s\S]*3\. Add host/.test(text),'the dialog lists the steps in the array\'s order: '+text);
   const preview=f.ncCalls.filter(c=>c.path==='/api/san/apply');assert.equal(preview.length,before+1);assert(!preview.at(-1).body.hash,'the first call only previews');
-  const node=preview.at(-1).body.target.split(' on ')[0];
   await f.page.locator('#migrateConfirmInput').fill('wrong');assert(await f.page.locator('#migrateConfirmButton').isDisabled());
-  await f.page.locator('#migrateConfirmInput').fill(node);await f.page.locator('#migrateConfirmButton').click();
-  await f.page.waitForFunction(()=>document.querySelector('#ncJoinStatus').textContent.includes('3 step'));
-  const apply=f.ncCalls.at(-1);assert.equal(apply.body.hash,'h1');assert.equal(apply.body.confirm,node);
+  await f.page.locator('#migrateConfirmInput').fill('Join HVCLU01');await f.page.locator('#migrateConfirmButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#ncSanStatus').textContent.includes('3 step'));
+  const apply=f.ncCalls.at(-1);assert.equal(apply.body.hash,'h1');assert.equal(apply.body.confirm,'Join HVCLU01','the plan\'s name approves the changes');
   assert(!JSON.stringify(f.ncCalls.filter(c=>c.path.endsWith('/state')||c.path.endsWith('/apply'))).includes('secret'),'no password is sent outside the connect request');
   assert.deepEqual(f.dialogs,[]);
  }finally{hvBuildJoinOverride=null;await f.close();}});

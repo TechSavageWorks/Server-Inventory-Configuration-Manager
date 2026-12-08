@@ -780,7 +780,12 @@ func hvCheckDisksRun(in *hvCheckInput) []hvCheckResult {
 				numbers = append(numbers, fmt.Sprint(d.Number))
 			}
 			if len(disks) > 1 {
-				out = append(out, hvCheckR(target, item, hvCheckFail, "Seen once", fmt.Sprintf("Seen %d times (disks %s)", len(disks), strings.Join(numbers, ", ")), hvFixStorage, "Windows shows one disk per path, so MPIO is not claiming it. Connect storage installs MPIO and claims iSCSI disks with the Microsoft DSM (a restart may follow). Never bring both copies online.", "UniqueId "+key))
+				fix, why := hvFixStorage, "Windows shows one disk per path, so MPIO is not claiming it. Connect storage installs MPIO and claims iSCSI disks with the Microsoft DSM (a restart may follow). Never bring both copies online."
+				if waiting := hvCheckMPIOWaitsForRestart(in.Plan, facts); waiting {
+					fix, why = hvCheckRestartAdvice(plan.Name, facts)
+					why = "MPIO hasn't claimed the disks yet. " + why + " Never bring both copies online."
+				}
+				out = append(out, hvCheckR(target, item, hvCheckFail, "Seen once", fmt.Sprintf("Seen %d times (disks %s)", len(disks), strings.Join(numbers, ", ")), fix, why, "UniqueId "+key))
 				continue
 			}
 			state := "online"
@@ -794,6 +799,74 @@ func hvCheckDisksRun(in *hvCheckInput) []hvCheckResult {
 		}
 	}
 	return out
+}
+
+// hvCheckMPIOWaitsForRestart says whether the node's MPIO is set to claim
+// its SAN disks and only a restart is missing: Multipath-IO is installed
+// or waits to finish installing, and the claim is set: for iSCSI the
+// automatic claim is on, for Fibre Channel the array hardware is registered.
+func hvCheckMPIOWaitsForRestart(plan hvBuildPlan, facts *hvCheckNode) bool {
+	if !plan.Storage.MPIO {
+		return false
+	}
+	m := facts.MPIO
+	if m.PendingInstall {
+		return true
+	}
+	if !m.Installed {
+		return false
+	}
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return m.ClaimISCSI
+	case "fc":
+		// A Fibre Channel array must be registered with Microsoft DSM
+		// first; until then the storage step (not a restart) is the fix.
+		return m.ClaimFC
+	}
+	return true
+}
+
+// hvCheckSANDisksSeen says whether a disk of the plan's own SAN transport
+// (iSCSI for an iSCSI plan, Fibre Channel for a Fibre Channel plan), or a
+// disk the cluster already shares, shows on the node other than the boot or
+// system disk. Local data disks (SAS, SATA, NVMe, RAID) never count, because
+// a restart cannot bring LUNs the array does not present.
+func hvCheckSANDisksSeen(plan hvBuildPlan, facts *hvCheckNode) bool {
+	for _, disk := range facts.Disks {
+		if disk.Boot || disk.System {
+			continue
+		}
+		if disk.Clustered || hvCheckDiskOnPlanBus(plan, disk.Bus) {
+			return true
+		}
+	}
+	return false
+}
+
+// hvCheckDiskOnPlanBus says whether a disk's bus is the plan's SAN transport.
+func hvCheckDiskOnPlanBus(plan hvBuildPlan, bus string) bool {
+	bus = strings.ToLower(bus)
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return bus == "iscsi"
+	case "fc":
+		return strings.Contains(bus, "fibre")
+	}
+	return false
+}
+
+// hvCheckRestartAdvice says whether a restart of the node is safe now and
+// offers the restart step only then: never for a cluster member that is
+// not paused with its virtual machine roles moved off.
+func hvCheckRestartAdvice(name string, facts *hvCheckNode) (string, string) {
+	if facts.Cluster == "" {
+		return hvFixRestart, "Restart " + name + " (not a cluster member yet, so a restart is safe)."
+	}
+	if strings.EqualFold(facts.ClusterNodeState, "Paused") && facts.ClusterVMRoles == 0 {
+		return hvFixRestart, "Restart " + name + " (it is paused and drained in cluster " + facts.Cluster + ", so a restart is safe)."
+	}
+	return hvFixGuidance, "Drain " + name + " in cluster " + facts.Cluster + " first (Failover Cluster Manager: Pause, Drain Roles), then restart it."
 }
 
 // --- 10. MPIO -------------------------------------------------------------
@@ -838,6 +911,11 @@ func hvCheckMPIORun(in *hvCheckInput) []hvCheckResult {
 			wantPaths = len(byPortal)
 		}
 		if len(m.Disks) == 0 {
+			if hvCheckMPIOWaitsForRestart(in.Plan, facts) && hvCheckSANDisksSeen(in.Plan, facts) {
+				fix, why := hvCheckRestartAdvice(plan.Name, facts)
+				out = append(out, hvCheckR(target, "MPIO disks", hvCheckFail, "Claimed disks", "None yet", fix, "MPIO hasn't claimed the disks yet. "+why))
+				continue
+			}
 			out = append(out, hvCheckR(target, "MPIO disks", hvCheckWarn, "Claimed disks", "None", hvFixStorage, "No disk is claimed by MPIO yet. If SAN disks show up twice, claim them through Connect storage."))
 			continue
 		}
