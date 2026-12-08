@@ -629,11 +629,10 @@ window.TOUR_SHOTS = {
   },
   "replicate": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "d4c00aa63d271ef896be2899bf98184169fb128b3a3f82da4094bb415209cadf",
+   "sha256": "fa1e064efc3c2fb40c700a242751e2926600ef986ad5d6fbfc726bf11c0e6c95",
    "selectors": [
     "#rpSummary",
     "#rpSetupFold",
-    "#rpReceiverLink",
     "#rpSummary [data-rp-filter=\"alerts\"]",
     "#rpRunbook",
     "#rpAgents .rp-progress-text@@Ready to cut over"
@@ -645,11 +644,7 @@ window.TOUR_SHOTS = {
     ],
     [
      21.7,
-     26
-    ],
-    [
-     40.2,
-     33
+     24.7
     ],
     [
      72.8,
@@ -657,11 +652,11 @@ window.TOUR_SHOTS = {
     ],
     [
      21.7,
-     84.3
+     32.8
     ],
     [
      43.3,
-     97.5
+     46.1
     ]
    ]
   },
