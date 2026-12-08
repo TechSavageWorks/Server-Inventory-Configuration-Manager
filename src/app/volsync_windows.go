@@ -344,7 +344,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		kind = "final copy"
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
-	a.vsSetPair(p.Letter, func(q *vsPair) { q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
+	a.vsSetPair(p.Letter, func(q *vsPair) {
+		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
 		q.StartedAt, q.Rate = time.Now().UTC(), 0
 		if used, total, ok := vsSpace(p.Dest); ok {
 			vsSample(q, used, total, time.Now().UTC())
