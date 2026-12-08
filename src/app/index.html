@@ -6237,7 +6237,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(step.id==='validate'&&!waits&&!reason){reason=hbValReason(s,result);if(!reason&&val&&val.old&&!val.fail&&!val.warn){reason=val.headline;}if(reason){reason=reason.charAt(0).toUpperCase()+reason.slice(1);}}
       // A later step is approved only once validation has nothing that
       // needs fixing and its warnings were reviewed.
-      var valGate='';if(step.id!=='validate'&&vmArr(s.steps).some(function(x,i){return x.id==='validate'&&i<index;})){var vv=hbValState(s);if(vv&&vv.run.revision===s.revision){if(vv.fail){valGate='Validate the cluster has '+vv.fail+' finding'+(vv.fail===1?'':'s')+' that need fixing. Fix them and validate again.';}else if(!vv.reviewed){valGate='Review the warnings of Validate the cluster first and tick I\u2019ve reviewed these.';}}}
+      var valGate='';if(step.id!=='validate'&&vmArr(s.steps).some(function(x,i){return x.id==='validate'&&i<index;})){var vv=hbValState(s);if(vv&&vv.run.revision===s.revision){if(vv.fail){valGate='Validate the cluster has '+vv.fail+' finding'+(vv.fail===1?'':'s')+' that need fixing. Fix them and validate again.';}else if(!vv.reviewed){valGate='Review the warnings of Validate the cluster first and tick I\u2019ve reviewed these.';}}if(!valGate&&!hbValDone(s)){valGate='Run Validate the cluster for the plan as it is now first.';}}
       var rl=el('div','hb-step-reason'+(reason?'':' hidden'),reason);rl.setAttribute('data-hb-reason',step.id);li.appendChild(rl);
       li.appendChild(el('div','migrate-help',step.detail+(hbDirty?' (as last saved)':'')));
       // A stale "missing" line is never shown as current: with unsaved

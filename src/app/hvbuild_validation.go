@@ -333,7 +333,7 @@ func hvValResultFrom(messages []hvValMessage) string {
 var (
 	hvValCPURe       = regexp.MustCompile(`(?i)processor|vector ?id|lower capabilit|capabilit(y|ies) .*(lower|differ|not supported|unrecogni[sz]ed)`)
 	hvValCLIUSRRe    = regexp.MustCompile(`(?i)\bCLIUSR\b`)
-	hvValNotMemberRe = regexp.MustCompile(`(?i)is not (a )?member of (the )?cluster|not (yet )?(a )?(cluster )?member|is not part of (the )?cluster`)
+	hvValNotMemberRe = regexp.MustCompile(`(?i)is not (yet )?(a )?member of (the |this )?(failover )?cluster|not (yet )?(a )?(failover )?cluster (node|member)|is not part of (the |this )?(failover )?cluster`)
 	hvValRebootRe    = regexp.MustCompile(`(?i)(pending|requires? an?|waiting for an?) (reboot|restart)|(reboot|restart) (is )?(pending|required)`)
 	hvValUpdatesRe   = regexp.MustCompile(`(?i)software update|same (software )?updates|update level|missing.*update|updates? (are|is) (not )?installed|not installed on`)
 	hvValMixedNICRe  = regexp.MustCompile(`(?i)(manufacturer|model|vendor|description|make)s?\b.*\b(differ|different|not (the )?same|mixed|do not match|does not match)|(different|mixed|multiple) (adapter |network adapter )?(manufacturer|model|vendor|make)s?\b`)

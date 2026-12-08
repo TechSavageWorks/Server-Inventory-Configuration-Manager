@@ -363,3 +363,18 @@ func TestValidationReportForOtherNodesNeverCounts(t *testing.T) {
 		t.Fatalf("a stale report produced results: %+v", got)
 	}
 }
+
+// Only cluster membership is expected before a join; a node outside the
+// domain or a group is a real finding.
+func TestNotAMemberMeansOnlyTheCluster(t *testing.T) {
+	for _, text := range []string{"Node HV-HOST03 is not a member of the cluster.", "HV-HOST03 is not yet a member of this failover cluster", "Node HV-HOST03 is not a cluster node"} {
+		if !hvValNotMemberRe.MatchString(text) {
+			t.Errorf("not matched: %q", text)
+		}
+	}
+	for _, text := range []string{"Node HV-HOST03 is not a member of the domain.", "The account CLIUSR is not a member of the Users group on HV-HOST03.", "HV-HOST03 is not a member"} {
+		if hvValNotMemberRe.MatchString(text) {
+			t.Errorf("matched: %q", text)
+		}
+	}
+}
