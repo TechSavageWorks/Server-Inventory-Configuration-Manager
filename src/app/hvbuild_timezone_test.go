@@ -73,6 +73,10 @@ func TestHVBuildTimeZoneIsLeftEmptyWithNothingToCopy(t *testing.T) {
 	if zone := hvBuildESXiTimeZone([]vmHost{{Details: &vmHostDetails{TimeZone: "UTC"}}}); zone != "UTC" {
 		t.Fatalf("UTC mapped to %q", zone)
 	}
+	// A host whose zone was not read is no agreement.
+	if zone := hvBuildESXiTimeZone([]vmHost{{Details: &vmHostDetails{TimeZone: "UTC"}}, {}}); zone != "" {
+		t.Fatalf("a host without a reading still gave %q", zone)
+	}
 }
 
 func TestFirstBootUsesThePlansTimeZone(t *testing.T) {

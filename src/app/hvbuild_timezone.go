@@ -95,12 +95,13 @@ func hvBuildSuggestTimeZone(plan *hvBuildPlan, zone, from string) bool {
 }
 
 // hvBuildESXiTimeZone is the Windows time zone the ESXi hosts agree on, or
-// "" when they report none, differ, or report a zone Windows does not know.
+// "" when any of them reports none, they differ, or one reports a zone
+// Windows does not know: agreement needs every host's reading.
 func hvBuildESXiTimeZone(hosts []vmHost) string {
 	found := ""
 	for _, host := range hosts {
 		if host.Details == nil || strings.TrimSpace(host.Details.TimeZone) == "" {
-			continue
+			return ""
 		}
 		zone := hvBuildWindowsZoneFor(host.Details.TimeZone)
 		if zone == "" || (found != "" && found != zone) {
