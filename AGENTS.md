@@ -446,6 +446,8 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 3.5.28 release preparation (2026-12-08). A computer that is not a Hyper-V host keeps received copies in Received on its Windows drive by itself and asks for no folder (rule 199). The published upgrade starts from v3.5.8.
 
+3.5.29 release preparation (2026-12-08). Restart as administrator from the status bar, admin notices and refusals, and a startup prompt that explains and retries (#676, rule 201). The published upgrade starts from v3.5.8.
+
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.
