@@ -1147,8 +1147,8 @@ func hvBuildScript(plan hvBuildPlan, stepID, computer string) (string, error) {
 		if computer != hvBuildHere {
 			return "", errors.New("the live migration test runs on this computer")
 		}
-		node, vm := hvBuildLMTestParts(step.ID)
-		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm) + hvBuildEpilogue, nil
+		node, vm, stay := hvBuildLMTestParts(step.ID)
+		return hvBuildPrelude + hvBuildLMTestScript(full, node, vm, stay) + hvBuildEpilogue, nil
 	}
 	var body string
 	switch stepID {
