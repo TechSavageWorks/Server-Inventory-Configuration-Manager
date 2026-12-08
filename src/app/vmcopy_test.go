@@ -450,3 +450,23 @@ func TestFailedVerifyMakesTheNextChangedBlockPassRewriteTheCopy(t *testing.T) {
 		t.Fatal("the copy still differs from the source")
 	}
 }
+
+// A round's progress counts the data in use (Work), not the disk's size,
+// so a large, mostly empty disk shows a bar that moves with its data.
+func TestCopyProgressCountsTheDataInUse(t *testing.T) {
+	source := &vmBytesSource{data: vmTestDiskBytes(80 << 20), name: "disk"}
+	target := filepath.Join(t.TempDir(), "work.vhdx")
+	var last vmCopyProgress
+	result, err := vmCopyDisk(context.Background(), source, target, vmCopyOptions{ChunkSize: 1 << 20,
+		Work:     []vmCopyRange{{Start: 2 << 20, Length: 3 << 20}},
+		Progress: func(p vmCopyProgress) { last = p }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Progress.WorkTotal != 3<<20 || result.Progress.WorkDone != 3<<20 {
+		t.Fatalf("work %d of %d, want 3 MB of 3 MB", result.Progress.WorkDone, result.Progress.WorkTotal)
+	}
+	if last.WorkTotal != 3<<20 {
+		t.Fatalf("the progress reported a total of %d", last.WorkTotal)
+	}
+}

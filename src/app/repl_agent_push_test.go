@@ -76,3 +76,15 @@ func TestAgentPushAnswerIsParsed(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 }
+
+func TestPushedAgentRegistersByTheNameTheSessionReached(t *testing.T) {
+	if got := replRegisterHost(replAgentScriptReply{Reach: "SERVER.contoso.local"}, "SERVER"); got != "SERVER.contoso.local" {
+		t.Fatalf("got %q", got)
+	}
+	if got := replRegisterHost(replAgentScriptReply{}, "SERVER"); got != "SERVER" {
+		t.Fatalf("got %q", got)
+	}
+	if got := replRegisterHost(replAgentScriptReply{Reach: "bad name"}, "SERVER"); got != "SERVER" {
+		t.Fatalf("got %q", got)
+	}
+}
