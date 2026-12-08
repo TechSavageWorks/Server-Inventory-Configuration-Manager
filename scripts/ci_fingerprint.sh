@@ -19,6 +19,6 @@ fi
 git rm -r -q --cached --ignore-unmatch -- \
   release/VERSION README.md DEVELOPMENT_HANDOFF.md AGENTS.md CLAUDE.md \
   docs/VALIDATION.md docs/APP_REVIEW.md docs/CODE_SIGNING.md docs/EDR-EXCLUSIONS.md \
-  docs/NEW_MIGRATION_WIZARD.md docs/REPOSITORY_STANDARDS.md \
+  docs/NEW_MIGRATION_WIZARD.md docs/REPOSITORY_STANDARDS.md docs/USER_GUIDE.md \
   docs/images docs/tour docs/demo docs/index.html docs/CNAME docs/.nojekyll >/dev/null
 git write-tree

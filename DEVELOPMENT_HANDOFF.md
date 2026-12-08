@@ -2,6 +2,10 @@
 
 Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left with short columns on one line (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8. The new tool order on a real Windows screen still needs field validation.
 
+## README showcase layout (2026-12-06)
+
+The README moved to the shared showcase layout (docs/REPOSITORY_STANDARDS.md) on Dec 6 2026; its full detail moved verbatim to docs/USER_GUIDE.md (docs-only, no version bump).
+
 ## Release preparation for 3.5.17
 
 Every report exports as an interactive web page, Word and PDF, the server inventory report gets Open PDF through a headless print in an app-owned temporary profile, and Directory and Exchange's Write report opens a format window that shows failures (#606, rule 186). Remote reads use DNS names and Kerberos and the collector starts no shells or temp compiles (#605, rule 185). The published upgrade starts from v3.5.8. Headless printing with Edge on a real Windows Server 2012 R2 to 2025 still needs field validation.
