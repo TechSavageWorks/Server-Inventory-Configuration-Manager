@@ -450,7 +450,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .restore-run-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:calc(4*var(--sp)) calc(10*var(--sp));padding:calc(7*var(--sp)) calc(10*var(--sp));border-top:1px solid #edf1f6;font-size:max(10.5px,calc(12*var(--fz)))}.restore-run-row:first-child{border-top:0}
 .restore-run-row .run-title{flex:0 1 auto;min-width:0;font-weight:600;color:#23334b;overflow-wrap:anywhere}.restore-run-row .run-message{flex:1 1 200px;min-width:0;color:#596b80;overflow-wrap:anywhere}
 .run-chip{flex:none;font-size:max(10.5px,calc(11*var(--fz)));font-weight:700;padding:0 calc(8*var(--sp));border-radius:999px;line-height:calc(18*var(--fz));background:#edf1f7;color:#52647c;white-space:nowrap;min-width:96px;text-align:center}
-.run-chip.run-snapshot,.run-chip.run-restoring{background:#e8f0fe;color:#245eae}.run-chip.run-succeeded{background:#e8f7ef;color:#1d6b43}.run-chip.run-failed{background:#fceceb;color:#a33b3b}.run-chip.run-skipped,.run-chip.run-canceled{background:#fff1d8;color:#8a5612}
+.run-chip.run-snapshot,.run-chip.run-restoring{background:#e8f0fe;color:#245eae}.run-chip.run-succeeded{background:#e8f7ef;color:#1d6b43}.run-chip.run-failed{background:#fceceb;color:#a33b3b}.run-chip.run-skipped,.run-chip.run-canceled{background:#fff1d8;color:#8a5612}.run-chip.run-waiting{background:#eef1f5;color:#4b5563}tr[data-hb-waiting]>td{color:#5b6472}.hb-step-flash{outline:2px solid #93b4ef;outline-offset:2px}
 .restore-log-toolbar{margin-top:calc(12*var(--sp))}
 .restore-log{min-height:calc(120*var(--fz));max-height:280px;overflow:auto}
 .restore-dialog{width:640px;max-width:calc(100vw - 24px)}
@@ -6071,11 +6071,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     openMigrateDialog({title:'Apply: '+step.title,understand:'I understand these changes are made on the listed computers now',path:'/api/hvbuild/apply',field:'confirm',body:{step:step.id},expected:s.plan.name,label:'Type the plan\'s name to approve',button:'Apply',paragraphs:['These changes are made, in this order, and nothing else. A computer whose list no longer matches changes nothing.'],list:items,alert:alert,after:function(){hbOpenSteps[step.id]=true;vmMarkRunning('hvbuild','hvbuilding','Applying '+step.title+'.');}});}
   // Built-in verification (rule 99): results, Fix buttons and the node
   // comparison view. Checks only read; a Fix opens the step that fixes it.
-  var hbCheckWords={pass:['Pass','run-succeeded'],warn:['Review','run-skipped'],fail:['Fail','run-failed'],skip:['Not applicable','run-canceled']};
+  var hbCheckWords={pass:['Pass','run-succeeded'],warn:['Review','run-skipped'],fail:['Fail','run-failed'],skip:['Not applicable','run-canceled'],waiting:['Waiting','run-waiting']};
   function hbCheckGated(s,step){return vmArr(s.checkCatalog).some(function(c){return vmArr(c.gates).some(function(g){return g.step===step;});});}
   function hbCheckRun(s,key){var c=s.checks;return c&&c.runs?c.runs[key]||null:null;}
   function hbCheckChip(run){if(!run){return null;}if(run.error){return ['Checks could not run','run-failed'];}var n=run.counts||{};if(run.worst==='fail'){return [(n.fail||0)+' check'+(n.fail===1?'':'s')+' failed','run-failed'];}if(run.worst==='warn'){return [(n.warn||0)+' to review','run-skipped'];}if(run.worst==='pass'){return ['Checks passed','run-succeeded'];}return null;}
-  function hbCheckSummary(run){if(!run){return '';}if(run.error){return 'The checks could not run: '+run.error;}var n=run.counts||{},parts=[(n.pass||0)+' passed'];if(n.warn){parts.push(n.warn+' to review');}if(n.fail){parts.push(n.fail+' failed');}if(n.skip){parts.push(n.skip+' not applicable');}return parts.join(', ')+'. Read '+fmtWhen(run.at)+'.';}
+  function hbCheckSummary(run){if(!run){return '';}if(run.error){return 'The checks could not run: '+run.error;}var n=run.counts||{},parts=[(n.pass||0)+' passed'];if(n.warn){parts.push(n.warn+' to review');}if(n.fail){parts.push(n.fail+' failed');}if(n.waiting){parts.push(n.waiting+' waiting for later steps');}if(n.skip){parts.push(n.skip+' not applicable');}return parts.join(', ')+'.'+(run.stepText&&(n.waiting||run.key==='all')?' '+run.stepText+'.':'')+' Read '+fmtWhen(run.at)+'.';}
   function hbFixFor(r,s){var f=r.fixId&&s.checkFixes?s.checkFixes[r.fixId]:null;return f||null;}
   function hbDoFix(r,s,evidenceRow){var f=hbFixFor(r,s);if(!f){return;}
     if(f.kind==='guidance'){if(evidenceRow){evidenceRow.classList.remove('hidden');}return;}
@@ -6088,15 +6088,18 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(r.fixId==='updates'&&hbPlan&&!(hbPlan.settings&&hbPlan.settings.updatePackage)){hbShowPage(4,false);var up=byId('hbUpdatePackage');notice('Choose the update package in Host settings first: Windows Update cannot install from a remote session, so the node installs the file you downloaded.',true);if(up){var settings=up.closest('details');if(settings){settings.open=true;}up.focus();if(up.scrollIntoView){up.scrollIntoView({block:'center'});}}return;}
     if(r.fixId==='timezone'&&hbPlan){hbPlan.settings=hbPlan.settings||{};hbPlan.settings.timeZone=r.expected;hbDirty=true;}
     hbShowPage(5,false);hbOpenSteps[step]=true;hbPreview(step);var row=document.querySelector('[data-hb-step="'+step+'"]');if(row&&row.scrollIntoView){row.scrollIntoView({block:'nearest'});}}
+  function hbOpenOwner(step){if(!step){return;}hbShowPage(5,false);hbOpenSteps[step]=true;var row=document.querySelector('[data-hb-step="'+step+'"]');if(row){row.classList.add('hb-step-flash');setTimeout(function(){row.classList.remove('hb-step-flash');},1600);if(row.scrollIntoView){row.scrollIntoView({block:'nearest'});}}}
   function hbChecksTable(results,s,key){
     var t=el('table','vm-table hb-check-table');t.setAttribute('data-hb-checks',key||'');var hd=el('tr');[['','hb-cs'],['Check',''],['Computer',''],['Expected',''],['Found',''],['','hb-cfix']].forEach(function(h){var th=el('th',h[1],h[0]);hd.appendChild(th);});t.appendChild(hd);
-    var last='';results.slice().sort(function(a,b){var o={fail:0,warn:1,pass:2,skip:3};return (o[a.status]-o[b.status])||((a.number||0)-(b.number||0));}).forEach(function(r){
-      var w=hbCheckWords[r.status]||hbCheckWords.fail,tr=el('tr');tr.setAttribute('data-hb-check',r.id);tr.setAttribute('data-hb-status',r.status);
+    var last='';results.slice().sort(function(a,b){var o={fail:0,warn:1,pass:2,waiting:3,skip:4};return (o[a.status]-o[b.status])||((a.number||0)-(b.number||0));}).forEach(function(r){
+      var w=hbCheckWords[r.status]||hbCheckWords.fail,tr=el('tr');tr.setAttribute('data-hb-check',r.id);tr.setAttribute('data-hb-status',r.status);if(r.waiting){tr.setAttribute('data-hb-waiting',r.owner||'');tr.title=r.waiting;}
       var c0=el('td','hb-cs');c0.appendChild(el('span','run-chip '+w[1],w[0]));tr.appendChild(c0);
       tr.appendChild(el('td','',(r.number?r.number+'. ':'')+(r.title||r.id)+(r.item?': '+r.item:'')));tr.appendChild(el('td','selectable',r.target||''));tr.appendChild(el('td','selectable',r.expected||''));tr.appendChild(el('td','selectable',r.actual||''));
       var cf=el('td','hb-cfix'),ev=null,f=hbFixFor(r,s);var evidence=vmArr(r.evidence).filter(function(x){return x;});
       if(evidence.length){ev=el('tr','hb-ev-row'+(r.status==='fail'||r.status==='warn'?'':' hidden'));var td=el('td');td.colSpan=6;var ul=el('ul','hb-ev');evidence.forEach(function(x){ul.appendChild(el('li','selectable',x));});td.appendChild(ul);ev.appendChild(td);}
-      if(f&&r.status!=='pass'&&r.status!=='skip'){var b=hbButton(f.kind==='guidance'?'What to do':'Fix\u2026','',function(){hbDoFix(r,s,ev);});b.setAttribute('data-hb-fix',r.fixId);b.title=f.title;if(f.kind!=='guidance'&&vmLocked()){b.disabled=true;}cf.appendChild(b);}
+      // A check owned by a later step that has not run: no Fix, and What to do opens that step.
+      if(r.status==='waiting'){var wb=hbButton('What to do','',function(){if(ev){ev.classList.remove('hidden');}hbOpenOwner(r.owner);});wb.setAttribute('data-hb-wait-go',r.owner||'');wb.title=r.waiting||'';cf.appendChild(wb);}
+      else if(f&&r.status!=='pass'&&r.status!=='skip'){var b=hbButton(f.kind==='guidance'?'What to do':'Fix\u2026','',function(){hbDoFix(r,s,ev);});b.setAttribute('data-hb-fix',r.fixId);b.title=f.title;if(f.kind!=='guidance'&&vmLocked()){b.disabled=true;}cf.appendChild(b);}
       else if(ev&&ev.classList.contains('hidden')){var more=hbButton('Evidence','',function(){ev.classList.toggle('hidden');});cf.appendChild(more);}
       tr.appendChild(cf);t.appendChild(tr);if(ev){t.appendChild(ev);}});
     return t;}

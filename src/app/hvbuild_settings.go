@@ -231,6 +231,7 @@ if ($current -ne $zone) {
 }
 `, vmPSQuote(settings.TimeZone))
 	}
+	s.WriteString(hvBuildSparePortsScript(plan, computer))
 	if settings.PowerPlan == "high" {
 		s.WriteString(`
 $high = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
@@ -243,4 +244,51 @@ elseif ($active -notmatch $high) {
 `)
 	}
 	return s.String()
+}
+
+// hvBuildSparePortsScript turns DHCP off on a node's spare ports: physical
+// adapters the plan does not use, with link, in no virtual switch, not
+// holding the default route, with DHCP on and only an automatic private
+// (169.254) address. Such a port never got a DHCP answer; turned off it
+// never registers in DNS. Only plan nodes: hosts that only take the
+// settings are left as they are.
+func hvBuildSparePortsScript(plan hvBuildPlan, computer string) string {
+	node, ok := hvBuildNodeByName(plan, computer)
+	if !ok {
+		return ""
+	}
+	names, macs := []string{}, []string{}
+	addName := func(name string) {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, vmPSQuote(strings.ToLower(name)))
+		}
+	}
+	for _, want := range hvCheckWantedNICs(plan, node) {
+		addName(want.Name)
+	}
+	for _, rename := range node.AdapterNames {
+		addName(rename.Name)
+		addName(rename.From)
+		if mac := hvCheckMAC(rename.MAC); mac != "" {
+			macs = append(macs, vmPSQuote(mac))
+		}
+	}
+	return fmt.Sprintf(`
+# Spare ports: turn DHCP off where it never answered.
+$plannedPorts = @(%[1]s)
+$plannedMacs = @(%[2]s)
+foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
+    if ($plannedPorts -contains ([string]$adapter.Name).ToLower()) { continue }
+    if ($plannedMacs -contains (([string]$adapter.MacAddress).ToUpper() -replace '[^0-9A-F]', '')) { continue }
+    if ([string]$adapter.Status -ne 'Up') { continue }
+    $binding = Get-NetAdapterBinding -Name $adapter.Name -ComponentID vms_pp -ErrorAction SilentlyContinue
+    if ($binding -and $binding.Enabled) { continue }
+    if (Get-NetRoute -InterfaceIndex $adapter.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue) { continue }
+    $ipInterface = Get-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    if (-not $ipInterface -or [string]$ipInterface.Dhcp -ne 'Enabled') { continue }
+    $addresses = @(Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
+    if (@($addresses | Where-Object { $_ -notlike '169.254.*' }).Count -gt 0) { continue }
+    Plan-Change ('Turn off DHCP on ' + $adapter.Name + ', a spare port with link and no address (it never got a DHCP answer)') { param($n) $a = Get-NetAdapter -Name $n -Physical; Set-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -Dhcp Disabled } ([string]$adapter.Name)
+}
+`, strings.Join(names, ", "), strings.Join(macs, ", "))
 }

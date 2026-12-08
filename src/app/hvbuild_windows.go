@@ -590,6 +590,19 @@ func (a *application) handleHVBuildCheckAll(response http.ResponseWriter, reques
 			a.mu.Unlock()
 		}
 		message := hvBuildCheckAllMessage(len(jobs), done, changes, blocked, skipped, first)
+		// Then every built-in check once, grouped by the step that owns it,
+		// so checks of steps not run yet show as waiting under that step.
+		if ctx.Err() == nil {
+			a.mu.Lock()
+			a.vmware.message = "Running the built-in checks. Nothing is changed."
+			a.mu.Unlock()
+			if view := a.hvCheckRunNow(ctx, plan, hvCheckStepAll, hvCheckVerify, user, password); view != nil && ctx.Err() == nil {
+				a.hvCheckKeep(plan, view)
+				if view.StepText != "" {
+					message += " Checks by step: " + view.StepText + "."
+				}
+			}
+		}
 		if ctx.Err() != nil {
 			message = "Stopped. Nothing was changed."
 		}
@@ -1389,6 +1402,11 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			if text := a.hvBuildVerifyAfterNetwork(ctx, plan, result, user, password); text != "" {
 				message += " " + text
 			}
+		}
+		// The step ran: the checks it owns grade from now on, even in an
+		// earlier step's Verify (hvcheck_owner.go).
+		if apply && runErr == nil && !result.Failed && !strings.Contains(step.ID, ":") {
+			a.hvCheckNoteApplied(plan, step.ID, time.Now())
 		}
 		// Built-in checks after the step (rule 99): the step is Done only
 		// when they pass. Validate's report is read from the result.

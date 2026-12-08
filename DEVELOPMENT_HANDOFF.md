@@ -1,3 +1,7 @@
+## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
+
+From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
+
 ## Release preparation for 3.5.19
 
 Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.

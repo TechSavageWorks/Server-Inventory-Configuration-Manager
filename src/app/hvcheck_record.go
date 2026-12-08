@@ -30,6 +30,10 @@ type hvCheckRunView struct {
 	Worst    string          `json:"worst"`
 	Counts   map[string]int  `json:"counts"`
 	Error    string          `json:"error,omitempty"`
+	// Steps groups the results by the step that owns them, and StepText
+	// says it in a line ("Step 4: all passed · Step 5: not run yet").
+	Steps    []hvCheckStepGroup `json:"steps,omitempty"`
+	StepText string             `json:"stepText,omitempty"`
 }
 
 // hvCheckRecord is everything verified for one plan.
@@ -43,6 +47,9 @@ type hvCheckRecord struct {
 	// ClusterVMs lists the cluster's VM roles from the last cluster read,
 	// for the live migration test (check 16).
 	ClusterVMs []hvCheckClusterGroup `json:"clusterVMs,omitempty"`
+	// Applied holds when each step was last applied without failing, so
+	// checks owned by a step grade once it ran (hvcheck_owner.go).
+	Applied map[string]time.Time `json:"applied,omitempty"`
 	// Watch is the schedule of the watch after the build, if any.
 	Watch *hvCheckWatch `json:"watch,omitempty"`
 	// History lists every run's time, key and counts, newest last, at most
@@ -323,10 +330,17 @@ func hvCheckSummaryText(run *hvCheckRunView) string {
 	if n := run.Counts[hvCheckFail]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", n))
 	}
+	if n := run.Counts[hvCheckWait]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d waiting for later steps", n))
+	}
 	if n := run.Counts[hvCheckSkip]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d not applicable", n))
 	}
-	return fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	text := fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	if run.StepText != "" && (run.Counts[hvCheckWait] > 0 || run.Key == hvCheckStepAll) {
+		text += " " + run.StepText + "."
+	}
+	return text
 }
 
 // hvCheckGateBlocks says whether pre-check results stop an apply: any Fail.

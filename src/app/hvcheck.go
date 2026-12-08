@@ -70,6 +70,13 @@ type hvCheckResult struct {
 	Evidence []string  `json:"evidence"`
 	FixID    string    `json:"fixId,omitempty"`
 	At       time.Time `json:"at"`
+	// Owner is the step whose apply makes this pass (hvcheck_owner.go);
+	// OwnerMet says what that step sets up is already in place, so the
+	// result grades even before the step runs. Waiting names the step a
+	// Waiting result waits for.
+	Owner    string `json:"owner,omitempty"`
+	OwnerMet bool   `json:"-"`
+	Waiting  string `json:"waiting,omitempty"`
 }
 
 // hvCheckGate names a step (or hvCheckStepRead) and the phase a check runs
@@ -114,6 +121,9 @@ type hvCheckDef struct {
 	// Needs lists the check sources it reads; the runner asks only for
 	// those, once per run.
 	Needs []string
+	// Owner is the step whose apply makes the check pass; a result may
+	// name another (hvCheckOwnedBy). Empty: a precondition no step fixes.
+	Owner string
 	Run   func(in *hvCheckInput) []hvCheckResult
 }
 
@@ -287,8 +297,11 @@ func hvRunChecks(defs []hvCheckDef, in *hvCheckInput) []hvCheckResult {
 			if result.Title == "" {
 				result.Title = def.Title
 			}
+			if result.Owner == "" {
+				result.Owner = def.Owner
+			}
 			switch result.Status {
-			case hvCheckPass, hvCheckWarn, hvCheckFail, hvCheckSkip:
+			case hvCheckPass, hvCheckWarn, hvCheckFail, hvCheckSkip, hvCheckWait:
 			default:
 				result.Status = hvCheckFail
 				result.Evidence = append(result.Evidence, "The check gave no known status.")
@@ -318,7 +331,8 @@ func hvRunOneCheck(def hvCheckDef, in *hvCheckInput) (results []hvCheckResult) {
 }
 
 // hvCheckWorst is the worst status of the results: fail, then warn, then
-// pass; skip only when every result is skip or there are none.
+// pass; skip only when every result is skip or waiting, or there are none.
+// Waiting never makes a run worse: it is graded once its step runs.
 func hvCheckWorst(results []hvCheckResult) string {
 	worst := hvCheckSkip
 	rank := map[string]int{hvCheckSkip: 0, hvCheckPass: 1, hvCheckWarn: 2, hvCheckFail: 3}
