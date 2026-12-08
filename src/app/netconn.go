@@ -80,6 +80,10 @@ type connArray struct {
 	Vendor     string `json:"vendor"`
 	User       string `json:"user"`
 	Thumbprint string `json:"thumbprint"`
+	// Alternates are the other controllers' management addresses, tried
+	// when Host does not answer, each with its own trusted thumbprint.
+	Alternates  []string          `json:"alternates,omitempty"`
+	Thumbprints map[string]string `json:"thumbprints,omitempty"`
 }
 
 type connSettings struct {
@@ -103,15 +107,22 @@ type connSwitchState struct {
 
 type connArrayState struct {
 	connArray
-	Label   string    `json:"label"`
-	Saved   bool      `json:"saved"`
-	ReadAt  time.Time `json:"readAt,omitempty"`
-	Error   string    `json:"error,omitempty"`
-	System  string    `json:"system,omitempty"`
-	Model   string    `json:"model,omitempty"`
-	Hosts   int       `json:"hosts"`
-	Groups  int       `json:"groups"`
-	Volumes int       `json:"volumes"`
+	Label string `json:"label"`
+	// Detected is "Dell PowerVault ME4 (firmware ...)" from the last read.
+	Detected string `json:"detected,omitempty"`
+	// Changes says whether this app can make the join steps on it.
+	Changes  bool         `json:"changes"`
+	Snapshot *sanSnapshot `json:"snapshot,omitempty"`
+	Analysis *sanAnalysis `json:"analysis,omitempty"`
+	ReadFrom string       `json:"readFrom,omitempty"`
+	Saved    bool         `json:"saved"`
+	ReadAt   time.Time    `json:"readAt,omitempty"`
+	Error    string       `json:"error,omitempty"`
+	System   string       `json:"system,omitempty"`
+	Model    string       `json:"model,omitempty"`
+	Hosts    int          `json:"hosts"`
+	Groups   int          `json:"groups"`
+	Volumes  int          `json:"volumes"`
 }
 
 type connView struct {
@@ -143,31 +154,47 @@ type connManager struct {
 	// joinFor gives the SAN join request for a node label (set by the
 	// Windows side from Build Hyper-V hosts' plan and node reads).
 	joinFor func(node string) (sanJoinRequest, error)
+	// contextFor gives what the open plan and discovery reads say about
+	// the cluster (set by the Windows side); nil gives an empty context.
+	contextFor func() sanContext
+	// detect finds an array's family (replaced by tests).
+	detect func(ctx context.Context, host, thumbprint string, log func(string)) (sanDetected, error)
+	// summary writes one line to Build Hyper-V hosts' Messages.
+	summary func(string)
+	// readFrom is the address each array was last read through.
+	readFrom map[string]string
 	// pending is the last SAN preview per node, by array.
 	pending map[string]sanPreview
 }
 
 type sanPreview struct {
-	Array string         `json:"array"`
-	Node  string         `json:"node"`
-	Req   sanJoinRequest `json:"request"`
-	Steps []sanStep      `json:"steps"`
-	Hash  string         `json:"hash"`
-	At    time.Time      `json:"at"`
+	Array string `json:"array"`
+	Node  string `json:"node"`
+	// Confirm is what the operator confirms with: the plan's name.
+	Confirm string         `json:"confirm"`
+	Req     sanJoinRequest `json:"request"`
+	Steps   []sanStep      `json:"steps"`
+	Hash    string         `json:"hash"`
+	At      time.Time      `json:"at"`
 }
 
 // connCacheFor is how long a read serves the checks before it is read again.
 const connCacheFor = 90 * time.Second
 
 func newConnManager(path string, store connCredStore) *connManager {
-	m := &connManager{path: path, store: store, views: map[string]swView{}, viewErr: map[string]string{}, viewAt: map[string]time.Time{}, sent: map[string][]string{}, snaps: map[string]sanSnapshot{}, snapErr: map[string]string{}, pending: map[string]sanPreview{}}
+	m := &connManager{path: path, store: store, views: map[string]swView{}, viewErr: map[string]string{}, viewAt: map[string]time.Time{}, sent: map[string][]string{}, snaps: map[string]sanSnapshot{}, snapErr: map[string]string{}, pending: map[string]sanPreview{}, readFrom: map[string]string{}}
 	m.readSwitch = swReadSwitch
 	m.openArray = func(a connArray, password string) (sanArray, error) {
+		adapter, ok := sanAdapterByID(a.Vendor)
+		if !ok {
+			return nil, errors.New("pick the array in the list")
+		}
 		if a.Vendor != "me" {
-			return nil, errors.New("only Dell PowerVault ME4 and ME5 can be read yet")
+			return nil, fmt.Errorf("this app cannot read %s arrays yet", adapter.Label)
 		}
 		return newSanME(a.Host, a.User, password, a.Thumbprint), nil
 	}
+	m.detect = sanDetect
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &m.settings)
 	}
@@ -419,6 +446,24 @@ func (m *connManager) forget(kind, host string) connAnswer {
 
 // --- arrays ----------------------------------------------------------------
 
+// logLine writes one line to the connector log, taking the lock.
+func (m *connManager) logLine(line string) {
+	m.mu.Lock()
+	m.logf("%s", line)
+	m.mu.Unlock()
+}
+
+// sanContext gives the open plan's context, empty when none.
+func (m *connManager) sanContextNow() sanContext {
+	m.mu.Lock()
+	get := m.contextFor
+	m.mu.Unlock()
+	if get == nil {
+		return sanContext{}
+	}
+	return get()
+}
+
 func (m *connManager) connectArray(ctx context.Context, req connRequest) connAnswer {
 	host, port, err := connCleanHost(req.Host)
 	if err != nil {
@@ -427,16 +472,28 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	if port > 0 {
 		host = net.JoinHostPort(host, strconv.Itoa(port))
 	}
-	vendor := req.Vendor
-	if vendor == "" {
-		vendor = "me"
-	}
 	m.mu.Lock()
 	saved := connArray{}
 	if i := m.findArrayLocked(host); i >= 0 {
 		saved = m.settings.Arrays[i]
 	}
 	m.mu.Unlock()
+	vendor := strings.TrimSpace(req.Vendor)
+	if vendor == "" {
+		vendor = saved.Vendor
+	}
+	if vendor == "" {
+		vendor = sanDetectID
+	}
+	if vendor != sanDetectID {
+		adapter, ok := sanAdapterByID(vendor)
+		if !ok {
+			return connAnswer{Error: "Pick the array in the list, or Detect the array."}
+		}
+		if !adapter.Ready {
+			return connAnswer{Error: "This app cannot read " + adapter.Label + " arrays yet. Pick Detect the array to check what the address is."}
+		}
+	}
 	user, password := strings.TrimSpace(req.User), req.Password
 	if password == "" {
 		storedUser, storedPassword, ok, _ := m.store.Load("san", host)
@@ -451,11 +508,35 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	if thumb == "" {
 		thumb = saved.Thumbprint
 	}
-	a := connArray{Host: host, Vendor: vendor, User: user, Thumbprint: thumb}
-	snap, err := m.readArray(ctx, a, password)
+	// Find out what the address is before signing in: an unknown family
+	// stops here, and a family other than the one picked is named.
+	m.logLine("Checking what " + host + " is (no account is sent)")
+	found, derr := m.detect(ctx, host, thumb, m.logLine)
 	var certErr *vmCertificateError
+	if errors.As(derr, &certErr) {
+		return connAnswer{Error: "The array's certificate is not trusted by this computer. Check its thumbprint on the array, then trust it.", Trust: certErr.Thumbprint, Changed: certErr.Mismatch}
+	}
+	switch {
+	case derr == nil && vendor == sanDetectID:
+		vendor = found.Vendor
+		m.logLine("Detected: " + vmNonEmpty(found.Label, found.Vendor))
+		if !found.Ready {
+			return connAnswer{Error: "Detected " + found.Label + " at " + host + ". This app cannot read that family yet."}
+		}
+	case derr == nil && found.Vendor != vendor:
+		picked, _ := sanAdapterByID(vendor)
+		return connAnswer{Error: "You picked " + picked.Label + ", but " + host + " answers as " + found.Label + ". Pick Detect the array, or the right family."}
+	case derr != nil && vendor == sanDetectID:
+		m.logLine("Detection: " + derr.Error())
+		return connAnswer{Error: derr.Error()}
+	case derr != nil:
+		m.logLine("Detection did not name the array (" + derr.Error() + "); reading it as picked")
+	}
+	a := saved
+	a.Host, a.Vendor, a.User, a.Thumbprint = host, vendor, user, thumb
+	snap, err := m.readArray(ctx, a, password)
 	if errors.As(err, &certErr) {
-		return connAnswer{Error: "The array's certificate is not trusted by this computer.", Trust: certErr.Thumbprint, Changed: certErr.Mismatch}
+		return connAnswer{Error: "The array's certificate is not trusted by this computer. Check its thumbprint on the array, then trust it.", Trust: certErr.Thumbprint, Changed: certErr.Mismatch}
 	}
 	if err != nil {
 		return connAnswer{Error: err.Error()}
@@ -464,6 +545,7 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 		return connAnswer{Error: "The array was read, but its password could not be kept in Windows Credential Manager: " + err.Error()}
 	}
 	m.mu.Lock()
+	a.Alternates = sanAlternates(snap, host)
 	if i := m.findArrayLocked(host); i >= 0 {
 		m.settings.Arrays[i] = a
 	} else {
@@ -474,8 +556,50 @@ func (m *connManager) connectArray(ctx context.Context, req connRequest) connAns
 	return connAnswer{OK: true, Snapshot: &snap}
 }
 
+// sanAlternates are the other controllers' management addresses.
+func sanAlternates(snap sanSnapshot, host string) []string {
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	out := []string{}
+	for _, c := range snap.Controllers {
+		if c.Address != "" && !strings.EqualFold(c.Address, name) {
+			out = append(out, c.Address)
+		}
+	}
+	return out
+}
+
 func (m *connManager) arrayFor(a connArray, password string) (sanArray, error) {
-	return m.openArray(a, password)
+	array, err := m.openArray(a, password)
+	if err == nil {
+		if l, ok := array.(interface{ SetLog(func(string)) }); ok {
+			l.SetLog(m.logLine)
+		}
+	}
+	return array, err
+}
+
+// sanClose ends the array's session when the adapter has one.
+func sanClose(array sanArray) {
+	if c, ok := array.(interface{ Close(context.Context) }); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		c.Close(ctx)
+		cancel()
+	}
+}
+
+// readOnce reads an array through one address.
+func (m *connManager) readOnce(ctx context.Context, a connArray, password string) (sanSnapshot, error) {
+	array, err := m.arrayFor(a, password)
+	if err != nil {
+		return sanSnapshot{}, err
+	}
+	defer sanClose(array)
+	readCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	return array.Read(readCtx)
 }
 
 func (m *connManager) readArray(ctx context.Context, a connArray, password string) (sanSnapshot, error) {
@@ -483,12 +607,21 @@ func (m *connManager) readArray(ctx context.Context, a connArray, password strin
 	m.busy = "Reading " + a.Host
 	m.logf("Reading array %s as %s", a.Host, a.User)
 	m.mu.Unlock()
-	array, err := m.arrayFor(a, password)
-	var snap sanSnapshot
-	if err == nil {
-		readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		snap, err = array.Read(readCtx)
-		cancel()
+	started := time.Now()
+	from := a.Host
+	snap, err := m.readOnce(ctx, a, password)
+	// The other controller answers when this one's address does not.
+	if sanNetworkError(err) {
+		for _, alt := range a.Alternates {
+			other := a
+			other.Host, other.Thumbprint = alt, a.Thumbprints[alt]
+			m.logLine(a.Host + " did not answer; trying the other controller at " + alt)
+			s, aerr := m.readOnce(ctx, other, password)
+			if aerr == nil {
+				snap, err, from = s, nil, alt
+				break
+			}
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -499,14 +632,25 @@ func (m *connManager) readArray(ctx context.Context, a connArray, password strin
 		if !errors.As(err, &certErr) {
 			m.snapErr[key] = replSSHScrub(err.Error(), password)
 			m.logf("Array %s: %s", a.Host, m.snapErr[key])
+			if m.summary != nil {
+				go m.summary("Storage array " + a.Host + " could not be read: " + m.snapErr[key])
+			}
 			return sanSnapshot{}, errors.New(m.snapErr[key])
 		}
 		return sanSnapshot{}, err
 	}
 	snap.Array = a.Host
+	if snap.At.IsZero() {
+		snap.At = time.Now()
+	}
 	m.snaps[key] = snap
+	m.readFrom[key] = from
 	delete(m.snapErr, key)
-	m.logf("Array %s: %d hosts, %d host groups, %d volumes, %d mappings", a.Host, len(snap.Hosts), len(snap.Groups), len(snap.Volumes), len(snap.Mappings))
+	line := fmt.Sprintf("Read %s %s (%s) in %.0f s: %d hosts, %d host groups, %d volumes, %d mappings", sanDetectedText(snap), vmNonEmpty(snap.System, a.Host), from, time.Since(started).Seconds(), len(snap.Hosts), len(snap.Groups), len(snap.Volumes), len(snap.Mappings))
+	m.logf("%s", line)
+	if m.summary != nil {
+		go m.summary("Storage array: " + line)
+	}
 	return snap, nil
 }
 
@@ -587,17 +731,26 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 	if err != nil {
 		return connAnswer{Error: err.Error()}
 	}
+	defer sanClose(array)
+	adapter, _ := sanAdapterByID(a.Vendor)
+	confirm := vmNonEmpty(join.Plan, join.Node)
 	key := strings.ToLower(a.Host) + "|" + strings.ToLower(node)
 	if req.Hash == "" {
 		snap, err := array.Read(ctx)
 		if err != nil {
 			return connAnswer{Error: replSSHScrub(err.Error(), password)}
 		}
-		steps, err := sanPlanJoin(snap, join)
+		steps, err := sanPlanJoinWith(snap, join, adapter.Caps)
 		if err != nil {
 			return connAnswer{Error: err.Error()}
 		}
-		preview := sanPreview{Array: a.Host, Node: node, Req: join, Steps: steps, Hash: sanStepsHash(steps), At: time.Now()}
+		for i := range steps {
+			steps[i] = sanRenderStep(adapter, steps[i])
+		}
+		if adapter.render == nil {
+			return connAnswer{Error: "This app does not change " + adapter.Label + " arrays; make the listed steps on the array's own console."}
+		}
+		preview := sanPreview{Array: a.Host, Node: node, Confirm: confirm, Req: join, Steps: steps, Hash: sanStepsHash(steps), At: time.Now()}
 		m.mu.Lock()
 		m.pending[key] = preview
 		m.logf("Previewed %d step(s) on %s for %s", len(steps), a.Host, node)
@@ -610,8 +763,8 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 	if !havePreview || preview.Hash != req.Hash || time.Since(preview.At) > 30*time.Minute {
 		return connAnswer{Error: "Preview the steps again; the approved list is missing or older than 30 minutes."}
 	}
-	if !strings.EqualFold(strings.TrimSpace(req.Confirm), join.Node) {
-		return connAnswer{Error: "Confirm with the node's name, " + join.Node + "."}
+	if !strings.EqualFold(strings.TrimSpace(req.Confirm), confirm) {
+		return connAnswer{Error: "Confirm with the plan's name, " + confirm + "."}
 	}
 	m.mu.Lock()
 	m.busy = "Changing " + a.Host
@@ -626,17 +779,29 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 	delete(m.pending, key)
 	delete(m.snaps, strings.ToLower(a.Host))
 	m.mu.Unlock()
+	// Read again so the card shows the array as it is now.
+	snap, rerr := m.readArray(ctx, a, password)
 	if err != nil {
 		return connAnswer{Error: replSSHScrub(err.Error(), password), Done: done}
 	}
-	return connAnswer{OK: true, Done: done}
+	m.mu.Lock()
+	m.logf("Changed %s for %s: %d step(s) done", a.Host, node, len(done))
+	m.mu.Unlock()
+	if m.summary != nil {
+		go m.summary(fmt.Sprintf("Storage array %s: prepared for %s (%d step(s))", a.Host, node, len(done)))
+	}
+	if rerr != nil {
+		return connAnswer{OK: true, Done: done}
+	}
+	return connAnswer{OK: true, Done: done, Snapshot: &snap}
 }
 
 // view is what the page sees: hosts, user names and read summaries only.
 func (m *connManager) view() connView {
+	ctx := m.sanContextNow()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v := connView{Vendors: swVendors, ArrayVendors: sanVendors, Switches: []connSwitchState{}, Arrays: []connArrayState{}, Log: append([]string(nil), m.log...), Busy: m.busy}
+	v := connView{Vendors: swVendors, ArrayVendors: sanVendorChoices(), Switches: []connSwitchState{}, Arrays: []connArrayState{}, Log: append([]string(nil), m.log...), Busy: m.busy}
 	for _, s := range m.settings.Switches {
 		key := strings.ToLower(s.Host)
 		st := connSwitchState{connSwitch: s, Saved: true, Error: m.viewErr[key], ReadAt: m.viewAt[key], Command: m.sent[key]}
@@ -650,10 +815,20 @@ func (m *connManager) view() connView {
 	}
 	for _, a := range m.settings.Arrays {
 		key := strings.ToLower(a.Host)
-		st := connArrayState{connArray: a, Saved: true, Error: m.snapErr[key], Label: "Dell PowerVault ME4 / ME5"}
+		st := connArrayState{connArray: a, Saved: true, Error: m.snapErr[key]}
+		if adapter, ok := sanAdapterByID(a.Vendor); ok {
+			st.Label, st.Changes = adapter.Label, adapter.render != nil && adapter.Caps.Changes()
+		}
 		if snap, ok := m.snaps[key]; ok {
 			st.ReadAt, st.System, st.Model, st.Hosts, st.Groups, st.Volumes = snap.At, snap.System, snap.Model, len(snap.Hosts), len(snap.Groups), len(snap.Volumes)
+			copied := snap
+			st.Snapshot = &copied
+			st.Detected = sanDetectedText(snap)
+			st.ReadFrom = m.readFrom[key]
+			analysis := sanAnalyze(snap, ctx)
+			st.Analysis = &analysis
 		}
+		st.Thumbprints = nil
 		v.Arrays = append(v.Arrays, st)
 	}
 	sort.SliceStable(v.Switches, func(i, j int) bool { return v.Switches[i].Host < v.Switches[j].Host })

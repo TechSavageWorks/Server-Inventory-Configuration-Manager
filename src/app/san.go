@@ -21,11 +21,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +53,10 @@ type sanVolume struct {
 	Name      string `json:"name"`
 	Serial    string `json:"serial"`
 	SizeBytes uint64 `json:"sizeBytes"`
+	// WWN is the volume's NAA ID as hosts see it (Windows' UniqueId).
+	WWN  string `json:"wwn,omitempty"`
+	Pool string `json:"pool,omitempty"`
+	Thin bool   `json:"thin,omitempty"`
 }
 
 // sanMapping is one volume presented to a group, host or initiator.
@@ -71,10 +73,17 @@ type sanMapping struct {
 
 // sanSnapshot is one read of an array.
 type sanSnapshot struct {
-	Array      string         `json:"array"`
-	Vendor     string         `json:"vendor"`
-	Model      string         `json:"model,omitempty"`
-	System     string         `json:"system,omitempty"`
+	Array    string `json:"array"`
+	Vendor   string `json:"vendor"`
+	Model    string `json:"model,omitempty"`
+	System   string `json:"system,omitempty"`
+	Firmware string `json:"firmware,omitempty"`
+	// Transport is iscsi, fc, sas or several, joined by commas.
+	Transport   string          `json:"transport,omitempty"`
+	Controllers []sanController `json:"controllers"`
+	Ports       []sanPort       `json:"ports"`
+	// Notes say what the read could not get (a call the firmware lacks).
+	Notes      []string       `json:"notes,omitempty"`
 	Initiators []sanInitiator `json:"initiators"`
 	Hosts      []sanHost      `json:"hosts"`
 	Groups     []sanGroup     `json:"groups"`
@@ -92,18 +101,6 @@ type sanArray interface {
 	Run(ctx context.Context, step sanStep) (string, error)
 }
 
-// sanVendors lists the arrays offered; only ME4/ME5 is implemented yet.
-var sanVendors = []struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Ready bool   `json:"ready"`
-}{
-	{"me", "Dell PowerVault ME4 / ME5", true},
-	{"nimble", "HPE Nimble / Alletra 5000 and 6000", false},
-	{"powerstore", "Dell PowerStore", false},
-	{"pure", "Pure Storage FlashArray", false},
-}
-
 // --- Dell PowerVault ME4 / ME5 -------------------------------------------
 
 // sanME talks to the ME4/ME5 management API: /api/login (basic, or the
@@ -116,10 +113,12 @@ type sanME struct {
 	// Thumbprint is the SHA-256 of the certificate the operator trusted;
 	// the system's trust store is used first.
 	Thumbprint string
-	client     *http.Client
-	base       string
-	session    string
-	captured   *vmCertificateError
+	// Log receives one line per call (see sanHTTP); nil logs nothing.
+	Log      func(string)
+	client   *http.Client
+	base     string
+	session  string
+	captured *vmCertificateError
 }
 
 func newSanME(host, user, password, thumbprint string) *sanME {
@@ -135,8 +134,24 @@ func newSanME(host, user, password, thumbprint string) *sanME {
 		name = h
 	}
 	transport.TLSClientConfig = vmTLSConfig(name, thumbprint, &m.captured)
-	m.client = &http.Client{Transport: transport, Timeout: 60 * time.Second}
+	m.client = &http.Client{Transport: transport}
 	return m
+}
+
+// SetLog sets where each call's line goes.
+func (m *sanME) SetLog(log func(string)) { m.Log = log }
+
+func (m *sanME) caller() *sanHTTP {
+	return &sanHTTP{Host: m.Host, Client: m.client, Log: m.Log, Timeout: sanCallTimeout, Captured: &m.captured}
+}
+
+// Close ends the session on the array, so no login is left open.
+func (m *sanME) Close(ctx context.Context) {
+	if m.session == "" {
+		return
+	}
+	_, _, _ = m.caller().do(ctx, http.MethodGet, "/api/exit", map[string]string{"datatype": "json", "sessionKey": m.session}, nil, false)
+	m.session = ""
 }
 
 func (m *sanME) Vendor() string { return "me" }
@@ -156,42 +171,37 @@ func sanMEStatusOf(raw map[string]json.RawMessage) (sanMEStatus, bool) {
 }
 
 func (m *sanME) get(ctx context.Context, path string, header map[string]string) (map[string]json.RawMessage, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, m.base+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("datatype", "json")
-	request.Header.Set("Accept", "application/json")
+	return m.call(ctx, path, header, true)
+}
+
+func (m *sanME) call(ctx context.Context, path string, header map[string]string, read bool) (map[string]json.RawMessage, error) {
+	all := map[string]string{"datatype": "json", "Accept": "application/json"}
 	for k, v := range header {
-		request.Header.Set(k, v)
+		all[k] = v
 	}
 	if m.session != "" {
-		request.Header.Set("sessionKey", m.session)
+		all["sessionKey"] = m.session
 	}
-	response, err := m.client.Do(request)
-	if err != nil {
-		if m.captured != nil {
-			return nil, m.captured
-		}
-		return nil, fmt.Errorf("%s could not be reached: %w", m.Host, err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, 32<<20))
+	status, body, err := m.caller().do(ctx, http.MethodGet, path, all, nil, read)
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return nil, errSanRefused
 	}
 	raw := map[string]json.RawMessage{}
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("%s answered %s with something other than JSON (HTTP %d)", m.Host, path, response.StatusCode)
+		return nil, fmt.Errorf("%s answered %s with something other than JSON (HTTP %d)", m.Host, sanMaskPath(path), status)
 	}
-	if status, ok := sanMEStatusOf(raw); ok && !strings.EqualFold(status.ResponseType, "Success") && !strings.EqualFold(status.ResponseType, "Info") {
-		if strings.Contains(strings.ToLower(status.Response), "authentication") || strings.Contains(strings.ToLower(status.Response), "invalid session") {
+	if st, ok := sanMEStatusOf(raw); ok && !strings.EqualFold(st.ResponseType, "Success") && !strings.EqualFold(st.ResponseType, "Info") {
+		low := strings.ToLower(st.Response)
+		if strings.Contains(low, "authentication") || strings.Contains(low, "invalid session") {
 			return nil, errSanRefused
 		}
-		return raw, fmt.Errorf("%s: %s", m.Host, status.Response)
+		if m.Log != nil {
+			m.Log("The array said: " + st.Response)
+		}
+		return raw, fmt.Errorf("the array said: %s", st.Response)
 	}
 	return raw, nil
 }
@@ -272,7 +282,23 @@ func (m *sanME) Read(ctx context.Context) (sanSnapshot, error) {
 		}
 		shows[cmd] = raw
 	}
+	// These add the firmware, controllers and host ports; firmware that
+	// lacks one is noted, never a failed read.
+	notes := []string{}
+	for _, cmd := range []string{"versions", "controllers", "ports"} {
+		raw, err := m.get(ctx, "/api/show/"+cmd, nil)
+		var certErr *vmCertificateError
+		if errors.As(err, &certErr) || errors.Is(err, errSanRefused) {
+			return sanSnapshot{}, err
+		}
+		if err != nil {
+			notes = append(notes, "show "+cmd+" did not answer: "+err.Error())
+			continue
+		}
+		shows[cmd] = raw
+	}
 	snap := sanParseME(shows)
+	snap.Notes = append(snap.Notes, notes...)
 	snap.Array = m.Host
 	snap.At = time.Now()
 	return snap, nil
@@ -280,9 +306,52 @@ func (m *sanME) Read(ctx context.Context) (sanSnapshot, error) {
 
 // sanParseME turns ME4/ME5 show output into a snapshot.
 func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
-	snap := sanSnapshot{Vendor: "me", Initiators: []sanInitiator{}, Hosts: []sanHost{}, Groups: []sanGroup{}, Volumes: []sanVolume{}, Mappings: []sanMapping{}}
+	snap := sanSnapshot{Vendor: "me", Controllers: []sanController{}, Ports: []sanPort{}, Initiators: []sanInitiator{}, Hosts: []sanHost{}, Groups: []sanGroup{}, Volumes: []sanVolume{}, Mappings: []sanMapping{}}
 	for _, s := range sanObjects(shows["system"], "system") {
 		snap.System, snap.Model = sanStr(s, "system-name"), sanStr(s, "product-id")
+	}
+	for _, v := range sanObjects(shows["versions"], "versions") {
+		if b := sanStr(v, "bundle-version"); b != "" && snap.Firmware == "" {
+			snap.Firmware = b
+		}
+	}
+	for _, c := range sanObjects(shows["controllers"], "controllers") {
+		id := sanStr(c, "controller-id")
+		if id == "" {
+			id = sanStr(c, "durable-id")
+		}
+		ctl := sanController{Name: "Controller " + id, Address: sanStr(c, "ip-address"), State: sanStr(c, "status"), Firmware: sanStr(c, "sc-fw")}
+		if ctl.Address == "0.0.0.0" {
+			ctl.Address = ""
+		}
+		snap.Controllers = append(snap.Controllers, ctl)
+	}
+	kinds := map[string]bool{}
+	for _, p := range sanObjects(shows["ports"], "port") {
+		port := sanPort{Name: sanStr(p, "port"), Controller: sanStr(p, "controller"), Kind: sanStr(p, "media"), Target: sanStr(p, "target-id"), Speed: sanStr(p, "actual-speed"), State: sanStr(p, "status")}
+		for _, i := range sanChildren(p, "iscsi-port") {
+			if ip := sanStr(i, "ip-address"); ip != "" && ip != "0.0.0.0" {
+				port.Portals = append(port.Portals, ip)
+			}
+		}
+		k := strings.ToLower(port.Kind)
+		switch {
+		case strings.Contains(k, "iscsi"):
+			kinds["iscsi"] = true
+		case strings.Contains(k, "fc"):
+			kinds["fc"] = true
+		case strings.Contains(k, "sas"):
+			kinds["sas"] = true
+		}
+		snap.Ports = append(snap.Ports, port)
+	}
+	for _, k := range []string{"iscsi", "fc", "sas"} {
+		if kinds[k] {
+			if snap.Transport != "" {
+				snap.Transport += ","
+			}
+			snap.Transport += k
+		}
 	}
 	hostOf := map[string]string{}
 	for _, g := range sanObjects(shows["host-groups"], "host-group") {
@@ -320,7 +389,9 @@ func sanParseME(shows map[string]map[string]json.RawMessage) sanSnapshot {
 		if block == 0 {
 			block = 512
 		}
-		snap.Volumes = append(snap.Volumes, sanVolume{Name: sanStr(v, "volume-name"), Serial: sanStr(v, "serial-number"), SizeBytes: size * block})
+		vol := sanVolume{Name: sanStr(v, "volume-name"), Serial: sanStr(v, "serial-number"), SizeBytes: size * block, WWN: sanStr(v, "wwn"), Pool: sanStr(v, "storage-pool-name")}
+		vol.Thin = strings.EqualFold(sanStr(v, "allocation"), "virtual") || strings.EqualFold(sanStr(v, "allocation"), "thin")
+		snap.Volumes = append(snap.Volumes, vol)
 	}
 	for _, v := range sanObjects(shows["maps"], "volume-view") {
 		volume, serial := sanStr(v, "volume-name"), sanStr(v, "volume-serial")
@@ -353,7 +424,7 @@ func (m *sanME) Run(ctx context.Context, step sanStep) (string, error) {
 	if err := m.login(ctx); err != nil {
 		return "", err
 	}
-	raw, err := m.get(ctx, step.Path, nil)
+	raw, err := m.call(ctx, step.Path, nil, false)
 	if err != nil {
 		return "", err
 	}
@@ -366,10 +437,21 @@ func (m *sanME) Run(ctx context.Context, step sanStep) (string, error) {
 // sanStep is one change sanPlanJoin works out: Text says it in words,
 // Command is the array's CLI line, Path the API call that makes it.
 type sanStep struct {
+	// Kind is host, nickname, map or group.
 	Kind    string `json:"kind"`
 	Text    string `json:"text"`
 	Command string `json:"command"`
 	Path    string `json:"path"`
+	// What the step does, for any array: the adapter renders Command and
+	// Path from these.
+	Host       string   `json:"host,omitempty"`
+	Initiators []string `json:"initiators,omitempty"`
+	Nickname   string   `json:"nickname,omitempty"`
+	Volume     string   `json:"volume,omitempty"`
+	LUN        int      `json:"lun"`
+	Access     string   `json:"access,omitempty"`
+	Ports      string   `json:"ports,omitempty"`
+	Group      string   `json:"group,omitempty"`
 }
 
 // sanAllowedCommand is the whole list of API calls that change an array:
@@ -401,6 +483,15 @@ type sanJoinRequest struct {
 	Node string `json:"node"`
 	// Initiators are the new node's initiator IDs.
 	Initiators []string `json:"initiators"`
+	// Members are the existing nodes' names, to find their host when no
+	// initiator is known.
+	Members []string `json:"members,omitempty"`
+	// VMware and VMwareWWNs are ESXi initiators and datastore devices from
+	// the open discovery reads: their volumes are never offered.
+	VMware     []string `json:"vmware,omitempty"`
+	VMwareWWNs []string `json:"vmwareWwns,omitempty"`
+	// Plan is the plan's name, which the operator confirms; not hashed.
+	Plan string `json:"plan,omitempty"`
 }
 
 // sanReferenceHost finds the host (and group) holding the existing nodes'
@@ -480,13 +571,29 @@ func sanHostName(node string) string {
 	return b.String()
 }
 
-// sanPlanJoin works out the steps that give a new node the reference host's
-// access, in the order the array needs: the host with its initiators (or a
-// nickname for an initiator already in a host but unnamed), the reference's
-// volumes mapped to the new host with the same LUN, access and ports, then
-// the host added to the reference's group. Steps already done are left out.
+// sanPlanJoin plans a join on an ME4/ME5 (or MSA) array.
 func sanPlanJoin(snap sanSnapshot, req sanJoinRequest) ([]sanStep, error) {
+	me, _ := sanAdapterByID("me")
+	steps, err := sanPlanJoinWith(snap, req, me.Caps)
+	for i := range steps {
+		steps[i] = sanRenderStep(me, steps[i])
+	}
+	return steps, err
+}
+
+// sanPlanJoinWith works out the steps that give a new node the reference
+// host's access, from what the array can do: the host with its initiators
+// (or a nickname for an initiator already in a host but unnamed), the
+// reference's volumes mapped to the new host with the same LUN, access and
+// ports where the array needs host maps first or the reference has no
+// group, then the host added to the reference's group. Steps already done
+// are left out. A volume VMware uses is never offered: its presence among
+// the reference's volumes stops the plan.
+func sanPlanJoinWith(snap sanSnapshot, req sanJoinRequest, caps sanCaps) ([]sanStep, error) {
 	ref, ok := sanReferenceHost(snap, req.Reference)
+	if !ok && len(req.Members) > 0 {
+		ref, ok = sanHostByNames(snap, req.Members)
+	}
 	if !ok {
 		return nil, errors.New("none of the existing nodes' initiators is in a host on the array, so there is nothing to copy access from")
 	}
@@ -497,6 +604,13 @@ func sanPlanJoin(snap sanSnapshot, req sanJoinRequest) ([]sanStep, error) {
 	if name == "" {
 		return nil, errors.New("the new node has no usable name for a host on the array")
 	}
+	want := sanEffective(snap, ref)
+	_, _, vmVolumes := sanVMwareUses(snap, req.VMware, req.VMwareWWNs)
+	for key, mp := range want {
+		if why, bad := vmVolumes[key]; bad {
+			return nil, fmt.Errorf("volume %s, which %s sees, is %s; a VMware datastore must never be given to the Hyper-V cluster, so nothing is planned. Check the mappings on the array", mp.Volume, ref.Name, why)
+		}
+	}
 	steps := []sanStep{}
 	host, exists := sanHostOf(snap, req.Initiators)
 	if !exists {
@@ -506,7 +620,7 @@ func sanPlanJoin(snap sanSnapshot, req sanJoinRequest) ([]sanStep, error) {
 			}
 		}
 		ids := strings.Join(req.Initiators, ",")
-		steps = append(steps, sanStep{Kind: "host", Text: fmt.Sprintf("Create host %s with initiator %s", name, ids), Command: "create host initiators " + ids + " " + name, Path: "/api/create/host/initiators/" + sanSeg(ids) + "/" + sanSeg(name)})
+		steps = append(steps, sanStep{Kind: "host", Text: fmt.Sprintf("Create host %s with initiator %s", name, ids), Host: name, Initiators: append([]string(nil), req.Initiators...)})
 		host = sanHost{Name: name, Initiators: req.Initiators}
 	} else {
 		for _, id := range req.Initiators {
@@ -521,58 +635,70 @@ func sanPlanJoin(snap sanSnapshot, req sanJoinRequest) ([]sanStep, error) {
 			}
 		}
 	}
-	// Every initiator of the node gets a nickname, as the existing nodes'
-	// have, so the array's own screens name it.
-	for index, id := range req.Initiators {
-		if sanNickname(snap, id) == "" {
-			nick := sanHostName(req.Node + "-" + strconv.Itoa(index+1))
-			steps = append(steps, sanStep{Kind: "nickname", Text: fmt.Sprintf("Name initiator %s %s", id, nick), Command: "set initiator id " + id + " nickname " + nick, Path: "/api/set/initiator/id/" + sanSeg(id) + "/nickname/" + sanSeg(nick)})
+	// Every initiator of the node gets a nickname named like the existing
+	// nodes' ones, so the array's own screens name it.
+	if caps.SetNickname {
+		for index, id := range req.Initiators {
+			if sanNickname(snap, id) == "" {
+				nick := sanNicknameFor(snap, ref, sanHostName(req.Node), id, index, len(req.Initiators))
+				steps = append(steps, sanStep{Kind: "nickname", Text: fmt.Sprintf("Name initiator %s %s", id, nick), Initiators: []string{id}, Nickname: nick, Host: host.Name})
+			}
 		}
 	}
 	if host.Group != "" && ref.Group != "" && !strings.EqualFold(host.Group, ref.Group) {
 		return nil, fmt.Errorf("host %s is already in group %s, not %s; move it on the array", host.Name, host.Group, ref.Group)
 	}
-	want := sanEffective(snap, ref)
 	have := sanEffective(snap, host)
-	volumes := make([]string, 0, len(want))
-	for v := range want {
-		volumes = append(volumes, v)
-	}
-	sort.Strings(volumes)
-	for _, v := range volumes {
-		mp := want[v]
-		if h, ok := have[v]; ok {
-			if h.LUN != mp.LUN || h.Access != mp.Access {
+	inGroup := host.Group != "" && strings.EqualFold(host.Group, ref.Group)
+	useGroup := ref.Group != "" && caps.SupportsGroups && caps.AddHostToGroup
+	for _, mp := range sanSortedVolumes(want) {
+		if h, ok := have[strings.ToLower(mp.Volume)]; ok {
+			if h.LUN != mp.LUN || !strings.EqualFold(h.Access, mp.Access) {
 				return nil, fmt.Errorf("volume %s is already presented to %s as LUN %d %s, not LUN %d %s; check it on the array", mp.Volume, host.Name, h.LUN, h.Access, mp.LUN, mp.Access)
 			}
 			continue
 		}
-		if host.Group != "" && strings.EqualFold(host.Group, ref.Group) {
+		if inGroup {
 			continue // the group's mapping already covers it
+		}
+		if useGroup && mp.Kind == "group" && !caps.NeedsHostMapBeforeGroup {
+			continue // joining the group gives it
 		}
 		access := mp.Access
 		if access == "" {
 			access = "read-write"
 		}
-		cmd := fmt.Sprintf("map volume access %s lun %d ports %s initiator %s.* %s", access, mp.LUN, mp.Ports, host.Name, mp.Volume)
-		path := "/api/map/volume/access/" + sanSeg(access) + "/lun/" + strconv.Itoa(mp.LUN) + "/ports/" + sanSeg(mp.Ports) + "/initiator/" + sanSeg(host.Name+".*") + "/" + sanSeg(mp.Volume)
-		steps = append(steps, sanStep{Kind: "map", Text: fmt.Sprintf("Map volume %s to host %s as LUN %d, %s, ports %s (as %s has it)", mp.Volume, host.Name, mp.LUN, access, mp.Ports, ref.Name), Command: cmd, Path: path})
+		steps = append(steps, sanStep{Kind: "map", Text: fmt.Sprintf("Map volume %s to host %s as LUN %d, %s, ports %s (as %s has it)", mp.Volume, host.Name, mp.LUN, access, vmNonEmpty(mp.Ports, "all"), ref.Name), Host: host.Name, Volume: mp.Volume, LUN: mp.LUN, Access: access, Ports: mp.Ports})
 	}
 	if ref.Group != "" && !strings.EqualFold(host.Group, ref.Group) {
-		steps = append(steps, sanStep{Kind: "group", Text: fmt.Sprintf("Add host %s to host group %s", host.Name, ref.Group), Command: "add host-group-members hosts " + host.Name + " " + ref.Group, Path: "/api/add/host-group-members/hosts/" + sanSeg(host.Name) + "/" + sanSeg(ref.Group)})
+		steps = append(steps, sanStep{Kind: "group", Text: fmt.Sprintf("Add host %s to host group %s", host.Name, ref.Group), Host: host.Name, Group: ref.Group})
 	}
 	return steps, nil
 }
 
-// sanStepsHash is the SHA-256 of a step list; Apply runs only the list the
-// operator previewed.
-func sanStepsHash(steps []sanStep) string {
-	lines := make([]string, len(steps))
-	for i, s := range steps {
-		lines[i] = s.Path
+// sanRenderME turns a planned step into the ME4/ME5 CLI line and API call.
+func sanRenderME(s sanStep) sanStep {
+	switch s.Kind {
+	case "host":
+		ids := strings.Join(s.Initiators, ",")
+		s.Command = "create host initiators " + ids + " " + s.Host
+		s.Path = "/api/create/host/initiators/" + sanSeg(ids) + "/" + sanSeg(s.Host)
+	case "nickname":
+		id := strings.Join(s.Initiators, ",")
+		s.Command = "set initiator id " + id + " nickname " + s.Nickname
+		s.Path = "/api/set/initiator/id/" + sanSeg(id) + "/nickname/" + sanSeg(s.Nickname)
+	case "map":
+		ports := s.Ports
+		if ports == "" {
+			ports = "all"
+		}
+		s.Command = fmt.Sprintf("map volume access %s lun %d ports %s initiator %s.* %s", s.Access, s.LUN, ports, s.Host, s.Volume)
+		s.Path = "/api/map/volume/access/" + sanSeg(s.Access) + "/lun/" + strconv.Itoa(s.LUN) + "/ports/" + sanSeg(ports) + "/initiator/" + sanSeg(s.Host+".*") + "/" + sanSeg(s.Volume)
+	case "group":
+		s.Command = "add host-group-members hosts " + s.Host + " " + s.Group
+		s.Path = "/api/add/host-group-members/hosts/" + sanSeg(s.Host) + "/" + sanSeg(s.Group)
 	}
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
-	return hex.EncodeToString(sum[:])
+	return s
 }
 
 // sanApplyPlan reads the array again, works the steps out again and runs
@@ -583,7 +709,18 @@ func sanApplyPlan(ctx context.Context, array sanArray, req sanJoinRequest, appro
 	if err != nil {
 		return nil, err
 	}
-	steps, err := sanPlanJoin(snap, req)
+	adapter, known := sanAdapterByID(array.Vendor())
+	if !known || adapter.render == nil {
+		return nil, errors.New("this app does not change this kind of array; make the steps on the array's own console")
+	}
+	plan := func(snap sanSnapshot) ([]sanStep, error) {
+		steps, err := sanPlanJoinWith(snap, req, adapter.Caps)
+		for i := range steps {
+			steps[i] = sanRenderStep(adapter, steps[i])
+		}
+		return steps, err
+	}
+	steps, err := plan(snap)
 	if err != nil {
 		return nil, err
 	}
@@ -598,6 +735,9 @@ func sanApplyPlan(ctx context.Context, array sanArray, req sanJoinRequest, appro
 		log("Running: " + step.Command)
 		answer, err := array.Run(ctx, step)
 		if err != nil {
+			if errors.Is(err, errSanReadOnly) || sanReadOnlyAnswer(err.Error()) {
+				return done, fmt.Errorf("%s: %w (the array said: %s)", step.Text, errSanReadOnly, err.Error())
+			}
 			return done, fmt.Errorf("%s failed: %w", step.Text, err)
 		}
 		if answer != "" {
@@ -607,7 +747,7 @@ func sanApplyPlan(ctx context.Context, array sanArray, req sanJoinRequest, appro
 	}
 	// Read once more and confirm nothing is left.
 	if snap, err = array.Read(ctx); err == nil {
-		if rest, perr := sanPlanJoin(snap, req); perr == nil && len(rest) > 0 {
+		if rest, perr := plan(snap); perr == nil && len(rest) > 0 {
 			return done, fmt.Errorf("after the steps the array still needs: %s", rest[0].Text)
 		}
 	}

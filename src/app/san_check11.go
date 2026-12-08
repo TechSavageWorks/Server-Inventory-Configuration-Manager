@@ -146,14 +146,24 @@ func sanJudgeNode(snap sanSnapshot, label string, node hvBuildNode, initiators, 
 			}
 		}
 	}
-	steps, err := sanPlanJoin(snap, sanJoinRequest{Reference: reference, Node: node.Name, Initiators: initiators})
+	adapter, _ := sanAdapterByID(snap.Vendor)
+	steps, err := sanPlanJoinWith(snap, sanJoinRequest{Reference: reference, Node: node.Name, Initiators: initiators}, adapter.Caps)
+	for i := range steps {
+		steps[i] = sanRenderStep(adapter, steps[i])
+	}
 	if err != nil {
 		result.Evidence = append(result.Evidence, "Steps could not be worked out: "+err.Error())
 	} else if len(steps) > 0 {
-		result.FixID = "san-apply"
+		if adapter.render != nil {
+			result.FixID = "san-apply"
+		}
 		result.Evidence = append(result.Evidence, "In this order, the array needs:")
 		for i, s := range steps {
-			result.Evidence = append(result.Evidence, fmt.Sprintf("%d. %s (%s)", i+1, s.Text, s.Command))
+			if s.Command != "" {
+				result.Evidence = append(result.Evidence, fmt.Sprintf("%d. %s (%s)", i+1, s.Text, s.Command))
+			} else {
+				result.Evidence = append(result.Evidence, fmt.Sprintf("%d. %s (on the array's own console)", i+1, s.Text))
+			}
 		}
 	}
 	switch {

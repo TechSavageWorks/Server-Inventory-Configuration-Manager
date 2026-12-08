@@ -190,7 +190,7 @@ $readTemplate = {
         computer = [string]$env:COMPUTERNAME; dnsName = ''; caption = [string]$os.Caption; build = [int]$os.BuildNumber
         domain = [string]$system.Domain; partOfDomain = [bool]$system.PartOfDomain; hyperV = $false
         switches = @(); hostNics = @(); host = $null; cluster = ''; warnings = @()
-        storage = @{ initiator = ''; portals = @(); targets = @(); mpio = $false; fc = $false; arrays = @(); adapters = @(); loadBalance = '' }
+        storage = @{ initiator = ''; portals = @(); targets = @(); mpio = $false; fc = $false; arrays = @(); adapters = @(); loadBalance = ''; disks = @() }
     }
     if ($system.PartOfDomain) { $result.dnsName = [string]$env:COMPUTERNAME + '.' + [string]$system.Domain }
     $clusterKey = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
@@ -333,6 +333,12 @@ $readTemplate = {
     if ($result.storage.mpio -and (Get-Command Get-MSDSMSupportedHW -ErrorAction SilentlyContinue)) {
         try { $result.storage.arrays = @(Get-MSDSMSupportedHW -ErrorAction Stop | Where-Object { [string]$_.VendorId -ne 'Vendor 8' -and [string]$_.VendorId -ne 'MSFT2005' -and [string]$_.VendorId -ne 'MSFT2011' } | ForEach-Object { @{ vendor = ([string]$_.VendorId).Trim(); product = ([string]$_.ProductId).Trim() } }) } catch { }
     }
+    # Shared disks (read only), so array volumes can be told apart by WWN.
+    try {
+        $result.storage.disks = @(Get-Disk -ErrorAction Stop | Where-Object { -not $_.IsBoot -and -not $_.IsSystem -and @('iSCSI', 'Fibre Channel', 'SAS') -contains [string]$_.BusType } | ForEach-Object {
+            @{ uniqueId = [string]$_.UniqueId; serial = ([string]$_.SerialNumber).Trim(); name = [string]$_.FriendlyName; sizeBytes = [uint64]$_.Size; bus = [string]$_.BusType; clustered = [bool]$_.IsClustered }
+        })
+    } catch { [void]$warnings.Add('Shared disks: ' + $_.Exception.Message) }
     # The MPIO default policy (read only), so new nodes match this host.
     if ($result.storage.mpio -and (Get-Command Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction SilentlyContinue)) {
         try { $result.storage.loadBalance = [string](Get-MSDSMGlobalDefaultLoadBalancePolicy -ErrorAction Stop) } catch { }
