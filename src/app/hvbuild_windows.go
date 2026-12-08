@@ -1467,6 +1467,17 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 				message += " " + text
 			}
 		}
+		// Validate the cluster applied but did not finish: the last good
+		// validation no longer stands for the cluster as it is now.
+		if apply && step.ID == "validate" && !errors.Is(runErr, context.Canceled) && (runErr != nil || result.Failed || !result.Done) {
+			reason := ""
+			if runErr != nil {
+				reason = runErr.Error()
+			} else {
+				reason = hvBuildResultMessage(step, result)
+			}
+			a.hvCheckKeep(plan, hvValUnfinishedRun(revision, time.Now(), reason))
+		}
 		a.mu.Lock()
 		if a.hvBuild.plan != nil && hvBuildRevision(*a.hvBuild.plan) == revision {
 			if a.hvBuild.results == nil {

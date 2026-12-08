@@ -6030,9 +6030,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // needs fixing and its warnings were reviewed; it never has changes to
   // apply in the person's sense.
   function hbValDone(s){var v=hbValState(s);return !!(v&&v.run.revision===s.revision&&!v.fail&&v.reviewed);}
-  function hbValReason(s,result){var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return 'ran '+fmtWhen(v.run.at)+': '+v.headline;}if(!v.reviewed){return v.warn+' warning'+(v.warn===1?'':'s')+' not reviewed yet';}return '';}
+  function hbValUnfinished(s){var run=hbCheckRun(s,'validate');return run&&run.error&&run.revision===s.revision?run:null;}
+  function hbValReason(s,result){var u=hbValUnfinished(s);if(u){return u.error;}var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return 'ran '+fmtWhen(v.run.at)+': '+v.headline;}if(!v.reviewed){return v.warn+' warning'+(v.warn===1?'':'s')+' not reviewed yet';}return '';}
     return result&&result.revision!==s.revision||v?'not run since the plan changed':'not run yet';}
-  function hbValChip(s,result){var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return [v.fail+' need'+(v.fail===1?'s':'')+' fixing','run-failed'];}if(!v.reviewed){return [v.warn+' warning'+(v.warn===1?'':'s')+' to review','run-skipped'];}return ['Done','run-succeeded'];}
+  function hbValChip(s,result){if(hbValUnfinished(s)){return ['Did not finish','run-failed'];}var v=hbValState(s);if(v&&v.run.revision===s.revision){if(v.fail){return [v.fail+' need'+(v.fail===1?'s':'')+' fixing','run-failed'];}if(!v.reviewed){return [v.warn+' warning'+(v.warn===1?'':'s')+' to review','run-skipped'];}return ['Done','run-succeeded'];}
     if(result&&result.failed){return ['Failed','run-failed'];}if(result&&vmArr(result.runs).some(function(r){return r.output&&vmArr(r.output.blocks).length;})&&result.revision===s.revision){return ['Blocked','run-failed'];}
     return [v||(result&&result.revision!==s.revision)?'Not run since the plan changed':'Not run','run-skipped'];}
   function hbStepChip(step,result,s,waits){

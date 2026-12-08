@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // hvValBIOSSource names the BIOS settings read through each node's
@@ -1210,4 +1211,27 @@ func hvValReportStale(key string, plan hvBuildPlan) string {
 		return ""
 	}
 	return "The last validation ran for other nodes than the plan holds now: run Validate the cluster again"
+}
+
+// hvValUnfinishedRun is the validation run kept when Validate the cluster was
+// applied but did not finish (Test-Cluster failed, wrote no report, or a
+// block stopped it). It replaces the last good run, so an earlier pass never
+// shows the step Done after a later attempt failed; the next validation that
+// finishes replaces it again.
+func hvValUnfinishedRun(revision string, at time.Time, reason string) *hvCheckRunView {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "Test-Cluster did not finish"
+	}
+	text := "The last validation did not finish: " + strings.TrimRight(reason, ". ") + ". Run Validate the cluster again."
+	return &hvCheckRunView{
+		Key:      "validate",
+		Step:     "validate",
+		Phase:    hvCheckPost,
+		Revision: revision,
+		At:       at,
+		Worst:    hvCheckFail,
+		Counts:   map[string]int{},
+		Error:    text,
+	}
 }

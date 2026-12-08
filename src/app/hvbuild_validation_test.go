@@ -443,3 +443,23 @@ func TestValidationProcessorFixTargetsTheNodeThatDiffers(t *testing.T) {
 		t.Fatalf("fix went to %q: %+v", finding.Node, finding.Caps)
 	}
 }
+
+// A validation that passed, then a rerun that failed before writing a report:
+// the failed rerun replaces the good run, so the step never shows Done.
+func TestValidationRerunThatFailsReplacesTheEarlierPass(t *testing.T) {
+	good := &hvCheckRunView{Key: "validate", Step: "validate", Phase: hvCheckPost, Revision: "r1", At: time.Now().Add(-time.Hour), Worst: hvCheckPass, Results: []hvCheckResult{{ID: "validation", Status: hvCheckPass}}}
+	record := &hvCheckRecord{Plan: "MCHC"}
+	record.Add(good)
+	failed := hvValUnfinishedRun("r1", time.Now(), "Test-Cluster failed: The RPC server is unavailable.")
+	record.Add(failed)
+	run := record.Runs["validate"]
+	if run.Error == "" || run.Worst != hvCheckFail || len(run.Results) != 0 {
+		t.Fatalf("the failed rerun must replace the earlier pass: %+v", run)
+	}
+	if !strings.Contains(run.Error, "RPC server is unavailable") || !strings.HasSuffix(run.Error, "Run Validate the cluster again.") {
+		t.Fatalf("the reason and what to do must show: %q", run.Error)
+	}
+	if text := hvValUnfinishedRun("r1", time.Now(), "").Error; !strings.Contains(text, "Test-Cluster did not finish") {
+		t.Fatalf("an empty reason still says what happened: %q", text)
+	}
+}
