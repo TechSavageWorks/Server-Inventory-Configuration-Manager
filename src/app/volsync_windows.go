@@ -64,10 +64,41 @@ func (a *application) vsLoadLocked() *vsPlan {
 					}
 				}
 				a.volsync.plan = &plan
+				// With Remember sign-ins on, the old server's password
+				// was kept sealed for this Windows user: an update or a
+				// restart then carries the copies on by itself.
+				if plan.User != "" && a.volsync.password == "" {
+					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(u, plan.User) {
+						a.volsync.password = pw
+					}
+				}
+				if plan.User != "" && a.volsync.password == "" {
+					for i := range plan.Pairs {
+						if plan.Pairs[i].Resume {
+							plan.Pairs[i].Note = vsPasswordNote(plan.User)
+						}
+					}
+				}
 			}
 		}
 	}
 	return a.volsync.plan
+}
+
+// vsKeepPasswordLocked keeps a typed password in memory and, with Remember
+// sign-ins on, sealed for next time; a waiting copy's note goes back.
+func (a *application) vsKeepPasswordLocked(password string) {
+	plan := a.volsync.plan
+	if password == "" || plan == nil || plan.User == "" {
+		return
+	}
+	a.volsync.password = password
+	_ = a.vcRememberStore().Remember(vsRememberKey(plan.Source), plan.User, password, "", time.Now())
+	for i := range plan.Pairs {
+		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
+			plan.Pairs[i].Note = vsInterruptedNote
+		}
+	}
 }
 
 func (a *application) vsSaveLocked() {
@@ -313,7 +344,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		kind = "final copy"
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
-	a.vsSetPair(p.Letter, func(q *vsPair) { q.State, q.Step, q.Error, q.FailedFiles, q.Resume = "running", kind, "", nil, false })
+	a.vsSetPair(p.Letter, func(q *vsPair) {
+		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
+		q.StartedAt, q.Rate = time.Now().UTC(), 0
+		if used, total, ok := vsSpace(p.Dest); ok {
+			vsSample(q, used, total, time.Now().UTC())
+		}
+	})
 	if !p.RootACL {
 		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
 			a.vmwareLog("Data drives: %s: %v", p.Letter, err)
@@ -332,7 +369,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				return
 			case <-ticker.C:
 				if used, total, ok := vsSpace(p.Dest); ok {
-					a.vsSetPair(p.Letter, func(q *vsPair) { q.DestUsed, q.DestTotal = used, total })
+					a.vsSetPair(p.Letter, func(q *vsPair) { vsSample(q, used, total, time.Now().UTC()) })
 				}
 			}
 		}
@@ -357,7 +394,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	failed := vsFailedFiles(text, 20)
 	used, total, _ := vsSpace(p.Dest)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.DestUsed, q.DestTotal = used, total
+		q.DestUsed, q.DestTotal, q.Rate = used, total, 0
 		q.LastPass, q.LastFinal = time.Now().UTC(), final
 		if summary.Found {
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
@@ -371,9 +408,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		case !vsPassOK(code) && vsOnlyRootFailed(text, p.Dest, summary):
 			q.State, q.Error, q.FailedFiles = "done", "", nil
 			q.Note = vsRootNote
+		case !vsPassOK(code) && !final && vsOnlyInUse(text):
+			q.State, q.Error = "done", ""
+			q.Note = vsInUseNote(q.Failed)
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
+			if len(failed) > 0 {
+				q.Error = strconv.FormatInt(vsMax64(q.Failed, int64(len(failed))), 10) + " file(s) not copied, for example " + failed[0] + "."
+			}
 			if final {
 				q.Error += " Stop whatever still uses them on the old server and run the final copy again."
 			} else {
@@ -397,6 +440,19 @@ func (a *application) volSyncScheduler() {
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		due := []string{}
+		// Keep every drive's figures current, also between copies, so a row
+		// never shows a stale percentage while its volume fills.
+		if plan != nil && !a.volsync.running {
+			for i := range plan.Pairs {
+				if plan.Pairs[i].Dest == "" {
+					continue
+				}
+				if used, total, ok := vsSpace(plan.Pairs[i].Dest); ok {
+					vsSample(&plan.Pairs[i], used, total, time.Now().UTC())
+				}
+			}
+			a.vsSaveLocked()
+		}
 		if plan != nil && !a.volsync.running && (plan.User == "" || a.volsync.password != "") {
 			for _, p := range plan.Pairs {
 				if vsDue(p, plan.Every, time.Now()) {
@@ -522,6 +578,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		plan.Pairs = vsSuggest(plan.Pairs, a.vsListDests())
 		a.volsync.mu.Lock()
 		a.volsync.plan, a.volsync.password = plan, input.Password
+		a.vsKeepPasswordLocked(input.Password)
 		a.vsSaveLocked()
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
@@ -611,7 +668,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		running := a.volsync.running
 		needPass := plan != nil && plan.User != "" && a.volsync.password == "" && input.Password == ""
 		if input.Password != "" {
-			a.volsync.password = input.Password
+			a.vsKeepPasswordLocked(input.Password)
 		}
 		var letters []string
 		if plan != nil {
