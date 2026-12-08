@@ -7867,11 +7867,17 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var fieldBoxSel='select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=file])';
   function fieldRowOf(c){var r=c.parentElement;if(!r){return null;}var n=0;for(var k=r.firstElementChild;k;k=k.nextElementSibling){if(k.classList.contains('vm-field')){n++;}}if(n<2){return null;}var cs=getComputedStyle(r);if(cs.display.indexOf('grid')>=0){return r;}if(cs.display.indexOf('flex')>=0&&cs.flexDirection.indexOf('column')<0){return r;}return null;}
   function alignFieldRow(row){var items=[];
+    // A button that sits in the row beside the fields (Remove) lines up with
+    // the boxes of its own line, not with their labels.
+    var btns=[];Array.prototype.forEach.call(row.children,function(c){if(c.tagName!=='BUTTON'){return;}if(c.hasAttribute('data-align-margin')){c.style.marginTop='';c.removeAttribute('data-align-margin');}if(c.getClientRects().length){btns.push(c);}});
     Array.prototype.forEach.call(row.children,function(c){if(!c.classList.contains('vm-field')){return;}
       if(c.hasAttribute('data-align-pad')){c.style.paddingTop='';c.removeAttribute('data-align-pad');}
       if(!c.getClientRects().length){return;}var box=null;Array.prototype.some.call(c.querySelectorAll(fieldBoxSel),function(b){if(b.getClientRects().length&&b.closest('.vm-field')===c){box=b;return true;}return false;});if(!box){return;}items.push({c:c,box:box});});
     if(items.length<2){return;}var lines={};items.forEach(function(it){var r=it.c.getBoundingClientRect(),k=Math.round(r.top);it.top=r.top;it.off=it.box.getBoundingClientRect().top-r.top;var key=null;Object.keys(lines).some(function(x){if(Math.abs(+x-k)<=2){key=x;return true;}return false;});(lines[key===null?k:key]=lines[key===null?k:key]||[]).push(it);});
-    Object.keys(lines).forEach(function(k){var g=lines[k],h=-Infinity;if(g.length<2){return;}g.forEach(function(it){h=Math.max(h,it.top+it.off);});g.forEach(function(it){var d=h-(it.top+it.off);if(d>0.5){var base=parseFloat(getComputedStyle(it.c).paddingTop)||0;it.c.style.paddingTop=(base+d)+'px';it.c.setAttribute('data-align-pad','');}});});}
+    Object.keys(lines).forEach(function(k){var g=lines[k],h=-Infinity;if(g.length<2){return;}g.forEach(function(it){h=Math.max(h,it.top+it.off);});g.forEach(function(it){var d=h-(it.top+it.off);if(d>0.5){var base=parseFloat(getComputedStyle(it.c).paddingTop)||0;it.c.style.paddingTop=(base+d)+'px';it.c.setAttribute('data-align-pad','');}});});
+    if(!btns.length){return;}var tops=items.map(function(it){return it.box.getBoundingClientRect();});
+    btns.forEach(function(b){var br=b.getBoundingClientRect(),best=null;tops.forEach(function(r){if(br.top<=r.bottom+2&&br.bottom>=r.top-60&&(!best||Math.abs(r.top-br.top)<Math.abs(best.top-br.top))){best=r;}});if(!best){return;}
+      var d=best.top+(best.height-br.height)/2-br.top;if(d>0.5){var base=parseFloat(getComputedStyle(b).marginTop)||0;b.style.marginTop=(base+d)+'px';b.setAttribute('data-align-margin','');}});}
   // Aligned inside the observer, before the frame is painted, so a box never
   // moves after it is drawn (a click aimed at it would miss).
   var fieldRowObserver=window.ResizeObserver?new ResizeObserver(function(es){var rows=[];es.forEach(function(e){var t=e.target,r=t.classList.contains('vm-field')?fieldRowOf(t):(t.querySelector(':scope>.vm-field')?fieldRowOf(t.querySelector(':scope>.vm-field')):null);if(r&&rows.indexOf(r)<0){rows.push(r);}});rows.forEach(function(r){if(r.isConnected){alignFieldRow(r);}});}):null;

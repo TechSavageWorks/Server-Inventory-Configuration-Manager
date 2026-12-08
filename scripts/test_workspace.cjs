@@ -3289,6 +3289,8 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const lm=f.page.locator('label.hb-field',{hasText:'Address on HV2.example.com'});assert.equal(await lm.locator('input').inputValue(),'10.0.30.12 / 255.255.255.0','the next live migration address after the existing node\'s');
   assert.equal(await lm.locator('.hb-tag').textContent(),'Suggested: check it is free');
   assert((await f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).locator('select').first().inputValue())==='SLOT 3 Port 1','the port already in the iSCSI subnet is the iSCSI adapter');
+  {const card=f.page.locator('.hb-card',{hasText:'Add iSCSI adapter'}).first();const sel=await card.locator('.hb-grid select').first().boundingBox();const rm=await card.locator('.hb-grid>button',{hasText:'Remove'}).first().boundingBox();
+    assert(Math.abs((rm.y+rm.height/2)-(sel.y+sel.height/2))<=2,'Remove lines up with its own row\'s boxes, not their labels ('+JSON.stringify({rm,sel})+')');}
   assert((await f.page.locator('#hbSaveStatus').textContent()).includes('Filled in'),'the page says it filled values in');
   await layoutAt(f,'Build Hyper-V hosts join');
   await f.page.locator(ports+' [data-hb-port="SLOT 1 Port 1"]').check();assert.equal(await f.page.locator(ports+' .hb-tag').textContent(),'Set by you');
