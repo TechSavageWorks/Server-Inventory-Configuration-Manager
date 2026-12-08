@@ -23,10 +23,21 @@ func TestHVBuildStorageStepSaysWhetherMPIONeedsARestart(t *testing.T) {
 		"MPIO hasn''t claimed the disks yet",
 		"(not a cluster member yet, so a restart is safe).",
 		"Drain ' + $env:COMPUTERNAME + ' in cluster ",
+		// The claim set by an earlier apply but not in force yet: the
+		// preview reads the disks before it says no restart is needed.
+		"$mpioBus = '^iSCSI$'",
+		"elseif ($mpioTwice.Count -gt 0) { Note ('MPIO is set to claim the disks, but '",
+		"[string]$_.BusType -match '^iSCSI$' -and",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("the storage script lacks %s", want)
 		}
+	}
+	if strings.Index(script, "$mpioTwice = ") > strings.Index(script, "else { Met 'MPIO already claims") {
+		t.Fatal("the preview says no restart is needed before it reads the disks")
+	}
+	if strings.Contains(script, "'iSCSI|Fibre|SAS'") {
+		t.Fatal("local SAS data disks still count as LUNs in the storage step")
 	}
 	if strings.Contains(script, "(takes effect after a restart)") {
 		t.Fatal("the storage script still says only that a restart is needed, not whether this node needs one")
@@ -89,5 +100,34 @@ func TestHVCheckMPIOWaitsForARestartOnlyWhenSafe(t *testing.T) {
 		if m.Target == "HV-HOST02" && m.Status == hvCheckFail {
 			t.Fatalf("after restart, mpio: %+v", m)
 		}
+	}
+}
+
+// A local data disk (SAS, NVMe) on a node whose array presents no LUN yet
+// is never taken as a SAN disk waiting for a restart.
+func TestHVCheckMPIOIgnoresLocalDataDisks(t *testing.T) {
+	in := hvMPIOTestInput(true, 0)
+	in.Nodes["HV-HOST02"].Disks = append(in.Nodes["HV-HOST02"].Disks,
+		hvCheckDisk{Number: 1, Name: "Local data", Bus: "SAS", UniqueID: "5000C500"},
+		hvCheckDisk{Number: 2, Name: "Scratch", Bus: "NVMe", UniqueID: "eui.0025"})
+	for _, m := range hvCheckRun(t, "mpio", in) {
+		if m.Target == "HV-HOST02" && m.Item == "MPIO disks" && (m.Status == hvCheckFail || m.FixID == hvFixRestart) {
+			t.Fatalf("a local data disk was taken for a SAN LUN waiting for a restart: %+v", m)
+		}
+	}
+	// A clustered disk counts whatever its bus says.
+	in.Nodes["HV-HOST02"].Disks[1].Clustered = true
+	if m := hvCheckOne(t, hvCheckRun(t, "mpio", in), "HV-HOST02", "MPIO disks"); m.FixID != hvFixRestart {
+		t.Fatalf("a clustered disk was not taken for a shared LUN: %+v", m)
+	}
+	// A Fibre Channel plan counts Fibre Channel disks, not iSCSI ones.
+	in = hvMPIOTestInput(true, 2)
+	in.Plan.Storage.Kind = "fc"
+	if hvCheckSANDisksSeen(in.Plan, in.Nodes["HV-HOST02"]) {
+		t.Fatal("an iSCSI disk counted for a Fibre Channel plan")
+	}
+	in.Nodes["HV-HOST02"].Disks[1].Bus = "Fibre Channel"
+	if !hvCheckSANDisksSeen(in.Plan, in.Nodes["HV-HOST02"]) {
+		t.Fatal("a Fibre Channel disk did not count for a Fibre Channel plan")
 	}
 }

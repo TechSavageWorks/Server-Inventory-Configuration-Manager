@@ -776,14 +776,31 @@ func hvCheckMPIOWaitsForRestart(plan hvBuildPlan, facts *hvCheckNode) bool {
 	return plan.Storage.Kind != "iscsi" || m.ClaimISCSI
 }
 
-// hvCheckSANDisksSeen says whether any iSCSI, Fibre Channel or SAS disk
-// other than the boot or system disk shows on the node.
-func hvCheckSANDisksSeen(facts *hvCheckNode) bool {
+// hvCheckSANDisksSeen says whether a disk of the plan's own SAN transport
+// (iSCSI for an iSCSI plan, Fibre Channel for a Fibre Channel plan), or a
+// disk the cluster already shares, shows on the node other than the boot or
+// system disk. Local data disks (SAS, SATA, NVMe, RAID) never count, because
+// a restart cannot bring LUNs the array does not present.
+func hvCheckSANDisksSeen(plan hvBuildPlan, facts *hvCheckNode) bool {
 	for _, disk := range facts.Disks {
-		bus := strings.ToLower(disk.Bus)
-		if !disk.Boot && !disk.System && (bus == "iscsi" || bus == "sas" || strings.Contains(bus, "fibre")) {
+		if disk.Boot || disk.System {
+			continue
+		}
+		if disk.Clustered || hvCheckDiskOnPlanBus(plan, disk.Bus) {
 			return true
 		}
+	}
+	return false
+}
+
+// hvCheckDiskOnPlanBus says whether a disk's bus is the plan's SAN transport.
+func hvCheckDiskOnPlanBus(plan hvBuildPlan, bus string) bool {
+	bus = strings.ToLower(bus)
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return bus == "iscsi"
+	case "fc":
+		return strings.Contains(bus, "fibre")
 	}
 	return false
 }
@@ -843,7 +860,7 @@ func hvCheckMPIORun(in *hvCheckInput) []hvCheckResult {
 			wantPaths = len(byPortal)
 		}
 		if len(m.Disks) == 0 {
-			if hvCheckMPIOWaitsForRestart(in.Plan, facts) && hvCheckSANDisksSeen(facts) {
+			if hvCheckMPIOWaitsForRestart(in.Plan, facts) && hvCheckSANDisksSeen(in.Plan, facts) {
 				fix, why := hvCheckRestartAdvice(plan.Name, facts)
 				out = append(out, hvCheckR(target, "MPIO disks", hvCheckFail, "Claimed disks", "None yet", fix, "MPIO hasn't claimed the disks yet. "+why))
 				continue
