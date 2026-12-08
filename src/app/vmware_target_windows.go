@@ -232,7 +232,18 @@ func (a *application) handleVMTargetMedia(response http.ResponseWriter, request 
 	go func() {
 		defer cancel()
 		os.MkdirAll(filepath.Dir(output), 0700)
-		result, err := vmBuildReceiverMedia(ctx, a.powerShellPath, executable, vmReceiverMediaOptions{Output: output, Work: work, Drivers: drivers, Target: input.Target, Disks: input.Disks}, func(line string) { a.vmwareLog("%s", line) })
+		logLine := func(line string) { a.vmwareLog("%s", line) }
+		options := vmReceiverMediaOptions{Output: output, Work: work, Drivers: drivers, Target: input.Target, Disks: input.Disks}
+		if vmMediaWantsVirtIO(input.Target, drivers) {
+			// A KVM target needs VirtIO storage and network drivers in
+			// Windows PE; with no folder chosen they come from virtio-win.
+			if iso, err := a.virtioWinISO(ctx, logLine); err == nil {
+				options.DriverIso = iso
+			} else {
+				logLine("The virtio-win drivers could not be downloaded (" + err.Error() + "). The media is built without them; if the new VM sees no disk or network, choose a driver folder and build it again.")
+			}
+		}
+		result, err := vmBuildReceiverMedia(ctx, a.powerShellPath, executable, options, logLine)
 		os.RemoveAll(work)
 		switch {
 		case err != nil:
