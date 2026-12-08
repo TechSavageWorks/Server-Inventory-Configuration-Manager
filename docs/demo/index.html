@@ -929,6 +929,8 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .status-bar .badge-dot{width:7px;height:7px;margin:0;border-radius:50%;background:#42c989}
 .status-bar .status-item.bad{color:#b42318}.status-bar .status-item.bad .badge-dot{background:#d92d20}
 .status-bar .status-item.warn{color:#9a6700;font-weight:600}
+.status-bar .admin-restart-link{font-weight:600;padding:0 2px}
+.restore-alert .admin-restart{margin-left:var(--s2);vertical-align:middle}
 @media(max-width:1400px){.status-bar .status-note{display:none}}
 @media(max-width:1100px){.status-bar .brand-title{display:none}}
 .nw-rolling{margin:0 0 calc(8*var(--sp));padding-left:22px}
@@ -1223,7 +1225,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.28. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.29. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -1605,7 +1607,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
         <div class="card-header"><div><div class="card-title">Move file shares</div><div class="card-subtitle">Copy shares, files and permissions from an old server to this computer or to another server, then switch users over. The old server is not changed unless you choose an optional step at the end.</div></div></div>
         <div class="card-body" id="migrateBody">
           <ol class="migrate-steps" id="migrateSteps" aria-label="Migration steps"><li data-step="1"><span class="step-num">1</span>Connect</li><li data-step="2"><span class="step-num">2</span>Choose shares</li><li data-step="3"><span class="step-num">3</span>Copy</li><li data-step="4"><span class="step-num">4</span>Cut over</li></ol>
-          <div class="restore-alert danger hidden" id="migrateAdminNotice"><strong>Run the application as administrator to move shares to this computer.</strong> Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move.</div>
+          <div class="restore-alert danger hidden" id="migrateAdminNotice"><strong>Run the application as administrator to move shares to this computer.</strong> Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move. <button class="secondary-button admin-restart" type="button" data-elevate>Restart as administrator</button></div>
           <div class="restore-status" id="migrateMessage" role="status" aria-live="polite"></div>
           <section class="migrate-section" id="migrateStepConnect" aria-labelledby="migrateConnectTitle">
             <h3 class="migrate-section-title" id="migrateConnectTitle">1. Connect to the old and new servers</h3>
@@ -1918,7 +1920,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
               </section>
               <section class="migrate-card" aria-labelledby="vmSendTitle">
                 <h4 id="vmSendTitle">Send: run inside the machine being moved</h4>
-                <div class="restore-alert danger hidden" id="vmSendAdmin"><strong>Run the application as administrator</strong> to read this computer's disks.</div>
+                <div class="restore-alert danger hidden" id="vmSendAdmin"><strong>Run the application as administrator</strong> to read this computer's disks. <button class="secondary-button admin-restart" type="button" data-elevate>Restart as administrator</button></div>
                 <div class="migrate-row"><button class="secondary-button" id="vmSendFind" type="button">Find disks</button><span class="vm-note" id="vmSendComputer"></span></div>
                 <div id="vmSendDisks"></div>
                 <label class="vm-field">Receiving computer, as shown in its Receive panel (name or address, with :port if not 44380)<input id="vmSendAddress" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the copied connection details, or type hv01.example.com"></label>
@@ -2779,7 +2781,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><span class="status-versions">Interface <strong>v3.5.28</strong> · Collector <strong>v3.5.28</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.29</strong> · Collector <strong>v3.5.29</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
@@ -3074,8 +3076,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.28 · Collector v3.5.28</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.28.</div></div>
+    <div class="about-versions">Interface v3.5.29 · Collector v3.5.29</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.29.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -3203,7 +3205,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var appTitle = 'Server Inventory and Migration Manager';
   var logLines = [], scopeSearchWasOpen = false, previousScopeQuery = '';
   var coreCategories = ['Hardware','OperatingSystem','Storage','Networking','WindowsFeaturesRoles','Services','InstalledSoftware','WindowsUpdate','LocalAccounts','Security','TimeNTP','WindowsServerBackup'];
-  function notice(message,error){var t=byId('appNoticeText');t.textContent='';if(error&&message&&typeof message==='object'){t.appendChild(msgLine(message,{after:function(){byId('appNotice').classList.add('hidden');}}));}else if(error&&String(message||'').length>140){t.appendChild(msgLine(String(message)));}else{t.textContent=message;}byId('appNotice').className='app-notice'+(error?' error':'');}
+  function notice(message,error){var t=byId('appNoticeText');t.textContent='';if(error&&message&&typeof message==='object'){t.appendChild(msgLine(message,{after:function(){byId('appNotice').classList.add('hidden');}}));}else if(error&&(String(message||'').length>140||((errorExplain(message)||{}).fix==='elevate'))){t.appendChild(msgLine(String(message)));}else{t.textContent=message;}byId('appNotice').className='app-notice'+(error?' error':'');}
   function choices(){var inv=getCheckedValues('input[data-inventory]'),days=Number(byId('eventDays').value);if(inv.indexOf('EventLogs')<0&&(!Number.isInteger(days)||days<1||days>365)){days=30;}return {outputRoot:byId('outputPath').value.trim(),inventoryCategories:inv,exportCategories:getCheckedValues('input[data-export]'),eventLogDays:days,aclExportTimeoutSeconds:Number(byId('aclExportTimeout').value),includeSensitive:byId('includeSensitive').checked,migrationBundle:byId('migrationBundle').checked,bundleWebContent:byId('bundleWebContent').checked,bundleContentLimitGB:Number(byId('bundleContentLimit').value)};}
   function markChoicesDirty(){var invalid=document.querySelectorAll('#configBody [aria-invalid]');for(var i=0;i<invalid.length;i++){invalid[i].removeAttribute('aria-invalid');}preferencesDirty=true;byId('preferencesStatus').textContent='Unsaved choices';updateRevertButton();}
   function savedOptions(){return latestState&&latestState.collectionPreferences&&latestState.collectionPreferences.options||null;}
@@ -3259,6 +3261,21 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var requests=pendingRequests.slice();pendingRequests=[];
     for(var i=0;i<requests.length;i++){requests[i].onreadystatechange=null;requests[i].abort();}
   }
+  // Restart as administrator (elevate.go): Windows asks whether to allow
+  // it; once allowed, this copy closes and the new one opens its window.
+  // A No at Windows' prompt changes nothing and says so.
+  function adminButton(){var b=el('button','secondary-button admin-restart','Restart as administrator');b.type='button';b.setAttribute('data-elevate','');b.title='Opens the application again with administrator rights. Windows asks you to allow it first.';return b;}
+  function restartAsAdmin(done){done=done||function(){};
+    if(uiLifecycle!=='active'){return;}
+    notice('Windows is asking whether to allow the application to run as administrator. Choose Yes; this window then closes and the application opens again.',false);
+    quiesceInterface('restarting');
+    request('POST','/api/restart-admin',{},function(err,data){
+      if(err){uiLifecycle='active';notice(err,true);poll();done(err);return;}
+      if(data&&data.already){uiLifecycle='active';notice('The application already runs as administrator.',false);poll();done(null,true);return;}
+      uiLifecycle='closing';notice('Opening the application as administrator. This window closes.',false);done(null,true,'Opening as administrator…');
+    },true);
+  }
+  document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest&&ev.target.closest('[data-elevate]');if(!b){return;}ev.preventDefault();ev.stopPropagation();restartAsAdmin();},true);
   function showUpdateActionError(message,stopCopies){
     updateUiError=message;byId('updateStopCopiesButton').classList.toggle('hidden',!stopCopies);if(stopCopies){byId('updateInstallButton').classList.add('hidden');}
     byId('updateBanner').className='update-banner error';
@@ -3444,6 +3461,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // and the fix a button can do where the screen offers it (ctx.fixes).
   // The original message stays under it, so nothing is hidden.
   var errorCatalog=[
+    {re:/(?:run|start) (?:it|the application|this application) as (?:an )?administrator|application to run as administrator|needs administrator rights on this computer/i,title:'This needs administrator rights on this computer',text:'The application is not running as administrator. Restart as administrator opens it again with those rights after Windows asks you to allow it; replication jobs and agents keep running while it restarts.',fix:'elevate',fixText:'Restart as administrator',tour:'safety'},
     {re:/now exists on the Hyper-V host|already exists on this host|already on the Hyper-V host/i,title:'A VM of the new VM\'s name is already on the Hyper-V host',text:'Usually an earlier cutover of this VM made it. Clean up and cut over again checks it: if this application made it and it is off, it is removed with its checkpoint files (the copies are kept) and the VM is cut over. A VM this application did not make is never removed.',fix:'leftover',fixText:'Clean up and cut over again',tour:'plans'},
     {re:/of memory available and .* is given|Not enough memory in the system to start|not enough memory to start/i,title:'The Hyper-V host does not have the memory to start the new VM',text:'The cutover stops before anything changes while the host is short. Free memory on that host (move or shut down other VMs there) or give the VM less memory, then cut over again. A failure after creation leaves the new VM for Clean up and cut over again, and its copies do not sync meanwhile.',fix:'',fixText:'',tour:'plans'},
     {re:/vSphere will not let this VM be read while it runs/i,title:'This VM can be read only through VDDK or while it is off',text:'Its own files are encrypted (it has a virtual TPM), so vSphere refuses the export and the host locks the running disk. The buttons below copy it through VDDK or at its cutover.',fix:'',fixText:'',tour:'plans'},
@@ -3483,7 +3501,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function errorHelp(text,ctx){
     var e=errorExplain(text);if(!e){return null;}ctx=ctx||{};
     var box=el('div','err-help');box.setAttribute('data-err-kind',e.fix||'info');box.appendChild(el('strong','',e.title+'.'));box.appendChild(document.createTextNode(' '+e.text));
-    var run=e.fix&&ctx.fixes&&ctx.fixes[e.fix];if(run){var b=el('button','secondary-button err-fix',e.fixText);b.type='button';b.setAttribute('data-err-fix',e.fix);b.addEventListener('click',function(ev){ev.stopPropagation();run();});box.appendChild(b);}
+    var run=e.fix&&((ctx.fixes&&ctx.fixes[e.fix])||(e.fix==='elevate'&&function(){restartAsAdmin();}));if(run){var b=el('button','secondary-button err-fix',e.fixText);b.type='button';b.setAttribute('data-err-fix',e.fix);b.addEventListener('click',function(ev){ev.stopPropagation();run();});box.appendChild(b);}
     if(e.tour){var h=el('button','link-button err-tour','Help: '+(tourChapterNames[e.tour]||'feature tour'));h.type='button';h.setAttribute('data-err-tour',e.tour);h.title='Opens this chapter of the feature tour in your browser, beside this window';h.addEventListener('click',function(ev){ev.stopPropagation();openTourChapter(e.tour);});box.appendChild(h);}
     return box;
   }
@@ -3497,6 +3515,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // the rest under Details. ctx.fixes adds or replaces fix actions; ctx.after
   // runs once a fix button finished (a dialog closes, a list reloads).
   var msgFixes={
+    elevate:function(f,done){restartAsAdmin(done);},
     tool:function(f,done){showTool(f.tool||'environment');done(null,true);},
     hvconnect:function(f,done){
       request('POST','/api/hvremote/connect',{host:f.host,user:'',password:''},function(err){
@@ -7101,8 +7120,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderGdHere(here){
     var c=gdCtx(),key=[c.computer,c.admin,c.hv,c.inv?(c.inv.server||'1'):'',c.r.running?(c.r.port||44380):''].join('|');
     if(here.getAttribute('data-key')===key){return;}here.setAttribute('data-key',key);here.textContent='';
-    [['server','This computer',c.computer,'Open Discovery, This server'],['admin','Administrator',c.admin?'Yes':'No',c.admin?'This application is running as administrator':'Most steps need administrator rights: close it and start it with Run as administrator'],['movevms','Hyper-V host',c.hv?'Yes':'No','Open Move VMs, which runs on the Hyper-V host'],['environment','Inventory open',c.inv?(c.inv.server||'Yes'):'None','Open VMware and Hyper-V discovery'],['diskcopy','Receiving',c.r.running?'Yes, port '+(c.r.port||44380):'No','Open Receive and send disks']].forEach(function(p){var b=el('button','gd-fact');b.type='button';b.setAttribute('data-gd-fact',p[0]);b.title=p[3];b.appendChild(el('b','',p[1]+': '));b.appendChild(document.createTextNode(p[2]));
-      b.addEventListener('click',function(){if(p[0]==='admin'){notice(b.title,!(latestState&&latestState.isAdministrator));return;}showTool(p[0]);if(p[0]==='diskcopy'){setVmDiskRole('receive');}});here.appendChild(b);});
+    [['server','This computer',c.computer,'Open Discovery, This server'],['admin','Administrator',c.admin?'Yes':'No',c.admin?'This application is running as administrator':'Most steps need administrator rights here. Click to restart as administrator (Windows asks you to allow it).'],['movevms','Hyper-V host',c.hv?'Yes':'No','Open Move VMs, which runs on the Hyper-V host'],['environment','Inventory open',c.inv?(c.inv.server||'Yes'):'None','Open VMware and Hyper-V discovery'],['diskcopy','Receiving',c.r.running?'Yes, port '+(c.r.port||44380):'No','Open Receive and send disks']].forEach(function(p){var b=el('button','gd-fact');b.type='button';b.setAttribute('data-gd-fact',p[0]);b.title=p[3];b.appendChild(el('b','',p[1]+': '));b.appendChild(document.createTextNode(p[2]));
+      b.addEventListener('click',function(){if(p[0]==='admin'){if(latestState&&latestState.isAdministrator){notice(b.title,false);}else{restartAsAdmin();}return;}showTool(p[0]);if(p[0]==='diskcopy'){setVmDiskRole('receive');}});here.appendChild(b);});
   }
   // The steps box: built by New migration's How screen (nwGuideBox) for the
   // chosen source, target and way; renderGuide(false) refreshes its checks.
@@ -7863,7 +7882,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(saved){applySavedOptions(saved);byId('preferencesStatus').textContent='Saved choices restored';}
       }
     }
-    byId('serverName').textContent=state.computerName||'This server'; byId('adminState').textContent=state.isAdministrator?'Administrator':'Not elevated';byId('elevationBadge').textContent=state.isAdministrator?'Administrator':'Not running as administrator';byId('elevationBadge').classList.toggle('warn',!state.isAdministrator);byId('elevationBadge').title=state.isAdministrator?'The application runs with administrator rights on this computer.':'Some collections, restores and migrations need administrator rights. Start the application with Run as administrator.'; byId('powerShellState').textContent=state.powerShellVersion||'Available';
+    byId('serverName').textContent=state.computerName||'This server'; byId('adminState').textContent=state.isAdministrator?'Administrator':'Not elevated';byId('elevationBadge').textContent=state.isAdministrator?'Administrator':'Not running as administrator';byId('elevationBadge').classList.toggle('warn',!state.isAdministrator);byId('elevationBadge').title=state.isAdministrator?'The application runs with administrator rights on this computer.':'Reading this server, restoring, moving file shares to this computer, receiving and sending disks, and boot and firewall changes need administrator rights. Choose Restart as administrator.';byId('elevateButton').classList.toggle('hidden',!!state.isAdministrator); byId('powerShellState').textContent=state.powerShellVersion||'Available';
     setConfigDisabled(!!state.running); updateWorkflow(state);
     byId('statusTitle').textContent=state.phase||'Ready'; byId('statusMessage').textContent=state.message||'';
     var bn=byId('bundleNotice');bn.textContent=state.bundle||'';bn.className='restore-alert'+(state.bundleFailed?' danger':'')+(state.bundle?'':' hidden'); byId('currentStep').textContent=state.currentStep||'No active collector.';
@@ -8688,7 +8707,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var integrity=byId('restoreIntegrityNotice');integrity.textContent=scan.manifestMessage||'';integrity.className='restore-alert'+(scan.manifestVerified?' ok':'')+(scan.manifestMessage?'':' hidden');
     var rs=restoreState()||{},adminNote=byId('restoreAdminNotice');adminNote.classList.toggle('hidden',!!scan.isAdministrator);
     adminNote.textContent='';if(rs.live&&rs.target&&!scan.isAdministrator){adminNote.appendChild(el('strong','','The account used for '+rs.target+' is not an administrator there. '));adminNote.appendChild(document.createTextNode('Read and copy again with an administrator of the new server.'));}
-    else{adminNote.appendChild(el('strong','','Run the application as administrator to restore.'));adminNote.appendChild(document.createTextNode(' You can review the package, but restoring configuration needs administrator rights.'));}
+    else{adminNote.appendChild(el('strong','','Run the application as administrator to restore.'));adminNote.appendChild(document.createTextNode(' You can review the package, but restoring configuration needs administrator rights. '));adminNote.appendChild(adminButton());}
   }
   function renderRestoreProgress(r){
     var items=r.items||[],host=byId('restoreRunItems'),key=JSON.stringify(items);
@@ -9562,7 +9581,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function vmGroupPick(ids){return ids.filter(function(id){var vm=vmFind(id);return vm&&!vmMovedReason(vm)&&vmReadiness(vm).status!=='skip';});}
   function vmFind(id){var list=vmInventory?vmArr(vmInventory.vms):[];for(var i=0;i<list.length;i++){if(list[i].id===id){return list[i];}}return null;}
   function vmPower(vm){return {poweredOn:'On',poweredOff:'Off',suspended:'Suspended'}[vm.powerState]||vm.powerState||'';}
-  function vmSetStatus(id,text,error,data){var node=byId(id);node.textContent='';node.className='migrate-inline-status'+(error?' error':'');if(error&&(data&&(data.say||data.fix)||String(text||'').length>140)){node.appendChild(msgLine(data&&data.say?data:String(text||''),{key:'st:'+id}));return;}node.textContent=text||'';}
+  function vmSetStatus(id,text,error,data){var node=byId(id);node.textContent='';node.className='migrate-inline-status'+(error?' error':'');if(error&&(data&&(data.say||data.fix)||String(text||'').length>140||(errorExplain(text)||{}).fix==='elevate')){node.appendChild(msgLine(data&&data.say?data:String(text||''),{key:'st:'+id}));return;}node.textContent=text||'';}
   function vmComputer(){return (latestState&&latestState.computerName)||'';}
   function vmPost(path,body,statusId,done){
     if(vmBusy){return;}
@@ -14829,7 +14848,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' more are needed for growth and the page file.'));
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
-    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer were added to the copy and its boot entry is set for the next start only.'));}
+    if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer'+(vmArr(last.guestDrivers).length?' and '+vmArr(last.guestDrivers).length+' signed guest driver package(s) for this platform':'')+' were added to the copy and its boot entry is set for the next start only.'));}
     var ok=facts&&!vmArr(facts.blocks).length&&last.ok&&!st.lastError;
     var why='';
     if(!st.administrator){why='Starting from a copy changes this computer\'s boot settings, so the application must run as an administrator.';}

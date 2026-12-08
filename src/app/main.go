@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.28"
-	collectorVersion   = "3.5.28"
+	appVersion         = "3.5.29"
+	collectorVersion   = "3.5.29"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -407,26 +407,38 @@ func isAdministrator() bool {
 }
 
 func relaunchElevated() error {
+	_, err := relaunchElevatedWith("")
+	return err
+}
+
+// relaunchElevatedWith starts this program again through Windows' elevation
+// prompt with parameters. It returns once Windows started it, or with the
+// ShellExecute code when the prompt was refused (elevateRefusedText).
+func relaunchElevatedWith(parameters string) (uintptr, error) {
 	executablePath, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("could not determine executable path: %w", err)
+		return 0, fmt.Errorf("could not determine executable path: %w", err)
 	}
 	workingDirectory := filepath.Dir(executablePath)
+	var params uintptr
+	if parameters != "" {
+		params = uintptr(unsafe.Pointer(utf16Ptr(parameters)))
+	}
 	result, _, callErr := procShellExecuteW.Call(
 		0,
 		uintptr(unsafe.Pointer(utf16Ptr("runas"))),
 		uintptr(unsafe.Pointer(utf16Ptr(executablePath))),
-		0,
+		params,
 		uintptr(unsafe.Pointer(utf16Ptr(workingDirectory))),
 		swShowNormal,
 	)
 	if result <= 32 {
 		if callErr != nil && callErr != syscall.Errno(0) {
-			return fmt.Errorf("elevation request failed: %w", callErr)
+			return result, fmt.Errorf("elevation request failed: %w", callErr)
 		}
-		return fmt.Errorf("elevation was canceled or failed with ShellExecute result %d", result)
+		return result, fmt.Errorf("elevation was canceled or failed with ShellExecute result %d", result)
 	}
-	return nil
+	return result, nil
 }
 
 func chooseFolder(title string) (string, bool, error) {
@@ -2102,6 +2114,20 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
 		return
 	}
+	if reason := a.closeRefusal(); reason != "" {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": reason})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		a.stopServer()
+	}()
+}
+
+// closeRefusal says why the application cannot close now, or "" when it
+// can. Closing and Restart as administrator both ask it.
+func (a *application) closeRefusal() string {
 	a.mu.Lock()
 	running := a.state.Running
 	restoring := a.restore.status == "running"
@@ -2112,50 +2138,36 @@ func (a *application) handleShutdown(response http.ResponseWriter, request *http
 	failing := a.repl.failing
 	a.mu.Unlock()
 	if a.sqlBusy() {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."})
-		return
+		return "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."
 	}
 	if a.directoryFixBusy() {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."})
-		return
+		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
 	}
 	if a.dcBusy() {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."})
-		return
+		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
 	}
 	if running {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while collection is running. Cancel the collection first."})
-		return
+		return "The application cannot close while collection is running. Cancel the collection first."
 	}
 	if restoring {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a restore is running. Stop the restore and wait for the current item to finish."})
-		return
+		return "The application cannot close while a restore is running. Stop the restore and wait for the current item to finish."
 	}
 	if migrating {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a file migration step is running. Stop it first; a stopped copy continues where it left off next time."})
-		return
+		return "The application cannot close while a file migration step is running. Stop it first; a stopped copy continues where it left off next time."
 	}
 	if vmwareStep != "" {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a VMware step is running. Wait for it to finish, or stop it."})
-		return
+		return "The application cannot close while a VMware step is running. Wait for it to finish, or stop it."
 	}
 	if converting {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while a disk conversion is running. Stop it first; a stopped conversion continues where it left off next time."})
-		return
+		return "The application cannot close while a disk conversion is running. Stop it first; a stopped conversion continues where it left off next time."
 	}
 	if pushing {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while it installs replication agents. Stop after this server, then close. Replication jobs keep running on the servers either way."})
-		return
+		return "The application cannot close while it installs replication agents. Stop after this server, then close. Replication jobs keep running on the servers either way."
 	}
 	if failing {
-		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."})
-		return
+		return "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"ok": true})
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		a.stopServer()
-	}()
+	return ""
 }
 
 func (a *application) closeLauncherLog() {
@@ -2709,6 +2721,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/update/channel", a.handleUpdateChannel)
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
+	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)
 
 	a.server = &http.Server{
 		Handler:           mux,
@@ -2748,10 +2761,20 @@ func main() {
 	_ = binaryIdentityMarker
 
 	if !isAdministrator() {
-		if err := relaunchElevated(); err != nil {
-			messageBox("Administrator rights are required.\r\n\r\n"+err.Error(), displayName, mbOK|mbIconError)
+		// Say why administrator rights are needed and let the person ask
+		// Windows again, instead of closing after one refused prompt.
+		for {
+			code, err := relaunchElevatedWith(strings.Join(os.Args[1:], " "))
+			if err == nil {
+				return
+			}
+			if messageBox(elevateStartupText(elevateRefusedText(code, err)), displayName, mbRetryCancel|mbIconWarning) != idRetry {
+				return
+			}
 		}
-		return
+	}
+	if pid := elevateWaitPID(os.Args[1:]); pid != 0 {
+		waitForProcessExit(pid, 60*time.Second)
 	}
 
 	app, err := newApplication()
