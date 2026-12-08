@@ -1,0 +1,259 @@
+param(
+    [Parameter(Mandatory = $true)][string]$Target,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall')][string]$Mode,
+    [string]$AgentPath = '',
+    [ValidateRange(1024, 65535)][int]$Port = 44390,
+    [Parameter(Mandatory = $true)][string]$AgentFolder,
+    [Parameter(Mandatory = $true)][string]$AgentExe,
+    [switch]$InputFromStdin
+)
+
+# Installs or removes the replication agent on another Windows server from
+# the console (2026-12-08, owner: "i'd like to have the remote agent push
+# reinstated and hopefully in a way it won't trigger sentinel one";
+# AGENTS rule 123).
+# Only PowerShell remoting (WinRM, Kerberos by DNS name on a domain-joined
+# computer) is used. The agent program is sent inside the remoting session
+# in chunks to a staging folder protected to SYSTEM and Administrators,
+# its SHA-256 is checked there and, when this copy is Authenticode signed,
+# the server's copy must carry a valid signature from the same
+# certificate. The server then runs the agent's own local setup
+# (--agent-install, or --agent-uninstall), which copies it to Program Files
+# and creates the service through that server's own service manager, so
+# no administrative share, remote service manager, WMI process start,
+# scheduled task, credential delegation or encoded command is used, and no
+# TrustedHosts setting is changed. The staging folder is always removed.
+# The account arrives as one JSON line on standard input {"user","password"},
+# never on a command line. An empty account uses this Windows account.
+# The agent key goes back only on the line starting @@AGENT@@, which the
+# application reads and never logs.
+# Compatible with Windows PowerShell 3.0 and later.
+
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+
+# Kerberos only (AGENTS rule 185): an address signs in with NTLM, which
+# endpoint protection reports as pass the hash.
+function Get-KerberosRemoting([string]$Computer) {
+    $joined = $false
+    try { $joined = [bool](Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+    $bare = $Computer.Trim().Trim('[', ']')
+    if (-not $joined -or $bare -eq 'localhost' -or $bare -eq $env:COMPUTERNAME) { return @{} }
+    $parsed = $null
+    if ([System.Net.IPAddress]::TryParse($bare, [ref]$parsed)) {
+        throw ('Type the DNS name of ' + $Computer + ' instead of its address: Windows signs in to an address with NTLM, which endpoint protection reports as lateral movement.')
+    }
+    return @{ Authentication = 'Kerberos' }
+}
+
+function Write-Line { param([string]$Text) [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }
+function Write-Log { param([string]$Message) Write-Line $Message }
+function New-Credential {
+    param([string]$User, [string]$Password)
+    if (-not $User) { return $null }
+    $secure = New-Object System.Security.SecureString
+    foreach ($character in $Password.ToCharArray()) { $secure.AppendChar($character) }
+    $secure.MakeReadOnly()
+    return New-Object System.Management.Automation.PSCredential($User, $secure)
+}
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try { return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream))).Replace('-', '') }
+    finally { $stream.Dispose() }
+}
+
+if ($Target -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$') { Write-Line 'The server name is not valid.'; exit 3 }
+if ($AgentFolder -notmatch '^[A-Za-z0-9 ]{1,100}$' -or $AgentExe -notmatch '^[A-Za-z0-9.\-]{1,60}\.exe$') { Write-Line 'The agent names are not valid.'; exit 3 }
+if ($Mode -eq 'Install' -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
+
+# Runs on the server: checks the account and makes the staging folder.
+$prepare = {
+    param([string]$RunId)
+    $ErrorActionPreference = 'Stop'
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $admin = (New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $run = ''
+    if ($RunId -and $admin) {
+        $base = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Agent-Setup'
+        if (-not (Test-Path -LiteralPath $base)) {
+            $security = New-Object System.Security.AccessControl.DirectorySecurity
+            $security.SetAccessRuleProtection($true, $false)
+            foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+                $owner = New-Object System.Security.Principal.SecurityIdentifier($sid)
+                $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($owner, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+            }
+            $parent = Split-Path -Path $base -Parent
+            if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            [void][System.IO.Directory]::CreateDirectory($base, $security)
+        }
+        $run = Join-Path $base $RunId
+        if (Test-Path -LiteralPath $run) { throw 'The staging folder already exists on the server.' }
+        New-Item -ItemType Directory -Path $run -Force | Out-Null
+    }
+    return @{
+        computer = [string]$env:COMPUTERNAME
+        admin = [bool]$admin
+        is64 = [Environment]::Is64BitOperatingSystem
+        programFiles = [string]$env:ProgramFiles
+        run = $run
+    }
+}
+
+$append = {
+    param([string]$Path, [byte[]]$Bytes)
+    $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
+}
+
+# Checks the copy, then runs the agent's own local setup on the server.
+$install = {
+    param([string]$Path, [string]$Hash, [string]$Signer, [int]$Port)
+    $ErrorActionPreference = 'Stop'
+    $stream = [IO.File]::OpenRead($Path)
+    try { $found = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream))).Replace('-', '') }
+    finally { $stream.Dispose() }
+    if ($found -ne $Hash) { throw 'The agent program arrived damaged (its SHA-256 differs). Nothing was installed.' }
+    if ($Signer) {
+        $signature = Get-AuthenticodeSignature -FilePath $Path
+        if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $Signer) {
+            throw ('The agent program''s signature does not check out on the server (' + [string]$signature.Status + '). Nothing was installed.')
+        }
+    }
+    $folder = Split-Path -Path $Path -Parent
+    $out = Join-Path $folder 'setup-output.txt'
+    $err = Join-Path $folder 'setup-errors.txt'
+    $process = Start-Process -FilePath $Path -ArgumentList @('--agent-install', '--port', [string]$Port) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $text = ''
+    if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
+    $errors = ''
+    if (Test-Path -LiteralPath $err) { $errors = [IO.File]::ReadAllText($err) }
+    return @{ exit = [int]$process.ExitCode; text = $text; errors = $errors }
+}
+
+$uninstall = {
+    param([string]$Folder, [string]$Exe)
+    $ErrorActionPreference = 'Stop'
+    $program = Join-Path (Join-Path $env:ProgramFiles $Folder) $Exe
+    if (-not (Test-Path -LiteralPath $program)) { return @{ exit = 0; text = 'The agent is not installed.'; errors = ''; removed = $true } }
+    $base = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Agent-Setup'
+    if (-not (Test-Path -LiteralPath $base)) { New-Item -ItemType Directory -Path $base -Force | Out-Null }
+    $out = Join-Path $base ('uninstall-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $process = Start-Process -FilePath $program -ArgumentList @('--agent-uninstall') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError ($out + '.err')
+    $text = ''
+    if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
+    if (Test-Path -LiteralPath ($out + '.err')) { $text += [IO.File]::ReadAllText($out + '.err') }
+    Remove-Item -LiteralPath $out, ($out + '.err') -Force -ErrorAction SilentlyContinue
+    $removed = $false
+    if ($process.ExitCode -eq 0) {
+        $dir = Split-Path -Path $program -Parent
+        for ($attempt = 0; $attempt -lt 10 -and -not $removed; $attempt++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            $removed = -not (Test-Path -LiteralPath $dir)
+            if (-not $removed) { Start-Sleep -Seconds 2 }
+        }
+    }
+    return @{ exit = [int]$process.ExitCode; text = $text; errors = ''; removed = $removed }
+}
+
+$cleanup = {
+    param([string]$Run)
+    if ($Run -and (Test-Path -LiteralPath $Run)) { Remove-Item -LiteralPath $Run -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$session = $null
+$run = ''
+$code = 0
+try {
+    $inputs = @{ user = ''; password = '' }
+    if ($InputFromStdin) {
+        $line = [Console]::In.ReadLine()
+        if ($line) {
+            $parsed = ConvertFrom-Json -InputObject $line
+            $inputs.user = [string]$parsed.user
+            $inputs.password = [string]$parsed.password
+            $parsed = $null
+        }
+        $line = $null
+    }
+    $credential = New-Credential $inputs.user $inputs.password
+    $label = 'this Windows account'
+    if ($credential) { $label = $inputs.user }
+    $inputs = $null
+
+    Write-Log ($Target + ': connecting through PowerShell remoting as ' + $label + '.')
+    $sessionArguments = @{ ComputerName = $Target; ErrorAction = 'Stop' }
+    $kerberos = Get-KerberosRemoting $Target
+    foreach ($key in $kerberos.Keys) { $sessionArguments[$key] = $kerberos[$key] }
+    if ($credential) { $sessionArguments['Credential'] = $credential }
+    $session = New-PSSession @sessionArguments
+
+    $runId = ''
+    if ($Mode -eq 'Install') { $runId = [guid]::NewGuid().ToString('N') }
+    $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId) -ErrorAction Stop
+    if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. Installing the agent needs an administrator account there.') }
+    if (-not $info.is64) { throw ($Target + ' runs 32-bit Windows; the agent needs 64-bit Windows.') }
+    $run = [string]$info.run
+
+    if ($Mode -eq 'Uninstall') {
+        Write-Log ($Target + ': removing the agent.')
+        $result = Invoke-Command -Session $session -ScriptBlock $uninstall -ArgumentList @($AgentFolder, $AgentExe) -ErrorAction Stop
+        if ([int]$result.exit -ne 0) { throw ('The agent was not removed: ' + ([string]$result.text).Trim()) }
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; removed = [bool]$result.removed; computer = [string]$info.computer }))
+        exit 0
+    }
+
+    $hash = Get-Sha256 $AgentPath
+    $signer = ''
+    $local = Get-AuthenticodeSignature -FilePath $AgentPath
+    if ($local.Status -eq 'Valid' -and $local.SignerCertificate) { $signer = [string]$local.SignerCertificate.Thumbprint }
+    $remotePath = Join-Path $run $AgentExe
+    $total = (Get-Item -LiteralPath $AgentPath).Length
+    Write-Log ($Target + ': sending the agent (' + [math]::Round($total / 1MB, 1) + ' MB) inside the remoting session.')
+    $reader = [IO.File]::OpenRead($AgentPath)
+    try {
+        $buffer = New-Object byte[] (4MB)
+        $sent = [long]0
+        $lastShown = -1
+        while (($read = $reader.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $chunk = $buffer
+            if ($read -lt $buffer.Length) { $chunk = New-Object byte[] $read; [Array]::Copy($buffer, $chunk, $read) }
+            Invoke-Command -Session $session -ScriptBlock $append -ArgumentList @($remotePath, $chunk) -ErrorAction Stop
+            $sent += $read
+            $percent = [int](100 * $sent / [math]::Max(1, $total))
+            if ($percent -ge $lastShown + 25) { Write-Log ($Target + ': sent ' + $percent + '%.'); $lastShown = $percent }
+        }
+    }
+    finally { $reader.Dispose() }
+
+    Write-Log ($Target + ': checking the copy and running the agent''s setup on the server.')
+    $result = Invoke-Command -Session $session -ScriptBlock $install -ArgumentList @($remotePath, $hash, $signer, $Port) -ErrorAction Stop
+    $text = [string]$result.text
+    if ([int]$result.exit -ne 0) {
+        $why = ([string]$result.errors).Trim()
+        if (-not $why) { $why = 'setup ended with exit code ' + [int]$result.exit }
+        throw ('The agent was not installed: ' + $why)
+    }
+    $agentKey = ''
+    $thumbprint = ''
+    foreach ($row in ($text -split "`r?`n")) {
+        if ($row -match '^\s*Agent key:\s*(\S+)\s*$') { $agentKey = $Matches[1] }
+        elseif ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $thumbprint = $Matches[1] }
+    }
+    $text = $null
+    if (-not $agentKey -or -not $thumbprint) { throw 'The agent setup finished but did not report its key and certificate thumbprint.' }
+    Write-Log ($Target + ': the agent service is installed and running.')
+    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer }))
+    $agentKey = $null
+}
+catch {
+    $message = $_.Exception.Message
+    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $false; error = [string]$message }))
+    $code = 1
+}
+finally {
+    if ($session) {
+        if ($run) { try { Invoke-Command -Session $session -ScriptBlock $cleanup -ArgumentList @($run) -ErrorAction SilentlyContinue } catch { } }
+        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+    }
+}
+exit $code
