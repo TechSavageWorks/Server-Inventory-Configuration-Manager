@@ -851,6 +851,9 @@ func (m *connManager) sanApply(ctx context.Context, req connRequest) connAnswer 
 		return connAnswer{Error: replSSHScrub(err.Error(), password)}
 	}
 	defer sanClose(array)
+	if join, err = sanFillJoinInitiator(snap, join); err != nil {
+		return connAnswer{Error: err.Error()}
+	}
 	adapter, _ := sanAdapterByID(a.Vendor)
 	if req.Hash == "" {
 		steps, err := sanPlanJoinWith(snap, join, adapter.Caps)
