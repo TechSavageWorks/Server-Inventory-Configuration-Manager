@@ -175,14 +175,12 @@ func hvBuildCompareJudge(plan hvBuildPlan, facts []hvBuildCompareFact) ([]string
 			out = append(out, hvBuildCompareFinding{Kind: "cpu", Node: f.Computer, Blocks: false,
 				Text: hvBuildCmpName(f.Computer) + " has " + f.CPU + "; " + others(f) + " on " + cpuWant + ". This doesn't block the join, but VMs need processor compatibility mode (set while each VM is off) to live migrate between different processors."})
 		}
-		virtWant, virtOdd := hvBuildOddOut(readable, members, func(f hvBuildCompareFact) string {
+		// Virtualization is judged against what Hyper-V needs, never the
+		// majority: a member with it off must not make a healthy node odd.
+		for _, f := range readable {
 			if f.SLAT && f.VTX {
-				return "on"
+				continue
 			}
-			return "off"
-		})
-		_ = virtWant
-		for _, f := range virtOdd {
 			out = append(out, hvBuildCompareFinding{Kind: "virt", Node: f.Computer, Blocks: true,
 				Text: hvBuildCmpName(f.Computer) + " does not report processor virtualization fully on (second level address translation " + hvBoolWord(f.SLAT) + ", virtualization in firmware " + hvBoolWord(f.VTX) + "). This blocks the join: Hyper-V cannot run VMs the same way there. Turn on Virtualization Technology in its BIOS setup (iDRAC or iLO, System BIOS > Processor Settings), restart it, then preview Compare again."})
 		}

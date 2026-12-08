@@ -1257,9 +1257,10 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 	a.mu.Lock()
 	planPointer := a.hvBuild.plan
 	user, password, keys := a.hvBuild.user, a.hvBuild.password, a.hvBuildKeysLocked()
-	var previous *hvBuildStepResult
+	var previous, compare *hvBuildStepResult
 	if a.hvBuild.results != nil {
 		previous = a.hvBuild.results[input.Step]
+		compare = a.hvBuild.results["compare"]
 	}
 	a.mu.Unlock()
 	if planPointer == nil {
@@ -1291,6 +1292,12 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		if time.Since(previous.At) > 30*time.Minute {
 			hvBuildFail(response, http.StatusBadRequest, "The preview is more than 30 minutes old. Preview the step again.")
 			return
+		}
+		if step.ID == "validate" {
+			if blockers := hvBuildCompareBlockers(hvBuildCompareFindingsAt(compare, revision)); len(blockers) > 0 {
+				hvBuildFail(response, http.StatusBadRequest, "Validate is waiting on Compare: "+blockers[0].Text)
+				return
+			}
 		}
 		approved = map[string]string{}
 		for computer, hash := range previous.Approved {
@@ -2220,4 +2227,19 @@ func hvBuildCopyUpdate(computer, pkg, user, password string) (func(), error) {
 		return func() {}, fmt.Errorf("could not copy the update package to %s: %v", computer, err)
 	}
 	return remove, nil
+}
+
+// hvBuildCompareFindingsAt returns a Compare result's findings when it was
+// read at this plan revision; a stale or missing Compare has none.
+func hvBuildCompareFindingsAt(compare *hvBuildStepResult, revision string) []hvBuildCompareFinding {
+	if compare == nil || compare.Revision != revision {
+		return nil
+	}
+	var out []hvBuildCompareFinding
+	for _, run := range compare.Runs {
+		if run.Output != nil {
+			out = append(out, run.Output.Findings...)
+		}
+	}
+	return out
 }

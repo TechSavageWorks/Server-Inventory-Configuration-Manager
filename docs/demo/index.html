@@ -6280,7 +6280,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(step.missing&&!hbDirty){li.appendChild(el('div','migrate-detail warning',step.missing));}
       if(s.live&&s.live.step===step.id){li.appendChild(hbLiveBox(s.live));}
       var row=el('div','hb-actions'),pv=hbButton(hbDirty?'Save and preview':'Preview','',function(){hbPreview(step.id);});pv.setAttribute('data-hb-preview',step.id);pv.disabled=locked||(!!step.missing&&!hbDirty);row.appendChild(pv);
-      var ok=!!(result&&result.mode==='preview'&&result.approvable&&result.revision===s.revision&&!hbDirty);
+      var ok=!!(result&&result.mode==='preview'&&result.approvable&&result.revision===s.revision&&!hbDirty&&!(step.id==='validate'&&hbCompareBlock(s)));
       var ap=hbButton('Approve and apply\u2026','',function(){hbApply(step,result,s);},'primary-button');ap.setAttribute('data-hb-apply',step.id);ap.disabled=locked||!ok;row.appendChild(ap);
       var vf=hbButton(s.verifying&&s.verifyStep===step.id?'Verifying\u2026':'Verify','',function(){if(hbCheckGated(s,step.id)){hbVerify(step.id);}else{hbPreview(step.id);}});vf.setAttribute('data-hb-verify',step.id);vf.disabled=!!s.verifying||!!(s.live);if(!hbCheckGated(s,step.id)){vf.title='No built-in check covers this step, so Verify reads the computers again and shows whether the step is done. It changes nothing.';}row.appendChild(vf);
       if(result&&result.reportPath){row.appendChild(hbButton('Open validation report','',function(){request('POST','/api/open',{kind:'hvbuildreport'},function(err){if(err){notice(err,true);}});}));}
