@@ -14544,8 +14544,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
 
     byId('rpButtonsReason').textContent=reasons.join(' ');byId('rpButtonsReason').classList.toggle('hidden',!reasons.length);
     byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpClear').disabled=rpBusy||!j;byId('rpLogButton').disabled=rpBusy||!j;
-    byId('rpCutover').disabled=rpBusy||!j||done||busy||!st.rounds||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
-    byId('rpCutOpen').disabled=rpBusy||!j||done||busy||!st.rounds;byId('rpCutOpen').title=!j?'':(done?'This job is cut over.':(busy?'This job is cutting over now.':(!st.rounds?'Cutover is off until the first round has finished.':'')));
+    var lvPl=j?rpLivePlan():null,lvCv=vs.state&&vs.state.cutover,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
+      resume=!!(done&&lvPl&&!(lvMine&&(lvCv.done||lvCv.running))),cutDone=done&&!resume;
+    byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!!(lvMine&&lvCv.running);byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!st.rounds?'Cutover is off until the first round has finished.':'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+j.spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!j.spec.cutoverAt&&!busy);byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
     byId('rpDelete').disabled=rpBusy||!j||busy;byId('rpReceiverLog').disabled=rpBusy;

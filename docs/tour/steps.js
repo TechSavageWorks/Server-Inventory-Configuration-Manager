@@ -894,11 +894,6 @@ window.TOUR_STEPS = [
       "Folds away once agents are paired. Open the Windows or Linux instructions and run setup on the source server. Add the existing agent here with its key and certificate thumbprint. Remote installation is disabled."
      ],
      [
-      "#rpReceiverLink",
-      "Only sources get the agent",
-      "The new machine runs a receiver instead: on a Hyper-V host, or receiver media on HyperCore, Nutanix, Proxmox or a physical server."
-     ],
-     [
       "#rpSummary [data-rp-filter=\"alerts\"]",
       "Alerts",
       "Open alerts show above the list: a recovery point older than its limit, three failed rounds in a row or a rolled-back cutover. Agents also write them to the Application event log."
