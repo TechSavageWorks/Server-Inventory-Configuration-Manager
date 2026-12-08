@@ -693,7 +693,8 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 		}
 		out.Volumes[v.Name] = use
 	}
-	incomplete := ""
+	incomplete, conflicted := "", ""
+	var conflicts []string
 	ref, haveRef := sanReferenceHost(snap, ctx.Reference)
 	if !haveRef && len(ctx.Members) > 0 {
 		ref, haveRef = sanHostByNames(snap, ctx.Members)
@@ -701,6 +702,10 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 	if haveRef {
 		out.ClusterHost, out.ClusterGroup = ref.Name, ref.Group
 		access := sanEffectiveAccess(snap, ref)
+		if conflicts = sanOwnMapConflicts(snap, ref); len(conflicts) > 0 {
+			conflicted = "The existing nodes' host sees a volume two different ways: " + strings.Join(conflicts, "; ") + ". Fix that on the array's own console first; this app never copies an unclear mapping and never changes or removes an existing one."
+			out.Notes = append(out.Notes, conflicted)
+		}
 		for _, key := range sanSortedKeys(access) {
 			a := access[key]
 			mp := a.Mapping
@@ -715,7 +720,7 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 			}
 			use.Via = a.Via()
 			out.Volumes[mp.Volume] = use
-			if a.Via() == "both" {
+			if a.Via() == "both" && len(conflicts) == 0 {
 				out.Notes = append(out.Notes, fmt.Sprintf("%s is mapped to %s directly and through group %s. That is harmless duplication; removing the host's own map is optional, and the group map must stay.", mp.Volume, ref.Name, a.Group))
 			}
 		}
@@ -730,7 +735,7 @@ func sanAnalyze(snap sanSnapshot, ctx sanContext) sanAnalysis {
 	}
 	adapter, _ := sanAdapterByID(snap.Vendor)
 	for _, n := range ctx.Nodes {
-		out.Nodes = append(out.Nodes, sanJudgeNodeLine(snap, adapter, ref, haveRef, ctx, n, out.Blocked, incomplete))
+		out.Nodes = append(out.Nodes, sanJudgeNodeLine(snap, adapter, ref, haveRef, ctx, n, vmNonEmpty(out.Blocked, conflicted), incomplete))
 	}
 	return out
 }

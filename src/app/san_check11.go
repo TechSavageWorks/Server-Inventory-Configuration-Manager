@@ -188,6 +188,11 @@ func sanJudgeNodeWith(snap sanSnapshot, label string, node hvBuildNode, initiato
 		return result
 	}
 	fails, warns := []string{}, []string{}
+	for _, c := range sanOwnMapConflicts(snap, ref) {
+		// The existing nodes' own access is unclear: no copy of it can be
+		// judged right until the array says one thing.
+		fails = append(fails, c)
+	}
 	for _, id := range initiators {
 		var init *sanInitiator
 		for i := range snap.Initiators {

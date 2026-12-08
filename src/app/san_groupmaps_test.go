@@ -209,3 +209,21 @@ func TestSANCardTreatsAReferenceOnlyHostMapAsNotRequired(t *testing.T) {
 		t.Fatalf("a different group volume mapping must still block: %+v", an.Nodes[0])
 	}
 }
+
+// When the existing nodes' host reaches a volume through its group and its
+// own map, and the two differ, the group map is no safe baseline: the card
+// blocks the joining node, says so instead of "harmless duplication", and
+// check 11 fails.
+func TestSANReferenceOwnMapThatDiffersFromItsGroupMapBlocks(t *testing.T) {
+	snap := sanJoinedHost03(sanGoldenME4())
+	snap.Mappings = append(snap.Mappings, sanMapping{Volume: "HV-CSV01", Kind: "host", Target: "HV-HOST01", LUN: 7, Access: "read-write", Ports: "0,1"})
+	an := sanAnalyze(snap, sanGoldenContext())
+	notes := strings.Join(an.Notes, " ")
+	if an.Nodes[0].State != "blocked" || !strings.Contains(an.Nodes[0].Why, "two different ways") || strings.Contains(notes, "harmless duplication") {
+		t.Fatalf("card = %+v notes %v", an.Nodes[0], an.Notes)
+	}
+	r := sanGroupCheck(t, snap, sanCheckSource{}, nil)
+	if r.Status != hvCheckFail || !strings.Contains(r.Actual+strings.Join(r.Evidence, " "), "own map gives HV-CSV01 as LUN 7") {
+		t.Fatalf("check 11 = %+v", r)
+	}
+}

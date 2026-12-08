@@ -738,6 +738,41 @@ func sanEffectiveAccess(snap sanSnapshot, host sanHost) map[string]sanAccess {
 	return out
 }
 
+// sanOwnMapConflicts lists each volume a host reaches through its group and
+// through its own (host or initiator) mapping where the two differ in LUN,
+// access or ports. Only an identical own map is harmless duplication; a
+// differing one makes the group map no safe baseline to copy from.
+func sanOwnMapConflicts(snap sanSnapshot, host sanHost) []string {
+	if host.Group == "" {
+		return nil
+	}
+	groupMap := map[string]sanMapping{}
+	for _, mp := range snap.Mappings {
+		if mp.Kind == "group" && strings.EqualFold(mp.Target, host.Group) {
+			groupMap[strings.ToLower(mp.Volume)] = mp
+		}
+	}
+	var out []string
+	for _, mp := range snap.Mappings {
+		own := mp.Kind == "host" && strings.EqualFold(mp.Target, host.Name)
+		if mp.Kind == "initiator" {
+			for _, i := range host.Initiators {
+				if strings.EqualFold(mp.Target, i) || strings.EqualFold(mp.Target, sanNickname(snap, i)) {
+					own = true
+				}
+			}
+		}
+		g, ok := groupMap[strings.ToLower(mp.Volume)]
+		if !own || !ok {
+			continue
+		}
+		if g.LUN != mp.LUN || g.Access != mp.Access || !strings.EqualFold(g.Ports, mp.Ports) {
+			out = append(out, fmt.Sprintf("%s's own map gives %s, but group %s gives %s", host.Name, sanMappingText(mp), host.Group, sanMappingText(g)))
+		}
+	}
+	return out
+}
+
 func sanNickname(snap sanSnapshot, id string) string {
 	for _, i := range snap.Initiators {
 		if strings.EqualFold(i.ID, id) {
