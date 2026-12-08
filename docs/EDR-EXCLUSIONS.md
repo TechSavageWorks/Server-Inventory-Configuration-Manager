@@ -38,18 +38,30 @@ A test (`TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies`) fails the
 build if agent code starts PowerShell or uses `Win32_ShadowCopy`, `vssadmin`,
 `DeleteSnapshots`, `wmic` or `-EncodedCommand`.
 
-## Local setup only
+## Push install through PowerShell remoting
 
-Remote agent service installation is disabled. The console no longer copies
-an agent through an administrative share or creates a service through remote
-SCM, and it refuses Linux agent installation over SSH. The former push API
-returns a refusal before reading hosts or credentials. Set up the signed
-Windows agent or the Linux release agent locally on its source server, then
-use **Replicate servers > Add an existing agent** with the key and certificate
-thumbprint printed by setup. Existing agents, jobs and their saved logs are
-kept. This change removes the remote service creation pattern; it does not
-claim that endpoint protection can never flag whole-disk reads or network
-transfers.
+**Install agents** (Replicate servers, All jobs and servers, New migration)
+installs the agent on Windows servers from the console without touching
+the administrative share or the remote service manager, the pattern
+SentinelOne flagged in 3.2.33. The console runs the signed
+`Install-ReplicationAgent.ps1` with `-ExecutionPolicy RemoteSigned`. It opens
+a PowerShell remoting (WinRM) session to the server by its DNS name with
+Kerberos (never an IP address, which would sign in with NTLM). It sends the
+signed agent inside that session to
+`%ProgramData%\Server Inventory and Migration Manager\Agent-Setup\<run>`
+(protected to SYSTEM and Administrators) and checks its SHA-256 and
+Authenticode signature there. The server then runs the agent's own local
+setup, `SIMM-Agent.exe --agent-install`, which creates the service through
+that server's own service manager. The staging folder is always removed.
+**Remove** runs `--agent-uninstall` the same way.
+
+No administrative share, remote SCM, WMI process start, scheduled task,
+CredSSP, encoded command or TrustedHosts change is used. On the server,
+EDR sees `wsmprovhost.exe` start `SIMM-Agent.exe --agent-install`, which
+installs the service. Linux servers are installed over SSH (pinned host
+key, `sudo -S`). Local setup still works:
+copy the EXE, run `--agent-install` as administrator, then **Add an
+existing agent**.
 
 ## Signing
 
@@ -59,7 +71,7 @@ signing does not happen (see `CODE_SIGNING.md`).
 | File | Where it runs | Signed |
 | --- | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | Admin computer (console), Hyper-V hosts, migration targets | Authenticode, timestamped |
-| `SIMM-Agent.exe` in `C:\Program Files\Server Inventory and Migration Manager Agent\` | Each Windows server being replicated | Same file as the console EXE, copied by local `--agent-install`; same signature and SHA-256 as the release |
+| `SIMM-Agent.exe` in `C:\Program Files\Server Inventory and Migration Manager Agent\` | Each Windows server being replicated | Same file as the console EXE, copied by push install (PowerShell remoting) or local `--agent-install`; same signature and SHA-256 as the release |
 | `X:\Receiver\` on receiver media | New VM or server booted from the ISO | Same EXE; Windows PE itself comes from your own Windows ADK |
 | PowerShell scripts the console writes to disk and runs (restore, file share migration, guest preparation, receiver media, Hyper-V read and copy, disk fix-ups) | Admin computer or the server the console runs on | Authenticode-signed at release (3.2.34 and later) |
 | `Export-ServerInventory.ps1`, `Run-Inventory.ps1` (inventory collection) | Computer being inventoried | Not signed: their exact bytes are the protected baseline |
@@ -496,6 +508,10 @@ installed in the new VM or on the DNS server.
 The application reaches every other server by its DNS name, so Windows signs in with Kerberos. An IP address is turned into the server's DNS name (only when that name points back to the same address); automatic role detection and the check before a cutover never fall back to an address, and on a domain-joined computer Other servers and the SQL Server and DC check refuse an address. SentinelOne reports NTLM network sign-ins as "Lateral movement: Pass-The-Hash". The collector that Other servers runs inside a server no longer starts `winrm.cmd` (cmd.exe and cscript.exe) and no longer compiles a helper DLL in the user's temp folder.
 
 Backup products that sign in to guests with a stored account (for example Acronis application-aware backup of Hyper-V or VMware VMs, which pushes a helper into the guest's temp folder and runs it through WMI with cmd.exe and cscript.exe) raise the same alerts from the Hyper-V host; they are not this application.
+
+## Installing the WebView2 Runtime
+
+On a server with no Edge, no Chrome and no Microsoft WebView2 Runtime, the application asks whether to install the runtime. Only after Yes does it download Microsoft's bootstrapper (`MicrosoftEdgeWebview2Setup-<random>.exe`, from go.microsoft.com and Microsoft's download servers only) into `%LOCALAPPDATA%\Server Inventory Configuration Manager\Runtime\WebView2-Setup`, or use an installer the operator chose, and runs it with `/install` only when its Authenticode signature is valid and signed by Microsoft Corporation. The folder is removed afterwards. Nothing else is installed or changed.
 
 ## Exclusions
 
