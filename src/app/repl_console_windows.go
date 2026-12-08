@@ -268,7 +268,7 @@ func (a *application) replPushOne(ctx context.Context, host, user, password stri
 	if err != nil {
 		return err
 	}
-	_, err = a.replRegister(ctx, host, replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
+	_, err = a.replRegister(ctx, replRegisterHost(reply, host), replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
 	return err
 }

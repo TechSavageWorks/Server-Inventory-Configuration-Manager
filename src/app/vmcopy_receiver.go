@@ -617,7 +617,8 @@ retry:
 		if old := r.sessions[id]; old != nil && old.mu.TryLock() {
 			own := body.Owner != "" && body.Owner == old.owner
 			if own && old.rescanning && body.Rescan && !raw && old.progress.Size == body.Size &&
-				old.sink.State() != nil && old.sink.State().ChunkSize == body.ChunkSize {
+				old.sink.State() != nil && old.sink.State().ChunkSize == body.ChunkSize &&
+				strings.EqualFold(old.sink.State().Source, body.Source) {
 				// The same job opened its disk again while its compare still
 				// runs (its last round was stopped): it joins that compare
 				// instead of starting a new one from the beginning, which on

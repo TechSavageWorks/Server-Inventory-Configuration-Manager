@@ -303,7 +303,7 @@ try {
         $result = $null
         if (-not $agentKey -or -not $thumbprint) { throw 'The agent was paired but did not report its key and certificate thumbprint.' }
         Write-Log ($Target + ': the agent has a new key for this console. A console that used its old key must pair it again.')
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $agentPort; paired = $true; version = [string]$found.version }))
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $agentPort; paired = $true; version = [string]$found.version }))
         $agentKey = $null
         exit 0
     }
@@ -376,7 +376,7 @@ try {
     $text = $null
     if (-not $agentKey -or -not $thumbprint) { throw 'The agent setup finished but did not report its key and certificate thumbprint.' }
     Write-Log ($Target + ': the agent service is installed and running.')
-    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $Port }))
+    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $Port }))
     $agentKey = $null
 }
 catch {

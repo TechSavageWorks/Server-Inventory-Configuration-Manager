@@ -196,3 +196,31 @@ func TestTheSameJobJoinsACompareAlreadyRunning(t *testing.T) {
 		t.Fatalf("session %q polls %d hashes %d", sink.session, polls, len(state.Hashes))
 	}
 }
+
+func TestAnotherSourceNeverJoinsARunningCompare(t *testing.T) {
+	folder := t.TempDir()
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: folder}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	local := &vmLocalSink{target: filepath.Join(folder, "server-disk0.vhdx")}
+	if _, _, err := local.Open("source disk 0", 8<<20, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	session := &vmReceiverSession{name: "server-disk0.vhdx", owner: "job-1", sink: local, seen: time.Now(), rescanning: true}
+	session.progress.Size = 8 << 20
+	receiver.mu.Lock()
+	receiver.sessions["running"] = session
+	receiver.names["server-disk0.vhdx"] = "running"
+	receiver.mu.Unlock()
+	sink, err := newVMRemoteSink(context.Background(), "127.0.0.1:"+strconv.Itoa(receiver.Port()), receiver.Thumbprint(), receiver.Code(), "server-disk0.vhdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink.Rescan, sink.Owner, sink.delay = true, "job-1", 10*time.Millisecond
+	if _, _, err := sink.Open("source disk 1", 8<<20, 1<<20); err == nil || sink.session == "running" {
+		t.Fatalf("a copy of another source joined the running compare (err %v)", err)
+	}
+}
