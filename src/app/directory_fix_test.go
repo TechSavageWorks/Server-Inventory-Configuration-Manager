@@ -13,7 +13,7 @@ func dxFixRunner(t *testing.T, answer string) (*dxRunner, *dxFakeExec, string) {
 	t.Helper()
 	dir := t.TempDir()
 	exec := &dxFakeExec{answer: answer}
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, exec)
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, exec)
 	r.account = func() string { return `CORP\admin` }
 	id, err := r.Add(dxKindAD, "corp.example.com", "", "", "")
 	if err != nil {
