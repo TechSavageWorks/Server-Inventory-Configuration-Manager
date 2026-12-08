@@ -995,13 +995,16 @@ function Test-RestartPending {
     return $false
 }
 # Get-ClusterDrain only reads: whether this node is a cluster member, and
-# whether it is paused with no virtual machine role left on it.
+# whether it is paused with no virtual machine role left on it. The cluster
+# registry key decides membership; with the cluster service stopped or
+# starting the drain cannot be read, so the node counts as not drained.
 function Get-ClusterDrain {
     $r = @{ member = $false; cluster = ''; drained = $false }
     $key = Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -Name ClusterName -ErrorAction SilentlyContinue
-    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
-    if (-not $key -or -not $svc -or [string]$svc.Status -ne 'Running') { return $r }
+    if (-not $key) { return $r }
     $r.member = $true; $r.cluster = [string]$key.ClusterName
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if (-not $svc -or [string]$svc.Status -ne 'Running') { return $r }
     try {
         $me = FailoverClusters\Get-ClusterNode -Name $env:COMPUTERNAME -ErrorAction Stop
         $roles = @(FailoverClusters\Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.OwnerNode -eq $env:COMPUTERNAME -and [string]$_.GroupType -eq 'VirtualMachine' })

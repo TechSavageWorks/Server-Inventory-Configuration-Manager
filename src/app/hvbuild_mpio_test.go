@@ -167,3 +167,20 @@ func TestHVCheckFibreChannelRestartNeedsTheArrayRegistered(t *testing.T) {
 		t.Fatal("the check script does not read the Fibre Channel claim")
 	}
 }
+
+// A node whose cluster service is stopped or starting is still a member
+// (the cluster registry key says so) and counts as not drained, so the
+// restart step blocks it instead of calling a restart safe.
+func TestHVBuildClusterDrainKeepsMembershipWhenTheServiceIsStopped(t *testing.T) {
+	i := strings.Index(hvBuildPrelude, "function Get-ClusterDrain")
+	j := strings.Index(hvBuildPrelude, "function Get-RestartSafety")
+	if i < 0 || j < i {
+		t.Fatal("Get-ClusterDrain not found")
+	}
+	body := hvBuildPrelude[i:j]
+	member := strings.Index(body, "$r.member = $true")
+	svc := strings.Index(body, "ClusSvc")
+	if member < 0 || svc < 0 || svc < member {
+		t.Fatalf("membership must come from the registry before the service is checked:\n%s", body)
+	}
+}

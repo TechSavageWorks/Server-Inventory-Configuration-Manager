@@ -843,6 +843,9 @@ func sanPlanJoinWith(snap sanSnapshot, req sanJoinRequest, caps sanCaps) ([]sanS
 	if name == "" {
 		return nil, errors.New("the new node has no usable name for a host on the array")
 	}
+	if conflicts := sanOwnMapConflicts(snap, ref); len(conflicts) > 0 {
+		return nil, fmt.Errorf("the existing nodes' host sees a volume two different ways: %s. Fix that on the array's own console first; nothing is planned", strings.Join(conflicts, "; "))
+	}
 	want := sanEffective(snap, ref)
 	_, _, vmVolumes := sanVMwareUses(snap, req.VMware, req.VMwareWWNs)
 	for key, mp := range want {

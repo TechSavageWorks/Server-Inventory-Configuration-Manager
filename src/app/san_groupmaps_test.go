@@ -226,4 +226,10 @@ func TestSANReferenceOwnMapThatDiffersFromItsGroupMapBlocks(t *testing.T) {
 	if r.Status != hvCheckFail || !strings.Contains(r.Actual+strings.Join(r.Evidence, " "), "own map gives HV-CSV01 as LUN 7") {
 		t.Fatalf("check 11 = %+v", r)
 	}
+	// The planner behind preview and apply refuses it too, so an approval
+	// made before the conflicting map appeared can never be applied.
+	ctx := sanGoldenContext()
+	if _, err := sanPlanJoin(snap, sanJoinRequest{Reference: ctx.Reference, Node: "HV-HOST03", Initiators: ctx.Nodes[0].Initiators, Members: ctx.Members, Plan: ctx.Plan}); err == nil || !strings.Contains(err.Error(), "two different ways") {
+		t.Fatalf("planner err = %v", err)
+	}
 }
