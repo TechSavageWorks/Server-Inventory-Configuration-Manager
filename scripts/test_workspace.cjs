@@ -5722,7 +5722,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='createjob');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.serverCalls.find(c=>c.body.action==='createjob');assert.deepEqual(created.body.keys,['agent:a1']);
   assert.deepEqual(created.body.template,{local:true,folder:'C:\\ClusterStorage\\Volume1\\Replicas',receiver:{address:'',thumbprint:'',code:''},intervalMinutes:5,rpoMinutes:20,compress:true,compressLevel:'',throttle:{limitMbps:0,businessMbps:0,businessStart:0,businessEnd:0},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,fullReadAtCutover:false,allowLive:false});
-  assert.equal(f.replCalls.filter(c=>c.action==='push').length,0);
+  assert.equal(f.replCalls.filter(c=>c.action==='push').length,1,'starting jobs posts no install');
   f.servers.rows[0]={key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',detail:'To 192.0.2.40:44380',state:'insync',stateText:'In sync',reason:'A whole copy exists and stays current. Test it, then cut over.',percent:-1,lagSeconds:300,wave:0,agent:'a1',job:'j1',actions:['sync','pause','test','cutover','wave']};
   await f.page.waitForSelector('[data-nw-srvrow="job:a1|j1"]',{timeout:15000});
   assert.equal(await f.page.locator('.nw-status-table tbody tr').count(),1,'only the servers this flow started are listed');

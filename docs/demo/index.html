@@ -16866,9 +16866,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function nwSrvInstall(){
     var pwi=byId('nwSrvPassword'),body={hosts:trimText(nw.srv.hosts),user:trimText(nw.srv.user),password:pwi?pwi.value:'',platform:'windows'};
-    if(!body.hosts){return;}nw.srv.instError='';
+    if(!body.hosts){return;}nw.srv.instError='';nwSrvPw='';if(pwi){pwi.value='';}
     request('POST','/api/repl/push',body,function(err){
-      nwSrvPw='';if(pwi){pwi.value='';}
       if(err){nw.srv.instError=err;renderNw();return;}
       nw.srv.watch=true;nw.srv.hosts='';if(rpState){rpState.pushing=true;}rpRefresh();renderNw();
     });
