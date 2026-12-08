@@ -1,4 +1,4 @@
-## Release preparation for 3.5.25
+## Release preparation for 3.5.26
 
 Replication: Install agents is back. Windows servers get the agent through PowerShell remoting only (`Install-ReplicationAgent.ps1`, Kerberos by DNS name, the EXE sent in chunks inside the session to a ProgramData folder protected to SYSTEM and Administrators, SHA-256 and Authenticode signer checked there, then the agent's own `--agent-install`; the key and thumbprint come back on stdout only). No admin share, remote service manager, WMI process start, task, CredSSP or cmd.exe. Remove uses the same path; Linux stays on SSH (rule 123). Not field-validated: a push across a real domain, SentinelOne's view of it, and Windows Server 2012 R2.
 

@@ -429,7 +429,7 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 3.5.24 release preparation (2026-12-08). Build Hyper-V hosts takes the host time zone from the existing cluster or host, then from ESXi hosts that all agree, and Host settings has a configurable Time zone field (#658, rule 194). The published upgrade starts from v3.5.8.
 
-3.5.25 release preparation (2026-12-08). Install agents pushes the replication agent to Windows servers through PowerShell remoting again, with the agent's hash and signature checked on the server, and Remove uses the same path (rule 123). The published upgrade starts from v3.5.8.
+3.5.26 release preparation (2026-12-08). Install agents pushes the replication agent to Windows servers through PowerShell remoting again, with the agent's hash and signature checked on the server, and Remove uses the same path (rule 123). The published upgrade starts from v3.5.8.
 
 ## Cloud agent handoffs
 
