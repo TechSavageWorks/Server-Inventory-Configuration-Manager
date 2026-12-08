@@ -3870,15 +3870,21 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert((await field('#hbEnhancedSession').locator('.hb-why').textContent()).includes('clipboard'),'the reason is shown under the value');
   assert.equal(await f.page.locator('#hbPowerPlan').inputValue(),'high');assert.equal(await f.page.locator('#hbNumaSpanning').inputValue(),'on');
   assert.equal(await f.page.locator('#hbRemoteDesktop').inputValue(),'on','Remote Desktop is recommended on');assert((await field('#hbRemoteDesktop').locator('.hb-why').textContent()).includes('Network Level Authentication'));
+  // Time zone: nothing hard-coded. A new build with nothing to copy leaves each host's own and can pick one.
+  assert.equal(await f.page.locator('#hbTimeZone').inputValue(),'','no time zone is invented for a new build');
+  assert((await field('#hbTimeZone').locator('.hb-why').textContent()).includes('Nothing to copy from'));
+  assert(await f.page.locator('#hbTimeZones option[value="Central Standard Time"]').count(),'common zones are offered');
   // Measure once the row's labels have been aligned (alignFieldRow runs after layout).
   const frames=()=>f.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   let box=null;for(let i=0;i<20;i++){await frames();const b=await f.page.locator('#hbNumaSpanning').boundingBox();if(box&&Math.round(b.y)===Math.round(box.y)){break;}box=b;}
   await f.page.locator('#hbNumaSpanning').selectOption('off');assert.equal(await field('#hbNumaSpanning').locator('.hb-tag').textContent(),'Set by you');
   await frames();const after=await f.page.locator('#hbNumaSpanning').boundingBox();assert.equal(Math.round(after.y),Math.round(box.y),'changing a value moves nothing');
-  await f.page.locator('#hbMacBase').fill('00-15-5D-0A');
+  await f.page.locator('#hbMacBase').fill('00-15-5D-0A');await f.page.locator('#hbTimeZone').fill('Mountain Standard Time');
+  assert.equal(await field('#hbTimeZone').locator('.hb-tag').textContent(),'Set by you');
   await f.page.locator('#hbName').fill('Settings');await f.page.locator('#hbSave').click();await f.page.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
   let saved=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;
   assert.equal(saved.settings.numaSpanning,'off');assert.equal(saved.settings.enhancedSession,'on');assert.equal(saved.settings.macBase,'00-15-5D-0A');
+  assert.equal(saved.settings.timeZone,'Mountain Standard Time');assert(saved.suggested.includes('!set:timeZone'),'a zone the operator picks is theirs');
   assert(saved.suggested.includes('!set:numaSpanning')&&saved.suggested.includes('set:enhancedSession'),'the operator\'s value is recorded as theirs, the rest stay suggestions');
   // Join: the cluster's current node can take the settings, unticked until chosen.
   await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbExistingName').fill('HVCLU01');await f.page.locator('#hbReadExisting').click();

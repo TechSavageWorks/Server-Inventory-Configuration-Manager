@@ -262,6 +262,9 @@ type hvBuildSettings struct {
 	// tzutil /g shows it), or "" to leave each host's own. Verification
 	// fills it from the existing nodes when a node differs (rule 99).
 	TimeZone string `json:"timeZone,omitempty"`
+	// TimeZoneFrom names where a suggested TimeZone came from (the
+	// existing cluster, the ESXi hosts), shown as its reason.
+	TimeZoneFrom string `json:"timeZoneFrom,omitempty"`
 	// UpdatePackage is an .msu or .cab file on this computer that Install
 	// updates adds on a node behind the others (check 2's Fix).
 	UpdatePackage string `json:"updatePackage,omitempty"`
@@ -759,6 +762,9 @@ func hvBuildSuggestFor(inventory *vmInventory, cluster string, reuse bool, order
 	plan.Notes = append(plan.Notes, fmt.Sprintf("The %d ESXi hosts have %d cores and %s of memory in all. Plan and runbook sizes the new cluster against the VMs.", len(hosts), cores, vmFormatBytes(memory)))
 	plan.Settings = hvBuildRecommendedSettings()
 	plan.Suggested = append(plan.Suggested, hvBuildSettingKeys...)
+	if zone := hvBuildESXiTimeZone(hosts); zone != "" {
+		hvBuildSuggestTimeZone(&plan, zone, hvBuildESXiTimeZoneFrom(zone))
+	}
 	plan.Layouts, _ = hvBuildMergeLayouts(nil, hvBuildLayoutsFromInventory(inventory, cluster))
 	if cluster != "" {
 		plan.Name = hvBuildCleanName(cluster)

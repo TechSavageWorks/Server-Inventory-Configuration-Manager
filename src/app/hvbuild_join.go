@@ -138,6 +138,8 @@ type hvBuildTemplateHost struct {
 	MACMax          string `json:"macMax"`
 	// PowerPlan is the active power plan's GUID.
 	PowerPlan string `json:"powerPlan"`
+	// TimeZone is the host's Windows time zone ID ("" before 3.5.24).
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 // hvBuildTemplate is what Read existing found on one Hyper-V host.
@@ -828,10 +830,24 @@ func hvBuildAdopt(base *hvBuildPlan, read hvBuildExistingRead) (hvBuildPlan, err
 		if clean, err := hvRemoteCheckLocalPath(h.VHDPath); err == nil {
 			settings.VHDPath = clean
 		}
+		// A zone drafted from the ESXi hosts stays unless the existing
+		// Hyper-V says otherwise (hvBuildAdoptTimeZone below).
+		settings.TimeZone, settings.TimeZoneFrom = plan.Settings.TimeZone, plan.Settings.TimeZoneFrom
 		plan.Settings = settings
 		plan.Suggested = append(plan.Suggested, hvBuildSettingKeys...)
 	}
 
+	// The time zone follows the existing Hyper-V, whatever the ESXi hosts
+	// said, unless the operator chose one.
+	if h := t.Host; h != nil {
+		if zone := strings.TrimSpace(h.TimeZone); zone != "" && hvBuildTimeZonePattern.MatchString(zone) {
+			from := t.Computer
+			if join && read.Cluster != nil && read.Cluster.Name != "" {
+				from = "the existing cluster " + read.Cluster.Name
+			}
+			hvBuildSuggestTimeZone(&plan, zone, from)
+		}
+	}
 	existing := &hvBuildExisting{Kind: read.Kind, Name: t.Computer, ReadFrom: vmNonEmpty(read.ReadFrom, t.Computer), Members: []hvBuildMember{}, CSVs: []hvBuildClusterCSV{}, ReadAt: read.At}
 	if join {
 		c := read.Cluster

@@ -1,3 +1,7 @@
+## Release preparation for 3.5.24
+
+Build Hyper-V hosts: the host time zone is no longer fixed. It is suggested from the existing cluster or host (ReadExisting), then from ESXi hosts that all report one zone, else left empty; Host settings has a configurable Time zone field (#658, rule 194). Not field-validated on a real cluster read.
+
 ## Release preparation for 3.5.23
 
 Build Hyper-V hosts: Validate the cluster keeps Microsoft's levels (needs fixing, warning, expected before join), names each test and node with a link to its section, groups repeated findings and gates later steps only on real failures (#641, rule 192). Not field-validated beyond HV-HOST03's report.
