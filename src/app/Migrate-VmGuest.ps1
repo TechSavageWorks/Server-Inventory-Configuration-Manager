@@ -1231,6 +1231,47 @@ function Get-WorkAccountStep {
     return [pscustomobject]@{ Status = 'warning'; Message = ('This computer is ' + $kind + ', but its device keys were in the old virtual TPM, so Entra ID accounts and PINs cannot sign in (' + ($problems -join ', ') + '). ' + $fix + ' Then delete the old device entry in the Entra admin center.') }
 }
 
+# The source computer's own static IP settings, read from this Windows'
+# registry for the network adapters it had before the move: they are not
+# present on this hardware, so Windows starts the new adapters with DHCP.
+# Used when the copy was switched to on a running target (Switch-ToCopy),
+# where nothing recorded the source's settings beforehand. Only read.
+function New-GhostCapture {
+    $netClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
+    $tcpip = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
+    $ghosts = @{}
+    foreach ($g in @(Get-GhostAdapters)) { $ghosts[([string]$g.InstanceId).ToUpperInvariant()] = $g }
+    $adapters = @()
+    foreach ($key in @(Get-ChildItem -LiteralPath $netClass -ErrorAction SilentlyContinue)) {
+        $conn = Join-Path $key.PSPath 'Connection'
+        $pnp = [string](Get-RegistryValue $conn 'PnPInstanceId')
+        if (-not $pnp -or -not $ghosts.ContainsKey($pnp.ToUpperInvariant())) { continue }
+        $guid = $key.PSChildName
+        $ifKey = Join-Path $tcpip $guid
+        if (-not (Test-Path -LiteralPath $ifKey)) { continue }
+        if ([int](Get-RegistryValue $ifKey 'EnableDHCP') -ne 0) { continue }
+        $ips = @(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' }
+        $masks = @(Get-RegistryValue $ifKey 'SubnetMask')
+        if ($ips.Count -eq 0) { continue }
+        $addresses = @()
+        for ($i = 0; $i -lt $ips.Count; $i++) {
+            $prefix = 0
+            if ($i -lt $masks.Count) { foreach ($octet in ([string]$masks[$i]).Split('.')) { $prefix += ([Convert]::ToString([int]$octet, 2) -replace '0', '').Length } }
+            $addresses += [pscustomobject]@{ Address = [string]$ips[$i]; PrefixLength = $prefix; Family = 'IPv4'; Origin = 'Manual' }
+        }
+        $gateways = @(@(Get-RegistryValue $ifKey 'DefaultGateway') | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ NextHop = [string]$_; Metric = 0; Family = 'IPv4' } })
+        $dns = @(([string](Get-RegistryValue $ifKey 'NameServer')) -split '[,\s]+' | Where-Object { $_ })
+        $adapters += [pscustomobject]@{
+            Name = [string](Get-RegistryValue $conn 'Name'); Description = [string]$ghosts[$pnp.ToUpperInvariant()].Description; MacAddress = ''
+            InterfaceIndex = 0; Status = 'NotPresent'; Dhcp = $false; Static = $true; Addresses = $addresses; Gateways = $gateways; DnsServers = $dns
+            DnsSuffix = [string](Get-RegistryValue $ifKey 'Domain'); RegisterInDns = $true; UseSuffixInDns = $false
+            WinsPrimary = ''; WinsSecondary = ''; NetbiosOption = 0; VlanId = ''; JumboPacket = ''
+        }
+    }
+    Write-GuestLog ('Read the static IP settings of ' + $adapters.Count + ' adapter(s) the source computer had.')
+    return [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; Source = 'Source registry'; CapturedAt = (Get-Date).ToString('o'); State = [pscustomobject]@{ Platform = [pscustomobject]@{ Name = 'Source' }; Adapters = $adapters } }
+}
+
 function Invoke-AutoFixup {
     $platform = Get-Platform
     if ($platform.Name -eq 'VMware') { throw 'This computer still runs on VMware. The automatic fix-up runs only on the new VM after the cutover.' }
@@ -1244,6 +1285,15 @@ function Invoke-AutoFixup {
     $oldPlatform = 'VMware'
     $ghostPattern = 'vmxnet|VMware|E1000|82574L|PRO/1000'
     if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Hyper-V') { $oldPlatform = 'Hyper-V'; $ghostPattern = 'Hyper-V Network Adapter|21140-Based PCI Fast Ethernet' }
+    # 'Other': the copy of a physical or other computer, switched to on a
+    # running target. Every adapter the source had is hidden here, and its
+    # static settings are read from this Windows before they are removed.
+    if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Other') {
+        $oldPlatform = 'source computer'; $ghostPattern = '.'
+        if (-not (Get-Capture)) {
+            try { Write-JsonFile (Join-Path $WorkPath $script:CaptureName) (New-GhostCapture) } catch { Write-GuestLog ('The source computer''s IP settings could not be read: ' + $_.Exception.Message) 'WARN' }
+        }
+    }
     $steps = New-Object System.Collections.ArrayList
     $step = { param($Name, $Status, $Message) [void]$steps.Add([pscustomobject]@{ Step = $Name; Status = $Status; Message = $Message }); Write-GuestLog ($Name + ': ' + $Message) $(if ($Status -eq 'failed') { 'ERROR' } elseif ($Status -eq 'warning') { 'WARN' } else { 'INFO' }) }
     $restart = $false

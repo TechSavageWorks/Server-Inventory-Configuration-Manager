@@ -727,6 +727,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			a.replFail(response, http.StatusBadRequest, "Type the job's name, "+name+", to confirm.")
 			return
 		}
+		if input.Action == "cutover" {
+			// A live target move: the whole cutover runs on this computer
+			// (livecut_windows.go), the job's final round first.
+			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
+				return
+			}
+		}
 		if input.Action == "schedule" {
 			err = client.Schedule(ctx, input.ID, input.At)
 		} else {
