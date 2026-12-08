@@ -14618,7 +14618,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
       pairs.forEach(function(p){var tr=document.createElement('tr'),s=vsStateText(p);
         tr.appendChild(el('td','',p.letter+':'+(p.label?' '+p.label:'')));tr.appendChild(el('td','',bhGB(p.usedBytes)));tr.appendChild(el('td','',p.dest||'Not copied'));
-        var sc=document.createElement('td');sc.appendChild(el('span','vs-state '+s.cls,s.text));if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}tr.appendChild(sc);
+        var sc=document.createElement('td');sc.appendChild(el('span','vs-state '+s.cls,s.text));if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}if(p.note){sc.appendChild(el('div','vm-note',p.note));}tr.appendChild(sc);
         tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));body.appendChild(tr);});}
     var cv=vs.state&&vs.state.cutover,mine=cv&&cv.agent===pl.agent&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
@@ -14833,6 +14833,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function vsStateText(p){
     if(p.state==='running'){var pct=p.usedBytes>0?Math.min(100,Math.round(100*(p.destUsed||0)/p.usedBytes)):0;return {cls:'run',text:(p.step||'Copying')+' '+pct+'%',pct:pct};}
     if(p.state==='failed'){return {cls:'fail',text:'Failed'+(p.error?': '+p.error:'')};}
+    if(p.state==='waiting'){return {cls:'run',text:'Copies again in a moment'};}
     if(p.finalOk){return {cls:'ok',text:'Final copy done'};}
     if(p.state==='done'){return {cls:'ok',text:'In sync'+(p.failed?', '+p.failed+' file(s) not copied':'')};}
     return {cls:'',text:p.dest?'Not copied yet':'Pick where it goes'};
@@ -14858,6 +14859,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var s=vsStateText(p),sc=document.createElement('td'),lab=el('span','vs-state '+s.cls,s.text);sc.appendChild(lab);
         if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}
         if(p.failed&&vmArr(p.failedFiles).length){lab.title='Not copied: '+vmArr(p.failedFiles).join(', ');}
+        if(p.note){sc.appendChild(el('div','vm-note',p.note));}
         tr.appendChild(sc);
         tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));
         body.appendChild(tr);

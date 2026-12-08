@@ -59,7 +59,8 @@ func (a *application) vsLoadLocked() *vsPlan {
 			if json.Unmarshal(data, &plan) == nil {
 				for i := range plan.Pairs {
 					if plan.Pairs[i].State == "running" {
-						plan.Pairs[i].State, plan.Pairs[i].Error = "failed", "The application stopped during this copy. Copy again: only what is missing is sent."
+						plan.Pairs[i].State, plan.Pairs[i].Error = "waiting", ""
+						plan.Pairs[i].Note, plan.Pairs[i].Resume = vsInterruptedNote, true
 					}
 				}
 				a.volsync.plan = &plan
@@ -312,7 +313,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		kind = "final copy"
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
-	a.vsSetPair(p.Letter, func(q *vsPair) { q.State, q.Step, q.Error, q.FailedFiles = "running", kind, "", nil })
+	a.vsSetPair(p.Letter, func(q *vsPair) { q.State, q.Step, q.Error, q.FailedFiles, q.Resume = "running", kind, "", nil, false })
 	if !p.RootACL {
 		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
 			a.vmwareLog("Data drives: %s: %v", p.Letter, err)
@@ -361,12 +362,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if summary.Found {
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
 		}
-		q.FailedFiles = failed
+		q.FailedFiles, q.Note = failed, ""
 		switch {
 		case ctx.Err() != nil:
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
 		case err != nil && code < 0:
 			q.State, q.Error = "failed", "Robocopy did not run: "+err.Error()
+		case !vsPassOK(code) && vsOnlyRootFailed(text, p.Dest, summary):
+			q.State, q.Error, q.FailedFiles = "done", "", nil
+			q.Note = vsRootNote
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
@@ -393,9 +397,9 @@ func (a *application) volSyncScheduler() {
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		due := []string{}
-		if plan != nil && plan.Every > 0 && !a.volsync.running && (plan.User == "" || a.volsync.password != "") {
+		if plan != nil && !a.volsync.running && (plan.User == "" || a.volsync.password != "") {
 			for _, p := range plan.Pairs {
-				if p.Dest != "" && !p.FinalOK && time.Since(p.LastPass) >= time.Duration(plan.Every)*time.Minute {
+				if vsDue(p, plan.Every, time.Now()) {
 					due = append(due, p.Letter)
 				}
 			}
