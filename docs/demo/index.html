@@ -534,6 +534,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .migrate-run{margin-top:calc(10*var(--sp));border:1px solid #e0e6ee;border-radius:9px;overflow:hidden}
 .migrate-run-row{padding:calc(8*var(--sp)) calc(12*var(--sp));border-top:1px solid #edf1f6;font-size:max(10.5px,calc(12*var(--fz)))}.migrate-run-row:first-child{border-top:0}
 .migrate-run-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(4*var(--sp)) calc(10*var(--sp))}
+.migrate-check{display:flex;flex-direction:column;gap:var(--s1);margin-top:var(--s1)}.migrate-check-line{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}.migrate-check-files summary{cursor:pointer}
 .migrate-run-name{font-weight:650;color:#23334b;overflow-wrap:anywhere}.migrate-run-detail{flex:1 1 200px;min-width:0;color:#596b80;overflow-wrap:anywhere}
 .migrate-bar{height:6px;margin-top:calc(6*var(--sp));border-radius:999px;background:#edf1f7;overflow:hidden}.migrate-bar span{display:block;height:100%;background:#2563eb;border-radius:999px}
 .run-chip.run-copying,.run-chip.run-checking,.run-chip.run-sharing,.run-chip.run-verifying{background:#e8f0fe;color:#245eae}
@@ -9164,8 +9165,41 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }
     migratePost('/api/migrate/autosync',{minutes:minutes},null,function(err){if(err){box.checked=!box.checked;return;}var st=migrateState();if(st){st.autoSyncMinutes=minutes;st.autoSyncWaiting='';}});
   }
+  // Each share's own check of its last copy or cutover (rule 205): files on
+  // the old share against files in the new folder, what was copied, already
+  // the same, removed or could not be copied, and why, so nobody opens a log
+  // or Explorer to know whether it worked.
+  var migrateCheckWords={pass:'Pass',warn:'Review',fail:'Fail'};
+  function migrateCheckBox(c){
+    var box=el('div','migrate-check');box.setAttribute('data-migrate-result',c.result||'');
+    var line=el('div','migrate-check-line');
+    line.appendChild(el('span','run-chip '+(c.result==='pass'?'run-done':(c.result==='warn'?'run-attention':'run-failed')),migrateCheckWords[c.result]||c.result));
+    var n=function(v){return formatCount(Number(v)||0);},text='';
+    if(c.kind==='cutover'){
+      text=c.result==='pass'?('Checked at cutover: all '+n(c.expected)+' files match the old share'+(c.sharePath?' and '+c.sharePath+' opens':'')+'.'):
+        ('Checked at cutover: '+n(c.inNew)+' of '+n(c.expected)+' files match; '+n(c.different)+' differ and '+n(c.removed)+' are extra'+(c.reachable===false&&c.sharePath?', and '+c.sharePath+' did not open':'')+'.');
+    }else{
+      text=(c.result==='fail'?n(c.inNew)+' of '+n(c.expected)+' files are in the new folder; '+n(c.failed)+' could not be copied':'All '+n(c.expected)+' files of the old share are in the new folder')+
+        ' ('+n(c.copied)+' copied now, '+n(c.same)+' already the same'+(Number(c.removed)?', '+n(c.removed)+' removed that are gone from the old share':'')+')'+
+        (Number(c.mismatch)?'. '+n(c.mismatch)+' names are a file on one side and a folder on the other':'')+'.';
+      if(Number(c.bytesExpected)){text+=' '+formatBytesShort(Number(c.bytesExpected))+' in all.';}
+    }
+    if(c.checkedAt){text+=' Checked '+fmtWhen(c.checkedAt)+'.';}
+    line.appendChild(el('span','migrate-run-detail',text));box.appendChild(line);
+    var files=c.failedFiles||[];
+    if(files.length){
+      var d=document.createElement('details');d.className='migrate-check-files';keepOpen(d,'mfail:'+(c.checkedAt||''));
+      d.appendChild(el('summary','','Files not copied ('+n(c.failedTotal||files.length)+')'));
+      var ul=el('ul','vm-findings');files.forEach(function(f){var li=el('li','warning','');li.appendChild(el('span','selectable',f.path));li.appendChild(document.createTextNode(': '+(f.error||('Windows error '+f.code))));ul.appendChild(li);});
+      d.appendChild(ul);
+      if((c.failedTotal||0)>files.length){d.appendChild(el('div','migrate-run-detail','And '+n(c.failedTotal-files.length)+' more. Files that were open are usually copied by the next pass.'));}
+      else{d.appendChild(el('div','migrate-run-detail','Files that were open are usually copied by the next pass.'));}
+      box.appendChild(d);
+    }
+    return box;
+  }
   function renderMigrateRun(m){
-    var plan=m.plan||[],key=JSON.stringify(plan.map(function(p){return [p.name,p.destPath,p.status,p.message,p.percent,p.processed,p.expected,p.lastSyncUnixMs,p.previouslySynced];}));
+    var plan=m.plan||[],key=JSON.stringify(plan.map(function(p){return [p.name,p.destPath,p.status,p.message,p.percent,p.processed,p.expected,p.lastSyncUnixMs,p.previouslySynced,p.check];}));
     var host=byId('migrateRun');host.classList.toggle('hidden',!plan.length);
     if(key!==migrateRunKey){
       migrateRunKey=key;host.textContent='';
@@ -9178,12 +9212,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var detail=p.message||'';if(p.lastSyncUnixMs){detail=(detail?detail+' ':'')+'Last copied '+fmtWhen(p.lastSyncUnixMs)+'.';}
         if(detail){top.appendChild(el('span','migrate-run-detail',detail));}
         row.appendChild(top);
+        if(p.check&&status!=='copying'){row.appendChild(migrateCheckBox(p.check));}
         if(status==='copying'){var bar=el('div','migrate-bar'),fill=el('span','');fill.style.width=Math.max(0,Math.min(100,Number(p.percent)||0))+'%';bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(Number(p.percent)||0));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.appendChild(fill);row.appendChild(bar);
           row.appendChild(el('div','migrate-run-detail',formatCount(p.processed)+(p.expected?' of about '+formatCount(p.expected):'')+' files processed'));}
         host.appendChild(row);
       });
     }
-    var created=plan.filter(function(p){return p.createdShare;}),cut=byId('migrateCutoverRun'),computer=migrateTargetName(),ckey=JSON.stringify(created.map(function(p){return [p.name,p.destName,p.status,p.verified,p.message];}))+computer;
+    var created=plan.filter(function(p){return p.createdShare;}),cut=byId('migrateCutoverRun'),computer=migrateTargetName(),ckey=JSON.stringify(created.map(function(p){return [p.name,p.destName,p.status,p.verified,p.message,p.check];}))+computer;
     cut.classList.toggle('hidden',!created.length);
     if(ckey!==migrateCutKey){
       migrateCutKey=ckey;cut.textContent='';
@@ -9192,7 +9227,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         top.appendChild(el('span','run-chip '+(p.verified?'run-done':'run-attention'),p.verified?'Live and verified':'Check again'));
         top.appendChild(el('span','migrate-run-name','\\\\'+computer+'\\'+p.destName));
         top.appendChild(el('span','migrate-run-detail',p.verified?'Matches the old share.':(p.message||'Some files differ. Run the cutover again to copy them.')));
-        row.appendChild(top);cut.appendChild(row);
+        row.appendChild(top);if(p.check&&p.check.kind==='cutover'){row.appendChild(migrateCheckBox(p.check));}cut.appendChild(row);
       });
     }
   }

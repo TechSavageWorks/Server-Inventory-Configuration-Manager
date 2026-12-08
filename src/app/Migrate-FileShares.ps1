@@ -326,6 +326,47 @@ function Get-RobocopySummary {
     return $summary
 }
 
+function Get-RobocopyFailures {
+    # Lists the files Robocopy could not copy, from its own log, so the
+    # result names each file and why instead of sending the operator to the
+    # log. Robocopy writes "ERROR <code> (0x...) <action> <path>"; the action
+    # words are localized, so only the code and the path are read, and the
+    # reason comes from Windows for that code. Retries of one file count once.
+    param([string]$LogPath, [int]$Limit = 50)
+    $result = @{ total = 0; files = @() }
+    if (-not (Test-Path -LiteralPath $LogPath)) { return $result }
+    $seen = @{}
+    foreach ($line in [System.IO.File]::ReadLines($LogPath)) {
+        if ($line -notmatch 'ERROR\s+(\d+)\s+\(0x[0-9A-Fa-f]+\)\s+\S.*?\s+((?:\\\\|[A-Za-z]:\\).+?)\s*$') { continue }
+        $path = $Matches[2]; $key = $path.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true; $result.total++
+        if ($result.files.Count -lt $Limit) {
+            $code = [int]$Matches[1]
+            $why = ''
+            try { $why = (New-Object System.ComponentModel.Win32Exception($code)).Message } catch { $why = '' }
+            $result.files += @{ path = $path; code = $code; error = $why }
+        }
+    }
+    return $result
+}
+
+function Get-ShareVerify {
+    # Copied against expected, from Robocopy's own summary of this pass:
+    # total files on the old share, copied now, already the same, failed,
+    # mismatched and removed from the new folder.
+    param($Summary, [int]$ExitCode, $Failures)
+    $f = @($Summary.files); $b = @($Summary.bytes)
+    if ($f.Count -lt 6) { return $null }
+    $v = @{ expected = $f[0]; copied = $f[1]; same = $f[2]; mismatch = $f[3]; failed = $f[4]; removed = $f[5]; inNew = ($f[1] + $f[2]); checkedAt = (Get-Date).ToUniversalTime().ToString('o'); exitCode = $ExitCode }
+    if ($b.Count -ge 6) { $v.bytesExpected = $b[0]; $v.bytesCopied = $b[1] }
+    if ($Failures) { $v.failedTotal = $Failures.total; $v.failedFiles = @($Failures.files) }
+    if ($ExitCode -ge 8 -or $f[4] -gt 0) { $v.result = 'fail' }
+    elseif ($f[3] -gt 0) { $v.result = 'warn' }
+    else { $v.result = 'pass' }
+    return $v
+}
+
 function Test-RobocopyCompress {
     # Robocopy on Windows Server 2022 and Windows 11 asks for SMB compression
     # with /COMPRESS: files cross the network compressed when the old server
@@ -550,7 +591,7 @@ function Invoke-SyncShares {
         $name = [string]$share.name
         if (Test-CancelRequested) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'canceled'; message = 'Not run because the copy was stopped.' }; continue }
         if ($failed) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'skipped'; message = 'Not run because an earlier share failed.' }; continue }
-        $item = @{ name = $name; status = 'failed'; exitCode = -1; files = @(); bytes = @(); dirs = @(); log = ''; message = '' }
+        $item = @{ name = $name; status = 'failed'; exitCode = -1; files = @(); bytes = @(); dirs = @(); log = ''; message = ''; verify = $null }
         try {
             $from = Get-ShareSource -Plan $Plan -Share $share
             $dest = [string]$share.destPath
@@ -591,10 +632,11 @@ function Invoke-SyncShares {
             $item.exitCode = $code
             $summary = Get-RobocopySummary $log
             $item.files = $summary.files; $item.bytes = $summary.bytes; $item.dirs = $summary.dirs
+            if ($code -ge 0) { $item.verify = Get-ShareVerify -Summary $summary -ExitCode $code -Failures (Get-RobocopyFailures $log) }
             if ($code -lt 0) { $item.status = 'canceled'; $item.message = 'Stopped. Run the copy again to continue where it left off.' }
             elseif ($code -ge 8) {
                 $failedFiles = 0; if ($summary.files.Count) { $failedFiles = $summary.files[4] }
-                $item.message = ('Robocopy could not copy {0} file(s) (exit code {1}). Files that are open or locked are usually copied by the next pass; see the log for each file.' -f $failedFiles, $code)
+                $item.message = ('{0} file(s) could not be copied. Files that were open or locked are usually copied by the next pass; each file and why is listed below.' -f $failedFiles)
                 $failed = $true
             }
             else {
@@ -606,7 +648,7 @@ function Invoke-SyncShares {
         }
         catch { $item.message = $_.Exception.Message; $failed = $true }
         Write-Log $(if ($item.status -eq 'succeeded') { 'INFO' } else { 'ERROR' }) ($name + ': ' + $item.message)
-        Write-MigrateEvent @{ event = 'share'; share = $name; status = $item.status; message = $item.message; files = $item.files; bytes = $item.bytes }
+        Write-MigrateEvent @{ event = 'share'; share = $name; status = $item.status; message = $item.message; files = $item.files; bytes = $item.bytes; verify = $item.verify }
         $results += $item
     }
     return @{ shares = $results; failed = $failed; canceled = (Test-CancelRequested) }
@@ -773,7 +815,8 @@ function Invoke-Cutover {
         if (-not $reachable) { $verified = $false; $message = ($sharePath + ' did not open from this server. Check that the Server service is running and File and Printer Sharing is allowed. ' + $message) }
         else { Write-Log 'INFO' ($sharePath + ' opens.') }
         $result.verification += @{ name = $name; verified = $verified; files = $total; different = $different; extra = $extra; log = $log; sharePath = $sharePath; reachable = $reachable }
-        Write-MigrateEvent @{ event = 'share'; share = $name; status = $(if ($verified) { 'done' } else { 'attention' }); message = $message }
+        $check = @{ kind = 'cutover'; expected = $total; inNew = [uint64]([Math]::Max(0, [double]$total - $different)); different = $different; removed = $extra; reachable = $reachable; sharePath = $sharePath; checkedAt = (Get-Date).ToUniversalTime().ToString('o'); exitCode = $code; result = $(if ($verified) { 'pass' } else { 'fail' }) }
+        Write-MigrateEvent @{ event = 'share'; share = $name; status = $(if ($verified) { 'done' } else { 'attention' }); message = $message; verify = $check }
     }
     Write-Result $result
 }

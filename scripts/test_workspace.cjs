@@ -1432,6 +1432,24 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.deepEqual(migrateCalls(f,'sync')[0].body,{confirmComputerName:'srv-demo-01'});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Each share checks its own copy: files expected and in the new folder, and every file not copied with why',async()=>{const f=await fixture(browser);try{
+  await migrateConnect(f);await f.page.locator('#migrateCheck').click();await f.page.waitForFunction(()=>document.querySelector('#migrateTabBadge').textContent==='Checking');migrateChecked(f);await f.page.waitForTimeout(1100);
+  const m=f.state.migrate;m.status='failed';m.plan[0].status='succeeded';m.plan[0].message='2 file(s) copied, 1 removed that no longer exist on the old server.';m.plan[0].check={result:'pass',expected:120345,inNew:120345,copied:2,same:120343,removed:1,bytesExpected:214748364800,checkedAt:'2026-12-08T15:00:00Z'};
+  m.plan[1].status='failed';m.plan[1].message='3 file(s) could not be copied. Files that were open or locked are usually copied by the next pass; each file and why is listed below.';
+  m.plan[1].check={result:'fail',expected:5000,inNew:4997,copied:10,same:4987,failed:3,failedTotal:3,checkedAt:'2026-12-08T15:01:00Z',failedFiles:[{path:'\\\\FS-OLD-07\\Projects\\Plan.xlsx',code:32,error:'The process cannot access the file because it is being used by another process.'},{path:'\\\\FS-OLD-07\\Projects\\a.pst',code:32,error:'The process cannot access the file because it is being used by another process.'},{path:'\\\\FS-OLD-07\\Projects\\b.tmp',code:5,error:'Access is denied.'}]};
+  await f.page.waitForTimeout(1100);
+  const pass=f.page.locator('[data-migrate-run="Finance"] [data-migrate-result="pass"]');
+  assert.equal(await pass.locator('.run-chip').textContent(),'Pass');
+  {const t=await pass.textContent();assert(t.includes('All 120,345 files of the old share are in the new folder')&&t.includes('2 copied now')&&t.includes('1 removed'),t);}
+  const fail=f.page.locator('[data-migrate-run="Projects"] [data-migrate-result="fail"]');
+  assert.equal(await fail.locator('.run-chip').textContent(),'Fail');
+  {const t=await fail.locator('.migrate-check-line').textContent();assert(t.includes('4,997 of 5,000 files are in the new folder; 3 could not be copied'),t);}
+  await fail.locator('.migrate-check-files summary').click();
+  {const items=await fail.locator('.migrate-check-files li').allTextContents();assert.equal(items.length,3);assert(items[0].includes('Plan.xlsx')&&items[0].includes('being used by another process'),items[0]);assert(items[2].includes('Access is denied'),items[2]);}
+  assert(!/see the log/i.test(await f.page.locator('#migrateRun').textContent()),'results never send the operator to the log');
+  await f.page.waitForTimeout(1100);assert(await fail.locator('.migrate-check-files').evaluate(d=>d.open),'the list stays open through a poll');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Copy shows per-share progress, Stop sends cancel, other work locks, and cut over needs this server\'s typed name',async()=>{const f=await fixture(browser);try{
   await migrateConnect(f);await f.page.locator('#migrateCheck').click();await f.page.waitForFunction(()=>document.querySelector('#migrateTabBadge').textContent==='Checking');migrateChecked(f);await f.page.waitForTimeout(1100);
   await f.page.locator('#migrateCopy').click();await f.page.waitForFunction(()=>document.querySelector('#migrateTabBadge').textContent==='Copying');assert.equal(migrateCalls(f,'sync').length,1);assert.deepEqual(migrateCalls(f,'sync')[0].body,{});
