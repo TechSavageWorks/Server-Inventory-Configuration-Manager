@@ -50,6 +50,30 @@ type vsPair struct {
 	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
 	Resume      bool      `json:"resume,omitempty"`
+	// StartedAt is when the running copy began; SampledAt and Rate follow
+	// how fast this computer's volume fills, so the row can show speed and
+	// time left from what is really being written.
+	StartedAt time.Time `json:"startedAt,omitempty"`
+	SampledAt time.Time `json:"sampledAt,omitempty"`
+	Rate      int64     `json:"rate,omitempty"` // bytes a second
+}
+
+// vsSample notes the destination's used space and how fast it grows. The
+// rate is smoothed over samples; a shrinking volume resets it.
+func vsSample(q *vsPair, used, total int64, now time.Time) {
+	if !q.SampledAt.IsZero() && now.After(q.SampledAt) && used >= q.DestUsed {
+		secs := now.Sub(q.SampledAt).Seconds()
+		if secs >= 1 {
+			rate := float64(used-q.DestUsed) / secs
+			if q.Rate > 0 && used > q.DestUsed {
+				rate = 0.7*float64(q.Rate) + 0.3*rate
+			}
+			q.Rate = int64(rate)
+		}
+	} else if used < q.DestUsed {
+		q.Rate = 0
+	}
+	q.DestUsed, q.DestTotal, q.SampledAt = used, total, now
 }
 
 // vsPlan is the old server and its drives, saved without a password.
@@ -323,16 +347,37 @@ const vsRootNote = "Copied. Windows kept this computer's owner on the drive's to
 // restart) starts again by itself.
 const vsInterruptedNote = "The application stopped during the last copy, so it starts again by itself; only what is missing is sent."
 
+// vsPasswordNote replaces vsInterruptedNote while the copy cannot start
+// again by itself: the old server's account was typed and its password,
+// kept only in memory, went when the application restarted.
+func vsPasswordNote(user string) string {
+	return "Waiting for the password of " + user + ": the application restarted and keeps it only in memory. Choose Sync now and type it; with Remember sign-ins on in Help > Settings it is kept for next time."
+}
+
+// vsRememberKey is the drive copies' key in the remembered sign-ins.
+func vsRememberKey(host string) string { return "volsync:" + strings.ToLower(strings.TrimSpace(host)) }
+
 // vsDue: a drive whose last copy was interrupted copies again at once; others
 // when their schedule says so.
 func vsDue(p vsPair, every int, now time.Time) bool {
 	if p.Dest == "" || p.FinalOK {
 		return false
 	}
+	// A copy left running when the application restarted still fills the
+	// volume: wait for it rather than start a second one beside it.
+	if vsStillFilling(p, now) {
+		return false
+	}
 	if p.Resume {
 		return true
 	}
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
+}
+
+// vsStillFilling says the destination grew at more than 1 MB a second at
+// its last sample, taken in the last two minutes.
+func vsStillFilling(p vsPair, now time.Time) bool {
+	return p.State != "running" && p.Rate > 1<<20 && !p.SampledAt.IsZero() && now.Sub(p.SampledAt) < 2*time.Minute
 }
 
 // vsPassOK: robocopy codes 0 to 7 mean done (8 and above: some failed).

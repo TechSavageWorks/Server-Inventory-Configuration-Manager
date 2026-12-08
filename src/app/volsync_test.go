@@ -180,3 +180,26 @@ func TestVolSyncInterruptedCopyIsDueAtOnce(t *testing.T) {
 		t.Fatal("nothing is due after the final copy")
 	}
 }
+
+func TestDriveRowsFollowTheVolumeAndWaitForACopyStillRunning(t *testing.T) {
+	start := time.Date(2026, 12, 8, 20, 0, 0, 0, time.UTC)
+	p := vsPair{Letter: "E", Dest: `E:\`, UsedBytes: 3 << 40, State: "waiting", Resume: true}
+	vsSample(&p, 100<<30, 4<<40, start)
+	if p.Rate != 0 || p.DestUsed != 100<<30 {
+		t.Fatalf("first sample: rate %d used %d", p.Rate, p.DestUsed)
+	}
+	vsSample(&p, 100<<30+3000<<20, 4<<40, start.Add(30*time.Second))
+	if p.Rate < 90<<20 || p.Rate > 110<<20 {
+		t.Fatalf("rate %d, want about 100 MB/s", p.Rate)
+	}
+	if vsDue(p, 15, start.Add(31*time.Second)) {
+		t.Fatal("a drive still filling from an earlier copy must not start a second copy")
+	}
+	vsSample(&p, 100<<30+3000<<20, 4<<40, start.Add(60*time.Second))
+	if p.Rate != 0 {
+		t.Fatalf("no growth must reset the rate, got %d", p.Rate)
+	}
+	if !vsDue(p, 15, start.Add(61*time.Second)) {
+		t.Fatal("once the volume stops filling the interrupted copy starts again")
+	}
+}

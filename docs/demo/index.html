@@ -14669,7 +14669,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
       pairs.forEach(function(p){var tr=document.createElement('tr'),s=vsStateText(p);
         tr.appendChild(el('td','',p.letter+':'+(p.label?' '+p.label:'')));tr.appendChild(el('td','',bhGB(p.usedBytes)));tr.appendChild(el('td','',p.dest||'Not copied'));
-        var sc=document.createElement('td');sc.appendChild(el('span','vs-state '+s.cls,s.text));if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}if(p.note){sc.appendChild(el('div','vm-note',p.note));}var ff=vsFailedFold(p);if(ff){sc.appendChild(ff);}tr.appendChild(sc);
+        var sc=document.createElement('td');sc.appendChild(el('span','vs-state '+s.cls,s.text));if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}if(s.detail){var dl=el('div','vm-note vs-live',s.detail);dl.setAttribute('data-vs-live',p.letter);sc.appendChild(dl);}if(p.note&&!s.detail){sc.appendChild(el('div','vm-note',p.note));}var ff=vsFailedFold(p);if(ff){sc.appendChild(ff);}tr.appendChild(sc);
         tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));body.appendChild(tr);});}
     var cv=vs.state&&vs.state.cutover,mine=cv&&cv.agent===pl.agent&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
@@ -14901,7 +14901,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     d.appendChild(ul);return d;
   }
   function vsStateText(p){
-    if(p.state==='running'){var pct=p.usedBytes>0?Math.min(100,Math.round(100*(p.destUsed||0)/p.usedBytes)):0;return {cls:'run',text:(p.step||'Copying')+' '+pct+'%',pct:pct};}
+    var live=p.state==='running'||(p.state!=='failed'&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
+    if(live){var used=Number(p.usedBytes)||0,there=Math.min(Number(p.destUsed)||0,used||Infinity),pct=used>0?Math.min(100,Math.round(100*there/used)):0,rate=Number(p.rate)||0;
+      var bits=[formatBytesShort(there)+' of '+formatBytesShort(used)+' copied'];if(rate>0){bits.push(formatBytesShort(rate)+'/s');var left=used>there?(used-there)/rate:0;if(left>0){bits.push(xferDuration(left)+' left');}}else{bits.push('measuring speed');}
+      return {cls:'run',text:(p.state==='running'?(p.step==='final copy'?'Final copy':'Copying'):'Copying')+' '+pct+'%',pct:pct,detail:bits.join(', ')};}
     if(p.state==='failed'){return {cls:'fail',text:'Failed'+(p.error?': '+p.error:'')};}
     if(p.state==='waiting'){return {cls:'run',text:'Copies again in a moment'};}
     if(p.finalOk){return {cls:'ok',text:'Final copy done'};}
@@ -14928,7 +14931,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         sel.value=p.dest||'';g.appendChild(sel);tr.appendChild(g);
         var s=vsStateText(p),sc=document.createElement('td'),lab=el('span','vs-state '+s.cls,s.text);sc.appendChild(lab);
         if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}
-        if(p.note){sc.appendChild(el('div','vm-note',p.note));}
+        if(s.detail){sc.appendChild(el('div','vm-note vs-live',s.detail));}else if(p.note){sc.appendChild(el('div','vm-note',p.note));}
         var ff=vsFailedFold(p);if(ff){sc.appendChild(ff);}
         tr.appendChild(sc);
         tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));
