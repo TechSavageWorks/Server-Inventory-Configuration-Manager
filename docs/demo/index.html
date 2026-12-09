@@ -15320,7 +15320,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // running target (not a Hyper-V host that makes VMs from copies), and when
   // an earlier save of this job copies it as files.
   // The drive copy (rule 198) of one of this disk's volumes, by drive letter.
-  function rpFilesPair(d){var pl=vs&&vs.state&&vs.state.plan,letters={};if(!pl){return null;}
+  // The drive plan only counts for the job being edited when it reads the
+  // same server and is not bound to another job that still exists, so one
+  // server's drive copies are never bound to another server's job.
+  function rpEditPlan(){var pl=vs&&vs.state&&vs.state.plan,e=rpEditing;if(!pl||!e){return null;}
+    if(pl.job&&e.id&&pl.job===e.id&&(!pl.agent||pl.agent===e.agent)){return pl;}
+    if(pl.agent&&pl.job&&rpJob(pl.agent,pl.job)){return null;}
+    var a=rpAgent(e.agent),src=trimText(pl.source||'');if(!a||!src){return null;}
+    return [a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})?pl:null;}
+  function rpFilesPair(d){var pl=rpEditPlan(),letters={};if(!pl){return null;}
     vmArr(d.volumes).forEach(function(x){vmArr(x.mounts).forEach(function(m){var l=String(m||'').replace(/[:\\].*$/,'').toUpperCase();if(/^[A-Z]$/.test(l)){letters[l]=1;}});});
     return vmArr(pl.pairs).filter(function(p){return !p.system&&letters[String(p.letter||'').toUpperCase()];})[0]||null;}
   function rpFilesDefault(d,spec,chosen){
@@ -15328,7 +15336,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     // A drive the job already copies as files keeps that, even when the
     // drive plan's binding to the job was lost (3.5.43 showed D: and E:
     // unticked as VHDX copies, 2026-12-09).
-    if(spec){var pl=vs&&vs.state&&vs.state.plan;return !chosen.hasOwnProperty(d.id)&&(!!(pl&&pl.job&&pl.job===spec.id)||!!rpFilesPair(d));}
+    if(spec){var pl=rpEditPlan();return !chosen.hasOwnProperty(d.id)&&(!!(pl&&pl.job&&pl.job===spec.id)||!!rpFilesPair(d));}
     var l=rpLocalInfo();return !(l&&l.hyperV);
   }
   function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&(h.value==='files'||h.value==='sysfiles'||h.value==='auto'));});}
@@ -16024,6 +16032,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',function(){rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';});
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
+  byId('rpJobDisks').addEventListener('input',function(){this.setAttribute('data-touched','');});
   byId('rpJobDisks').addEventListener('change',function(e){this.setAttribute('data-touched','');var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
   ['rpRecvAddress','rpRecvThumbprint','rpRecvCode'].forEach(function(id){byId(id).addEventListener('input',function(){

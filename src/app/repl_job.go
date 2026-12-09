@@ -884,7 +884,11 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	}
 	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
 		// Nothing the running round copies changed (schedule, alerts,
-		// cutover settings): keep the round and apply the rest now.
+		// cutover settings): keep the round and apply the rest now. The disks
+		// keep their saved order, because the running round writes each
+		// disk's progress by its place in that list; a save that only lists
+		// the same disks in another order must not swap their results.
+		spec.Disks = append([]replDiskMap(nil), existing.spec.Disks...)
 		a.applySpecLocked(existing, spec)
 		if err := a.saveLocked(); err != nil {
 			return replJobView{}, err
