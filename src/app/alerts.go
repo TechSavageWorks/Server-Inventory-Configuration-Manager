@@ -53,6 +53,9 @@ const (
 	// alCutoverBlocked: a scheduled cutover's time passed and something
 	// holds it (a paused plan or VM, a lost connection).
 	alCutoverBlocked = "cutoverblocked"
+	// alReplicaCheck: a scheduled replica check failed or needs review
+	// (replicacheck.go).
+	alReplicaCheck = "replicacheck"
 	// Failover monitoring (rule 215): the old server stopped answering,
 	// a failover ran, or the old server answered again after one.
 	alSourceDown = "sourcedown"
@@ -121,6 +124,7 @@ var alEventCatalog = []alEventInfo{
 	{alTestReady, "Test ready", "A test VM or test failover is running and can be checked.", "info"},
 	{alVerifyFailed, "Verification failed", "The checks that keep running after a Hyper-V build found a new failure.", "error"},
 	{alAgentOffline, "Agent offline", "A replication agent has not answered for the set number of minutes.", "error"},
+	{alReplicaCheck, "Replica check failed or needs review", "A replica check started a copy as an isolated test VM and a check failed or needs a look. Passed checks send nothing.", "error"},
 	{alSourceDown, "Server down", "A watched replication job's server missed its set number of checks in a row while this computer still reached the network.", "error"},
 	{alFailedOver, "Failed over", "A watched server's copy was started as the server, by one click or by itself, or the failover stopped with an error.", "warning"},
 	{alSourceBack, "Old server back after failover", "A server that was failed over answers again; its job was paused so it copies nothing over the copy.", "warning"},

@@ -38,7 +38,7 @@ func reportCopyAllowed(kind string) bool {
 		"vmwarereport", "vmwarediscovery", "vmwarereportdocx", "vmwarereportpdf", "vmwarerunbook", "vmwarerunbookdocx", "vmwarerunbookpdf", "replrunbook", "replrunbookdocx", "replrunbookpdf", "hvcheckreport", "hvcheckreportdocx", "hvcheckreportpdf", "comparereport", "comparereportdocx", "comparereportpdf", "asreport":
 		return true
 	}
-	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") {
+	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") || strings.HasPrefix(kind, "replicacheck") {
 		return true
 	}
 	return false

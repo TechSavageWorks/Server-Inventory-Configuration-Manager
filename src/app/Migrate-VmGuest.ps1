@@ -62,7 +62,7 @@ machine being moved.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup', 'RoleCheck', 'SqlMemory', 'SqlMemoryRestart')]
+    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup', 'RoleCheck', 'ReplicaCheck', 'SqlMemory', 'SqlMemoryRestart')]
     [string]$Mode,
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
@@ -1849,6 +1849,93 @@ function Invoke-RoleCheck {
     return $result
 }
 
+# Invoke-ReplicaCheck reads, inside an isolated test VM of a replica, what a
+# scheduled replica check judges (AGENTS rule 216): automatic services not
+# running, the services the operator listed, a domain controller's services
+# and shares, pings to the addresses listed, and the operator's own check
+# script. It changes nothing.
+function Invoke-ReplicaCheck {
+    $plan = $null
+    if ($PlanPath -and (Test-Path -LiteralPath $PlanPath)) { $plan = Read-JsonFile $PlanPath }
+    $os = Get-WmiObject -Class Win32_OperatingSystem
+    $uptime = 0
+    try { $uptime = [int]((Get-Date) - $os.ConvertToDateTime($os.LastBootUpTime)).TotalMinutes } catch { }
+    $services = @(Get-WmiObject -Class Win32_Service -ErrorAction SilentlyContinue)
+    $stopped = @()
+    foreach ($svc in $services) {
+        if ([string]$svc.StartMode -eq 'Auto' -and [string]$svc.State -ne 'Running') {
+            $stopped += [pscustomobject]@{ name = [string]$svc.Name; display = [string]$svc.DisplayName; state = [string]$svc.State; startMode = [string]$svc.StartMode; found = $true }
+        }
+    }
+    $requested = @()
+    if ($plan) {
+        foreach ($asked in @($plan.services)) {
+            if (-not $asked) { continue }
+            $hit = $null
+            foreach ($svc in $services) {
+                if ([string]$svc.Name -ieq [string]$asked -or [string]$svc.DisplayName -ieq [string]$asked) { $hit = $svc; break }
+            }
+            if ($hit) {
+                $requested += [pscustomobject]@{ name = [string]$hit.Name; display = [string]$hit.DisplayName; state = [string]$hit.State; startMode = [string]$hit.StartMode; found = $true; asked = [string]$asked }
+            } else {
+                $requested += [pscustomobject]@{ name = [string]$asked; found = $false; asked = [string]$asked }
+            }
+        }
+    }
+    $dc = $null
+    if ($plan -and $plan.dc) {
+        $dcServices = @()
+        foreach ($name in @('NTDS', 'Netlogon', 'Kdc', 'DNS', 'DFSR')) {
+            $hit = $null
+            foreach ($svc in $services) { if ([string]$svc.Name -ieq $name) { $hit = $svc; break } }
+            if ($hit) { $dcServices += [pscustomobject]@{ name = $name; state = [string]$hit.State; found = $true } }
+            elseif ($name -ne 'DFSR' -and $name -ne 'DNS') { $dcServices += [pscustomobject]@{ name = $name; state = 'Not installed'; found = $false } }
+        }
+        $shares = @()
+        try { $shares = @(Get-WmiObject -Class Win32_Share -ErrorAction Stop | ForEach-Object { [string]$_.Name }) } catch { }
+        $dc = [pscustomobject]@{ services = $dcServices; sysvol = ($shares -contains 'SYSVOL'); netlogon = ($shares -contains 'NETLOGON') }
+    }
+    $pings = @()
+    if ($plan) {
+        foreach ($target in @($plan.ping)) {
+            if (-not $target) { continue }
+            $entry = [pscustomobject]@{ target = [string]$target; ok = $false; ms = 0; error = '' }
+            try {
+                $reply = @(Test-Connection -ComputerName ([string]$target) -Count 2 -ErrorAction Stop)
+                if ($reply.Count -gt 0) { $entry.ok = $true; $entry.ms = [int]($reply | Measure-Object -Property ResponseTime -Average).Average }
+            } catch { $entry.error = [string]$_.Exception.Message }
+            $pings += $entry
+        }
+    }
+    $scriptResult = $null
+    if ($plan -and $plan.script) {
+        $scriptResult = [pscustomobject]@{ ran = $false; failed = $false; warn = ''; output = ''; error = '' }
+        try {
+            $block = [scriptblock]::Create([string]$plan.script)
+            $scriptResult.ran = $true
+            $lines = @()
+            $values = @(& $block 2>&1)
+            foreach ($value in $values) {
+                if ($value -is [System.Management.Automation.ErrorRecord]) { $scriptResult.failed = $true; $scriptResult.error = [string]$value.Exception.Message; $lines += ('Error: ' + [string]$value); continue }
+                if ($value -is [bool] -and -not $value) { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = 'The script returned $false.' } }
+                $text = [string]$value
+                if ($text -match '^\s*FAIL\b') { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = $text.Trim() } }
+                elseif ($text -match '^\s*WARN\b' -and -not $scriptResult.warn) { $scriptResult.warn = $text.Trim() }
+                $lines += $text
+            }
+            $out = ($lines -join "`r`n")
+            if ($out.Length -gt 4000) { $out = $out.Substring(0, 4000) }
+            $scriptResult.output = $out
+        } catch {
+            $scriptResult.ran = $true
+            $scriptResult.failed = $true
+            $scriptResult.error = [string]$_.Exception.Message
+        }
+    }
+    Write-GuestLog ('Replica check read on ' + $env:COMPUTERNAME + '.')
+    return [pscustomobject]@{ computer = $env:COMPUTERNAME; uptimeMinutes = $uptime; stopped = $stopped; requested = $requested; dc = $dc; pings = $pings; script = $scriptResult }
+}
+
 $exitCode = 0
 $result = $null
 try {
@@ -1867,6 +1954,7 @@ try {
         'Activate' { $result = Invoke-Activate }
         'AutoFixup' { $result = Invoke-AutoFixup }
         'RoleCheck' { $result = Invoke-RoleCheck }
+        'ReplicaCheck' { $result = Invoke-ReplicaCheck }
         'SqlMemory' { $result = Invoke-SqlMemory }
         'SqlMemoryRestart' { $result = Invoke-SqlMemoryRestart }
     }

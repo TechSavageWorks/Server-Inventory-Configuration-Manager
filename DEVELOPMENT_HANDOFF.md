@@ -1,3 +1,7 @@
+## Replica checks (unreleased, rule 216)
+
+Migration plans gets scheduled replica checks: each VM's copy starts as the plan's isolated test VM, is checked (heartbeat, services, pings, SQL Server, domain controller, an optional script) and removed, with a report as a web page, Word and PDF and the alert `replicacheck`. Tests: `go test -run Replica ./src/app`. Not field-validated on a real Hyper-V host.
+
 ## SNMP traps, REST API and PowerShell module (unreleased)
 
 Gap item 13 (AGENTS rule 223): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.

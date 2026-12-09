@@ -1260,6 +1260,20 @@ body{background:#f3f5f9;color:#1b2333}
  .tool-item.active .tool-name{color:#1d4ed8;font-weight:650}
  .tool-nav .tool-desc,.tool-nav .tool-item.active .tool-desc,.tool-nav .tool-runs,.tool-nav .tool-item:not(.active) .tool-runs{display:none}
 }
+/* Replica checks (rule 216) */
+.rck-dialog{width:min(900px,96vw)}
+.rck-days,.rck-which,.rck-vms{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s2)}
+.rck-vms{max-height:9em;overflow:auto;margin-top:var(--s1)}
+.rck-vms.rck-off{opacity:.55}
+.rck-head{margin:var(--s3) 0 var(--s1);font-size:max(10.5px,calc(14*var(--fz)))}
+.rck-runs{max-height:16em;overflow:auto}
+.rck-table{width:100%;border-collapse:collapse}
+.rck-table td,.rck-table th{padding:var(--s1) var(--s2);text-align:left;vertical-align:top}
+.rck-table td .secondary-button{margin:0 var(--s1) var(--s1) 0}
+tr.rck-failed td:nth-child(3){color:#b42318;font-weight:600}
+tr.rck-warning td:nth-child(3){color:#9a6700;font-weight:600}
+tr.rck-passed td:nth-child(3){color:#1a7f37;font-weight:600}
+.mp-rck .rc-table{margin-top:var(--s1)}
 .api-key-row{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s1) 0;border-bottom:1px solid var(--line,#e3e7ee)}.api-key-row strong{min-width:8em}.api-access{font-size:max(10.5px,calc(12*var(--fz)));padding:1px 8px;border-radius:10px;background:#e8eef9}.api-newkey{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s2) var(--s3);border:1px solid #c9a227;border-radius:6px;background:#fff8e1}.api-newkey code{word-break:break-all}
 </style>
 </head>
@@ -2284,7 +2298,7 @@ body{background:#f3f5f9;color:#1b2333}
             <div class="migrate-inline-status" id="mpNewStatus" role="status" aria-live="polite"></div>
           </section>
           <section class="hidden dock-list" id="mpDetail" aria-labelledby="mpDetailTitle">
-            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button></div>
+            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button><button class="secondary-button" id="mpRckButton" type="button" aria-haspopup="dialog" title="Start copies as isolated test VMs on a schedule, check them and remove them again">Replica checks…</button></div>
             <div class="bo-strip hidden" id="mpBootStrip" role="status" aria-live="polite"></div>
             <div class="vm-note clip-line" id="mpDetailSettings" data-clip-key="mpsettings" tabindex="0" role="button" aria-expanded="false" title="Show every setting"></div>
             <div class="mp-advice" id="mpAdvice" role="status"></div>
@@ -3022,6 +3036,27 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
 <dialog class="shortcuts-dialog pt-dialog mp-go-dialog" id="mpCutover" aria-labelledby="mpCutoverTitle">
   <div class="shortcuts-head"><h2 id="mpCutoverTitle">Cutover actions</h2><button class="secondary-button" id="mpCutoverClose" type="button">Close</button></div>
   <div class="about-body"><div id="mpCutoverBody"></div><div class="mp-actions"><button class="secondary-button" id="mpCutoverSave" type="button">Save cutover actions</button><span class="helper" id="mpCutoverStatus"></span></div></div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog rck-dialog" id="rckDialog" aria-labelledby="rckTitle">
+  <div class="shortcuts-head"><h2 id="rckTitle">Replica checks</h2><button class="secondary-button" id="rckClose" type="button">Close</button></div>
+  <div class="about-body">
+    <p class="migrate-help">Each check starts a VM's copy as an isolated test VM, waits for Windows, reads its heartbeat, services, pings and SQL Server or domain controller roles, runs your check script if you choose one, writes a report, then removes the test VM. Nothing changes on the old server or the copies.</p>
+    <label class="vm-check"><input type="checkbox" id="rckEnabled"> Check this plan's copies on a schedule</label>
+    <div class="set-grid set-grid-3">
+      <label class="vm-field"><span>At (this computer's time)</span><input type="time" id="rckAt" value="02:00"></label>
+      <label class="vm-field"><span>Wait for Windows (minutes)</span><input type="number" id="rckBoot" min="5" max="60" value="15"></label>
+      <div class="vm-field"><span>On these days (none ticked is every day)</span><div class="rck-days" id="rckDays"></div></div>
+    </div>
+    <div class="vm-field"><span>Which VMs</span><div class="rck-which"><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichAll" value="all" checked> Every VM in sync</label><label class="vm-check"><input type="radio" name="rckWhich" id="rckWhichSome" value="some"> Only the VMs ticked here</label></div><div class="rck-vms" id="rckVms"></div></div>
+    <div class="set-grid">
+      <label class="vm-field"><span>Services that must be running (comma separated, optional)</span><input type="text" id="rckServices" autocomplete="off" placeholder="W3SVC, MSSQLSERVER"></label>
+      <label class="vm-field"><span>Ping from inside the test VM (needs a test switch)</span><input type="text" id="rckPing" autocomplete="off" placeholder="10.0.0.1"></label>
+    </div>
+    <label class="vm-field"><span>Check script (optional, a .ps1 run inside the test VM: an error, $false or a FAIL line fails it, a WARN line asks for a look)</span><input type="text" id="rckScript" autocomplete="off" aria-label="Check script"></label>
+    <div class="migrate-row"><button class="primary-button" id="rckSave" type="button">Save</button><button class="secondary-button" id="rckRunNow" type="button">Run the checks now</button><button class="secondary-button hidden" id="rckStop" type="button">Stop</button><span class="as-why" id="rckStatus" role="status"></span></div>
+    <h3 class="rck-head">Recent checks</h3>
+    <div class="rck-runs" id="rckRuns"></div>
+  </div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog act-dialog ri-dialog" id="riDialog" aria-labelledby="riTitle">
   <div class="shortcuts-head"><h2 id="riTitle">Re-IP rule sets</h2><button class="secondary-button" id="riClose" type="button">Close</button></div>
@@ -12096,6 +12131,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var lo=v.leftover;if(lo&&lo.step){return dpWorkOf({check:'Checking the host',delete:'Removing the VM',copies:'Checking copies'}[lo.step]||'Cleaning up',loStepText[lo.step]||'Cleaning up…',lo.step==='copies'?lo.percent:0);}
     var sdr=v.seed;if(sdr&&sdr.running){return dpWorkOf('Restored copy',sdPhaseText(sdr),sdr.percent,{bits:verifyBits(sdr.bytes,sdr.totalBytes,sdr.bytesPerSecond,sdr.secondsLeft)});}
     var vf=v.verify;if(vf&&vf.running){return dpWorkOf('Verifying','Verifying the copy',vf.percent,{verify:true,bits:verifyBits(vf.bytes,vf.totalBytes,vf.bytesPerSecond,vf.secondsLeft)});}
+    var rk=rckActiveFor(v);if(rk){return dpWorkOf('Replica check',rk.stepText||'Checking the copy as a test VM',0);}
     if(v.ha&&v.ha.state==='running'){return dpWorkOf('Adding to cluster','Making '+v.name+' highly available in its failover cluster',0);}
     if(v.state==='done'||v.state==='cutover'){
       var f=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0];
@@ -19971,7 +20007,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderMpDetail(p){
     var s=p.settings,all=!!p.all;
     byId('mpDetail').classList.toggle('mp-all',all);
-    ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton','mpBootButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
+    ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton','mpBootButton','mpRckButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
     byId('mpDetailTitle').textContent=p.name+(p.paused?' (paused)':'');
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
@@ -20048,13 +20084,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var v=shown.filter(function(x){return mpKey(x)===want;})[0];if(v&&p.all){p=mpPlanOfVM(v)||p;}
     if(!v){dpShow(d,'No VM selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a VM in the list to see its messages, actions and settings here.'));});return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
-    var sig=JSON.stringify([v,p.id,p.paused,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,(mpState||{}).cutovers&&(mpState.cutovers[v.name]||null),tcSigFor(v.name)]);
+    var sig=JSON.stringify([v,p.id,p.paused,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,(mpState||{}).cutovers&&(mpState.cutovers[v.name]||null),tcSigFor(v.name),rckSigFor(v)]);
     var chip=el('span','mp-chip '+(mpRolledBack(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:'warning'}[v.state]||'')),mpRolledBack(v)?'Rolled back':(mpStateNames[v.state]||v.state));
     dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){
       var split=el('div','dp-split'),main=el('div','dp-main'),cell=mpStateCell(v);while(cell.firstChild){main.appendChild(cell.firstChild);}split.appendChild(main);
       var last=el('div');last.appendChild(el('span','',mpTime(v.lastSync)||'Never'));if(v.lastMode){mpReadInfo(last,v);}
       split.appendChild(dpFacts([['Role',mpRoleFact(p,v)],['Wave',String(v.wave||0)],['Copy method',v.method==='offline'?'At its cutover, while shut down':'While it runs'],['Last sync',last],['Next sync',mpNextText(p,v)||'None'],['Cutover',v.state==='done'?'Cut over '+mpTime(v.cutOver):(mpTime(v.cutoverAt)?'Scheduled '+mpTime(v.cutoverAt):'Not scheduled')],['Settings',ovFact(p,v)],['Copy folder',v.copyFolder||''],['Encryption',mpVolumesText(v)]]));
-      f.appendChild(split);});
+      f.appendChild(split);var rb=mpRckBox(p,v);if(rb){f.appendChild(rb);}});
   }
   // A plan VM's role: what the inventory says (the SQL Server and DC check,
   // else its name) with a choice to set it by hand. A SQL Server or domain
@@ -20085,6 +20121,66 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('mpCutoverSave').disabled=false;
     cxEditor(body,mpCx.c,{prefix:'mpCx',vms:vms,server:p.server});
   }
+
+  // Replica checks (rule 216): a plan's schedule, its recent runs and the
+  // selected VM's last result.
+  var rckDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],rckPlanId='';
+  function rckView(){return (mpState&&mpState.replicaChecks)||{};}
+  function rckActiveFor(v){var a=rckView().active;var pid=(mpPlanOfVM(v)||mpPlan()||{}).id;return a&&a.vmId===v.id&&(!pid||a.planId===pid)&&a.state==='running'?a:null;}
+  function rckRunsFor(v){var pid=(mpPlanOfVM(v)||mpPlan()||{}).id;return vmArr(rckView().runs).filter(function(r){return r.vmId===v.id&&(!pid||r.planId===pid);});}
+  function rckQueuedFor(v){return vmArr(rckView().queued).some(function(q){return q.vmId===v.id;});}
+  function rckSigFor(v){return [rckActiveFor(v),rckRunsFor(v)[0]||null,rckQueuedFor(v)];}
+  var rckStateText={passed:'Passed',warning:'Needs a look',failed:'Failed',stopped:'Stopped',skipped:'Skipped',running:'Running',queued:'Waiting'};
+  var rckCheckText={pass:'Passed',warn:'Look at this',fail:'Failed',skip:'Not run'};
+  function rckOpen(id,ext){request('POST','/api/open',{kind:'replicacheck'+(ext||'')+':'+id},function(err){if(err){notice('The report could not be opened: '+err,true);}});}
+  function rckReportButtons(row,run){if(!run.report){return;}[['','Open report','The interactive web page'],['docx','Word',''],['pdf','PDF','']].forEach(function(x){var b=el('button','secondary-button',x[1]);b.type='button';b.setAttribute('data-rck-open',run.id+'|'+x[0]);if(x[2]){b.title=x[2];}b.addEventListener('click',function(e){e.stopPropagation();rckOpen(run.id,x[0]);});row.appendChild(b);});}
+  function rckChecksTable(run){var t=el('table','rc-table');t.setAttribute('data-rck-table',run.id);var hr=el('tr');['Check','Result','Expected','Found'].forEach(function(h){hr.appendChild(el('th','',h));});var th=el('thead');th.appendChild(hr);t.appendChild(th);var tb=el('tbody');
+    vmArr(run.checks).slice().sort(function(a,b){var o={fail:0,warn:1,skip:2,pass:3};return o[a.state]-o[b.state];}).forEach(function(k){var tr=el('tr','rc-'+(k.state==='skip'?'warn':k.state));tr.appendChild(el('td','',k.name));tr.appendChild(el('td','',rckCheckText[k.state]||k.state));tr.appendChild(el('td','',k.expected||''));var f=el('td','selectable',k.found||'');if(k.evidence){f.appendChild(el('div','vm-note',k.evidence));}tr.appendChild(f);tb.appendChild(tr);});t.appendChild(tb);return t;}
+  function rckRunNow(planId,vmIds,status){request('POST','/api/replicachecks',{action:'run',plan:planId,vmIds:vmIds||[]},function(err,data){if(err){if(status){vmSetStatus(status,err,true);}else{notice(data&&data.say?data:err,true);}return;}var q=vmArr(data.queued).length,sk=data.skipped||{},names=Object.keys(sk);var msg=q?(q===1?'The replica check is queued. It starts a test VM, checks it and removes it again.':q+' replica checks are queued. They run one VM at a time.'):'No VM was checked.';if(names.length){msg+=' Left out: '+names.map(function(n){return n+' ('+sk[n]+')';}).join('; ')+'.';}if(status){vmSetStatus(status,msg,!q);}else{notice(msg,!q);}mpLoad();});}
+  function mpRckBox(p,v){
+    if(p.all){p=mpPlanOfVM(v)||p;}
+    var act=rckActiveFor(v),last=rckRunsFor(v)[0],queued=rckQueuedFor(v);
+    if(!act&&!last&&!queued&&!(v.seeded&&v.state!=='done')){return null;}
+    var run=act||last,bad=run&&(run.state==='failed'||run.state==='warning');
+    var box=el('div','mp-held mp-rck'+(run&&run.state==='failed'?' mp-cutblocked':''));box.setAttribute('data-mp-rck-box',v.id);
+    box.appendChild(el('strong','','Replica check: '));
+    if(act){box.appendChild(document.createTextNode((act.stepText||'Checking the copy as a test VM')+(act.testVm?' ('+act.testVm+')':'')+'.'));}
+    else if(last){box.appendChild(document.createTextNode((rckStateText[last.state]||last.state)+', '+fmtWhen(last.finished||last.started,{today:true})+'. '+(last.message||'')));}
+    else if(queued){box.appendChild(document.createTextNode('waiting for the check before it to finish.'));}
+    else{box.appendChild(document.createTextNode('not checked yet. A check starts the copy as an isolated test VM, checks it and removes it.'));}
+    if(run&&!act&&vmArr(run.checks).length){box.appendChild(rckChecksTable(run));}
+    var row=el('div','mp-row-actions');
+    if(!act&&!queued&&v.seeded&&v.state!=='done'){var b=el('button',bad?'primary-button':'secondary-button',last?'Run the replica check again':'Run replica check now');b.type='button';b.setAttribute('data-mp-rck',v.id);b.title='Starts '+v.name+'\'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies.';b.addEventListener('click',function(e){e.stopPropagation();b.disabled=true;b.textContent='Queuing…';rckRunNow(p.id,[v.id]);});row.appendChild(b);}
+    if(run&&!act){rckReportButtons(row,run);}
+    if(row.firstChild){box.appendChild(row);}
+    return box;
+  }
+  function rckSchedFor(id){return vmArr(rckView().schedules).filter(function(s){return s.planId===id;})[0]||null;}
+  function rckFill(){
+    var p=mpPlan();if(!p){return;}rckPlanId=p.id;var s=rckSchedFor(p.id)||{};
+    byId('rckTitle').textContent='Replica checks of '+p.name;
+    byId('rckEnabled').checked=!!s.enabled;byId('rckAt').value=s.at||'02:00';byId('rckBoot').value=s.bootMinutes||15;
+    var days=byId('rckDays');days.textContent='';rckDayNames.forEach(function(n,i){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=String(i);c.setAttribute('data-rck-day',String(i));c.checked=vmArr(s.days).indexOf(i)>=0;l.appendChild(c);l.appendChild(document.createTextNode(' '+n));days.appendChild(l);});
+    var some=vmArr(s.vms).length>0;byId('rckWhichAll').checked=!some;byId('rckWhichSome').checked=some;
+    var vms=byId('rckVms');vms.textContent='';vmArr(p.vms).filter(function(v){return v.state!=='done';}).forEach(function(v){var l=el('label','vm-check'),c=document.createElement('input');c.type='checkbox';c.value=v.id;c.setAttribute('data-rck-vm',v.id);c.checked=vmArr(s.vms).indexOf(v.id)>=0;c.addEventListener('change',function(){if(c.checked){byId('rckWhichSome').checked=true;}rckSync();});l.appendChild(c);l.appendChild(document.createTextNode(' '+v.name+(v.seeded?'':' (not copied yet)')));vms.appendChild(l);});
+    byId('rckServices').value=vmArr(s.services).join(', ');byId('rckPing').value=vmArr(s.ping).join(', ');byId('rckScript').value=s.script||'';
+    vmSetStatus('rckStatus',s.enabled&&s.next?'Next check '+fmtWhen(s.next)+'.':'',false);rckSync();rckRenderRuns();
+  }
+  function rckSync(){var some=byId('rckWhichSome').checked;byId('rckVms').classList.toggle('rck-off',!some);var any=byId('rckVms').querySelector('input:checked');var bad=some&&!any;byId('rckSave').disabled=bad;if(bad){offWhy(byId('rckSave'),'Tick at least one VM, or choose Every VM in sync.');}else{offWhy(byId('rckSave'),'');}var a=rckView().active;byId('rckStop').classList.toggle('hidden',!(a&&a.planId===rckPlanId)&&!vmArr(rckView().queued).some(function(q){return q.planId===rckPlanId;}));}
+  function rckRenderRuns(){var box=byId('rckRuns');if(!box){return;}box.textContent='';var runs=vmArr(rckView().runs).filter(function(r){return r.planId===rckPlanId;}).slice(0,20);var a=rckView().active;if(a&&a.planId===rckPlanId){runs.unshift(a);}
+    if(!runs.length){box.appendChild(el('p','vm-note','No check has run for this plan yet.'));return;}
+    var t=el('table','rck-table');t.setAttribute('data-nosort','');var hr=el('tr');['VM','When','Result','What it found',''].forEach(function(h){hr.appendChild(el('th','',h));});var th=el('thead');th.appendChild(hr);t.appendChild(th);var tb=el('tbody');
+    runs.forEach(function(r){var tr=el('tr','rck-'+r.state);tr.setAttribute('data-rck-run',r.id);tr.appendChild(el('td','',r.vm));tr.appendChild(el('td','',fmtWhen(r.finished||r.started,{today:true})));tr.appendChild(el('td','',r.state==='running'?(r.stepText||'Running'):(rckStateText[r.state]||r.state)));tr.appendChild(el('td','selectable',r.message||''));var c=el('td');rckReportButtons(c,r);tr.appendChild(c);tb.appendChild(tr);});t.appendChild(tb);box.appendChild(t);}
+  function rckList(id){return byId(id).value.split(/[,;\n]+/).map(function(x){return x.trim();}).filter(Boolean);}
+  function rckBody(){var days=[],vms=[];Array.prototype.forEach.call(byId('rckDays').querySelectorAll('input:checked'),function(c){days.push(Number(c.value));});if(byId('rckWhichSome').checked){Array.prototype.forEach.call(byId('rckVms').querySelectorAll('input:checked'),function(c){vms.push(c.value);});}
+    return {action:'save',plan:rckPlanId,schedule:{enabled:byId('rckEnabled').checked,at:byId('rckAt').value,days:days,vms:vms,bootMinutes:Number(byId('rckBoot').value)||15,services:rckList('rckServices'),ping:rckList('rckPing'),script:byId('rckScript').value.trim()}};}
+  byId('rckWhichAll').addEventListener('change',rckSync);byId('rckWhichSome').addEventListener('change',rckSync);
+  pathBrowse(byId('rckScript'),{kind:'file',filter:'script',title:'Choose a .ps1 file to run inside each test VM'});
+  byId('mpRckButton').addEventListener('click',function(){rckFill();actShow(byId('rckDialog'),true);byId('rckClose').focus();});
+  byId('rckClose').addEventListener('click',function(){byId('rckDialog').close();});
+  byId('rckSave').addEventListener('click',function(){var b=rckBody();vmSetStatus('rckStatus','Saving…',false);request('POST','/api/replicachecks',b,function(err,data){if(err){vmSetStatus('rckStatus',err,true);return;}var s=(data&&data.schedule)||{};vmSetStatus('rckStatus',s.enabled?'Saved. Next check '+fmtWhen(s.next)+'.':'Saved. Checks run only when you start them.',false);if(mpState){mpState.replicaChecks=data.replicaChecks;}mpLoad();});});
+  byId('rckRunNow').addEventListener('click',function(){var vms=[];if(byId('rckWhichSome').checked){Array.prototype.forEach.call(byId('rckVms').querySelectorAll('input:checked'),function(c){vms.push(c.value);});}vmSetStatus('rckStatus','Queuing…',false);rckRunNow(rckPlanId,vms,'rckStatus');});
+  byId('rckStop').addEventListener('click',function(){request('POST','/api/replicachecks',{action:'stop',plan:rckPlanId},function(err){vmSetStatus('rckStatus',err||'Stopping. A running check removes its test VM before it ends.',!!err);mpLoad();});});
   byId('mpCutoverSave').addEventListener('click',function(){var p=mpPlan();if(!p||!mpCx.c){return;}var s=cxSettings(mpCx.c,mpCxVMs(p));
     if(s.error){vmSetStatus('mpCutoverStatus',s.error+'.',true);return;}var empty=s.empty;delete s.empty;delete s.error;
     vmSetStatus('mpCutoverStatus','Saving…',false);
@@ -21413,6 +21509,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // ---- Icons for the menu bar, toolbars, list actions and right-click menus.
   // Plain line drawings on a 16-unit grid, drawn in the text colour.
   var uiIconPaths={
+    replicacheck:['M2 2.5h8v6.5h-8z','M4.5 11.5h3','M6 9v2.5','M10 10.5l1.5 1.5 3-3.5'],
     remoteread:['M1.5 3.5h6v9h-6z','M3 6h3','M3 8.5h3','M9.5 8h5','M12.5 6l2 2-2 2'],
     newconsole:['M1.5 2.5h9v7h-9z','M3.5 4.75l1.5 1.25-1.5 1.25','M4 12.5h4','M6 9.5v3','M10 13.5h4.5','M12.25 11.25v4.5'],
     locate:['M7 2a5 5 0 1 0 0 10a5 5 0 1 0 0-10z','M7 5.25a1.75 1.75 0 1 0 0 3.5a1.75 1.75 0 1 0 0-3.5z','M10.75 10.75L14.5 14.5'],
@@ -21765,7 +21862,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // Tool lists show an icon and the name only (rule 205); what the tool does is its tooltip and its About.
   (function navIcons(){Array.prototype.forEach.call(document.querySelectorAll('.tool-nav .tool-item[data-tool]'),function(it){if(it.querySelector('.tool-ico')){return;}var id=it.getAttribute('data-tool'),ic=uiIcon(tbIcons[id]||'go');ic.classList.add('tool-ico');ic.setAttribute('aria-hidden','true');it.insertBefore(ic,it.firstChild);var d=it.querySelector('.tool-desc');if(d&&!it.title){it.title=d.textContent.replace(/\s+/g,' ').trim();}});})();
   var tbDefault=['servers','plans','wizard','replicate','environment','rollback'];
-  var tbContextFor={plans:[['mpNewButton','new'],['mpSyncAll','sync'],['mpPause','pause'],['mpCutoverButton','actions'],['mpEdit','edit']],
+  var tbContextFor={plans:[['mpNewButton','new'],['mpSyncAll','sync'],['mpPause','pause'],['mpCutoverButton','actions'],['mpRckButton','replicacheck'],['mpEdit','edit']],
     servers:[['asReport','report'],['asColumns','columns'],['asLabel','tag']],replicate:[['rpAdd','new']],hosts:[['haScan','scan']],others:[['rdPickButton','new']],environment:[['vmNewConsoleButton','newconsole',1],['vmPlanRowButton','locate',1]],
     alerts:[['alAddRule','new'],['alSave','save']],sqlmove:[['sqCheck','recheck']],hvbuild:[['hbSave','save'],['hbCheckAll','recheck'],['hbVerifyAll','verify']],convert:[['cvInspect','inspect']]};
   function tbCatalog(){var out=[];['discovery','migration'].forEach(function(tab){var nav=byId(tab+'Nav');if(!nav){return;}
