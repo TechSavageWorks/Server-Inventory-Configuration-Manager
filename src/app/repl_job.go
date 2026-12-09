@@ -98,6 +98,9 @@ type replReceiverLink struct {
 	// in order with the same pinned thumbprint and code, and the first that
 	// answers becomes Address.
 	Alternates []string `json:"alternates,omitempty"`
+	// Then is the receiver this one passes its finished copies on to
+	// (cascading, rule 221); nil keeps them here only.
+	Then *replReceiverLink `json:"then,omitempty"`
 }
 
 // replMaxAlternates limits how many other addresses a job keeps.
@@ -140,6 +143,10 @@ type replJobSpec struct {
 	Name     string           `json:"name"`
 	Disks    []replDiskMap    `json:"disks"`
 	Receiver replReceiverLink `json:"receiver"`
+	// Also are other receivers each round sends the same disks to (one to
+	// many, rule 221, repl_fanout.go). Cut over and test failover use
+	// Receiver; the others keep copies of the same recovery point.
+	Also []replExtraTarget `json:"also,omitempty"`
 	// IntervalMinutes is the time from the start of one round to the
 	// start of the next; 0 starts the next round a minute after one ends
 	// (continuous).
@@ -267,6 +274,8 @@ type replDiskStatus struct {
 	WorkTotal int64  `json:"workTotal,omitempty"`
 	WorkDone  int64  `json:"workDone,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Forward is how the receiver last passed this copy on (cascading).
+	Forward *vmForwardStatus `json:"forward,omitempty"`
 }
 
 type replJobStatus struct {
@@ -312,6 +321,8 @@ type replJobStatus struct {
 	CutoverAttempt int `json:"cutoverAttempt,omitempty"`
 	// LogFolder is where the agent keeps this job's log on its computer.
 	LogFolder string `json:"logFolder,omitempty"`
+	// Also is how each other target is doing (repl_fanout.go).
+	Also []replTargetStatus `json:"also,omitempty"`
 }
 
 type replAlert struct {
@@ -532,6 +543,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.interrupted = true
 				job.status.NextRun = time.Time{}
 			}
+			job.status.Also = replTargetStatuses(job.spec, job.status.Also)
 			job.logs = replTailFile(a.logPath(item.Spec.ID), 100)
 			a.jobs[item.Spec.ID] = job
 		}
@@ -697,6 +709,9 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	if len(vmNormalizePairingCode(spec.Receiver.Code)) != 20 {
 		return errors.New("enter the receiver's 20-character pairing code")
 	}
+	if err := replCleanFanout(spec, existing); err != nil {
+		return err
+	}
 	if spec.IntervalMinutes < 0 || spec.IntervalMinutes > 24*60 {
 		return errors.New("the interval must be from 0 (continuous) to 1440 minutes")
 	}
@@ -748,7 +763,8 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 		spec = *job.pending
 	}
 	view := replJobView{Spec: spec, Status: job.status, HasCode: spec.Receiver.Code != ""}
-	view.Spec.Receiver.Code = ""
+	replHideCodes(&view.Spec)
+	view.Status.Also = append([]replTargetStatus(nil), job.status.Also...)
 	view.Spec.StopServices = append([]string(nil), spec.StopServices...)
 	view.Spec.Disks = append([]replDiskMap(nil), spec.Disks...)
 	view.Status.Disks = append([]replDiskStatus(nil), job.status.Disks...)
@@ -846,7 +862,7 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		a.logLocked(existing, "A change was saved during a round; the round is being stopped so the change can be applied.")
 		view := a.viewLocked(existing, a.now())
 		view.Spec = pending
-		view.Spec.Receiver.Code = ""
+		replHideCodes(&view.Spec)
 		view.HasCode = pending.Receiver.Code != ""
 		return view, nil
 	}
@@ -862,7 +878,7 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 // RPO, cutover and service settings apply without stopping the round.
 func replSpecChangesCopy(old, next replJobSpec) bool {
 	return !reflect.DeepEqual(old.Disks, next.Disks) ||
-		!reflect.DeepEqual(old.Receiver, next.Receiver) ||
+		!reflect.DeepEqual(old.Receiver, next.Receiver) || !reflect.DeepEqual(old.Also, next.Also) ||
 		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
 		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
 		!reflect.DeepEqual(old.Throttle, next.Throttle) || !reflect.DeepEqual(old.Space, next.Space)
@@ -887,6 +903,7 @@ func (a *replAgent) applySpecLocked(existing *replJob, spec replJobSpec) {
 	}
 	existing.throttle = newVMThrottle(spec.Throttle)
 	existing.status.Disks = replDiskStatuses(spec, existing.status.Disks)
+	existing.status.Also = replTargetStatuses(spec, existing.status.Also)
 	if existing.status.State == replStateError {
 		existing.status.NextRun = time.Time{} // try the new settings now
 	}
@@ -1389,6 +1406,8 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				// activity, so the stall watch never stops a working rescan.
 				remote.RescanProgress = func(done, total int) { activity("rescanning") }
 				remote.Level = vmCompressFlateLevel(spec.CompressLevel)
+				remote.Forward = replForwardFor(spec.Receiver.Then)
+				remote.Waiting = func(string) { activity("waiting for the receiver to pass the last copy on") }
 			}
 			if rescan {
 				log(fmt.Sprintf("Disk %s: rescanning %s on the receiver.", disk.Source, disk.Target))
@@ -1418,9 +1437,16 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				options.Work = opened.Used[disk.Source]
 			}
 			result, err := vmCopyTo(roundCtx, source, sink, options)
+			if remote, ok := sink.(*vmRemoteSink); ok && spec.Receiver.Then != nil && remote.ForwardIgnored {
+				log("The receiver did not take the request to pass its copies on (its version is older); update it to pass copies on.")
+			}
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
 				d := &job.status.Disks[index]
+				d.Forward = nil
+				if remote, ok := sink.(*vmRemoteSink); ok {
+					d.Forward = remote.ForwardStatus
+				}
 				d.Error = ""
 				if err != nil {
 					d.Error = err.Error()
@@ -1444,6 +1470,11 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		a.mu.Unlock()
 		if !owned {
 			return errReplStalled
+		}
+		if len(spec.Also) > 0 {
+			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.Ranges, opened.Used, opened.Snapshot, rescan, final, live, activity, log); err != nil {
+				return err
+			}
 		}
 		if opened.Commit != nil {
 			if err := opened.Commit(results); err != nil {
