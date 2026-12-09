@@ -47,7 +47,11 @@ type vmCopyState struct {
 	// PointAt is when the round that made the finished copy began (its
 	// snapshot), the same for every disk of the round: the recovery point
 	// the copy holds (vmpoints.go).
-	PointAt  time.Time `json:"pointAt,omitempty"`
+	PointAt time.Time `json:"pointAt,omitempty"`
+	// Writer names the sender (a replication job's ID) whose rounds last
+	// wrote the copy through a receiver, so the receiver can trust its own
+	// record when that sender asks to compare again (vmReceiverTrustsRecord).
+	Writer   string    `json:"writer,omitempty"`
 	Complete bool      `json:"complete"`
 	Verified bool      `json:"verified"`
 	Updated  time.Time `json:"updated"`
