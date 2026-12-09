@@ -2,6 +2,14 @@
 
 Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; Proxmox VE and KVM VMs move agentless to Hyper-V through Move VMs and Migration plans (platform snapshot, `qemu-nbd` read only over SSH, guest shutdown at cutover), Nutanix and HyperCore VMs with the agent. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
 
+## Protect in reverse and fail back (gap item 6, not yet released)
+
+A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+
+## Replica checks (unreleased, rule 216)
+
+Migration plans gets scheduled replica checks: each VM's copy starts as the plan's isolated test VM, is checked (heartbeat, services, pings, SQL Server, domain controller, an optional script) and removed, with a report as a web page, Word and PDF and the alert `replicacheck`. Tests: `go test -run Replica ./src/app`. Not field-validated on a real Hyper-V host.
+
 ## SNMP traps, REST API and PowerShell module (unreleased)
 
 Gap item 13 (AGENTS rule 223): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.
@@ -17,6 +25,10 @@ A replication job sends each round to up to 4 more receivers from the same snaps
 ## Release preparation for 3.5.41
 
 Live Scale move: every manual agent update restarted C:'s full read from 0%. Rounds that read a disk in full now keep a pass record and resume from the offset the receiver confirmed (rule 213, `repl_resume.go`); a manual Update agent waits for the round; D:'s VSS 0x80042308 is retried by drive letter and with Microsoft's provider; Network now uses GetIfEntry2 where GetIfEntry2Ex is missing. Tests: `repl_resume_test.go` (a real receiver stopped part way, then resumed with only the rest read), `TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound`. Not field-validated on a real agent.
+
+## Replicate folders (next release)
+
+Gap item 4 of the parity review: Double-Take style files-and-folders jobs (rule 216, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
 
 ## Release preparation for 3.5.40
 

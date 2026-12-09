@@ -104,6 +104,9 @@ simmFailedOver NOTIFICATION-TYPE
 simmSourceBack NOTIFICATION-TYPE
     OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
     STATUS current DESCRIPTION "A failed-over server answers again." ::= { simmNotifications 13 }
+simmReplicaCheck NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A replica check failed or needs review." ::= { simmNotifications 14 }
 simmTest NOTIFICATION-TYPE
     OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
     STATUS current DESCRIPTION "A test sent from the Alerts tool." ::= { simmNotifications 99 }

@@ -521,7 +521,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		testing := a.plans.testing
 		a.mu.Unlock()
-		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList()}
+		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View()}
 		if loadErr != "" {
 			state["error"] = "The saved plans could not be read: " + loadErr
 		}
@@ -1375,6 +1375,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		if err = runner.Remove(input.ID, nil); err == nil {
 			a.forgetMoveTransfers(ids)
+			if checks := a.startReplicaChecks(); checks != nil {
+				checks.Forget(input.ID)
+			}
 		}
 	default:
 		fail(http.StatusBadRequest, "Unknown action.")

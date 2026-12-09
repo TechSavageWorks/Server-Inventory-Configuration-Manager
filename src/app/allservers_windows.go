@@ -100,6 +100,9 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	in.Testing = a.asTestingJobs(console)
 	in.Tasks = tasks
+	if fr := a.fileJobsRunner(); fr != nil {
+		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)
+	}
 	rows, summary := asBuild(in)
 	return rows, summary, console, runner
 }

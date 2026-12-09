@@ -1697,6 +1697,26 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 			return strings.TrimSuffix(target, ".html") + "." + ext, false, true
 		}
 	}
+	for _, ext := range []string{"", "docx", "pdf"} {
+		prefix := "replicacheck" + ext + ":"
+		if strings.HasPrefix(kind, prefix) {
+			// A replica check's report, by the run's ID.
+			a.mu.Lock()
+			runner := a.replicaChecks
+			a.mu.Unlock()
+			if runner == nil {
+				return "", false, true
+			}
+			run, ok := runner.Run(strings.TrimPrefix(kind, prefix))
+			if !ok || run.Report == "" {
+				return "", false, true
+			}
+			if ext == "" {
+				return run.Report, false, true
+			}
+			return strings.TrimSuffix(run.Report, ".html") + "." + ext, false, true
+		}
+	}
 	if strings.HasPrefix(kind, "planverify:") {
 		// A plan VM's last verification report, by plan and VM ID (the
 		// kind arrives in lower case). Asked before a.mu is taken, because
