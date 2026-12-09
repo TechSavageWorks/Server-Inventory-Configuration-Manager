@@ -215,7 +215,19 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusConflict, "The job this protects no longer exists on the new machine.")
 			return
 		}
-		matched, notes, err := rvMatchReceiver(record.Disks, offered, len(forward.Disks))
+		// Disk numbers of the new machine can change after a restart, so the
+		// recorded identities are resolved again before the job is saved.
+		now, err := client.Disks(ctx)
+		if err != nil {
+			a.replFail(response, http.StatusConflict, "The new machine's disks could not be read: "+err.Error())
+			return
+		}
+		current, err := rvResolveAgain(record.Disks, now)
+		if err != nil {
+			a.replFail(response, http.StatusConflict, err.Error())
+			return
+		}
+		matched, notes, err := rvMatchReceiver(current, offered, len(forward.Disks))
 		if err != nil {
 			a.replFail(response, http.StatusConflict, err.Error())
 			return
@@ -381,6 +393,14 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 				options.DriverIso = iso
 			}
 		}
+		// The file is named for this protection only: a copy left by an
+		// earlier build holds an identity this build replaces.
+		if _, statErr := os.Stat(output); statErr == nil {
+			if rmErr := os.Remove(output); rmErr != nil {
+				a.rvMediaDone(record, output, fmt.Errorf("the earlier failback media %s could not be replaced: %v", output, rmErr))
+				return
+			}
+		}
 		result, err := vmBuildReceiverMedia(ctx, a.powerShellPath, executable, options, log)
 		if err == nil && !result.OK {
 			problem := result.Error
@@ -408,7 +428,7 @@ func (a *application) rvMediaDone(record rvRecord, output string, err error) {
 		return
 	}
 	if err != nil {
-		current.Message = "The failback media was not written: " + err.Error()
+		rvMediaFailed(&current, output, err, os.Remove)
 		a.rvLog(record.ID, current.Message)
 	} else {
 		current.Media = output

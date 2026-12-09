@@ -339,6 +339,35 @@ func rvDisksFor(copied []string, now []replDiskInfo) ([]rvDisk, error) {
 	return out, nil
 }
 
+// rvResolveAgain finds the recorded disks on the new machine by identity as
+// it lists them now, so a disk number that changed after a restart never
+// sends another disk back. A missing or shared identity stops it.
+func rvResolveAgain(recorded []rvDisk, now []replDiskInfo) ([]rvDisk, error) {
+	ids := []string{}
+	for _, d := range recorded {
+		if d.Identity == "" {
+			return nil, errors.New("a disk of this protection has no identity; plan it again")
+		}
+		ids = append(ids, d.Identity)
+	}
+	return rvDisksFor(ids, now)
+}
+
+// rvMediaFailed records a failed media build. The output is named for this
+// protection only, so whatever the build left is removed; when Windows keeps
+// it, its path stays on the record so Delete the failback media can retry.
+func rvMediaFailed(record *rvRecord, output string, err error, remove func(string) error) {
+	record.Media = ""
+	record.Message = "The failback media was not written: " + err.Error()
+	if output == "" || !rvIsOurMedia(output, record.ID) {
+		return
+	}
+	if rmErr := remove(output); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		record.Media = output
+		record.Message += " Its partly written file " + output + " could not be deleted (" + rmErr.Error() + "); delete the failback media to try again."
+	}
+}
+
 func rvJoinIDs(list []replDiskInfo) string {
 	ids := []string{}
 	for _, d := range list {

@@ -384,3 +384,55 @@ func TestFinishKeepsTheProtectionWhenTheOriginalsReceiverDoesNotAnswer(t *testin
 		t.Fatalf("view = %+v", v)
 	}
 }
+
+func TestConnectResolvesTheNewMachinesDisksAgainByIdentity(t *testing.T) {
+	recorded := []rvDisk{
+		{Source: "0", Identity: "gpt:aaaa", System: true, Size: 100},
+		{Source: "1", Identity: "mbr:1234", Size: 50},
+	}
+	// After a restart with another disk added, the numbers moved.
+	now := []replDiskInfo{
+		{ID: "0", Identity: "gpt:ffff", Size: 10},
+		{ID: "1", Identity: "gpt:aaaa", System: true, Size: 100},
+		{ID: "2", Identity: "mbr:1234", Size: 50},
+	}
+	got, err := rvResolveAgain(recorded, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Source != "1" || got[1].Source != "2" {
+		t.Fatalf("disks not resolved by identity: %+v", got)
+	}
+	if _, err := rvResolveAgain(recorded, now[:2]); err == nil {
+		t.Fatal("a missing identity must stop Connect")
+	}
+	shared := append([]replDiskInfo{}, now...)
+	shared = append(shared, replDiskInfo{ID: "3", Identity: "mbr:1234", Size: 50})
+	if _, err := rvResolveAgain(recorded, shared); err == nil {
+		t.Fatal("an identity two disks share must stop Connect")
+	}
+	if _, err := rvResolveAgain([]rvDisk{{Source: "0"}}, now); err == nil {
+		t.Fatal("a disk with no identity must stop Connect")
+	}
+}
+
+func TestFailedMediaBuildRemovesOrTracksItsFile(t *testing.T) {
+	id := "abc"
+	output := filepath.Join(t.TempDir(), rvMediaName(id))
+	os.WriteFile(output, []byte("partial"), 0600)
+	record := rvRecord{ID: id}
+	rvMediaFailed(&record, output, errors.New("disk full"), os.Remove)
+	if record.Media != "" {
+		t.Fatalf("removed output must not stay tracked: %q", record.Media)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatal("the partial ISO was left behind")
+	}
+	record = rvRecord{ID: id}
+	rvMediaFailed(&record, output, errors.New("disk full"), func(string) error { return errors.New("in use") })
+	if record.Media != output || !strings.Contains(record.Message, "delete the failback media") {
+		t.Fatalf("a file Windows keeps must stay tracked for the retry: %+v", record)
+	}
+	record = rvRecord{ID: id}
+	rvMediaFailed(&record, filepath.Join(t.TempDir(), "other.iso"), errors.New("x"), func(string) error { t.Fatal("another file was removed"); return nil })
+}
