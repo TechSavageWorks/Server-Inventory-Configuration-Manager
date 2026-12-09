@@ -38,7 +38,7 @@ func TestSnapFileHeadersArriveBeforeTheFileIsRead(t *testing.T) {
 	}
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		replSnapStream(w, &blockingReader{release: release}, info, nil)
+		replSnapStream(w, &blockingReader{release: release}, info, nil, true)
 	}))
 	// Release the reader before the server waits for its handler to end.
 	defer server.Close()

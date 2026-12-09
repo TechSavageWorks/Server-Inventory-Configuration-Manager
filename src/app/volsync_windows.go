@@ -106,6 +106,26 @@ func (a *application) vsLoadLocked() *vsPlan {
 	return a.volsync.plan
 }
 
+// vsOfferPassword gives the drive copies the password of an account typed
+// elsewhere (Pair again, Update agent) when it is the account they use for
+// that server and they hold none, so one typed password serves both
+// (James, 2026-12-09: Pair again asked for a password after 3.5.44's
+// restart while the drive copies waited for the same one).
+func (a *application) vsOfferPassword(host, user, password string) bool {
+	if host == "" || user == "" || password == "" {
+		return false
+	}
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	plan := a.vsLoadLocked()
+	if plan == nil || plan.User == "" || a.volsync.password != "" || !strings.EqualFold(strings.TrimSpace(plan.User), strings.TrimSpace(user)) || !ffSameServer(plan.Source, host) {
+		return false
+	}
+	a.vsKeepPasswordLocked(password)
+	a.vsSaveLocked()
+	return true
+}
+
 // vsKeepPasswordLocked keeps a typed password in memory and, with Remember
 // sign-ins on, sealed for next time; a waiting copy's note goes back.
 func (a *application) vsKeepPasswordLocked(password string) {

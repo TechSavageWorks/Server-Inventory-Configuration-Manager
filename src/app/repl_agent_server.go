@@ -51,6 +51,11 @@ const (
 type replAgentConfig struct {
 	Port    int    `json:"port"`
 	KeyHash string `json:"keyHash"`
+	// KeyHashes are earlier consoles' keys, still accepted, newest first, so
+	// a second console pairing the agent never takes it from the first and
+	// two consoles never pair it back and forth (James, 2026-12-09). Only
+	// --agent-install, a new install, starts the list again.
+	KeyHashes []string `json:"keyHashes,omitempty"`
 	// Console names the console that installed the agent, for the log.
 	Console string `json:"console,omitempty"`
 }
@@ -60,6 +65,52 @@ func replNewAgentKey() string {
 	raw := make([]byte, 20)
 	rand.Read(raw)
 	return strings.ToLower(base32.StdEncoding.EncodeToString(raw))
+}
+
+// replAgentKeepKeys is how many earlier consoles' keys an agent keeps.
+const replAgentKeepKeys = 3
+
+// replKeyMatches says whether a key hash is the agent's current key or one
+// it keeps; every comparison is constant-time.
+func replKeyMatches(hash, current string, earlier []string) bool {
+	ok := subtle.ConstantTimeCompare([]byte(hash), []byte(current)) == 1
+	for _, h := range earlier {
+		if len(h) == 64 && subtle.ConstantTimeCompare([]byte(hash), []byte(h)) == 1 {
+			ok = true
+		}
+	}
+	return ok
+}
+
+// replPairKeys returns the earlier keys after a new pairing: the key it
+// replaces first, then the ones kept before, at most replAgentKeepKeys.
+func replPairKeys(current string, earlier []string, next string) []string {
+	out := []string{}
+	for _, h := range append([]string{current}, earlier...) {
+		if len(h) != 64 || h == next {
+			continue
+		}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == h
+		}
+		if !dup && len(out) < replAgentKeepKeys {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// replKeptKeys keeps the consoles' keys of an agent installed again over
+// itself (an update), so updating the agent from one console never takes
+// it from another. A removed agent's folder is gone, so a fresh install
+// starts with one key.
+func replKeptKeys(dir, next string) []string {
+	old, err := loadReplAgentConfig(dir)
+	if err != nil {
+		return nil
+	}
+	return replPairKeys(old.KeyHash, old.KeyHashes, next)
 }
 
 func replKeyHash(key string) string {
@@ -147,6 +198,7 @@ func replAgentCertificate(dir string) (tls.Certificate, string, error) {
 type replAgentServer struct {
 	agent      *replAgent
 	keyHash    string
+	keyHashes  []string
 	thumbprint string
 	listener   net.Listener
 	server     *http.Server
@@ -164,7 +216,7 @@ func startReplAgentServer(address string, agent *replAgent, config replAgentConf
 	if err != nil {
 		return nil, err
 	}
-	s := &replAgentServer{agent: agent, keyHash: config.KeyHash, thumbprint: thumbprint, listener: listener, version: version}
+	s := &replAgentServer{agent: agent, keyHash: config.KeyHash, keyHashes: config.KeyHashes, thumbprint: thumbprint, listener: listener, version: version}
 	s.server = &http.Server{
 		Handler:           s,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12},
@@ -197,10 +249,10 @@ func (s *replAgentServer) authorized(request *http.Request) bool {
 	if s.configDir != "" && time.Since(s.reloaded) >= 2*time.Second {
 		s.reloaded = time.Now()
 		if config, err := loadReplAgentConfig(s.configDir); err == nil && config.KeyHash != "" {
-			s.keyHash = config.KeyHash
+			s.keyHash, s.keyHashes = config.KeyHash, config.KeyHashes
 		}
 	}
-	return subtle.ConstantTimeCompare([]byte(hash), []byte(s.keyHash)) == 1
+	return replKeyMatches(hash, s.keyHash, s.keyHashes)
 }
 
 func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request) {

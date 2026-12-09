@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -31,7 +33,7 @@ func (f *snapFake) SnapFile(ctx context.Context, id, rel string, hashes []byte, 
 	defer file.Close()
 	info, _ := file.Stat()
 	recorder := httptest.NewRecorder()
-	replSnapStream(recorder, file, info, hashes)
+	replSnapStream(recorder, file, info, hashes, true)
 	size, modified, err := replSnapReadStream(recorder.Result(), func(offset int64, data []byte) error {
 		f.sent += int64(len(data))
 		return apply(offset, data)
@@ -128,5 +130,31 @@ func TestUnchangedChunksCountAsReadProgress(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(dest, "P_ROD_log.ldf"))
 	if !bytes.Equal(got, data) {
 		t.Fatal("the copy differs from the source")
+	}
+}
+
+// An agent sends skip frames only to a console that asks for them: older
+// consoles refuse them as a bad chunk.
+func TestSnapStreamSendsSkipFramesOnlyWhenAsked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	data := bytes.Repeat([]byte{7}, replSnapChunk)
+	os.WriteFile(path, data, 0600)
+	sum := sha256.Sum256(data)
+	for _, skips := range []bool{false, true} {
+		file, _ := os.Open(path)
+		info, _ := file.Stat()
+		recorder := httptest.NewRecorder()
+		replSnapStream(recorder, file, info, sum[:], skips)
+		file.Close()
+		body := recorder.Body.Bytes()
+		found := false
+		for i := 0; i+12 <= len(body); i += 12 {
+			if binary.BigEndian.Uint64(body[i:i+8]) == replSnapSkip {
+				found = true
+			}
+		}
+		if found != skips {
+			t.Fatalf("skips=%v: skip frame sent=%v", skips, found)
+		}
 	}
 }

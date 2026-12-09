@@ -174,6 +174,10 @@ type replSnapRequest struct {
 	Drive  string `json:"drive,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Hashes string `json:"hashes,omitempty"`
+	// Skips says the console reads replSnapSkip frames (3.5.44 and later).
+	// Consoles before it refuse them as a bad chunk, so an agent sends them
+	// only when asked.
+	Skips bool `json:"skips,omitempty"`
 }
 
 // serveSnap answers snapopen, snapfile and snapclose. It returns false for
@@ -230,12 +234,12 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 			vmReceiverError(w, http.StatusBadRequest, "not a file")
 			return true
 		}
-		replSnapStream(w, file, info, have)
+		replSnapStream(w, file, info, have, body.Skips)
 	}
 	return true
 }
 
-func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, have []byte) {
+func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, have []byte, skips bool) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Snap-Size", strconv.FormatInt(info.Size(), 10))
 	w.Header().Set("X-Snap-Modified", info.ModTime().UTC().Format(time.RFC3339Nano))
@@ -252,7 +256,8 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 	var frame [12]byte
 	var skipped int64
 	sendSkipped := func() bool {
-		if skipped == 0 {
+		if skipped == 0 || !skips {
+			skipped = 0
 			return true
 		}
 		binary.BigEndian.PutUint64(frame[:8], replSnapSkip)
@@ -390,7 +395,7 @@ func (c *replAgentClient) SnapClose(ctx context.Context, id string) error {
 }
 
 func (c *replAgentClient) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
-	response, err := c.snapPost(ctx, "snapfile", replSnapRequest{ID: id, Path: rel, Hashes: base64.StdEncoding.EncodeToString(hashes)})
+	response, err := c.snapPost(ctx, "snapfile", replSnapRequest{ID: id, Path: rel, Hashes: base64.StdEncoding.EncodeToString(hashes), Skips: true})
 	if err != nil {
 		return 0, time.Time{}, err
 	}

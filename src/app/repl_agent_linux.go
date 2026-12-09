@@ -128,7 +128,7 @@ func replInstallLinux(port int, out io.Writer) error {
 		return err
 	}
 	key := replNewAgentKey()
-	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(replLinuxDataDir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(replLinuxDataDir, replKeyHash(key)), Console: "local install"}); err != nil {
 		return err
 	}
 	_, thumbprint, err := replAgentCertificate(replLinuxDataDir)
