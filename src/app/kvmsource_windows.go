@@ -11,7 +11,7 @@ import (
 
 // handleKVMSource reads a Proxmox VE cluster, a KVM (libvirt) host, Nutanix
 // Prism Central or a Scale HyperCore cluster into Discovery, in a tab of its
-// own (rule 213). The account stays in memory (a.kvm) until the tab is
+// own (rule 225). The account stays in memory (a.kvm) until the tab is
 // closed or the application exits; it is never saved, logged or sent back.
 func (a *application) handleKVMSource(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {

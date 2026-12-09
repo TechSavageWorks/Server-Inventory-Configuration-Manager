@@ -84,6 +84,18 @@ type vmCopyProgress struct {
 	// of a large, mostly empty disk moves with the data, not its size.
 	WorkTotal int64 `json:"workTotal,omitempty"`
 	WorkDone  int64 `json:"workDone,omitempty"`
+	// Saved is how many chunks from the start of the disk the target had
+	// saved at the last checkpoint, so an interrupted pass can resume
+	// there (rule 213). It never counts a chunk the target may have lost.
+	Saved      int   `json:"saved,omitempty"`
+	SavedBytes int64 `json:"savedBytes,omitempty"`
+}
+
+// vmResumeFloor is a sink that can lose chunks it acknowledged (a receiver
+// that restarted before saving them): ResumeFloor is the lowest chunk it
+// may have lost in this pass, or -1.
+type vmResumeFloor interface {
+	ResumeFloor() int
 }
 
 // vmVerifyBytesOf is how many bytes of a copy of size bytes in chunks of
@@ -141,6 +153,9 @@ type vmCopyOptions struct {
 	Activity func(phase string)
 	// retryDelay is shortened by tests.
 	retryDelay time.Duration
+	// checkpointEvery is how often the target saves progress (5 seconds;
+	// shortened by tests).
+	checkpointEvery time.Duration
 }
 
 type vmCopyRange struct {
@@ -621,11 +636,22 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		if options.Activity != nil {
 			options.Activity("copying")
 		}
-		if time.Since(lastSave) > 5*time.Second {
+		every := options.checkpointEvery
+		if every <= 0 {
+			every = 5 * time.Second
+		}
+		if time.Since(lastSave) > every {
 			if err := sink.Checkpoint(state); err != nil {
 				return nil, err
 			}
 			lastSave = time.Now()
+			progress.Saved = progress.Done
+			if floor, ok := sink.(vmResumeFloor); ok {
+				if lost := floor.ResumeFloor(); lost >= 0 && lost < progress.Saved {
+					progress.Saved = lost
+				}
+			}
+			progress.SavedBytes = replPassOffset(progress.Saved, state.ChunkSize, state.Size)
 			report()
 		}
 	}

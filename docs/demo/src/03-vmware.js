@@ -97,7 +97,7 @@ on('/api/vmware/hyperv',function(q){
    conns();end('connected','Read '+VM.inventory.vms.length+' VM(s) from Hyper-V host '+host+'.');});
  return J(202,{ok:true});
 });
-/* Proxmox VE, KVM, Nutanix and HyperCore as sources (rule 213). The first
+/* Proxmox VE, KVM, Nutanix and HyperCore as sources (rule 225). The first
    SSH read shows the host key to trust, as the application does. */
 var kvmTypes={proxmox:'Proxmox VE',kvm:'KVM host',nutanix:'Nutanix AHV',hypercore:'Scale HyperCore'},kvmTrusted={};
 function kvmInventory(host,platform){

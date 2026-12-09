@@ -17,7 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Copy rounds of Proxmox VE and libvirt VMs (rule 213). A round of a running
+// Copy rounds of Proxmox VE and libvirt VMs (rule 225). A round of a running
 // VM takes the platform's own snapshot, reads every frozen disk through
 // qemu-nbd and removes the snapshot again, even when the round fails or is
 // stopped. A cutover asks the guest to shut down (never a forced power-off)
