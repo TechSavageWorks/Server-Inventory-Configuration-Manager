@@ -1230,3 +1230,12 @@ func TestFileJobFailoverStoppedBetweenStepsCanBeUndone(t *testing.T) {
 		t.Fatal("a failover stopped between steps must be marked stopped so Undo is offered")
 	}
 }
+
+// Shutting the old server down is refused when this application runs on it.
+func TestFileJobRefusesShuttingDownTheComputerItRunsOn(t *testing.T) {
+	j := ffJob{Name: "Files", Source: "FS01", Target: "FS02"}
+	j.Failover.Shutdown = true
+	if err := ffCheckJob(&j, "FS01"); err == nil || !strings.Contains(err.Error(), "runs on the old server") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+}

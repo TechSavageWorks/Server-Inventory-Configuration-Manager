@@ -54,6 +54,23 @@ func (a *application) fileJobsBusy() bool {
 	return r != nil && r.Busy()
 }
 
+// fileJobsRefusal says why a failover or undo cannot start now: it changes
+// shares, the network identity and DNS, so it never runs beside a
+// collection, a restore or a file share migration step.
+func (a *application) fileJobsRefusal() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.state.Running:
+		return "A collection is running. Wait for it to finish first."
+	case a.restoreBusyLocked():
+		return "A restore is running. Wait for it to finish first."
+	case a.migrateBusyLocked():
+		return "A file share migration step is running. Wait for it to finish first."
+	}
+	return ""
+}
+
 // fileJobLog writes one line to the job's own log file.
 func (a *application) fileJobLog(job, text string) {
 	line := uiLogStamp(time.Now()) + " " + text
@@ -407,6 +424,11 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 			fail(http.StatusConflict, "The application is closing or installing an update.")
 			return
 		}
+		if why := a.fileJobsRefusal(); why != "" {
+			a.endCriticalOperation()
+			fail(http.StatusConflict, why)
+			return
+		}
 		err = r.StartFailover(in.ID, in.Hash, in.Confirm, a.endCriticalOperation)
 		if err != nil {
 			a.endCriticalOperation()
@@ -414,6 +436,11 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 	case "undo":
 		if !a.beginCriticalOperation() {
 			fail(http.StatusConflict, "The application is closing or installing an update.")
+			return
+		}
+		if why := a.fileJobsRefusal(); why != "" {
+			a.endCriticalOperation()
+			fail(http.StatusConflict, why)
 			return
 		}
 		err = r.StartUndo(in.ID, in.Confirm, a.endCriticalOperation)

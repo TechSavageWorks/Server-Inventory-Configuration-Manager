@@ -1732,6 +1732,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1770,6 +1774,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	zipPath := filepath.Join(options.OutputRoot, packageName+".zip")
 	launcherLogPath := filepath.Join(options.OutputRoot, packageName+"_GUI-Launcher.log")
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()

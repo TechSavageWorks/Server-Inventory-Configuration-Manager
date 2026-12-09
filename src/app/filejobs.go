@@ -270,6 +270,9 @@ func ffCheckJob(j *ffJob, thisComputer string) error {
 	if ffIsThisComputer(j.Source, thisComputer) && j.Target == "" {
 		return errors.New("The old server is this computer. Choose another computer as the new server.")
 	}
+	if j.Failover.Shutdown && ffIsThisComputer(j.Source, thisComputer) {
+		return errors.New("This application runs on the old server, so it cannot shut it down and finish the failover. Untick Shut the old server down, or run the failover from the new server or another computer.")
+	}
 	if j.Target != "" && (strings.EqualFold(j.Target, j.Source) || ffSameServer(j.Target, j.Source) || (!strings.Contains(j.Target, ".") && !strings.Contains(j.Source, ".") && migrateShortHost(j.Target) == migrateShortHost(j.Source))) {
 		return errors.New("The new server must be a different server from the old one.")
 	}
@@ -2057,7 +2060,12 @@ func (r *ffRunner) Due() []string {
 func (r *ffRunner) Busy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.active) > 0
+	for _, a := range r.active {
+		if a.Kind == "failover" || a.Kind == "undo" {
+			return true
+		}
+	}
+	return false
 }
 
 // ffDNSRecordName is the old server's record name inside its DNS zone:
