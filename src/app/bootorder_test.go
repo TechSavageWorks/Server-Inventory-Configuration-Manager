@@ -350,6 +350,9 @@ func TestBootOrderStopDuringATestStartsNothingMore(t *testing.T) {
 	if strings.Join(base.tests, ",") != "app" {
 		t.Fatalf("tests after Stop: %v", base.tests)
 	}
+	if runs := store.List(); len(runs) == 1 && strings.Join(boEndOrder(&runs[0]), ",") != "app" {
+		t.Fatalf("end order after Stop: %v", boEndOrder(&runs[0]))
+	}
 	if runs := store.List(); len(runs) != 1 || runs[0].State != boStopped {
 		t.Fatalf("runs %+v", runs)
 	}
@@ -414,3 +417,19 @@ func (o *boTwoPlans) StartTest(p, id string) error {
 }
 func (o *boTwoPlans) Fixup(string) *guestFixStatus { return nil }
 func (o *boTwoPlans) RoleCheck(string) *rcStatus   { return nil }
+
+func TestBootOrderWaitsForChecksOfTheCurrentTestVMAndRefusesAVMLeftOff(t *testing.T) {
+	now := time.Now()
+	v := &mbVMView{mbVM: mbVM{ID: "sql", Name: "SQL01", State: mbTesting, Test: &mbTest{Started: now}, TestCheck: &rcTestCheck{State: rcPassed, Started: now.Add(-time.Hour)}}, Roles: []string{"sql"}}
+	if state, _ := boJudge(boModeTest, boWaitChecks, v, mbSettings{}, nil, nil); state != boWaiting {
+		t.Fatalf("an old test's result counted: %s", state)
+	}
+	v.TestCheck.Started = now.Add(time.Minute)
+	if state, _ := boJudge(boModeTest, boWaitChecks, v, mbSettings{}, nil, nil); state != boReady {
+		t.Fatalf("this test's result: %s", state)
+	}
+	off := &mbVMView{mbVM: mbVM{ID: "app", Name: "APP01", State: mbDone}}
+	if state, why := boJudge(boModeCutover, boWaitStarted, off, mbSettings{StartVMs: false}, nil, nil); state != boFailed || !strings.Contains(why, "not to start") {
+		t.Fatalf("a VM left off: %s %q", state, why)
+	}
+}

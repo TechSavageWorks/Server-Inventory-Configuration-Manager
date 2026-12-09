@@ -334,6 +334,10 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 			return boFailed, "its test VM did not start: " + acFirstSentence(v.Test.Error)
 		case wait != boWaitChecks || !hasRole(v.Roles, "sql"):
 			return boReady, "test VM started"
+		case v.TestCheck != nil && !v.Test.Started.IsZero() && v.TestCheck.Started.Before(v.Test.Started):
+			// A result kept from an earlier test VM says nothing about
+			// this one.
+			return boWaiting, "waiting for the checks on its test VM"
 		case v.TestCheck.Passed():
 			return boReady, "checks passed on the test VM"
 		case v.TestCheck != nil && v.TestCheck.State == rcFailed:
@@ -357,10 +361,14 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 	default:
 		return boFailed, "cutover stopped before the new VM was made"
 	}
+	s := mbSettingsFor(settings, &v.mbVM)
+	if !s.StartVMs {
+		// Made but left off on purpose: nothing after it can rely on it.
+		return boFailed, "is set not to start after its cutover, so the groups after it cannot wait for it (turn on Start after cutover for it)"
+	}
 	if wait == boWaitStarted {
 		return boReady, "started"
 	}
-	s := mbSettingsFor(settings, &v.mbVM)
 	if s.StartVMs && s.FixUp {
 		switch {
 		case fix == nil || fix.State == guestFixWaiting:
@@ -737,6 +745,22 @@ func (s *boStore) Change(planID string, fn func(*boRun) error) error {
 	return nil
 }
 
+// boKeepAsked copies which VMs were asked from a step's copy into the run.
+func boKeepAsked(run, work *boRun) {
+	for gi := range run.Groups {
+		if gi >= len(work.Groups) {
+			break
+		}
+		for vi := range run.Groups[gi].VMs {
+			for _, w := range work.Groups[gi].VMs {
+				if w.ID == run.Groups[gi].VMs[vi].ID && w.Asked {
+					run.Groups[gi].VMs[vi].Asked = true
+				}
+			}
+		}
+	}
+}
+
 // stopped says whether a Stop (or anything else) took the run out of
 // running while this step worked on its own copy.
 func (run *boRun) stopped() bool {
@@ -784,9 +808,14 @@ func (s *boStore) dispatch(ops boOps, now func() time.Time) *sync.WaitGroup {
 			work.stop = nil
 			s.mu.Lock()
 			delete(s.busy, id)
-			if current := s.runs[id]; changed && current == live && current.State == boRunning {
-				// A Stop given while the step ran wins.
-				*current = work
+			if current := s.runs[id]; changed && current == live {
+				if current.State == boRunning {
+					*current = work
+				} else {
+					// A Stop given while the step ran wins, but the VMs the
+					// step did ask stay marked so End the test VMs finds them.
+					boKeepAsked(current, &work)
+				}
 				s.saveLocked()
 			}
 			s.mu.Unlock()
