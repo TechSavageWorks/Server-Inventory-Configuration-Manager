@@ -7768,7 +7768,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(al.dirty){alSave(start);}else{start();}return;}
     if(t.id==='alHistoryClear'){request('POST','/api/alerts/history/clear',{},function(err,data){if(err){notice(err,true);return;}al.state.alerts=data.alerts;alRenderLive();});}
   });
-  // Replicate folders (rule 215): Double-Take style files-and-folders jobs.
+  // Replicate folders (rule 216): Double-Take style files-and-folders jobs.
   // The new server pulls chosen folders from a running server every few
   // minutes; Fail over shares them there and can take the old server's name
   // or address; Undo puts it back. Every change goes through /api/filejobs.
@@ -9943,7 +9943,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       return [{key:'console',tag:'Runs the move',where:'Your admin computer or jump box (Windows)',does:'Run this application here: read vCenter or ESXi (Discovery), plan, build the receiver media, then (in Move VMs) '+(physical?'':'connect to '+name+', upload the media, create the VM, ')+'check the receiver, Copy disks and Cut over. The disks pass through this computer on their way to the receiver.',needs:'The Windows ADK and its Windows PE add-on (for the receiver media), HTTPS access to vCenter, the ESXi hosts'+(physical?'':', '+name)+' and the receiver, and a fast link to both.'},
         source,
         physical?{key:'receiver',tag:'Receives the disks',where:'The new physical server, while it boots the receiver media',does:'Boot it from the receiver ISO (USB stick or virtual media). It shows its address, pairing code and certificate thumbprint on its console and writes each disk onto a blank disk.',needs:'Blank disks at least as large as the VMware disks, and the storage and network drivers you added to the media.'}
-          :{key:'receiver',tag:'Receives the disks',where:'The new VM on '+name+', while it boots the receiver media',does:'Nothing to install or type: it starts from the receiver ISO, shows its address, pairing code and certificate thumbprint on its console and writes each disk onto its own blank disk.',needs:'Disks at least as large as the VMware disks (created for you) and a network that reaches your admin computer.'},
+          :{key:'receiver',tag:'Receives the disks',where:'The new VM on '+name+', while it boots the receiver media',does:'Nothing to install or type: it starts from the receiver ISO, reads its own pairing disc, pairs with your admin computer by itself and writes each disk onto its own blank disk. The pairing disc is deleted at the cutover.',needs:'Disks at least as large as the VMware disks (created for you) and a network that reaches your admin computer.'},
         after];
     }
     return [{key:'console',tag:'Plans the move',where:'Your admin computer',does:'Run this application here to read vCenter or ESXi and plan. Copy the VM with '+(target==='aws'?'AWS Application Migration Service':'Azure Migrate')+'.',needs:'HTTPS access to vCenter.'},source,after];
@@ -13090,12 +13090,18 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var nets=vmArr(vm.nics).map(function(n,i){return {network:trimText(vmTargetForm['net'+i]),vlan:Number(vmTargetForm['vlan'+i]||0)||0};});
         var body={vmId:vm.id,name:trimText(vmTargetForm.name),storage:trimText(vmTargetForm.storage),bus:vmTargetForm.bus,nicModel:vmTargetForm.nicModel,keepMac:!!vmTargetForm.keepMac,networks:nets};
         openMigrateDialog({title:'Create '+(body.name||vm.name)+' on '+label,understand:'I understand a new VM is created on '+label,path:'/api/vmware/target/create',field:'confirm',body:body,expected:vm.name,label:"Type the VMware VM's name to confirm",button:'Create VM',
-          paragraphs:[label+' will:'],list:['create the VM '+(body.name||vm.name)+' with '+vmPlural(vmArr(vm.disks).length,'blank disk'),'attach the receiver media '+(t.iso||'')+' and start the VM from it'],
+          paragraphs:[label+' will:'],list:['create the VM '+(body.name||vm.name)+' with '+vmPlural(vmArr(vm.disks).length,'blank disk'),'upload a pairing disc of its own and attach it beside the receiver media '+(t.iso||''),'start the VM from the receiver media; its receiver pairs with this computer by itself'],
           after:function(){vmMarkRunning('target-create','creating','Creating the VM.');}});
       });
       create.disabled=create.disabled||!connected||!t.iso;k.appendChild(create);
     }
-    var rc=vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',target==='physical'?'Boot the new server from the receiver media (for example through its out-of-band console). Its screen shows the address, pairing code and thumbprint. Type them here.':'Open the new VM\'s console on '+label+'. The receiver shows its address, pairing code and thumbprint. Type them here.',target==='physical'?'On the new server\'s console':'On the new VM\'s console');
+    var autoPair=!!(created&&created.pairingName&&!created.cutOver),rcHost=section;
+    if(autoPair){
+      var ap=vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',receiver?'Paired with this computer at '+receiver.link.address+'.':'Pairs by itself: the new VM carries its own pairing disc, so nothing is typed from its console. The disc is deleted at the cutover.','On the new VM');ap.setAttribute('data-target-autopair',receiver?'paired':'waiting');
+      if(!receiver){ap.appendChild(el('p','migrate-help','Waiting for its receiver. The next Copy pairs it first if it has not answered yet.'));}
+      var byHand=el('details','vm-options');keepOpen(byHand,'tgtbyhand:'+vm.id);byHand.appendChild(el('summary','','Pair by hand instead'));ap.appendChild(byHand);rcHost=byHand;
+    }
+    var rc=autoPair?rcHost:vmTargetStep(section,(creatable?'4. ':'2. ')+'Receiver',target==='physical'?'Boot the new server from the receiver media (for example through its out-of-band console). Its screen shows the address, pairing code and thumbprint. Type them here.':'Open the new VM\'s console on '+label+'. The receiver shows its address, pairing code and thumbprint. Type them here.',target==='physical'?'On the new server\'s console':'On the new VM\'s console');
     rc.appendChild(vmTargetInput('address','Receiver address (host:port)',receiver?receiver.link.address:'',{placeholder:'Paste the copied connection details, or type 192.0.2.50:8443'}));
     rc.appendChild(vmTargetInput('code','Pairing code','',{placeholder:receiver?'Held for this session':'ABCDE-FGHIJ-KLMNO-PQRST',max:40}));
     rc.appendChild(vmTargetInput('thumbprint','Thumbprint',receiver?receiver.link.thumbprint:'',{max:120}));
@@ -13115,7 +13121,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var row=el('div','vm-move-actions');
     var copy=vmTargetButton('vmTargetCopy',last&&!last.cutover?'Copy changes\u2026':'Copy disks\u2026',function(){
       openMigrateDialog({title:'Copy '+vm.name,path:'/api/vmware/target/move',understand:'I understand '+vm.name+' gets a temporary snapshot in vSphere while it copies',field:'confirm',body:vmWithEject({vmId:vm.id,action:'copy',quiesce:!!vmTargetForm.quiesce},vm,hv),expected:vm.name,label:"Type the VM's name to confirm",button:'Copy disks',
-        paragraphs:[hv?'The VM keeps running. On the source Hyper-V host this will:':'The VM keeps running. vSphere will:'],list:(hv?[vmHyperVCheckpointStep]:['turn on changed block tracking for this VM, if it is off','take a snapshot named "Server Inventory and Migration Manager replication" and remove it when the copy ends']).concat(['send each disk to the receiver at '+(receiver?receiver.link.address:'')]),
+        paragraphs:[hv?'The VM keeps running. On the source Hyper-V host this will:':'The VM keeps running. vSphere will:'],list:(hv?[vmHyperVCheckpointStep]:['turn on changed block tracking for this VM, if it is off','take a snapshot named "Server Inventory and Migration Manager replication" and remove it when the copy ends']).concat(['send each disk to '+(receiver?'the receiver at '+receiver.link.address:'its new VM, pairing it first')]),
         after:function(){vmMarkRunning('move','moving','Copying '+vm.name+'\'s disks.');}});
     });
     var cut=vmTargetButton('vmTargetCutover','Cut over\u2026',function(){
@@ -13124,7 +13130,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         paragraphs:['In this order:'],list:['shut the guest down (never a hard power-off)','copy the last changes and verify every disk'].concat(created?['turn off the receiver VM on '+label+', switch it to boot from its first disk and start it']:['then restart the new '+(target==='physical'?'server':'VM')+' from its own disk yourself']),
         after:function(){vmMarkRunning('move','moving','Cutting '+vm.name+' over.');}});
     });
-    copy.disabled=copy.disabled||!receiver||!(v.canPrepare||hv);cut.disabled=cut.disabled||!receiver||!(v.canPrepare||hv);
+    var paired=receiver||(created&&created.pairingName&&!created.cutOver);copy.disabled=copy.disabled||!paired||!(v.canPrepare||hv);cut.disabled=cut.disabled||!paired||!(v.canPrepare||hv);
     row.appendChild(copy);row.appendChild(cut);mv.appendChild(row);
     mv.appendChild(vmMoveProgressBox(vm));mv.appendChild(vmPrepareLiveSlot(vm));
     mv.appendChild(rbSlot(vm.name));mv.appendChild(vmLogButton(vm.name));
@@ -14712,7 +14718,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var chip=el('span','rp-chip '+(live.reachable||flow?'good':'warning'),live.reachable?'Answering':(flow?'Sending data':'Not answering'));if(!live.reachable&&live.error){chip.title=(flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',flow?'1':'0');title.appendChild(chip);
       if(!live.reachable&&/agent key/i.test(live.error||'')){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}title.appendChild(rpRepairButton(a));}
       if(stale){title.appendChild(el('span','vm-note',flow?'status from this receiver; the agent\'s own status did not answer':'last known state'));}
-      if(rpNeedsUpdate(a)&&!(rpState&&rpState.agentUpdates&&rpState.agentUpdates.running===a.id)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';title.appendChild(oc);title.appendChild(rpUpdateButton(a));}
+      if(rpNeedsUpdate(a)&&!(rpState&&rpState.agentUpdates&&(rpState.agentUpdates.running===a.id||(rpState.agentUpdates.waiting||{})[a.id]))){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';title.appendChild(oc);title.appendChild(rpUpdateButton(a));}
       var nb=rpButton('New job','data-rp-new',a.id);nb.title='New replication job for '+(a.name||a.address);title.appendChild(nb);
       gtd.appendChild(title);gr.appendChild(gtd);tbody.appendChild(gr);
       if(!jobs.length){var er=el('tr','rp-empty-row');var etd=el('td','vm-note','No replication jobs yet.');etd.colSpan=7;er.appendChild(etd);tbody.appendChild(er);return;}
@@ -14760,7 +14766,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var facts=[['Address',a.address,'address'],['Platform',live.platform||''],['Agent version',rpSeenVer(a)],['Jobs',String(vmArr(live.jobs).length)]];
         var keyWrong=!live.reachable&&/agent key/i.test(live.error||'');if(keyWrong){facts.push(['Not answering','This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key.']);lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){facts.push(['Not answering',live.error]);}if(!live.reachable&&live.hint){facts.push(['What to do',live.hint]);}
-        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){facts.push(['Agent update',upErr?'Not updated: '+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').']);lead.appendChild(rpUpdateButton(a));}
+        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if((up.waiting||{})[a.id]){facts.push(['Agent update','Waits until the copy round ends, then updates by itself (asked '+fmtWhen(up.waiting[a.id].at)+').']);}else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){facts.push(['Agent update',upErr?'Not updated: '+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').']);lead.appendChild(rpUpdateButton(a));}
         if(live.reachable&&live.lastStop){facts.push(['Earlier',live.lastStop]);}
         f.appendChild(dpFacts(facts));
         var row=el('div','dp-actions');row.appendChild(rpButton('Refresh','data-rp-refresh',a.id));
@@ -14897,7 +14903,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(d.system){
           // The disk Windows starts from comes over as a copy that starts as
           // a virtual disk, or as its files swapped into this computer's own
-          // Windows drive at the restart (rule 212); the application chooses
+          // Windows drive at the restart (rule 215); the application chooses
           // by what this computer has, and the person can change it.
           var pl0=vs&&vs.state&&vs.state.plan,auto=el('option','',rpSysAutoText(pl0));auto.value='auto';how.appendChild(auto);
           var sv=el('option','','A copy of the disk (VHDX) that starts as a virtual disk');sv.value='vhdx';how.appendChild(sv);
@@ -15328,7 +15334,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!linux&&trimText(byId('rpUser').value)&&!byId('rpPassword').value){vmSetStatus('rpPushStatus','Type the account\'s password, or choose your current sign-in.',true);return;}
     var body={hosts:hosts,user:trimText(byId('rpUser').value),password:byId('rpPassword').value,port:Number(port)};
     if(linux){body.platform='linux';body.sshPort=Number(sshPort);body.hostKeys=rpTrusted;}
-    rpPost('/api/repl/push',body,'rpPushStatus',function(err){if(!err){byId('rpPassword').value='';if(rpState){rpState.pushing=true;}renderRp();}});
+    rpPost('/api/repl/push',body,'rpPushStatus',function(err,data){if(!err){byId('rpPassword').value='';var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);}if(rpState&&dl.length<String(hosts).split(/[\s,;]+/).filter(Boolean).length){rpState.pushing=true;}renderRp();}});
   }
   byId('rpPush').addEventListener('click',function(){rpStartPush(byId('rpHosts').value);});
   byId('rpPushResults').addEventListener('click',function(e){
@@ -17047,7 +17053,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var base=[nw.step,vmInvKeyOf(vmInventory),!!v.running,v.status,!!v.canPrepare,!!v.hyperVHere,nwSwitches?nwSwitches.length:-1,mpState?vmArr(mpState.plans).length:-1,Object.keys(used).sort().join(','),ga.user||'',!!ga.hasPassword].join('|');
     if(nw.step===1){base+='|'+JSON.stringify(v.hostStorage||null)+'|'+(v.hvRemote?[v.hvRemote.connected,v.hvRemote.serial,v.hvRemote.failed,v.hvRemote.message].join(','):'');}
     if(nw.step===4&&v.hvRemote){base+='|'+v.hvRemote.serial;}
-    if((nw.step===1||nw.step===2)&&v.target){base+='|t'+v.target.serial+(v.target.connected?'c':'')+(v.target.certificate?'x':'')+'|'+(v.move?v.move.vm+(v.move.error||''):'');}
+    if((nw.step===1||nw.step===2)&&v.target){base+='|t'+v.target.serial+(v.target.connected?'c':'')+(v.target.certificate?'x':'')+'|'+(v.move?v.move.vm+(v.move.error||''):'')+'|'+JSON.stringify(v.target.batch||null)+'|'+Object.keys(v.target.created||{}).length+'|'+Object.keys(v.target.receivers||{}).length;}
     if(nwSrvMode()){return base+'|srv|'+nwSrvSig()+'|'+nw.target+nw.method;}
     if(nw.step===4){base+='|'+(nw.recheckedAt||'')+(nwVddk?(nwVddk.ready?'v1':'v0'):'v?')+nw.vddkBusy+nw.vddkMsg+'|'+JSON.stringify(nwChecks())+'|'+JSON.stringify(v.prepareBatch||null)+'|'+(v.running?v.action:'')+(v.cancelRequested?'c':'');}
     return base;
@@ -17297,20 +17303,74 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   // For a platform target: the VMs in order, each with where it stands and
   // a button that opens its own Move panel.
+  // The platform move's own row state: batch step, pairing, last result.
+  function nwTbRowState(vm,t,v){
+    var made=t.created&&t.created[vm.id],rx=t.receivers&&t.receivers[vm.id],b=t.batch,it=b?vmArr(b.items).filter(function(x){return x.vmId===vm.id;})[0]:null;
+    if(it&&it.state==='running'){return {work:dpWorkOf(it.step||'Working',vm.name+': '+(it.step||'working'),0),text:it.step||'Working'};}
+    if(made&&made.cutOver){return {text:'Cut over'};}
+    if(it&&(it.state==='failed'||it.state==='stopped'||it.state==='skipped')){return {text:it.state==='failed'?'Failed':(it.state==='stopped'?'Stopped':'Skipped'),why:it.message||'',bad:it.state==='failed'};}
+    if(rx){return {text:'Paired'+(rx.link&&rx.link.address?' ('+rx.link.address+')':'')};}
+    if(made&&made.pairingName){return {text:'Created, pairs by itself'};}
+    if(made){return {text:'Created'};}
+    return {text:'Not created yet'};
+  }
   function renderNwQueue(box){
-    var t=nwPfState(),v=vmwareState()||{},label=vmTargetName(nw.target);
-    box.appendChild(nwHeading('For each VM'));
-    var ol=el('ol','nw-steps');['Build the receiver media once (Windows ADK and its Windows PE add-on, with the VirtIO drivers), then upload it to '+label+'.','Create the VM on '+label+' (confirmed first). It starts from the receiver media.','Type the address, pairing code and thumbprint shown on the new VM\'s console. The code is never saved.','Copy while the VMware VM keeps running, as often as you like; each copy sends only what changed.','Cut over: the guest shuts down through VMware Tools, the last changes are copied and checked, and the new VM starts from its own disk.'].forEach(function(x){ol.appendChild(el('li','',x));});box.appendChild(ol);
-    var table=el('table','vm-table nw-queue'),thead=document.createElement('thead'),hr=el('tr');['VM','On '+label,'Receiver','Last result',''].forEach(function(x){hr.appendChild(el('th','',x));});thead.appendChild(hr);table.appendChild(thead);
-    var tbody=document.createElement('tbody');
-    nwPickedVMs().forEach(function(vm){var tr=el('tr'),made=t.created&&t.created[vm.id],rx=t.receivers&&t.receivers[vm.id],last=v.move&&v.move.vm===vm.name?v.move:null;
-      tr.appendChild(el('td','',vm.name));
-      tr.appendChild(el('td','',made?(made.cutOver?'Cut over':'Created'+(made.vm&&made.vm.name&&made.vm.name!==vm.name?' as '+made.vm.name:'')):'Not created yet'));
-      tr.appendChild(el('td','',rx?'Paired ('+rx.link.address+')':'Not paired'));
-      tr.appendChild(el('td','',last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):''));
-      var td=el('td'),b=el('button','secondary-button',made&&made.cutOver?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}tr.appendChild(td);tbody.appendChild(tr);});
+    var t=nwPfState(),v=vmwareState()||{},label=vmTargetName(nw.target),vms=nwPickedVMs(),running=!!v.running,connected=!!(t.connected&&t.platform===nw.target);
+    nw.tb=nw.tb||{storage:'',bus:'virtio',nic:'virtio',keepMac:false,quiesce:true,map:{}};var tb=nw.tb;
+    box.appendChild(nwHeading('Move these VMs to '+label));
+    var ol=el('ol','nw-steps');['Build the receiver media once (Windows ADK and its Windows PE add-on, with the VirtIO drivers), then upload it to '+label+'.','Create and pair: each new VM starts from the receiver media with a pairing disc of its own, so it pairs with this computer by itself. Nothing is typed from its console. The disc is deleted at the cutover.','Copy while the VMware VMs keep running, as often as you like; each copy sends only what changed.','Cut over: each guest shuts down through VMware Tools, the last changes are copied and checked, and the new VM starts from its own disk.'].forEach(function(x){ol.appendChild(el('li','',x));});box.appendChild(ol);
+    if(!t.iso||!connected){box.appendChild(el('p','migrate-help',!connected?'Connect to '+label+' above, then build and upload the receiver media from any VM\'s Move panel.':'Upload the receiver media to '+label+' from any VM\'s Move panel (Open), then come back here.'));}
+    // Settings every new VM gets; each VMware network goes to a network you choose.
+    var inv=t.inventory||{},storages=vmArr(inv.storages),networks=vmArr(inv.networks),set=el('details','vm-options');set.id='nwTbSettings';keepOpen(set,'nwtb');set.appendChild(el('summary','','Settings for the new VMs'));
+    var grid=el('div','set-grid set-grid-3');
+    function field(label,input){var f=el('label','vm-field');f.appendChild(el('span','',label));f.appendChild(input);grid.appendChild(f);return input;}
+    function sel(id,choices,value,onChange){var s=document.createElement('select');s.id=id;choices.forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.name||c.id;s.appendChild(o);});s.value=value;s.addEventListener('change',function(){onChange(s.value);});return s;}
+    if(nw.target==='proxmox'||nw.target==='nutanix'){var st=storages.length?sel('nwTbStorage',[{id:'',name:nw.target==='nutanix'?'Default container':'Choose storage'}].concat(storages),tb.storage,function(x){tb.storage=x;}):nwInput('nwTbStorage',tb.storage,nw.target==='proxmox'?'local-lvm':'Container UUID');if(!storages.length){st.addEventListener('input',function(){tb.storage=st.value.trim();});}field('Storage for the disks',st);}
+    field('Disk bus',sel('nwTbBus',[{id:'virtio',name:'VirtIO'},{id:'scsi',name:'SCSI'},{id:'sata',name:'SATA'},{id:'ide',name:'IDE'}],tb.bus,function(x){tb.bus=x;}));
+    field('Network adapter',sel('nwTbNic',[{id:'virtio',name:'VirtIO'},{id:'e1000',name:'Intel E1000'}],tb.nic,function(x){tb.nic=x;}));
+    var nets={};vms.forEach(function(vm){vmArr(vm.nics).forEach(function(n){nets[n.network||'']=true;});});
+    Object.keys(nets).sort().forEach(function(n,i){
+      var cur=tb.map[n]||{network:'',vlan:0},label2=(n||'No network')+(nw.target==='scale'?': VLAN':' goes to'),input;
+      if(networks.length){input=sel('nwTbNet'+i,[{id:'',name:'Choose a network'}].concat(networks),cur.network,function(x){tb.map[n]={network:x,vlan:cur.vlan};});}
+      else{input=nwInput('nwTbNet'+i,cur.network,nw.target==='scale'?'0':'network');input.addEventListener('input',function(){tb.map[n]={network:input.value.trim(),vlan:cur.vlan};});}
+      input.setAttribute('data-nw-tb-net',n);field(label2,input);
+      if(nw.target==='proxmox'){var vl=nwInput('nwTbVlan'+i,String(cur.vlan||0),'0');vl.addEventListener('input',function(){tb.map[n]={network:(tb.map[n]||cur).network,vlan:Number(vl.value)||0};});field((n||'No network')+': VLAN tag',vl);}
+    });
+    set.appendChild(grid);
+    var keep=el('label','vm-check'),ki=document.createElement('input');ki.type='checkbox';ki.id='nwTbKeepMac';ki.checked=!!tb.keepMac;ki.addEventListener('change',function(){tb.keepMac=ki.checked;});keep.appendChild(ki);keep.appendChild(el('span','','Keep the VMware MAC addresses'));set.appendChild(keep);
+    var qq=el('label','vm-check'),qi=document.createElement('input');qi.type='checkbox';qi.id='nwTbQuiesce';qi.checked=tb.quiesce!==false;qi.addEventListener('change',function(){tb.quiesce=qi.checked;});qq.appendChild(qi);qq.appendChild(el('span','','Quiesce each guest for its copies (VMware Tools, VSS in Windows)'));set.appendChild(qq);
+    box.appendChild(set);
+    // Which VMs each action takes.
+    var toCreate=vms.filter(function(vm){return !(t.created&&t.created[vm.id]);}),
+        toCopy=vms.filter(function(vm){var m=t.created&&t.created[vm.id];return m&&!m.cutOver&&(m.pairingName||(t.receivers&&t.receivers[vm.id]));}),
+        busy=running||(t.batch&&t.batch.running);
+    var acts=el('div','vm-move-actions');acts.id='nwTbActions';
+    function act(id,text,list,action,why){var b=el('button',action==='cutover'?'primary-button':'secondary-button',text+' ('+list.length+')…');b.type='button';b.id=id;b.setAttribute('aria-haspopup','dialog');b.disabled=busy||!list.length||!!why;if(why){offWhy(b,why);}else if(!list.length){offWhy(b,action==='create'?'Every VM here is created already.':'No VM here is created and paired yet. Create and pair them first.');}else if(busy){offWhy(b,'Wait for the running step to finish.');}b.addEventListener('click',function(){nwTbOpen(action,list,label);});acts.appendChild(b);}
+    act('nwTbCreate','Create and pair',toCreate,'create',!connected?'Connect to '+label+' first.':(!t.iso?'Upload the receiver media first.':''));
+    act('nwTbCopy','Copy',toCopy,'copy',!v.canPrepare?'Sign in to vCenter or ESXi first.':'');
+    act('nwTbCut','Cut over',toCopy,'cutover',!v.canPrepare?'Sign in to vCenter or ESXi first.':'');
+    if(t.batch&&t.batch.running){var stop=el('button','secondary-button','Stop after this VM');stop.type='button';stop.id='nwTbStop';stop.addEventListener('click',function(){vmPost('/api/vmware/stop',{},'nwTbStatus');});acts.appendChild(stop);}
+    box.appendChild(acts);
+    var status=el('div','migrate-inline-status'+(t.failed?' error':''),t.batch&&!t.batch.running?vmTargetBatchText(t.batch):(t.message||''));status.id='nwTbStatus';status.setAttribute('role','status');box.appendChild(status);
+    var table=el('table','vm-table nw-queue dp-table'),thead=document.createElement('thead'),hr=el('tr');['VM','State','Last result',''].forEach(function(x){hr.appendChild(el('th','',x));});thead.appendChild(hr);table.appendChild(thead);
+    var tbody=document.createElement('tbody');tbody.id='nwTbRows';
+    vms.forEach(function(vm){var tr=el('tr'),made=t.created&&t.created[vm.id],last=v.move&&v.move.vm===vm.name?v.move:null,rs=nwTbRowState(vm,t,v);tr.setAttribute('data-nw-tb-row',vm.id);
+      var name=el('td','',vm.name);if(made&&made.vm&&made.vm.name&&made.vm.name!==vm.name){name.appendChild(el('span','vm-note',' as '+made.vm.name));}tr.appendChild(name);
+      var stc=el('td','');if(rs.work){dpWork(stc,rs.work,rs.text);}else{stc.appendChild(el('span',rs.bad?'warning':'',rs.text));}if(rs.why){stc.title=rs.why;}tr.appendChild(stc);
+      tr.appendChild(el('td','',rs.why||(last?(last.error?'Failed: '+last.error:(last.cutover?'Cut over':'Copied')):'')));
+      var td=el('td'),b=el('button','secondary-button',made&&made.cutOver?'Show':'Open');b.type='button';b.setAttribute('data-nw-openvm',vm.id);b.title='Open '+vm.name+'\'s Move panel in Move VMs';td.appendChild(b);if(made&&made.vm&&made.vm.id){td.appendChild(consoleButton({platform:made.platform||nw.target,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console'));}td.appendChild(vmLogButton(vm.name));tr.appendChild(td);tbody.appendChild(tr);});
     table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
-    box.appendChild(el('p','vm-note','Each VM\'s receiver shows its own pairing code on its console, so the copies are paired one VM at a time. This list shows where each VM stands; come back to it from New migration at any time.'));
+  }
+  function vmTargetBatchText(b){var n={done:0,failed:0,stopped:0,skipped:0};vmArr(b.items).forEach(function(x){if(n[x.state]!==undefined){n[x.state]++;}});var parts=[n.done+' done'];if(n.failed){parts.push(n.failed+' failed');}if(n.stopped){parts.push(n.stopped+' stopped');}if(n.skipped){parts.push(n.skipped+' skipped');}return ({create:'Create and pair',copy:'Copy',cutover:'Cut over'}[b.action]||'Batch')+': '+parts.join(', ')+'.';}
+  function nwTbOpen(action,vms,label){
+    var tb=nw.tb||{},ids=vms.map(function(vm){return vm.id;}),names=vms.map(function(vm){return vm.name;}),n=vms.length,map={};
+    Object.keys(tb.map||{}).forEach(function(k){map[k]={network:tb.map[k].network,vlan:Number(tb.map[k].vlan)||0};});
+    var body={vmIds:ids,action:action,template:{storage:tb.storage||'',bus:tb.bus||'virtio',nicModel:tb.nic||'virtio',keepMac:!!tb.keepMac},networkMap:map,quiesce:tb.quiesce!==false,ejectMedia:true};
+    var o={path:'/api/vmware/target/batch',field:'confirm',body:body,expected:String(n),label:'Type the number of VMs to confirm',names:names,after:function(){vmMarkRunning('target-batch','moving','Working on '+vmPlural(n,'VM')+'.');}};
+    if(action==='create'){o.title='Create and pair '+vmPlural(n,'VM')+' on '+label;o.understand='I understand '+vmPlural(n,'new VM')+' are created on '+label;o.button='Create and pair';o.paragraphs=['One VM after another, '+label+' will:'];o.list=['upload a pairing disc for each VM under its own pairing name','create each VM with blank disks the size of its VMware disks (a VM name already used is left alone and reported)','start each VM from the receiver media; its receiver pairs with this computer by itself'];}
+    else if(action==='copy'){o.title='Copy '+vmPlural(n,'VM');o.understand='I understand each VM gets a temporary snapshot in vSphere while it copies';o.button='Copy disks';o.paragraphs=['The VMs keep running. One after another, vSphere will:'];o.list=['turn on changed block tracking for each VM, if it is off','take a snapshot named "Server Inventory and Migration Manager replication" and remove it when the copy ends','send each disk to its new VM; later copies send only what changed'];}
+    else{o.title='Cut over '+vmPlural(n,'VM');o.understand='I understand '+vmPlural(n,'VM')+' are shut down and moved now';o.button='Shut down and cut over';o.alert='Each VMware VM is shut down through VMware Tools and stays off. Users lose access to it until its new VM is running.';o.paragraphs=['One VM after another, in this order:'];o.list=['shut the guest down (never a hard power-off)','copy the last changes and verify every disk','turn off the new VM on '+label+', empty its CD/DVD drives, start it from its first disk, and delete its pairing disc'];}
+    openMigrateDialog(o);
   }
   function nwOpenVm(id){
     var tgt=nw.target;vmPicked={};nwPickedVMs().forEach(function(vm){vmPicked[vm.id]=true;});

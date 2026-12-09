@@ -2,7 +2,7 @@
 
 package main
 
-// Files-and-folders replication jobs (filejobs.go, AGENTS.md rule 215): the
+// Files-and-folders replication jobs (filejobs.go, AGENTS.md rule 216): the
 // Windows side. Copies run Migrate-FileShares.ps1 per job (inside the new
 // server through Invoke-ShareMigrationRemote.ps1 when it is another
 // computer, so files cross the network once); failover steps run

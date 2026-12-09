@@ -153,7 +153,7 @@ func vsVolumeInfo(root string) (label, fs string, cluster int64) {
 
 // vsPairSpace is what a pair's destination holds of its copy: the volume's
 // data in use, less what this computer's own system drive held when the old
-// server's system drive began staging there (rule 212).
+// server's system drive began staging there (rule 215).
 func vsPairSpace(p vsPair) (used, total int64, ok bool) {
 	used, total, ok = vsSpace(p.Dest)
 	return vsLessBase(p, used), total, ok
@@ -186,7 +186,7 @@ func vsReadSource(host string) ([]vsPair, error) {
 		_, err := os.Stat(root + `Windows\System32\config\SYSTEM`)
 		if err == nil || c == 'C' {
 			// The old server's Windows drive: listed once, as the system
-			// drive, which goes as files or as a block copy (rule 212).
+			// drive, which goes as files or as a block copy (rule 215).
 			if system || err != nil {
 				continue
 			}
@@ -843,7 +843,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
 	case "system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
-		// or "" to let the application choose again (rule 212).
+		// or "" to let the application choose again (rule 215).
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		var copy *vsPlan

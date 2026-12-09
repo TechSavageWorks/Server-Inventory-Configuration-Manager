@@ -1,6 +1,10 @@
+## Release preparation for 3.5.41
+
+Live Scale move: every manual agent update restarted C:'s full read from 0%. Rounds that read a disk in full now keep a pass record and resume from the offset the receiver confirmed (rule 213, `repl_resume.go`); a manual Update agent waits for the round; D:'s VSS 0x80042308 is retried by drive letter and with Microsoft's provider; Network now uses GetIfEntry2 where GetIfEntry2Ex is missing. Tests: `repl_resume_test.go` (a real receiver stopped part way, then resumed with only the rest read), `TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound`. Not field-validated on a real agent.
+
 ## Replicate folders (next release)
 
-Gap item 4 of the parity review: Double-Take style files-and-folders jobs (rule 215, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
+Gap item 4 of the parity review: Double-Take style files-and-folders jobs (rule 216, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
 
 ## Release preparation for 3.5.40
 
