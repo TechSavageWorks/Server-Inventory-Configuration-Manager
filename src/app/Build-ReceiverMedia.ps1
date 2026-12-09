@@ -69,6 +69,9 @@ $media = Join-Path $peRoot 'Media'
 $oscdimg = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\oscdimg.exe'
 $etfsboot = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\etfsboot.com'
 $efisys = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin'
+# Failback media asks for a key before it starts from the disc, so the
+# restart at the end of the failback starts the computer's own Windows.
+if ($IdentityFile) { $efisys = Join-Path $adk 'Deployment Tools\amd64\Oscdimg\efisys.bin' }
 $dism = Join-Path $adk 'Deployment Tools\amd64\DISM\dism.exe'
 if (-not (Test-Path -LiteralPath $dism)) { $dism = Join-Path $env:SystemRoot 'System32\dism.exe' }
 

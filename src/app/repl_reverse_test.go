@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -223,5 +225,69 @@ func TestTheConsoleKeepsACutoverTheNewMachineCannotReport(t *testing.T) {
 	}
 	if got := c2.Seen("a1", "j1"); got.CutoverAt.IsZero() || got.Identities["0"] != "mbr:0000ABCD" {
 		t.Fatalf("after restart %+v", got)
+	}
+}
+
+func TestFailbackMediaRestartsOnlyWhenAskedAndNoCopyIsOpen(t *testing.T) {
+	// Codex on PR 729: the failback left the original in Windows PE. Its
+	// receiver now restarts into the computer's own disks when the console
+	// finishes the failback, never while a copy is open, and only on
+	// failback media.
+	old := vmReceiverRestartDelay
+	vmReceiverRestartDelay = 0
+	defer func() { vmReceiverRestartDelay = old }()
+	ctx := context.Background()
+	plain, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: t.TempDir()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Stop()
+	if err := vmReceiverRestart(ctx, "127.0.0.1:"+strconv.Itoa(plain.Port()), plain.Thumbprint(), plain.Code()); err == nil {
+		t.Fatal("a receiver that is not failback media restarted")
+	}
+	restarted := make(chan struct{}, 1)
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: t.TempDir(), Restart: func() error { restarted <- struct{}{}; return nil }}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	address := "127.0.0.1:" + strconv.Itoa(receiver.Port())
+	if err := vmReceiverRestart(ctx, address, receiver.Thumbprint(), "WRONG-CODE-WRONG-CODE"); err == nil {
+		t.Fatal("a wrong code restarted the receiver")
+	}
+	sink, err := newVMRemoteSink(ctx, address, receiver.Thumbprint(), receiver.Code(), "disk0.vhdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sink.Open("source disk 0", 8<<20, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := vmReceiverRestart(ctx, address, receiver.Thumbprint(), receiver.Code()); err == nil {
+		t.Fatal("the receiver restarted while a copy was open")
+	}
+	sink.Close()
+	if err := vmReceiverRestart(ctx, address, receiver.Thumbprint(), receiver.Code()); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the receiver did not restart")
+	}
+}
+
+func TestFinishCountsTheConsolesRecordOfTheReverseCutover(t *testing.T) {
+	// Codex on PR 729: the new machine is off after the reverse cutover, so
+	// Finish trusts the console's own record of it.
+	if rvReverseDone(replJobView{}, replSeenJob{}) {
+		t.Fatal("finished with no cutover")
+	}
+	if !rvReverseDone(replJobView{}, replSeenJob{CutoverAt: time.Now()}) {
+		t.Fatal("the console's record of the cutover was not trusted")
+	}
+	live := replJobView{}
+	live.Status.CutoverAt = time.Now()
+	if !rvReverseDone(live, replSeenJob{}) {
+		t.Fatal("the agent's own cutover was not trusted")
 	}
 }

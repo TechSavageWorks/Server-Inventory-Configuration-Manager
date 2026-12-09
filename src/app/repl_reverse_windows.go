@@ -241,18 +241,25 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		if input.Action == "finish" {
-			done := false
+			// The new machine shuts down after the reverse cutover, and the
+			// original's copied jobs predate its end, so the console's own
+			// record of the cutover counts (rvReverseDone).
+			var live replJobView
 			if client, err := console.Client(record.Agent); err == nil && record.ReverseJob != "" {
 				if jobs, err := client.Jobs(ctx); err == nil {
 					for _, job := range jobs.Jobs {
-						if job.Spec.ID == record.ReverseJob && !job.Status.CutoverAt.IsZero() {
-							done = true
+						if job.Spec.ID == record.ReverseJob {
+							live = job
 						}
 					}
 				}
 			}
-			if !done {
+			if !rvReverseDone(live, console.Seen(record.Agent, record.ReverseJob)) {
 				a.replFail(response, http.StatusConflict, "Fail back first: Cut over "+rvReverseName(record.Name)+" in its row.")
+				return
+			}
+			if err := a.rvRestartOriginal(ctx, record); err != nil {
+				a.replFail(response, http.StatusConflict, "The original server did not restart into its own disks: "+err.Error()+" Start it from its own disks, then choose Finish again.")
 				return
 			}
 			record.State = rvStateDone
@@ -393,4 +400,32 @@ func (a *application) rvFindReceiver(ctx context.Context, thumbprint, typed stri
 		}
 	}
 	return "", errors.New("the original server's receiver was not found on this network. Check it booted from the failback media and shows its address, then type that address")
+}
+
+// rvRestartOriginal asks the failback media's receiver on the original to
+// restart into its own disks. A receiver that no longer answers was already
+// restarted (or started from its disks by hand), which is what Finish needs.
+func (a *application) rvRestartOriginal(ctx context.Context, record rvRecord) error {
+	if record.Receiver == "" || len(record.Sealed) == 0 {
+		return nil
+	}
+	plain, err := replUnseal(record.Sealed)
+	if err != nil {
+		return errors.New("its failback identity could not be opened on this computer.")
+	}
+	identity, err := vmParseReceiverIdentity(plain, func(b []byte) ([]byte, error) { return b, nil })
+	if err != nil {
+		return err
+	}
+	call, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, _, err := vmReceiverDescribe(call, record.Receiver, identity.Thumbprint, identity.Code); err != nil {
+		a.rvLog(record.ID, "The failback media's receiver at "+record.Receiver+" does not answer, so the original is not running it any more.")
+		return nil
+	}
+	if err := vmReceiverRestart(call, record.Receiver, identity.Thumbprint, identity.Code); err != nil {
+		return err
+	}
+	a.rvLog(record.ID, "The original server restarts from its own disks.")
+	return nil
 }

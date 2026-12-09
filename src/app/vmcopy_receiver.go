@@ -98,6 +98,10 @@ type vmReceiverConfig struct {
 	// Identity is the certificate and code to use, kept across restarts
 	// (vmreceiver_identity.go); nil makes new ones for this run only.
 	Identity *vmReceiverIdentity
+	// Restart, set only for failback media (rule 224), lets the console
+	// restart this computer into its own disks once the failback finished:
+	// POST /v1/restart with the code, refused while a copy is open.
+	Restart func() error
 }
 
 // vmReceiverRawTarget closes its device with the session.
@@ -132,6 +136,7 @@ type vmReceiver struct {
 
 	mu       sync.Mutex
 	sessions map[string]*vmReceiverSession
+	restart  func() error
 	names    map[string]string
 	// holds are disk names a VM was started from (a test failover or the
 	// production VM); they are refused until released.
@@ -476,7 +481,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, version: config.Version, hostName: hostName}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, version: config.Version, hostName: hostName, restart: config.Restart}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -751,6 +756,8 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		r.rescan(w, request)
 	case "checkpoint", "finish", "close":
 		r.lifecycle(w, request, strings.TrimPrefix(request.URL.Path, vmReceiverAPI))
+	case "restart":
+		r.restartRequest(w, request)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
@@ -1308,6 +1315,16 @@ func vmReceiverDescribe(ctx context.Context, address, thumbprint, code string) (
 	return answer.Folder, answer.Disks, nil
 }
 
+// vmReceiverRestart asks failback media to restart into the computer's
+// own disks (rule 224).
+func vmReceiverRestart(ctx context.Context, address, thumbprint, code string) error {
+	client, err := newVMReceiverClient(ctx, address, thumbprint, code)
+	if err != nil {
+		return err
+	}
+	return client.call(http.MethodPost, "restart", nil, []byte("{}"), nil)
+}
+
 // vmReceiverTransport connects only to a receiver whose certificate has
 // exactly the pinned SHA-256 thumbprint: no CA, no proxy.
 func vmReceiverTransport(pinned string) *http.Transport {
@@ -1709,3 +1726,34 @@ const vmReceiverTrustSlack = 30 * time.Second
 
 // vmReceiverComparing marks a record whose compare has not finished.
 const vmReceiverComparing = "comparing"
+
+// vmReceiverRestartDelay is how long a failback receiver waits after
+// answering a restart request, so the answer reaches the console first.
+var vmReceiverRestartDelay = 3 * time.Second
+
+// restartRequest restarts failback media into the computer's own disks
+// (rule 224). Only a receiver started with a restart (failback media) takes
+// it, and never while a copy is open.
+func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if r.restart == nil {
+		vmReceiverError(w, http.StatusNotFound, "this receiver does not restart the computer")
+		return
+	}
+	if r.ActiveSessions() > 0 {
+		vmReceiverError(w, http.StatusConflict, "a copy is still open on this receiver")
+		return
+	}
+	restart := r.restart
+	r.log("The failback finished; this computer restarts into its own disks.")
+	vmReceiverJSON(w, map[string]bool{"ok": true})
+	go func() {
+		time.Sleep(vmReceiverRestartDelay)
+		if err := restart(); err != nil {
+			r.log("This computer could not restart: " + err.Error())
+		}
+	}()
+}

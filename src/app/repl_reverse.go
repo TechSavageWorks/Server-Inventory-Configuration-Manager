@@ -221,6 +221,12 @@ func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView
 
 // rvEligibleWhy says why a forward job cannot be protected in reverse, or "".
 // seen is this console's record of the job from before the failover.
+// rvReverseDone says whether the reverse job finished its cutover, from the
+// new machine's agent or the console's own record of it.
+func rvReverseDone(live replJobView, seen replSeenJob) bool {
+	return !live.Status.CutoverAt.IsZero() || !seen.CutoverAt.IsZero()
+}
+
 func rvEligibleWhy(platform string, view replJobView, seen replSeenJob) string {
 	if !strings.Contains(strings.ToLower(platform), "windows") {
 		return "Protect in reverse works for Windows servers for now; this server runs " + platform + "."

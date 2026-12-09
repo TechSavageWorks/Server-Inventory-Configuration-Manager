@@ -15233,16 +15233,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(rv.logs.length){var pre=el('pre','log-view');pre.textContent=rv.logs.slice(-12).join('\n');box.appendChild(pre);}
       next=r&&r.media&&!rv.building?'Next':(rv.building?'Writing…':'Write failback media');nextOff=rv.busy||rv.building;
     } else if(rv.step===2){
-      box.appendChild(el('p','migrate-help','Boot the original server from the failback media (its CD/DVD drive, or the virtual drive of its controller). It shows its address and waits. Its own Windows is not changed until the copy runs.'));
+      box.appendChild(el('p','migrate-help','Boot the original server from the failback media (its CD/DVD drive, or the virtual drive of its controller) and press a key when it asks to start from the disc. It shows its address and waits. Its own Windows is not changed until the copy runs.'));
       var fa=el('label','vm-field');fa.appendChild(el('span','','Its address, if it is on another network (optional)'));var ai=el('input','');ai.type='text';ai.id='rvAddress';ai.value=rv.address;ai.addEventListener('input',function(){rv.address=ai.value;});fa.appendChild(ai);box.appendChild(fa);
       next=rv.busy?'Connecting…':'Connect and protect';nextOff=rv.busy;why=r&&r.media?'':'Write the failback media first.';
     } else {
       if(r&&r.state==='protecting'){
-        box.appendChild(el('p','migrate-help',r.server+' replicates to the original at '+r.receiver+'. To fail back, cut over '+rv.plan.reverseName+' in its row: the new machine is shut down after the last changes and the original starts from its own disks.'));
+        box.appendChild(el('p','migrate-help',r.server+' replicates to the original at '+r.receiver+'. To fail back, cut over '+rv.plan.reverseName+' in its row: the new machine is shut down after the last changes. Then choose Finish: the original restarts from its own disks and the failback media is deleted.'));
         if(r.message){box.appendChild(el('p','migrate-help',r.message));}
         var acts=el('div','migrate-row');var open=el('button','secondary-button','Open the reverse job');open.type='button';open.setAttribute('data-rv-openjob','');open.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);});
         var fb=el('button','primary-button','Fail back…');fb.type='button';fb.setAttribute('data-rv-failback','');fb.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);rpCutOpenForm();});
-        var fin=el('button','secondary-button','Finish');fin.type='button';fin.title='After failing back: deletes the failback media and closes this reverse protection.';fin.addEventListener('click',function(){rvPost({action:'finish',id:r.id});});
+        var fin=el('button','secondary-button','Finish');fin.type='button';fin.title='After failing back: restarts the original from its own disks, deletes the failback media and closes this reverse protection.';fin.addEventListener('click',function(){rvPost({action:'finish',id:r.id});});
         var cn=el('button','secondary-button','Stop reverse protection');cn.type='button';cn.title='Deletes the failback media. The reverse job stays until you delete it.';cn.addEventListener('click',function(){cfmAsk({title:'Stop reverse protection?',text:'The failback media is deleted. The reverse job stays in the list until you delete it.',button:'Stop'},function(){rvPost({action:'cancel',id:r.id});});});
         [open,fb,fin,cn].forEach(function(b){acts.appendChild(b);});box.appendChild(acts);
       } else if(r&&r.state==='done'){box.appendChild(el('p','migrate-help','Failed back. The failback media was deleted.'));}

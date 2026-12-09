@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
@@ -191,6 +192,10 @@ func runVMReceiverCommand(args []string) int {
 			return fail(fmt.Errorf("the failback identity could not be read: %w", err))
 		}
 		config.Identity = identity
+		// Failback media restarts into the computer's own disks when the
+		// console says the failback finished. The media asks for a key
+		// before it starts from the disc, so the restart starts Windows.
+		config.Restart = vmRestartWindowsPE
 	}
 	if len(numbers) > 0 {
 		if config.Disks, err = vmReceiverPhysicalDisks(numbers, overwrite, *records); err != nil {
@@ -286,4 +291,15 @@ func vmCDDriveRoots() []string {
 		}
 	}
 	return roots
+}
+
+// vmRestartWindowsPE restarts Windows PE with its own wpeutil.
+func vmRestartWindowsPE() error {
+	tool := filepath.Join(os.Getenv("SystemRoot"), "System32", "wpeutil.exe")
+	if _, err := os.Stat(tool); err != nil {
+		return errors.New("wpeutil.exe was not found; this is not Windows PE")
+	}
+	command := exec.Command(tool, "reboot")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return command.Run()
 }
