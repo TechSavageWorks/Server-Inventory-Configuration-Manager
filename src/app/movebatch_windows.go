@@ -565,6 +565,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// list the operator confirmed and the VMs and values chosen in it.
 		DynamicHash string      `json:"dynamicHash"`
 		Dynamic     []mbDynPick `json:"dynamic"`
+		// Seeds are the restored copies chosen per disk for "seedCheck"
+		// and "seed" (movebatch_seed.go).
+		Seeds []mbSeedPick `json:"seeds"`
 		// Waves gives a VM's wave on create, from an imported list; a VM
 		// without one keeps its wave from Plan and runbook.
 		Waves map[string]int `json:"waves"`
@@ -1072,6 +1075,44 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		} else {
 			err = a.startPlanVerify(runner, input.ID, input.VMIDs[0])
 		}
+	case "seedCheck":
+		// Start from a restored copy: list the VM's disks and check the
+		// chosen files. It only reads.
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		answer, cerr := a.planSeedCheck(runner, input.ID, input.VMIDs[0], input.Seeds)
+		if cerr != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(cerr.Error()[:1])+cerr.Error()[1:]+".")
+			return
+		}
+		answer["ok"] = true
+		writeJSON(response, http.StatusOK, answer)
+		return
+	case "seed", "stopSeed":
+		// Start the VM's copies from restored copies; the VM's name is
+		// confirmed in the chosen style (rule 55).
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		if input.Action == "stopSeed" {
+			if !stopPlanSeed(input.ID, input.VMIDs[0]) {
+				err = errors.New("that VM is not starting from a restored copy")
+			}
+			break
+		}
+		_, vm, terr := runner.SeedTarget(input.ID, input.VMIDs[0])
+		if terr != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(terr.Error()[:1])+terr.Error()[1:]+".")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), vm.Name) {
+			fail(http.StatusBadRequest, "Confirm with the VM's name.")
+			return
+		}
+		err = a.startPlanSeed(runner, input.ID, input.VMIDs[0], input.Seeds)
 	case "oldvm":
 		// Disconnect and rename now: finish what the plan chose for a
 		// cut-over VM's old VM (movebatch_oldvm_windows.go).

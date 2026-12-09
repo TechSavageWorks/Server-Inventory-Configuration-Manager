@@ -53,6 +53,8 @@ func mbCutoverOverdue(plan *mbPlan, vm *mbVM, now time.Time, ready string) strin
 		return when + "its test VM is still running. End the test first."
 	case mbVerifyRunning(vm):
 		return when + "its copies are being verified."
+	case mbSeedRunning(vm):
+		return when + "it is starting from a restored copy."
 	case strings.TrimSpace(ready) != "":
 		return when + strings.TrimSpace(ready)
 	case !vm.Seeded && !mbOffline(vm):

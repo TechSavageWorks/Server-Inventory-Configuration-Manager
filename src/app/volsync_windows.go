@@ -222,7 +222,13 @@ func (a *application) vsListDests() []vsDest {
 			return
 		}
 		label, fs, _ := vsVolumeInfo(path)
-		out = append(out, vsDest{Path: path, Label: label, FileSystem: fs, UsedBytes: used, TotalBytes: total, Why: why})
+		var names []string
+		if entries, err := os.ReadDir(path); err == nil {
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+		}
+		out = append(out, vsDest{Path: path, Label: label, FileSystem: fs, UsedBytes: used, TotalBytes: total, Why: why, HasFiles: vsRootHasFiles(names)})
 	}
 	for c := 'C'; c <= 'Z'; c++ {
 		root := string(c) + `:\`
@@ -694,6 +700,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Shutdown *bool    `json:"shutdown"`
 		Restart  *bool    `json:"restart"`
 		Method   string   `json:"method"`
+		Restored bool     `json:"restored"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -814,9 +821,19 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 				fail(http.StatusBadRequest, &userMsg{Say: why})
 				return
 			}
+			if why := vsSeedProblem(*pair, *found, input.Restored); why != "" {
+				fail(http.StatusBadRequest, &userMsg{Say: why})
+				return
+			}
 		}
 		if !strings.EqualFold(pair.Dest, input.Dest) {
 			pair.Dest, pair.State, pair.FinalOK, pair.RootACL, pair.Error = input.Dest, "", false, false, ""
+			pair.Restored, pair.Compare = false, nil
+			for _, d := range dests {
+				if input.Dest != "" && strings.EqualFold(d.Path, input.Dest) && d.HasFiles {
+					pair.Restored = true
+				}
+			}
 		}
 		a.vsSaveLocked()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
@@ -947,6 +964,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "compare":
+		if m := a.vsStartCompare(input.Letter, input.Password); m != nil {
+			fail(http.StatusBadRequest, m)
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "create":
 		a.vsCreate(response, input.Letter, input.Disk, input.Confirm)
 	case "forget":
@@ -1025,7 +1048,7 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 	if label == "" {
 		label = pair.Letter + " drive"
 	}
-	result, err := a.bhScript("NewVolume", "none", "", map[string]any{"disk": *disk, "label": label, "cluster": cluster, "path": path})
+	result, err := a.bhScript("NewVolume", "none", "", "", map[string]any{"disk": *disk, "label": label, "cluster": cluster, "path": path})
 	if err != nil {
 		fail(http.StatusInternalServerError, &userMsg{Say: "The volume was not made.", Details: err.Error()})
 		return
