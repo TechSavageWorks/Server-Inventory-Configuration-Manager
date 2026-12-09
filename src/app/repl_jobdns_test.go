@@ -342,3 +342,30 @@ func TestAnInterruptedApplyIsCheckedAgainstTheSettingsItUsed(t *testing.T) {
 		t.Fatalf("unchanged settings = %+v, %v", got, err)
 	}
 }
+
+func TestJobDNSChangesThatReverseEachOtherCancel(t *testing.T) {
+	a := cxDNSChange{Op: "add", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.0.2", State: "done"}
+	ra := cxDNSChange{Op: "remove", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.0.1", State: "done"}
+	back := cxDNSChange{Op: "remove", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.0.2", State: "done"}
+	readd := cxDNSChange{Op: "add", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.0.1", State: "done"}
+	got := jdNetChanges([]cxDNSChange{ra, a, back, readd})
+	if len(got) != 0 {
+		t.Fatalf("A to B and back should leave nothing to undo, got %+v", got)
+	}
+	failed := back
+	failed.State = "failed"
+	if got := jdNetChanges([]cxDNSChange{a, failed}); len(got) != 2 {
+		t.Fatalf("a failed change must not cancel a done one: %+v", got)
+	}
+}
+
+func TestJobDNSSettingsCannotChangeWhileDNSChanges(t *testing.T) {
+	store := newJDStore(filepath.Join(t.TempDir(), "job-dns.json"))
+	if !store.Claim("A1", "J1") {
+		t.Fatal("claim refused")
+	}
+	if _, err := store.SetSettings("A1", "J1", "JOB", jdTestSettings()); err == nil {
+		t.Fatal("settings saved while the job's DNS was changing")
+	}
+	store.Release("A1", "J1")
+}

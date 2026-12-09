@@ -83,7 +83,7 @@ func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, err
 // jdApply makes the job's changes when DNS still holds what hash was worked
 // out from, saving the record first. hyperVID names the cutover's rollback
 // record, so Roll back puts the records back.
-func (a *application) jdApply(agent, job, hash, hyperVID string) error {
+func (a *application) jdApply(agent, job, hash, hyperVID string, auto bool) error {
 	store := a.jobDNS()
 	if !store.Claim(agent, job) {
 		return errJDBusy
@@ -92,13 +92,22 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	if err := a.jdResolveInterrupted(agent, job); err != nil {
 		return err
 	}
-	_, preview, err := a.jdPreview(agent, job)
+	// Settings cannot be saved while the job is claimed, so the server the
+	// preview read is the server changed; check it all the same.
+	entry, preview, err := a.jdPreview(agent, job)
 	if err != nil {
 		return err
 	}
-	entry := store.Get(agent, job)
-	if entry == nil {
-		return errors.New("this job's DNS settings are gone")
+	if now := store.Get(agent, job); now == nil || !now.Settings.Enabled || jdSettingsKey(now.Settings) != jdSettingsKey(entry.Settings) {
+		return errors.New("the DNS settings changed while DNS was read; check the new list and approve it again")
+	} else {
+		entry = now
+	}
+	if auto {
+		// The cutover's own decision, made again inside the claim.
+		if ok, _, why := jdDecide(entry.Settings, *preview); !ok {
+			return errors.New(strings.TrimSuffix(why, "."))
+		}
 	}
 	if preview.Block != "" {
 		return errors.New(preview.Block)
@@ -150,7 +159,7 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	applied, err := a.cxApplyChanges(server, preview.Changes)
 	saveErr := error(nil)
 	if len(applied) > 0 {
-		record.Changes = append(append([]cxDNSChange{}, earlier...), applied...)
+		record.Changes = jdNetChanges(append(append([]cxDNSChange{}, earlier...), applied...))
 		data, _ = json.MarshalIndent(record, "", "  ")
 		saveErr = replWriteFileAtomic(file, data)
 	}
@@ -248,6 +257,9 @@ func (a *application) jdResolveInterrupted(agent, job string) error {
 	if err != nil {
 		return errors.New("the application stopped while DNS changed; the DNS server " + used.Server + " must be read again before anything else changes: " + err.Error())
 	}
+	if previews[0].Block != "" {
+		return errors.New("the application stopped while DNS changed; the DNS server " + used.Server + " must be read again before anything else changes: " + previews[0].Block)
+	}
 	data, err := os.ReadFile(entry.Status.Record)
 	if err != nil {
 		return errors.New("the record of the interrupted DNS change could not be read: " + err.Error())
@@ -257,6 +269,7 @@ func (a *application) jdResolveInterrupted(agent, job string) error {
 		return errors.New("the record of the interrupted DNS change could not be read")
 	}
 	marked := jdReconcile(&record, previews[0].Changes)
+	record.Changes = jdNetChanges(record.Changes)
 	data, _ = json.MarshalIndent(record, "", "  ")
 	if err := replWriteFileAtomic(entry.Status.Record, data); err != nil {
 		return errors.New("the record of the interrupted DNS change could not be saved: " + err.Error())
@@ -298,7 +311,7 @@ func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) 
 		a.vmwareLog("%s: %s", vmNonEmpty(entry.JobName, job), why)
 		return state, why
 	}
-	if err := a.jdApply(agent, job, preview.Hash, hyperVID); err != nil {
+	if err := a.jdApply(agent, job, preview.Hash, hyperVID, true); err != nil {
 		return cxFailed, "DNS changes stopped: " + err.Error() + "."
 	}
 	if e := store.Get(agent, job); e != nil {
@@ -464,7 +477,7 @@ func (a *application) handleReplJobDNS(response http.ResponseWriter, request *ht
 			a.replFail(response, http.StatusConflict, "An update is being installed; try again after it finishes.")
 			return
 		}
-		err := a.jdApply(input.Agent, input.Job, input.Hash, "")
+		err := a.jdApply(input.Agent, input.Job, input.Hash, "", false)
 		a.endCriticalOperation()
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The DNS records were not changed: "+err.Error()+".")

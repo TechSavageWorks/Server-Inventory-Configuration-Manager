@@ -94,6 +94,33 @@ func jdInterruptedSettings(e jdEntry) (jdSettings, error) {
 	return used, nil
 }
 
+// jdNetChanges folds a record's history into what it changed from the
+// records DNS held before the first apply: a change that reverses an earlier
+// done change (an address moved A to B, then back to A) cancels it, so undo
+// never adds and then removes the same record. Changes not made yet stay, so
+// an interrupted apply can still be read back.
+func jdNetChanges(changes []cxDNSChange) []cxDNSChange {
+	out := []cxDNSChange{}
+	for _, c := range changes {
+		if c.State == "done" {
+			cancelled := false
+			for i := len(out) - 1; i >= 0; i-- {
+				o := out[i]
+				if o.State == "done" && o.Op != c.Op && strings.EqualFold(o.Type, c.Type) && strings.EqualFold(o.Zone, c.Zone) && strings.EqualFold(o.Name, c.Name) && strings.EqualFold(o.Data, c.Data) {
+					out = append(out[:i], out[i+1:]...)
+					cancelled = true
+					break
+				}
+			}
+			if cancelled {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // jdSameChange says whether two changes are the same record change.
 func jdSameChange(a, b cxDNSChange) bool {
 	return a.Op == b.Op && strings.EqualFold(a.Type, b.Type) && strings.EqualFold(a.Zone, b.Zone) && strings.EqualFold(a.Name, b.Name) && strings.EqualFold(a.Data, b.Data)
@@ -342,6 +369,9 @@ func (s *jdStore) SetSettings(agent, job, name string, settings jdSettings) (jdE
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := jdKey(agent, job)
+	if s.busy[key] {
+		return jdEntry{}, errJDBusy
+	}
 	e := s.entries[key]
 	if e == nil {
 		e = &jdEntry{Agent: agent, Job: job}
