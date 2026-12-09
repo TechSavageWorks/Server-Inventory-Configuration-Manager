@@ -25,6 +25,8 @@ type ffFake struct {
 	hasAddress    bool
 	dieAfterShare bool
 	shareTaken    bool
+	notApplied    []string
+	removeFails   bool
 }
 
 func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
@@ -64,20 +66,22 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 		for _, it := range j.Items {
 			if it.DestName != "" {
 				res.Created = append(res.Created, struct {
-					Name     string `json:"name"`
-					DestName string `json:"destName"`
-					DestPath string `json:"destPath"`
-				}{it.Name, it.DestName, it.DestPath})
+					Name       string   `json:"name"`
+					DestName   string   `json:"destName"`
+					DestPath   string   `json:"destPath"`
+					NotApplied []string `json:"notApplied"`
+				}{it.Name, it.DestName, it.DestPath, f.notApplied})
 			}
 		}
 		if shares, ok := p["shares"].([]any); ok {
 			for _, x := range shares {
 				if m, ok := x.(map[string]any); ok && m["shareOnly"] == true {
 					res.Created = append(res.Created, struct {
-						Name     string `json:"name"`
-						DestName string `json:"destName"`
-						DestPath string `json:"destPath"`
-					}{m["name"].(string), m["destName"].(string), m["destPath"].(string)})
+						Name       string   `json:"name"`
+						DestName   string   `json:"destName"`
+						DestPath   string   `json:"destPath"`
+						NotApplied []string `json:"notApplied"`
+					}{m["name"].(string), m["destName"].(string), m["destPath"].(string), nil})
 				}
 			}
 		}
@@ -105,6 +109,10 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 			return nil, errors.New("netdom refused the name")
 		}
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
+	case "RemoveAlias":
+		if f.removeFails {
+			return nil, errors.New("netdom: the name is not an alternate name")
+		}
 	case "ReadTarget":
 		list := []any{map[string]any{"address": "10.0.20.12", "adapter": "Ethernet"}}
 		if f.hasAddress {
@@ -1074,5 +1082,86 @@ func TestFileJobDNSReadsTheOldAddressAgainForANewAttempt(t *testing.T) {
 	}
 	if got := r.View()[0].SourceAddress; got != "10.0.20.21" {
 		t.Fatalf("a new attempt must read the address again: %q", got)
+	}
+}
+
+func TestFileJobStopsWhenSharePermissionsWereNotApplied(t *testing.T) {
+	fake := &ffFake{notApplied: []string{`OLDSRV\\Clerks`}}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Shutdown: true, TakeAddress: true, Address: "10.0.20.11/24", Name: "alias"}
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v := r.View()[0]
+	if !strings.Contains(v.FailoverError, "permissions could not be applied") {
+		t.Fatalf("the failover must stop on unapplied permissions: %q", v.FailoverError)
+	}
+	for _, m := range fake.calls {
+		if m == "Shutdown" || m == "TakeAddress" || m == "AddAlias" {
+			t.Fatalf("nothing after the shares may run: %v", fake.calls)
+		}
+	}
+	if v.Undo == nil || len(v.Undo.Shares) == 0 {
+		t.Fatalf("the shares made must stay recorded for Undo: %+v", v.Undo)
+	}
+}
+
+type ffLostAlias struct{ *ffFake }
+
+func (f ffLostAlias) Failover(ctx context.Context, j ffJob, mode string, req map[string]any, c ffCreds) (map[string]any, error) {
+	if mode == "AddAlias" {
+		f.mu.Lock()
+		f.calls = append(f.calls, mode)
+		f.mu.Unlock()
+		return nil, errors.New("the connection was lost")
+	}
+	return f.ffFake.Failover(ctx, j, mode, req, c)
+}
+
+func TestFileJobAliasClaimIsSavedBeforeItIsAdded(t *testing.T) {
+	fake := &ffFake{removeFails: true}
+	r := newFFRunner("", ffLostAlias{fake})
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "alias"}
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	u := r.View()[0].Undo
+	if u == nil || u.Alias == "" || !u.AliasPending {
+		t.Fatalf("the alias claim must survive a lost answer: %+v", u)
+	}
+	// Undo tries to remove it and carries on when netdom never added it.
+	done = make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v := r.View()[0]
+	if v.Undo != nil && v.Undo.Alias != "" {
+		t.Fatalf("a pending alias must be cleared by Undo: %+v", v.Undo)
+	}
+	found := false
+	for _, m := range fake.calls {
+		found = found || m == "RemoveAlias"
+	}
+	if !found {
+		t.Fatalf("Undo must try to remove the alias: %v", fake.calls)
 	}
 }

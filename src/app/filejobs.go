@@ -138,6 +138,7 @@ type ffUndo struct {
 	Adapter      string        `json:"adapter,omitempty"`
 	Alias        string        `json:"alias,omitempty"`
 	AliasOn      string        `json:"aliasOn,omitempty"`
+	AliasPending bool          `json:"aliasPending,omitempty"`
 	DNSServer    string        `json:"dnsServer,omitempty"`
 	DNS          []cxDNSChange `json:"dns,omitempty"`
 	ShutDown     bool          `json:"shutDown,omitempty"`
@@ -662,9 +663,10 @@ type ffEngineResult struct {
 	Failed   bool            `json:"failed"`
 	Canceled bool            `json:"canceled"`
 	Created  []struct {
-		Name     string `json:"name"`
-		DestName string `json:"destName"`
-		DestPath string `json:"destPath"`
+		Name       string   `json:"name"`
+		DestName   string   `json:"destName"`
+		DestPath   string   `json:"destPath"`
+		NotApplied []string `json:"notApplied"`
 	} `json:"created"`
 	Verification []struct {
 		Name     string `json:"name"`
@@ -1754,6 +1756,15 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 		}
 		return "", fmt.Errorf("The final copy or the shares failed (code %d). Open the log for why, then fail over again.", code)
 	}
+	notApplied := []string{}
+	for _, cr := range res.Created {
+		if len(cr.NotApplied) > 0 {
+			notApplied = append(notApplied, cr.DestName+" ("+strings.Join(cr.NotApplied, ", ")+")")
+		}
+	}
+	if len(notApplied) > 0 {
+		return "", errors.New("These shares were made but some of their old permissions could not be applied, so users would be refused: " + strings.Join(notApplied, "; ") + ". Undo, or fix the accounts on the new server and fail over again.")
+	}
 	unverified := []string{}
 	for _, v := range res.Verification {
 		if !v.Verified {
@@ -1849,6 +1860,13 @@ func ffHasAddress(answer map[string]any, host string) bool {
 func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPreview) (string, error) {
 	switch j.Failover.Name {
 	case "alias":
+		// Saved before netdom runs: an answer lost after the name was
+		// added must still be undone.
+		r.undoChange(j.ID, func(u *ffUndo) {
+			if u.Alias == "" {
+				u.Alias, u.AliasOn, u.AliasPending = j.Source, j.Target, true
+			}
+		})
 		answer, err := r.engine.Failover(ctx, j, "AddAlias", map[string]any{}, c)
 		if err != nil {
 			return "", err
@@ -1856,7 +1874,7 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		alias, _ := answer["alias"].(string)
 		on, _ := answer["on"].(string)
 		if alias != "" {
-			r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn = alias, on })
+			r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn, u.AliasPending = alias, on, false })
 		}
 		return "The new server answers to " + alias + ". Restart it once users are off so the name is used everywhere.", nil
 	case "dns":
@@ -1922,9 +1940,15 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 		switch s.ID {
 		case "alias":
 			_, err = r.engine.Failover(ctx, j, "RemoveAlias", map[string]any{"alias": u.Alias, "on": u.AliasOn}, c)
-			if err == nil {
-				r.undoChange(j.ID, func(x *ffUndo) { x.Alias = "" })
+			if err != nil && u.AliasPending {
+				// netdom may never have added it: say so and carry on.
+				msg = "Not removed, probably because it was never added: " + err.Error()
+				err = nil
+			} else if err == nil {
 				msg = "Removed."
+			}
+			if err == nil {
+				r.undoChange(j.ID, func(x *ffUndo) { x.Alias, x.AliasOn, x.AliasPending = "", "", false })
 			}
 		case "dns":
 			_, err = r.engine.DNSApply(u.DNSServer, u.DNS)
