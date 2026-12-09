@@ -281,3 +281,115 @@ func replAgentRepairNext(rows []replAgentRow, held string, state *replAgentUpdat
 	}
 	return replAgentRow{}, false
 }
+
+// replPushRememberPrefix identifies sealed replication-agent push credentials
+// in vcRemember (DPAPI-sealed for the current Windows user, rule 25).
+const replPushRememberPrefix = "repl:"
+
+// replPushRememberKey returns the vcRemember key for a server's Windows agent
+// push account.
+func replPushRememberKey(host string) string {
+	h := strings.ToLower(strings.TrimSpace(replAgentHost(host)))
+	if h == "" {
+		return ""
+	}
+	return replPushRememberPrefix + h
+}
+
+// replPushRememberHost returns the host portion of a repl: key, or "".
+func replPushRememberHost(key string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if !strings.HasPrefix(k, replPushRememberPrefix) {
+		return ""
+	}
+	return strings.TrimSpace(k[len(replPushRememberPrefix):])
+}
+
+// replRememberPushAccount seals a verified domain account for agent pushes
+// when Remember sign-ins is on. Any earlier repl: entry naming the same server
+// (short name vs FQDN) is replaced so one Forget removes it.
+func replRememberPushAccount(store *vcRemember, host, user, password, computer string, now time.Time) bool {
+	if store == nil || !store.Enabled() {
+		return false
+	}
+	key := replPushRememberKey(host)
+	user = strings.TrimSpace(user)
+	if key == "" || user == "" || password == "" || !vsDomainAccount(user, host, computer) {
+		return false
+	}
+	for _, existing := range store.Servers() {
+		eh := replPushRememberHost(existing)
+		if eh != "" && !strings.EqualFold(existing, key) && ffSameServer(eh, host) {
+			_ = store.Forget(existing, "")
+		}
+	}
+	return store.Remember(key, user, password, "", now) == nil
+}
+
+// replFindRememberedPushAccount looks up a remembered domain account for
+// pushing or updating a Windows agent on host (matching by host or reported
+// computer name via ffSameServer).
+func replFindRememberedPushAccount(store *vcRemember, host, agentComputer, computer string) (user, password, key string, ok bool) {
+	if store == nil || !store.Enabled() {
+		return "", "", "", false
+	}
+	match := func(entryHost string) bool {
+		if entryHost == "" {
+			return false
+		}
+		if host != "" && ffSameServer(entryHost, replAgentHost(host)) {
+			return true
+		}
+		if agentComputer != "" && ffSameServer(entryHost, agentComputer) {
+			return true
+		}
+		return false
+	}
+	for _, server := range store.Servers() {
+		eh := replPushRememberHost(server)
+		if !match(eh) {
+			continue
+		}
+		u, pw, _, found := store.Get(server)
+		if !found || pw == "" || !vsDomainAccount(u, host, computer) {
+			continue
+		}
+		return u, pw, server, true
+	}
+	return "", "", "", false
+}
+
+// replRememberedPushAccounts returns the server and user name (never the
+// password) of every remembered agent push account for /api/repl/state.
+func replRememberedPushAccounts(store *vcRemember) []map[string]string {
+	if store == nil {
+		return nil
+	}
+	var out []map[string]string
+	for _, entry := range store.View().Entries {
+		if entry.Kind != "agent" {
+			continue
+		}
+		h := replPushRememberHost(entry.Server)
+		if h == "" || strings.TrimSpace(entry.User) == "" {
+			continue
+		}
+		out = append(out, map[string]string{"source": h, "user": entry.User})
+	}
+	return out
+}
+
+// replPushAuthRefused reports whether a Windows agent push error means the
+// remote server rejected the account or password.
+func replPushAuthRefused(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	for _, token := range []string{"access is denied", "logon failure", "account or password was refused", "invalid credentials", "0x8009030e", "0x8009030c"} {
+		if strings.Contains(text, token) {
+			return true
+		}
+	}
+	return false
+}

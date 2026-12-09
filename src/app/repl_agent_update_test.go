@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +181,63 @@ func TestAgentThatRefusesTheKeyIsPairedAgainByItself(t *testing.T) {
 	}
 	if got, ok := replAgentRepairNext(rows, "held", state, now.Add(replAgentRepairEvery+time.Second)); !ok || got.ID != "held" {
 		t.Fatalf("want held after retry time, got %q %v", got.ID, ok)
+	}
+}
+
+func TestRememberedPushCredentialsPersistAndMatchWithoutDrivePlan(t *testing.T) {
+	now := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	seal := func(b []byte) ([]byte, error) { return append([]byte("S:"), b...), nil }
+	unseal := func(b []byte) ([]byte, error) {
+		if len(b) < 2 || string(b[:2]) != "S:" {
+			return nil, errors.New("bad seal")
+		}
+		return append([]byte(nil), b[2:]...), nil
+	}
+	store := newVCRemember(filepath.Join(t.TempDir(), "vcenter-signins.json"), seal, unseal)
+	// Off by default: nothing is stored until enabled.
+	if replRememberPushAccount(store, "pcrodbrocnew.pcrod.mass", `PCROD\jadmin`, "s3cr3t!", "PCRODBROCNEW-TA", now) {
+		t.Fatal("remembered credentials while store was disabled")
+	}
+	if err := store.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	// Local accounts are never remembered for remote agent pushes.
+	for _, local := range []string{`.\Administrator`, `PCRODBROCNEW-TA\Administrator`, `PCRODBROCNEW\Administrator`, `Administrator`} {
+		if replRememberPushAccount(store, "pcrodbrocnew.pcrod.mass", local, "s3cr3t!", "PCRODBROCNEW-TA", now) {
+			t.Fatalf("remembered local account %q", local)
+		}
+	}
+	// Domain account is sealed and replaces short-name/FQDN duplicates.
+	if !replRememberPushAccount(store, "PCRODBROCNEW", `PCROD\old`, "oldpass", "PCRODBROCNEW-TA", now) {
+		t.Fatal("failed to remember short-name domain account")
+	}
+	if !replRememberPushAccount(store, "pcrodbrocnew.pcrod.mass", `PCROD\jadmin`, "s3cr3t!", "PCRODBROCNEW-TA", now.Add(time.Minute)) {
+		t.Fatal("failed to remember FQDN domain account")
+	}
+	listed := replRememberedPushAccounts(store)
+	if len(listed) != 1 || listed[0]["source"] != "pcrodbrocnew.pcrod.mass" || listed[0]["user"] != `PCROD\jadmin` {
+		t.Fatalf("listed = %+v, want single FQDN entry", listed)
+	}
+	view := store.View()
+	if len(view.Entries) != 1 || view.Entries[0].Kind != "agent" {
+		t.Fatalf("view entries = %+v, want kind=agent", view.Entries)
+	}
+	// Matches by FQDN, short name, and IP with agent computer name.
+	for _, tc := range [][2]string{
+		{"pcrodbrocnew.pcrod.mass", ""},
+		{"PCRODBROCNEW", ""},
+		{"10.20.30.40", "PCRODBROCNEW"},
+	} {
+		u, pw, key, ok := replFindRememberedPushAccount(store, tc[0], tc[1], "PCRODBROCNEW-TA")
+		if !ok || u != `PCROD\jadmin` || pw != "s3cr3t!" || key != "repl:pcrodbrocnew.pcrod.mass" {
+			t.Fatalf("lookup(%q, %q) = (%q, %q, %q, %v)", tc[0], tc[1], u, pw, key, ok)
+		}
+	}
+	// Unrelated server does not match.
+	if _, _, _, ok := replFindRememberedPushAccount(store, "other.pcrod.mass", "OTHER", "PCRODBROCNEW-TA"); ok {
+		t.Fatal("matched unrelated server")
+	}
+	if !replPushAuthRefused(errors.New("WinRM: Access is denied")) || replPushAuthRefused(errors.New("connection timed out")) {
+		t.Fatal("replPushAuthRefused classification wrong")
 	}
 }

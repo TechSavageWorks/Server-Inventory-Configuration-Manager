@@ -254,6 +254,10 @@ func (r *vcRemember) View() vcRememberView {
 				item.Kind = "directory"
 			} else if strings.HasPrefix(vcRememberKey(e.Server), "files:") {
 				item.Kind = "files"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "repl:") {
+				item.Kind = "agent"
+			} else if strings.HasPrefix(vcRememberKey(e.Server), "volsync:") {
+				item.Kind = "volsync"
 			} else if hvRememberHost(e.Server) != "" {
 				// Server stays the key, so Forget removes this entry.
 				item.Kind = "hyperv"

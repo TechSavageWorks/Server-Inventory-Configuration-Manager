@@ -506,7 +506,7 @@ async function fixture(browser,old=false){
     if(data.action==='undo'){e.status=Object.assign(e.status,{undone:true,state:'done',message:'Old records put back.'});send(200,{ok:true,entry:e});return;}
     send(400,{error:'unknown'});return;}
    if(action==='dryrun'){if(!(data.disks||[]).length){send(400,{ok:false,error:'Choose the disks to replicate first.'});return;}send(200,{ok:true,dryRun:{vms:data.disks.map(id=>({id,name:'Disk '+id,usedBytes:64424509440,seedSeconds:3600,changePerDay:1932735283,syncSeconds:20,cutoverSeconds:300})),rate:104857600,rateMeasured:false,limitMbps:data.throttle.limitMbps,concurrency:1,seedBytes:64424509440*data.disks.length,seedSeconds:3600*data.disks.length,syncBytesPerDay:1932735283*data.disks.length,syncMbps:0.4,longestCutover:420,copyNeed:68719476736,copyFree:-1,copyOk:true,datastores:[],assumptions:['The server is taken to change 3% of its used data a day; its first rounds replace that with what changed.'],warnings:[]}});return;}
-   if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
+   if(action==='push'){const host0=String(data.hosts||'').split(/[\s,;]+/)[0]||'';const hit=(repl.agents||[]).find(a=>String(a.address||'').split(':')[0].toLowerCase()===host0.toLowerCase()||(a.name||'').toLowerCase()===host0.toLowerCase());Object.assign(repl,{pushing:true,agentUpdates:Object.assign({},repl.agentUpdates,{running:hit?hit.id:''}),pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
@@ -5594,6 +5594,55 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'10.20.30.40',user:'',password:'',remember:false,held:true,port:44390});
   assert((await f.page.locator('#rpPushStatus').textContent()).includes('CORP\\unbound, the account its drive copies use'));
   assert.deepEqual(await inlineActionForms(f.page),[]);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: Update agent uses update wording, shows Updating agent chip, and reuses rememberedAccounts without asking',async()=>{const f=await fixture(browser);try{
+  f.state.appVersion='3.5.48';f.state.computerName='NEWSRV';f.state.signedInAccount='NEWSRV\\Administrator';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:false},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:true,version:'3.5.46',computer:'OLDSRV',platform:'Windows',jobs:[],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');
+  await f.page.waitForSelector('[data-rp-update="1"]',{timeout:15000});
+  await f.page.locator('[data-rp-update="1"]').first().click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpPairDialog').open);
+  assert.equal(await f.page.locator('#rpPairTitle').textContent(),'Update agent on oldsrv.example.com','Update agent dialog uses update title');
+  assert.equal(await f.page.locator('#rpPairGo').textContent(),'Update agent','Update agent dialog uses Update agent button');
+  await f.page.locator('#rpPairUser').fill('CORP\\domadmin');
+  await f.page.locator('#rpPairPass').fill('Fict1onal!');
+  await f.page.locator('#rpPairGo').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPairDialog').open&&!!document.querySelector('[data-rp-updating="ag1"]'),null,{timeout:15000});
+  assert.equal(await f.page.locator('[data-rp-updating="ag1"]').textContent(),'Updating agent\u2026','row shows live Updating agent chip while push runs');
+  assert.equal(await f.page.locator('[data-rp-update="1"]').count(),0,'Update agent button is replaced while running');
+  Object.assign(f.repl,{pushing:false,serial:2,agentUpdates:{running:''},rememberedAccounts:[{source:'oldsrv.example.com',user:'CORP\\domadmin'}],pushResults:[{host:'oldsrv.example.com',ok:true}]});
+  await f.page.waitForFunction(()=>document.querySelector('[data-rp-update="1"]')!==null,null,{timeout:15000});
+  await f.page.locator('[data-rp-update="1"]').first().click();
+  await f.page.waitForFunction(()=>!!document.querySelector('[data-rp-updating="ag1"]'),null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpPairDialog').evaluate(d=>!!d.open),false,'rememberedAccounts updates directly without opening the dialog');
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'oldsrv.example.com',user:'',password:'',remember:false,held:true,port:44390});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: FilesOnly job tracks drive copies instead of falsely showing Ready to cut over or Test failover',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.47',computer:'PCRODBROCNEW',platform:'Windows',jobs:[{spec:{id:'job-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,disks:[]},rpoSeconds:1,status:{state:'idle',rounds:2,lastSent:0,totalSent:0,recoveryPoint:now,initialCopyAt:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'PCRODBROCNEW',agent:'ag1',job:'job-files',systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:453119066112,destUsed:13636521164,rate:15833497,sampledAt:now,state:'running'},
+   {letter:'D',dest:'D:\\',usedBytes:396210749440,destUsed:107159437312,rate:27472691,sampledAt:now,state:'running'}
+  ]};
+  await goTool(f,'replicate');
+  await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Initial copy')&&row.textContent.includes('None yet');},null,{timeout:15000});
+  const rowText=await f.page.locator('[data-rp-row="ag1|job-files"]').textContent();
+  assert(!rowText.includes('Ready to cut over'),'FilesOnly job must not claim Ready to cut over while drives are still copying');
+  assert(!rowText.includes('0 B sent'),'FilesOnly job must not show 0 B sent');
+  assert.equal(await f.page.locator('[data-rp-test="ag1|job-files"]').count(),0,'FilesOnly job hides Test failover');
+  assert.equal(await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').count(),0,'FilesOnly job hides Cut over until every drive finishes its first copy');
+  f.volsync.running=false;
+  f.volsync.plan.pairs.forEach(p=>{p.state='done';p.destUsed=p.usedBytes;p.rate=0;p.lastPass=now;});
+  await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Ready to cut over');},null,{timeout:15000});
+  assert.equal(await f.page.locator('[data-rp-test="ag1|job-files"]').count(),0,'FilesOnly job still hides Test failover once seeded');
+  assert.equal(await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').count(),1,'FilesOnly job offers Cut over once every drive finishes its first copy');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('New migration: one sequence of screens picks VMs, fills the target, maps networks, recommends the way, sets waves and timed cutovers, checks, and starts a migration plan with one tick box (the default confirmation)',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};

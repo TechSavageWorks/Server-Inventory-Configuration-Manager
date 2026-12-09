@@ -392,6 +392,9 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if driveAgent, driveUser, driveSource := a.vsDriveAccount(); driveUser != "" {
 		state["driveAccount"] = map[string]string{"agent": driveAgent, "user": driveUser, "source": driveSource}
 	}
+	if remembered := replRememberedPushAccounts(a.vcRememberStore()); len(remembered) > 0 {
+		state["rememberedAccounts"] = remembered
+	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
 	if console != nil {
@@ -538,6 +541,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		}
 	}
 	accounts := map[string][2]string{}
+	remKeys := map[string]string{}
 	if !linux && user == "" && (input.Held || replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))) {
 		if heldAgent, heldUser, heldPassword, heldSource := a.vsHeldInfo(); heldUser != "" {
 			for _, host := range hosts {
@@ -547,9 +551,21 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				}
 			}
 		}
+		store := a.vcRememberStore()
+		computer := os.Getenv("COMPUTERNAME")
+		for _, host := range hosts {
+			if _, ok := accounts[host]; ok {
+				continue
+			}
+			meta := hostMeta[host]
+			if ru, rp, rk, ok := replFindRememberedPushAccount(store, host, meta.computer, computer); ok {
+				accounts[host] = [2]string{ru, rp}
+				remKeys[host] = rk
+			}
+		}
 	}
 	if !linux && input.Held && user == "" && len(accounts) != len(hosts) {
-		a.replFail(response, http.StatusBadRequest, "The drive copies do not hold that account's password anymore. Pair again and type the password.")
+		a.replFail(response, http.StatusBadRequest, "The saved account password is no longer held for this server. Type the account and password again.")
 		return
 	}
 	accountFor := func(host string) (string, string) {
@@ -621,8 +637,15 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.replFail(response, http.StatusConflict, "Agents are already being installed.")
 		return
 	}
+	if a.repl.update.Errors == nil {
+		a.repl.update.Errors = map[string]string{}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.pushLog = true, cancel, nil, nil
+	if len(hosts) > 0 {
+		a.repl.update.Running = hostMeta[hosts[0]].id
+	}
+	a.repl.serial++
 	a.mu.Unlock()
 	a.replLog(fmt.Sprintf("Installing the agent on %s.", vmPlural(len(hosts), "server", "servers")))
 	go func() {
@@ -630,10 +653,18 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		defer cancel()
 		results := []replPushResult{}
 		rememberLogged := false
+		computer := os.Getenv("COMPUTERNAME")
 		for _, host := range hosts {
 			if ctx.Err() != nil {
 				results = append(results, replPushResult{Host: host, Error: "Stopped before this server."})
 				continue
+			}
+			meta := hostMeta[host]
+			if meta.id != "" {
+				a.mu.Lock()
+				a.repl.update.Running = meta.id
+				a.repl.serial++
+				a.mu.Unlock()
 			}
 			var err error
 			if linux {
@@ -641,7 +672,11 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			} else {
 				hu, hp := accountFor(host)
 				if _, held := accounts[host]; held {
-					a.replLog(host + ": using " + hu + ", the account its drive copies use.")
+					if remKeys[host] != "" {
+						a.replLog(host + ": using remembered account " + hu + ".")
+					} else {
+						a.replLog(host + ": using " + hu + ", the account its drive copies use.")
+					}
 				}
 				mode := "Install"
 				if modes[host] == "Pair" {
@@ -650,23 +685,37 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				}
 				err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
 				if err == nil {
-					meta := hostMeta[host]
 					if meta.id == "" || meta.computer == "" {
 						rowsAfter, _ := console.Rows()
 						if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
 							meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
 						}
 					}
-					if input.Remember && hu == user && user != "" && password != "" {
-						if a.vcRememberStore().SetEnabled(true) == nil && !rememberLogged {
+					if hu == user && user != "" && password != "" {
+						store := a.vcRememberStore()
+						if input.Remember && store.SetEnabled(true) == nil && !rememberLogged {
 							rememberLogged = true
 							a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
+						}
+						if store.Enabled() {
+							replRememberPushAccount(store, host, hu, hp, computer, time.Now())
 						}
 					}
 					if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {
 						a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
 					}
+				} else if rk := remKeys[host]; rk != "" && replPushAuthRefused(err) {
+					_ = a.vcRememberStore().Forget(rk, "The remembered account "+hu+" for "+host+" was refused, so it was forgotten. Type the account again.")
 				}
+			}
+			if meta.id != "" {
+				a.mu.Lock()
+				if err != nil {
+					a.repl.update.Errors[meta.id] = err.Error()
+				} else {
+					delete(a.repl.update.Errors, meta.id)
+				}
+				a.mu.Unlock()
 			}
 			result := replPushResult{Host: host, OK: err == nil}
 			if err != nil {
@@ -680,7 +729,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			results = append(results, result)
 		}
 		a.mu.Lock()
-		a.repl.pushing, a.repl.cancel, a.repl.pushDone = false, nil, results
+		a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.update.Running = false, nil, results, ""
 		a.repl.serial++
 		a.mu.Unlock()
 		a.replLog("Finished installing agents.")

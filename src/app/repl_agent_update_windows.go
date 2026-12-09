@@ -29,7 +29,7 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		delete(a.repl.update.Waiting, id)
 		a.repl.serial++
 		a.mu.Unlock()
-		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "the round ended, so the update you asked for runs now")
+		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
 		return
 	}
 	// An agent that refuses this console's key is paired again by itself
@@ -44,11 +44,17 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 			}
 		}
 	}
+	computer := os.Getenv("COMPUTERNAME")
+	store := a.vcRememberStore()
 	if row, ok := replAgentRepairNext(rows, repairAgent, &a.repl.update, time.Now()); ok {
-		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))
-		user, password := "", ""
-		if local && vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
-			user, password = heldUser, heldPassword
+		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), computer)
+		user, password, remKey := "", "", ""
+		if local {
+			if vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
+				user, password = heldUser, heldPassword
+			} else if ru, rp, rk, ok := replFindRememberedPushAccount(store, replAgentHost(row.Address), replAgentComputer(row), computer); ok {
+				user, password, remKey = ru, rp, rk
+			}
 		}
 		a.repl.update.Tried[row.ID+"|repair"] = time.Now()
 		if local && user == "" {
@@ -57,10 +63,12 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 			a.repl.serial++
 			a.mu.Unlock()
 			who := "your sign-in"
-			if user != "" {
+			if remKey != "" {
+				who = user + ", the remembered account"
+			} else if user != "" {
 				who = user + ", the account its drive copies use"
 			}
-			a.replRunPush("Pair", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent no longer takes this console's key; pairing it again with %s, without reinstalling or restarting it", who))
+			a.replRunPushOpt("Pair", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), false, false, replAgentComputer(row), remKey, fmt.Sprintf("its agent no longer takes this console's key; pairing it again with %s, without reinstalling or restarting it", who))
 			return
 		}
 		a.mu.Lock()
@@ -78,14 +86,20 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.mu.Unlock()
 		return
 	}
-	if replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME")) {
+	if replSignInIsLocal(os.Getenv("USERDOMAIN"), computer) {
 		// The drive copies of a live target move hold the old server's
-		// domain account in memory: it reaches that server, so the update
-		// uses it (a local account never pushes, rule 211).
+		// domain account in memory, or the operator chose Remember for this
+		// server's agent: either reaches it without a local sign-in (rule 211).
 		if user, password := heldUser, heldPassword; user != "" && vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
 			a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
 			a.mu.Unlock()
 			a.replRunUpdate(row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it with %s, the account its drive copies use", row.Live.Version, appVersion, user))
+			return
+		}
+		if ru, rp, rk, ok := replFindRememberedPushAccount(store, replAgentHost(row.Address), replAgentComputer(row), computer); ok {
+			a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
+			a.mu.Unlock()
+			a.replRunPushOpt("Install", row.ID, replAgentHost(row.Address), ru, rp, replRegisterPortFrom(row.Address), false, false, replAgentComputer(row), rk, fmt.Sprintf("its agent is %s and this console is %s; updating it with remembered account %s", row.Live.Version, appVersion, ru))
 			return
 		}
 		a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
@@ -115,10 +129,10 @@ func (a *application) replRunUpdate(id, host, user, password string, port int, w
 // restarted (rule 209); an older agent is updated later, once the
 // console can read that its jobs are idle.
 func (a *application) replRunPush(mode, id, host, user, password string, port int, why string) {
-	a.replRunPushOpt(mode, id, host, user, password, port, false, false, "", why)
+	a.replRunPushOpt(mode, id, host, user, password, port, false, false, "", "", why)
 }
 
-func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, why string) {
+func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, remKey, why string) {
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -134,6 +148,7 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	a.repl.pushing, a.repl.cancel = true, cancel
 	a.repl.update.Running = id
+	a.repl.serial++
 	a.mu.Unlock()
 	if mode == "Pair" {
 		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on.", host, why))
@@ -145,12 +160,18 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 		defer cancel()
 		err := a.replPushOneMode(ctx, mode, host, user, password, port, a.replLog)
 		if err == nil && typed && user != "" && password != "" {
-			if remember && a.vcRememberStore().SetEnabled(true) == nil {
+			store := a.vcRememberStore()
+			if remember && store.SetEnabled(true) == nil {
 				a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+			}
+			if store.Enabled() {
+				replRememberPushAccount(store, host, user, password, os.Getenv("COMPUTERNAME"), time.Now())
 			}
 			if a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
 				a.replLog(host + ": the drive copies use " + user + " too, so they have its password now.")
 			}
+		} else if err != nil && remKey != "" && replPushAuthRefused(err) {
+			_ = a.vcRememberStore().Forget(remKey, "The remembered account "+user+" for "+host+" was refused, so it was forgotten. Type the account again.")
 		}
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""

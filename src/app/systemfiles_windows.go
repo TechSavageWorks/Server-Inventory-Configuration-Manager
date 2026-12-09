@@ -341,18 +341,59 @@ func (a *application) vsReclaimSystemCopy(job string) {
 	if !files {
 		return
 	}
-	folder, copies, _, err := a.bhCopies()
-	if err != nil {
+	removed := 0
+	var lastErr error
+	for attempt := 0; attempt < 10; attempt++ {
+		folder, copies, _, err := a.bhCopies()
+		if err != nil {
+			return
+		}
+		var busyOwn bool
+		for _, c := range copies {
+			if c.Job == job && c.Busy && c.Held == "" && strings.EqualFold(filepath.Ext(c.Name), ".vhdx") {
+				busyOwn = true
+			}
+		}
+		reclaim := vsReclaimCopies(copies, job)
+		var retry bool
+		for _, c := range reclaim {
+			path := filepath.Join(folder, c.Name)
+			if err := os.Remove(path); err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				lastErr = err
+				retry = true
+				continue
+			}
+			removed++
+			os.Remove(path + ".copy.json")
+			os.RemoveAll(path + ".points")
+			a.replLog(fmt.Sprintf("Removed the virtual disk copy %s (%s): the system drive now comes as files.", path, vmFormatBytes(c.Size)))
+		}
+		if !busyOwn && !retry {
+			break
+		}
+		if attempt == 9 && lastErr != nil {
+			a.replLog(fmt.Sprintf("A virtual disk copy of this job was kept: %v. Its drive now comes as files; delete it once nothing uses it.", lastErr))
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if removed == 0 {
 		return
 	}
-	for _, c := range vsReclaimCopies(copies, job) {
-		path := filepath.Join(folder, c.Name)
-		if err := os.Remove(path); err != nil {
-			a.replLog(fmt.Sprintf("The virtual disk copy %s was kept: %v. Its drive now comes as files; delete it once nothing uses it.", path, err))
-			continue
+	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
+	if system == "" {
+		system = "C:"
+	}
+	if used, _, ok := vsSpace(system + `\`); ok {
+		a.volsync.mu.Lock()
+		if cur := a.vsLoadLocked(); cur != nil && cur.Job == job && cur.SystemMethod == "files" {
+			if p := vsSystemPair(cur); p != nil && p.Base > used {
+				p.Base = used
+				a.vsSaveLocked()
+			}
 		}
-		os.Remove(path + ".copy.json")
-		os.RemoveAll(path + ".points")
-		a.replLog(fmt.Sprintf("Removed the virtual disk copy %s (%s): the system drive now comes as files.", path, vmFormatBytes(c.Size)))
+		a.volsync.mu.Unlock()
 	}
 }
