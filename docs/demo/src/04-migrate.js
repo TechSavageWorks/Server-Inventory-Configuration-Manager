@@ -421,10 +421,12 @@ tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.check
 var FAIL={failovers:[]};
 function copies(){var list=[];REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){j.status.disks.forEach(function(d,i){var seeded=j.status.initialCopyAt&&j.status.initialCopyAt!==X.ZERO;list.push({name:d.target,size:d.size,complete:!!seeded&&j.status.state!=='syncing',verified:false,round:j.spec.id+'@'+j.status.recoveryPoint,job:j.spec.id,recoveryPoint:j.status.recoveryPoint,updated:iso(),busy:j.status.state==='syncing',generation:i===0?2:1,held:j._held||undefined,machine:i===0?{name:a.name,cpus:8,memoryMB:65536,firmware:'uefi',adapters:1,addresses:['192.0.2.40']}:undefined});});});});return list;}
 /* Make this computer the moved server: the demo is a Hyper-V host, so the card checks a copy and stops at its findings. */
-var BH={record:null,last:null};
-on('/api/repl/boothere',function(q){var d=q.data,cs=copies().filter(function(c){return /\.vhdx$/i.test(c.name);});
- if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:''});}
+var BH={record:null,last:null,permanent:{}};
+on('/api/repl/boothere',function(q){var d=q.data||{},cs=copies().filter(function(c){return /\.vhdx$/i.test(c.name);});
+ if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,runningFromVhd:false,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:'',permanent:BH.permanent});}
  if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,disks:cs.filter(function(x){return x.round===c.round;}).map(function(x,i){return {image:'D:\\Migration\\Received\\'+x.name,windows:i===0,volume:'D:',imageBytes:Math.round(x.size*0.4),virtualBytes:x.size};}),blocks:['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.'],notes:[]}};return J(200,{ok:true});}
+ if(d.action==='check-permanent'){BH.permanent.check={ok:true,computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,runningFromVhd:false,dataDisks:[],emptyDisks:[],blocks:['This computer is not running from a virtual disk copy now.'],notes:[]};return J(200,{ok:true});}
+ if(d.action==='prepare-permanent'||d.action==='undo-permanent'||d.action==='cleanup-permanent'){return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});}
  return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});});
 /* Protect in reverse: the demo writes no media; it keeps one record per job and walks it through its states. */
 var RV={records:[]};
