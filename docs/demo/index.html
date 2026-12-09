@@ -16516,7 +16516,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     else if(r.kind==='agent'){showTool('replicate');if(r.state==='agent'){openRpEditor(r.agent);}}
     else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');}
     else if(r.kind==='move'){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
-    else if(r.kind==='task'){var which=r.key.slice(5);if(which==='restore'){switchTab('restore');}else{showTool(which==='shares'?'shares':'convert');}}
+    else if(r.kind==='task'){var which=r.key.slice(5);if(which==='restore'){switchTab('restore');}else if(which.indexOf('files|')===0){showTool('files');}else{showTool(which==='shares'?'shares':'convert');}}
     else{showTool('environment');vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
   }
   byId('asRows').addEventListener('click',asListClick);

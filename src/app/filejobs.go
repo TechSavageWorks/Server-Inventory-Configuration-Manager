@@ -895,7 +895,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		}
 		// A failed-over job keeps its folders reserved: Undo resumes its
 		// /MIR copies, which would delete another job's folder inside them.
-		if other.ID == in.ID || !strings.EqualFold(other.Target, in.Target) {
+		if other.ID == in.ID || !ffSameServer(other.Target, in.Target) {
 			continue
 		}
 		for _, a := range other.Items {
@@ -1958,4 +1958,71 @@ func ffDNSZone(j ffJob) string {
 		return name[dot+1:]
 	}
 	return ""
+}
+
+// ffOverviewRows are the folder jobs as All jobs and servers rows, so the
+// shared console shows their copies, failures and failovers. Each opens
+// Replicate folders, where its own actions live.
+func ffOverviewRows(views []ffJobView) []asRow {
+	out := []asRow{}
+	for _, v := range views {
+		to := v.Target
+		if to == "" {
+			to = "this computer"
+		}
+		row := asRow{Key: asKey(asKindTask, "files", v.ID), Kind: asKindTask, Method: "Replicate folders", Name: v.Source,
+			Detail: "Job " + v.Name + ": folders to " + to, Percent: -1, LagSeconds: -1, Actions: []string{},
+			LastSync: v.LastSync, NextSync: v.NextSync, Reason: v.LastError}
+		switch v.State {
+		case "seeding":
+			row.State = asSeeding
+		case "syncing", "checking":
+			row.State = asSyncing
+		case "failingover", "undoing":
+			row.State = asCuttingOver
+		case "failedover":
+			row.State, row.CutOver = asCutOver, v.FailedOverAt
+		case "failoverfailed":
+			row.State, row.Reason = asFailed, v.FailoverError
+		case "failed", "needspassword":
+			row.State = asFailed
+			if v.State == "needspassword" && row.Reason == "" {
+				row.Reason = "Type the password again in Replicate folders."
+			}
+		case "paused":
+			row.State = asPaused
+		case "new":
+			row.State = asSeeding
+		default:
+			row.State = asInSync
+		}
+		if v.Activity != nil {
+			row.Percent = int(v.Activity.Percent)
+			if v.Activity.Step != "" {
+				row.Reason = v.Activity.Step
+			}
+		}
+		row.StateText = asStateText[row.State]
+		out = append(out, row)
+	}
+	return out
+}
+
+// ffSameServer says whether two target names are the same computer: the
+// same name, or a short name and a full name whose first label it is. Two
+// full names in different domains are different computers. "" is this
+// computer.
+func ffSameServer(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	if a == b {
+		return true
+	}
+	if a == "" || b == "" {
+		return false
+	}
+	ad, bd := strings.Contains(a, "."), strings.Contains(b, ".")
+	if ad == bd {
+		return false
+	}
+	return asShortName(a) == asShortName(b)
 }

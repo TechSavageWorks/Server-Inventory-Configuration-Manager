@@ -865,3 +865,36 @@ func TestFileJobFailedOverFoldersStayReservedAndUnfinishedChangesTheApproval(t *
 		t.Fatal("an unfinished copy must change the offline failover approval")
 	}
 }
+
+func TestFileJobTargetNamesMatchByComputerNotSpelling(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{{"FS02", "fs02.example.com", true}, {"fs02.example.com", "FS02.EXAMPLE.COM", true},
+		{"fs02.example.com", "fs02.other.com", false}, {"FS02", "FS03", false}, {"", "FS02", false}, {"", "", true}} {
+		if ffSameServer(c.a, c.b) != c.same {
+			t.Errorf("%q %q: want %v", c.a, c.b, c.same)
+		}
+	}
+	r := newFFRunner("", &ffFake{})
+	first := ffTestJob()
+	if _, err := r.Save(first, nil, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	other := ffTestJob()
+	other.Name, other.Items = "Second", other.Items[:1]
+	other.Target = "FS02"
+	other.Items[0].DestPath = first.Items[0].DestPath + `\New`
+	if _, err := r.Save(other, nil, "ADMIN01"); err == nil {
+		t.Fatal("the same server by its full name must still reserve the first job's folders")
+	}
+}
+
+func TestFileJobsShowInAllJobsAndServers(t *testing.T) {
+	j := ffTestJob()
+	j.ID, j.LastError = "abc", "The copy failed."
+	rows := ffOverviewRows([]ffJobView{{ffJob: j, State: "failed"}, {ffJob: ffJob{ID: "d", Name: "D", Source: "FS09", FailedOverAt: time.Now()}, State: "failedover"}})
+	if len(rows) != 2 || rows[0].Key != "task:files|abc" || rows[0].State != asFailed || rows[0].Reason == "" || rows[1].State != asCutOver {
+		t.Fatalf("rows %+v", rows)
+	}
+}
