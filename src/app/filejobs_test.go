@@ -898,3 +898,25 @@ func TestFileJobsShowInAllJobsAndServers(t *testing.T) {
 		t.Fatalf("rows %+v", rows)
 	}
 }
+
+func TestFileJobEditIsRefusedWhileAPartialFailoverHoldsChanges(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.findLocked(saved.ID).Undo = &ffUndo{Address: "192.0.2.10"}
+	r.mu.Unlock()
+	edit := saved
+	edit.Name = "Renamed"
+	if _, err := r.Save(edit, nil, "ADMIN01"); err == nil || !strings.Contains(err.Error(), "stopped part way") {
+		t.Fatalf("an edit while a partial failover holds changes must be refused, got %v", err)
+	}
+	r.mu.Lock()
+	r.findLocked(saved.ID).Undo = nil
+	r.mu.Unlock()
+	if _, err := r.Save(edit, nil, "ADMIN01"); err != nil {
+		t.Fatalf("after Undo the job can change again: %v", err)
+	}
+}

@@ -932,6 +932,11 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		if !old.FailedOverAt.IsZero() {
 			return ffJob{}, errors.New("The job has failed over. Undo the failover before changing it.")
 		}
+		// A failover that stopped part way keeps what it changed in Undo;
+		// changing its settings now could leave a change Undo cannot reverse.
+		if ffFailoverHolds(*old) {
+			return ffJob{}, errors.New("A failover of this job stopped part way. Fail over again or undo it before changing the job.")
+		}
 		if !strings.EqualFold(old.Source, in.Source) || !strings.EqualFold(old.Target, in.Target) {
 			if !old.LastSync.IsZero() || ffAnyOwned(*old) {
 				return ffJob{}, errors.New("The old and new servers cannot change once the job has copied. Make a new job instead.")
