@@ -1,6 +1,6 @@
 package main
 
-// restapi.go is the versioned REST API (rule 223): the routes, the API keys
+// restapi.go is the versioned REST API (rule 227): the routes, the API keys
 // and the answers. Every route asks the application's own endpoints
 // (/api/plans, /api/servers, /api/state) through restCaller, so every check,
 // refusal and confirmation the window has applies unchanged. Nothing here

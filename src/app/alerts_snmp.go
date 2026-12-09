@@ -1,6 +1,6 @@
 package main
 
-// SNMP traps for alerts (rule 223). An SNMP channel sends each alert as one
+// SNMP traps for alerts (rule 227). An SNMP channel sends each alert as one
 // SNMPv2c or SNMPv3 trap over UDP to a monitoring system (PRTG, LibreNMS,
 // SolarWinds, Zabbix, snmptrapd). Everything here is written by hand from
 // RFC 3416 (the PDU), RFC 3412 and 3414 (SNMPv3 messages and the user-based

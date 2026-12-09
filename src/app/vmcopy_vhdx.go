@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf16"
 )
@@ -98,6 +99,12 @@ type vhdxFile struct {
 	logical           int64
 	dataGUID          [16]byte
 	metaOffset        int64
+	// free holds payload blocks of the file that no longer hold data: a
+	// block whose every byte was written back to zero is taken out of the
+	// block table and its place in the file is used again by the next block
+	// that gets data, so data that moves around on the source never makes
+	// the copy grow past the data it holds.
+	free []int64
 	// fixed is the LeaveBlockAllocated file parameter: every block was
 	// allocated when the file was made and stays where it is.
 	fixed bool
@@ -335,10 +342,17 @@ func (v *vhdxFile) load() error {
 	}
 	var batOffset, metaOffset int64
 	var batLength int64
+	reserved := int64(vhdxMB)
+	if logLength, logOffset := int64(binary.LittleEndian.Uint32(current[68:])), int64(binary.LittleEndian.Uint64(current[72:])); logOffset+logLength > reserved {
+		reserved = logOffset + logLength
+	}
 	for i := 0; i < int(binary.LittleEndian.Uint32(regions[8:])) && 16+i*32+32 <= len(regions); i++ {
 		entry := regions[16+i*32:]
 		var id [16]byte
 		copy(id[:], entry[:16])
+		if end := int64(binary.LittleEndian.Uint64(entry[16:])) + int64(binary.LittleEndian.Uint32(entry[24:])); end > reserved {
+			reserved = end
+		}
 		switch id {
 		case vhdxRegionBAT:
 			batOffset, batLength = int64(binary.LittleEndian.Uint64(entry[16:])), int64(binary.LittleEndian.Uint32(entry[24:]))
@@ -410,7 +424,37 @@ func (v *vhdxFile) load() error {
 	}
 	v.end = (info.Size() + vhdxMB - 1) / vhdxMB * vhdxMB
 	v.batAt = batOffset
+	if !v.readOnly && !v.fixed && !v.differencing {
+		v.free = vhdxFreeBlocks(v.bat, reserved, v.end, v.blockSize)
+	}
 	return nil
+}
+
+// vhdxFreeBlocks lists the block-sized places between the reserved regions
+// and the end of the file that no block table entry uses.
+func vhdxFreeBlocks(bat []uint64, reserved, end, blockSize int64) []int64 {
+	var used []int64
+	for _, entry := range bat {
+		if at := int64(entry>>20) * vhdxMB; at != 0 {
+			used = append(used, at)
+		}
+	}
+	sort.Slice(used, func(i, j int) bool { return used[i] < used[j] })
+	start := (reserved + vhdxMB - 1) / vhdxMB * vhdxMB
+	var free []int64
+	next := 0
+	for at := start; at+blockSize <= end; {
+		for next < len(used) && used[next]+blockSize <= at {
+			next++
+		}
+		if next < len(used) && used[next] < at+blockSize {
+			at = used[next] + blockSize
+			continue
+		}
+		free = append(free, at)
+		at += blockSize
+	}
+	return free
 }
 
 func (v *vhdxFile) Size() int64 { return v.size }
@@ -480,12 +524,24 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 				p, off, total = p[n:], off+n, total+int(n)
 				continue
 			}
-			at = v.end
-			if err := v.file.Truncate(at + v.blockSize); err != nil {
-				return total, err
-			}
-			if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
-				return total, err
+			reused := len(v.free) > 0
+			if reused {
+				at = v.free[len(v.free)-1]
+				// The place held data once: write the whole block so what
+				// this write leaves untouched reads as zeros.
+				block := make([]byte, v.blockSize)
+				copy(block[inside:], p[:n])
+				if _, err := v.file.WriteAt(block, at); err != nil {
+					return total, err
+				}
+			} else {
+				at = v.end
+				if err := v.file.Truncate(at + v.blockSize); err != nil {
+					return total, err
+				}
+				if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
+					return total, err
+				}
 			}
 			entry := uint64(vhdxBlockFullPresent) | uint64(at/vhdxMB)<<20
 			index := v.batIndex(block)
@@ -493,7 +549,11 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 				return total, err
 			}
 			v.bat[index] = entry
-			v.end = at + v.blockSize
+			if reused {
+				v.free = v.free[:len(v.free)-1]
+			} else {
+				v.end = at + v.blockSize
+			}
 		} else if v.fixed {
 			// A fixed disk's blocks read as zeros until written, so zero
 			// runs that are still zero there need no write.
@@ -502,10 +562,34 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 			}
 		} else if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
 			return total, err
+		} else if !v.differencing && vmIsZero(p[:n]) {
+			if err := v.releaseIfZero(block, at); err != nil {
+				return total, err
+			}
 		}
 		p, off, total = p[n:], off+n, total+int(n)
 	}
 	return total, nil
+}
+
+// releaseIfZero takes a block that now reads as zeros out of the block table
+// and keeps its place for the next block that gets data. The table entry is
+// cleared first, so a stop part way leaves a block that reads as zeros.
+func (v *vhdxFile) releaseIfZero(block, at int64) error {
+	data := make([]byte, v.blockSize)
+	if _, err := v.file.ReadAt(data, at); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if !vmIsZero(data) {
+		return nil
+	}
+	index := v.batIndex(block)
+	if _, err := v.file.WriteAt(vhdxUint64(uint64(vhdxBlockNotPresent)), v.batAt+index*8); err != nil {
+		return err
+	}
+	v.bat[index] = vhdxBlockNotPresent
+	v.free = append(v.free, at)
+	return nil
 }
 
 // AllocatedBytes is the space the payload blocks take.

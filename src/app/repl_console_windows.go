@@ -751,6 +751,11 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 			return
 		}
+		if input.Spec.FilesOnly {
+			// Every drive now goes as files: the virtual disk copy of the
+			// system drive is no longer needed (rule 226).
+			go a.vsReclaimSystemCopy(input.Spec.ID)
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": view})
 	case "log":
 		lines, err := client.Log(ctx, input.ID)
