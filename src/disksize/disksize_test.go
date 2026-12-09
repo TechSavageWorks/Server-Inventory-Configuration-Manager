@@ -9,7 +9,7 @@ import (
 )
 
 // The standalone calculator and the application's Tools > Disk size
-// calculator must give the same numbers (AGENTS rule 226).
+// calculator must give the same numbers (AGENTS rule 228).
 func TestStandaloneCalculatorMatchesTheApplication(t *testing.T) {
 	app, err := os.ReadFile("../app/index.html")
 	if err != nil {

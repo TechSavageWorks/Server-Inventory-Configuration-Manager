@@ -2,7 +2,7 @@
 
 // Disk-Size-Calculator.exe is a small standalone Windows window with the same
 // disk size sums as the application's Tools > Disk size calculator
-// (AGENTS rule 226). It is native Win32 drawn with GDI (no browser, no
+// (AGENTS rule 228). It is native Win32 drawn with GDI (no browser, no
 // WebView), so it opens on any Windows from Server 2012. It follows the
 // look of the owner's other apps: light and dark themes with a sun/moon
 // toggle (remembered, else following Windows), rounded cards, segmented
@@ -215,11 +215,11 @@ type settings struct {
 	Max   bool   `json:"max,omitempty"`
 }
 
+// windowPlacement matches Windows' 44-byte WINDOWPLACEMENT.
 type windowPlacement struct {
 	Length, Flags, ShowCmd uint32
 	MinPos, MaxPos         [2]int32
 	Normal                 rect
-	Device                 rect
 }
 
 func settingsPath() string {

@@ -65,3 +65,9 @@ func pShowVisible(h uintptr) bool {
 	r, _, _ := user32.NewProc("IsWindowVisible").Call(h)
 	return r != 0
 }
+
+func TestWindowPlacementMatchesWindows(t *testing.T) {
+	if n := unsafe.Sizeof(windowPlacement{}); n != 44 {
+		t.Fatalf("windowPlacement is %d bytes, Windows' WINDOWPLACEMENT is 44", n)
+	}
+}
