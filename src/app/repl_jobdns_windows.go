@@ -295,6 +295,11 @@ func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) 
 	if entry == nil || !entry.Settings.Enabled {
 		return cxSkipped, "DNS changes are off for this job."
 	}
+	// DNS changed before this cutover (Make the changes now) is put back by
+	// this cutover's Roll back too, even when nothing more changes now.
+	if entry.Status.Record != "" && !entry.Status.Undone {
+		a.jdAttachRollback(agent, job, entry.Status.Record)
+	}
 	if !a.beginCriticalOperation() {
 		message := "DNS was not changed: an update is being installed. Make the changes now once it has restarted."
 		store.Change(agent, job, func(s *jdStatus) { s.State, s.Message, s.At = cxWaiting, message, time.Now().UTC() })
