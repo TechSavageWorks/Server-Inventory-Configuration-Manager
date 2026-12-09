@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,8 +46,11 @@ const (
 )
 
 var (
-	replSnapDrive   = regexp.MustCompile(`^[A-Za-z]$`)
-	errReplSnapGone = errors.New("the file is no longer on the old server")
+	replSnapDrive          = regexp.MustCompile(`^[A-Za-z]$`)
+	replSnapStreamIdle     = 5 * time.Minute
+	errReplSnapGone        = errors.New("the file is no longer on the old server")
+	errReplSnapIdleTimeout = errors.New("the copy from the shadow copy timed out after receiving no data")
+	errReplSnapNoOffset    = errors.New("the old server's agent did not confirm the resume offset")
 )
 
 // replSnapRelPath accepts only a path inside the drive: relative, no "..",
@@ -168,7 +172,7 @@ func (t *replSnapTable) close(id string) {
 }
 
 // replSnapRequest asks for one file; Hashes are the SHA-256 of each chunk
-// of the copy already here, joined and base64 encoded.
+// of the copy already here starting at Offset, joined and base64 encoded.
 type replSnapRequest struct {
 	ID     string `json:"id"`
 	Drive  string `json:"drive,omitempty"`
@@ -177,7 +181,31 @@ type replSnapRequest struct {
 	// Skips says the console reads replSnapSkip frames (3.5.44 and later).
 	// Consoles before it refuse them as a bad chunk, so an agent sends them
 	// only when asked.
-	Skips bool `json:"skips,omitempty"`
+	Skips          bool   `json:"skips,omitempty"`
+	Offset         int64  `json:"offset,omitempty"`
+	SourceSize     int64  `json:"sourceSize,omitempty"`
+	SourceModified string `json:"sourceModified,omitempty"`
+}
+
+type replSnapSourceFile interface {
+	io.ReadCloser
+	io.Seeker
+}
+
+var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || info.IsDir() {
+		file.Close()
+		if err == nil {
+			err = errors.New("not a file")
+		}
+		return nil, nil, err
+	}
+	return file, info, nil
 }
 
 // serveSnap answers snapopen, snapfile and snapclose. It returns false for
@@ -214,36 +242,55 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 			vmReceiverError(w, http.StatusBadRequest, err.Error())
 			return true
 		}
+		if body.Offset < 0 || body.Offset%replSnapChunk != 0 {
+			vmReceiverError(w, http.StatusBadRequest, "bad offset")
+			return true
+		}
 		have, err := base64.StdEncoding.DecodeString(body.Hashes)
 		if err != nil || len(have)%sha256.Size != 0 {
 			vmReceiverError(w, http.StatusBadRequest, "bad chunk hashes")
 			return true
 		}
-		file, err := os.Open(replSnapJoin(session.root, rel))
+		file, info, err := replSnapOpenFile(replSnapJoin(session.root, rel))
 		if err != nil {
 			if os.IsNotExist(err) {
 				vmReceiverError(w, http.StatusNotFound, errReplSnapGone.Error())
+			} else if err.Error() == "not a file" {
+				vmReceiverError(w, http.StatusBadRequest, "not a file")
 			} else {
 				vmReceiverError(w, http.StatusConflict, err.Error())
 			}
 			return true
 		}
 		defer file.Close()
-		info, err := file.Stat()
-		if err != nil || info.IsDir() {
-			vmReceiverError(w, http.StatusBadRequest, "not a file")
-			return true
+		startOffset := int64(0)
+		hashBaseIndex := int(body.Offset / replSnapChunk)
+		if body.Offset > 0 && body.Offset <= info.Size() {
+			sizeMatches := body.SourceSize <= 0 || info.Size() == body.SourceSize
+			modMatches := body.SourceModified == "" || info.ModTime().UTC().Format(time.RFC3339Nano) == body.SourceModified
+			if sizeMatches && modMatches {
+				if _, err := file.Seek(body.Offset, io.SeekStart); err != nil {
+					vmReceiverError(w, http.StatusConflict, err.Error())
+					return true
+				}
+				startOffset = body.Offset
+			}
 		}
-		replSnapStream(w, file, info, have, body.Skips)
+		replSnapStreamAt(w, file, info, startOffset, hashBaseIndex, have, body.Skips)
 	}
 	return true
 }
 
 func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, have []byte, skips bool) {
+	replSnapStreamAt(w, file, info, 0, 0, have, skips)
+}
+
+func replSnapStreamAt(w http.ResponseWriter, file io.Reader, info os.FileInfo, startOffset int64, hashBaseIndex int, have []byte, skips bool) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Snap-Size", strconv.FormatInt(info.Size(), 10))
 	w.Header().Set("X-Snap-Modified", info.ModTime().UTC().Format(time.RFC3339Nano))
 	w.Header().Set("X-Snap-Chunk", strconv.Itoa(replSnapChunk))
+	w.Header().Set("X-Snap-Offset", strconv.FormatInt(startOffset, 10))
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	// Send the headers now: a file whose chunks all match is read to the
@@ -255,6 +302,7 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 	buffer := make([]byte, replSnapChunk)
 	var frame [12]byte
 	var skipped int64
+	lastSend := time.Now()
 	sendSkipped := func() bool {
 		if skipped == 0 || !skips {
 			skipped = 0
@@ -269,16 +317,24 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 		if flusher != nil {
 			flusher.Flush()
 		}
+		lastSend = time.Now()
 		return true
 	}
-	for index := 0; ; index++ {
+	startIndex := int(startOffset / replSnapChunk)
+	for index := startIndex; ; index++ {
 		n, err := io.ReadFull(file, buffer)
 		if n > 0 {
-			sum := sha256.Sum256(buffer[:n])
-			at := index * sha256.Size
-			if at+sha256.Size <= len(have) && bytes.Equal(have[at:at+sha256.Size], sum[:]) {
+			matched := false
+			if index >= hashBaseIndex {
+				at := (index - hashBaseIndex) * sha256.Size
+				if at+sha256.Size <= len(have) {
+					sum := sha256.Sum256(buffer[:n])
+					matched = bytes.Equal(have[at:at+sha256.Size], sum[:])
+				}
+			}
+			if matched {
 				skipped += int64(n)
-				if skipped >= replSnapSkipEvery && !sendSkipped() {
+				if (skipped >= replSnapSkipEvery || time.Since(lastSend) >= 30*time.Second) && !sendSkipped() {
 					return
 				}
 			} else {
@@ -296,6 +352,7 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 				if flusher != nil {
 					flusher.Flush()
 				}
+				lastSend = time.Now()
 			}
 		}
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
@@ -321,17 +378,56 @@ type replSnapReader interface {
 	SnapClose(ctx context.Context, id string) error
 }
 
-// snapClient is the agent client without the overall time limit: a shadow
-// copy can take a minute to make and a database file hours to send.
+type replSnapStreamMeta struct {
+	StartOffset int64
+	Size        int64
+	Modified    time.Time
+}
+
+type replSnapOffsetReader interface {
+	SnapFileAt(ctx context.Context, id, rel string, offset, sourceSize int64, sourceModified time.Time, hashes []byte, onHeader func(replSnapStreamMeta), apply func(offset int64, data []byte) error) (replSnapStreamMeta, error)
+}
+
+type replSnapIdleBody struct {
+	rc        io.ReadCloser
+	timer     *time.Timer
+	idle      time.Duration
+	cancel    context.CancelFunc
+	idleFired *atomic.Bool
+}
+
+func (b *replSnapIdleBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if n > 0 && b.timer != nil && b.idle > 0 {
+		b.timer.Reset(b.idle)
+	}
+	if err != nil && b.idleFired != nil && b.idleFired.Load() {
+		return n, errReplSnapIdleTimeout
+	}
+	return n, err
+}
+
+func (b *replSnapIdleBody) Close() error {
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	err := b.rc.Close()
+	if b.cancel != nil {
+		b.cancel()
+	}
+	return err
+}
+
+// snapClient is the agent client without an overall time limit: instead of a
+// fixed total timeout, snapPost enforces an idle timeout that resets whenever
+// headers or stream bytes arrive.
 func (c *replAgentClient) snapClient() *http.Client {
 	transport, ok := c.client.Transport.(*http.Transport)
 	if !ok {
 		return &http.Client{Transport: c.client.Transport}
 	}
 	clone := transport.Clone()
-	// An agent older than 3.5.44 sends its headers only with the first
-	// changed chunk, after reading every unchanged one, so allow that.
-	clone.ResponseHeaderTimeout = 4 * time.Hour
+	clone.ResponseHeaderTimeout = 0
 	return &http.Client{Transport: clone}
 }
 
@@ -341,17 +437,47 @@ func (c *replAgentClient) snapPost(ctx context.Context, action string, body inte
 		return nil, err
 	}
 	u := url.URL{Scheme: "https", Host: c.address, Path: replAgentPath + action}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(raw))
+	idle := replSnapStreamIdle
+	reqCtx, cancel := context.WithCancel(ctx)
+	var idleFired atomic.Bool
+	var timer *time.Timer
+	if idle > 0 {
+		timer = time.AfterFunc(idle, func() {
+			idleFired.Store(true)
+			cancel()
+		})
+	}
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodPost, u.String(), bytes.NewReader(raw))
 	if err != nil {
+		if timer != nil {
+			timer.Stop()
+		}
+		cancel()
 		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.key)
 	response, err := c.snapClient().Do(request)
 	if err != nil {
+		if timer != nil {
+			timer.Stop()
+		}
+		cancel()
+		if idleFired.Load() {
+			return nil, errReplSnapIdleTimeout
+		}
 		return nil, err
 	}
+	if timer != nil {
+		timer.Reset(idle)
+	}
 	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
+		if timer != nil {
+			timer.Stop()
+		}
+		defer func() {
+			response.Body.Close()
+			cancel()
+		}()
 		var problem struct {
 			Error string `json:"error"`
 		}
@@ -367,6 +493,7 @@ func (c *replAgentClient) snapPost(ctx context.Context, action string, body inte
 		}
 		return nil, errors.New(problem.Error)
 	}
+	response.Body = &replSnapIdleBody{rc: response.Body, timer: timer, idle: idle, cancel: cancel, idleFired: &idleFired}
 	return response, nil
 }
 
@@ -395,45 +522,91 @@ func (c *replAgentClient) SnapClose(ctx context.Context, id string) error {
 }
 
 func (c *replAgentClient) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
-	response, err := c.snapPost(ctx, "snapfile", replSnapRequest{ID: id, Path: rel, Hashes: base64.StdEncoding.EncodeToString(hashes), Skips: true})
+	meta, err := c.SnapFileAt(ctx, id, rel, 0, 0, time.Time{}, hashes, nil, apply)
+	return meta.Size, meta.Modified, err
+}
+
+func (c *replAgentClient) SnapFileAt(ctx context.Context, id, rel string, offset, sourceSize int64, sourceModified time.Time, hashes []byte, onHeader func(replSnapStreamMeta), apply func(int64, []byte) error) (replSnapStreamMeta, error) {
+	req := replSnapRequest{
+		ID:     id,
+		Path:   rel,
+		Hashes: base64.StdEncoding.EncodeToString(hashes),
+		Skips:  true,
+		Offset: offset,
+	}
+	if offset > 0 {
+		if sourceSize > 0 {
+			req.SourceSize = sourceSize
+		}
+		if !sourceModified.IsZero() {
+			req.SourceModified = sourceModified.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	response, err := c.snapPost(ctx, "snapfile", req)
 	if err != nil {
-		return 0, time.Time{}, err
+		return replSnapStreamMeta{}, err
 	}
 	defer response.Body.Close()
-	return replSnapReadStream(response, apply)
+	if offset > 0 && response.Header.Get("X-Snap-Offset") == "" {
+		return replSnapStreamMeta{}, errReplSnapNoOffset
+	}
+	return replSnapReadStreamAt(response, onHeader, apply)
 }
 
 func replSnapReadStream(response *http.Response, apply func(int64, []byte) error) (int64, time.Time, error) {
+	meta, err := replSnapReadStreamAt(response, nil, apply)
+	return meta.Size, meta.Modified, err
+}
+
+func replSnapReadStreamAt(response *http.Response, onHeader func(replSnapStreamMeta), apply func(int64, []byte) error) (replSnapStreamMeta, error) {
 	size, err := strconv.ParseInt(response.Header.Get("X-Snap-Size"), 10, 64)
 	if err != nil || size < 0 {
-		return 0, time.Time{}, errors.New("the agent did not say how large the file is")
+		return replSnapStreamMeta{}, errors.New("the agent did not say how large the file is")
 	}
 	modified, _ := time.Parse(time.RFC3339Nano, response.Header.Get("X-Snap-Modified"))
+	startOffset := int64(0)
+	if rawOff := response.Header.Get("X-Snap-Offset"); rawOff != "" {
+		parsedOff, oerr := strconv.ParseInt(rawOff, 10, 64)
+		if oerr != nil || parsedOff < 0 || parsedOff%replSnapChunk != 0 || parsedOff > size {
+			return replSnapStreamMeta{}, errors.New("the agent sent a bad offset")
+		}
+		startOffset = parsedOff
+	}
+	meta := replSnapStreamMeta{StartOffset: startOffset, Size: size, Modified: modified}
+	if onHeader != nil {
+		onHeader(meta)
+	}
 	var frame [12]byte
 	buffer := make([]byte, replSnapChunk)
 	for {
 		if _, err := io.ReadFull(response.Body, frame[:]); err != nil {
-			return 0, time.Time{}, errors.New("the copy from the shadow copy was cut off")
+			if errors.Is(err, errReplSnapIdleTimeout) {
+				return meta, errReplSnapIdleTimeout
+			}
+			return meta, errors.New("the copy from the shadow copy was cut off")
 		}
 		offset, length := binary.BigEndian.Uint64(frame[:8]), binary.BigEndian.Uint32(frame[8:])
 		if offset == replSnapEnd {
-			return size, modified, nil
+			return meta, nil
 		}
 		if offset == replSnapSkip {
 			// Read and the same here: only progress, never data.
 			if err := apply(-int64(length), nil); err != nil {
-				return 0, time.Time{}, err
+				return meta, err
 			}
 			continue
 		}
 		if length > replSnapChunk || int64(offset)+int64(length) > size || offset%replSnapChunk != 0 {
-			return 0, time.Time{}, errors.New("the agent sent a bad chunk")
+			return meta, errors.New("the agent sent a bad chunk")
 		}
 		if _, err := io.ReadFull(response.Body, buffer[:length]); err != nil {
-			return 0, time.Time{}, errors.New("the copy from the shadow copy was cut off")
+			if errors.Is(err, errReplSnapIdleTimeout) {
+				return meta, errReplSnapIdleTimeout
+			}
+			return meta, errors.New("the copy from the shadow copy was cut off")
 		}
 		if err := apply(int64(offset), buffer[:length]); err != nil {
-			return 0, time.Time{}, err
+			return meta, err
 		}
 	}
 }
@@ -446,15 +619,38 @@ type vsSnapHashes struct {
 	Hashes   string    `json:"hashes"`
 }
 
+// vsSnapPartial keeps the last confirmed offset synced to disk on an in-flight
+// shadow-copy file transfer so a resumed pass skips already confirmed chunks
+// on both source and destination without re-reading them (rule 237).
+type vsSnapPartial struct {
+	Offset         int64     `json:"offset"`
+	SourceSize     int64     `json:"sourceSize"`
+	SourceModified time.Time `json:"sourceModified"`
+	DestSize       int64     `json:"destSize"`
+	DestModified   time.Time `json:"destModified"`
+	Hashes         string    `json:"hashes"`
+}
+
 func vsSnapHashFile(cacheDir, dest string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(dest)))
 	return filepath.Join(cacheDir, hex.EncodeToString(sum[:12])+".json")
 }
 
+func vsSnapPartFile(cacheDir, dest string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(dest)))
+	return filepath.Join(cacheDir, hex.EncodeToString(sum[:12])+".part.json")
+}
+
 func vsHashFile(file *os.File) ([]byte, error) {
+	return vsHashFileFromFn(file, 0)
+}
+
+var vsHashFileFromFn = vsHashFileFrom
+
+func vsHashFileFrom(file *os.File, offset int64) ([]byte, error) {
 	var out []byte
 	buffer := make([]byte, replSnapChunk)
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return nil, err
 	}
 	for {
@@ -497,28 +693,107 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	if err != nil {
 		return 0, err
 	}
-	cachePath := vsSnapHashFile(cacheDir, dest)
-	var hashes []byte
-	var cached vsSnapHashes
-	if raw, err := os.ReadFile(cachePath); err == nil && json.Unmarshal(raw, &cached) == nil && cached.Size == info.Size() && cached.Modified.Equal(info.ModTime().UTC()) {
-		hashes, _ = base64.StdEncoding.DecodeString(cached.Hashes)
+	var cachePath, partPath string
+	if cacheDir != "" {
+		cachePath = vsSnapHashFile(cacheDir, dest)
+		partPath = vsSnapPartFile(cacheDir, dest)
 	}
-	if hashes == nil && info.Size() > 0 {
-		if hashes, err = vsHashFile(file); err != nil {
-			return 0, err
+	var hashes, prefixHashes []byte
+	var resumeOffset, srcSize int64
+	var srcModified time.Time
+	offsetReader, supportsOffset := reader.(replSnapOffsetReader)
+	if partPath != "" && supportsOffset {
+		var partial vsSnapPartial
+		if raw, perr := os.ReadFile(partPath); perr == nil && json.Unmarshal(raw, &partial) == nil &&
+			partial.Offset > 0 && partial.Offset%replSnapChunk == 0 && info.Size() >= partial.Offset &&
+			partial.DestSize == info.Size() && partial.DestModified.Equal(info.ModTime().UTC()) {
+			if decoded, derr := base64.StdEncoding.DecodeString(partial.Hashes); derr == nil && len(decoded) == int(partial.Offset/replSnapChunk)*sha256.Size {
+				prefixHashes = decoded
+				resumeOffset = partial.Offset
+				srcSize = partial.SourceSize
+				srcModified = partial.SourceModified
+				if info.Size() > resumeOffset {
+					hashes, err = vsHashFileFromFn(file, resumeOffset)
+					if err != nil {
+						return 0, err
+					}
+				}
+			}
 		}
 	}
-	updated := append([]byte(nil), hashes...)
-	var sent int64
-	size, modified, err := reader.SnapFile(ctx, id, rel, hashes, func(offset int64, data []byte) error {
+	if resumeOffset == 0 {
+		var cached vsSnapHashes
+		if cachePath != "" {
+			if raw, rerr := os.ReadFile(cachePath); rerr == nil && json.Unmarshal(raw, &cached) == nil && cached.Size == info.Size() && cached.Modified.Equal(info.ModTime().UTC()) {
+				hashes, _ = base64.StdEncoding.DecodeString(cached.Hashes)
+			}
+		}
+		if hashes == nil && info.Size() > 0 {
+			if hashes, err = vsHashFile(file); err != nil {
+				return 0, err
+			}
+		}
+	}
+	updated := append([]byte(nil), prefixHashes...)
+	updated = append(updated, hashes...)
+
+	var sent, checkpointed, confirmed int64
+	var streamMeta replSnapStreamMeta
+	var writeFailed bool
+	confirmed = resumeOffset
+	checkpointed = resumeOffset
+
+	savePartial := func() {
+		if partPath == "" || writeFailed {
+			return
+		}
+		aligned := (confirmed / replSnapChunk) * replSnapChunk
+		if aligned <= 0 || len(updated) < int(aligned/replSnapChunk)*sha256.Size {
+			return
+		}
+		if err := file.Sync(); err != nil {
+			return
+		}
+		st, err := file.Stat()
+		if err != nil {
+			return
+		}
+		record := vsSnapPartial{
+			Offset:         aligned,
+			SourceSize:     streamMeta.Size,
+			SourceModified: streamMeta.Modified,
+			DestSize:       st.Size(),
+			DestModified:   st.ModTime().UTC(),
+			Hashes:         base64.StdEncoding.EncodeToString(updated[:int(aligned/replSnapChunk)*sha256.Size]),
+		}
+		raw, err := json.Marshal(record)
+		if err != nil {
+			return
+		}
+		_ = os.MkdirAll(cacheDir, 0700)
+		tmp := partPath + ".tmp"
+		if os.WriteFile(tmp, raw, 0600) == nil {
+			_ = os.Rename(tmp, partPath)
+		}
+		checkpointed = aligned
+	}
+
+	applyChunk := func(offset int64, data []byte) error {
 		if data == nil {
 			// The agent read -offset bytes that were already the same here.
 			if progress != nil && offset < 0 {
 				progress(-offset)
 			}
+			if offset < 0 {
+				confirmed += -offset
+				if confirmed-checkpointed >= replSnapSkipEvery {
+					savePartial()
+				}
+			}
 			return nil
 		}
 		if _, err := file.WriteAt(data, offset); err != nil {
+			writeFailed = true
 			return err
 		}
 		sent += int64(len(data))
@@ -531,10 +806,48 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 		}
 		sum := sha256.Sum256(data)
 		copy(updated[at:], sum[:])
+		if offset == confirmed {
+			confirmed += int64(len(data))
+			if confirmed-checkpointed >= replSnapSkipEvery {
+				savePartial()
+			}
+		}
 		return nil
-	})
+	}
+
+	var size int64
+	var modified time.Time
+	if supportsOffset {
+		onHeader := func(meta replSnapStreamMeta) {
+			streamMeta = meta
+			if meta.StartOffset == 0 && resumeOffset > 0 {
+				confirmed = 0
+				checkpointed = 0
+			} else if meta.StartOffset > confirmed {
+				confirmed = meta.StartOffset
+			}
+		}
+		streamMeta, err = offsetReader.SnapFileAt(ctx, id, rel, resumeOffset, srcSize, srcModified, hashes, onHeader, applyChunk)
+		if errors.Is(err, errReplSnapNoOffset) && resumeOffset > 0 {
+			resumeOffset = 0
+			confirmed = 0
+			checkpointed = 0
+			hashes, hErr := vsHashFile(file)
+			if hErr != nil {
+				return sent, hErr
+			}
+			updated = append([]byte(nil), hashes...)
+			streamMeta, err = offsetReader.SnapFileAt(ctx, id, rel, 0, 0, time.Time{}, hashes, onHeader, applyChunk)
+		}
+		size, modified = streamMeta.Size, streamMeta.Modified
+	} else {
+		size, modified, err = reader.SnapFile(ctx, id, rel, hashes, applyChunk)
+	}
 	if err != nil {
-		os.Remove(cachePath) // part written: read the copy again next time
+		if cachePath != "" {
+			os.Remove(cachePath) // incomplete whole-file hash; keep confirmed partial offset
+		}
+		savePartial()
 		return sent, err
 	}
 	if err := file.Truncate(size); err != nil {
@@ -550,10 +863,15 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	if !modified.IsZero() {
 		os.Chtimes(dest, modified, modified)
 	}
-	if after, err := os.Stat(dest); err == nil {
-		raw, _ := json.Marshal(vsSnapHashes{Size: after.Size(), Modified: after.ModTime().UTC(), Hashes: base64.StdEncoding.EncodeToString(updated)})
-		os.MkdirAll(cacheDir, 0700)
-		os.WriteFile(cachePath, raw, 0600)
+	if partPath != "" {
+		_ = os.Remove(partPath)
+	}
+	if cachePath != "" {
+		if after, err := os.Stat(dest); err == nil {
+			raw, _ := json.Marshal(vsSnapHashes{Size: after.Size(), Modified: after.ModTime().UTC(), Hashes: base64.StdEncoding.EncodeToString(updated)})
+			os.MkdirAll(cacheDir, 0700)
+			os.WriteFile(cachePath, raw, 0600)
+		}
 	}
 	return sent, nil
 }
@@ -640,17 +958,26 @@ func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest
 				}
 			}
 		}
-		sent, err := vsSnapCopyFileProgress(ctx, reader, id, rel, replSnapJoin(dest, rel), cacheDir, report)
+		var sent int64
+		var ferr error
+		for attempt := 0; attempt < 2; attempt++ {
+			n, copyErr := vsSnapCopyFileProgress(ctx, reader, id, rel, replSnapJoin(dest, rel), cacheDir, report)
+			sent += n
+			ferr = copyErr
+			if ferr == nil || ctx.Err() != nil || errors.Is(ferr, errReplSnapGone) || n == 0 {
+				break
+			}
+		}
 		if report == nil {
 			total += sent
 		}
 		result.Bytes += sent
 		switch {
-		case errors.Is(err, errReplSnapGone):
+		case errors.Is(ferr, errReplSnapGone):
 			result.Gone = append(result.Gone, rel)
-		case err != nil:
-			result.Failed = append(result.Failed, rel+": "+err.Error())
-			log(fmt.Sprintf("%s: %v", rel, err))
+		case ferr != nil:
+			result.Failed = append(result.Failed, rel+": "+ferr.Error())
+			log(fmt.Sprintf("%s: %v", rel, ferr))
 		default:
 			result.Copied = append(result.Copied, rel)
 			log(fmt.Sprintf("%s: copied from the shadow copy (%s changed).", rel, vmFormatBytes(sent)))
