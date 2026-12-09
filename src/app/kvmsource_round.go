@@ -33,6 +33,40 @@ type kvmReadSpec struct {
 	Snapshot string
 	Before   string
 	After    string
+	// Address and Export name an NBD export QEMU itself serves on the host
+	// (libvirt's pull-mode backup, 127.0.0.1:<port>), read without qemu-nbd.
+	Address string
+	Export  string
+	// Bitmap is the dirty bitmap meta context of the export: for qemu-nbd
+	// the persistent bitmap's name (exported with -B), for QEMU's own
+	// export the context name.
+	Bitmap string
+}
+
+// kvmFreeze is how one round reads a VM's disks and what it leaves behind.
+type kvmFreeze struct {
+	Specs []kvmReadSpec
+	// Base is the change tag the round's dirty bitmaps count from: a disk
+	// whose copy record carries it reads only what its bitmap marks. Tag
+	// is recorded with every disk the round copies.
+	Base string
+	Tag  string
+	// Why says why changed blocks cannot be read this round ("" when they
+	// can).
+	Why string
+	// Thaw always runs after the copy (removes the snapshot or ends the
+	// backup job); Done then runs with the round's outcome (keeps the new
+	// checkpoint and drops the old one, or drops the new one).
+	Thaw func(ctx context.Context) error
+	Done func(ctx context.Context, ok bool) error
+	// Kind names what Thaw removes, for messages ("snapshot", "backup job").
+	Kind string
+}
+
+// kvmDirtyImage is a disk read whose export can list the areas a dirty
+// bitmap marks.
+type kvmDirtyImage interface {
+	Dirty(context string) ([]vmCopyRange, error)
 }
 
 type kvmDiskRef struct {
@@ -58,9 +92,10 @@ type kvmVMState struct {
 // tests use a fake.
 type kvmHost interface {
 	State(ctx context.Context, vm vmMachine) (*kvmVMState, error)
-	// Freeze takes the snapshot and returns each disk's read and the
-	// function that removes the snapshot again.
-	Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) ([]kvmReadSpec, func(context.Context) error, error)
+	// Freeze takes the snapshot (or starts a backup job) of a running VM;
+	// Off reads a VM that is shut down.
+	Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) (*kvmFreeze, error)
+	Off(ctx context.Context, vm vmMachine, state *kvmVMState, cutover bool, log func(string)) (*kvmFreeze, error)
 	Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, name string) (vmDiskImage, error)
 	Shutdown(ctx context.Context, vm vmMachine) (string, error)
 	Start(ctx context.Context, vm vmMachine) error
@@ -111,8 +146,8 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	if stage == nil {
 		stage = func(string, string) {}
 	}
-	if !kvmAgentless(vm.Source) {
-		return nil, errors.New(vm.Name + " is on " + kvmPlatformWords(vm.Source) + ", whose VMs move with the agent: install it with Replicate servers")
+	if !kvmAgentlessVM(vm) {
+		return nil, errors.New(vm.Name + " is on " + kvmPlatformWords(vm.Source) + " read without an export share: read the cluster again with one, or move the VM with the agent (Replicate servers)")
 	}
 	result := &vmMoveResult{VM: vm.Name, Cutover: request.Cutover}
 	round := &vmReplicaResult{VM: vm.Name, Started: time.Now().UTC()}
@@ -127,7 +162,7 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	if len(state.Disks) != len(vmCopiedDisks(vm, false)) {
 		return result, fmt.Errorf("the VM now has %d disks, not the %d read in Discovery; read %s again", len(state.Disks), len(vmCopiedDisks(vm, false)), kvmPlatformWords(vm.Source))
 	}
-	specs := []kvmReadSpec{}
+	var freeze *kvmFreeze
 	if request.Cutover && state.Power != "poweredOff" {
 		stage("shutdown", "")
 		log("Shutting down " + vm.Name + " through the guest (never a forced power-off).")
@@ -145,8 +180,8 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	}
 	round.PowerState = state.Power
 	if state.Power == "poweredOff" {
-		for _, disk := range state.Disks {
-			specs = append(specs, kvmReadSpec{Path: disk.Path, Format: disk.Format})
+		if freeze, err = host.Off(ctx, vm, state, request.Cutover, log); err != nil {
+			return result, err
 		}
 	} else {
 		if request.Space != nil {
@@ -172,30 +207,42 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 			defer func() { err = claim.Wrap(err) }()
 		}
 		stage("snapshot", "")
-		frozen, thaw, err := host.Freeze(ctx, vm, state, log)
-		if err != nil {
+		if freeze, err = host.Freeze(ctx, vm, state, log); err != nil {
 			return result, err
 		}
-		defer func() {
-			// Removed even when the round failed or was stopped.
-			removeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			defer cancel()
+	}
+	if len(freeze.Specs) != len(state.Disks) {
+		return result, errors.New("the host gave a read for each disk but not all of them")
+	}
+	if freeze.Why != "" {
+		log("Changed blocks cannot be read this round: " + freeze.Why + ".")
+	}
+	defer func() {
+		// Removed even when the round failed or was stopped.
+		cleanCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		if freeze.Thaw != nil {
 			stage("cleanup", "")
-			if removeErr := thaw(removeCtx); removeErr != nil {
-				log("The snapshot could not be removed: " + removeErr.Error() + ". The next copy tries again; remove \"" + kvmSnapshotName + "\" by hand if it stays.")
+			kind := vmNonEmpty(freeze.Kind, "snapshot")
+			if removeErr := freeze.Thaw(cleanCtx); removeErr != nil {
+				log("The " + kind + " could not be removed: " + removeErr.Error() + ". The next copy tries again.")
 				if err == nil {
-					err = errors.New("the copy finished but the snapshot could not be removed: " + removeErr.Error())
+					err = errors.New("the copy finished but the " + kind + " could not be removed: " + removeErr.Error())
 				}
 			} else {
-				log("Removed the snapshot.")
+				log("Removed the " + kind + ".")
 			}
-		}()
-		specs = frozen
-	}
+		}
+		if freeze.Done != nil {
+			if doneErr := freeze.Done(cleanCtx, err == nil); doneErr != nil {
+				log("Change tracking was not tidied up: " + doneErr.Error() + ". The next copy reads in full if it needs to.")
+			}
+		}
+	}()
 	stage("copy", "")
 	for index, disk := range state.Disks {
 		label := fmt.Sprintf("Disk %d (%s)", index+1, disk.Key)
-		diskResult, err := kvmCopyDisk(ctx, host, request, index, disk, specs[index], log)
+		diskResult, err := kvmCopyDisk(ctx, host, request, index, disk, freeze.Specs[index], freeze, log)
 		if diskResult != nil {
 			diskResult.Label = label
 			round.Disks = append(round.Disks, *diskResult)
@@ -210,7 +257,7 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	return result, nil
 }
 
-func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, index int, disk kvmDiskRef, spec kvmReadSpec, log func(string)) (*vmReplicaDiskResult, error) {
+func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, index int, disk kvmDiskRef, spec kvmReadSpec, freeze *kvmFreeze, log func(string)) (*vmReplicaDiskResult, error) {
 	vm := request.VM
 	label := fmt.Sprintf("Disk %d (%s)", index+1, disk.Key)
 	result := &vmReplicaDiskResult{Source: disk.Volume, Read: "nbd", Why: kvmReadWhy}
@@ -243,8 +290,49 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 		return result, err
 	}
 	wasComplete := state.Complete
-	options := vmCopyOptions{ChunkSize: chunk, Verify: request.Cutover, PointAt: request.pointAt}
-	if allocated := image.Allocated(); allocated != nil {
+	options := vmCopyOptions{ChunkSize: chunk, Verify: request.Cutover, PointAt: request.pointAt, ChangeID: freeze.Tag}
+	changed := false
+	why := vmNonEmpty(freeze.Why, kvmReadWhy)
+	if forced := vmFullReadFrom(ctx); forced != "" && freeze.Base != "" {
+		why = forced
+		result.FullRead = true
+	} else if freeze.Base != "" && spec.Bitmap != "" {
+		dirty, ok := image.(kvmDirtyImage)
+		switch {
+		case state.ChangeID != freeze.Base:
+			why = "this disk's copy does not match the last checkpoint, so it is read in full once"
+		case !ok:
+			why = "this disk's read cannot list changed blocks"
+		default:
+			context := spec.Bitmap
+			if !strings.HasPrefix(context, "qemu:") {
+				context = "qemu:dirty-bitmap:" + context
+			}
+			ranges, err := dirty.Dirty(context)
+			if err == nil {
+				err = vmCheckRanges(ranges, image.Size())
+			}
+			if err != nil {
+				why = "the dirty bitmap could not be read (" + err.Error() + ")"
+				break
+			}
+			changed = true
+			options.Ranges = vmMergeRanges(ranges)
+			if options.Ranges == nil {
+				options.Ranges = []vmCopyRange{}
+			}
+			total := int64(0)
+			for _, r := range options.Ranges {
+				total += r.Length
+			}
+			result.Tracked, result.Read, result.Why = total, "nbd-changed", ""
+			log(fmt.Sprintf("%s: reading only the %s written since the last copy (QEMU dirty bitmap).", label, vmFormatBytes(total)))
+		}
+	}
+	if !changed {
+		result.Why = why
+	}
+	if allocated := image.Allocated(); !changed && allocated != nil {
 		ranges := append([]vmCopyRange(nil), allocated...)
 		for i, hash := range state.Hashes {
 			if hash != "" && hash != vmCopyZeroHash {
@@ -261,7 +349,7 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 		}
 		result.Tracked = total
 		log(fmt.Sprintf("%s: reading the %s that hold data and sending only chunks that changed.", label, vmFormatBytes(total)))
-	} else {
+	} else if !changed {
 		log(label + ": reading the whole disk and sending only chunks that changed.")
 	}
 	progressLog := newVMProgressLogger(log)
@@ -278,6 +366,8 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 	result.BytesRead, result.BytesWritten = copied.Progress.BytesRead, copied.Progress.BytesWritten
 	result.Changed, result.Verified = copied.Progress.Changed, copied.State.Verified
 	switch {
+	case changed:
+		result.Mode = "changed"
 	case resumed && wasComplete:
 		result.Mode = "delta"
 	case resumed:
@@ -467,43 +557,71 @@ func libvirtParseState(out string) (*kvmVMState, error) {
 	return state, nil
 }
 
-func (h *kvmSSHHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) ([]kvmReadSpec, func(context.Context) error, error) {
+func (h *kvmSSHHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) (*kvmFreeze, error) {
 	shell, err := h.shell(ctx, vm)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if vm.Source == vmSourceProxmox {
-		if h.storage == nil {
-			if h.storage, err = proxmoxReadStorage(ctx, shell); err != nil {
-				return nil, nil, err
-			}
+		return h.proxmoxFreeze(ctx, shell, vm, state, log)
+	}
+	if freeze, why := h.libvirtBackup(ctx, shell, vm, state, log); freeze != nil {
+		return freeze, nil
+	} else {
+		freeze, err := h.libvirtSnapshot(ctx, shell, vm, state, log)
+		if freeze != nil {
+			freeze.Why = why
 		}
-		specs := []kvmReadSpec{}
-		for i, disk := range state.Disks {
-			spec, err := proxmoxSnapshotSpec(disk.Path, proxmoxStorageOf(h.storage, disk.Volume), vm.ID, i)
-			if err != nil {
-				return nil, nil, &kvmNoSnapshotError{Why: disk.Key + " (" + disk.Volume + "): " + err.Error()}
-			}
-			specs = append(specs, spec)
+		return freeze, err
+	}
+}
+
+func (h *kvmSSHHost) proxmoxFreeze(ctx context.Context, shell kvmShell, vm vmMachine, state *kvmVMState, log func(string)) (*kvmFreeze, error) {
+	var err error
+	if h.storage == nil {
+		if h.storage, err = proxmoxReadStorage(ctx, shell); err != nil {
+			return nil, err
 		}
-		if state.Leftover {
-			log("Removing the snapshot \"" + kvmSnapshotName + "\" an interrupted copy left.")
+	}
+	specs := []kvmReadSpec{}
+	for i, disk := range state.Disks {
+		spec, err := proxmoxSnapshotSpec(disk.Path, proxmoxStorageOf(h.storage, disk.Volume), vm.ID, i)
+		if err != nil {
+			return nil, &kvmNoSnapshotError{Why: disk.Key + " (" + disk.Volume + "): " + err.Error()}
 		}
-		log("Taking snapshot \"" + kvmSnapshotName + "\" of " + vm.Name + ".")
-		if _, err := shell.Run(ctx, proxmoxSnapshotCommand(vm.ID, state.Leftover)); err != nil {
-			return nil, nil, fmt.Errorf("Proxmox could not take the snapshot: %w", err)
+		specs = append(specs, spec)
+	}
+	tracking := h.proxmoxBitmaps(ctx, shell, vm, state, log)
+	if state.Leftover {
+		log("Removing the snapshot \"" + kvmSnapshotName + "\" an interrupted copy left.")
+	}
+	log("Taking snapshot \"" + kvmSnapshotName + "\" of " + vm.Name + ".")
+	if _, err := shell.Run(ctx, proxmoxSnapshotCommand(vm.ID, state.Leftover)); err != nil {
+		if tracking.Done != nil {
+			tracking.Done(context.Background(), false)
 		}
-		thaw := func(c context.Context) error {
+		return nil, fmt.Errorf("Proxmox could not take the snapshot: %w", err)
+	}
+	freeze := &kvmFreeze{Specs: specs, Kind: "snapshot", Base: tracking.Base, Tag: tracking.Tag, Why: tracking.Why, Done: tracking.Done,
+		Thaw: func(c context.Context) error {
 			_, err := shell.Run(c, proxmoxRemoveSnapshotCommand(vm.ID))
 			return err
+		}}
+	for i := range freeze.Specs {
+		if i < len(tracking.Specs) {
+			freeze.Specs[i].Address, freeze.Specs[i].Export, freeze.Specs[i].Bitmap = tracking.Specs[i].Address, tracking.Specs[i].Export, tracking.Specs[i].Bitmap
 		}
-		return specs, thaw, nil
 	}
-	// libvirt: merge an overlay an interrupted round left before anything.
+	return freeze, nil
+}
+
+// libvirtSnapshot freezes the disks with an external snapshot (no change
+// tracking), for hosts without checkpoints or disks that are not qcow2.
+func (h *kvmSSHHost) libvirtSnapshot(ctx context.Context, shell kvmShell, vm vmMachine, state *kvmVMState, log func(string)) (*kvmFreeze, error) {
 	if state.Leftover {
 		for _, disk := range state.Disks {
 			if strings.HasSuffix(disk.Path, kvmOverlaySuffix) {
-				return nil, nil, errors.New("the disk " + disk.Key + " still runs on " + disk.Path + " from an interrupted copy; merge it with: virsh blockcommit " + vm.ID + " " + disk.Key + " --active --pivot")
+				return nil, errors.New("the disk " + disk.Key + " still runs on " + disk.Path + " from an interrupted copy; merge it with: virsh blockcommit " + vm.ID + " " + disk.Key + " --active --pivot")
 			}
 		}
 	}
@@ -511,24 +629,24 @@ func (h *kvmSSHHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState
 	specs := []kvmReadSpec{}
 	for _, disk := range state.Disks {
 		if !strings.HasPrefix(disk.Path, "/") {
-			return nil, nil, &kvmNoSnapshotError{Why: disk.Key + " is on network storage (" + disk.Path + ")"}
+			return nil, &kvmNoSnapshotError{Why: disk.Key + " is on network storage (" + disk.Path + ")"}
 		}
 		overlays[disk.Key] = libvirtOverlayPath(vm.ID, disk.Key, disk.Path)
 		specs = append(specs, kvmReadSpec{Path: disk.Path, Format: disk.Format})
 	}
 	command, err := libvirtSnapshotCommand(vm.ID, overlays, state.Others, state.Agent)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	log("Freezing " + vm.Name + "'s disks with an external snapshot (writes go to a temporary overlay while the copy reads).")
 	if _, err := shell.Run(ctx, command); err != nil && state.Agent {
 		log("The guest agent could not quiesce the file systems (" + err.Error() + "); the snapshot is taken crash-consistent.")
 		command, _ = libvirtSnapshotCommand(vm.ID, overlays, state.Others, false)
 		if _, err = shell.Run(ctx, command); err != nil {
-			return nil, nil, fmt.Errorf("libvirt could not take the snapshot: %w", err)
+			return nil, fmt.Errorf("libvirt could not take the snapshot: %w", err)
 		}
 	} else if err != nil {
-		return nil, nil, fmt.Errorf("libvirt could not take the snapshot: %w", err)
+		return nil, fmt.Errorf("libvirt could not take the snapshot: %w", err)
 	}
 	thaw := func(c context.Context) error {
 		failed := []string{}
@@ -546,7 +664,7 @@ func (h *kvmSSHHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState
 		}
 		return nil
 	}
-	return specs, thaw, nil
+	return &kvmFreeze{Specs: specs, Thaw: thaw, Kind: "snapshot", Why: "the disks are frozen with an external snapshot, which has no change tracking"}, nil
 }
 
 func (h *kvmSSHHost) Shutdown(ctx context.Context, vm vmMachine) (string, error) {
@@ -676,6 +794,12 @@ func kvmExportScript(spec kvmReadSpec) (string, error) {
 	if spec.Snapshot != "" {
 		nbd += " -l " + kvmQuote(spec.Snapshot)
 	}
+	if spec.Bitmap != "" {
+		if !kvmCheckpointPattern.MatchString(spec.Bitmap) {
+			return "", errors.New("only this application's own bitmap is exported")
+		}
+		nbd += " -B " + kvmQuote(spec.Bitmap)
+	}
 	nbd += ` -k "$d/s" ` + kvmQuote(spec.Path)
 	lines := []string{
 		`command -v qemu-nbd >/dev/null 2>&1 || { echo "qemu-nbd was not found on this host: install qemu-utils (Debian, Ubuntu) or qemu-img (RHEL family)" >&2; exit 3; }`,
@@ -702,6 +826,44 @@ func (h *kvmSSHHost) Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, n
 	client, target, err := h.client(ctx, vm)
 	if err != nil {
 		return nil, err
+	}
+	dialExport := func() (*nbdDisk, error) {
+		network, address := "tcp", spec.Address
+		if rest, ok := strings.CutPrefix(address, "unix:"); ok {
+			network, address = "unix", rest
+		}
+		conn, err := client.Dial(network, address)
+		if err != nil {
+			return nil, fmt.Errorf("the disk export on the host could not be opened through SSH: %w", err)
+		}
+		contexts := []string{}
+		if spec.Bitmap != "" {
+			contexts = append(contexts, spec.Bitmap)
+		}
+		kc := kvmWatchConn(ctx, conn)
+		disk, err := nbdOpenExport(kc, spec.Export, name, vmNonEmpty(spec.Format, "raw"), contexts)
+		if err != nil {
+			kc.Close()
+		}
+		return disk, err
+	}
+	if spec.Address != "" && spec.Path == "" {
+		// QEMU itself serves the disk (libvirt's backup job).
+		return dialExport()
+	}
+	var bitmap func() (*nbdDisk, error)
+	if spec.Address != "" {
+		// The data comes from the snapshot; the dirty bitmap from QEMU's
+		// export of the running drive (Proxmox VE).
+		bitmap = dialExport
+		spec.Address, spec.Export = "", ""
+		tracked := spec.Bitmap
+		spec.Bitmap = ""
+		image, err := h.Open(ctx, vm, spec, name)
+		if err != nil {
+			return nil, err
+		}
+		return &kvmBitmapImage{vmDiskImage: image, open: bitmap, context: tracked}, nil
 	}
 	script, err := kvmExportScript(spec)
 	if err != nil {
@@ -768,8 +930,12 @@ func (h *kvmSSHHost) Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, n
 		stop()
 		return nil, fmt.Errorf("the disk export could not be opened through SSH (the SSH server must allow forwarding to a local socket, AllowStreamLocalForwarding): %w", err)
 	}
+	contexts := []string{}
+	if spec.Bitmap != "" {
+		contexts = append(contexts, "qemu:dirty-bitmap:"+spec.Bitmap)
+	}
 	kc := kvmWatchConn(ctx, conn)
-	disk, err := nbdOpen(kc, name, spec.Format)
+	disk, err := nbdOpenExport(kc, "", name, spec.Format, contexts)
 	if err != nil {
 		kc.Close()
 		stop()
@@ -883,4 +1049,40 @@ func proxmoxSameDisks(attached map[string]string, disks []vmDisk) error {
 		}
 	}
 	return nil
+}
+
+// kvmBitmapImage reads data from one export and the dirty bitmap from
+// another (the running drive's).
+type kvmBitmapImage struct {
+	vmDiskImage
+	open    func() (*nbdDisk, error)
+	context string
+}
+
+func (k *kvmBitmapImage) Dirty(context string) ([]vmCopyRange, error) {
+	disk, err := k.open()
+	if err != nil {
+		return nil, err
+	}
+	defer disk.Close()
+	if disk.Size() != k.Size() {
+		return nil, errors.New("the running drive's size differs from the snapshot's")
+	}
+	return disk.Dirty(vmNonEmpty(context, k.context))
+}
+
+// Off reads a VM that is shut down.
+func (h *kvmSSHHost) Off(ctx context.Context, vm vmMachine, state *kvmVMState, cutover bool, log func(string)) (*kvmFreeze, error) {
+	if vm.Source == vmSourceKVM {
+		shell, err := h.shell(ctx, vm)
+		if err != nil {
+			return nil, err
+		}
+		return h.libvirtOff(ctx, shell, vm, state, cutover), nil
+	}
+	freeze := &kvmFreeze{Why: "QEMU's change tracking ends when the VM shuts down on Proxmox VE, so its disks' used data is read"}
+	for _, disk := range state.Disks {
+		freeze.Specs = append(freeze.Specs, kvmReadSpec{Path: disk.Path, Format: disk.Format})
+	}
+	return freeze, nil
 }

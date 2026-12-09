@@ -294,6 +294,10 @@ type vmMachine struct {
 	IntegrationServices string `json:"integrationServices,omitempty"`
 	IntegrationVersion  string `json:"integrationVersion,omitempty"`
 	DynamicMemory       bool   `json:"dynamicMemory,omitempty"`
+	// CopyPath is how a HyperCore VM is copied without an agent
+	// ("export" when the cluster was read with an export share,
+	// kvmsource_resthost.go).
+	CopyPath string `json:"copyPath,omitempty"`
 	// Preflight is the last optional domain controller and SQL Server
 	// check (preflight.go); nil when it was never run.
 	Preflight *vmPreflight `json:"preflight,omitempty"`

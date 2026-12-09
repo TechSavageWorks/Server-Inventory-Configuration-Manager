@@ -8,7 +8,7 @@ Live Scale move (PCRODBROCNEW-TA, a workgroup VM): its C: filled while the VHDX 
 
 ## KVM-family sources (source work, not released yet)
 
-Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; Proxmox VE and KVM VMs move agentless to Hyper-V through Move VMs and Migration plans (platform snapshot, `qemu-nbd` read only over SSH, guest shutdown at cutover), Nutanix and HyperCore VMs with the agent. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
+Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; VMs of all four move agentless to Hyper-V through Move VMs and Migration plans: libvirt checkpoints with pull-mode backups and Proxmox QEMU dirty bitmaps read only changed blocks; Nutanix rounds stream per-disk images; HyperCore rounds read an export to an SMB share; guest shutdown at cutover. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
 
 ## Protect in reverse and fail back (gap item 6, not yet released)
 

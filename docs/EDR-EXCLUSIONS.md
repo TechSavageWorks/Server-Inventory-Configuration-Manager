@@ -537,7 +537,9 @@ installed in the new VM or on the DNS server.
 | --- | --- |
 | This computer | SSH to the host with the account typed in Discovery (host key pinned by its fingerprint); HTTPS GET and list requests to Nutanix Prism Central and HyperCore. |
 | Proxmox VE node or KVM host | `pvesh` or `virsh` reads; for a copy of a running VM, the platform's own snapshot (`qm snapshot ... MigrationManagerCopy`, or `virsh snapshot-create-as ... --disk-only`), `qemu-nbd --read-only` on a socket in `/tmp/migration-manager-nbd.*` while the disk is read, then the snapshot removed (`qm delsnapshot`, `virsh blockcommit --pivot`); at cutover `qm shutdown` or `virsh shutdown` (never forced) and start with the host turned off for the old VM. Run through `sudo` when the account is not root. |
-| Nutanix AHV, HyperCore | Nothing changes; their VMs move with the replication agent. |
+| Proxmox VE or KVM host, change tracking | libvirt: `virsh backup-begin` (a backup job serving the disks on 127.0.0.1) and checkpoints `MigrationManager-*`; Proxmox VE: QMP through `perl -e ... PVE::QemuServer::Monitor` (dirty bitmaps `mm-*`, an NBD export on `/run/qemu-server/migration-manager-<id>.nbd`). |
+| Nutanix Prism Central | HTTPS only: one image per disk (`MigrationManagerCopy-*`), downloaded and deleted each round; ACPI power off at cutover. |
+| Scale HyperCore | HTTPS only: VM export to the SMB share you gave (folder `MigrationManager-*`, removed after the copy); SHUTDOWN at cutover. This computer opens that share with the account you gave. |
 
 Nothing is installed on the hosts or in the VMs. On Linux EDR, `qemu-nbd` started from `sshd` with a socket under `/tmp` is expected while a copy runs.
 
