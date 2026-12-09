@@ -270,7 +270,13 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 // replPushOne installs or updates the agent on one server through
 // PowerShell remoting (Install-ReplicationAgent.ps1), then pairs it.
 func (a *application) replPushOne(ctx context.Context, host, user, password string, port int, log func(string)) error {
-	reply, err := a.replAgentScript(ctx, "Install", host, user, password, port, log)
+	return a.replPushOneMode(ctx, "Install", host, user, password, port, log)
+}
+
+// replPushOneMode runs the push in one mode: Install installs, updates or
+// pairs; Pair only gives a running agent a new key and never restarts it.
+func (a *application) replPushOneMode(ctx context.Context, mode, host, user, password string, port int, log func(string)) error {
+	reply, err := a.replAgentScript(ctx, mode, host, user, password, port, log)
 	if err != nil {
 		return err
 	}
