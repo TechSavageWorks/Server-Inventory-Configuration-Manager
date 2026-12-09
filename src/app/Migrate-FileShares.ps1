@@ -554,6 +554,9 @@ function Invoke-SyncShares {
     $results = @(); $failed = $false
     foreach ($share in @($Plan.shares)) {
         $name = [string]$share.name
+        # Another share of a folder already in the plan: its folder is copied
+        # once, under the first share, and this one is only shared at cutover.
+        if ($share.PSObject.Properties['shareOnly'] -and $share.shareOnly) { continue }
         if (Test-CancelRequested) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'canceled'; message = 'Not run because the copy was stopped.' }; continue }
         if ($failed -and -not ($Plan.PSObject.Properties['continueOnFailure'] -and $Plan.continueOnFailure)) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'skipped'; message = 'Not run because an earlier share failed.' }; continue }
         $item = @{ name = $name; status = 'failed'; exitCode = -1; files = @(); bytes = @(); dirs = @(); log = ''; message = '' }
@@ -775,7 +778,8 @@ function Invoke-Cutover {
         } }
         # Verify: a listing pass must find nothing left to copy or remove.
         $different = 0; $extra = 0; $total = 0; $log = ''; $verified = $true
-        if (-not $skipCopy) {
+        $shareOnly = [bool]($share.PSObject.Properties['shareOnly'] -and $share.shareOnly)
+        if (-not $skipCopy -and -not $shareOnly) {
             Write-MigrateEvent @{ event = 'share'; share = $name; status = 'verifying'; message = 'Comparing the old and new folders.' }
             $log = Join-Path $WorkPath ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-Verify-' + ($name -replace '[^A-Za-z0-9_-]', '_') + '.log')
             $from = Get-ShareSource -Plan $plan -Share $share
@@ -795,6 +799,7 @@ function Invoke-Cutover {
         $message = ('{0} file(s) match. {1} is ready.' -f $total, $sharePath)
         if ($isFolder) { $message = ('{0} file(s) match in {1}.' -f $total, [string]$share.destPath) }
         if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down). ' + $sharePath) }
+        if ($shareOnly) { $message = ('Shared ' + [string]$share.destPath + ' again as ' + $sharePath + '.') }
         if (-not $verified) { $message = ('{0} file(s) differ and {1} extra file(s) exist, usually because users changed files during cutover. Run the final copy again.' -f $different, $extra) }
         if (-not $reachable) { $verified = $false; $message = ($sharePath + ' did not open from this server. Check that the Server service is running and File and Printer Sharing is allowed. ' + $message) }
         elseif ($sharePath) { Write-Log 'INFO' ($sharePath + ' opens.') }

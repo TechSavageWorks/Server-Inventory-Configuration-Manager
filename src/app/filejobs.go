@@ -78,16 +78,32 @@ type ffItem struct {
 	Synced                bool       `json:"synced,omitempty"`
 	// Owned is set once the engine passed its empty-folder check and began
 	// writing, so a copy that stopped part way continues next time.
-	Owned        bool      `json:"owned,omitempty"`
-	CreatedShare bool      `json:"createdShare,omitempty"`
-	Status       string    `json:"status,omitempty"`
-	Message      string    `json:"message,omitempty"`
-	Percent      float64   `json:"percent,omitempty"`
-	LastSync     time.Time `json:"lastSync,omitempty"`
-	Files        uint64    `json:"files,omitempty"`
-	Bytes        uint64    `json:"bytes,omitempty"`
-	Copied       uint64    `json:"copied,omitempty"`
-	FailedFiles  uint64    `json:"failedFiles,omitempty"`
+	Owned        bool `json:"owned,omitempty"`
+	CreatedShare bool `json:"createdShare,omitempty"`
+	// AlsoShares are the other shares of the old server on this same
+	// folder: the folder is copied once and each is shared again at failover.
+	AlsoShares  []ffShareDef `json:"alsoShares,omitempty"`
+	Status      string       `json:"status,omitempty"`
+	Message     string       `json:"message,omitempty"`
+	Percent     float64      `json:"percent,omitempty"`
+	LastSync    time.Time    `json:"lastSync,omitempty"`
+	Files       uint64       `json:"files,omitempty"`
+	Bytes       uint64       `json:"bytes,omitempty"`
+	Copied      uint64       `json:"copied,omitempty"`
+	FailedFiles uint64       `json:"failedFiles,omitempty"`
+}
+
+// ffShareDef is another share of the old server on an item's folder.
+type ffShareDef struct {
+	Name                  string     `json:"name"`
+	DestName              string     `json:"destName,omitempty"`
+	Description           string     `json:"description,omitempty"`
+	FolderEnumerationMode string     `json:"folderEnumerationMode,omitempty"`
+	CachingMode           string     `json:"cachingMode,omitempty"`
+	EncryptData           bool       `json:"encryptData,omitempty"`
+	ConcurrentUserLimit   int        `json:"concurrentUserLimit,omitempty"`
+	Access                []ffAccess `json:"access,omitempty"`
+	CreatedShare          bool       `json:"createdShare,omitempty"`
 }
 
 // ffFailover is what a failover does besides the final copy and the shares.
@@ -304,7 +320,7 @@ func ffCheckJob(j *ffJob, thisComputer string) error {
 			}
 		}
 		if it.DestName != "" {
-			if !ffNamePattern.MatchString(it.DestName) || strings.HasSuffix(it.DestName, "$") && len(it.DestName) <= 2 || strings.EqualFold(it.DestName, "ADMIN$") || strings.EqualFold(it.DestName, "IPC$") {
+			if !ffShareNameOK(it.DestName) {
 				return fmt.Errorf("%s is not a share name this job can create.", it.DestName)
 			}
 			if shares[strings.ToLower(it.DestName)] {
@@ -317,8 +333,41 @@ func ffCheckJob(j *ffJob, thisComputer string) error {
 				return fmt.Errorf("A permission of %s could not be read. Pick the folder again.", it.Name)
 			}
 		}
+		if len(it.AlsoShares) > ffMaxItems {
+			return fmt.Errorf("%s has more shares than a job can create.", it.Name)
+		}
+		for k := range it.AlsoShares {
+			sd := &it.AlsoShares[k]
+			sd.Name = strings.TrimSpace(sd.Name)
+			sd.DestName = strings.TrimSpace(sd.DestName)
+			if sd.DestName == "" {
+				sd.DestName = sd.Name
+			}
+			if sd.Name == "" || !ffShareNameOK(sd.DestName) {
+				return fmt.Errorf("%s is not a share name this job can create.", sd.DestName)
+			}
+			if it.DestName == "" {
+				// The folder is not shared on the new server, so neither are its other shares.
+				continue
+			}
+			if shares[strings.ToLower(sd.DestName)] {
+				return fmt.Errorf("Two folders would be shared as %s.", sd.DestName)
+			}
+			shares[strings.ToLower(sd.DestName)] = true
+			for _, a := range sd.Access {
+				if a.Account == "" || (a.Type != "Allow" && a.Type != "Deny") {
+					return fmt.Errorf("A permission of the share %s could not be read. Pick the folder again.", sd.Name)
+				}
+			}
+		}
 	}
 	return ffCheckFailover(&j.Failover)
+}
+
+// ffShareNameOK says whether a job may create a share of that name: never an
+// administrative share.
+func ffShareNameOK(name string) bool {
+	return ffNamePattern.MatchString(name) && !(strings.HasSuffix(name, "$") && len(name) <= 2) && !strings.EqualFold(name, "ADMIN$") && !strings.EqualFold(name, "IPC$")
 }
 
 // ffCheckFailover checks the failover settings.
@@ -382,6 +431,7 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 		CreatedShare          bool       `json:"createdShare"`
 		AllowOverwrite        bool       `json:"allowOverwrite"`
 		ExpectedFiles         uint64     `json:"expectedFiles"`
+		ShareOnly             bool       `json:"shareOnly,omitempty"`
 	}
 	plan := struct {
 		Source            string  `json:"source"`
@@ -400,6 +450,22 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 			access = []ffAccess{}
 		}
 		plan.Shares = append(plan.Shares, share{Name: it.Name, Path: it.Path, Description: it.Description, FolderEnumerationMode: it.FolderEnumerationMode, CachingMode: it.CachingMode, EncryptData: it.EncryptData, ConcurrentUserLimit: it.ConcurrentUserLimit, Access: access, DestName: dest, DestPath: it.DestPath, PreviouslySynced: it.Synced || it.Owned, CreatedShare: it.CreatedShare, AllowOverwrite: it.AllowOverwrite, ExpectedFiles: it.Files})
+	}
+	// The folder's other shares are created after it at a failover only;
+	// the engine copies nothing for them.
+	if cutover {
+		for _, it := range j.Items {
+			if it.DestName == "" {
+				continue
+			}
+			for _, sd := range it.AlsoShares {
+				access := sd.Access
+				if access == nil {
+					access = []ffAccess{}
+				}
+				plan.Shares = append(plan.Shares, share{Name: sd.Name, Path: it.Path, Description: sd.Description, FolderEnumerationMode: sd.FolderEnumerationMode, CachingMode: sd.CachingMode, EncryptData: sd.EncryptData, ConcurrentUserLimit: sd.ConcurrentUserLimit, Access: access, DestName: sd.DestName, DestPath: it.DestPath, PreviouslySynced: true, CreatedShare: sd.CreatedShare, AllowOverwrite: it.AllowOverwrite, ShareOnly: true})
+			}
+		}
 	}
 	if plan.Shares == nil {
 		plan.Shares = []share{}
@@ -549,6 +615,9 @@ func ffFailoverHash(j ffJob, sourceDown bool, dns []cxDNSChange) string {
 	fmt.Fprintf(h, "%s|%s|%s|%v|%+v\n", j.ID, j.Source, j.Target, sourceDown, j.Failover)
 	for _, it := range j.Items {
 		fmt.Fprintf(h, "%s|%s|%s\n", it.Name, it.DestPath, it.DestName)
+		for _, sd := range it.AlsoShares {
+			fmt.Fprintf(h, "also|%s|%s\n", sd.Name, sd.DestName)
+		}
 		if sourceDown {
 			// With no final copy the preview names each folder whose last
 			// copy was incomplete; approving it approves that list.
@@ -837,6 +906,9 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		in.CreatedAt = r.now()
 		for i := range in.Items {
 			in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = false, false, false
+			for m := range in.Items[i].AlsoShares {
+				in.Items[i].AlsoShares[m].CreatedShare = false
+			}
 			in.Items[i].Status, in.Items[i].Message = "", ""
 		}
 		in.LastSync, in.NextSync, in.LastError, in.FailedOverAt, in.Steps, in.Undo = time.Time{}, time.Time{}, "", time.Time{}, nil, nil
@@ -871,6 +943,14 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 					continue
 				}
 				in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = k.Synced, k.Owned, k.CreatedShare
+				for m := range in.Items[i].AlsoShares {
+					in.Items[i].AlsoShares[m].CreatedShare = false
+					for _, ks := range k.AlsoShares {
+						if strings.EqualFold(ks.DestName, in.Items[i].AlsoShares[m].DestName) {
+							in.Items[i].AlsoShares[m].CreatedShare = ks.CreatedShare
+						}
+					}
+				}
 				in.Items[i].Status, in.Items[i].Message, in.Items[i].LastSync = k.Status, k.Message, k.LastSync
 				in.Items[i].Files, in.Items[i].Bytes, in.Items[i].Copied, in.Items[i].FailedFiles = k.Files, k.Bytes, k.Copied, k.FailedFiles
 			}
@@ -1564,6 +1644,11 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 				if strings.EqualFold(job.Items[k].Name, cr.Name) {
 					job.Items[k].CreatedShare = true
 				}
+				for m := range job.Items[k].AlsoShares {
+					if strings.EqualFold(job.Items[k].AlsoShares[m].DestName, cr.DestName) {
+						job.Items[k].AlsoShares[m].CreatedShare = true
+					}
+				}
 			}
 		}
 		if job.Undo == nil {
@@ -1768,6 +1853,9 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 	job.FailedOverAt, job.FailoverError, job.Undo, job.UndoneAt = time.Time{}, "", nil, r.now()
 	for k := range job.Items {
 		job.Items[k].CreatedShare = false
+		for m := range job.Items[k].AlsoShares {
+			job.Items[k].AlsoShares[m].CreatedShare = false
+		}
 	}
 	job.NextSync = r.now()
 	r.saveLocked()

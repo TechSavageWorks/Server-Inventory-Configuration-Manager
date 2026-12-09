@@ -57,6 +57,17 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 				}{it.Name, it.DestName, it.DestPath})
 			}
 		}
+		if shares, ok := p["shares"].([]any); ok {
+			for _, x := range shares {
+				if m, ok := x.(map[string]any); ok && m["shareOnly"] == true {
+					res.Created = append(res.Created, struct {
+						Name     string `json:"name"`
+						DestName string `json:"destName"`
+						DestPath string `json:"destPath"`
+					}{m["name"].(string), m["destName"].(string), m["destPath"].(string)})
+				}
+			}
+		}
 	}
 	data, _ := json.Marshal(res)
 	return data, 0, nil
@@ -601,5 +612,83 @@ func TestFileJobDNSFailoverUsesTheOldServersIPv4Address(t *testing.T) {
 	p, err = r.Preview(saved.ID, true)
 	if err != nil || len(p.DNS) != 2 {
 		t.Fatalf("dns %+v %v", p.DNS, err)
+	}
+}
+
+func TestFileJobFolderWithSeveralSharesIsCopiedOnceAndSharedUnderEveryName(t *testing.T) {
+	j := ffTestJob()
+	j.Items[0].AlsoShares = []ffShareDef{{Name: "Data2", Access: []ffAccess{{Account: "Everyone", Type: "Allow", Right: "Read"}}}}
+	if err := ffCheckJob(&j, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	if j.Items[0].AlsoShares[0].DestName != "Data2" {
+		t.Fatal("the other share keeps its own name")
+	}
+	clash := ffTestJob()
+	clash.Items[0].AlsoShares = []ffShareDef{{Name: "Data"}}
+	if ffCheckJob(&clash, "ADMIN01") == nil {
+		t.Fatal("two shares with one name")
+	}
+	admin := ffTestJob()
+	admin.Items[0].AlsoShares = []ffShareDef{{Name: "D$"}}
+	if ffCheckJob(&admin, "ADMIN01") == nil {
+		t.Fatal("an administrative share is never created")
+	}
+	count := func(plan []byte) (all, only int) {
+		var p struct {
+			Shares []struct {
+				Name      string `json:"name"`
+				ShareOnly bool   `json:"shareOnly"`
+				DestPath  string `json:"destPath"`
+			} `json:"shares"`
+		}
+		_ = json.Unmarshal(plan, &p)
+		for _, s := range p.Shares {
+			all++
+			if s.ShareOnly {
+				only++
+				if s.DestPath != `E:\Data` {
+					t.Fatalf("shared on the folder's copy: %+v", s)
+				}
+			}
+		}
+		return
+	}
+	if all, only := count(ffEnginePlan(j, false, false)); all != 2 || only != 0 {
+		t.Fatalf("copies copy each folder once: %d %d", all, only)
+	}
+	if all, only := count(ffEnginePlan(j, true, false)); all != 3 || only != 1 {
+		t.Fatalf("failover shares the folder under both names: %d %d", all, only)
+	}
+	folder := j
+	folder.Items = append([]ffItem(nil), j.Items...)
+	folder.Items[0].DestName = ""
+	if _, only := count(ffEnginePlan(folder, true, false)); only != 0 {
+		t.Fatal("a folder not shared on the new server is not shared under its other names either")
+	}
+	plain := ffTestJob()
+	if ffFailoverHash(plain, false, nil) == ffFailoverHash(j, false, nil) {
+		t.Fatal("the approval covers the other shares")
+	}
+
+	fake := &ffFake{}
+	r := newFFRunner("", fake)
+	saved, err := r.Save(j, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v := r.View()[0]
+	if v.State != "failedover" || !v.Items[0].AlsoShares[0].CreatedShare || len(v.Undo.Shares) != 2 {
+		t.Fatalf("both shares made and undone together: %s %+v %+v", v.State, v.Items[0].AlsoShares, v.Undo)
 	}
 }

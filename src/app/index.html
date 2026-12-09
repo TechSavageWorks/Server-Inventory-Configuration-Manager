@@ -7988,7 +7988,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     request('POST','/api/filejobs',{action:'discover',id:wz.id||'',source:trimText(wz.source),sourceUser:trimText(wz.sourceUser),sourcePassword:wz.sourcePass},function(err,data){
       if(ff.wz!==wz){return;}wz.discovering=false;
       if(err){wz.discoverErr=err;wz.discovered='';ffWzRender();return;}
-      vmArr(data.shares).forEach(function(s){var k=ffKey(s.path);if(wz.list.some(function(c){return c.key===k;})){return;}wz.list.push({key:k,system:!!s.system,warnings:vmArr(s.warnings),item:{name:s.name,share:s.name,path:s.path,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}});});
+      vmArr(data.shares).forEach(function(s){var k=ffKey(s.path),hit=wz.list.filter(function(c){return c.key===k;})[0];
+        if(hit){var nm=String(s.name||'').toLowerCase(),also=vmArr(hit.item.alsoShares);
+          // Another share of the same folder: the folder is copied once and this name is shared again at failover.
+          if(hit.item.share&&nm&&String(hit.item.share).toLowerCase()!==nm&&!also.some(function(a){return String(a.name).toLowerCase()===nm;})){hit.item.alsoShares=also.concat([{name:s.name,destName:s.name,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}]);if(!s.system){hit.system=false;}}
+          return;}
+        wz.list.push({key:k,system:!!s.system,warnings:vmArr(s.warnings),item:{name:s.name,share:s.name,path:s.path,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}});});
       ffWzRender();
     });
   }
@@ -8002,7 +8007,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     bar.appendChild(all);bar.appendChild(none);bar.appendChild(el('span','dock-count',ffWzPicked().length+' of '+wz.list.length+' ticked'));step.appendChild(bar);
     var t=el('table','vm-table ff-pick'),th=el('thead'),hr=el('tr');[['',''],['Share','' ],['Folder on the old server',''],['Description','']].forEach(function(h){hr.appendChild(el('th','',h[0]));});th.appendChild(hr);t.appendChild(th);var tb=el('tbody');
     wz.list.forEach(function(c){var r=el('tr'),tc=el('td'),cb=document.createElement('input');cb.type='checkbox';cb.checked=!!wz.picked[c.key];cb.setAttribute('data-ff-pick',c.key);cb.setAttribute('aria-label','Replicate '+c.item.name);cb.addEventListener('change',function(){if(cb.checked){wz.picked[c.key]=true;}else{delete wz.picked[c.key];}ffWzNav();bar.querySelector('.dock-count').textContent=ffWzPicked().length+' of '+wz.list.length+' ticked';});tc.appendChild(cb);r.appendChild(tc);
-      var nc=el('td');nc.appendChild(el('strong','',c.item.share||'Folder only'));if(c.system){nc.appendChild(el('span','vm-note',' system share: Windows or a role makes it; tick it only if you mean to'));}r.appendChild(nc);
+      var nc=el('td');nc.appendChild(el('strong','',c.item.share||'Folder only'));if(vmArr(c.item.alsoShares).length){nc.appendChild(el('div','vm-note','Also shared as '+vmArr(c.item.alsoShares).map(function(a){return a.name;}).join(', ')+'. The folder is copied once and every share is created again at failover.'));}if(c.system){nc.appendChild(el('span','vm-note',' system share: Windows or a role makes it; tick it only if you mean to'));}r.appendChild(nc);
       var pc=el('td');pc.appendChild(el('span','selectable',c.item.path));if(!c.item.share){var rm=el('button','secondary-button ff-remove','Remove');rm.type='button';rm.addEventListener('click',function(){wz.list=wz.list.filter(function(x){return x!==c;});delete wz.picked[c.key];ffWzRender();});pc.appendChild(rm);}r.appendChild(pc);
       var dc=el('td','',c.item.description||'');vmArr(c.warnings).forEach(function(w){dc.appendChild(el('div','vm-note',w));});r.appendChild(dc);tb.appendChild(r);});
     if(!wz.list.length&&!wz.discovering){var er=el('tr'),ec=el('td','vm-note',wz.discoverErr?'No shares read.':'The old server shares no folders. Add a folder by its path below.');ec.colSpan=4;er.appendChild(ec);tb.appendChild(er);}
@@ -8052,7 +8057,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var grid=el('div','hb-grid field-row'),n=ffWzField('Job name',wz.name,function(v){wz.name=v;wz.nameEdited=true;wz.err='';},{id:'ffWzName',max:80});grid.appendChild(n.label);step.appendChild(grid);
     var list=el('ul','ff-review');function li(t){list.appendChild(el('li','',t));}
     li(ffWzPicked().length+' folder'+(ffWzPicked().length===1?'':'s')+' from '+trimText(wz.source)+' to '+(wz.here?ffThis()+' (this computer)':trimText(wz.target))+'.');
-    ffWzPicked().forEach(function(c){var d=ffWzDest(c);li(c.item.path+' \u2192 '+d.path+(d.name?', shared as '+d.name+' at failover':''));});
+    ffWzPicked().forEach(function(c){var d=ffWzDest(c);li(c.item.path+' \u2192 '+d.path+(d.name?', shared as '+[d.name].concat(vmArr(c.item.alsoShares).map(function(a){return a.destName||a.name;})).join(', ')+' at failover':''));});
     li('Changed files are copied every '+wz.minutes+' minute'+(Number(wz.minutes)===1?'':'s')+(Number(wz.bw)>0?', at most '+wz.bw+' Mbps':'')+'.');
     var f=[];if(wz.fo.shutdown){f.push('shut the old server down');}if(wz.fo.takeAddress){f.push('give its address '+wz.fo.address+' to the new server');}if(wz.fo.name==='alias'){f.push('add the old name to the new server');}if(wz.fo.name==='dns'){f.push('move the old name\'s DNS record on '+wz.fo.dnsServer);}
     li('Fail over shares the folders on the new server'+(f.length?', then '+f.join(', '):'')+'.');
