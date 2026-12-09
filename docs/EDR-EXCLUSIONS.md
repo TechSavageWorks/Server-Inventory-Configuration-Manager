@@ -70,6 +70,13 @@ keeps its certificate and pairing code sealed with machine DPAPI and adds its
 two fixed-name firewall rules. The pairing code comes back only on the
 `@@AGENT@@` line and is never logged.
 
+**Chained receivers** (a receiver that passes its copies on to the next,
+A to B to C): the receiver on B opens an outgoing HTTPS connection to the
+next receiver's port (44380 by default) after each finished round and reads
+its own VHDX files to send the changed chunks. It starts no process and
+touches no shadow copy. Allow that outgoing connection between the two
+receivers.
+
 Local setup still works:
 copy the EXE, run `--agent-install` as administrator, then **Add an
 existing agent**.
