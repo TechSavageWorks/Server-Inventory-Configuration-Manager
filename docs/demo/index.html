@@ -15347,7 +15347,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function jdPost(body,msg){body.agent=jd.agent;body.job=jd.job;vmSetStatus('jdStatus','Working…',false);request('POST','/api/repl/jobdns',body,function(err,data){if(err){vmSetStatus('jdStatus',err,true);jdLoad(jdRender);return;}jd.entry=data.entry;vmSetStatus('jdStatus',msg,false);jdRender();renderRpDetails();});}
   function jdOpen(){
     if(!rpDetail){return;}var j=rpJob(rpDetail.agent,rpDetail.id);if(!j){return;}
-    jd={agent:rpDetail.agent,job:rpDetail.id,name:j.spec.name,entry:null};byId('jdTyped').value='';vmSetStatus('jdStatus','',false);
+    jd={agent:rpDetail.agent,job:rpDetail.id,name:j.spec.name,entry:null};byId('jdTyped').value='';vmSetStatus('jdStatus','',false);jdFill();jdRender();
     jdLoad(function(err){if(err){vmSetStatus('jdStatus',err,true);}jdFill();if(!byId('jdHost').value){var a=rpAgent(rpDetail.agent)||{};byId('jdHost').value=(a.name||'').toLowerCase();}jdRender();});
     actShow(byId('jdDialog'),true);
   }

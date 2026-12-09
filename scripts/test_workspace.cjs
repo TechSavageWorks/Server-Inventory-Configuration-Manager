@@ -5342,6 +5342,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // DNS at cutover (rule 222): saved, read from the DNS server, approved by the job's name, made and put back.
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('DNS at cutover'));
   await viaTask(f,'#jdOpen');await f.page.waitForFunction(()=>document.querySelector('#jdDialog').open);
+  await f.page.waitForFunction(()=>document.querySelector('#jdHost').value==='app01');
   assert(await f.page.locator('#jdServer').isDisabled(),'the fields wait for DNS changes to be turned on');
   await f.page.locator('#jdEnabled').check();await f.page.locator('#jdServer').fill('dc01.example.com');await f.page.locator('#jdZone').fill('example.com');await f.page.locator('#jdNew').fill('10.20.0.15 255.255.255.0');
   await f.page.locator('#jdSave').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Remove A app01'));
