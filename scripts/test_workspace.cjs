@@ -2088,14 +2088,15 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.deepEqual(bad,[],'toolbar buttons of different features share an icon: '+JSON.stringify(bad));
   for(const m of ['#mbFileButton','#mbViewButton','#mbGoButton','#mbToolsButton','#helpMenuButton']){await f.page.locator(m).click();const list=await sig(m.replace('Button','List').replace('helpMenuList','helpMenuList')+' > button');
    assert.deepEqual(dupes(list),[],'menu '+m+' has two items with one icon');await f.page.keyboard.press('Escape');}
-  // Light and dark from the status bar.
-  assert.equal(await f.page.locator('#statusLight').getAttribute('aria-pressed'),'true','light is shown');
-  assert.equal(await f.page.locator('#statusLight svg path').count()>0&&await f.page.locator('#statusDark svg path').count()>0,true,'sun and moon are drawn');
-  await f.page.locator('#statusDark').click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
-  await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='true');
+  // One light/dark toggle in the status bar.
+  const tg=f.page.locator('#statusTheme');assert.equal(await f.page.locator('#statusLight,#statusDark').count(),0,'one toggle, not two buttons');
+  assert.equal(await tg.getAttribute('aria-pressed'),'false','light is shown');assert.equal(await tg.getAttribute('data-ico'),'moon','light mode shows the moon');
+  assert.equal(await f.page.locator('#statusTheme svg path').count()>0,true,'the icon is drawn');
+  await tg.click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await f.page.waitForFunction(()=>document.querySelector('#statusTheme').getAttribute('aria-pressed')==='true');assert.equal(await tg.getAttribute('data-ico'),'sun','dark mode shows the sun');
   assert.deepEqual(f.uiCalls,[{theme:'dark'}]);assert.equal(f.state.ui.theme,'dark');
-  await f.page.locator('#statusLight').click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
-  await f.page.waitForFunction(()=>document.querySelector('#statusDark').getAttribute('aria-pressed')==='false');assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);
+  await tg.click();await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
+  await f.page.waitForFunction(()=>document.querySelector('#statusTheme').getAttribute('aria-pressed')==='false');assert.deepEqual(f.uiCalls,[{theme:'dark'},{theme:'light'}]);
  }finally{await f.close();}});
  await check('A VMware VM a plan cut over opens its new VM\'s console and its plan row from Discovery',async()=>{const f=await fixture(browser);try{
   const id='0f0e0d0c-1111-2222-3333-444455556666';
