@@ -197,6 +197,10 @@ func runVMReceiverCommand(args []string) int {
 		// before it starts from the disc, so the restart starts Windows.
 		config.Restart = vmRestartWindowsPE
 	}
+	if *folder != "" {
+		dir := *folder
+		config.Space = func() (uint64, uint64, bool) { return vmFreeSpace(dir) }
+	}
 	if len(numbers) > 0 {
 		if config.Disks, err = vmReceiverPhysicalDisks(numbers, overwrite, *records); err != nil {
 			return fail(err)

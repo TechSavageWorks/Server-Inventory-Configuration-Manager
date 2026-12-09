@@ -355,7 +355,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }}
 	if config.Discoverable {
 		receiverConfig.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}

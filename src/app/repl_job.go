@@ -1598,6 +1598,17 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			a.logLocked(job, "The receiver holds the copy for a VM started from it; rounds resume when it is released.")
 		}
 		job.status.LastError = err.Error()
+	case replReceiverFull(err) && !final:
+		// The receiving computer's drive is almost full: not a failure. The
+		// receiver refused the write before the drive filled, and the round
+		// resumes where it stopped once space is freed there (rule 226).
+		job.status.State = replStateIdle
+		job.status.NextRun = a.now().Add(5 * time.Minute).UTC()
+		job.status.Message = err.Error() + " Next try at " + job.status.NextRun.Format("15:04") + " UTC."
+		if job.status.LastError != err.Error() {
+			a.logLocked(job, "%s", err.Error())
+		}
+		job.status.LastError = err.Error()
 	case pgHeld(err) && !final:
 		// Waiting for space on the server: not a failure, and nothing was
 		// snapshotted. It asks again in a few minutes.

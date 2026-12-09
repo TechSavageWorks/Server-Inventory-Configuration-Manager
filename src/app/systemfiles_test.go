@@ -12,7 +12,7 @@ const sfTestMarker = "0123456789abcdef0123456789abcdef"
 
 func TestSystemDriveMethodIsChosenByWhatThisComputerHas(t *testing.T) {
 	used := int64(100) * vsGiB
-	enough := vsMinBytes(used) + vsSwapReserve
+	enough := vsSystemNeed(used)
 	ok := vsSystemFacts{Used: used, Free: enough, WinRE: true}
 	if m, why := vsChooseSystemMethod(ok); m != "files" || why == "" {
 		t.Fatalf("enough room, WinRE: got %q %q", m, why)
@@ -32,7 +32,7 @@ func TestSystemDriveMethodIsChosenByWhatThisComputerHas(t *testing.T) {
 
 func TestSystemDriveChoiceKeepsThePersonsChoiceWhileItFits(t *testing.T) {
 	used := int64(50) * vsGiB
-	fits := vsSystemFacts{Used: used, Free: vsMinBytes(used) + vsSwapReserve, WinRE: true}
+	fits := vsSystemFacts{Used: used, Free: vsSystemNeed(used), WinRE: true}
 	short := vsSystemFacts{Used: used, Free: 1, WinRE: true}
 	plan := &vsPlan{}
 	if m, msg := vsSystemDecision(plan, fits, ""); m != "files" || msg != "" || plan.SystemSet {
@@ -228,5 +228,36 @@ func TestSwapRefusesAStageWithoutWindows(t *testing.T) {
 	res := swapSystem(root, sfTestMarker, time.Now(), nil)
 	if res.OK || res.Moved != 0 || readText(t, filepath.Join(root, `Users/a.txt`)) != "old user" {
 		t.Fatalf("a stage with no Windows must move nothing: %+v", res)
+	}
+}
+
+// The job's own virtual disk copy of the system drive counts as room for its
+// files only when the person chooses files, because choosing them removes it.
+func TestFilesFitOnceTheVirtualDiskCopyCanGo(t *testing.T) {
+	used := int64(396) * vsGiB
+	f := vsSystemFacts{Used: used, Free: 46 * vsGiB, Reclaim: 414 * vsGiB, WinRE: true}
+	if m, why := vsChooseSystemMethod(f); m != "vhdx" || !strings.Contains(why, "Choose its files") {
+		t.Fatalf("auto must keep the copy and say files fit: %q %q", m, why)
+	}
+	plan := &vsPlan{}
+	if m, msg := vsSystemDecision(plan, f, "files"); m != "files" || msg != "" || !plan.SystemSet {
+		t.Fatalf("chosen files with the copy removable: %q %q", m, msg)
+	}
+	if need := vsSystemNeed(used); need > used+used/50+5*vsGiB+vsSwapReserve {
+		t.Fatalf("margin too large: %d", need)
+	}
+}
+
+func TestOnlyTheJobsIdleCopiesAreReclaimed(t *testing.T) {
+	copies := []replCopyInfo{
+		{Name: "C.vhdx", Job: "j1"},
+		{Name: "D.vhdx", Job: "j1", Busy: true},
+		{Name: "E.vhdx", Job: "j1", Held: "test failover"},
+		{Name: "F.vhdx", Job: "j2"},
+		{Name: "G.vhd", Job: "j1"},
+	}
+	got := vsReclaimCopies(copies, "j1")
+	if len(got) != 1 || got[0].Name != "C.vhdx" {
+		t.Fatalf("got %+v", got)
 	}
 }

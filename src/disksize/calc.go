@@ -1,4 +1,4 @@
-// The disk size sums of the standalone Disk Size Calculator (AGENTS rule 226).
+// The disk size sums of the standalone Disk Size Calculator (AGENTS rule 228).
 // They are the same as the application's Tools > Disk size calculator
 // (index.html dsPlatforms, DS_SYS_MIB, DS_DATA_MIB, dsMoveSize);
 // disksize_test.go checks they match.

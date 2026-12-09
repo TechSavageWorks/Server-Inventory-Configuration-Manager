@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.41"
-	collectorVersion   = "3.5.41"
+	appVersion         = "3.5.42"
+	collectorVersion   = "3.5.42"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -287,7 +287,7 @@ type application struct {
 	token                string
 	// cliToken lets the command line (cli.go) reach only cliPaths.
 	cliToken string
-	// rest is the REST API (restapi_windows.go, rule 223).
+	// rest is the REST API (restapi_windows.go, rule 227).
 	rest                    *restRuntime
 	computerName            string
 	signedInAccount         string

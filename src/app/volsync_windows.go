@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -52,6 +53,22 @@ func (a *application) vsVolumesRoot() string {
 }
 
 // vsLoadLocked reads the saved plan once.
+// vsHeldAccount is the agent whose server the drive copies of a live
+// target move read, with the domain account and password they hold for it,
+// or "" when none is held or the account is local to either computer.
+func (a *application) vsHeldAccount() (agent, user, password string) {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	plan := a.vsLoadLocked()
+	if plan == nil || plan.Agent == "" || plan.User == "" || a.volsync.password == "" {
+		return "", "", ""
+	}
+	if !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
+		return "", "", ""
+	}
+	return plan.Agent, plan.User, a.volsync.password
+}
+
 func (a *application) vsLoadLocked() *vsPlan {
 	if !a.volsync.loaded {
 		a.volsync.loaded = true
@@ -425,9 +442,22 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if final {
 		kind = "final copy"
 	}
+	// A drive that is almost full is not copied into (rule 226): the pass
+	// waits, says why, and runs on its schedule once space is freed.
+	if used, total, ok := vsSpace(p.Dest); ok && spaceLow(uint64(total-used), uint64(total)) {
+		why := spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+		a.vsSetPair(p.Letter, func(q *vsPair) {
+			if !q.Full {
+				a.vmwareLog("Data drives: %s: %s", p.Letter+":", why)
+			}
+			q.State, q.Error, q.Note, q.Full, q.Resume = "waiting", "", why, true, false
+			q.LastPass = time.Now().UTC()
+		})
+		return
+	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
+		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note, q.Full = "running", kind, "", nil, false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = time.Now().UTC(), 0, nil
 		if used, total, ok := vsPairSpace(p); ok {
 			vsSample(q, used, total, time.Now().UTC())
@@ -447,7 +477,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if n := a.vsEndLeftoverRobocopy(source, p.Dest); n > 0 {
 		a.vmwareLog("Data drives: %s: ended %d copy(ies) of this drive left running from before the application restarted; this pass carries on from what is already copied.", p.Letter+":", n)
 	}
-	// Show how much of the drive is there while robocopy runs.
+	// Show how much of the drive is there while robocopy runs, and stop the
+	// pass before the drive fills (rule 226).
+	parent := ctx
+	ctx, stopFull := context.WithCancel(parent)
+	defer stopFull()
+	var full atomic.Bool
 	done := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
@@ -459,6 +494,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			case <-ticker.C:
 				if used, total, ok := vsPairSpace(p); ok {
 					a.vsSetPair(p.Letter, func(q *vsPair) { vsSample(q, used, total, time.Now().UTC()) })
+				}
+				if u, t, ok := vsSpace(p.Dest); ok && spaceLow(uint64(t-u), uint64(t)) && !full.Load() {
+					full.Store(true)
+					stopFull()
 				}
 			}
 		}
@@ -560,6 +599,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.SnapFiles, q.SnapAt = vsSnapList(q.SnapFiles, inUse, snap), time.Now().UTC()
 		}
 		switch {
+		case full.Load() && parent.Err() == nil:
+			u, t, _ := vsSpace(p.Dest)
+			q.State, q.Error, q.FailedFiles, q.Full = "waiting", "", nil, true
+			q.Note = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
 		case ctx.Err() != nil:
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
 		case err != nil && code < 0:
@@ -575,10 +618,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Error = fmt.Sprintf("%d file(s) in use could not be copied from the shadow copy, for example %s.", len(snap.Failed), snap.Failed[0])
 		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
 			q.State, q.Error = "done", ""
-			q.Note = vsInUseNote(q.Failed, vsHasTransient(judged))
-			if snapWhy != "" && len(inUse) > 0 {
-				q.Note += " They were not copied from a shadow copy because " + strings.TrimSuffix(snapWhy, ".") + "."
-			}
+			q.Note = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."

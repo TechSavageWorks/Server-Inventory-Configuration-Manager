@@ -9121,7 +9121,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     vddkShow(null,'Checking the VDDK folder\u2026');
     request('GET','/api/vddk',null,function(err,data){if(err){vddkShow(null,err,true);return;}byId('vddkFolder').value=(data.vddk&&data.vddk.folder)||'';vddkShow(data.vddk);});
   }
-  // Automation: REST API, API keys and the PowerShell module (restapi*.go, rule 223).
+  // Automation: REST API, API keys and the PowerShell module (restapi*.go, rule 227).
   function apiShow(id,text,bad){var b=byId(id);b.textContent=text||'';b.className='helper'+(bad?' error':'');}
   function apiFill(v){if(!v){return;}byId('apiPort').value=String(v.port||47443);byId('apiListen').value=!v.listen?'off':(v.network?'network':'local');
     var st=v.error?v.error:(v.listening?('Listening at '+(v.localUrl||v.listening)+'. Certificate SHA-256 '+v.thumbprint+'.'+(v.firewall?' '+v.firewall:'')):'Not listening on a port. Scripts on this computer still reach it through the module.');
@@ -16053,6 +16053,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         return {cls:'run',text:'Copying '+sn.files+' file(s) in use from a shadow copy',pct:pct,detail:sb.join(', '),title:'The old server holds these files open (often SQL Server databases), so they are read from a shadow copy there. The first time reads them whole; later copies send only the parts that changed.'};}
       return {cls:'run',text:(p.state==='running'?(p.step==='final copy'?'Final copy':'Copying'):'Copying')+' '+pct+'%',pct:pct,detail:bits.join(', ')};}
     if(p.state==='failed'){return {cls:'fail',text:'Failed'+(p.error?': '+p.error:'')};}
+    if(p.state==='waiting'&&p.full){return {cls:'warn',text:'Waiting: the drive is almost full',title:p.note||''};}
     if(p.state==='waiting'){return {cls:'run',text:'Copies again in a moment'};}
     if(p.finalOk){return {cls:'ok',text:'Final copy done'};}
     if(p.state==='done'){return {cls:'ok',text:'In sync'+(p.failed?', '+p.failed+' file(s) not copied':'')};}
@@ -16324,7 +16325,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function spPoll(){request('GET','/api/support/bundle',null,function(err,data){if(err){vmSetStatus('spStatus',err,true);return;}spDraw(data);});}
 
-  // Disk size calculator (AGENTS.md rule 226). The same numbers as the
+  // Disk size calculator (AGENTS.md rule 228). The same numbers as the
   // standalone calculator (src/disksize/calculator.html) and disksize.go.
   var DS_GIB=1073741824,DS_SYS_MIB=1141,DS_DATA_MIB=129;
   var dsPlatforms=[{id:'scale',name:'Scale HyperCore',unit:'GB (decimal)',bytes:1e9},{id:'nutanix',name:'Nutanix AHV',unit:'GiB',bytes:DS_GIB},{id:'proxmox',name:'Proxmox VE',unit:'GiB (G)',bytes:DS_GIB},{id:'hyperv',name:'Hyper-V',unit:'GB (binary)',bytes:DS_GIB},{id:'vmware',name:'VMware vSphere',unit:'GB (binary)',bytes:DS_GIB}];
