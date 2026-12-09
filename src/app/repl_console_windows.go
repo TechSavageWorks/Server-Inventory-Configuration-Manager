@@ -389,6 +389,9 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if heldUser != "" {
 		state["heldAccount"] = map[string]string{"agent": heldAgent, "user": heldUser}
 	}
+	if driveAgent, driveUser, driveSource := a.vsDriveAccount(); driveUser != "" {
+		state["driveAccount"] = map[string]string{"agent": driveAgent, "user": driveUser, "source": driveSource}
+	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
 	if console != nil {
@@ -455,6 +458,10 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		// Now updates an agent even while one of its jobs copies; the
 		// round then resumes from where the receiver saved it.
 		Now bool `json:"now"`
+		// Remember turns on Remember sign-ins (rule 25) before the typed
+		// password is handed to the drive copies, so it is sealed and an
+		// update never asks for it again (Pair again's window, 3.5.46).
+		Remember bool `json:"remember"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -530,6 +537,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		}
 		return user, password
 	}
+	remembering := input.Remember && !linux && user != "" && password != "" && a.vcRememberStore().SetEnabled(true) == nil
 	// An agent that refuses this console's key is paired again without
 	// being installed or updated (Mode Pair), so its running round carries
 	// on (James, 2026-12-09: Pair again on a 3.5.43 agent would have
@@ -589,6 +597,9 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.pushLog = true, cancel, nil, nil
 	a.mu.Unlock()
 	a.replLog(fmt.Sprintf("Installing the agent on %s.", vmPlural(len(hosts), "server", "servers")))
+	if remembering {
+		a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+	}
 	go func() {
 		defer a.endCriticalOperation()
 		defer cancel()

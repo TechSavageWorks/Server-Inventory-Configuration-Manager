@@ -71,6 +71,11 @@ type vsPair struct {
 	// from a shadow copy there; every later pass copies them again (rule 208).
 	SnapFiles []string  `json:"snapFiles,omitempty"`
 	SnapAt    time.Time `json:"snapAt,omitempty"`
+	// SnapMissed: files in use were left out because no shadow copy could
+	// be used; SnapMissDown says the agent did not answer then, so they are
+	// copied again as soon as it answers (a re-pair), not on the schedule.
+	SnapMissed   bool `json:"snapMissed,omitempty"`
+	SnapMissDown bool `json:"snapMissDown,omitempty"`
 	// SnapNow is the shadow copy of in-use files running now: which file
 	// of how many, and the bytes written since it began.
 	SnapNow *vsSnapNow `json:"snapNow,omitempty"`
@@ -515,6 +520,18 @@ func vsDue(p vsPair, every int, now time.Time) bool {
 	}
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
 }
+
+// vsSnapRetryDue: a drive whose files in use were left out is copied
+// again once its agent answers: at once when the agent did not answer at
+// the miss (it was paired again), else after vsSnapRetryEvery.
+func vsSnapRetryDue(p vsPair, answers bool, now time.Time) bool {
+	if !p.SnapMissed || !answers || p.Dest == "" || p.FinalOK || p.State == "running" {
+		return false
+	}
+	return p.SnapMissDown || now.Sub(p.LastPass) >= vsSnapRetryEvery
+}
+
+const vsSnapRetryEvery = 10 * time.Minute
 
 // vsStillFilling says the destination grew at more than 1 MB a second at
 // its last sample, taken in the last two minutes.

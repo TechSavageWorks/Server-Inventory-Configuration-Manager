@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInUseNoteLeadsWithWhyTheShadowCopyWasNotUsed(t *testing.T) {
@@ -37,5 +38,27 @@ func TestOnlyADomainAccountUpdatesAnAgentForTheDriveCopies(t *testing.T) {
 		if got := vsDomainAccount(c.user, "pcrodbrocnew.corp.example.com", "TARGET-VM"); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.user, got, c.want)
 		}
+	}
+}
+
+func TestFilesInUseAreCopiedAgainOnceTheAgentAnswers(t *testing.T) {
+	now := time.Now()
+	p := vsPair{Letter: "D", Dest: `C:\D`, SnapMissed: true, SnapMissDown: true, LastPass: now.Add(-time.Minute)}
+	if vsSnapRetryDue(p, false, now) {
+		t.Fatal("retried while the agent does not answer")
+	}
+	if !vsSnapRetryDue(p, true, now) {
+		t.Fatal("not retried once the agent answers again")
+	}
+	p.SnapMissDown = false
+	if vsSnapRetryDue(p, true, now) {
+		t.Fatal("a miss while the agent answered retried at once")
+	}
+	if !vsSnapRetryDue(p, true, now.Add(vsSnapRetryEvery)) {
+		t.Fatal("a miss while the agent answered was never retried")
+	}
+	p.State = "running"
+	if vsSnapRetryDue(p, true, now.Add(vsSnapRetryEvery)) {
+		t.Fatal("retried a drive that is copying")
 	}
 }
