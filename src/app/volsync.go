@@ -126,6 +126,8 @@ type vsPlan struct {
 	SystemSet    bool      `json:"systemSet,omitempty"`
 	ReadAt       time.Time `json:"readAt,omitempty"`
 	Updated      time.Time `json:"updated,omitempty"`
+	// DNS is set for the cutover when the job changes DNS records.
+	DNS bool `json:"-"`
 }
 
 // vsDest is a volume of this computer a drive can go to.

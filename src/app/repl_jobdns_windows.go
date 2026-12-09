@@ -1,0 +1,437 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The console's side of a replication job's DNS changes (rule 222) and its
+// estimate before it starts.
+
+var (
+	jdStoreOnce sync.Once
+	jdStoreOne  *jdStore
+)
+
+func (a *application) jobDNS() *jdStore {
+	jdStoreOnce.Do(func() {
+		jdStoreOne = newJDStore(filepath.Join(a.update.appDataRoot, "Replication", "job-dns.json"))
+	})
+	return jdStoreOne
+}
+
+// jdLookupOld is the server's address now, from this computer's DNS.
+var jdLookupOld = func(name, not string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, name)
+	if err != nil {
+		return ""
+	}
+	for _, ip := range ips {
+		if v4 := ip.IP.To4(); v4 != nil && v4.String() != not {
+			return v4.String()
+		}
+	}
+	return ""
+}
+
+// jdPreview reads the DNS server and works out the job's changes.
+func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, error) {
+	store := a.jobDNS()
+	entry := store.Get(agent, job)
+	if entry == nil || !entry.Settings.Enabled {
+		return entry, nil, errors.New("turn DNS changes on for this job and save them first")
+	}
+	old := ""
+	if entry.Settings.OldAddress == "" {
+		old = jdLookupOld(jdFQDN(entry.Settings), cxBareIP(entry.Settings.NewAddress))
+	}
+	item, why := jdItem(*entry, old)
+	if why != "" {
+		return entry, nil, errors.New(why)
+	}
+	previews, err := a.cxReadDNS(entry.Settings.Server, []cxDNSItem{item})
+	if err != nil {
+		return entry, nil, errors.New("the DNS server " + entry.Settings.Server + " could not be read: " + err.Error())
+	}
+	preview := previews[0]
+	store.Change(agent, job, func(s *jdStatus) { s.Preview = &preview })
+	return entry, &preview, nil
+}
+
+// jdApply makes the job's changes when DNS still holds what hash was worked
+// out from, saving the record first. hyperVID names the cutover's rollback
+// record, so Roll back puts the records back.
+func (a *application) jdApply(agent, job, hash, hyperVID string) error {
+	store := a.jobDNS()
+	entry, preview, err := a.jdPreview(agent, job)
+	if err != nil {
+		return err
+	}
+	if preview.Block != "" {
+		return errors.New(preview.Block)
+	}
+	if preview.Hash != hash {
+		return errors.New("DNS changed since the preview; check the new list and approve it again")
+	}
+	if len(preview.Changes) == 0 {
+		store.Change(agent, job, func(s *jdStatus) {
+			s.State, s.Message, s.At = cxDone, strings.Join(preview.Notes, " "), time.Now().UTC()
+		})
+		return nil
+	}
+	server := entry.Settings.Server
+	folder := filepath.Join(a.update.appDataRoot, "Replication", "DNS")
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		return err
+	}
+	label := vmNonEmpty(entry.JobName, job)
+	file := filepath.Join(folder, safeName(label)+"-"+time.Now().Format("20060102-150405")+"-dns.json")
+	record := cxDNSRecordFile{Server: server, VM: label, SavedAt: time.Now().UTC(), Changes: preview.Changes}
+	data, _ := json.MarshalIndent(record, "", "  ")
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		return err
+	}
+	store.Change(agent, job, func(s *jdStatus) {
+		s.State, s.Message, s.At = cxRunning, "Changing the DNS records on "+server+".", time.Now().UTC()
+	})
+	applied, err := a.cxApplyChanges(server, preview.Changes)
+	if len(applied) > 0 {
+		record.Changes = applied
+		data, _ = json.MarshalIndent(record, "", "  ")
+		os.WriteFile(file, data, 0600)
+		if hyperVID != "" {
+			a.cxAttachRollback(hyperVID, label, file)
+		}
+	}
+	lines := []string{}
+	for _, c := range applied {
+		if c.State == "done" {
+			lines = append(lines, c.Text())
+		}
+	}
+	store.Change(agent, job, func(s *jdStatus) {
+		p := *preview
+		p.Changes = applied
+		s.Preview, s.Record, s.Undone, s.At = &p, file, false, time.Now().UTC()
+		if err != nil {
+			s.State, s.Message = cxFailed, "Not every DNS change was made: "+err.Error()+". Put the old records back undoes the ones made."
+		} else {
+			s.State, s.Message = cxDone, strings.Join(lines, "; ")+"."
+		}
+	})
+	if err != nil {
+		a.vmwareLog("DNS changes of %s on %s stopped: %v.", label, server, err)
+		return err
+	}
+	a.vmwareLog("DNS of %s on %s: %s.", label, server, strings.Join(lines, "; "))
+	return nil
+}
+
+// jdAtCutover runs at a job's cutover or failover: the approved changes are
+// made by themselves when Automatic is on and DNS still holds what was
+// approved; otherwise the job waits with why. It returns the state and its
+// words for the cutover's step list.
+func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) {
+	store := a.jobDNS()
+	entry := store.Get(agent, job)
+	if entry == nil || !entry.Settings.Enabled {
+		return cxSkipped, "DNS changes are off for this job."
+	}
+	_, preview, err := a.jdPreview(agent, job)
+	if err != nil {
+		message := "DNS was not changed: " + err.Error() + "."
+		store.Change(agent, job, func(s *jdStatus) { s.State, s.Message, s.At = cxWaiting, message, time.Now().UTC() })
+		a.vmwareLog("%s: %s", vmNonEmpty(entry.JobName, job), message)
+		return cxWaiting, message
+	}
+	apply, state, why := jdDecide(entry.Settings, *preview)
+	if !apply {
+		store.Change(agent, job, func(s *jdStatus) { s.State, s.Message, s.At = state, why, time.Now().UTC() })
+		a.vmwareLog("%s: %s", vmNonEmpty(entry.JobName, job), why)
+		return state, why
+	}
+	if err := a.jdApply(agent, job, preview.Hash, hyperVID); err != nil {
+		return cxFailed, "DNS changes stopped: " + err.Error() + "."
+	}
+	if e := store.Get(agent, job); e != nil {
+		return e.Status.State, e.Status.Message
+	}
+	return cxDone, ""
+}
+
+// jdUndo puts back what the job's last DNS changes did.
+func (a *application) jdUndo(agent, job string) error {
+	store := a.jobDNS()
+	entry := store.Get(agent, job)
+	if entry == nil || entry.Status.Record == "" {
+		return errors.New("this job's DNS records were not changed")
+	}
+	if entry.Status.Undone {
+		return errors.New("the old records were already put back")
+	}
+	data, err := os.ReadFile(entry.Status.Record)
+	if err != nil {
+		return err
+	}
+	var record cxDNSRecordFile
+	if err := json.Unmarshal(data, &record); err != nil {
+		return errors.New("the DNS record could not be read")
+	}
+	undo := cxDNSUndo(record.Changes)
+	applied, err := a.cxApplyChanges(record.Server, undo)
+	lines := []string{}
+	for _, c := range applied {
+		if c.State == "done" {
+			lines = append(lines, c.Text())
+		}
+	}
+	store.Change(agent, job, func(s *jdStatus) {
+		s.At = time.Now().UTC()
+		if err != nil {
+			s.State, s.Message = cxFailed, "Not every old record was put back: "+err.Error()+"."
+			return
+		}
+		s.Undone, s.State, s.Message = true, cxDone, "Old records put back: "+vmNonEmpty(strings.Join(lines, "; "), "nothing needed changing")+"."
+	})
+	if err == nil {
+		a.vmwareLog("DNS of %s on %s put back: %s.", vmNonEmpty(entry.JobName, job), record.Server, strings.Join(lines, "; "))
+	}
+	return err
+}
+
+// jdJobName is the job's name as its agent shows it.
+func (a *application) jdJobName(console *replConsole, agent, job string) string {
+	rows, _ := console.Rows()
+	for _, row := range rows {
+		if !strings.EqualFold(row.ID, agent) {
+			continue
+		}
+		for _, view := range row.Live.Jobs {
+			if strings.EqualFold(view.Spec.ID, job) {
+				return view.Spec.Name
+			}
+		}
+	}
+	return ""
+}
+
+// handleReplJobDNS serves /api/repl/jobdns.
+func (a *application) handleReplJobDNS(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	store := a.jobDNS()
+	if request.Method == http.MethodGet {
+		agent, job := request.URL.Query().Get("agent"), request.URL.Query().Get("job")
+		entry := store.Get(agent, job)
+		if entry == nil {
+			entry = &jdEntry{Agent: agent, Job: job, Settings: jdSettings{Auto: true}}
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "entry": entry})
+		return
+	}
+	var input struct {
+		Action   string     `json:"action"` // save, preview, approve, apply, undo
+		Agent    string     `json:"agent"`
+		Job      string     `json:"job"`
+		Settings jdSettings `json:"settings"`
+		Hash     string     `json:"hash"`
+		Confirm  string     `json:"confirm"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	if _, ok := console.Record(input.Agent); !ok {
+		a.replFail(response, http.StatusBadRequest, "That server is not in this console's list.")
+		return
+	}
+	name := a.jdJobName(console, input.Agent, input.Job)
+	if name == "" && store.Get(input.Agent, input.Job) == nil {
+		a.replFail(response, http.StatusBadRequest, "That job was not found on the server's agent.")
+		return
+	}
+	confirmed := func() bool {
+		entry := store.Get(input.Agent, input.Job)
+		want := name
+		if want == "" && entry != nil {
+			want = entry.JobName
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), strings.TrimSpace(want)) {
+			a.replFail(response, http.StatusBadRequest, "Confirm with the job's name, "+want+".")
+			return false
+		}
+		return true
+	}
+	answer := func() {
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "entry": store.Get(input.Agent, input.Job)})
+	}
+	switch input.Action {
+	case "save":
+		if _, err := store.SetSettings(input.Agent, input.Job, name, input.Settings); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The DNS settings were not saved: "+err.Error()+".")
+			return
+		}
+		answer()
+	case "preview":
+		if _, _, err := a.jdPreview(input.Agent, input.Job); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The DNS changes could not be worked out: "+err.Error()+".")
+			return
+		}
+		answer()
+	case "approve":
+		entry := store.Get(input.Agent, input.Job)
+		if entry == nil || entry.Status.Preview == nil || entry.Status.Preview.Hash != input.Hash || input.Hash == "" {
+			a.replFail(response, http.StatusConflict, "Read the DNS changes again; the list changed since it was shown.")
+			return
+		}
+		if !confirmed() {
+			return
+		}
+		if err := store.Approve(input.Agent, input.Job, input.Hash, time.Now().UTC()); err != nil {
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		a.vmwareLog("DNS changes of %s approved.", vmNonEmpty(entry.JobName, input.Job))
+		answer()
+	case "apply":
+		if !confirmed() {
+			return
+		}
+		if !a.beginCriticalOperation() {
+			a.replFail(response, http.StatusConflict, "An update is being installed; try again after it finishes.")
+			return
+		}
+		err := a.jdApply(input.Agent, input.Job, input.Hash, "")
+		a.endCriticalOperation()
+		if err != nil {
+			a.replFail(response, http.StatusBadRequest, "The DNS records were not changed: "+err.Error()+".")
+			return
+		}
+		answer()
+	case "undo":
+		if !confirmed() {
+			return
+		}
+		if !a.beginCriticalOperation() {
+			a.replFail(response, http.StatusConflict, "An update is being installed; try again after it finishes.")
+			return
+		}
+		err := a.jdUndo(input.Agent, input.Job)
+		a.endCriticalOperation()
+		if err != nil {
+			a.replFail(response, http.StatusBadRequest, "The old records were not put back: "+err.Error()+".")
+			return
+		}
+		answer()
+	default:
+		a.replFail(response, http.StatusBadRequest, "Unknown action.")
+	}
+}
+
+// handleReplDryRun serves /api/repl/dryrun: the estimate before a job
+// starts. It asks the server's agent for its disks and reads only.
+func (a *application) handleReplDryRun(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Agent  string   `json:"agent"`
+		Disks  []string `json:"disks"`
+		Local  bool     `json:"local"`
+		Folder string   `json:"folder"`
+		// TargetFree is the receiver's free space when the page knows it.
+		TargetFree int64 `json:"targetFree"`
+		rdInput
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	client, err := console.Client(input.Agent)
+	if err != nil {
+		a.replFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	list, err := client.Disks(ctx)
+	if err != nil {
+		a.replFail(response, http.StatusBadGateway, "The server's agent did not list its disks: "+err.Error()+".")
+		return
+	}
+	input.rdInput.Disks = rdDisksFrom(list, input.Disks)
+	views := []replJobView{}
+	rows, _ := console.Rows()
+	for _, row := range rows {
+		views = append(views, row.Live.Jobs...)
+	}
+	free := int64(-1)
+	if input.TargetFree > 0 {
+		free = input.TargetFree
+	}
+	if input.Local && strings.TrimSpace(input.Folder) != "" {
+		for dir := filepath.Clean(input.Folder); dir != ""; dir = filepath.Dir(dir) {
+			if left, _, ok := vmFreeSpace(dir); ok {
+				free = int64(left)
+				break
+			}
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
+	}
+	result, err := rdEstimate(input.rdInput, rdHistoryFrom(views), free, a.prodGuard.Settings().Bandwidth)
+	if err != nil {
+		a.replFail(response, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "dryRun": result})
+}
+
+// startJobDNSWatch changes the DNS of jobs that cut over onto a new
+// machine's own disks, once each, while the application is open.
+func (a *application) startJobDNSWatch() {
+	for {
+		time.Sleep(time.Minute)
+		entries := a.jobDNS().List()
+		if len(entries) == 0 {
+			continue
+		}
+		a.mu.Lock()
+		console := a.replConsoleLocked()
+		a.mu.Unlock()
+		if console == nil {
+			continue
+		}
+		rows, _ := console.Rows()
+		for _, e := range entries {
+			for _, row := range rows {
+				if !strings.EqualFold(row.ID, e.Agent) {
+					continue
+				}
+				for _, view := range row.Live.Jobs {
+					if strings.EqualFold(view.Spec.ID, e.Job) && jdDueAtCutover(e, view, a.lcBoundPlan(e.Agent, e.Job) != nil) {
+						a.jdAtCutover(e.Agent, e.Job, "")
+					}
+				}
+			}
+		}
+	}
+}

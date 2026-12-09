@@ -388,6 +388,27 @@ type replVolumeInfo struct {
 	FileSystem string   `json:"fileSystem"`
 	Length     int64    `json:"length"`
 	Kind       string   `json:"kind,omitempty"` // simple, spanned, striped, mirrored, lvm
+	// Used is the data the mounted volume holds (its size less its free
+	// space), for the job's estimate (rule 222); 0 when not known.
+	Used int64 `json:"used,omitempty"`
+}
+
+// replNoteUsed fills each mounted volume's used data from its free space.
+func replNoteUsed(disks []replDiskInfo, free func(string) (uint64, uint64, bool)) {
+	if free == nil {
+		return
+	}
+	for i := range disks {
+		for j := range disks[i].Volumes {
+			v := &disks[i].Volumes[j]
+			if v.Used > 0 || len(v.Mounts) == 0 {
+				continue
+			}
+			if left, total, ok := free(v.Mounts[0]); ok && total > 0 && left <= total {
+				v.Used = int64(total - left)
+			}
+		}
+	}
 }
 
 type replJob struct {

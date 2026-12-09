@@ -2751,7 +2751,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
             <label class="vm-check"><input id="rpFullRead" type="checkbox"> Read every used block in the last round instead of only what changed (safest, but the services stay stopped longer)</label>
             <label class="vm-check"><input id="rpLive" type="checkbox"> If Volume Shadow Copy is unavailable, copy volumes as they are (the copy may be inconsistent)</label>
-            <div class="migrate-row"><button class="primary-button" id="rpJobSave" type="button">Save and start</button><button class="secondary-button" id="rpJobCancel" type="button">Cancel</button></div>
+            <div class="migrate-row"><button class="primary-button" id="rpJobSave" type="button">Save and start</button><button class="secondary-button" id="rdOpen" type="button" aria-haspopup="dialog">Estimate time, bandwidth and space…</button><button class="secondary-button" id="rpJobCancel" type="button">Cancel</button></div>
             <div class="migrate-inline-status" id="rpJobStatus" role="status" aria-live="polite"></div>
           </section>
           <div class="hidden" id="rpDetailsHome"><section class="rp-details" id="rpDetails" aria-labelledby="rpDetailsTitle">
@@ -2785,11 +2785,36 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
               <pre class="rp-log hidden" id="ttLog"></pre>
             </div>
             <div class="rp-subhead">Cut over</div>
-            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
+            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="jdOpen" type="button" aria-haspopup="dialog">DNS at cutover…</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
             <pre class="rp-log hidden" id="rpLog"></pre>
           </section></div>
           <div class="dock-bar rp-bar-dock" id="rpBar" aria-label="Details of the selected job"><div class="dock-row"><span class="dock-count" id="rpCount"></span><span class="migrate-inline-status dock-note" id="rpRunbookStatus" role="status" aria-live="polite"></span></div></div>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="jdDialog" aria-labelledby="jdTitle">
+            <div class="shortcuts-head"><h2 id="jdTitle">DNS at cutover</h2><button class="secondary-button" id="jdClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help">When the new server answers on another address after cutover or failover, its A record and the PTR records of its old and new address move on a Windows DNS server. Nothing changes until you approve the list; with Automatic on, the approved list is made at cutover only while DNS still holds what you approved. The old records are saved first and Roll back puts them back.</p>
+            <label class="vm-check"><input id="jdEnabled" type="checkbox"><span>Change DNS records when this server is cut over or failed over</span></label>
+            <div class="set-grid" id="jdFields">
+              <label class="vm-field">Windows DNS server<input id="jdServer" type="text" spellcheck="false" autocomplete="off" placeholder="dc01.example.com"></label>
+              <label class="vm-field">Server's DNS name<input id="jdHost" type="text" spellcheck="false" autocomplete="off" placeholder="app01"></label>
+              <label class="vm-field">Zone (blank if the name is full)<input id="jdZone" type="text" spellcheck="false" autocomplete="off" placeholder="example.com"></label>
+              <label class="vm-field">New address and subnet mask<input id="jdNew" type="text" spellcheck="false" autocomplete="off" placeholder="10.20.0.15 255.255.255.0"></label>
+              <label class="vm-field">Old address (blank looks it up)<input id="jdOld" type="text" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <label class="vm-check"><input id="jdAuto" type="checkbox" checked><span>Automatic: make the approved changes at cutover by themselves</span></label>
+            <div class="about-actions"><button class="secondary-button" id="jdSave" type="button">Save and read DNS</button></div>
+            <div id="jdPreview"></div>
+            <label class="vm-field">Type the job name to confirm<input id="jdTyped" type="text" spellcheck="false" autocomplete="off"></label>
+            <div class="fv-why" id="jdWhy"></div>
+            <div class="migrate-inline-status" id="jdStatus" role="status" aria-live="polite"></div>
+            <div class="about-actions"><button class="primary-button" id="jdApprove" type="button">Approve these changes</button><button class="secondary-button" id="jdApply" type="button">Make the changes now</button><button class="secondary-button" id="jdUndo" type="button">Put the old records back</button><button class="secondary-button" id="jdCancel" type="button">Cancel</button></div>
+          </div></dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="rdDialog" aria-labelledby="rdTitle">
+            <div class="shortcuts-head"><h2 id="rdTitle">Estimate before the job starts</h2><button class="secondary-button" id="rdClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help">Works out from the disks you ticked, the data their volumes use, the compression, schedule and bandwidth limits, and what other jobs measured on this console. Nothing is copied or changed.</p>
+            <div id="rdBox"></div>
+            <div class="about-actions"><button class="secondary-button" id="rdDone" type="button">Close</button></div>
+          </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rpCutForm" aria-labelledby="rpCutTitle">
             <div class="shortcuts-head"><h2 id="rpCutTitle">Cut over</h2><button class="secondary-button" id="rpCutClose" type="button">Close</button></div><div class="about-body">
             <p class="migrate-help">Cutover stops the listed services, takes the last snapshots, sends the last changes and checks every disk against its hashes. If any step fails, the services start again and replication carries on. Start the new machine once the job says Cut over.</p>
@@ -14726,6 +14751,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var stall=rpStallText(j);if(stall){add(/^No progress/.test(stall)?'Not moving':'Now',stall);}
     if(st.lastError){add(rpErrorEarlier(j)?'Earlier error':'Last error',st.lastError+(rpErrorEarlier(j)?' (the round now running is copying, so this no longer applies)':''));}
     if(st.logFolder){add('Log folder',st.logFolder+' on '+(a.name||a.address));}
+    jdAsk(rpDetail.agent,spec.id);add('DNS at cutover',jdFact(rpDetail.agent,spec.id));
     add('Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(spec.cutoverAt?'Scheduled for '+rpWhen(spec.cutoverAt):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts the server down after':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':''));
     var body=byId('rpDetailsDisks');body.textContent='';
     var syncing=st.state==='syncing'||st.state==='cutting-over';
@@ -15280,6 +15306,62 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var pl=rpLivePlan();if(pl){byId('rpCutShutdown').checked=pl.shutdown!==false;byId('rpCutRestart').checked=!!pl.restart;byId('rpCutSelf').checked=false;}rpCutLiveSync();
     actShow(byId('rpCutForm'),true);syncRpButtons();var c=byId({typed:'rpCutoverTyped',tick:'rpCutoverTypedTick'}[cfmStyle()]||'rpCutover');if(c&&c.offsetParent){c.focus();}else{byId('rpCutover').focus();}}
   byId('rpCutOpen').addEventListener('click',rpCutOpenForm);
+  // DNS at cutover and failover for agent jobs (rule 222): settings,
+  // the change list read from the DNS server, its approval by hash, making
+  // the changes and putting the old records back, in one window.
+  var jd={agent:'',job:'',name:'',entry:null};
+  function jdSettingsFromForm(){return {enabled:byId('jdEnabled').checked,server:trimText(byId('jdServer').value),hostName:trimText(byId('jdHost').value),zone:trimText(byId('jdZone').value),newAddress:trimText(byId('jdNew').value),oldAddress:trimText(byId('jdOld').value),auto:byId('jdAuto').checked};}
+  function jdFill(){var s=(jd.entry&&jd.entry.settings)||{};byId('jdEnabled').checked=!!s.enabled;byId('jdServer').value=s.server||'';byId('jdHost').value=s.hostName||'';byId('jdZone').value=s.zone||'';byId('jdNew').value=s.newAddress?ipMaskText(s.newAddress):'';byId('jdOld').value=s.oldAddress||'';byId('jdAuto').checked=s.auto!==false;}
+  function jdChangeText(c){return (c.op==='add'?'Add ':'Remove ')+c.type+' '+c.name+(c.zone?' in '+c.zone:'')+' to '+c.data;}
+  function jdRender(){
+    var e=jd.entry||{},st=e.status||{},s=e.settings||{},p=st.preview,box=byId('jdPreview');box.textContent='';
+    byId('jdTitle').textContent='DNS at cutover for '+(jd.name||'this job');
+    Array.prototype.forEach.call(byId('jdFields').querySelectorAll('input'),function(i){i.disabled=!byId('jdEnabled').checked;});byId('jdAuto').disabled=!byId('jdEnabled').checked;
+    if(st.state){box.appendChild(el('div','migrate-detail'+(st.state==='failed'?' warning':''),{done:'Done',failed:'Failed',waiting:'Waiting',running:'Changing now',skipped:'Not changed'}[st.state]+(st.at?' '+fmtWhen(st.at):'')+': '+(st.message||'')));}
+    if(p){
+      var head=el('div','vm-note',p.fqdn?(p.fqdn+': '+(p.old||'?')+' to '+(p.new||'?')):'');box.appendChild(head);
+      if(p.block){box.appendChild(el('div','migrate-detail warning','Nothing can change yet: '+p.block+'.'));}
+      var ul=el('ul','dr-assume');vmArr(p.changes).forEach(function(c){ul.appendChild(el('li','',jdChangeText(c)+(c.state&&c.state!=='pending'?' ('+c.state+')':'')));});if(vmArr(p.changes).length){box.appendChild(ul);}
+      vmArr(p.notes).forEach(function(n){box.appendChild(el('div','vm-note',n));});
+      box.appendChild(el('div','vm-note',s.approved&&s.approved===p.hash?'Approved'+(s.approvedAt?' '+fmtWhen(s.approvedAt):'')+(s.auto?': made by itself at cutover.':'.'):'Not approved yet.'));
+    }
+    var typedOk=cfmOk(byId('jdTyped'),jd.name),hasList=!!(p&&!p.block&&vmArr(p.changes).length&&p.hash);
+    var approved=!!(p&&s.approved===p.hash),undoable=!!(st.record&&!st.undone);
+    byId('jdApprove').disabled=!hasList||approved||!typedOk;byId('jdApply').disabled=!hasList||!typedOk;byId('jdUndo').disabled=!undoable||!typedOk;
+    byId('jdWhy').textContent=!s.enabled?'Turn DNS changes on, fill in the server and addresses, then Save and read DNS.':(!p?'Save and read DNS to see what would change.':(p.block?'':(!vmArr(p.changes).length&&!undoable?'Nothing to change: DNS already points at the new address.':(!typedOk?(cfmStyle()==='tick'?'Tick "I understand" to approve or make the changes.':'Type the job name to approve or make the changes.'):''))));
+  }
+  function jdLoad(cb){request('GET','/api/repl/jobdns?agent='+encodeURIComponent(jd.agent)+'&job='+encodeURIComponent(jd.job),null,function(err,data){if(!err){jd.entry=data.entry;}cb&&cb(err);});}
+  function jdPost(body,msg){body.agent=jd.agent;body.job=jd.job;vmSetStatus('jdStatus','Working…',false);request('POST','/api/repl/jobdns',body,function(err,data){if(err){vmSetStatus('jdStatus',err,true);jdLoad(jdRender);return;}jd.entry=data.entry;vmSetStatus('jdStatus',msg,false);jdRender();renderRpDetails();});}
+  function jdOpen(){
+    if(!rpDetail){return;}var j=rpJob(rpDetail.agent,rpDetail.id);if(!j){return;}
+    jd={agent:rpDetail.agent,job:rpDetail.id,name:j.spec.name,entry:null};byId('jdTyped').value='';vmSetStatus('jdStatus','',false);
+    jdLoad(function(err){if(err){vmSetStatus('jdStatus',err,true);}jdFill();if(!byId('jdHost').value){var a=rpAgent(rpDetail.agent)||{};byId('jdHost').value=(a.name||'').toLowerCase();}jdRender();});
+    actShow(byId('jdDialog'),true);
+  }
+  function jdFact(agent,job){var e=jdCache[agent+'|'+job];if(!e||!e.settings||!e.settings.enabled){return 'Not changed';}var st=e.status||{};return 'Moves '+(e.settings.hostName||'the name')+' to '+ipMaskText(e.settings.newAddress)+(e.settings.approved?(e.settings.auto?', approved, made at cutover':', approved'):', not approved yet')+(st.state?'. Last: '+(st.message||st.state):'');}
+  var jdCache={},jdAsked={};
+  function jdAsk(agent,job){var k=agent+'|'+job;if(jdAsked[k]&&Date.now()-jdAsked[k]<30000){return;}jdAsked[k]=Date.now();request('GET','/api/repl/jobdns?agent='+encodeURIComponent(agent)+'&job='+encodeURIComponent(job),null,function(err,data){if(!err&&data.entry){var before=JSON.stringify(jdCache[k]||null);jdCache[k]=data.entry;if(before!==JSON.stringify(data.entry)){renderRpDetails();}}});}
+  byId('jdOpen').addEventListener('click',jdOpen);
+  byId('jdClose').addEventListener('click',function(){actShow(byId('jdDialog'),false);});byId('jdCancel').addEventListener('click',function(){actShow(byId('jdDialog'),false);});
+  byId('jdEnabled').addEventListener('change',jdRender);
+  byId('jdTyped').addEventListener('input',jdRender);
+  cfmBox(byId('jdTyped'),{what:'I understand these DNS records change on the DNS server'});
+  byId('jdSave').addEventListener('click',function(){var body={action:'save',settings:jdSettingsFromForm()};vmSetStatus('jdStatus','Saving…',false);request('POST','/api/repl/jobdns',Object.assign({agent:jd.agent,job:jd.job},body),function(err,data){if(err){vmSetStatus('jdStatus',err,true);return;}jd.entry=data.entry;jdCache[jd.agent+'|'+jd.job]=data.entry;if(!body.settings.enabled){vmSetStatus('jdStatus','Saved. DNS is not changed for this job.',false);jdRender();renderRpDetails();return;}jdPost({action:'preview'},'Read from '+body.settings.server+'. Nothing was changed.');});});
+  byId('jdApprove').addEventListener('click',function(){var p=jd.entry&&jd.entry.status&&jd.entry.status.preview;if(!p){return;}cfmAsk({title:'Approve DNS changes',text:'Approve '+vmPlural(vmArr(p.changes).length,'DNS change')+' for '+jd.name+'? Nothing changes now.',button:'Approve'},function(){jdPost({action:'approve',hash:p.hash,confirm:cfmVal(byId('jdTyped'),jd.name)},'Approved.');});});
+  byId('jdApply').addEventListener('click',function(){var p=jd.entry&&jd.entry.status&&jd.entry.status.preview;if(!p){return;}cfmAsk({title:'Change DNS now',text:'Make '+vmPlural(vmArr(p.changes).length,'DNS change')+' on '+((jd.entry.settings||{}).server||'the DNS server')+' now? The old records are saved first.',button:'Make the changes'},function(){jdPost({action:'apply',hash:p.hash,confirm:cfmVal(byId('jdTyped'),jd.name)},'DNS changed.');});});
+  byId('jdUndo').addEventListener('click',function(){cfmAsk({title:'Put the old records back',text:'Put back the DNS records this job changed?',button:'Put them back'},function(){jdPost({action:'undo',confirm:cfmVal(byId('jdTyped'),jd.name)},'Old records put back.');});});
+  // The estimate before a job starts (rule 222), drawn as New migration's.
+  var rdState={busy:false,err:'',result:null,at:''};
+  function rdBody(){
+    var disks=Array.prototype.map.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){return i.getAttribute('data-rp-disk');});
+    var n=function(id){var v=Number(trimText(byId(id).value));return isFinite(v)&&v>0?Math.floor(v):0;};
+    var local=byId('rpTargetLocal').checked,raw=!local&&!!(rpReceiver&&!rpReceiver.folder&&vmArr(rpReceiver.disks).length);
+    return {agent:rpEditing&&rpEditing.agent,disks:disks,local:local,folder:local?trimText(byId('rpLocalFolder').value):'',compress:byId('rpCompress').checked,compressLevel:byId('rpCompressLevel').value,intervalMinutes:Number(byId('rpInterval').value)||0,fullReadAtCutover:byId('rpFullRead').checked,rawTarget:raw,
+      throttle:{limitMbps:n('rpLimit'),businessMbps:n('rpBusinessLimit'),businessStart:n('rpBusinessStart'),businessEnd:n('rpBusinessEnd')}};
+  }
+  function rdDraw(){var box=byId('rdBox');box.textContent='';drPanel(box,{id:'rdPanel',state:rdState,url:'/api/repl/dryrun',body:rdBody,redraw:rdDraw,unit:'disk',unitTitle:'Disk',detailsTitle:'Each disk',where:'the receiver',cutLabel:'Cutover (services stopped)',intro:'Asks the server for its disks; it copies nothing.'});}
+  byId('rdOpen').addEventListener('click',function(){if(!rpEditing){return;}rdState={busy:false,err:'',result:null,at:''};rdDraw();actShow(byId('rdDialog'),true);var run=byId('rdPanelRun');if(run){run.click();}});
+  byId('rdClose').addEventListener('click',function(){actShow(byId('rdDialog'),false);});byId('rdDone').addEventListener('click',function(){actShow(byId('rdDialog'),false);});
   byId('rpCutClose').addEventListener('click',function(){actShow(byId('rpCutForm'),false);});byId('rpCutCancel').addEventListener('click',function(){actShow(byId('rpCutForm'),false);});
   byId('rpCutover').addEventListener('click',function(){var n=rpJobName(),pl=rpLivePlan();
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked;
@@ -17286,20 +17368,20 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function drPanel(box,o){
     var d=o.state,wrap=el('div','dr-panel');wrap.id=o.id;
     var head=el('div','cx-preview-actions'),b=el('button','secondary-button',d.busy?'Estimating…':(d.result?'Estimate again':'Estimate time, bandwidth and space'));b.type='button';b.id=o.id+'Run';b.disabled=!!d.busy;head.appendChild(b);
-    var st=el('span','helper'+(d.err?' error':''),d.err||(d.result?'Estimated '+d.at+'. Nothing was copied or changed.':'Reads the inventory, this plan\'s settings and earlier copies; it copies nothing.'));head.appendChild(st);wrap.appendChild(head);
-    b.addEventListener('click',function(){d.busy=true;d.err='';b.disabled=true;b.textContent='Estimating…';request('POST','/api/plans/dryrun',o.body(),function(err,data){d.busy=false;if(err){d.err=err;}else{d.result=data.dryRun;d.at=fmtClock(new Date());}o.redraw();});});
+    var st=el('span','helper'+(d.err?' error':''),d.err||(d.result?'Estimated '+d.at+'. Nothing was copied or changed.':(o.intro||'Reads the inventory, this plan\'s settings and earlier copies; it copies nothing.')));head.appendChild(st);wrap.appendChild(head);
+    b.addEventListener('click',function(){d.busy=true;d.err='';b.disabled=true;b.textContent='Estimating…';request('POST',o.url||'/api/plans/dryrun',o.body(),function(err,data){d.busy=false;if(err){d.err=err;}else{d.result=data.dryRun;d.at=fmtClock(new Date());}o.redraw();});});
     var r=d.result;
     if(r){
       var tiles=el('div','dr-tiles'),tile=function(v,l,cls){var t=el('div','dr-tile'+(cls?' '+cls:''));t.appendChild(el('strong','',v));t.appendChild(el('span','',l));tiles.appendChild(t);};
-      tile(mpDuration(r.seedSeconds||0),'First copies, '+formatBytesShort(r.seedBytes||0)+', '+vmPlural(r.concurrency||1,'VM')+' at once');
+      tile(mpDuration(r.seedSeconds||0),'First copies, '+formatBytesShort(r.seedBytes||0)+', '+vmPlural(r.concurrency||1,o.unit||'VM')+' at once');
       tile(formatBytesShort(r.syncBytesPerDay||0)+' a day','Keeping copies in sync (about '+(Math.round((r.syncMbps||0)*10)/10)+' Mbps)');
-      tile(mpDuration(r.longestCutover||0),'Longest cutover (VM off)');
-      tile(formatBytesShort(r.copyNeed||0),r.copyFree<0?'Needed in the copy folder (free space not known)':'Needed of '+formatBytesShort(r.copyFree)+' free in the copy folder',r.copyOk?'':'bad');
+      tile(mpDuration(r.longestCutover||0),o.cutLabel||'Longest cutover (VM off)');
+      var where=o.where||'the copy folder';tile(formatBytesShort(r.copyNeed||0),r.copyFree<0?'Needed in '+where+' (free space not known)':'Needed of '+formatBytesShort(r.copyFree)+' free in '+where,r.copyOk?'':'bad');
       wrap.appendChild(tiles);
       wrap.appendChild(el('p','vm-note','Speed '+formatBytesShort(Math.round(r.rate||0))+'/s per copy, '+(r.rateMeasured?'measured from '+vmPlural(r.rateFrom,'earlier copy round'):'assumed (no earlier copies to measure)')+(r.limitMbps?', limited to '+r.limitMbps+' Mbps':'')+'.'));
       vmArr(r.warnings).forEach(function(w){wrap.appendChild(el('div','migrate-detail warning',w));});
-      var det=document.createElement('details');det.className='dr-details';keepOpen(det,o.id+':vms');det.appendChild(el('summary','','Each VM and datastore'));
-      var t=el('table','vm-table dr-table'),th=el('tr');['VM','Used','First copy','Change a day','Each sync','Cutover'].forEach(function(h){th.appendChild(el('th','',h));});var thead=el('thead');thead.appendChild(th);t.appendChild(thead);var tb=el('tbody');
+      var det=document.createElement('details');det.className='dr-details';keepOpen(det,o.id+':vms');det.appendChild(el('summary','',o.detailsTitle||'Each VM and datastore'));
+      var t=el('table','vm-table dr-table'),th=el('tr');[o.unitTitle||'VM','Used','First copy','Change a day','Each sync','Cutover'].forEach(function(h){th.appendChild(el('th','',h));});var thead=el('thead');thead.appendChild(th);t.appendChild(thead);var tb=el('tbody');
       vmArr(r.vms).forEach(function(v){var tr=el('tr');tr.appendChild(el('td','',v.name+(v.method==='offline'?' (copied at cutover)':'')));tr.appendChild(el('td','',formatBytesShort(v.usedBytes)));tr.appendChild(el('td','',v.seedSeconds?mpDuration(v.seedSeconds):'At cutover'));tr.appendChild(el('td','',formatBytesShort(v.changePerDay)+(v.changeMeasured?' (measured)':' (assumed)')));tr.appendChild(el('td','',v.syncSeconds?mpDuration(v.syncSeconds):''));tr.appendChild(el('td','',mpDuration(v.cutoverSeconds)));tb.appendChild(tr);});
       t.appendChild(tb);det.appendChild(t);
       vmArr(r.datastores).forEach(function(ds){det.appendChild(el('div','vm-note'+(ds.ok?'':' mp-err'),ds.name+': '+formatBytesShort(ds.free)+' free, copies grow it by up to '+formatBytesShort(ds.growth)+' while their snapshots exist, '+formatBytesShort(ds.reserve)+' kept free'));});

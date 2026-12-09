@@ -1,0 +1,234 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func jdTestSettings() jdSettings {
+	return jdSettings{Enabled: true, Server: "dc01.example.com", Zone: "Example.com.", HostName: "APP01", NewAddress: "10.20.0.15 255.255.255.0", Auto: true}
+}
+
+func TestJobDNSSettingsAreCheckedAndTidied(t *testing.T) {
+	s := jdTestSettings()
+	if err := jdCheck(&s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Zone != "example.com" || s.HostName != "app01" || s.NewAddress != "10.20.0.15/24" {
+		t.Fatalf("tidied %+v", s)
+	}
+	for _, bad := range []func(*jdSettings){
+		func(s *jdSettings) { s.Server = "" },
+		func(s *jdSettings) { s.HostName = "bad name" },
+		func(s *jdSettings) { s.Zone, s.HostName = "", "app01" },
+		func(s *jdSettings) { s.NewAddress = "10.20.0.300/24" },
+		func(s *jdSettings) { s.OldAddress = "not an address" },
+	} {
+		s := jdTestSettings()
+		bad(&s)
+		if jdCheck(&s) == nil {
+			t.Fatalf("accepted %+v", s)
+		}
+	}
+	off := jdSettings{}
+	if err := jdCheck(&off); err != nil {
+		t.Fatalf("settings that are off were refused: %v", err)
+	}
+}
+
+func TestJobDNSItemFindsNameZoneAndAddresses(t *testing.T) {
+	s := jdTestSettings()
+	jdCheck(&s)
+	e := jdEntry{Agent: "A1", Job: "J1", JobName: "APP01 job", Settings: s}
+	item, why := jdItem(e, "192.0.2.15")
+	if why != "" || item.Name != "app01" || item.Zone != "example.com" || item.Old != "192.0.2.15" || item.New != "10.20.0.15" || item.Key != "a1|j1" {
+		t.Fatalf("item %+v, %q", item, why)
+	}
+	if _, why := jdItem(e, ""); !strings.Contains(why, "old address") {
+		t.Fatalf("no old address gave %q", why)
+	}
+	if _, why := jdItem(e, "10.20.0.15"); !strings.Contains(why, "does not change") {
+		t.Fatalf("same address gave %q", why)
+	}
+	e.Settings.HostName, e.Settings.Zone = "app01.corp.example.com", ""
+	if item, _ := jdItem(e, "192.0.2.15"); item.Name != "app01" || item.Zone != "corp.example.com" {
+		t.Fatalf("a full name gave %+v", item)
+	}
+	if jdFQDN(s) != "app01.example.com" {
+		t.Fatalf("fqdn %q", jdFQDN(s))
+	}
+}
+
+func TestJobDNSAppliesOnlyAnApprovedUnchangedList(t *testing.T) {
+	item := cxDNSItem{Key: "a1|j1", Name: "app01", Zone: "example.com", Old: "192.0.2.15", New: "10.20.0.15"}
+	p := cxDNSPlan(item, cxDNSRead{ZoneFound: true, A: []string{"192.0.2.15"}})
+	if len(p.Changes) != 2 {
+		t.Fatalf("changes %+v", p.Changes)
+	}
+	s := jdTestSettings()
+	if apply, state, _ := jdDecide(s, p); apply || state != cxWaiting {
+		t.Fatal("an unapproved list was applied")
+	}
+	s.Approved = p.Hash
+	if apply, _, _ := jdDecide(s, p); !apply {
+		t.Fatal("the approved list was not applied")
+	}
+	s.Auto = false
+	if apply, _, why := jdDecide(s, p); apply || !strings.Contains(why, "approve") {
+		t.Fatal("a list was applied with Automatic off")
+	}
+	s.Auto = true
+	moved := cxDNSPlan(item, cxDNSRead{ZoneFound: true, A: []string{"192.0.2.15", "198.51.100.9"}, NewReverse: "0.20.10.in-addr.arpa", NewPtrName: "15"})
+	if apply, _, why := jdDecide(s, moved); apply || !strings.Contains(why, "other than what was approved") {
+		t.Fatalf("a changed list was applied (%q)", why)
+	}
+	done := cxDNSPlan(item, cxDNSRead{ZoneFound: true, A: []string{"10.20.0.15"}})
+	if _, state, _ := jdDecide(s, done); state != cxDone {
+		t.Fatalf("nothing to change gave %s", state)
+	}
+	blocked := cxDNSPlan(item, cxDNSRead{Error: "the DNS server did not answer"})
+	if apply, state, _ := jdDecide(s, blocked); apply || state != cxWaiting {
+		t.Fatal("a blocked list was applied")
+	}
+}
+
+func TestJobDNSStoreDropsTheApprovalWhenTheRecordsChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "job-dns.json")
+	store := newJDStore(path)
+	if _, err := store.SetSettings("A1", "J1", "APP01 job", jdTestSettings()); err != nil {
+		t.Fatal(err)
+	}
+	store.Approve("A1", "J1", "abc", time.Now())
+	same := jdTestSettings()
+	same.Auto = false
+	store.SetSettings("a1", "j1", "", same)
+	if got := store.Get("A1", "J1"); got.Settings.Approved != "abc" || got.JobName != "APP01 job" {
+		t.Fatalf("turning Automatic off dropped the approval: %+v", got)
+	}
+	moved := jdTestSettings()
+	moved.NewAddress = "10.20.0.16/24"
+	store.SetSettings("A1", "J1", "", moved)
+	if store.Get("A1", "J1").Settings.Approved != "" {
+		t.Fatal("a new address kept the old approval")
+	}
+	store.Change("A1", "J1", func(s *jdStatus) { s.State = cxRunning })
+	again := newJDStore(path)
+	if got := again.Get("A1", "J1"); got == nil || got.Status.State != cxFailed {
+		t.Fatalf("a change interrupted by a restart loaded as %+v", got)
+	}
+	again.Forget("A1", "J1")
+	if newJDStore(path).Get("A1", "J1") != nil {
+		t.Fatal("a deleted job's settings were kept")
+	}
+}
+
+func TestJobDNSRunsByItselfOnlyForJobsOntoNewMachinesDisks(t *testing.T) {
+	cut := time.Now()
+	e := jdEntry{Settings: jdTestSettings()}
+	v := replJobView{Spec: replJobSpec{Disks: []replDiskMap{{Source: "0", Target: "disk-1"}}}, Status: replJobStatus{State: replStateCutDone, CutoverAt: cut}}
+	if !jdDueAtCutover(e, v, false) {
+		t.Fatal("a cut-over job onto raw disks did not change DNS")
+	}
+	if jdDueAtCutover(e, v, true) {
+		t.Fatal("a live target move changed DNS outside its cutover")
+	}
+	e.Status.At = cut.Add(time.Minute)
+	if jdDueAtCutover(e, v, false) {
+		t.Fatal("DNS changed twice for one cutover")
+	}
+	e.Status.At = time.Time{}
+	v.Spec.Disks[0].Target = "APP01-disk0.vhdx"
+	if jdDueAtCutover(e, v, false) {
+		t.Fatal("a job to Hyper-V changed DNS before its VM started")
+	}
+}
+
+func TestLiveCutoverChangesDNSAndCarriesOnWhenItWaits(t *testing.T) {
+	plan := lcTestPlan()
+	plan.DNS = true
+	steps := lcSteps(plan)
+	ids := []string{}
+	for _, s := range steps {
+		ids = append(ids, s.ID)
+	}
+	if strings.Join(ids, ",") != "cutover,drives,shutdown,prepare,dns,restart" {
+		t.Fatalf("steps %v", ids)
+	}
+	var r lcRunner
+	r.Begin("a1", "j1", plan, time.Now())
+	f := &lcDNSFake{state: cxWaiting, detail: "Review and approve the DNS changes to make them."}
+	r.Run(f, func(string) {}, time.Now)
+	v := r.View()
+	if !v.Done || strings.Join(f.calls, ",") != "cutover,drives,shutdown,prepare,restart" || !f.asked {
+		t.Fatalf("view %+v calls %v", v, f.calls)
+	}
+	for _, s := range v.Steps {
+		if s.ID == "dns" && (s.State != "skipped" || !strings.Contains(s.Detail, "approve")) {
+			t.Fatalf("dns step %+v", s)
+		}
+	}
+}
+
+type lcDNSFake struct {
+	lcFake
+	state, detail string
+	asked         bool
+}
+
+func (f *lcDNSFake) DNS() (string, string) { f.asked = true; return f.state, f.detail }
+
+func TestJobEstimateUsesUsedDataCompressionAndLimits(t *testing.T) {
+	disks := []replDiskInfo{
+		{ID: "0", Size: 200 << 30, System: true, Volumes: []replVolumeInfo{{Mounts: []string{`C:\`}, Length: 199 << 30, Used: 60 << 30}, {Length: 500 << 20}}},
+		{ID: "1", Size: 1000 << 30, Volumes: []replVolumeInfo{{Mounts: []string{`D:\`}, Length: 1000 << 30}}},
+		{ID: "2", Size: 50 << 30},
+	}
+	got := rdDisksFrom(disks, []string{"0", "1"})
+	if len(got) != 2 || got[0].Used != 60<<30+500<<20 || got[1].Used != 0 {
+		t.Fatalf("disks %+v", got)
+	}
+	in := rdInput{Disks: got, Compress: true, IntervalMinutes: 15, Throttle: vmThrottleSchedule{LimitMbps: 100}}
+	r, err := rdEstimate(in, rdHistory{}, 500<<30, vmThrottleSchedule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SeedBytes != 60<<30+500<<20+1000<<30 {
+		t.Fatalf("seed bytes %d", r.SeedBytes)
+	}
+	// 100 Mbps after compression at 70%: about 17.9 MB of data a second.
+	lane := 100.0 * 1000 * 1000 / 8 / 0.7
+	if want := drSeconds(r.SeedBytes, lane); r.SeedSeconds < want-2 || r.SeedSeconds > want+2 {
+		t.Fatalf("seed seconds %d, want about %d", r.SeedSeconds, want)
+	}
+	if r.CopyOK || len(r.Warnings) == 0 || !strings.Contains(strings.Join(r.Warnings, " "), "receiver has") {
+		t.Fatalf("1 TB onto 500 GB was not warned: %+v", r.Warnings)
+	}
+	if !strings.Contains(strings.Join(r.Assumptions, " "), "update the agent") {
+		t.Fatal("a disk without used data was not said")
+	}
+	if r.LongestCutover <= int64(drShutdown/time.Second) {
+		t.Fatalf("cutover %d", r.LongestCutover)
+	}
+	// Measured history wins over assumptions.
+	h := rdHistoryFrom([]replJobView{{Spec: replJobSpec{Compress: true, IntervalMinutes: 60}, Status: replJobStatus{Rounds: 5, InitialCopyAt: time.Now(), LastDuration: 600, LastRead: 6 << 30, LastSent: 3 << 30, Disks: []replDiskStatus{{Size: 600 << 30}}}}})
+	if len(h.rates) != 1 || len(h.ratios) != 1 || len(h.change) != 1 {
+		t.Fatalf("history %+v", h)
+	}
+	r2, _ := rdEstimate(rdInput{Disks: []rdDisk{{ID: "0", Size: 100 << 30, Used: 40 << 30}}, Compress: true, RawTarget: true}, h, -1, vmThrottleSchedule{})
+	if !r2.RateMeasured || r2.CopyNeed != 100<<30 || !r2.CopyOK || !r2.VMs[0].ChangeMeasured {
+		t.Fatalf("measured estimate %+v", r2)
+	}
+	if _, err := rdEstimate(rdInput{}, rdHistory{}, -1, vmThrottleSchedule{}); err == nil {
+		t.Fatal("an estimate with no disks was made")
+	}
+}
+
+func TestAgentReportsTheDataItsVolumesUse(t *testing.T) {
+	disks := []replDiskInfo{{ID: "0", Volumes: []replVolumeInfo{{Mounts: []string{`C:\`}}, {Name: "recovery"}}}}
+	replNoteUsed(disks, func(mount string) (uint64, uint64, bool) { return 30 << 30, 100 << 30, true })
+	if disks[0].Volumes[0].Used != 70<<30 || disks[0].Volumes[1].Used != 0 {
+		t.Fatalf("used %+v", disks[0].Volumes)
+	}
+}

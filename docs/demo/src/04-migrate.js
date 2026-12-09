@@ -338,6 +338,23 @@ on('/api/repl/boothere',function(q){var d=q.data,cs=copies().filter(function(c){
  if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:''});}
  if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,blocks:['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.'],notes:[]}};return J(200,{ok:true});}
  return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});});
+/* DNS at cutover for agent jobs (rule 222): the demo reads a fictional DNS server and changes nothing real. */
+var JD={};
+on('/api/repl/jobdns',function(q){var d=q.data||{},a=q.method==='GET'?q.query.get('agent'):d.agent,j=q.method==='GET'?q.query.get('job'):d.job,k=a+'|'+j,e=JD[k]||{agent:a,job:j,settings:{auto:true},status:{}};
+ if(q.method==='GET'){return ok({entry:clone(e)});}
+ if(d.action==='save'){var s=d.settings||{};e.settings={enabled:!!s.enabled,server:s.server,hostName:(s.hostName||'').toLowerCase(),zone:(s.zone||'').toLowerCase(),newAddress:String(s.newAddress||'').replace(/\s+255\.255\.255\.0$/,'/24'),oldAddress:s.oldAddress||'',auto:!!s.auto,approved:''};e.status.preview=null;JD[k]=e;return ok({entry:clone(e)});}
+ if(d.action==='preview'){var s2=e.settings,n=s2.hostName.split('.')[0],z=s2.zone||s2.hostName.split('.').slice(1).join('.'),nw=String(s2.newAddress).split('/')[0],old=s2.oldAddress||'192.0.2.15';
+  e.status.preview={key:k,fqdn:n+'.'+z,old:old,new:nw,changes:[{op:'add',type:'A',zone:z,name:n,data:nw},{op:'remove',type:'A',zone:z,name:n,data:old}],notes:['No reverse zone holds '+nw+', so no PTR record is added for it.'],hash:'demo-'+nw};return ok({entry:clone(e)});}
+ if(d.action==='approve'){e.settings.approved=d.hash;e.settings.approvedAt=iso();return ok({entry:clone(e)});}
+ if(d.action==='apply'){e.status.state='done';e.status.at=iso();e.status.record='Replication\\DNS\\demo-dns.json';e.status.undone=false;e.status.message='Add A '+e.status.preview.changes[0].name+' to '+e.status.preview.new+'; remove A to '+e.status.preview.old+'.';return ok({entry:clone(e)});}
+ if(d.action==='undo'){e.status.undone=true;e.status.at=iso();e.status.message='Old records put back.';return ok({entry:clone(e)});}
+ return J(400,{error:'Unknown action.'});});
+/* The estimate before an agent job starts (rule 222): fictional disks, nothing copied. */
+on('/api/repl/dryrun',function(q){var d=q.data||{},ids=d.disks||[];if(!ids.length){return J(400,{ok:false,error:'Choose the disks to replicate first.'});}
+ var used=64424509440,lim=(d.throttle&&d.throttle.limitMbps)||0,rate=lim?Math.min(104857600,lim*125000/0.7):104857600;
+ var vms=ids.map(function(id){return {id:id,name:'Disk '+id,usedBytes:used,changePerDay:Math.round(used*0.03),changeMeasured:false,seedSeconds:Math.round(used/rate),syncSeconds:Math.round(used*0.03*(d.intervalMinutes||5)/1440/rate),cutoverSeconds:Math.round(used/314572800)};});
+ return ok({dryRun:{vms:vms,rate:rate,rateMeasured:false,rateFrom:0,limitMbps:lim,concurrency:1,seedBytes:used*ids.length,seedSeconds:Math.round(used*ids.length/rate),syncBytesPerDay:Math.round(used*ids.length*0.03),syncMbps:Math.round(used*ids.length*0.03*0.7*8/86400/1e4)/100,longestCutover:120+Math.round(used*ids.length/314572800),copyNeed:Math.round(used*ids.length*1.05)+ids.length*1073741824,copyFree:-1,copyOk:true,datastores:[],
+  assumptions:['No round of another job was measured on this console yet, so the server is taken to read about 100 MB a second. The first round measures it.','The server is taken to change 3% of its used data a day; its first rounds replace that with what changed.'],warnings:[]}});});
 /* Network now: synthetic adapter use that moves a little each poll, with a short history. */
 var NU={hist:[]};
 on('/api/netuse',function(q){var t=Date.now()/1000,i=Math.round(620e6+180e6*Math.sin(t/23)),o=Math.round(8e6+3e6*Math.sin(t/7));NU.hist.push({at:iso(),inBits:i,outBits:o});if(NU.hist.length>150){NU.hist.shift();}
