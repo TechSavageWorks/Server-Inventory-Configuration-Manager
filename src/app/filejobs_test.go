@@ -455,6 +455,17 @@ func TestFileJobDNSRetryKeepsTheOldAddress(t *testing.T) {
 	if err != nil || p.DNSNote != "" || len(p.DNS) != 2 {
 		t.Fatalf("retry preview %v %+v", err, p)
 	}
+	r.mu.Lock()
+	r.findLocked(saved.ID).Undo = &ffUndo{DNS: []cxDNSChange{{Op: "add", Type: "A", Zone: "example.com", Name: "fs01", Data: "10.0.20.11"}}}
+	r.mu.Unlock()
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if u := r.View()[0].Undo; u == nil || len(u.DNS) != 3 || u.DNS[2].Data != "10.0.20.11" || u.DNS[2].Op != "add" {
+		t.Fatalf("a retry must keep the first try's DNS undo: %+v", u)
+	}
 	fresh := ffTestJob()
 	fresh.Source = "fs01"
 	fresh.Failover = ffFailover{Name: "dns", DNSServer: "dc01"}

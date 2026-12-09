@@ -1492,8 +1492,14 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 			job.Undo = &ffUndo{}
 		}
 		for _, cr := range res.Created {
-			job.Undo.Shares = append(job.Undo.Shares, cr.DestName)
-			job.Undo.SharePaths = append(job.Undo.SharePaths, cr.DestPath)
+			known := false
+			for _, n := range job.Undo.Shares {
+				known = known || strings.EqualFold(n, cr.DestName)
+			}
+			if !known {
+				job.Undo.Shares = append(job.Undo.Shares, cr.DestName)
+				job.Undo.SharePaths = append(job.Undo.SharePaths, cr.DestPath)
+			}
 		}
 		r.saveLocked()
 	}
@@ -1568,12 +1574,16 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		}
 		alias, _ := answer["alias"].(string)
 		on, _ := answer["on"].(string)
-		r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn = alias, on })
+		if alias != "" {
+			r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn = alias, on })
+		}
 		return "The new server answers to " + alias + ". Restart it once users are off so the name is used everywhere.", nil
 	case "dns":
 		applied, err := r.engine.DNSApply(j.Failover.DNSServer, p.DNS)
 		undo := cxDNSUndo(applied)
-		r.undoChange(j.ID, func(u *ffUndo) { u.DNSServer, u.DNS = j.Failover.DNSServer, undo })
+		// A retry adds to what an earlier try changed: the newer changes
+		// are put back first.
+		r.undoChange(j.ID, func(u *ffUndo) { u.DNSServer, u.DNS = j.Failover.DNSServer, append(undo, u.DNS...) })
 		if err != nil {
 			return "", err
 		}
