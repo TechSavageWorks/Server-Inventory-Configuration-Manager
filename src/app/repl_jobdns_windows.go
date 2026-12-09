@@ -148,10 +148,11 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		a.jdAttachRollback(agent, job, file)
 	}
 	applied, err := a.cxApplyChanges(server, preview.Changes)
+	saveErr := error(nil)
 	if len(applied) > 0 {
 		record.Changes = append(append([]cxDNSChange{}, earlier...), applied...)
 		data, _ = json.MarshalIndent(record, "", "  ")
-		os.WriteFile(file, data, 0600)
+		saveErr = replWriteFileAtomic(file, data)
 	}
 	lines := []string{}
 	for _, c := range applied {
@@ -163,7 +164,12 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		p := *preview
 		p.Changes = applied
 		s.Preview, s.Record, s.Undone, s.At = &p, file, false, time.Now().UTC()
-		if err != nil && len(applied) == 0 {
+		if saveErr != nil {
+			// The record still holds the plan, not what was made: DNS is
+			// read again (with these settings) before any undo or apply.
+			s.Interrupted = true
+			s.State, s.Message = cxFailed, "The DNS changes were made but their record could not be saved: "+saveErr.Error()+". DNS is read again before anything else changes."
+		} else if err != nil && len(applied) == 0 {
 			// The answer was lost: which changes DNS made is not known
 			// until it is read again, before any undo or apply.
 			s.Interrupted = true
@@ -174,6 +180,9 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 			s.State, s.Message = cxDone, strings.Join(lines, "; ")+"."
 		}
 	})
+	if err == nil && saveErr != nil {
+		err = errors.New("the DNS changes were made but their record could not be saved: " + saveErr.Error())
+	}
 	if err != nil {
 		a.vmwareLog("DNS changes of %s on %s stopped: %v.", label, server, err)
 		return err
@@ -249,7 +258,7 @@ func (a *application) jdResolveInterrupted(agent, job string) error {
 	}
 	marked := jdReconcile(&record, previews[0].Changes)
 	data, _ = json.MarshalIndent(record, "", "  ")
-	if err := os.WriteFile(entry.Status.Record, data, 0600); err != nil {
+	if err := replWriteFileAtomic(entry.Status.Record, data); err != nil {
 		return errors.New("the record of the interrupted DNS change could not be saved: " + err.Error())
 	}
 	store.Change(agent, job, func(s *jdStatus) {
