@@ -7826,10 +7826,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var ffFilters={all:[],good:['insync'],busy:['seeding','syncing','checking','failingover','undoing'],warning:['new','paused','needspassword','failed','failoverfailed'],done:['failedover']};
   var ffStepState={todo:['To do',''],running:['Running',''],done:['Done',' good'],failed:['Failed',' danger'],skipped:['Skipped','']};
   function ffOpen(){ffLoad();if(!ff.timer){ff.timer=setInterval(function(){var p=byId('tabFiles');if(p&&p.classList.contains('active')){ffLoad();}},3000);}}
-  function ffLoad(){request('GET','/api/filejobs',null,function(err,data){var e=byId('ffError');e.textContent=err||'';e.classList.toggle('hidden',!err);if(err){return;}ff.state=data;ffRender();});}
+  function ffLoad(){request('GET','/api/filejobs',null,function(err,data){var e=byId('ffError'),le=!err&&data&&data.loadError||'';e.textContent=err||le;e.classList.toggle('hidden',!(err||le));if(err){return;}ff.state=data;ffRender();});}
   function ffJobs(){return vmArr(ff.state&&ff.state.jobs);}
   function ffJob(id){return ffJobs().filter(function(j){return j.id===id;})[0]||null;}
   function ffShort(n){return String(n||'').split('.')[0];}
+  // Same rule as Go's ffSameServer: a short name matches a full name whose first label it is; two full names match only when equal.
+  function ffSameServer(a,b){a=trimText(a).toLowerCase();b=trimText(b).toLowerCase();if(a===b){return true;}if(!a||!b){return false;}if((a.indexOf('.')>=0)===(b.indexOf('.')>=0)){return false;}return ffShort(a)===ffShort(b);}
   function ffThis(){return (ff.state&&ff.state.thisComputer)||'this computer';}
   function ffTargetName(j){return j.target||ffThis();}
   function ffChip(state){var s=ffStates[state]||[state||'',''];return el('span','mp-chip'+s[1],s[0]);}
@@ -8002,7 +8004,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ffWzSrcCurrent(){var wz=ff.wz;return !wz.sourceUser;}
   function ffWzWhy(){
     var wz=ff.wz;
-    if(wz.step===0){if(!trimText(wz.source)){return 'Type the old server\'s name.';}if(!wz.here&&!trimText(wz.target)){return 'Type the new server\'s name.';}if(!wz.here&&!trimText(wz.sourceUser)){return 'Type an account for the old server: the new server signs in to it.';}if(wz.sourceUser&&!wz.sourcePass&&!wz.held.source){return 'Type the old server\'s password.';}if(!wz.here&&wz.targetUser&&!wz.targetPass&&!wz.held.target){return 'Type the new server\'s password.';}if(!wz.here&&ffShort(wz.target).toLowerCase()===ffShort(wz.source).toLowerCase()){return 'The new server must be another computer.';}return '';}
+    if(wz.step===0){if(!trimText(wz.source)){return 'Type the old server\'s name.';}if(!wz.here&&!trimText(wz.target)){return 'Type the new server\'s name.';}if(!wz.here&&!trimText(wz.sourceUser)){return 'Type an account for the old server: the new server signs in to it.';}if(wz.sourceUser&&!wz.sourcePass&&!wz.held.source){return 'Type the old server\'s password.';}if(!wz.here&&wz.targetUser&&!wz.targetPass&&!wz.held.target){return 'Type the new server\'s password.';}if(!wz.here&&ffSameServer(wz.target,wz.source)){return 'The new server must be another computer.';}return '';}
     if(wz.step===1){if(wz.discovering){return 'Reading the old server\'s shares\u2026';}if(!ffWzPicked().length){return 'Tick at least one share or add a folder.';}return '';}
     if(wz.step===2){var bad=ffWzPicked().filter(function(c){return !/^[A-Za-z]:\\./.test(ffWzDest(c).path);})[0];if(bad){return 'Give '+bad.item.name+' a full folder path on the new server, such as D:\\Shares\\'+bad.item.name+'.';}var seen={},dup='';ffWzPicked().forEach(function(c){var n=ffWzDest(c).name.toLowerCase();if(n){if(seen[n]){dup=n;}seen[n]=1;}});if(dup){return 'Two folders are shared as '+dup+'.';}return '';}
     if(wz.step===3){var m=Number(wz.minutes);if(!(m>=1&&m<=1440)){return 'Copy every 1 to 1440 minutes.';}if(wz.fo.takeAddress&&!ipMaskParse(wz.fo.address)){return 'Type the old server\'s address with its mask, such as 10.0.0.11 / 255.255.255.0.';}if(wz.fo.name==='dns'&&wz.fo.takeAddress){return 'Taking the address already keeps the name working; leave DNS as it is.';}if(wz.fo.name==='dns'&&!trimText(wz.fo.dnsServer)){return 'Type the DNS server to change.';}return '';}

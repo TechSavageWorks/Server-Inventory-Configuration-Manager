@@ -732,6 +732,7 @@ type ffRunner struct {
 	remember  func(key, user, password string)
 	forget    func(key string)
 	loadError string
+	readOnly  bool // the unreadable jobs file could not be set aside
 }
 
 func newFFRunner(path string, engine ffEngine) *ffRunner {
@@ -758,7 +759,16 @@ func (r *ffRunner) load() {
 		Jobs []ffJob `json:"jobs"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		r.loadError = "The saved file replication jobs could not be read: " + err.Error()
+		// Never let the next save write over the jobs it holds (their
+		// ownership and Undo records): set the file aside under a name no
+		// save uses, and say where it is.
+		aside := strings.TrimSuffix(r.path, ".json") + ".unreadable-" + time.Now().UTC().Format("20060102-150405") + ".json"
+		if rerr := os.Rename(r.path, aside); rerr != nil {
+			r.loadError = "The saved folder replication jobs could not be read, and the file could not be set aside, so no job can be saved until it is fixed or removed: " + r.path + " (" + err.Error() + ")"
+			r.readOnly = true
+			return
+		}
+		r.loadError = "The saved folder replication jobs could not be read, so the list starts empty. The file was kept as " + aside + "; its failover and Undo records are in it."
 		return
 	}
 	r.jobs = file.Jobs
@@ -805,8 +815,15 @@ func ffRecheck(j ffJob) error {
 	return nil
 }
 
+// LoadError says why the saved jobs could not be read, if they could not.
+func (r *ffRunner) LoadError() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.loadError
+}
+
 func (r *ffRunner) saveLocked() {
-	if r.path == "" {
+	if r.path == "" || r.readOnly {
 		return
 	}
 	data, err := json.MarshalIndent(struct {
@@ -922,6 +939,9 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.readOnly {
+		return ffJob{}, errors.New(r.loadError)
+	}
 	for _, other := range r.jobs {
 		if other.ID != in.ID && strings.EqualFold(other.Name, in.Name) {
 			return ffJob{}, fmt.Errorf("A job named %s already exists.", in.Name)

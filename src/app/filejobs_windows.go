@@ -342,7 +342,7 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 		return
 	}
 	state := func() map[string]any {
-		return map[string]any{"ok": true, "jobs": r.View(), "thisComputer": a.computerNameForJobs()}
+		return map[string]any{"ok": true, "jobs": r.View(), "thisComputer": a.computerNameForJobs(), "loadError": r.LoadError()}
 	}
 	if request.Method == http.MethodGet {
 		writeJSON(response, http.StatusOK, state())

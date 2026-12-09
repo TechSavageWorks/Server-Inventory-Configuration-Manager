@@ -1271,3 +1271,29 @@ func TestFileJobChangedOutsideTheApplicationNeverRuns(t *testing.T) {
 		t.Fatalf("a changed job must not copy: %v", err)
 	}
 }
+
+func TestUnreadableFileJobsAreKeptAsideNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file-jobs.json")
+	bad := []byte(`{"jobs":[{"id":"x","undo":{` /* cut off */)
+	if err := os.WriteFile(path, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := newFFRunner(path, &ffFake{})
+	if e := r.LoadError(); !strings.Contains(e, "unreadable-") {
+		t.Fatalf("the load error must name the file kept aside: %q", e)
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, "file-jobs.unreadable-*.json"))
+	if len(matches) != 1 {
+		t.Fatalf("the unreadable file must be kept aside: %v", matches)
+	}
+	if kept, _ := os.ReadFile(matches[0]); string(kept) != string(bad) {
+		t.Fatal("the kept file must hold the original bytes")
+	}
+	if _, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := os.ReadFile(matches[0]); string(kept) != string(bad) {
+		t.Fatal("a new save must not touch the kept file")
+	}
+}
