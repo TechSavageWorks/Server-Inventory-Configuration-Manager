@@ -229,14 +229,28 @@ func TestTheConsoleKeepsACutoverTheNewMachineCannotReport(t *testing.T) {
 	}
 }
 
+func TestFailbackRestartThatCannotStartAnswersAnError(t *testing.T) {
+	// Codex on PR 729: the receiver answered ok before trying to restart, so
+	// Finish closed the record even when wpeutil failed. It now answers the
+	// failure, and Finish keeps the record to try again.
+	ctx := context.Background()
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: t.TempDir(), Restart: func() error { return errors.New("wpeutil was not found") }}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	address := "127.0.0.1:" + strconv.Itoa(receiver.Port())
+	err = vmReceiverRestart(ctx, address, receiver.Thumbprint(), receiver.Code())
+	if err == nil || !strings.Contains(err.Error(), "could not restart") {
+		t.Fatalf("restart that failed = %v, want its error", err)
+	}
+}
+
 func TestFailbackMediaRestartsOnlyWhenAskedAndNoCopyIsOpen(t *testing.T) {
 	// Codex on PR 729: the failback left the original in Windows PE. Its
 	// receiver now restarts into the computer's own disks when the console
 	// finishes the failback, never while a copy is open, and only on
 	// failback media.
-	old := vmReceiverRestartDelay
-	vmReceiverRestartDelay = 0
-	defer func() { vmReceiverRestartDelay = old }()
 	ctx := context.Background()
 	plain, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: t.TempDir()}, nil)
 	if err != nil {
