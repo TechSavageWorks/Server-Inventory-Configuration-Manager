@@ -7887,7 +7887,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       add('check','Check',busy||fo,busy?'A step runs for this job now.':'The job has failed over.');
       if(j.paused){add('resume','Resume',fo,'The job has failed over.');}else{add('pause','Pause',fo||j.state==='failingover'||j.state==='undoing','The job has failed over.');}
       if(busy){add('stop','Stop',j.activity.kind==='failover'||j.activity.kind==='undo','A failover or undo is never stopped part way.');}
-      add('failover','Fail over\u2026',busy||fo||!ffSynced(j),busy?'A step runs for this job now.':(fo?'The job has already failed over.':'Copy the folders at least once first.'));
+      add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026',busy||j.state==='failedover'||!ffSynced(j),busy?'A step runs for this job now.':(j.state==='failedover'?'The job has already failed over.':'Copy the folders at least once first.'));
       if(fo||j.undo){add('undo','Undo failover\u2026',busy||!j.undo,busy?'A step runs for this job now.':'Nothing to undo.');}
       add('edit','Change\u2026',busy||fo,busy?'A step runs for this job now.':'Undo the failover to change the job.');
       add('passwords','Type passwords\u2026',false);

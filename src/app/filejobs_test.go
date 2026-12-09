@@ -529,6 +529,21 @@ func TestFileJobOfflineFailoverNamesIncompleteFolders(t *testing.T) {
 	if q, _ := r.Preview(saved.ID, true); q.Hash == p.Hash {
 		t.Fatal("approving a list of incomplete folders must not approve another")
 	}
+	// A copy that runs after the preview and leaves a folder part copied
+	// voids the approval, even though the cached preview is unchanged.
+	q, _ := r.Preview(saved.ID, true)
+	r.mu.Lock()
+	j.Items[0].Status = "failed"
+	r.mu.Unlock()
+	if err := r.StartFailover(saved.ID, q.Hash, "FS01", nil); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("failover must recheck the job against the approved list: %v", err)
+	}
+	r.mu.Lock()
+	busy := r.active[saved.ID] != nil
+	r.mu.Unlock()
+	if busy {
+		t.Fatal("a refused failover must leave the job idle")
+	}
 }
 
 func TestFileJobHeldSourcePasswordOnlyForTheSameServerAndUser(t *testing.T) {

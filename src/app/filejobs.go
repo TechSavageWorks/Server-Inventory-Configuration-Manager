@@ -1399,6 +1399,15 @@ func (r *ffRunner) StartFailover(id, hash, confirm string, onDone func()) error 
 	if err != nil {
 		return err
 	}
+	// A copy that ran since the preview can change what the job holds (a
+	// folder left part copied): the approval covers only the job as it was.
+	if ffFailoverHash(j, p.SourceDown, p.DNS) != hash {
+		r.end(id)
+		r.mu.Lock()
+		delete(r.previews, id)
+		r.mu.Unlock()
+		return errors.New("The job changed since the preview. Show the failover steps again.")
+	}
 	r.mu.Lock()
 	job := r.findLocked(id)
 	job.Steps, job.StepsKind, job.FailoverError = append([]ffStep(nil), p.Steps...), "failover", ""
