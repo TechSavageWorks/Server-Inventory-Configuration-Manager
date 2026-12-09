@@ -2970,6 +2970,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <div class="migrate-row"><button class="primary-button" type="button" id="hbRbGo">Mark as done</button><button class="secondary-button" type="button" id="hbRbCancel">Cancel</button><span class="as-why" id="hbRbWhy" role="status"></span></div>
   </div>
 </dialog>
+<dialog class="shortcuts-dialog pt-dialog act-dialog" id="sdDialog" aria-labelledby="sdTitle">
+  <div class="shortcuts-head"><h2 id="sdTitle">Start from a restored copy</h2><button class="secondary-button" id="sdClose" type="button">Close</button></div>
+  <div class="about-body">
+    <div class="helper" id="sdIntro"></div>
+    <div class="sd-list" id="sdList"></div>
+    <label class="vm-field hidden" id="sdConfirmField">Type the VM's name to start<input id="sdConfirm" type="text" autocomplete="off" spellcheck="false"></label>
+    <div class="about-actions"><button class="secondary-button" id="sdCheck" type="button">Check the files</button><button class="primary-button" id="sdStart" type="button">Start from these copies</button></div>
+    <div class="helper pt-why" id="sdWhy" role="status" aria-live="polite"></div>
+  </div>
+</dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="plDialog" aria-labelledby="plTitle">
   <div class="shortcuts-head"><h2 id="plTitle">Where it starts</h2><button class="secondary-button" id="plClose" type="button">Close</button></div>
   <div class="about-body">
@@ -11912,6 +11922,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(v.diagStep){return dpWorkOf(v.diagStep==='watch'?'Boot test':'Checking',mpDiagStep[v.diagStep]||'Checking',0);}
     var rb=v.rolledBack;if(rb&&rb.step){return dpWorkOf(rb.step==='delete'||(rb.step==='again'&&!mpTime(rb.deleted)&&rb.newId)?'Deleting the new VM':'Checking copies',mpRbBusyText(rb,v.name),rb.percent);}
     var lo=v.leftover;if(lo&&lo.step){return dpWorkOf({check:'Checking the host',delete:'Removing the VM',copies:'Checking copies'}[lo.step]||'Cleaning up',loStepText[lo.step]||'Cleaning up…',lo.step==='copies'?lo.percent:0);}
+    var sdr=v.seed;if(sdr&&sdr.running){return dpWorkOf('Restored copy',sdPhaseText(sdr),sdr.percent,{bits:verifyBits(sdr.bytes,sdr.totalBytes,sdr.bytesPerSecond,sdr.secondsLeft)});}
     var vf=v.verify;if(vf&&vf.running){return dpWorkOf('Verifying','Verifying the copy',vf.percent,{verify:true,bits:verifyBits(vf.bytes,vf.totalBytes,vf.bytesPerSecond,vf.secondsLeft)});}
     if(v.ha&&v.ha.state==='running'){return dpWorkOf('Adding to cluster','Making '+v.name+' highly available in its failover cluster',0);}
     if(v.state==='done'||v.state==='cutover'){
@@ -18484,6 +18495,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ptChosenPoint(){var f=ptVM();if(!f){return null;}var ps=vmArr(f.vm.points);for(var i=0;i<ps.length;i++){if(ps[i].at===pt.chosen){return ps[i];}}return null;}
   function ptClose(){var d=byId('ptDialog');if(d.close){d.close();}else{d.removeAttribute('open');}}
   byId('ptClose').addEventListener('click',ptClose);
+  byId('sdClose').addEventListener('click',function(){actShow(byId('sdDialog'),false);sd=null;});
+  byId('sdCheck').addEventListener('click',function(){if(sd){sdLoad(sdPicks());}});
+  byId('sdStart').addEventListener('click',sdStart);
+  byId('sdConfirm').addEventListener('input',sdButtons);
+  byId('sdDialog').addEventListener('close',function(){sd=null;});
   byId('plClose').addEventListener('click',function(){var d=byId('plDialog');if(d.close){d.close();}else{d.removeAttribute('open');}});
   byId('szClose').addEventListener('click',szClose);byId('dmClose').addEventListener('click',dmClose);byId('dmApply').addEventListener('click',dmApply);byId('dmSuggest').addEventListener('click',function(){dmFill(true);});byId('szSave').addEventListener('click',szSave);byId('szSame').addEventListener('click',function(){szFill(null);szCheck();});
   ['szMemory','szCpus'].forEach(function(id){byId(id).addEventListener('input',szCheck);});byId('szDynamic').addEventListener('change',function(){szDynSync();szCheck();});['szMin','szMax'].forEach(function(id){byId(id).addEventListener('input',szCheck);});byId('plCheck').addEventListener('click',plRead);byId('plSave').addEventListener('click',plSave);
@@ -18884,6 +18900,76 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('ovClose').addEventListener('click',ovClose);
   byId('ovSave').addEventListener('click',function(){ovSave(false);});
   byId('ovReset').addEventListener('click',function(){ovSave(true);});
+  // Start from a restored copy (movebatch_seed.go, rule 222): before a VM's
+  // first copy, each disk can start from a restored copy already on the
+  // Hyper-V host, so the first round sends only what differs.
+  var sd=null;
+  function sdOpen(planId,vmId){
+    var plan=null,v=null;vmArr((mpState||{}).plans).forEach(function(p){if(p.id===planId){plan=p;vmArr(p.vms).forEach(function(x){if(x.id===vmId){v=x;}});}});
+    if(!plan||!v){return;}
+    var remote=!!(plan.settings&&plan.settings.remoteHost);
+    sd={plan:planId,vm:vmId,name:v.name,remote:remote,host:remote?(plan.settings.node||plan.settings.remoteHost):'',disks:[],picks:{},checks:{},busy:true,checked:''};
+    var d=byId('sdDialog'),c=byId('sdConfirm');cfmBox(c,{field:byId('sdConfirmField'),what:function(n){return 'I understand '+n+'\'s copies start from these files'+(sdAnyInPlace()?', and files used as they are are moved into the copy folder':'');}});c.value='';
+    sdRender();actShow(d,true);byId('sdClose').focus();sdLoad([]);
+  }
+  function sdAnyInPlace(){if(!sd){return false;}return Object.keys(sd.picks).some(function(k){return sd.picks[k].inPlace;});}
+  function sdPicks(){var out=[];sd.disks.forEach(function(dk){var p=sd.picks[dk.index];if(p&&trimText(p.from)){out.push({index:dk.index,from:trimText(p.from),inPlace:!!p.inPlace});}});return out;}
+  function sdSig(){return JSON.stringify(sdPicks());}
+  function sdLoad(picks){
+    sd.busy=true;sdRender();byId('sdWhy').textContent=picks.length?'Checking the files…':'Reading '+sd.name+'\'s disks…';
+    request('POST','/api/plans',{action:'seedCheck',id:sd.plan,vmIds:[sd.vm],seeds:picks},function(err,data){
+      if(!sd){return;}sd.busy=false;
+      if(err){byId('sdWhy').textContent=err;sdRender();return;}
+      if(!picks.length){sd.disks=vmArr(data.disks);}
+      sd.checks={};vmArr(data.checks).forEach(function(c,i){var p=picks[i];if(p){sd.checks[p.index]=c;}});
+      sd.checked=picks.length?JSON.stringify(picks):'';
+      var bad=vmArr(data.checks).filter(function(c){return !c.ok;}).length;
+      byId('sdWhy').textContent=picks.length?(bad?bad+' of '+picks.length+' files cannot be used yet; see why under each disk.':'The files can be used. Start when ready.'):'';
+      sdRender();});
+  }
+  function sdRender(){
+    if(!sd){return;}
+    byId('sdTitle').textContent='Start '+sd.name+' from a restored copy';
+    byId('sdIntro').textContent='Point each disk at a copy restored on '+(sd.remote?sd.host:'this Hyper-V host')+' (from a backup, or a disk shipped by hand). The first sync reads '+sd.name+' and sends only what differs. Leave a disk empty to copy it in full.';
+    var list=byId('sdList');list.textContent='';
+    if(!sd.disks.length&&sd.busy){list.appendChild(el('div','helper','Reading the disks…'));}
+    sd.disks.forEach(function(dk){
+      var p=sd.picks[dk.index]||(sd.picks[dk.index]={from:'',inPlace:true}),c=sd.checks[dk.index],box=el('div','sd-disk');box.setAttribute('data-sd-disk',String(dk.index));
+      box.appendChild(el('strong','',(dk.label||('Disk '+(dk.index+1)))+' \u00b7 '+formatBytesShort(dk.size)));
+      var f=el('label','vm-field',sd.remote?'Restored copy (path on '+sd.host+')':'Restored copy'),inp=el('input');inp.type='text';inp.value=p.from;inp.spellcheck=false;inp.placeholder='D:\\Restore\\'+sd.name+'.vhdx';inp.setAttribute('aria-label','Restored copy for '+(dk.label||('disk '+(dk.index+1))));inp.setAttribute('data-sd-from',String(dk.index));inp.disabled=sd.busy;
+      inp.addEventListener('input',function(){p.from=inp.value;sdButtons();});f.appendChild(inp);box.appendChild(f);
+      if(sd.remote){pathBrowse(inp,{remote:function(){return sd.host;},title:'Choose the folder of the restored copy'});}else{pathBrowse(inp,{kind:'file',filter:'disk',title:'Choose the restored copy'});}
+      var how=el('div','sd-how');[[true,'Use the file itself (no extra space)','The file is moved into the copy folder and becomes the copy. Only a VHDX on the same drive can be used this way.'],[false,'Copy it (keeps the restored file)','The file is read into a new copy. It needs free space for the data in it.']].forEach(function(o){var l=el('label','vm-check'),r=el('input');r.type='radio';r.name='sdHow'+dk.index;r.checked=p.inPlace===o[0];r.disabled=sd.busy||(o[0]&&c&&c.ok&&!c.canInPlace);r.setAttribute('data-sd-inplace',o[0]?'1':'0');l.title=o[2];r.addEventListener('change',function(){p.inPlace=o[0];sdButtons();});l.appendChild(r);l.appendChild(el('span','',o[1]));how.appendChild(l);});
+      box.appendChild(how);
+      if(c){var bits=[];if(c.formatName){bits.push(c.formatName+(c.variant?' ('+c.variant+')':''));}if(c.virtualSize){bits.push(formatBytesShort(c.virtualSize)+' disk');}if(c.dataBytes){bits.push(formatBytesShort(c.dataBytes)+' in use');}if(bits.length){box.appendChild(el('div','mp-notes',bits.join(' \u00b7 ')));}
+        vmArr(c.problems).forEach(function(t){box.appendChild(el('div','mp-why',t));});vmArr(c.notes).forEach(function(t){box.appendChild(el('div','mp-notes',t));});
+        if(c.ok&&!c.canInPlace&&c.inPlaceWhy){box.appendChild(el('div','mp-notes','Used as a copy: '+c.inPlaceWhy));if(p.inPlace){p.inPlace=false;}}}
+      list.appendChild(box);});
+    sdButtons();
+  }
+  function sdButtons(){
+    if(!sd){return;}var picks=sdPicks(),checkedNow=picks.length&&sd.checked===JSON.stringify(picks),allOk=checkedNow&&picks.every(function(x){var c=sd.checks[x.index];return c&&c.ok&&(!x.inPlace||c.canInPlace);});
+    var c=byId('sdConfirm'),ok=cfmOk(c,sd.name,sdSig());
+    byId('sdCheck').disabled=sd.busy||!picks.length;
+    var st=byId('sdStart');st.disabled=sd.busy||!allOk||!ok;
+    offWhy(st,sd.busy?'Wait for the check to finish':(!picks.length?'Choose a restored copy for at least one disk':(!checkedNow?'Check the files first':(!allOk?'One of the files cannot be used; see why under its disk':(!ok?'Confirm first':'')))));
+  }
+  function sdStart(){
+    var picks=sdPicks();if(!sd||!picks.length){return;}var c=byId('sdConfirm');if(!cfmOk(c,sd.name,sdSig())){return;}
+    cfmAsk({title:'Start '+sd.name+' from restored copies?',text:[picks.length+' of '+sd.disks.length+' disks start from the chosen files. The first sync then sends only what differs.'],button:'Start'},function(){
+      sd.busy=true;sdRender();byId('sdWhy').textContent='Starting…';
+      request('POST','/api/plans',{action:'seed',id:sd.plan,vmIds:[sd.vm],seeds:picks,confirm:cfmVal(c,sd.name)},function(err){
+        if(!sd){return;}sd.busy=false;if(err){byId('sdWhy').textContent=err;sdRender();return;}
+        actShow(byId('sdDialog'),false);sd=null;if(typeof mpLoad==='function'){mpLoad();}});});
+  }
+  function mpSeedBox(v){
+    var s=v.seed,box=el('div','mp-verify');box.setAttribute('data-mp-seed-box',v.id);
+    if(s.running){var pct=Math.max(0,Math.min(100,s.percent||0)),bar=el('div','mp-bar active'),fill=el('span','mp-bar-fill');fill.style.width=pct+'%';bar.appendChild(fill);bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-label',v.name+' restored copy');
+      box.appendChild(el('div','mp-phase',sdPhaseText(s)+': '+pct+'%'));box.appendChild(bar);box.appendChild(el('div','mp-progress-text',verifyBits(s.bytes,s.totalBytes,s.bytesPerSecond,s.secondsLeft).join(' \u00b7 ')));
+      var st=el('button','link-button','Stop');st.type='button';st.setAttribute('data-mp-seedstop',v.id);st.title='Stops; the disk it was on is put back as it was';box.appendChild(st);return box;}
+    box.appendChild(el('div',s.passed?'mp-notes':'mp-why',s.summary||''));return box;
+  }
+  function sdPhaseText(s){var n=vmArr(s.disks).length,d=s.disk?(' (disk '+s.disk+(n>1?' of '+n:'')+')'):'';return (s.phase==='copy'?'Reading the restored copy':'Checking the restored copy')+d;}
   function plOpen(planId,vmId){
     var plan=null,v=null;vmArr((mpState||{}).plans).forEach(function(p){if(p.id===planId){plan=p;vmArr(p.vms).forEach(function(x){if(x.id===vmId){v=x;}});}});
     pl={plan:planId,vm:vmId,name:v?v.name:'',data:v&&v.placement||null,chosen:v&&v.node||'',busy:false};
@@ -18962,6 +19048,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var hasFix=vmArr((vmwareState()||{}).fixups).some(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();});
     vmArr(v.notes).filter(function(n){return !fixStartedNote.test(n)&&!(hasFix&&fixNoAccountNote.test(n))&&!(v.oldVM&&mpOldVMNote(n))&&!/^CLUSTER-ROLE-/.test(n);}).slice(-2).forEach(function(n){td.appendChild(el('div','mp-notes',tcPlain(n)));});
     if(v.verify){td.appendChild(mpVerifyBox(v));}
+    if(v.seed){td.appendChild(mpSeedBox(v));}
     if(v.state==='done'&&v.oldVM){td.appendChild(mpOldVMBox(v));}
     if(v.state==='done'&&v.hyperVId&&((mpPlanOfVM(v)||{}).settings||{}).cluster){td.appendChild(mpHABox(v,mpPlanOfVM(v)));}
     if(v.state==='done'){if(!vmFixupStatus(td,v.name)){mpFixupUnknown(td,v,mpPlanOfVM(v));}var cxb=cxStatusBox(td,v.name,(mpState||{}).cutovers);if(cxb){td.appendChild(cxb);}td.appendChild(rbSlot(v.name));}
@@ -18969,6 +19056,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(v.state==='ready'&&!mpTime(v.cutoverAt)){var t=el('button','secondary-button','Test');t.type='button';t.setAttribute('data-mp-test',v.id);t.title='Start '+v.name+'-TEST on differencing disks with its network '+(((mpPlanOfVM(v)||{}).settings||{}).testSwitch?'on '+mpPlanOfVM(v).settings.testSwitch:'disconnected');actions.appendChild(t);}
     if(v.test){var e=el('button','secondary-button','End test');e.type='button';e.setAttribute('data-mp-endtest',v.id);actions.appendChild(e);}
     if(v.seeded&&v.state!=='done'&&v.state!=='copying'&&v.state!=='cutting'&&!(v.verify&&v.verify.running)){var vf=el('button','secondary-button','Verify copy');vf.type='button';vf.setAttribute('data-mp-verify',v.id);vf.title='Reads every chunk of '+v.name+'\'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of '+v.name+' wait until it ends';actions.appendChild(vf);}
+    if(!v.seeded&&!v.test&&(v.state==='ready'||v.state==='failed'||v.state==='waiting')&&!(v.seed&&v.seed.running)&&!(v.verify&&v.verify.running)){var sdb=el('button','secondary-button','Start from a restored copy\u2026');sdb.type='button';sdb.setAttribute('data-mp-seed',v.id);sdb.setAttribute('aria-haspopup','dialog');sdb.title='Uses a copy of '+v.name+' already restored on the Hyper-V host (from a backup, or a disk shipped by hand), so its first copy sends only what changed instead of the whole disk';actions.appendChild(sdb);}
     if(v.state!=='done'&&v.state!=='cutting'){var held0=pp0.paused||v.paused,pz=el('button','secondary-button',held0?'Resume':'Pause');pz.type='button';pz.setAttribute(held0?'data-mp-resumevm':'data-mp-pausevm',v.id);pz.title=held0?'Carries on with '+v.name+' only; the rest of the plan is left as it is':'Holds syncs and any scheduled cutover of '+v.name+' only; the rest of the plan carries on';actions.appendChild(pz);}
     if(v.seeded&&v.method!=='offline'&&(v.state==='ready'||v.state==='failed')&&!v.test&&!mpRolledBack(v)&&!v.leftover){var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.title='Copies the changes of '+v.name+' now'+(pp0.paused||v.paused?' (it is paused: resume it first)':'');sn.disabled=!!(pp0.paused||v.paused);actions.appendChild(sn);}
     mpConsoleButtons(actions,v);
@@ -19678,6 +19766,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         paragraphs:[rname+' is resumed by itself (the rest of the plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
         body:{action:'resumeCutover',id:p.id,vmIds:[rid]},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});return;}
     var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({title:ov.textContent+'?',text:['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},'mpStatus',function(){ov.disabled=false;});});return;}
+    var sdo=e.target.closest('[data-mp-seed]');if(sdo){sdOpen(p.id,sdo.getAttribute('data-mp-seed'));return;}
+    var sds=e.target.closest('[data-mp-seedstop]');if(sds){mpPost({action:'stopSeed',id:p.id,vmIds:[sds.getAttribute('data-mp-seedstop')]},'mpStatus');return;}
     var vf=e.target.closest('[data-mp-verify]');if(vf){vmSetStatus('mpStatus','Verifying the copy...',false);mpPost({action:'verify',id:p.id,vmIds:[vf.getAttribute('data-mp-verify')]},'mpStatus');return;}
     var vs=e.target.closest('[data-mp-verifystop]');if(vs){mpPost({action:'stopVerify',id:p.id,vmIds:[vs.getAttribute('data-mp-verifystop')]},'mpStatus');return;}
     var vr=e.target.closest('[data-mp-verifyreport]');if(vr){request('POST','/api/open',{kind:'planverify'+(vr.getAttribute('data-mp-verifyformat')||'')+':'+p.id+'|'+vr.getAttribute('data-mp-verifyreport')},function(err){vmSetStatus('mpStatus',err?'The report could not be opened: '+err:'The verification report opened.',!!err);});return;}

@@ -51,10 +51,14 @@ type vmCopyState struct {
 	// Writer names the sender (a replication job's ID) whose rounds last
 	// wrote the copy through a receiver, so the receiver can trust its own
 	// record when that sender asks to compare again (vmReceiverTrustsRecord).
-	Writer   string    `json:"writer,omitempty"`
-	Complete bool      `json:"complete"`
-	Verified bool      `json:"verified"`
-	Updated  time.Time `json:"updated"`
+	Writer string `json:"writer,omitempty"`
+	// Seed says the copy started from a restored copy already on this side
+	// (vmseed.go): its hashes are what that file holds, and the first round
+	// that opens it adopts its source and sends only chunks that differ.
+	Seed     *vmSeedOrigin `json:"seed,omitempty"`
+	Complete bool          `json:"complete"`
+	Verified bool          `json:"verified"`
+	Updated  time.Time     `json:"updated"`
 }
 
 type vmCopyProgress struct {
@@ -341,6 +345,12 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	_, targetErr := os.Stat(target)
 	switch {
 	case targetErr == nil && stateErr == nil:
+		rehash := false
+		if vmIsSeedRecord(state) {
+			if rehash, err = vmSeedAdoptSource(state, source, size, chunkSize); err != nil {
+				return nil, false, err
+			}
+		}
 		if state.Size != size || state.ChunkSize != chunkSize {
 			return nil, false, fmt.Errorf("%s was copied from a %s disk; this source is %s. Choose a new target file", target, vmFormatBytes(state.Size), vmFormatBytes(size))
 		}
@@ -354,6 +364,18 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 		if disk.Size() != size {
 			disk.Close()
 			return nil, false, fmt.Errorf("%s does not match its copy record", target)
+		}
+		if rehash {
+			if err := vmRescanHashes(context.Background(), disk, state, nil); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
+		}
+		if state.Seed != nil && state.Passes == 0 {
+			if err := saveVMCopyState(state); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
 		}
 		s.disk, s.state = disk, state
 		if err := s.startPoints(state); err != nil {
