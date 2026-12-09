@@ -53,7 +53,12 @@ func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, err
 	}
 	old := ""
 	if entry.Settings.OldAddress == "" {
-		old = jdLookupOld(jdFQDN(entry.Settings), cxBareIP(entry.Settings.NewAddress))
+		if entry.Status.Record != "" && !entry.Status.Undone && entry.Status.OldResolved != "" {
+			old = entry.Status.OldResolved
+		} else if old = jdLookupOld(jdFQDN(entry.Settings), cxBareIP(entry.Settings.NewAddress)); old != "" {
+			found := old
+			store.Change(agent, job, func(s *jdStatus) { s.OldResolved = found })
+		}
 	}
 	item, why := jdItem(*entry, old)
 	if why != "" {
@@ -98,7 +103,10 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	file := filepath.Join(folder, safeName(label)+"-"+time.Now().Format("20060102-150405")+"-dns.json")
 	// Changes an earlier apply made and nobody put back stay in this record,
 	// so a retry after a partial apply still undoes every change made.
-	earlier := jdEarlierChanges(entry.Status)
+	earlier, earlierServer := jdEarlierChanges(entry.Status)
+	if len(earlier) > 0 && !strings.EqualFold(earlierServer, server) {
+		return errors.New("changes made earlier on " + earlierServer + " are still in place; put the old records back there before changing records on " + server)
+	}
 	record := cxDNSRecordFile{Server: server, VM: label, SavedAt: time.Now().UTC(), Changes: append(append([]cxDNSChange{}, earlier...), preview.Changes...)}
 	data, _ := json.MarshalIndent(record, "", "  ")
 	if err := os.WriteFile(file, data, 0600); err != nil {

@@ -52,6 +52,10 @@ type jdStatus struct {
 	// once Put the old records back made them as they were.
 	Record string `json:"record,omitempty"`
 	Undone bool   `json:"undone,omitempty"`
+	// OldResolved is the old address this computer's DNS gave when Old
+	// address was left blank; a retry after a partial apply reuses it,
+	// because DNS may already answer with the new address.
+	OldResolved string `json:"oldResolved,omitempty"`
 }
 
 // jdEntry is one job's DNS settings and status.
@@ -252,6 +256,9 @@ func (s *jdStore) SetSettings(agent, job, name string, settings jdSettings) (jdE
 		settings.Approved, settings.ApprovedAt = "", time.Time{}
 		e.Status.Preview = nil
 	}
+	if !strings.EqualFold(old.Zone, settings.Zone) || !strings.EqualFold(old.HostName, settings.HostName) {
+		e.Status.OldResolved = ""
+	}
 	e.JobName = vmNonEmpty(name, e.JobName)
 	e.Settings = settings
 	return *e, s.saveLocked()
@@ -310,17 +317,17 @@ func jdDueAtCutover(e jdEntry, v replJobView, bound bool) bool {
 
 // jdEarlierChanges are the changes the job's last record made that were not
 // put back.
-func jdEarlierChanges(status jdStatus) []cxDNSChange {
+func jdEarlierChanges(status jdStatus) ([]cxDNSChange, string) {
 	if status.Record == "" || status.Undone {
-		return nil
+		return nil, ""
 	}
 	data, err := os.ReadFile(status.Record)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	var old cxDNSRecordFile
 	if json.Unmarshal(data, &old) != nil {
-		return nil
+		return nil, ""
 	}
 	out := []cxDNSChange{}
 	for _, c := range old.Changes {
@@ -328,5 +335,5 @@ func jdEarlierChanges(status jdStatus) []cxDNSChange {
 			out = append(out, c)
 		}
 	}
-	return out
+	return out, old.Server
 }
