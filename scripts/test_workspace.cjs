@@ -418,6 +418,7 @@ async function fixture(browser,old=false){
    if(action==='target/upload'){Object.assign(v,{running:true,action:'upload',status:'uploading'});send(202,{ok:true});return;}
    if(action==='target/create'){Object.assign(v,{running:true,action:'target-create',status:'creating'});send(202,{ok:true});return;}
    if(action==='target/receiver'){v.target.receivers={[data.vmId]:{link:{address:data.address,thumbprint:data.thumbprint},disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400}],mapping:['disk-0']}};v.target.serial++;send(200,{ok:true});return;}
+   if(action==='target/batch'){v.target.batch={action:data.action,running:true,items:(data.vmIds||[]).map((id,i)=>({vmId:id,vm:id,state:i===0?'running':'waiting',step:i===0?'Creating the VM':''}))};v.target.serial++;Object.assign(v,{running:true,action:'target-batch',status:'moving'});send(202,{ok:true});return;}
    if(action==='target/move'){Object.assign(v,{running:true,action:'move',status:'moving'});send(202,{ok:true});return;}
    if(action==='receiver/pair'){(v.receiver.pairRequests||[]).splice(0);send(200,{ok:true});return;}
    if(action==='receiver'&&data.action==='close-other'){if(data.pid!==4321){send(409,{ok:false,error:'wrong process'});return;}v.receiverHeld=false;send(200,{ok:true});return;}
@@ -448,8 +449,9 @@ async function fixture(browser,old=false){
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
    if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
-    if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,pairs:[{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
-    if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs[1].dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
+    if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='system'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.method==='files'&&V.sysAuto!=='files'){send(400,{error:'This computer has no Windows Recovery image to start for the swap.'});return;}const m=data.method||V.sysAuto||'vhdx';V.plan.systemMethod=m;V.plan.systemSet=!!data.method;V.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':'Copied as files and swapped in at the restart.';V.plan.pairs[0].dest=m==='files'?'C:\\Moved server\\C\\':'';send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs.find(p=>p.letter==="E").dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
     if(data.action==='bind'||data.action==='options'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.action==='bind'){V.plan.agent=data.agent;V.plan.job=data.job;}if(data.shutdown!==undefined){V.plan.shutdown=data.shutdown;}if(data.restart!==undefined){V.plan.restart=data.restart;}send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='final'){if(data.confirm!=='OLDSRV'){send(400,{error:'Type OLDSRV.'});return;}V.plan.pairs.forEach(x=>{x.state='done';x.finalOk=true;x.lastPass='2026-12-08T16:00:00Z';x.lastFinal=true;});send(200,{ok:true});return;}
     send(200,{ok:true});return;}
@@ -5714,10 +5716,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('#nwStepper .wz-stepper-item').count(),3,'a hand-off ends at How');
   assert.equal(await f.page.locator('.nw-queue tbody tr').count(),1,'each chosen VM is listed with where it stands');assert((await f.page.locator('.nw-queue').textContent()).includes('Not created yet'));
-  assert.equal(await f.page.locator('.nw-steps li').count(),5,'the steps of this way are listed');
+  assert.equal(await f.page.locator('.nw-steps li').count(),4,'the steps of this way are listed');
+  assert(!(await f.page.locator('.nw-steps').textContent()).includes('Type the address'),'nothing is typed from the new VM\'s console');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Move VMs');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-tool="movevms"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('#vmTargetSelect').inputValue(),'proxmox','the target comes along');
   assert(await f.page.locator('#vmDetail').isVisible(),'the VM opens in Move VMs');
+ }finally{await f.close();}});
+ await check('New migration: many VMs to Proxmox are created and paired by themselves in one batch, then copied and cut over together',async()=>{const f=await fixture(browser);try{
+  f.state.ui={schema:1,confirmStyle:'tick'};f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  f.vm.inventory.vms.push(vmFixtureVM('APP02',{}));
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,
+   target:{platform:'proxmox',server:'pve1.example.com',user:'migrate@pve!move',node:'pve1',connected:true,iso:'local:iso/receiver.iso',inventory:{platform:'proxmox',nodes:[{id:'pve1',name:'pve1'}],storages:[{id:'local-lvm',name:'local-lvm'}],networks:[{id:'vmbr0',name:'vmbr0'},{id:'vmbr1',name:'vmbr1'}]},created:{},receivers:{},serial:1}});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
+  await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-app02"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="proxmox"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwTbCreate').waitFor();
+  assert.equal(await f.page.locator('#nwTbCreate').textContent(),'Create and pair (2)\u2026');assert(!(await f.page.locator('#nwTbCreate').isDisabled()));
+  assert(await f.page.locator('#nwTbCopy').isDisabled(),'nothing to copy before the VMs exist');
+  await f.page.locator('#nwTbSettings summary').click();await f.page.locator('#nwTbStorage').selectOption('local-lvm');
+  await f.page.locator('[data-nw-tb-net]').first().selectOption('vmbr1');
+  await f.page.locator('#nwTbCreate').click();await f.page.locator('#migrateConfirmTick').check();await f.page.locator('#migrateConfirmButton').click();
+  await f.page.locator('#migrateDialog').waitFor({state:'hidden'});
+  const call=vmwareCalls(f,'target/batch').pop();assert(call,'the batch was posted');
+  assert.deepEqual(call.body.vmIds.sort(),['vm-app01','vm-app02']);assert.equal(call.body.action,'create');assert.equal(call.body.confirm,'2');
+  assert.equal(call.body.template.storage,'local-lvm');assert.equal(Object.values(call.body.networkMap)[0].network,'vmbr1','each VMware network goes where it was chosen');
+  await f.page.waitForSelector('#nwTbRows [data-dp-work]',{timeout:15000});
+  assert((await f.page.locator('#nwTbRows').textContent()).includes('Creating the VM'),'the running VM shows its step in its row');
+  assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
  await check('New migration: from an admin computer, connect to a remote Hyper-V cluster inside Where, pick a node and Cluster Shared Volume, and start a migration plan that runs against it',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.plan.networks[0].targetName='VM-Servers';f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
@@ -7626,14 +7651,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'replicate');await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
   assert(await f.page.locator('[data-rp-disk="0"]').isChecked());assert(await f.page.locator('[data-rp-disk="1"]').isChecked(),'every disk is ticked');
-  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'vhdx');assert.equal(await f.page.locator('[data-rp-how="1"]').inputValue(),'files','data disks go as files to a running target');
-  assert(await f.page.evaluate(()=>document.querySelector('[data-rp-how="0"] option[value="files"]').disabled),'the disk Windows starts from is always a copy');
+  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'auto','the application chooses how the system disk comes over');assert.equal(await f.page.locator('[data-rp-how="1"]').inputValue(),'files','data disks go as files to a running target');
+  assert.deepEqual(await f.page.locator('[data-rp-how="0"] option').evaluateAll(n=>n.map(o=>o.value)),['auto','vhdx','sysfiles'],'the system disk offers Choose for me, a copy or its files');
   assert(await f.page.locator('#rpLocalFolder').isHidden(),'a computer that is not a Hyper-V host picks its own receive folder');assert((await f.page.locator('#rpLocalNote').textContent()).startsWith('The copies are kept in D:\\Received'));
   assert(await f.page.locator('#vsBlock').isVisible());assert.equal(await f.page.locator('#vsSource').inputValue(),'OLDSRV');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Read the old server'));
   await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop().body.agent,'ag1');
   assert(await f.page.locator('[data-vs-dest="D"] option[value="C:\\\\"]').isDisabled(),'the volume holding Windows is never offered');
+  await f.page.waitForFunction(()=>/Choose for me: a copy of the disk/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent)&&/no Windows Recovery image/.test(document.querySelector('[data-rp-sys-why]').textContent),null,{timeout:10000});
+  assert.match(await f.page.locator('[data-vs-system="C"]').textContent(),/A copy of the disk/);assert.equal(await f.page.locator('[data-vs-dest="C"]').count(),0,'the system drive has no volume to pick');
   await f.page.locator('[data-vs-dest="E"]').selectOption('disk:3');await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);await f.page.locator('#migrateConfirmInput').fill('Disk 3');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>/Volumes/.test(document.querySelector('[data-vs-dest="E"]').value),null,{timeout:10000});
   const cr=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='create').pop().body;assert.equal(cr.disk,3);assert.equal(cr.letter,'E');
@@ -7643,10 +7670,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const bind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop().body;assert.equal(bind.agent,'ag1');assert.equal(bind.job,'a1b2c3d4e5f60718');
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveBox').classList.contains('hidden')&&document.querySelector('#rpLiveDrives').textContent.includes('Archive'),null,{timeout:15000});
   // A drive being copied shows what is there of its used data, the speed and the time left, read from this computer's volume.
-  Object.assign(f.volsync.plan.pairs[1],{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
+  Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
   await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');return n&&/176 GB of 3\.0 TB copied, 100 MB\/s, about \d+ h/.test(n.textContent);},null,{timeout:15000});
   assert(!(await f.page.locator('#rpLiveDrives').textContent()).includes('starts again by itself'),'a copy that is running hides the restart note');
-  Object.assign(f.volsync.plan.pairs[1],{state:'',rate:0,note:''});
+  Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'',rate:0,note:''});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutLive').isVisible());assert(await f.page.locator('#rpCutShutdown').isChecked());assert(await f.page.locator('#rpSchedule').isHidden(),'a live move cuts over from here, not on a schedule');
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
@@ -7655,6 +7682,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>window.__x||true);await f.page.waitForTimeout(800);
   const opts=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();assert(opts,'options are saved before the cutover');assert.equal(opts.body.shutdown,true);assert.equal(opts.body.restart,true);
   const cut=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(cut.length,1);assert(f.replCalls.indexOf(opts)<f.replCalls.indexOf(cut[0]));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('The system drive can come over as files swapped in at the restart: Choose for me picks it when this computer can, and the job then sends no block copy',async()=>{const f=await fixture(browser);try{
+  f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'C:\\Received',defaultFolder:'C:\\Received',port:44380,addresses:['192.0.2.41']};f.volsync.sysAuto='files';
+  f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  await goTool(f,'replicate');await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>/Choose for me: its files/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent),null,{timeout:10000});
+  assert(await f.page.locator('[data-rp-target="0"]').isHidden(),'files need no copy name');assert.match(await f.page.locator('[data-vs-system="C"]').textContent(),/Staged in C:\\Moved server\\C\\, swapped in at the restart/);
+  await f.page.locator('[data-rp-how="0"]').selectOption('vhdx');await f.page.waitForFunction(()=>!document.querySelector('[data-rp-target="0"]').classList.contains('hidden'));
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='system').pop().body.method,'vhdx');
+  await f.page.locator('[data-rp-how="0"]').selectOption('sysfiles');await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="0"]').classList.contains('hidden'));
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='system').pop().body.method,'files');
+  await f.page.locator('[data-vs-dest="E"]').selectOption('X:\\').catch(()=>{});
+  await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
+  const saved=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;assert.deepEqual(saved.spec.disks,[],'every drive goes as files');assert.equal(saved.spec.filesOnly,true);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replication summary tiles are buttons: each filters the servers and jobs it counts, shows the reason and next step, and the same tile or Show all clears it',async()=>{const f=await fixture(browser);try{

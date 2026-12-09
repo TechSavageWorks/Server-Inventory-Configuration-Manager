@@ -163,6 +163,11 @@ type replJobSpec struct {
 	// disks with the source (a failback onto disks holding an older copy).
 	RescanFirst bool       `json:"rescanFirst,omitempty"`
 	CutoverAt   *time.Time `json:"cutoverAt,omitempty"`
+	// FilesOnly is a live target move (rule 215) whose every drive, the
+	// system drive included, is copied as files by the console: the job
+	// sends no disk blocks and its rounds only keep the schedule, the
+	// cutover and the old server's shutdown. Older agents refuse it.
+	FilesOnly bool `json:"filesOnly,omitempty"`
 	// Space keeps free space on the server's own volumes: a round waits
 	// rather than take its shadow copies (or LVM snapshots) when a volume it
 	// reads would keep less (prodguard.go). nil uses replDefaultSpace;
@@ -345,7 +350,11 @@ type replOpenedDisks struct {
 	// disk's result, so change tracking can move its marker forward. It
 	// may be nil.
 	Commit func(results map[string]*vmCopyResult) error
-	Close  func()
+	// Reached, when set, is told how far from the start of a disk the
+	// receiver has saved this round's chunks, so an interrupted full
+	// pass resumes there next round (rule 213).
+	Reached func(disk string, offset int64)
+	Close   func()
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -649,7 +658,7 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	if spec.Name == "" || len(spec.Name) > 80 {
 		return errors.New("give the job a name of up to 80 characters")
 	}
-	if len(spec.Disks) == 0 || len(spec.Disks) > 32 {
+	if len(spec.Disks) > 32 || (len(spec.Disks) == 0 && !spec.FilesOnly) {
 		return errors.New("choose from 1 to 32 disks to replicate")
 	}
 	sources, targets := map[string]bool{}, map[string]bool{}
@@ -1315,6 +1324,19 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				err = a.recordPanic(job, r)
 			}
 		}()
+		if len(spec.Disks) == 0 {
+			// Every drive goes as files (FilesOnly): nothing to send here.
+			activity("copying")
+			a.mu.Lock()
+			if !live() {
+				a.mu.Unlock()
+				return errReplStalled
+			}
+			job.status.RecoveryPoint = a.now().UTC()
+			job.status.LastRead, job.status.LastSent = 0, 0
+			a.mu.Unlock()
+			return nil
+		}
 		if !final {
 			if err := a.checkSpace(spec, sources); err != nil {
 				return err
@@ -1388,6 +1410,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
+				if opened.Reached != nil && p.SavedBytes > 0 {
+					opened.Reached(disk.Source, p.SavedBytes)
+				}
 			}}
 			if !rescan {
 				options.Work = opened.Used[disk.Source]
