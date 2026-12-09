@@ -83,6 +83,10 @@ func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, err
 // record, so Roll back puts the records back.
 func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	store := a.jobDNS()
+	if !store.Claim(agent, job) {
+		return errJDBusy
+	}
+	defer store.Release(agent, job)
 	entry, preview, err := a.jdPreview(agent, job)
 	if err != nil {
 		return err
@@ -232,6 +236,10 @@ func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) 
 // jdUndo puts back what the job's last DNS changes did.
 func (a *application) jdUndo(agent, job string) error {
 	store := a.jobDNS()
+	if !store.Claim(agent, job) {
+		return errJDBusy
+	}
+	defer store.Release(agent, job)
 	entry := store.Get(agent, job)
 	if entry == nil || entry.Status.Record == "" {
 		return errors.New("this job's DNS records were not changed")

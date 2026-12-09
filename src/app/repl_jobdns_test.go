@@ -298,3 +298,20 @@ func TestAnApplyCutShortIsReconciledFromWhatDNSHoldsNow(t *testing.T) {
 		t.Fatal("settings key should ignore case")
 	}
 }
+
+func TestOneJobsDNSIsChangedByOneRequestAtATime(t *testing.T) {
+	store := newJDStore(filepath.Join(t.TempDir(), "job-dns.json"))
+	if !store.Claim("ag", "j1") {
+		t.Fatal("first claim refused")
+	}
+	if store.Claim("AG", "J1") {
+		t.Fatal("a second request on the same job must wait")
+	}
+	if !store.Claim("ag", "j2") {
+		t.Fatal("another job is not held up")
+	}
+	store.Release("ag", "j1")
+	if !store.Claim("ag", "j1") {
+		t.Fatal("claim after release refused")
+	}
+}

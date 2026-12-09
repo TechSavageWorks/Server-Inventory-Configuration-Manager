@@ -215,7 +215,35 @@ type jdStore struct {
 	mu      sync.Mutex
 	path    string
 	entries map[string]*jdEntry
+	// busy holds the jobs whose DNS records are being changed or put back,
+	// so two requests never change one job's records at once.
+	busy map[string]bool
 }
+
+// Claim marks the job's DNS as being changed; it returns false when it
+// already is. Release ends the claim.
+func (s *jdStore) Claim(agent, job string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy == nil {
+		s.busy = map[string]bool{}
+	}
+	key := jdKey(agent, job)
+	if s.busy[key] {
+		return false
+	}
+	s.busy[key] = true
+	return true
+}
+
+func (s *jdStore) Release(agent, job string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.busy, jdKey(agent, job))
+}
+
+// errJDBusy is the answer while another request changes the job's records.
+var errJDBusy = errors.New("this job's DNS records are being changed already; wait for that to finish")
 
 func newJDStore(path string) *jdStore {
 	s := &jdStore{path: path, entries: map[string]*jdEntry{}}
