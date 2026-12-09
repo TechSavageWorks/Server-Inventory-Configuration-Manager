@@ -214,6 +214,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		return
 	}
 	action := strings.TrimPrefix(request.URL.Path, replAgentPath)
+	if replServeSnap(w, request, action) {
+		return
+	}
 	decode := func(out interface{}) bool {
 		if request.Method != http.MethodPost || json.NewDecoder(io.LimitReader(request.Body, 1<<20)).Decode(out) != nil {
 			vmReceiverError(w, http.StatusBadRequest, "bad request")

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -337,6 +338,30 @@ func (a *application) vsRunPasses(letters []string, final bool) {
 	}
 }
 
+// vsSnapReader is the agent of the job this plan belongs to, when it can
+// read files from a shadow copy; why says what is missing otherwise.
+func (a *application) vsSnapReader() (replSnapReader, string) {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Agent == "" {
+		return nil, "the drives are not tied to a replication job"
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return nil, "the console's records could not be opened"
+	}
+	client, err := console.Client(plan.Agent)
+	if err != nil {
+		return nil, err.Error()
+	}
+	reader, ok := client.(replSnapReader)
+	if !ok {
+		return nil, "the agent connection cannot read files"
+	}
+	return reader, ""
+}
+
 func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, links bool) {
 	source := `\\` + host + `\` + p.Letter + `$\`
 	kind := "copy"
@@ -416,6 +441,30 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
 	failed := vsFailedFiles(judged, 20)
+	// Files a program holds open (SQL Server databases) come from a shadow
+	// copy the old server's agent takes (rule 208), with the files earlier
+	// passes needed it for.
+	inUse := vsInUsePaths(judged, source)
+	var snap vsSnapResult
+	snapTried := false
+	if want := vsSnapList(p.SnapFiles, inUse, vsSnapResult{}); len(want) > 0 && ctx.Err() == nil {
+		if reader, why := a.vsSnapReader(); reader == nil {
+			if len(inUse) > 0 {
+				a.vmwareLog("Data drives: %s: %d file(s) in use cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
+			}
+		} else {
+			snapTried = true
+			a.vsSetPair(p.Letter, func(q *vsPair) { q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want)) })
+			a.vmwareLog("Data drives: %s: copying %d file(s) in use from a shadow copy on the old server.", p.Letter+":", len(want))
+			snap = vsSnapCopy(ctx, reader, p.Letter, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
+				a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
+			})
+			if snap.Err != nil {
+				a.vmwareLog("Data drives: %s: the shadow copy could not be used: %v", p.Letter+":", snap.Err)
+			}
+		}
+	}
+	covered := snapTried && vsSnapCovered(inUse, snap)
 	used, total, _ := vsSpace(p.Dest)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.DestUsed, q.DestTotal, q.Rate = used, total, 0
@@ -424,6 +473,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
 		}
 		q.FailedFiles, q.Note = failed, ""
+		if snapTried && snap.Err == nil {
+			q.SnapFiles, q.SnapAt = vsSnapList(q.SnapFiles, inUse, snap), time.Now().UTC()
+		}
 		switch {
 		case ctx.Err() != nil:
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
@@ -432,6 +484,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		case !vsPassOK(code) && vsOnlyRootFailed(judged, p.Dest, summary):
 			q.State, q.Error, q.FailedFiles = "done", "", nil
 			q.Note = vsRootNote
+		case !vsPassOK(code) && covered && vsOnlyInUse(judged):
+			q.State, q.Error, q.FailedFiles = "done", "", nil
+			q.Note = vsSnapNote(snap)
+		case vsPassOK(code) && snapTried && snap.Err == nil && len(snap.Failed) > 0:
+			q.State = "failed"
+			q.Error = fmt.Sprintf("%d file(s) in use could not be copied from the shadow copy, for example %s.", len(snap.Failed), snap.Failed[0])
 		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
 			q.State, q.Error = "done", ""
 			q.Note = vsInUseNote(q.Failed, vsHasTransient(judged))
@@ -448,6 +506,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		default:
 			q.State, q.Error = "done", ""
+			if len(snap.Copied) > 0 {
+				q.Note = vsSnapNote(snap)
+			}
 		}
 		if final {
 			q.FinalAt, q.FinalOK = time.Now().UTC(), q.State == "done"

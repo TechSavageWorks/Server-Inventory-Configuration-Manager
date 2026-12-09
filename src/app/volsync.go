@@ -50,6 +50,10 @@ type vsPair struct {
 	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
 	Resume      bool      `json:"resume,omitempty"`
+	// SnapFiles are files a program held open on the old server, copied
+	// from a shadow copy there; every later pass copies them again (rule 208).
+	SnapFiles []string  `json:"snapFiles,omitempty"`
+	SnapAt    time.Time `json:"snapAt,omitempty"`
 	// StartedAt is when the running copy began; SampledAt and Rate follow
 	// how fast this computer's volume fills, so the row can show speed and
 	// time left from what is really being written.
