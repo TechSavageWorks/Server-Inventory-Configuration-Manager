@@ -2869,6 +2869,17 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <pre class="rp-log hidden" id="rpLog"></pre>
           </section></div>
           <div class="dock-bar rp-bar-dock" id="rpBar" aria-label="Details of the selected job"><div class="dock-row"><span class="dock-count" id="rpCount"></span><span class="migrate-inline-status dock-note" id="rpRunbookStatus" role="status" aria-live="polite"></span></div></div>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="rpPairDialog" aria-labelledby="rpPairTitle">
+            <div class="shortcuts-head"><h2 id="rpPairTitle">Pair again</h2><button class="secondary-button" id="rpPairClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help" id="rpPairHelp">The agent is paired with this computer again. It keeps running and is not installed again, so a copy round carries on.</p>
+            <div class="set-grid">
+              <label class="vm-field">Domain account<input id="rpPairUser" type="text" spellcheck="false" autocomplete="off" placeholder="DOMAIN\administrator"></label>
+              <label class="vm-field">Password<input id="rpPairPass" type="password" autocomplete="off"></label>
+            </div>
+            <label class="vm-check"><input id="rpPairRemember" type="checkbox" checked><span>Remember it on this computer, so an update never asks again (turns on Remember sign-ins in Help &gt; Settings)</span></label>
+            <div class="migrate-inline-status" id="rpPairStatus" role="status" aria-live="polite"></div>
+            <div class="about-actions"><button class="primary-button" id="rpPairGo" type="button">Pair again</button><button class="secondary-button" id="rpPairCancel" type="button">Cancel</button></div>
+          </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="jdDialog" aria-labelledby="jdTitle">
             <div class="shortcuts-head"><h2 id="jdTitle">DNS at cutover</h2><button class="secondary-button" id="jdClose" type="button">Close</button></div><div class="about-body">
             <p class="migrate-help">When the new server answers on another address after cutover or failover, its A record and the PTR records of its old and new address move on a Windows DNS server. Nothing changes until you approve the list; with Automatic on, the approved list is made at cutover only while DNS still holds what you approved. The old records are saved first and Roll back puts them back.</p>
@@ -15177,6 +15188,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   document.addEventListener('click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('[data-rp-repair]'):null;if(!b||b.disabled){return;}
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
+    if(os!=='linux'){
+      var held=rpHeldFor(host);
+      if(held){rpPairPushHeld(host,port,held);return;}
+      var du=rpHeldFor(host)||rpDriveAccountFor(host)||rpDriveUserFor(host);
+      if(du||signInLocalNote()){rpPairOpen(host,port,du);return;}
+    }
     var fold=byId('rpSetupFold');fold.open=true;
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
@@ -15189,6 +15206,18 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(localOnly||os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus',localOnly?'This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.':'Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
+  // rpPairOpen: Pair again's own window (rule 164). It is filled with the
+  // domain account the drive copies use, never this computer's local
+  // account; Remember keeps the password sealed so updates never ask.
+  var rpPairFor=null;
+  function rpDriveAccountFor(host){var d=rpState&&rpState.driveAccount;if(!d||!d.user||!host){return '';}var h=String(host).replace(/:\d+$/,'');if(ffSameServer(d.source||'',h)){return d.user;}return rpAgents().some(function(a){if(a.id!==d.agent){return false;}var ad=String(a.address||'').replace(/:\d+$/,'');return rpSameName(ad,h)||rpSameName(a.name,h);})?d.user:'';}
+  function rpPairBody(host,port,user,password,remember){var b={hosts:host,user:user,password:password,remember:!!remember};var n=Number(port||trimText(byId('rpPort').value)||44390);if(n){b.port=n;}return b;}
+  function rpPairPushHeld(host,port,user){vmSetStatus('rpPushStatus','Pairing '+host+' with '+user+', the account its drive copies use.',false);rpPost('/api/repl/push',rpPairBody(host,port,'','',false),'rpPushStatus',function(err){if(!err){if(rpState){rpState.pushing=true;}renderRp();}});}
+  function rpPairOpen(host,port,user){rpPairFor={host:host,port:port};var d=byId('rpPairDialog');byId('rpPairTitle').textContent='Pair again with '+host;byId('rpPairUser').value=user||'';byId('rpPairPass').value='';vmSetStatus('rpPairStatus',user?'Type the password for '+user+'.':'Type a domain administrator of '+host+'. This computer\'s own account cannot reach it.',false);actShow(d,true,function(){byId('rpPairPass').value='';rpPairFor=null;});(user?byId('rpPairPass'):byId('rpPairUser')).focus();}
+  function rpPairGo(){if(!rpPairFor){return;}var u=trimText(byId('rpPairUser').value),pw=byId('rpPairPass').value;if(!u){vmSetStatus('rpPairStatus','Type the domain account.',true);byId('rpPairUser').focus();return;}if(!pw){vmSetStatus('rpPairStatus','Type the password for '+u+'.',true);byId('rpPairPass').focus();return;}var f=rpPairFor,go=byId('rpPairGo');go.disabled=true;rpPost('/api/repl/push',rpPairBody(f.host,f.port,u,pw,byId('rpPairRemember').checked),'rpPairStatus',function(err){go.disabled=false;if(err){return;}byId('rpPairPass').value='';actShow(byId('rpPairDialog'),false);vmSetStatus('rpPushStatus','Pairing '+f.host+' again with '+u+'.',false);if(rpState){rpState.pushing=true;}renderRp();});}
+  byId('rpPairGo').addEventListener('click',rpPairGo);
+  byId('rpPairPass').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpPairGo();}});
+  ['rpPairClose','rpPairCancel'].forEach(function(id){byId(id).addEventListener('click',function(){actShow(byId('rpPairDialog'),false);});});
   // rpNeedsDomain: on a local sign-in a Windows push needs a typed domain
   // account; an empty different-account choice would fall back to the local
   // account, so it stops here too (rule 211).
