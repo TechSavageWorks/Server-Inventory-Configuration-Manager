@@ -61,6 +61,8 @@ type replRuntime struct {
 	refreshed time.Time
 	// update is what automatic agent updates did this run.
 	update replAgentUpdateState
+	// monitor is failover monitoring of the jobs (repl_monitor.go).
+	monitor *rmStore
 }
 
 type replPushResult struct {
@@ -127,6 +129,7 @@ func (a *application) replPoll() {
 		cancel()
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
+		a.rmTick(console)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
 		a.mu.Unlock()
@@ -380,6 +383,10 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		rows, summary = console.Rows()
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	state["monitors"] = a.rmViews(rows)
+	if task := replSeedSnapshot(); task != nil {
+		state["seed"] = task
+	}
 	writeJSON(response, http.StatusOK, state)
 }
 

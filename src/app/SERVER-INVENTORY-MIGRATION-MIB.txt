@@ -95,6 +95,15 @@ simmRolledBack NOTIFICATION-TYPE
 simmCutoverBlocked NOTIFICATION-TYPE
     OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
     STATUS current DESCRIPTION "A scheduled cutover is overdue." ::= { simmNotifications 10 }
+simmSourceDown NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A watched server stopped answering." ::= { simmNotifications 11 }
+simmFailedOver NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A watched server was failed over to its copy." ::= { simmNotifications 12 }
+simmSourceBack NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A failed-over server answers again." ::= { simmNotifications 13 }
 simmTest NOTIFICATION-TYPE
     OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
     STATUS current DESCRIPTION "A test sent from the Alerts tool." ::= { simmNotifications 99 }
