@@ -24,7 +24,7 @@ def version_info(version,description='Server Inventory and Migration Manager',in
     strings=block('StringFileInfo',children=[table])
     variables=block('VarFileInfo',children=[block('Translation',struct.pack('<HH',1033,1200))])
     return block('VS_VERSION_INFO',fixed,[strings,variables])
-def build(icon,version,**names):
+def build(icon,version,manifest=None,**names):
     ico=pathlib.Path(icon).read_bytes();reserved,kind,count=struct.unpack_from('<HHH',ico)
     if reserved!=0 or kind!=1 or count==0:raise ValueError('invalid icon')
     icons=[];group=bytearray(struct.pack('<HHH',0,1,count))
@@ -34,6 +34,7 @@ def build(icon,version,**names):
         if len(payload)!=size:raise ValueError('truncated icon')
         icons.append((i+1,payload));group.extend(struct.pack('<BBBBHHIH',w,h,cc,0,planes,bpp,size,i+1))
     tree={3:{rid:{1033:payload} for rid,payload in icons},14:{1:{1033:bytes(group)}},16:{1:{1033:version_info(version,**names)}}}
+    if manifest:tree[24]={1:{1033:pathlib.Path(manifest).read_bytes()}}
     buf=bytearray();relocations=[]
     def alloc(size):
         offset=align(len(buf));buf.extend(b'\0'*(offset-len(buf)+size));return offset
@@ -56,7 +57,7 @@ def build(icon,version,**names):
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--icon',default='src/app/server_inventory.ico');parser.add_argument('--version',required=True);parser.add_argument('--output',default='src/app/application_windows_amd64.syso')
     # The standalone Disk Size Calculator (AGENTS rule 225) names itself; the application keeps its defaults.
-    parser.add_argument('--description');parser.add_argument('--internal');parser.add_argument('--product');args=parser.parse_args()
+    parser.add_argument('--description');parser.add_argument('--internal');parser.add_argument('--product');parser.add_argument('--manifest');args=parser.parse_args()
     names={k:v for k,v in (('description',args.description),('internal',args.internal),('product',args.product)) if v}
-    pathlib.Path(args.output).write_bytes(build(args.icon,args.version,**names))
+    pathlib.Path(args.output).write_bytes(build(args.icon,args.version,manifest=args.manifest,**names))
     print(args.output)

@@ -268,7 +268,7 @@ jobs:
           # AGENTS.md rule 225: the calculator is its own small signed EXE. Its
           # source rarely changes, so a release reuses the copy an earlier
           # release signed from the same source (one signature saved per release).
-          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator'
+          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator' --manifest src/disksize/disksize.manifest
           if($LASTEXITCODE -ne 0){throw 'Calculator resources failed'}
           go build -trimpath -ldflags "-s -w -H=windowsgui" -o .\build\Disk-Size-Calculator.exe ./src/disksize
           if($LASTEXITCODE -ne 0){throw 'Calculator build failed'}
