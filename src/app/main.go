@@ -351,6 +351,8 @@ type application struct {
 	guestAuto  guestAutoAccount
 	fixups     guestFixBoard
 	roleChecks rcBoard
+	// bootRuns are the migration plans' boot order runs (bootorder.go).
+	bootRuns *boStore
 	// kicks lets Check now end a waiting loop's sleep (waitkick.go).
 	kicks waitKicks
 	// linuxFix is the Linux guest fix-up over SSH (linux_fixup_windows.go);

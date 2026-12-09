@@ -125,6 +125,9 @@ type mbSettings struct {
 	// (cutover_actions.go): a new address, DNS records, services, a command
 	// and scripts before and after.
 	CutoverActions *cxSettings `json:"cutoverActions,omitempty"`
+	// BootOrder is the groups the plan's VMs cut over or test in, one
+	// group after another (bootorder.go, rule 220); nil has none.
+	BootOrder *boOrder `json:"bootOrder,omitempty"`
 	// Points is how many recovery points this plan's copies keep
 	// (vmpoints.go); nil uses this computer's setting (Help > Settings).
 	Points *vmPointPolicy `json:"points,omitempty"`
@@ -1156,6 +1159,10 @@ func (r *mbRunner) Update(id string, settings mbSettings) error {
 		// SetCutoverActions.
 		settings.CutoverActions = plan.Settings.CutoverActions
 	}
+	if settings.BootOrder == nil {
+		// Changed only through SetBootOrder.
+		settings.BootOrder = plan.Settings.BootOrder
+	}
 	if !strings.EqualFold(settings.RemoteHost, plan.Settings.RemoteHost) {
 		return errors.New("the Hyper-V host a plan runs against cannot change; make a new plan for another host")
 	}
@@ -1395,6 +1402,31 @@ func (r *mbRunner) SetCutoverActions(id string, actions *cxSettings) error {
 	}
 	plan.Settings.CutoverActions = actions
 	r.log(fmt.Sprintf("%s: the cutover actions were changed.", plan.Name))
+	r.saveLocked()
+	return nil
+}
+
+// SetBootOrder replaces a plan's boot order; nil or no groups removes it.
+func (r *mbRunner) SetBootOrder(id string, order *boOrder) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return err
+	}
+	if order != nil {
+		copied := *order
+		copied.Groups = append([]boGroup(nil), order.Groups...)
+		order = &copied
+	}
+	if err := boCheck(order, plan); err != nil {
+		return err
+	}
+	if order != nil && len(order.Groups) == 0 {
+		order = nil
+	}
+	plan.Settings.BootOrder = order
+	r.log(fmt.Sprintf("%s: the boot order was changed.", plan.Name))
 	r.saveLocked()
 	return nil
 }

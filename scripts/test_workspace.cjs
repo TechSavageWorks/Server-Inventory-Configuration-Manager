@@ -563,6 +563,7 @@ async function fixture(browser,old=false){
    if(data.action==='placement'&&plans.placement){send(200,{ok:true,placement:plans.placement});return;}
    if(data.action==='sync'){send(200,{ok:true,sync:plans.syncAnswer||{queued:(data.vmIds&&data.vmIds.length)||1}});return;}
    if(data.action==='create'){plans.plans.push({id:'p1',name:data.name,server:'vc01.example.com',paused:false,settings:data.settings,throttle:'no limit',summary:{total:data.vmIds.length,waiting:data.vmIds.length,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:data.vmIds.map(id=>({id,name:id.replace('vm-','').toUpperCase(),wave:0,state:'waiting',seeded:false,failures:0}))});send(200,{ok:true,id:'p1'});return;}
+   if(data.action==='bootOrder'){const bp=plans.plans.find(x=>x.id===data.id);if(bp){bp.settings=Object.assign({},bp.settings,{bootOrder:data.bootOrder&&data.bootOrder.groups.length?data.bootOrder:null});}}
    if(plans.answers&&plans.answers[data.action]){send(200,plans.answers[data.action]);return;}
    send(200,{ok:true});return;
   }
@@ -2132,6 +2133,47 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Menu bar items that are off say why too.
   await f.page.locator('#mbToolsButton').click();const cons=f.page.locator('#mbConsoles');
   await f.page.waitForFunction(()=>/No console is open/.test(document.querySelector('#mbConsoles').title));assert(await cons.isDisabled(),'Consoles is off');await f.page.keyboard.press('Escape');
+ }finally{await f.close();}});
+ await check('Migration plans: a boot order cuts over or tests the VMs group by group, and a run on hold offers Retry, Continue and Stop',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  const vm=(id,name,wave,o)=>Object.assign({id,name,wave,state:'ready',seeded:true,failures:0,lastSync:now},o);
+  const vms=[vm('vm-web01','WEB01',2),vm('vm-sql01','SQL01',1,{roles:['sql'],found:[{role:'sql',evidence:'MSSQLSERVER running'}]}),vm('vm-dc01','DC01',1,{roles:['dc'],found:[{role:'dc',evidence:'Domain controller'}]})];
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,startVMs:true},throttle:'no limit',summary:{total:3,waiting:0,copying:0,ready:3,testing:0,scheduled:0,done:0,failed:0},vms}];
+  f.plans.answers={bootSuggest:{ok:true,bootOrder:{groups:[{name:'Domain controllers',vms:['vm-dc01'],wait:'checks',delayMinutes:1},{name:'SQL Server',vms:['vm-sql01'],wait:'checks'},{name:'Wave 2',vms:['vm-web01'],wait:'fixedup'}]}}};
+  await vmwareConnected(f);await goTool(f,'plans');await f.page.waitForFunction(()=>document.querySelectorAll('#mpRows tr[data-dp-id]').length===3,null,{timeout:15000});
+  await f.page.locator('#mpBootButton').click();await f.page.locator('#boDialog').waitFor();
+  assert((await f.page.locator('#boGroups').textContent()).includes('No groups yet'),'a plan without a boot order says so');
+  assert(await f.page.locator('#boRun').isDisabled(),'nothing runs before a boot order is saved');
+  await f.page.locator('#boSuggest').click();await f.page.waitForSelector('[data-bo-group="2"]');
+  assert.deepEqual(await f.page.locator('[data-bo-name]').evaluateAll(l=>l.map(x=>x.value)),['Domain controllers','SQL Server','Wave 2']);
+  assert(await f.page.locator('[data-bo-group="0"] [data-role="dc"]').count(),'group VMs show their role badges');
+  assert.equal(await f.page.locator('[data-bo-wait="2"]').inputValue(),'fixedup');
+  // Groups move by their grip with the keyboard (rule 171).
+  await f.page.locator('[data-bo-group="2"] .ro-handle').focus();await f.page.keyboard.press('Home');
+  assert.deepEqual(await f.page.locator('[data-bo-name]').evaluateAll(l=>l.map(x=>x.value)),['Wave 2','Domain controllers','SQL Server'],'Home moves a group to the top');
+  await f.page.locator('[data-bo-group="0"] .ro-handle').focus();await f.page.keyboard.press('End');
+  await f.page.locator('[data-bo-delay="2"]').fill('5');
+  await f.page.locator('#boSave').click();await f.page.waitForFunction(()=>document.querySelector('#boStatus').textContent==='Saved.');
+  const saved=f.planCalls.filter(c=>c.body.action==='bootOrder').at(-1).body;
+  assert.deepEqual(saved.bootOrder.groups.map(g=>g.name),['Domain controllers','SQL Server','Wave 2']);assert.equal(saved.bootOrder.groups[2].delayMinutes,5);
+  await f.page.locator('#boConfirm').fill('Wave 1');await f.page.waitForFunction(()=>!document.querySelector('#boRun').disabled,null,{timeout:10000});
+  await f.page.locator('#boRun').click();await f.page.waitForFunction(()=>!document.querySelector('#boDialog').open);
+  const run=f.planCalls.filter(c=>c.body.action==='bootRun').at(-1).body;assert.equal(run.mode,'cutover');assert.equal(run.confirm,'Wave 1');
+  assert.equal(await f.page.locator('#mpBootButton').textContent(),'Boot order (3 groups)…');
+  // The run waits on SQL Server's checks: the strip says so and offers Retry, Continue and Stop.
+  f.plans.bootRuns=[{planId:'p1',planName:'Wave 1',mode:'cutover',state:'hold',started:now,group:1,message:'SQL Server did not finish: SQL01 role checks failed: SQL Server did not start. Retry the group, continue with the next one, or stop.',
+   groups:[{name:'Domain controllers',wait:'checks',state:'done',vms:[{id:'vm-dc01',name:'DC01',state:'ready',asked:true}]},{name:'SQL Server',wait:'checks',state:'waiting',vms:[{id:'vm-sql01',name:'SQL01',state:'failed',why:'role checks failed',asked:true}]},{name:'Wave 2',wait:'fixedup',state:'pending',vms:[{id:'vm-web01',name:'WEB01',state:'pending'}]}]}];
+  await f.page.locator('#mpSyncAll').click();await f.page.waitForSelector('#mpBootStrip[data-bo-run="hold"]');
+  const strip=await f.page.locator('#mpBootStrip').textContent();
+  assert(strip.includes('On hold')&&strip.includes('Group 2 of 3: SQL Server')&&strip.includes('SQL01 role checks failed'),strip);
+  await f.page.locator('#mpBootStrip [data-bo-retry]').click();await f.page.waitForFunction(()=>true);
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='bootRetry');i++){await f.page.waitForTimeout(50);}
+  assert(f.planCalls.some(c=>c.body.action==='bootRetry'&&c.body.id==='p1'),'Retry asks the plan');
+  await layoutAt(f,'Migration plans boot order strip');
+  await f.page.locator('#mpBootStrip [data-bo-show]').click();await f.page.locator('#boDialog').waitFor();
+  assert.equal(await f.page.locator('[data-bo-group="1"] .bo-vm-state').textContent(),'Failed','the window shows each VM\'s state in the run');
+  assert(await f.page.locator('#boRun').isDisabled(),'a second run does not start while one is on hold');
+  await layoutAt(f,'Boot order window');
  }finally{await f.close();}});
  await check('Right-click menus on list rows run the row\'s own actions, grey out what does not apply, and the menu bar and icon toolbar reach every tool',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();

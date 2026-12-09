@@ -41,6 +41,12 @@ func (a *application) handleCheckNow(response http.ResponseWriter, request *http
 		if !asked {
 			message = "The role checks of " + name + " are running; their result shows here in a moment."
 		}
+	case "bootorder":
+		asked = a.kicks.Kick(waitKickKey(kind, ""))
+		message = "Checking the boot order again now."
+		if !asked {
+			message = "The boot order is being checked; its result shows here in a moment."
+		}
 	case "signin":
 		asked = a.kicks.Kick(waitKickKey(kind, ""))
 		message = "Signing in and connecting again now."
