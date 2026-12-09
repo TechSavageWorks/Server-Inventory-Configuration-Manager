@@ -375,7 +375,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-how": {
    "screen": "Migration and replication → New migration",
-   "sha256": "c98482fa45b783fcfd20a50c311daec546cfc2df3787e091bfe1858ef49ce4ca",
+   "sha256": "64502b168a226f1b074dfc4ab7631b81f24de85f656a9ccc4f0c1ce1467fa8a6",
    "selectors": [
     "#nwStepper",
     "[data-nw-method]",
@@ -398,11 +398,11 @@ window.TOUR_SHOTS = {
     ],
     [
      19.5,
-     67.1
+     66.9
     ],
     [
      21.7,
-     86.8
+     86.6
     ]
    ]
   },
@@ -436,13 +436,13 @@ window.TOUR_SHOTS = {
   },
   "new-migration-status": {
    "screen": "Migration and replication → New migration",
-   "sha256": "1285412d0646b74a411e2f770facde8d300ed49aa111d6b7c4c1c6ef44eff89e",
+   "sha256": "1ded3e1c506c58e647e8ec4f27f610e4e21fb4c81f7d56d9c4b588dff63b9565",
    "selectors": [
     "#nwStepper",
     "#nwStep .vm-tile, #nwStep [data-nw-filter]",
     "#nwStep [data-nw-wave], #nwStep [data-nw-pickwave]",
     "#nwStep table, #nwStep .mp-rows",
-    "#nwStep button@@Open in All servers",
+    "#nwStep button@@Open in Plans",
     "#nwCutOpen"
    ],
    "pins": [
@@ -455,7 +455,7 @@ window.TOUR_SHOTS = {
      28.5
     ],
     [
-     30.6,
+     30.2,
      35.7
     ],
     [
@@ -463,7 +463,7 @@ window.TOUR_SHOTS = {
      40.2
     ],
     [
-     75.3,
+     77.3,
      23.4
     ],
     [

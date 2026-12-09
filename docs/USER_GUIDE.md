@@ -284,7 +284,7 @@ The **Restore** tab can also take the old server's roles straight from it: choos
 
 <p align="center"><b>Move a server live: look at the old server, then pick what moves</b><br><img src="images/restore-live-pick.png" alt="Move a server live: the old server's roles, sites, website folders and certificates listed, with only the picked ones copied" width="900"></p>
 
-New migration offers the same move as *A Windows server's roles* → *A new Windows server*, with the steps in order: **Move a server live** reads the old server while it runs, and **Restore a package on a new server** uses a package collected with *Prepare this package for a new server*. **Continue in Restore** opens the Restore tab on the chosen source.
+New migration offers the same move as *A Windows server's roles* → *A new Windows server*: **Move a server live** reads the old server while it runs, and **Restore a package on a new server** uses a package collected with *Prepare this package for a new server*. Both finish in a plan in **Plans**, where **Open** opens the Restore tab on the chosen source.
 
 ## Move SQL databases to a new SQL Server
 

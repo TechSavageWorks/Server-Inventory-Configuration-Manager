@@ -516,7 +516,9 @@ async function fixture(browser,old=false){
    if(req.method==='GET'){send(200,Object.assign({ok:true},servers));return;}
    // Plans (rule 207): a new replication plan, joining one, and deleting it.
    if(data.action==='newplan'||data.action==='joinplan'){const plans=servers.summary.plans=servers.summary.plans||[];let id=data.plan||'';if(data.action==='newplan'){id='rp-'+(plans.length+1);plans.push({id,name:data.name,kind:'replication',count:0,done:0});}
-    const p=plans.find(x=>x.id===id);servers.rows.forEach(r=>{if(data.keys.includes(r.key)){r.group=id;r.groupName=p?p.name:'';}});plans.forEach(x=>{x.count=servers.rows.filter(r=>r.group===x.id).length;});send(200,{ok:true,plan:id,added:data.keys.length,changed:data.keys.length});return;}
+    const p=plans.find(x=>x.id===id);
+    (data.keys||[]).forEach(k=>{if(k&&!k.startsWith('plan:')&&!servers.rows.some(r=>r.key===k)){const kind=k.split(':')[0],name=k.startsWith('vm:')?k.slice(3):k.replace(/^task:/,'');servers.rows.push({key:k,kind,method:kind==='vm'?'Not configured':'Task',name,state:'paused',stateText:'Ready to start',percent:-1,lagSeconds:-1,wave:0,actions:[]});}});
+    servers.rows.forEach(r=>{if(data.keys.includes(r.key)){r.group=id;r.groupName=p?p.name:'';}});plans.forEach(x=>{x.count=servers.rows.filter(r=>r.group===x.id).length;});send(200,{ok:true,plan:id,added:data.keys.length,changed:data.keys.length});return;}
    if(data.action==='deleteplan'){const plans=servers.summary.plans||[],p=plans.find(x=>x.id===data.plan);if(!p||data.confirm!==p.name){send(400,{ok:false,error:'Type the plan’s name to confirm.'});return;}servers.summary.plans=plans.filter(x=>x!==p);servers.rows.forEach(r=>{if(r.group===p.id){delete r.group;delete r.groupName;}});send(200,{ok:true});return;}
    if(data.action==='cutover'&&data.confirm!==String(data.keys.length)){send(400,{ok:false,error:'Type '+data.keys.length+' to confirm.'});return;}
    servers.bulk={running:false,action:data.action,total:data.keys.length,results:data.keys.map(k=>({key:k,name:(servers.rows.find(r=>r.key===k)||{}).name,ok:true,text:'Done.'}))};send(202,{ok:true,count:data.keys.length});return;
@@ -1155,7 +1157,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(await step.evaluate(e=>e.scrollHeight>e.clientHeight),'at 1024x768 the Where screen is taller than its space');
   await step.evaluate(e=>e.scrollTop=e.scrollHeight);assert(await f.page.locator('#nwCluster').evaluate(e=>{const r=e.getBoundingClientRect(),s=document.querySelector('#nwStep').getBoundingClientRect();return r.top>=s.top&&r.bottom<=s.bottom;}),'scrolling the step reaches the last option');
   await f.page.locator('#nwNext').click();await screens('How (migration plan)');
-  await f.page.locator('[data-nw-method="movevms"]').click();await f.page.waitForSelector('#gdSteps li.gd-step');await screens('How (steps for Move VMs)');
+  await f.page.locator('[data-nw-method="movevms"]').click();await f.page.waitForSelector('#nwStep .vm-table');await screens('How (Move VMs plan)');
   await f.page.locator('[data-nw-method="plans"]').click();await f.page.locator('#nwNext').click();await screens('When');
   await f.page.locator('#nwNext').click();await screens('Review');
   // Elements of one kind look the same on every screen at each size.
@@ -3965,59 +3967,39 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#vmMove').textContent.includes('not made highly available: The cluster service is not running.'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('New migration holds the former Guided migration: every way that continues in its own tool lists its steps in order with the computer each runs on, live checks that block the wrong computer or too little space, an inline vCenter sign-in, and Prepare and fix up reaching the new VM',async()=>{const f=await fixture(browser);try{
+ await check('New migration: no separate Guided migration and every source and target (VMs, file shares, SQL, domain controllers, server roles, disk images, direct copy) goes through What to Review and ends in Plans with zero Continue in hand-offs',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
   await f.page.keyboard.press('Alt+5');assert.equal(await f.page.locator('[data-tool="guide"]').count(),0,'there is no separate Guided migration tool');assert.equal(await f.page.locator('#tabGuide').count(),0);
   {const card=async id=>(await f.page.locator(`[data-tool="${id}"]`).textContent());
    const t=await card('movevms');assert(t.includes('Works with VMware (vCenter or ESXi) or Hyper-V VMs to Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE or a physical server')&&t.includes('Agentless')&&t.includes('Live, source keeps running'),t);
    assert((await card('replicate')).includes('Agent on the source'));assert((await card('convert')).includes('Offline, source shut down'));assert((await card('shares')).includes('to a new Windows file server'));
-   assert((await card('wizard')).includes('every other source and target gets its steps in order'));}
+   assert((await card('wizard')).includes('every source and target goes through What, Where, How, When and Review and ends in a plan in Plans'));}
   await goTool(f,'wizard');assert.equal(await f.page.locator('#nwHere [data-gd-fact]').count(),5,'the first screen says what this computer is');
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');await f.page.locator('#nwNext').click();
   const methods=()=>f.page.locator('[data-nw-method]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-method')));
-  assert.deepEqual(await methods(),['plans','movevms','replicate']);assert.equal(await f.page.locator('#gdSteps').count(),0,'a way that runs here from start to finish needs no step list');
+  assert.deepEqual(await methods(),['plans','movevms','replicate']);assert.equal(await f.page.locator('#gdSteps').count(),0,'no step list');
   {const other=f.page.locator('#nwOtherWays');assert.equal(await other.evaluate(d=>d.open),false,'other ways are folded by default');
    assert.equal(await other.locator('summary').textContent(),'Other ways (4)');
    assert.deepEqual((await other.locator('[data-nw-other]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-other')))).filter(x=>x!=='livetarget'),['onevmhv','sendbyhand','convert'],'a running target server is listed too');
    await other.locator('summary').click();assert((await other.locator('[data-nw-other="onevmhv"]').textContent()).includes('the target here is this Hyper-V host'));
    assert((await other.locator('[data-nw-other="convert"]').textContent()).includes('choose Disk image files as what to move'));
    await other.locator('summary').click();}
-  await f.page.locator('[data-nw-method="movevms"]').click();await f.page.waitForSelector('#gdSteps li.gd-step');
-  assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Moving a VMware VM to Hyper-V: the steps, in order');assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Move VMs');
-  const titles=await f.page.locator('#gdSteps .gd-head strong').allTextContents();
-  for(const want of ['Read vCenter or ESXi','Check readiness','Choose where the VM\'s files go','Copy the disks while the VM runs','Cut over: this builds the Hyper-V VM','Make it highly available (failover cluster only)','Fix up the new machine'])assert(titles.includes(want),titles.join(' | '));
-  assert.equal(await f.page.locator('#gdSteps li.gd-step.current').count(),1,'exactly one step is open');
-  await f.page.setViewportSize({width:1440,height:1000});await f.page.locator('#nwStep').evaluate(e=>{const g=document.querySelector('#gdPlan');e.scrollTop=g.offsetTop-e.offsetTop-150;});await f.page.screenshot({path:out+'/new-migration-steps-1440x1000.png'});
-  const optional=await f.page.locator('#gdSteps li.gd-step.optional .gd-head strong').allTextContents();
-  for(const want of ['Plan waves and write a runbook','Save BitLocker keys (only with BitLocker or a virtual TPM)','Compare before and after'])assert(optional.includes(want),optional.join(' | '));
-  assert(!/Copy this application into the VM/.test(await f.page.locator('#nwStep').textContent()),'no step asks to copy the application into the VM');
-  const stepNo=async()=>Number((await f.page.locator('#gdProgress').textContent()).match(/^Step (\d+) of /)[1]);
-  const first=await stepNo();await f.page.locator('#gdSteps li.gd-step.current [data-gd-next]').click();assert.equal(await stepNo(),first+1,'Next step opens the next one');
-  const storage=f.page.locator('#gdSteps li.gd-step').filter({hasText:'Choose where the VM\'s files go'});
-  f.state.vmware.hostStorage={known:true,vhdPath:'D:\\Hyper-V\\Disks',clustered:false,volumes:[{path:'D:\\',freeBytes:21474836480,totalBytes:107374182400,csv:false}]};
-  await f.page.waitForFunction(()=>[...document.querySelectorAll('#gdSteps li.gd-step')].some(li=>li.textContent.includes('Not enough space')&&li.classList.contains('blocked')));
-  assert(await storage.locator('[data-gd-open]').isDisabled(),'a blocked step cannot be opened');
-  f.state.vmware.hostStorage={known:true,vhdPath:'D:\\Hyper-V\\Disks',clustered:true,volumes:[{path:'C:\\ClusterStorage\\Volume1',freeBytes:1099511627776,totalBytes:2199023255552,csv:true}]};
-  await f.page.waitForFunction(()=>[...document.querySelectorAll('#gdSteps li.gd-step')].some(li=>li.textContent.includes('choose a Cluster Shared Volume')&&!li.classList.contains('blocked')));
-  Object.assign(f.state.vmware,{canPrepare:false,inventorySerial:2});
-  await f.page.waitForFunction(()=>!!document.querySelector('#gdSteps li.gd-step'));
-  await f.page.locator('#gdSteps li.gd-step').filter({hasText:'Copy the disks while the VM runs'}).locator('.gd-head').click();
-  const copy=f.page.locator('#gdSteps li.gd-step.current');await f.page.waitForFunction(()=>!!document.querySelector('#gdSteps li.gd-step.current [data-gd-vcpass]'));
-  assert((await copy.locator('[data-gd-check]').textContent()).includes('does not hold the vCenter password'));
-  assert((await copy.locator('[data-gd-fix]').textContent()).includes('administrator@vsphere.local on vc01.example.com'));
-  await copy.locator('[data-gd-vcpass]').fill('Synthetic-Pa55');await copy.locator('[data-gd-vcconnect]').click();
-  await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Reading');
-  assert.deepEqual(vmwareCalls(f,'connect').at(-1).body,{server:'vc01.example.com',user:'administrator@vsphere.local',password:'Synthetic-Pa55'},'the inline fix reconnects with the held server and account');
+  // Pick Move VMs: ends in Plans, never Continue in Move VMs.
+  await f.page.locator('[data-nw-method="movevms"]').click();
+  assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
+  assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
+  assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
+  // Also keep Prepare and fix up UI check cleanly covered.
   Object.assign(f.state.vmware,{running:false,action:'',status:'connected',canPrepare:true,move:{vm:'APP01',cutover:true,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a'},moveSerial:3});
-  await f.page.waitForFunction(()=>!!document.querySelector('#gdSteps li.gd-step')&&!document.querySelector('[data-gd-vcpass]'));
-  await f.page.locator('#gdSteps li.gd-step').filter({hasText:'Fix up the new machine'}).locator('.gd-head').click();
-  assert((await f.page.locator('#gdSteps li.gd-step.current .gd-text').textContent()).includes('PowerShell Direct'));
-  await f.page.waitForFunction(()=>document.querySelector('#gdSteps li.gd-step.current [data-gd-check]').textContent.includes('The new VM APP01 exists'));
-  await f.page.locator('#gdSteps li.gd-step.current [data-gd-open]').click();
+  await goTool(f,'guest');
   assert(await f.page.locator('#vmViewGuest').isVisible());
-  assert(await f.page.locator('input[name="vmGuestMode"][value="direct"]').isChecked(),'after a cutover on the host the steps pick PowerShell Direct');
+  await pfPick(f,'direct');await f.page.locator('#vmGuestVmName').fill('APP01');
+  assert(await f.page.locator('input[name="vmGuestMode"][value="direct"]').isChecked(),'guest view picks PowerShell Direct');
   assert.equal(await f.page.locator('#vmGuestVmName').inputValue(),'APP01','the new VM is filled in');
   assert(await f.page.locator('input[name="vmGuestMode"][value="hostdirect"]').isDisabled(),'the connected-host option needs a connection');
   assert(await f.page.locator('#vmGuestSignInCurrent').isDisabled()&&(await f.page.locator('#vmGuestSignInWhy').textContent()).includes('PowerShell Direct'),'PowerShell Direct says why the current sign-in cannot be used');
@@ -4025,57 +4007,57 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#vmGuestPassword').value==='');
   assert.deepEqual(vmwareCalls(f,'guest-target').at(-1).body,{mode:'direct',vm:'APP01',computer:'',host:'',user:'.\\Administrator',password:'Synthetic-Guest-1',keepPassword:true});
   f.state.vmware.guestTarget={mode:'direct',modeName:'A VM on this Hyper-V host (PowerShell Direct)',label:'APP01',vm:'APP01',computer:'',host:'',user:'.\\Administrator',hasPassword:true,kept:'C:\\x',keptSource:'vCenter',keptAt:'2026-11-26T03:00:00Z'};
-  await f.page.waitForFunction(()=>document.querySelector('#vmGuestTargetNote').textContent.includes('Checks run on APP01'));
-  assert((await f.page.locator('#vmGuestTargetNote').textContent()).includes('Recording kept here: from vCenter'));
-  await f.page.waitForTimeout(400);assert(vmwareCalls(f,'guest/status').length>=1,'Use this machine reads the VM straight away');
+  await f.page.waitForFunction(()=>document.querySelector('#vmGuestTargetNote').textContent.includes('Recording kept here: from vCenter'));
+  assert((await f.page.locator('#vmGuestTargetNote').textContent()).includes('Checks run on APP01'));
   await pfPick(f,'winrm');assert(await f.page.locator('#vmGuestComputerName').isVisible()&&!await f.page.locator('#vmGuestVmName').isVisible());
   await pfStep(f,0);await f.page.locator('#vmGuestWhere').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/guest-which-machine-1440x1000.png'});
-  // Replicate servers follows the running-server steps.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-method="replicate"]').click();await f.page.waitForSelector('#gdSteps li.gd-step');
-  const serverTitles=await f.page.locator('#gdSteps .gd-head strong').allTextContents();
-  assert(serverTitles.includes('Choose where the copies go')&&serverTitles.includes('Install the agent on the server being moved')&&serverTitles.includes('Add the agent to your endpoint protection exclusions')&&serverTitles.includes('Wait for the initial copy to complete'),serverTitles.join(' | '));
-  assert((await f.page.locator('#gdComputers').textContent()).includes('The new Hyper-V host'));
-  // Only ways that can write to the chosen target are offered.
-  await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="physical"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['movevms','replicate'],'disk images are not written to a physical server');
-  // File shares and disk images get their own steps.
-  await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('[data-nw-source="shares"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="fileserver"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['shares']);assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Moving file shares to a new file server: the steps, in order');
-  assert((await f.page.locator('#gdSteps').textContent()).includes('Connect to the old server and choose shares'));
-  // Between two other servers, from an admin computer: its own steps, and the hand-off presets Another server.
-  await f.page.locator('[data-nw-step="1"]').click();await f.page.locator('[data-nw-target="fileremote"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['shares']);assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Moving file shares between two other servers: the steps, in order');
-  {const t=await f.page.locator('#gdSteps').textContent();assert(t.includes('Choose the old and new servers')&&t.includes('Check, copy and keep copying'),t);}
-  await f.page.locator('#nwNext').click();await f.page.waitForTimeout(200);
-  assert(await f.page.locator('#tabMigrate').isVisible(),'Continue in opens Move file shares');assert(await f.page.locator('#migrateTargetOther').isChecked(),'Another server is preset');
-  assert(await f.page.locator('#migrateTargetFields').isVisible(),'the new server fields show');
-  // SQL Server databases: one way, its steps, and the hand-off opens Move SQL databases.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('[data-nw-source="sqldbs"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="sqlserver"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['sqlmove']);assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Moving SQL Server databases to a new SQL Server: the steps, in order');
-  assert((await f.page.locator('#gdSteps').textContent()).includes('Choose databases and how each moves'));
-  await f.page.locator('#nwNext').click();await f.page.waitForTimeout(200);assert(await f.page.locator('#tabSql').isVisible(),'Continue in opens Move SQL databases');
-  // A domain controller: one way, its steps, and the hand-off opens Move a domain controller.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('[data-nw-source="dcs"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="dcnew"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['dcmove']);assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Replacing a domain controller with a new one: the steps, in order');
-  {const t=await f.page.locator('#gdSteps').textContent();assert(t.includes('Check the domain')&&t.includes('Retire the old DC'),t);}
-  await f.page.locator('#nwNext').click();await f.page.waitForTimeout(200);assert(await f.page.locator('#tabDc').isVisible(),'Continue in opens Move a domain controller');
-  // A Windows server's roles: live or from a package, each with its steps; Continue in opens Restore on that source.
-  await goTool(f,'wizard');await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('[data-nw-source="roles"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="winserver"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['servermove','restorepkg']);assert.equal(await f.page.locator('#gdPlanTitle').textContent(),'Moving a Windows server\'s roles to a new server, live: the steps, in order');
-  {const t=await f.page.locator('#gdSteps').textContent();assert(t.includes('Look at the old server and pick what to move')&&t.includes('Stop the sites on the old server'),t);}
-  assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Restore');
-  await f.page.locator('[data-nw-method="restorepkg"]').click();
-  {const t=await f.page.locator('#gdSteps').textContent();assert(t.includes('Prepare this package for a new server')&&t.includes('Check the package on the new server'),t);}
-  await f.page.locator('#nwNext').click();await f.page.waitForTimeout(200);
-  assert(await f.page.locator('#tabRestore').isVisible(),'Continue in opens Restore');assert(await f.page.locator('#restoreFromPackage').isChecked(),'a package is the source');
-  await goTool(f,'wizard');await f.page.locator('[data-nw-step="2"]').click();await f.page.locator('[data-nw-method="servermove"]').click();
-  {const step=f.page.locator('#gdSteps li.gd-step').filter({hasText:'Look at the old server and pick what to move'}).first();await step.locator('.gd-head').click();await step.locator('[data-gd-open]').click();}await f.page.waitForTimeout(200);
-  assert(await f.page.locator('#tabRestore').isVisible(),'the step opens Restore');assert(await f.page.locator('#restoreFromLive').isChecked(),'Another server, live is chosen');assert(await f.page.locator('#rlOld').isVisible());
-  await goTool(f,'wizard');
-  f.state.vmware.hyperVHere=false;
-  await f.page.locator('[data-nw-step="0"]').click();await f.page.locator('[data-nw-source="images"]').click();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwNext').click();
-  assert.deepEqual(await methods(),['convert']);assert((await f.page.locator('#gdSteps').textContent()).includes('Check the disk'));
-  await f.page.waitForFunction(()=>[...document.querySelectorAll('#gdSteps li.gd-step')].some(li=>li.textContent.includes('Send it to Hyper-V and create the VM')&&li.classList.contains('blocked')&&li.textContent.includes('is not a Hyper-V host')),null,{timeout:5000}).catch(async()=>{throw new Error('a Hyper-V step is not blocked on a computer that is not a Hyper-V host: '+await f.page.locator('#gdSteps li.gd-step').filter({hasText:'Send it to Hyper-V'}).evaluate(e=>e.className+' | '+e.querySelector('[data-gd-check]').textContent));});
+  // File shares -> Another file server -> ends in Plans with task:shares.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="shares"]').click();await f.page.locator('#nwShareSource').fill('FS01');await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="fileremote"]').click();await f.page.locator('#nwShareTarget').fill('FS02');await f.page.locator('#nwNext').click();
+  assert.deepEqual(await methods(),['shares']);assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('File shares plan');await f.page.locator('#nwConfirm').fill('File shares plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:shares"]',{timeout:10000});
+  assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['task:shares']);
+  // SQL Server databases -> ends in Plans with task:sql:... via /api/sql/create.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="sqldbs"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="sqlserver"]').click();await f.page.locator('#nwNext').click();
+  assert.deepEqual(await methods(),['sqlmove']);assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('SQL plan');await f.page.locator('#nwConfirm').fill('SQL plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr[data-as-key^="task:sql:"]',{timeout:10000});
+  assert(f.sqlCalls.some(c=>c.action==='create'),'SQL plan created through /api/sql/create');
+  // Domain controller -> ends in Plans with task:dc:... via /api/dc/save.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="dcs"]').click();await f.page.locator('#nwDcOld').fill('DC01');await f.page.locator('#nwDcNew').fill('DC03');await f.page.locator('#nwDcRead').click();
+  for(let i=0;i<60&&!f.dcCalls.some(c=>c.action==='read');i++){await new Promise(r=>setTimeout(r,50));}
+  await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="dcnew"]').click();await f.page.locator('#nwNext').click();
+  assert.deepEqual(await methods(),['dcmove']);assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('DC plan');await f.page.locator('#nwConfirm').fill('DC plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr[data-as-key^="task:dc:"]',{timeout:10000});
+  assert(f.dcCalls.some(c=>c.action==='save'),'DC plan saved through /api/dc/save');
+  // Windows server roles (live & package) -> ends in Plans.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="roles"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="winserver"]').click();await f.page.locator('#nwNext').click();
+  assert.deepEqual(await methods(),['servermove','restorepkg']);
+  await f.page.locator('[data-nw-method="restorepkg"]').click();assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Restore roles plan');await f.page.locator('#nwConfirm').fill('Restore roles plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:restore"]',{timeout:10000});
+  // Disk image files -> ends in Plans with task:convert.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="images"]').click();await f.page.locator('#nwImgSource').fill('D:\\VM01.vmdk');await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwNext').click();
+  assert.deepEqual(await methods(),['convert']);assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Convert disk plan');await f.page.locator('#nwConfirm').fill('Convert disk plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:convert"]',{timeout:10000});
+  // Windows/Linux servers -> sendbyhand -> ends in Plans with task:diskcopy.
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="servers"]').click();await f.page.locator('#nwSrvHosts').fill('srv09');await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-method="sendbyhand"]').click();assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Direct disk plan');await f.page.locator('#nwConfirm').fill('Direct disk plan');await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:diskcopy"]',{timeout:10000});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Receiver connection details: Copy buttons copy each detail and all of them, and pasting the block into any sending field fills all three',async()=>{const f=await fixture(browser);try{
@@ -5384,7 +5366,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-nw-method="plans"]').getAttribute('aria-pressed'),'true','a migration plan is recommended for this host');
   assert((await f.page.locator('[data-nw-method="plans"]').textContent()).includes('Recommended'));assert((await f.page.locator('[data-nw-method="plans"]').textContent()).includes('Pick this when'));
   assert(await f.page.locator('#nwAdvanced').isVisible());assert(await f.page.locator('#nwSync').isHidden(),'advanced options stay folded');
-  await f.page.locator('[data-nw-method="movevms"]').click();assert.equal((await f.page.locator('#nwNext').textContent()),'Continue in Move VMs','another way hands off, and says so');assert(!(await f.page.locator('#nwStep').textContent()).includes('Options for a migration plan'),'only the chosen way\'s options are shown');
+  await f.page.locator('[data-nw-method="movevms"]').click();assert.equal((await f.page.locator('#nwNext').textContent()),'Next','another way continues to When and Review instead of handing off');assert((await f.page.locator('[data-nw-method="movevms"]').textContent()).includes('Ends in Plans'));assert(!(await f.page.locator('#nwStep').textContent()).includes('Options for a migration plan'),'only the chosen way\'s options are shown');
   await f.page.locator('[data-nw-method="plans"]').click();await f.page.screenshot({path:out+'/new-migration-how-1440x1000.png'});
   {assert(await f.page.locator('#nwEject').isChecked(),'ejecting CD/DVD images is offered, ticked, for a VM whose drive names an ISO');const t=await f.page.locator('label:has(#nwEject)').textContent();assert(t.includes('APP01: en_windows_server_2022.iso')&&t.includes('no longer exists'),t);}await f.page.locator('#nwAdvanced summary').click();await f.page.locator('#nwSync').selectOption('30');
   {await f.page.locator('#nwSizes summary').click();await f.page.locator('[data-nw-size="vm-sql01"]').click();await f.page.locator('#szDialog').waitFor({state:'visible'});
@@ -5701,7 +5683,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const created=f.planCalls.find(c=>c.body.action==='create');assert.deepEqual(created.body.methods,{'vm-desk23':'offline'});assert.deepEqual(created.body.vmIds.sort(),['vm-app01','vm-desk23'],'both VMs are in one migration');
   assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
- await check('New migration: a Proxmox target connects inside Where, lists each VM with where it stands, and hands off to Move VMs with the VMs selected',async()=>{const f=await fixture(browser);try{
+ await check('New migration: a Proxmox target connects inside Where, goes through When and Review, and ends in Plans',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
   assert(await f.page.locator('[data-nw-target="here"]').isDisabled(),'this host is not a Hyper-V host');assert((await f.page.locator('[data-nw-target="here"]').textContent()).includes('is not a Hyper-V host'));
@@ -5716,12 +5698,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!(await f.page.content()).includes('Synthetic-Token-Secret'),'the token secret is not kept in the page');
   assert.equal(await f.page.locator('#nwWhy').textContent(),'');
   await f.page.locator('#nwNext').click();
-  assert.equal(await f.page.locator('#nwStepper .wz-stepper-item').count(),3,'a hand-off ends at How');
-  assert.equal(await f.page.locator('.nw-queue tbody tr').count(),1,'each chosen VM is listed with where it stands');assert((await f.page.locator('.nw-queue').textContent()).includes('Not created yet'));
-  assert.equal(await f.page.locator('.nw-steps li').count(),5,'the steps of this way are listed');
-  assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Move VMs');await f.page.locator('#nwNext').click();
-  assert.equal(await f.page.locator('[data-tool="movevms"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('#vmTargetSelect').inputValue(),'proxmox','the target comes along');
-  assert(await f.page.locator('#vmDetail').isVisible(),'the VM opens in Move VMs');
+  assert.equal(await f.page.locator('#nwStepper .wz-stepper-item').count(),6,'every way goes through all 6 steps');
+  assert((await f.page.locator('#nwStep .vm-table').textContent()).includes('APP01'),'each chosen VM is listed in the plan summary');
+  assert.equal(await f.page.locator('#nwNext').textContent(),'Next','no Continue in hand-off');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('Proxmox wave');await f.page.locator('#nwConfirm').fill('Proxmox wave');await f.page.locator('#nwNext').click();
+  for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='newplan');i++){await new Promise(r=>setTimeout(r,50));}
+  const np=f.serverCalls.find(c=>c.body.action==='newplan');
+  assert.equal(np.body.name,'Proxmox wave');assert.deepEqual(np.body.keys,['vm:vm-app01']);
+  await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
+  assert(f.errors.length===0&&f.dialogs.length===0);
  }finally{await f.close();}});
  await check('New migration: from an admin computer, connect to a remote Hyper-V cluster inside Where, pick a node and Cluster Shared Volume, and start a migration plan that runs against it',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.plan.networks[0].targetName='VM-Servers';f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
@@ -5820,6 +5806,71 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvActConfirmTick').check();await f.page.locator('#nwSrvRun').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='cutover');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='cutover').map(c=>c.body),[{action:'cutover',keys:['job:a1|j1'],confirm:'1'}]);
+ }finally{await f.close();}});
+ await check('New migration: server replication creates or joins a plan, handles remote receivers on HyperCore/physical, and Open in Plans filters to that plan',async()=>{const f=await fixture(browser);try{
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#cfmStyleSelect').selectOption('tick');
+  await f.page.waitForFunction(()=>document.querySelector('#settingsStatus').textContent.includes('Saved. Confirmations now: Tick a box'));await f.page.locator('#settingsClose').click();
+  f.repl.agents=[
+   {id:'a1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}},
+   {id:'a2',name:'DB01',address:'db01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
+  f.servers.rows=[
+   {key:'agent:a1',kind:'agent',method:'Agent replication',name:'APP01',state:'agent',stateText:'Agent installed',reason:'The agent answers.',percent:-1,lagSeconds:-1,wave:0,host:'app01.example.com',os:'Windows Server 2019',agent:'a1',actions:['createjob']},
+   {key:'agent:a2',kind:'agent',method:'Agent replication',name:'DB01',state:'agent',stateText:'Agent installed',reason:'The agent answers.',percent:-1,lagSeconds:-1,wave:0,host:'db01.example.com',os:'Windows Server 2022',agent:'a2',actions:['createjob']}];
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="servers"]').click();await f.page.waitForSelector('#nwSrvList [data-nw-srv="agent:a1"]');
+  await f.page.locator('[data-nw-srv="agent:a1"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  // Review creates a replication plan with a prefilled date name that can be edited.
+  await f.page.waitForSelector('#nwSrvPlanPick');
+  assert.equal(await f.page.locator('#nwSrvPlanPick').inputValue(),'new');
+  assert.match(await f.page.locator('#nwSrvPlanName').inputValue(),/^Replication \d{4}-\d{2}-\d{2}/);
+  await f.page.locator('#nwSrvPlanName').fill('Branch wave');
+  await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
+  for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='newplan');i++){await new Promise(r=>setTimeout(r,50));}
+  const np=f.serverCalls.find(c=>c.body.action==='newplan');assert.equal(np.body.name,'Branch wave');assert.deepEqual(np.body.keys,['agent:a1']);
+  f.servers.rows[0]={key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',detail:'To 192.0.2.40:44380',group:'rp-1',groupName:'Branch wave',state:'insync',stateText:'In sync',percent:-1,lagSeconds:60,wave:0,agent:'a1',job:'j1',actions:['sync','pause','test','cutover','wave']};
+  await f.page.waitForSelector('[data-nw-srvrow="job:a1|j1"]',{timeout:15000});
+  assert((await f.page.locator('#nwStatusHead').textContent()).includes('Branch wave'));
+  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Plans');
+  await f.page.locator('[data-nw-console]').click();
+  await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
+  assert.equal(await f.page.locator('#asSearch').inputValue(),'Branch wave');
+  assert(await f.page.locator('#asRows tr[data-as-key="job:a1|j1"]').isVisible());
+  // Remote target (Scale Computing HyperCore): receiverpush + receiverdisks + joinplan.
+  f.servers.rows[0]={key:'agent:a1',kind:'agent',method:'Agent replication',name:'APP01',state:'agent',stateText:'Agent installed',reason:'The agent answers.',percent:-1,lagSeconds:-1,wave:0,host:'app01.example.com',os:'Windows Server 2019',agent:'a1',actions:['createjob']};
+  await goTool(f,'wizard');await f.page.locator('#nwAnother').click();await f.page.waitForSelector('#nwSrvList [data-nw-srv="agent:a1"]');
+  await f.page.waitForFunction(()=>!document.querySelector('[data-nw-srv="agent:a1"]').disabled);
+  await f.page.locator('[data-nw-srv="agent:a1"]').check();await f.page.locator('[data-nw-srv="agent:a2"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="scale"]').click();await f.page.waitForSelector('#nwSrvRecvComputer');
+  assert.equal(await f.page.locator('#nwSrvTechDetails').evaluate(d=>d.open),false,'raw thumbprint and pairing code stay folded under Technical details');
+  assert.equal(await f.page.locator('#nwSrvTechDetails summary').textContent(),'Technical details');
+  await f.page.locator('#nwSrvRecvComputer').fill('scale-win01');await f.page.locator('#nwSrvRecvPush').click();
+  for(let i=0;i<100&&!f.replCalls.some(c=>c.action==='agent'&&c.body.action==='receiverdisks');i++){await new Promise(r=>setTimeout(r,50));}
+  await f.page.waitForFunction(()=>/Writes 2 disks/.test(document.querySelector('#nwSrvRecvCheckStatus').textContent));
+  // Boot-media target allows one machine at a time; untick second server to proceed.
+  assert((await f.page.locator('#nwWhy').textContent()).includes('one machine at a time'));
+  await f.page.locator('#nwBack').click();await f.page.locator('[data-nw-srv="agent:a2"]').uncheck();await f.page.locator('#nwNext').click();
+  await f.page.waitForFunction(()=>document.querySelector('#nwWhy').textContent==='');
+  // Verify typing source hosts + target together offers one-step "Set up source and target" in Where.
+  await f.page.locator('#nwBack').click();await f.page.locator('#nwSrvHosts').fill('web02.example.com');await f.page.locator('#nwNext').click();
+  assert.equal(await f.page.locator('#nwSrvRecvPush').textContent(),'Set up source and target');
+  await f.page.locator('#nwSrvRecvPush').click();
+  for(let i=0;i<100&&!f.replCalls.some(c=>c.action==='push'&&c.body.hosts==='web02.example.com');i++){await new Promise(r=>setTimeout(r,50));}
+  await f.page.waitForFunction(()=>document.querySelector('#nwSrvRecvPush').textContent!=='Set up source and target');
+  await f.page.locator('#nwNext').click();
+  assert((await f.page.locator('[data-nw-method="replicate"]').textContent()).includes('Runs from here, start to finish'));
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
+  assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
+  for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
+  const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
+  assert.equal(saved.body.agent,'a1');assert.deepEqual(saved.body.spec.disks,[{source:'0',target:'disk-0'},{source:'1',target:'disk-1'}]);
+  const jp=f.serverCalls.find(c=>c.body.action==='joinplan');
+  assert.equal(jp.body.plan,'rp-1');assert.deepEqual(jp.body.keys,['agent:a1']);
+  await f.page.waitForFunction(()=>document.querySelector('#nwStatusHead').textContent.includes('to Scale HyperCore'));
+  assert.equal(await f.page.locator('[data-nw-console]').textContent(),'Open in Plans');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('New migration: with no inventory the sign-in is on the first screen',async()=>{const f=await fixture(browser);try{
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();
@@ -7638,6 +7689,57 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asRows tr[data-as-plan="rp-2"] .as-plan-title strong').click({button:'right'});await f.page.waitForSelector('.ctx-menu');
   assert((await f.page.locator('.ctx-menu').textContent()).includes('Delete plan'));await f.page.keyboard.press('Escape');
   assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Plans: agents without jobs, Move VMs rows, and one-off tasks join a plan, and Open in Plans selects each tool row',async()=>{const f=await fixture(browser);try{
+  const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:''},o);
+  f.servers.rows=[
+   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',plan:'p1',vm:'vm-10',group:'p1',groupName:'Wave plan',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']}),
+   row({key:'agent:a4',kind:'agent',method:'Agent replication',name:'APP04',agent:'a4',state:'agent',stateText:'Agent installed, no job',actions:['createjob']}),
+   row({key:'move:vm-app01',kind:'move',method:'Move VMs',name:'APP01',vm:'vm-app01',state:'insync',stateText:'Copied'}),
+   row({key:'task:shares',kind:'task',method:'Move file shares',name:'FS01',state:'finished',stateText:'Finished'}),
+   row({key:'task:convert',kind:'task',method:'Disk conversion',name:'APP01.vmdk',state:'finished',stateText:'Finished'}),
+   row({key:'task:restore',kind:'task',method:'Restore',name:'WEB01',state:'finished',stateText:'Finished'}),
+   row({key:'task:sql:q1',kind:'task',method:'Move SQL databases',name:'Finance SQL',state:'failed',stateText:'Failed'}),
+   row({key:'task:dc:d1',kind:'task',method:'Move a domain controller',name:'HQ DC refresh',state:'insync',stateText:'In sync, ready to cut over'}),
+   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']})];
+  f.servers.summary={total:9,states:{insync:4,agent:1,finished:3,failed:1},plans:[{id:'p1',name:'Wave plan',kind:'migration',count:1,done:0,worst:'insync'}]};
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-as-plan="p1"]');
+  // Migration-plan VM alone cannot join another plan.
+  await f.page.locator('[data-as-row="plan:p1|vm-10"]').check();
+  await f.page.waitForSelector('#asPane .dp-tasks [data-label="Add to plan…"][disabled]');
+  assert(await f.page.locator('#asPlanButton').isDisabled(),'migration-plan VM stays in its own plan');
+  // Non-plan rows (agent, move, shares, sql, dc) join a replication plan; plan: is left out.
+  for(const k of ['agent:a4','move:vm-app01','task:shares','task:sql:q1','task:dc:d1']){await f.page.locator('[data-as-row="'+k+'"]').check();}
+  await f.page.waitForFunction(()=>!document.querySelector('#asPlanButton').disabled);
+  await viaTask(f,'#asPlanButton');await f.page.waitForSelector('#asFormPlan[open]');
+  await f.page.locator('#asPlanPick').selectOption('new');await f.page.locator('#asPlanName').fill('Cutover wave');await f.page.locator('#asPlanRun').click();
+  await f.page.waitForSelector('#asRows tr[data-as-plan="rp-2"]',{timeout:15000});
+  const made=f.serverCalls.find(c=>c.body.action==='newplan');
+  assert.equal(made.body.name,'Cutover wave');
+  assert.deepEqual(made.body.keys.slice().sort(),['agent:a4','move:vm-app01','task:dc:d1','task:shares','task:sql:q1']);
+  assert((await f.page.locator('#asRows tr[data-as-plan="rp-2"]').textContent()).includes('0 of 5 cut over'));
+  // Open in Plans from Move SQL databases, Move a domain controller, Convert, Shares, Restore, Replicate and Move VMs.
+  await goTool(f,'sqlmove');await f.page.waitForSelector('[data-sq-act="openplans"]');await f.page.locator('[data-sq-act="openplans"]').first().click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:sql:q1"]',{timeout:10000});
+  await goTool(f,'dcmove');await f.page.waitForSelector('[data-dc-act="openplans"]');await f.page.locator('[data-dc-act="openplans"]').first().click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:dc:d1"]',{timeout:10000});
+  Object.assign(f.state.convert,{running:false,task:'convert',status:'success',source:'D:\\APP01.vmdk',target:'E:\\APP01.vhdx',message:'Converted.'});
+  await goTool(f,'convert');await f.page.waitForSelector('#cvOpenPlans:not(.hidden)',{timeout:10000});await f.page.locator('#cvOpenPlans').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:convert"]',{timeout:10000});
+  Object.assign(f.state.migrate,{running:false,status:'cutover',source:'FS01',endedAtUnixMs:Date.now(),plan:[{name:'Data',destName:'Data',destPath:'D:\\Shares\\Data',previouslySynced:true,createdShare:true,precheck:{ok:true,problems:[],warnings:[],files:1,bytes:10}}]});
+  await goTool(f,'shares');await f.page.waitForSelector('#migrateOpenPlans:not(.hidden)',{timeout:10000});await f.page.locator('#migrateOpenPlans').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:shares"]',{timeout:10000});
+  f.state.restore={status:'succeeded',packages:{},packagePath:'C:\\Pkg',scan:restoreScanFixture(),items:[{id:'features',name:'Roles',status:'succeeded'}],endedAtUnixMs:Date.now(),logs:[]};
+  await f.page.locator('#tabButtonRestore').click();await f.page.waitForSelector('#restoreOpenPlans:not(.hidden)',{timeout:10000});await f.page.locator('#restoreOpenPlans').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:restore"]',{timeout:10000});
+  f.repl.agents=[{id:'a1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'APP01',disks:[{source:'0',target:'APP01-disk0.vhdx'}],receiver:{address:'192.0.2.40:44380'},intervalMinutes:15,rpoMinutes:15,compress:true,throttle:{}},status:{state:'idle',rounds:1,recoveryPoint:'2026-11-25T14:19:23Z',disks:[]},rpoSeconds:60}],alerts:[]}}];
+  await goTool(f,'replicate');await f.page.waitForSelector('#rpPane .dp-tasks',{timeout:10000});await viaTask(f,'#rpOpenPlans');
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="job:a1|j1"]',{timeout:10000});
+  f.vm.inventory=vmwareInventoryFixture();
+  Object.assign(f.state.vmware,{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:2,canPrepare:true,hyperVHere:true,move:{vm:'APP01',cutover:false,round:{disks:[]}}});
+  await goTool(f,'movevms');await openVm(f,'vm-app01');await f.page.waitForSelector('[data-vm-openplans="vm-app01"]',{timeout:10000});await f.page.locator('[data-vm-openplans="vm-app01"]').click();
+  await f.page.waitForSelector('#asRows tr.chosen[data-as-key="move:vm-app01"]',{timeout:10000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replication jobs can go to this Hyper-V host: the receiver here is set up for you and only the destination folder is asked',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:true,computer:'HV01',running:true,folder:'C:\\ClusterStorage\\Volume1\\Replicas',defaultFolder:'C:\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']};

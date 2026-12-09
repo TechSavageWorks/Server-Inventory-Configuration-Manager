@@ -500,7 +500,7 @@ window.TOUR_STEPS = [
      [
       "[data-nw-method]",
       "Ways that fit",
-      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; the others continue in their own tool."
+      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; every other way also ends in a plan in Plans."
      ],
      [
       "#nwMarkSource",
@@ -555,7 +555,7 @@ window.TOUR_STEPS = [
   "guard": [
    "Review blocks Start until every check passes, each with its fix inline.",
    "VMware VMs with a virtual TPM need VDDK or \"copy at cutover\"; the wizard decides per VM and one plan mixes both.",
-   "Other sources and targets hand off with \"Continue in\" and list their steps, each naming the computer it runs on."
+   "Every source and target goes through What, Where, How, When and Review and ends in a plan in Plans."
   ]
  },
  {
@@ -592,8 +592,8 @@ window.TOUR_STEPS = [
       "Seeding progress, the status track (Copy, In sync, Tested, Cut over, Fixed up) and the next step."
      ],
      [
-      "#nwStep button@@Open in All servers",
-      "Open in All servers",
+      "#nwStep button@@Open in Plans",
+      "Open in Plans",
       "The same migration among every other job and server, for bulk actions."
      ],
      [

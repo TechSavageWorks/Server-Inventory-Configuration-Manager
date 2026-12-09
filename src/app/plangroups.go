@@ -1,11 +1,13 @@
 package main
 
-// Plans as the one home of every job (rule 207, stage 1). Agent replication
-// jobs join a plan here: either a migration plan (its ID) or a replication
-// plan, which is only a name that groups jobs. Membership lives in its own
-// file (LocalAppData Replication\plan-groups.json), so neither the
-// replication engine nor the migration plans file changes, and rollback
-// versions ignore it. The list (asBuild) groups every row by its plan.
+// Plans as the one home of every job (rule 207, stages 1 and 2). Agent
+// replication jobs, agents without jobs (agent:<id>), Move VMs rows,
+// inventory VMs and tool tasks join a plan here: either a migration plan
+// (its ID) or a replication plan, which groups rows under one name.
+// Membership lives in its own file (LocalAppData Replication\plan-groups.json),
+// so neither the replication engine nor the migration plans file changes,
+// and rollback versions ignore it. The list (asBuild) groups every row by
+// its plan.
 
 import (
 	"crypto/rand"
@@ -35,8 +37,9 @@ type planGroup struct {
 
 type planGroupFile struct {
 	Groups []planGroup `json:"groups"`
-	// Members maps an agent job's row key (job:agent|job) to the plan it
-	// belongs to: a replication plan's ID or a migration plan's ID.
+	// Members maps a non-plan row key (job:agent|job, agent:<id>, move:<vm>,
+	// vm:<vm>, task:...) to the plan it belongs to: a replication plan's ID
+	// or a migration plan's ID.
 	Members map[string]string `json:"members"`
 }
 
@@ -127,14 +130,25 @@ func (s *planGroupStore) Create(name string, migrationNames []string) (planGroup
 	return g, nil
 }
 
-// Assign puts agent job rows in a plan ("" takes them out of any plan).
-// Only job keys are accepted: migration plan VMs keep their own plan.
+// planGroupAssignable reports whether key may join a plan in plan-groups.json.
+// Every non-empty typed row key except migration-plan VMs (plan:...) is
+// accepted: migration-plan VMs always remain in their own migration plan.
+func planGroupAssignable(key string) bool {
+	if key == "" || strings.HasPrefix(key, asKindPlan+":") {
+		return false
+	}
+	colon := strings.IndexByte(key, ':')
+	return colon > 0 && colon < len(key)-1
+}
+
+// Assign puts non-plan rows (jobs, agents, moves, tasks, VMs) in a plan
+// ("" takes them out of any plan). Migration plan VMs keep their own plan.
 func (s *planGroupStore) Assign(keys []string, planID string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := 0
 	for _, k := range keys {
-		if !strings.HasPrefix(k, asKindJob+":") {
+		if !planGroupAssignable(k) {
 			continue
 		}
 		if planID == "" {
@@ -157,6 +171,33 @@ func (s *planGroupStore) Assign(keys []string, planID string) (int, error) {
 		return 0, nil
 	}
 	return changed, s.saveLocked()
+}
+
+// PromoteAgent transfers an agent:<id> plan membership to its created jobs
+// (job:<id>|<jobID>) once jobs appear, removing agent:<id> so individual jobs
+// can later switch or leave plans independently.
+func (s *planGroupStore) PromoteAgent(agentID string, jobIDs []string) {
+	if s == nil || agentID == "" || len(jobIDs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agentKey := asKey(asKindAgent, agentID)
+	planID := s.data.Members[agentKey]
+	if planID == "" {
+		return
+	}
+	for _, jobID := range jobIDs {
+		if jobID == "" {
+			continue
+		}
+		jobKey := asKey(asKindJob, agentID, jobID)
+		if s.data.Members[jobKey] == "" {
+			s.data.Members[jobKey] = planID
+		}
+	}
+	delete(s.data.Members, agentKey)
+	_ = s.saveLocked()
 }
 
 // Delete removes a replication plan and takes its jobs out of it. The jobs
@@ -242,9 +283,26 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 			id = rows[i].Plan
 		case asKindJob:
 			id = groups.Members[rows[i].Key]
+			if id == "" && rows[i].Agent != "" {
+				id = groups.Members[asKey(asKindAgent, rows[i].Agent)]
+			}
+		default:
+			id = groups.Members[rows[i].Key]
+			if id == "" && rows[i].Kind == asKindMove && rows[i].VM != "" {
+				id = groups.Members[asKey(asKindVM, rows[i].VM)]
+			}
+			if id == "" && rows[i].Kind == asKindTask {
+				switch {
+				case strings.HasPrefix(rows[i].Key, "task:sql:"):
+					id = groups.Members["task:sql"]
+				case strings.HasPrefix(rows[i].Key, "task:dc:"):
+					id = groups.Members["task:dc"]
+				}
+			}
 		}
 		at, ok := index[id]
 		if id == "" || !ok {
+			rows[i].Group, rows[i].GroupName = "", ""
 			continue
 		}
 		rows[i].Group, rows[i].GroupName = id, out[at].Name
@@ -259,6 +317,65 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		if g.Customer == "" {
 			g.Customer = rows[i].Customer
 		}
+	}
+	return out
+}
+
+// asPlannedTaskStubs returns placeholder rows for singleton tool tasks
+// assigned to an existing plan when no active or recently finished task
+// row exists yet (for example, right after New migration finishes).
+func asPlannedTaskStubs(rows []asRow, groups planGroupFile) []asRow {
+	if len(groups.Groups) == 0 || len(groups.Members) == 0 {
+		return nil
+	}
+	validGroup := map[string]bool{}
+	for _, g := range groups.Groups {
+		validGroup[g.ID] = true
+	}
+	present := map[string]bool{}
+	hasSQL, hasDC := false, false
+	for _, r := range rows {
+		present[r.Key] = true
+		if strings.HasPrefix(r.Key, "task:sql:") {
+			hasSQL = true
+		}
+		if strings.HasPrefix(r.Key, "task:dc:") {
+			hasDC = true
+		}
+	}
+	defs := []struct {
+		key, method, name, detail, reason string
+	}{
+		{"task:shares", "Move file shares", "File shares", "Open to read shares and copy", "Open Move file shares to read shares, copy and cut over."},
+		{"task:convert", "Disk conversion", "Disk image conversion", "Open to inspect and convert", "Open Convert disk images to inspect, fix up or send."},
+		{"task:restore", "Restore", "Server roles restore", "Open to choose package and restore", "Open Restore to choose the package and restore."},
+		{"task:servermove", "Move a server live", "Server roles (live)", "Open to read old server and copy", "Open Restore (live server move) to read and copy roles."},
+		{"task:diskcopy", "Receive and send disks", "Direct disk copy", "Open to pair receiver and send", "Open Receive and send disks to pair and copy."},
+		{"task:sql", "Move SQL databases", "SQL Server databases", "Open to read SQL Servers and start", "Open Move SQL databases to read servers and start."},
+		{"task:dc", "Move a domain controller", "Domain controller move", "Open to read domain controllers", "Open Move a domain controller to read and promote."},
+	}
+	out := []asRow{}
+	for _, d := range defs {
+		gid := groups.Members[d.key]
+		if gid == "" || !validGroup[gid] || present[d.key] {
+			continue
+		}
+		if (d.key == "task:sql" && hasSQL) || (d.key == "task:dc" && hasDC) {
+			continue
+		}
+		out = append(out, asRow{
+			Key:        d.key,
+			Kind:       asKindTask,
+			Method:     d.method,
+			Name:       d.name,
+			Detail:     d.detail,
+			State:      asPaused,
+			StateText:  "Ready to start",
+			Reason:     d.reason,
+			Percent:    -1,
+			LagSeconds: -1,
+			Actions:    []string{},
+		})
 	}
 	return out
 }

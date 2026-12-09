@@ -748,6 +748,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
 	rows = append(rows, in.Tasks...)
+	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Wave != rows[j].Wave {
 			if rows[i].Wave == 0 || rows[j].Wave == 0 {
