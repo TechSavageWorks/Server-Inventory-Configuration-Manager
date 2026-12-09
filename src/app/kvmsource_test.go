@@ -713,3 +713,22 @@ func TestHyperCoreExportShareAndFileMatching(t *testing.T) {
 		t.Fatalf("with a share %+v", findings)
 	}
 }
+
+func TestProxmoxBootDiskSkipsOpticalDrives(t *testing.T) {
+	config := map[string]any{
+		"boot":    "order=ide2;sata1;scsi0;virtio0;net0",
+		"ide2":    "local:iso/win.iso,media=cdrom",
+		"scsi0":   "local-lvm:vm-100-disk-0,size=60G",
+		"virtio0": "local-lvm:vm-100-disk-1,size=200G",
+	}
+	if got := proxmoxBootOrder(config); got != "scsi0" {
+		t.Fatalf("boot disk = %q, want scsi0", got)
+	}
+	legacy := map[string]any{"boot": "cdn", "bootdisk": "virtio0", "virtio0": "local:100/a.qcow2,size=1G"}
+	if got := proxmoxBootOrder(legacy); got != "virtio0" {
+		t.Fatalf("legacy boot disk = %q, want virtio0", got)
+	}
+	if got := proxmoxBootOrder(map[string]any{"boot": "order=ide2", "ide2": "none,media=cdrom"}); got != "" {
+		t.Fatalf("CD-only boot order = %q, want none", got)
+	}
+}
