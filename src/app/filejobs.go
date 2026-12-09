@@ -974,22 +974,18 @@ func (r *ffRunner) Delete(id string) error {
 	return errors.New("That job no longer exists.")
 }
 
-// Forget removes a failed-over job without undoing it.
+// Forget clears the passwords held for a job, in memory and remembered,
+// and keeps the job, its schedule and its recorded failover steps.
 func (r *ffRunner) Forget(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.jobs {
 		if r.jobs[i].ID == id {
-			if r.active[id] != nil {
-				return errors.New("The job is busy. Stop it first.")
-			}
-			r.jobs = append(r.jobs[:i], r.jobs[i+1:]...)
 			delete(r.creds, id)
 			if r.forget != nil {
 				r.forget(fmt.Sprintf(ffRememberShape, id, "source"))
 				r.forget(fmt.Sprintf(ffRememberShape, id, "target"))
 			}
-			r.saveLocked()
 			return nil
 		}
 	}
@@ -1088,7 +1084,7 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 			if len(s.Bytes) == 6 {
 				it.Bytes = s.Bytes[0]
 			}
-			if s.Status == "done" || s.Status == "copied" || s.Status == "attention" {
+			if s.Status == "succeeded" || s.Status == "done" || s.Status == "copied" || s.Status == "attention" {
 				it.Synced = true
 				it.LastSync = now
 			}

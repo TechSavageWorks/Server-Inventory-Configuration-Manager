@@ -303,6 +303,7 @@ function Read-Plan {
     $plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json
     $plan.source = Get-SourceName ([string]$plan.source)
     foreach ($share in @($plan.shares)) {
+        if ($null -eq $share) { continue }
         if ([string]$share.destPath -notmatch '^[A-Za-z]:\\[^<>"|?*]+$') { throw ('The new folder for ' + $share.name + ' must be a full local path such as D:\Shares\' + $share.name + '.') }
         # A plain folder (a files-and-folders replication job) has no share
         # name: it is copied and verified, and no share is created for it.
@@ -422,6 +423,7 @@ function Invoke-Precheck {
     $localShares = @{}
     foreach ($share in @(Get-SmbShare -ErrorAction SilentlyContinue)) { $localShares[[string]$share.Name.ToUpperInvariant()] = [string]$share.Path }
     foreach ($share in @($plan.shares)) {
+        if ($null -eq $share) { continue }
         if (Test-CancelRequested) { break }
         Write-MigrateEvent @{ event = 'share'; share = [string]$share.name; status = 'checking'; message = 'Checking.' }
         $item = @{ name = [string]$share.name; ok = $true; problems = @(); warnings = @(); files = 0; bytes = 0 }
@@ -754,6 +756,7 @@ function Invoke-Cutover {
     $result = @{ shares = $sync.shares; failed = $sync.failed; canceled = $sync.canceled; created = @(); verification = @() }
     if ($sync.failed -or $sync.canceled) { Write-Result $result; if ($sync.failed) { $script:ExitCode = 1 } else { $script:ExitCode = 2 }; return }
     foreach ($share in @($plan.shares)) {
+        if ($null -eq $share) { continue }
         $name = [string]$share.name
         $isFolder = -not [string]$share.destName
         if (-not $isFolder) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'sharing'; message = 'Creating the share and its permissions.' } }

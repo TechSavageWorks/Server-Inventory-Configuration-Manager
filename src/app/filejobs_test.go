@@ -31,7 +31,10 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 	line(`@@MIGRATE@@{"event":"progress","share":"` + j.Items[0].Name + `","percent":50}`)
 	res := ffEngineResult{}
 	for _, it := range j.Items {
-		st := "done"
+		st := "succeeded"
+		if mode == "Cutover" {
+			st = "done"
+		}
 		if f.syncFail && mode == "Sync" {
 			st = "failed"
 		}
@@ -194,6 +197,13 @@ func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
 	if v.State != "insync" || !v.Items[0].Synced || v.TotalFiles != 20 {
 		t.Fatalf("after sync: %+v", v)
 	}
+	// A repeat copy tells the engine the folder is its own.
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if last := fake.plans[len(fake.plans)-1]; last["shares"].([]any)[0].(map[string]any)["previouslySynced"] != true {
+		t.Fatalf("repeat copy plan %v", last)
+	}
 	p, err := r.Preview(saved.ID, false)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +222,12 @@ func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
+	if err := r.Forget(saved.ID); err != nil || len(r.View()) != 1 || r.View()[0].Undo == nil || !r.View()[0].NeedsPass {
+		t.Fatalf("forget must clear passwords and keep the job: %v", err)
+	}
+	r.mu.Lock()
+	r.creds[saved.ID] = ffCreds{SourcePassword: "secret-pass"}
+	r.mu.Unlock()
 	v = r.View()[0]
 	if v.State != "failedover" || v.Undo == nil || v.Undo.Address != "10.0.20.11/24" || v.Undo.Alias != "FS01" || len(v.Undo.Shares) != 1 {
 		t.Fatalf("after failover: %+v undo %+v", v.State, v.Undo)
