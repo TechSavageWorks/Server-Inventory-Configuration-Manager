@@ -692,3 +692,49 @@ func TestFileJobFolderWithSeveralSharesIsCopiedOnceAndSharedUnderEveryName(t *te
 		t.Fatalf("both shares made and undone together: %s %+v %+v", v.State, v.Items[0].AlsoShares, v.Undo)
 	}
 }
+
+// ffPeekEngine reads the saved jobs file while the copy runs, as a restart
+// part way through would find it.
+type ffPeekEngine struct {
+	ffFake
+	path   string
+	during []string
+}
+
+func (f *ffPeekEngine) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
+	if mode == "Sync" {
+		line(`@@MIGRATE@@{"event":"share","share":"` + j.Items[0].Name + `","status":"copying"}`)
+		data, _ := os.ReadFile(f.path)
+		f.during = append(f.during, string(data))
+	}
+	return f.ffFake.Engine(ctx, j, mode, plan, c, line)
+}
+
+func TestFileJobRepeatCopySavesItsUnfinishedStateFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	fake := &ffPeekEngine{path: path}
+	r := newFFRunner(path, fake)
+	saved, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := r.RunSync(saved.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(fake.during) != 2 {
+		t.Fatalf("peeks %d", len(fake.during))
+	}
+	// The second pass: the folder was copied before, yet the file on disk
+	// must say this pass is unfinished while it runs.
+	r2 := newFFRunner("", &ffFake{})
+	if err := os.WriteFile(path+".peek", []byte(fake.during[1]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r2.path = path + ".peek"
+	r2.load()
+	if len(r2.jobs) != 1 || !ffInterruptedStatus(r2.jobs[0].Items[0].Status) {
+		t.Fatalf("saved during the repeat copy: %s", fake.during[1])
+	}
+}

@@ -1226,9 +1226,11 @@ func (r *ffRunner) lineFor(j ffJob) func(string) {
 				switch ev.Event {
 				case "share":
 					it.Status, it.Message = ev.Status, ev.Message
-					if ev.Status == "copying" && !it.Owned {
+					if ev.Status == "copying" {
 						// The engine checked the folder was empty (or ours)
-						// before it starts writing: keep that before any file lands.
+						// before it starts writing: keep that, and that this
+						// pass is unfinished, before any file lands, so a stop
+						// part way is never read back as a whole copy.
 						it.Owned = true
 						r.saveLocked()
 					}
@@ -1312,6 +1314,9 @@ func (r *ffRunner) RunSync(id string) error {
 		for k := range job.Items {
 			job.Items[k].Status, job.Items[k].Message = "waiting", "Waiting for its turn in this copy."
 		}
+		// Saved before the engine starts, so a restart part way through
+		// shows these folders as unfinished.
+		r.saveLocked()
 	}
 	r.mu.Unlock()
 	r.logf(j, "Copying %d folder(s) from %s.", len(j.Items), j.Source)

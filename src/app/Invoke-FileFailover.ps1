@@ -98,6 +98,17 @@ function Test-Answers {
     return $answers
 }
 
+function Test-SameSubnet([string]$A, [string]$B, [int]$Prefix) {
+    $x = ([System.Net.IPAddress]::Parse($A)).GetAddressBytes()
+    $y = ([System.Net.IPAddress]::Parse($B)).GetAddressBytes()
+    for ($i = 0; $i -lt 4; $i++) {
+        $bits = [Math]::Max(0, [Math]::Min(8, $Prefix - 8 * $i))
+        $mask = (0xFF -shl (8 - $bits)) -band 0xFF
+        if (($x[$i] -band $mask) -ne ($y[$i] -band $mask)) { return $false }
+    }
+    return $true
+}
+
 $readAddresses = {
     $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
     $list = @()
@@ -142,8 +153,21 @@ switch ($Mode) {
             if ($item.address -eq $address) { Write-Result @{ added = $false; adapter = [string]$item.adapter }; return }
         }
         if (Test-Answers $address) { throw ($address + ' still answers on the network. Shut the old server down (or take its address off it) first.') }
-        if (-not $adapter) { $adapter = [string]$current.adapter }
-        if (-not $adapter) { throw 'The new server has no adapter with a default route. Choose the adapter for the old address.' }
+        if (-not $adapter) {
+            # The adapter whose own address is in the old address's subnet,
+            # never the default route's by itself: on a server with several
+            # networks that would put the address on the wrong one.
+            $matched = @()
+            foreach ($item in @($current.addresses)) {
+                if ($item.skipAsSource) { continue }
+                if (Test-SameSubnet $address ([string]$item.address) $prefix) {
+                    if ($matched -notcontains [string]$item.adapter) { $matched += [string]$item.adapter }
+                }
+            }
+            if ($matched.Count -eq 1) { $adapter = $matched[0] }
+            elseif ($matched.Count -gt 1) { throw ('More than one adapter of the new server is in the subnet of ' + $address + ' (' + ($matched -join ', ') + '). Choose the adapter for the old address.') }
+            else { throw ('No adapter of the new server is in the subnet of ' + $address + '/' + $prefix + '. Choose the adapter for the old address.') }
+        }
         Write-Log ('Adding ' + $address + '/' + $prefix + ' to ' + $adapter + ' on the new server.')
         $state = Invoke-On $Target $targetCredential {
             param($Address, $Prefix, $Adapter)
