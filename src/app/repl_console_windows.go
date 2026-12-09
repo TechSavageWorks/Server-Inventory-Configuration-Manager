@@ -384,6 +384,9 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
 	state["monitors"] = a.rmViews(rows)
+	if task := replSeedSnapshot(); task != nil {
+		state["seed"] = task
+	}
 	writeJSON(response, http.StatusOK, state)
 }
 
