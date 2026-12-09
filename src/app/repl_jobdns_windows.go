@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +111,6 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		return err
 	}
 	label := vmNonEmpty(entry.JobName, job)
-	file := filepath.Join(folder, safeName(label)+"-"+time.Now().Format("20060102-150405")+"-dns.json")
 	// Changes an earlier apply made and nobody put back stay in this record,
 	// so a retry after a partial apply still undoes every change made.
 	earlier, earlierServer := jdEarlierChanges(entry.Status)
@@ -118,7 +119,8 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	}
 	record := cxDNSRecordFile{Server: server, VM: label, SavedAt: time.Now().UTC(), Changes: append(append([]cxDNSChange{}, earlier...), preview.Changes...)}
 	data, _ := json.MarshalIndent(record, "", "  ")
-	if err := os.WriteFile(file, data, 0600); err != nil {
+	file, err := jdNewRecordFile(folder, label, agent, job, data)
+	if err != nil {
 		return err
 	}
 	// The record is named and Roll back points at it before anything
@@ -149,7 +151,12 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		p := *preview
 		p.Changes = applied
 		s.Preview, s.Record, s.Undone, s.At = &p, file, false, time.Now().UTC()
-		if err != nil {
+		if err != nil && len(applied) == 0 {
+			// The answer was lost: which changes DNS made is not known
+			// until it is read again, before any undo or apply.
+			s.Interrupted = true
+			s.State, s.Message = cxFailed, "The DNS server did not say which changes it made: "+err.Error()+". DNS is read again before anything else changes."
+		} else if err != nil {
 			s.State, s.Message = cxFailed, "Not every DNS change was made: "+err.Error()+". Put the old records back undoes the ones made."
 		} else {
 			s.State, s.Message = cxDone, strings.Join(lines, "; ")+"."
@@ -161,6 +168,38 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	}
 	a.vmwareLog("DNS of %s on %s: %s.", label, server, strings.Join(lines, "; "))
 	return nil
+}
+
+// jdNewRecordFile writes a job's DNS record under a name of its own (the
+// job's name, a hash of its agent and job, the time and a counter), never
+// over an existing record.
+func jdNewRecordFile(folder, label, agent, job string, data []byte) (string, error) {
+	sum := sha256.Sum256([]byte(jdKey(agent, job)))
+	base := safeName(label) + "-" + hex.EncodeToString(sum[:4]) + "-" + time.Now().Format("20060102-150405")
+	for n := 0; n < 100; n++ {
+		name := base
+		if n > 0 {
+			name += fmt.Sprintf("-%d", n+1)
+		}
+		file := filepath.Join(folder, name+"-dns.json")
+		f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			os.Remove(file)
+			return "", err
+		}
+		return file, nil
+	}
+	return "", errors.New("no free name for the DNS record in " + folder)
 }
 
 // jdReconcileInterrupted marks, in the record of an apply the application
