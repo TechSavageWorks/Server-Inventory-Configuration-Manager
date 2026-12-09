@@ -132,6 +132,7 @@ func (a *application) startPlans() {
 		go a.catchUpPlanRollbacks(runner)
 	}
 	go runner.Loop(context.Background())
+	a.startBootRunsLocked()
 	go a.runVCAutoSignIn()
 	go a.runOldVMChecks()
 	go a.runTargetCheckpoints()
@@ -520,7 +521,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		testing := a.plans.testing
 		a.mu.Unlock()
-		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List()}
+		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList()}
 		if loadErr != "" {
 			state["error"] = "The saved plans could not be read: " + loadErr
 		}
@@ -583,6 +584,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// Overrides are the plan settings the "overrides" action gives the
 		// chosen VMs; nil follows the plan again (movebatch_overrides.go).
 		Overrides *mbOverrides `json:"overrides"`
+		// BootOrder is what the "bootOrder" action saves, and Mode the
+		// boot order run "bootRun" starts (cutover or test, bootorder.go).
+		BootOrder *boOrder `json:"bootOrder"`
+		Mode      string   `json:"mode"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1056,6 +1061,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		if err = runner.ResetCBT(input.ID, input.VMIDs); err == nil {
 			go runner.Sweep()
 		}
+	case "bootOrder", "bootSuggest", "bootRun", "bootStop", "bootContinue", "bootRetry", "bootEndTests":
+		a.handleBootOrder(response, runner, input.Action, input.ID, input.BootOrder, input.Mode, input.Confirm, planName())
+		return
 	case "cutoverActions":
 		if input.CutoverActions == nil {
 			input.CutoverActions = &cxSettings{}

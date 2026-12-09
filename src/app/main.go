@@ -286,7 +286,9 @@ type application struct {
 	closing              bool
 	token                string
 	// cliToken lets the command line (cli.go) reach only cliPaths.
-	cliToken                string
+	cliToken string
+	// rest is the REST API (restapi_windows.go, rule 223).
+	rest                    *restRuntime
 	computerName            string
 	signedInAccount         string
 	admin                   bool
@@ -354,6 +356,8 @@ type application struct {
 	guestAuto  guestAutoAccount
 	fixups     guestFixBoard
 	roleChecks rcBoard
+	// bootRuns are the migration plans' boot order runs (bootorder.go).
+	bootRuns *boStore
 	// kicks lets Check now end a waiting loop's sleep (waitkick.go).
 	kicks waitKicks
 	// linuxFix is the Linux guest fix-up over SSH (linux_fixup_windows.go);
@@ -2473,6 +2477,7 @@ func (a *application) stopServer() {
 		a.mu.Unlock()
 		// A restore is never cut off part way through an item. If the window
 		// closes during one, ask it to stop after the current item and wait.
+		a.stopRestListener()
 		a.stopRestoreAndWait()
 		a.stopMigrateAndWait()
 		a.consoleMgr().closeAll()
@@ -2661,6 +2666,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.volSyncScheduler()
 	go a.startBackups()
 	go a.startAlerts()
+	go a.startJobDNSWatch()
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
 	mux.HandleFunc("/api/sql/", a.handleSQL)
@@ -2692,7 +2698,10 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
+	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
+	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
 	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
@@ -2730,6 +2739,11 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
 	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)
+	mux.HandleFunc("/api/automation", a.handleAutomation)
+	mux.HandleFunc(restPrefix, a.handleRestAPI)
+	mux.HandleFunc(restPrefix+"/", a.handleRestAPI)
+	a.restRT().mux = mux
+	go a.startRestListener()
 
 	a.server = &http.Server{
 		Handler:           mux,

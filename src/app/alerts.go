@@ -53,7 +53,12 @@ const (
 	// alCutoverBlocked: a scheduled cutover's time passed and something
 	// holds it (a paused plan or VM, a lost connection).
 	alCutoverBlocked = "cutoverblocked"
-	alTestSend       = "test"
+	// Failover monitoring (rule 215): the old server stopped answering,
+	// a failover ran, or the old server answered again after one.
+	alSourceDown = "sourcedown"
+	alFailedOver = "failedover"
+	alSourceBack = "sourceback"
+	alTestSend   = "test"
 )
 
 // Channel kinds.
@@ -116,6 +121,9 @@ var alEventCatalog = []alEventInfo{
 	{alTestReady, "Test ready", "A test VM or test failover is running and can be checked.", "info"},
 	{alVerifyFailed, "Verification failed", "The checks that keep running after a Hyper-V build found a new failure.", "error"},
 	{alAgentOffline, "Agent offline", "A replication agent has not answered for the set number of minutes.", "error"},
+	{alSourceDown, "Server down", "A watched replication job's server missed its set number of checks in a row while this computer still reached the network.", "error"},
+	{alFailedOver, "Failed over", "A watched server's copy was started as the server, by one click or by itself, or the failover stopped with an error.", "warning"},
+	{alSourceBack, "Old server back after failover", "A server that was failed over answers again; its job was paused so it copies nothing over the copy.", "warning"},
 	{alCleared, "Problem cleared", "A row that was failed, behind or offline is back to normal (sent only after its problem was sent).", "success"},
 }
 
@@ -134,7 +142,7 @@ func alEventInfoFor(kind string) alEventInfo {
 // alUrgent events still go out during quiet hours when the channel allows it.
 func alUrgent(kind string) bool {
 	switch kind {
-	case alJobFailed, alCutoverFailed, alAgentOffline, alVerifyFailed:
+	case alJobFailed, alCutoverFailed, alAgentOffline, alVerifyFailed, alSourceDown, alFailedOver, alSourceBack:
 		return true
 	}
 	return false
@@ -187,9 +195,17 @@ type alChannel struct {
 	OAuthAt   time.Time `json:"oauthAt,omitempty"`
 	// Webhooks: the URL is a secret (it carries the token); URLHint is its
 	// scheme and host for the page.
-	URLHint    string  `json:"urlHint,omitempty"`
-	HeaderName string  `json:"headerName,omitempty"`
-	Quiet      alQuiet `json:"quiet"`
+	URLHint    string `json:"urlHint,omitempty"`
+	HeaderName string `json:"headerName,omitempty"`
+	// SNMP traps (rule 223): Host and Port are the monitoring system, User
+	// the SNMPv3 user; EngineID is this application's engine ID for the
+	// channel, made once and shown so the receiver can be told it.
+	SNMPVersion string  `json:"snmpVersion,omitempty"`
+	SNMPAuth    string  `json:"snmpAuth,omitempty"`
+	SNMPPriv    string  `json:"snmpPriv,omitempty"`
+	EngineID    string  `json:"engineId,omitempty"`
+	Enterprise  string  `json:"enterprise,omitempty"`
+	Quiet       alQuiet `json:"quiet"`
 	// Sealed is alSecrets as JSON, sealed for the current Windows user.
 	Sealed string `json:"sealed,omitempty"`
 }
@@ -201,10 +217,13 @@ type alSecrets struct {
 	URL          string `json:"url,omitempty"`
 	HeaderValue  string `json:"headerValue,omitempty"`
 	SigningKey   string `json:"signingKey,omitempty"`
+	Community    string `json:"community,omitempty"`
+	AuthKey      string `json:"authKey,omitempty"`
+	PrivKey      string `json:"privKey,omitempty"`
 }
 
 // alSecretNames are the alSecrets fields the page can set or clear.
-var alSecretNames = []string{"password", "clientSecret", "refreshToken", "url", "headerValue", "signingKey"}
+var alSecretNames = []string{"password", "clientSecret", "refreshToken", "url", "headerValue", "signingKey", "community", "authKey", "privKey"}
 
 func (s *alSecrets) get(name string) string {
 	switch name {
@@ -220,6 +239,12 @@ func (s *alSecrets) get(name string) string {
 		return s.HeaderValue
 	case "signingKey":
 		return s.SigningKey
+	case "community":
+		return s.Community
+	case "authKey":
+		return s.AuthKey
+	case "privKey":
+		return s.PrivKey
 	}
 	return ""
 }
@@ -238,6 +263,12 @@ func (s *alSecrets) set(name, value string) {
 		s.HeaderValue = value
 	case "signingKey":
 		s.SigningKey = value
+	case "community":
+		s.Community = value
+	case "authKey":
+		s.AuthKey = value
+	case "privKey":
+		s.PrivKey = value
 	}
 }
 
@@ -512,6 +543,7 @@ func validateAlChannel(c *alChannel) error {
 			return errors.New("choose how the mail server is signed in to.")
 		}
 		c.URLHint, c.HeaderName = "", ""
+		c.SNMPVersion, c.SNMPAuth, c.SNMPPriv, c.EngineID, c.Enterprise = "", "", "", "", ""
 	case alKindTeams, alKindSlack, alKindWebhook:
 		c.HeaderName = strings.TrimSpace(c.HeaderName)
 		if c.Kind != alKindWebhook {
@@ -527,8 +559,13 @@ func validateAlChannel(c *alChannel) error {
 			}
 		}
 		c.Host, c.Port, c.Security, c.From, c.To, c.Auth, c.User, c.Tenant, c.ClientID = "", 0, "", "", nil, "", "", "", ""
+		c.SNMPVersion, c.SNMPAuth, c.SNMPPriv, c.EngineID, c.Enterprise = "", "", "", "", ""
+	case alKindSNMP:
+		if err := validateSNMPChannel(c); err != nil {
+			return err
+		}
 	default:
-		return errors.New("choose e-mail, Teams, Slack or a webhook.")
+		return errors.New("choose e-mail, Teams, Slack, a webhook or SNMP traps.")
 	}
 	return nil
 }
@@ -548,6 +585,8 @@ func alChannelProblem(c alChannel, sec alSecrets) string {
 				return "Sign in with " + map[string]string{alAuthMicrosoft: "Microsoft", alAuthGoogle: "Google"}[c.Auth] + " first."
 			}
 		}
+	case alKindSNMP:
+		return snmpChannelProblem(c, sec)
 	default:
 		if sec.URL == "" {
 			return "Paste the webhook address."
@@ -1086,6 +1125,9 @@ func (m *alManager) Save(in alSettingsInput) error {
 		if old, ok := m.channelLocked(c.ID); ok && c.ID != "" {
 			sec = m.secretsLocked(old)
 			c.OAuthUser, c.OAuthAt = old.OAuthUser, old.OAuthAt
+			if c.Kind == alKindSNMP && old.Kind == alKindSNMP && strings.TrimSpace(c.EngineID) == "" {
+				c.EngineID = old.EngineID
+			}
 			if old.Kind != c.Kind || old.Auth != c.Auth || old.ClientID != strings.TrimSpace(c.ClientID) || !strings.EqualFold(old.Tenant, strings.TrimSpace(c.Tenant)) {
 				sec.RefreshToken, c.OAuthUser, c.OAuthAt = "", "", time.Time{}
 			}
@@ -1113,7 +1155,7 @@ func (m *alManager) Save(in alSettingsInput) error {
 				sec.set(name, value)
 			}
 		}
-		if c.Kind != alKindSMTP && sec.URL != "" {
+		if c.Kind != alKindSMTP && c.Kind != alKindSNMP && sec.URL != "" {
 			if err := alCheckWebhookURL(c.Kind, sec.URL); err != nil {
 				return fmt.Errorf("%s: %s", alCleanText(c.Name, 80), err.Error())
 			}
@@ -1129,7 +1171,21 @@ func (m *alManager) Save(in alSettingsInput) error {
 		c := &next.Channels[i]
 		sec := secrets[i]
 		// Keep only what this kind of channel uses.
-		if c.Kind == alKindSMTP {
+		if c.Kind != alKindSNMP {
+			sec.Community, sec.AuthKey, sec.PrivKey = "", "", ""
+		}
+		if c.Kind == alKindSNMP {
+			sec.URL, sec.HeaderValue, sec.SigningKey, sec.Password, sec.ClientSecret, sec.RefreshToken = "", "", "", "", "", ""
+			c.URLHint, c.OAuthUser, c.OAuthAt = "", "", time.Time{}
+			if c.SNMPVersion == snmpV3 {
+				sec.Community = ""
+				if c.SNMPPriv != snmpPrivAES {
+					sec.PrivKey = ""
+				}
+			} else {
+				sec.AuthKey, sec.PrivKey = "", ""
+			}
+		} else if c.Kind == alKindSMTP {
 			sec.URL, sec.HeaderValue, sec.SigningKey = "", "", ""
 			if c.Auth != alAuthPassword {
 				sec.Password = ""
