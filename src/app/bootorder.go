@@ -785,6 +785,10 @@ func (s *boStore) BeginEnding(planID string) (*boRun, []string, error) {
 		return nil, nil, errors.New("stop the test run first, or let it finish")
 	case s.ending[planID] != nil:
 		return nil, nil, errors.New("the test VMs of this run are already being ended")
+	case s.busy[planID]:
+		// A stopped step may still be making a test VM; its bookkeeping
+		// lands when it returns, so the list of VMs to end waits for it.
+		return nil, nil, errors.New("the last step of the stopped run is still finishing; try again in a moment")
 	}
 	ids := boEndOrder(run)
 	if len(ids) == 0 {

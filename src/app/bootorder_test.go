@@ -494,6 +494,11 @@ func TestBootOrderEndingTestVMsHoldsThePlanForThatRun(t *testing.T) {
 	if run.State != boDone {
 		t.Fatalf("run %s", run.State)
 	}
+	store.busy[ops.plan.ID] = true
+	if _, _, err := store.BeginEnding(ops.plan.ID); err == nil || !strings.Contains(err.Error(), "still finishing") {
+		t.Fatalf("ending started while a step was still running: %v", err)
+	}
+	delete(store.busy, ops.plan.ID)
 	got, ids, err := store.BeginEnding(ops.plan.ID)
 	if err != nil || got != run || strings.Join(ids, ",") != "app" {
 		t.Fatalf("begin: %v %v", ids, err)
