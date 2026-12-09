@@ -1,3 +1,7 @@
+## Work handed to a second agent (2026-12-09)
+
+Three planned items are briefed for Google Antigravity in `docs/ANTIGRAVITY_HANDOFF.md`: renaming and disconnecting the old Proxmox or KVM VM after a cutover (rule 225 with rules 62 and 82), making a running target's copies permanent (rule 198 step 2, rule 214), and Plans stage 2 on top of PR 701 (rule 207). Claude keeps the 3.5.45 replication fixes, and the brief lists the files it must not touch.
+
 ## Release preparation for 3.5.44
 
 An agent that refuses the console's key (installed again) is paired again by itself with the domain account its drive copies hold, and Pair again, Update agent and Pair use that account without asking on a workgroup console (rule 209). Test: `TestAgentThatRefusesTheKeyIsPairedAgainByItself`. Not field-validated on PCRODBROCNEW-TA.
