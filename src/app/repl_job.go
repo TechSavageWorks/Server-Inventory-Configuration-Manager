@@ -274,6 +274,10 @@ type replDiskStatus struct {
 	WorkTotal int64  `json:"workTotal,omitempty"`
 	WorkDone  int64  `json:"workDone,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Identity is the source disk's partition table identity as the last
+	// round read it (rule 224): the console keeps it so failback writes
+	// only the disks this job copied.
+	Identity string `json:"identity,omitempty"`
 	// Forward is how the receiver last passed this copy on (cascading).
 	Forward *vmForwardStatus `json:"forward,omitempty"`
 }
@@ -346,6 +350,9 @@ type replJobView struct {
 	// IdleSeconds is how long the running round has gone without reading
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
+	// FailedOverAt is when this console saw the job finish its cutover,
+	// shown when the new machine's agent cannot report it (rule 224).
+	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
 }
 
 // replOpenedDisks are the snapshots of one round.
@@ -395,6 +402,9 @@ type replDiskInfo struct {
 	Model   string           `json:"model,omitempty"`
 	System  bool             `json:"system"`
 	Volumes []replVolumeInfo `json:"volumes"`
+	// Identity is the disk's partition table identity (vmReadDiskIdentity),
+	// which failback matches to the original disks (rule 215).
+	Identity string `json:"identity,omitempty"`
 }
 
 type replVolumeInfo struct {
@@ -1381,6 +1391,21 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 		}
 		spec.Receiver = a.reachReceiver(roundCtx, job, spec.Receiver, log)
+		if listed, err := a.platform.ListDisks(); err == nil {
+			identities := map[string]string{}
+			for _, d := range listed {
+				if d.Identity != "" {
+					identities[d.ID] = d.Identity
+				}
+			}
+			a.mu.Lock()
+			for index := range job.status.Disks {
+				if id := identities[job.status.Disks[index].Source]; id != "" {
+					job.status.Disks[index].Identity = id
+				}
+			}
+			a.mu.Unlock()
+		}
 		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)

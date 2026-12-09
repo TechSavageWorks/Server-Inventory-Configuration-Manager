@@ -92,6 +92,9 @@ type replConsole struct {
 	// "No replication jobs yet" after an update while the agent turned the
 	// console away and its round kept copying).
 	liveSaved time.Time
+	// seen keeps each job's copied disk identities and cutover time as this
+	// console saw them (rule 224), by agent and job ID.
+	seen map[string]*replSeenJob
 }
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
@@ -164,6 +167,7 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 	c.newClient = func(record *replAgentRecord) (replAgentAPI, error) {
 		return newReplAgentClient(record.Address, record.Thumbprint, record.key)
 	}
+	c.loadSeen()
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return c, nil
@@ -194,6 +198,46 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 	}
 	c.loadLiveCache()
 	return c, nil
+}
+
+func (c *replConsole) loadSeen() {
+	c.seen = map[string]*replSeenJob{}
+	raw, err := vmReadRecordFile(replSeenPath(c.path))
+	if err != nil {
+		return
+	}
+	_ = json.Unmarshal(raw, &c.seen)
+	if c.seen == nil {
+		c.seen = map[string]*replSeenJob{}
+	}
+}
+
+// Seen returns this console's record of a job from before a failover.
+func (c *replConsole) Seen(agent, job string) replSeenJob {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if record := c.seen[agent+"|"+job]; record != nil {
+		copy := *record
+		copy.Identities = map[string]string{}
+		for k, v := range record.Identities {
+			copy.Identities[k] = v
+		}
+		return copy
+	}
+	return replSeenJob{}
+}
+
+// Caller holds c.mu.
+func (c *replConsole) noteSeenLocked(agent string, jobs []replJobView) {
+	if c.seen == nil {
+		c.seen = map[string]*replSeenJob{}
+	}
+	if !replNoteSeen(c.seen, agent, jobs) {
+		return
+	}
+	if raw, err := json.Marshal(c.seen); err == nil {
+		_ = vmReplaceRecord(replSeenPath(c.path), raw)
+	}
 }
 
 // Caller holds c.mu.
@@ -467,6 +511,7 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 	c.mu.Lock()
 	c.live[id] = live
 	if live.Reachable {
+		c.noteSeenLocked(id, live.Jobs)
 		c.saveLiveCacheLocked(false)
 	}
 	c.mu.Unlock()
@@ -486,6 +531,14 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		if row.Live.Jobs == nil {
 			row.Live.Jobs = []replJobView{}
 		}
+		jobs := make([]replJobView, len(row.Live.Jobs))
+		copy(jobs, row.Live.Jobs)
+		for i := range jobs {
+			if seen := c.seen[record.ID+"|"+jobs[i].Spec.ID]; seen != nil && jobs[i].Status.CutoverAt.IsZero() && !seen.CutoverAt.IsZero() {
+				jobs[i].FailedOverAt = seen.CutoverAt
+			}
+		}
+		row.Live.Jobs = jobs
 		if row.Live.Alerts == nil {
 			row.Live.Alerts = []replAlert{}
 		}

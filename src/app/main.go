@@ -381,6 +381,7 @@ type application struct {
 	transfers *vmTransferBoard
 	repl      replRuntime
 	boothere  bhState
+	reverse   rvRuntime
 	volsync   vsState
 	livecut   lcRunner
 	servers   asRuntime
@@ -2162,6 +2163,9 @@ func (a *application) closeRefusal() string {
 	if a.directoryFixBusy() {
 		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
 	}
+	if a.rvMediaBusy() {
+		return "The application cannot close while it writes failback media. Wait a moment for it to finish."
+	}
 	if a.dcBusy() {
 		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
 	}
@@ -2719,6 +2723,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
 	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)

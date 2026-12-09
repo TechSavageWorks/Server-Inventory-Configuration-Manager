@@ -426,6 +426,18 @@ on('/api/repl/boothere',function(q){var d=q.data,cs=copies().filter(function(c){
  if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:''});}
  if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,disks:cs.filter(function(x){return x.round===c.round;}).map(function(x,i){return {image:'D:\\Migration\\Received\\'+x.name,windows:i===0,volume:'D:',imageBytes:Math.round(x.size*0.4),virtualBytes:x.size};}),blocks:['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.'],notes:[]}};return J(200,{ok:true});}
  return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});});
+/* Protect in reverse: the demo writes no media; it keeps one record per job and walks it through its states. */
+var RV={records:[]};
+on('/api/repl/reverse',function(q){var d=q.data;
+ if(q.method==='GET'){var logs={};RV.records.forEach(function(r){logs[r.id]=['Failback media written to '+(r.media||'the output folder')+'.'];});return J(200,{ok:true,records:RV.records,building:{},logs:logs});}
+ var disks=[{source:'0',size:107374182400,identity:'gpt:5d0c1a3e-2b44-4f61-9c0a-7e1d2f3a4b5c',system:true},{source:'1',size:536870912000,identity:'mbr:1a2b3c4d'}];
+ var find=function(){return RV.records.filter(function(r){return r.id===d.id;})[0];};
+ if(d.action==='plan'){return J(200,{ok:true,server:'APP01',job:d.job,reverseName:'APP01 back to original',disks:disks});}
+ if(d.action==='media'){var r={id:'rv'+(RV.records.length+1),agent:d.agent,job:d.job,name:'APP01',server:'APP01',target:d.target,state:'media',disks:disks,sealed:true,media:'C:\\Users\\Demo\\Documents\\Server Inventory and Migration Manager\\Failback\\Failback-rv'+(RV.records.length+1)+'.iso',createdAt:iso()};RV.records.push(r);return J(200,{ok:true,record:r});}
+ var rec=find();if(!rec){return J(404,{error:'That reverse protection is no longer listed. Open it again from the job.'});}
+ if(d.action==='connect'){rec.state='protecting';rec.receiver=(d.address||'192.0.2.60')+':44380';rec.reverseJob='rv-'+rec.job;rec.disks=disks.map(function(x,i){return Object.assign({},x,{target:'disk-'+i});});return J(200,{ok:true,record:rec,notes:[]});}
+ if(d.action==='cancel'||d.action==='finish'){rec.state=d.action==='finish'?'done':'cancelled';rec.media='';rec.sealed=false;return J(200,{ok:true,record:rec});}
+ return J(400,{error:'Unknown action.'});});
 /* DNS at cutover for agent jobs (rule 223): the demo reads a fictional DNS server and changes nothing real. */
 var JD={};
 on('/api/repl/jobdns',function(q){var d=q.data||{},a=q.method==='GET'?q.query.get('agent'):d.agent,j=q.method==='GET'?q.query.get('job'):d.job,k=a+'|'+j,e=JD[k]||{agent:a,job:j,settings:{auto:true},status:{}};

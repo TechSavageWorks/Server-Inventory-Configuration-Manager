@@ -1,3 +1,7 @@
+## Protect in reverse and fail back (gap item 6, not yet released)
+
+A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+
 ## Replica checks (unreleased, rule 216)
 
 Migration plans gets scheduled replica checks: each VM's copy starts as the plan's isolated test VM, is checked (heartbeat, services, pings, SQL Server, domain controller, an optional script) and removed, with a report as a web page, Word and PDF and the alert `replicacheck`. Tests: `go test -run Replica ./src/app`. Not field-validated on a real Hyper-V host.

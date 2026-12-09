@@ -2831,7 +2831,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div>
             <div class="rp-subhead">Cut over</div>
-            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="jdOpen" type="button" aria-haspopup="dialog">DNS at cutover…</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
+            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="jdOpen" type="button" aria-haspopup="dialog">DNS at cutover…</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
             <pre class="rp-log hidden" id="rpLog"></pre>
           </section></div>
@@ -3056,6 +3056,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <ol class="wz-stepper" id="srStepper" aria-label="Report steps"></ol>
     <div class="wz-step" id="srStep"></div>
     <div class="wz-nav" id="srNav"><button class="secondary-button" id="srBack" type="button">Back</button><span class="wz-why" id="srWhy" role="status" aria-live="polite"></span><button class="primary-button" id="srNext" type="button">Next</button></div>
+  </div>
+</dialog>
+<dialog class="shortcuts-dialog restore-dialog sr-dialog" id="rvDialog" aria-labelledby="rvDialogTitle">
+  <div class="shortcuts-head"><h2 id="rvDialogTitle">Protect in reverse</h2><button class="secondary-button" id="rvClose" type="button">Close</button></div>
+  <div class="restore-dialog-body wz-body sr-body">
+    <ol class="wz-stepper" id="rvStepper" aria-label="Reverse protection steps"></ol>
+    <div class="wz-step" id="rvStep"></div>
+    <div class="wz-nav" id="rvNav"><button class="secondary-button" id="rvBack" type="button">Back</button><span class="wz-why" id="rvWhy" role="status" aria-live="polite"></span><button class="primary-button" id="rvNext" type="button">Next</button></div>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog vl-dialog" id="vmLogDialog" aria-labelledby="vmLogTitle">
@@ -10019,7 +10027,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     migrateBusy=true;byId('migrateConfirmButton').disabled=true;byId('migrateDialogCancel').disabled=true;byId('migrateConfirmInput').disabled=true;byId('migrateConfirmTick').disabled=true;byId('migrateDialogError').classList.add('hidden');
     request('POST',a.path,body,function(err,data){
       migrateBusy=false;byId('migrateDialogCancel').disabled=false;byId('migrateConfirmInput').disabled=false;byId('migrateConfirmTick').disabled=false;
-      if(err){if(!byId('migrateDialog').open){migrateDialogAction=null;notice(a.title+': '+err,true);return;}var box=byId('migrateDialogError');box.textContent='';box.appendChild(msgLine(data,{key:'dlg:'+a.path,after:function(close){if(close){closeMigrateDialog();}}}));box.classList.remove('hidden');byId('migrateConfirmButton').disabled=!migrateDialogMatches();return;}
+      if(err){if(a.failed){a.failed(err,data);}if(!byId('migrateDialog').open){migrateDialogAction=null;notice(a.title+': '+err,true);return;}var box=byId('migrateDialogError');box.textContent='';box.appendChild(msgLine(data,{key:'dlg:'+a.path,after:function(close){if(close){closeMigrateDialog();}}}));box.classList.remove('hidden');byId('migrateConfirmButton').disabled=!migrateDialogMatches();return;}
       var after=a.after;closeMigrateDialog();if(after){after(data);}
     });
   }
@@ -15583,7 +15591,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!!(lvMine&&lvCv.running);byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!st.rounds?'Cutover is off until the first round has finished.':'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+j.spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!j.spec.cutoverAt&&!busy);byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
-    byId('rpDelete').disabled=rpBusy||!j||busy;byId('rpReceiverLog').disabled=rpBusy;
+    byId('rpDelete').disabled=rpBusy||!j||busy;var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReceiverLog').disabled=rpBusy;
     byId('rpFinishByHand').disabled=rpBusy||!j||done||busy||!st.rounds||!typed||st.state==='syncing';
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
@@ -15832,6 +15840,83 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // from the copy it received, with Windows' own boot from a virtual disk.
   var bh={state:null,busy:false,poll:0};
   function bhGB(n){return (Number(n||0)/1073741824).toFixed(1)+' GB';}
+  // Protect in reverse and fail back (rule 224, 2026-12-09, gap item 6:
+  // one-button reverse protection like Veeam and Double-Take). After a job is
+  // cut over, the new machine replicates back to the original server, which
+  // boots failback media whose receiver writes only the original's own disks
+  // (found by their partition table IDs). Only differences travel. Fail back
+  // is the reverse job's own Cut over.
+  var rv={open:false,step:0,agent:'',job:'',plan:null,record:null,target:'physical',drivers:'',address:'',busy:false,error:'',logs:[],building:false,timer:0};
+  var rvTargets=[['physical','A physical server','Or a VMware VM that boots from a CD/DVD image'],['hyperv','A Hyper-V VM','Boots the media in its own DVD drive'],['scale','A Scale HyperCore VM','VirtIO drivers are added to the media'],['nutanix','A Nutanix AHV VM','VirtIO drivers are added to the media'],['proxmox','A Proxmox VE VM','VirtIO drivers are added to the media']];
+  var rvSteps=['Check','Failback media','Connect the original','Protecting'];
+  function rvLoad(done){request('GET','/api/repl/reverse',null,function(err,data){if(err){rv.error=err;rvRender();return;}data=data||{};
+    var rec=null;vmArr(data.records).forEach(function(r){if(r.agent===rv.agent&&r.job===rv.job&&(r.state!=='done'&&r.state!=='cancelled'||r.media)){rec=r;}});
+    if(rec){rv.record=rec;}rv.building=!!(rec&&data.building&&data.building[rec.id]);rv.logs=rec&&data.logs?vmArr(data.logs[rec.id]):[];if(done){done();}rvRender();
+    clearTimeout(rv.timer);if(rv.open&&rv.building){rv.timer=setTimeout(function(){rvLoad();},2000);}});}
+  function rvOpen(agent,job){rv.open=true;rv.agent=agent;rv.job=job;rv.plan=null;rv.record=null;rv.error='';rv.step=0;rv.logs=[];
+    actShow(byId('rvDialog'),true,function(){rv.open=false;clearTimeout(rv.timer);});rvRender();
+    // A protection already under way opens from the console's own record, so
+    // Finish stays reachable while the new machine is shut down after failback.
+    rvLoad(function(){if(rv.record){rv.step=rv.record.state==='protecting'?3:(rv.record.media?2:1);if(rv.record.state==='protecting'){return;}}
+      request('POST','/api/repl/reverse',{action:'plan',agent:agent,job:job},function(err,data){if(err){if(!rv.record){rv.error=err;}rvRender();return;}rv.plan=data;if(data.open){rv.record=data.open;}rvRender();});});}
+  function rvDiskText(d){return (d.label||d.source)+(d.system?' (Windows starts from it)':'')+', '+formatBytesShort(d.size||0)+(d.target?' → '+d.target:'');}
+  function rvRender(){
+    if(!rv.open){return;}
+    var box=byId('rvStep');box.textContent='';var why='',next='Next',nextOff=false,r=rv.record;
+    byId('rvDialogTitle').textContent='Protect in reverse'+(rv.plan?': '+rv.plan.job:'');
+    wzStepper(byId('rvStepper'),{names:rvSteps,current:rv.step,done:function(i){return i<rv.step;},disabled:function(i){return i>rv.step;},pick:function(i){rv.step=i;rvRender();}});
+    if(rv.error){box.appendChild(msgLine(rv.error));}
+    if(r&&(r.state==='done'||r.state==='cancelled')&&r.media){
+      // The media could not be deleted when this protection ended; it holds the receiver's key.
+      box.appendChild(el('p','migrate-help','This reverse protection has ended, but its failback media is still on disk: '+r.media+'. It holds the receiver’s key and pairing code. Eject it from the server or VM that has it attached, then delete it.'));
+      var dm=el('button','primary-button','Delete the failback media');dm.type='button';dm.setAttribute('data-rv-deletemedia','');dm.disabled=rv.busy;dm.addEventListener('click',function(){rvPost({action:'deletemedia',id:r.id});});box.appendChild(dm);
+      rv.step=3;wzWhy(byId('rvWhy'),'');byId('rvBack').disabled=true;byId('rvNext').textContent='Close';byId('rvNext').disabled=false;return;}
+    if(rv.step===0){
+      if(!rv.plan&&!rv.error){box.appendChild(el('p','migrate-help','Reading the new machine’s disks…'));nextOff=true;}
+      else if(rv.plan){
+        box.appendChild(el('p','migrate-help',rv.plan.server+' replicates back to the original server, so it stays protected and you can fail back at any time. Only the original’s own disks are written, found by their partition table IDs, and only what changed travels.'));
+        var ul=el('ul','rv-disks');vmArr(rv.plan.disks).forEach(function(d){ul.appendChild(el('li','',rvDiskText(d)));});box.appendChild(ul);
+        box.appendChild(el('p','migrate-help','The reverse job is named '+rv.plan.reverseName+'.'));
+      } else {nextOff=true;}
+    } else if(rv.step===1){
+      box.appendChild(el('p','migrate-help','What is the original server? It boots this media instead of its own Windows while it receives the copy.'));
+      var ch=el('div','gd-choices');rvTargets.forEach(function(t){var b=wzChoice('data-rv-target',t[0],t[1],t[2],rv.target===t[0],rv.busy||rv.building);b.addEventListener('click',function(){rv.target=t[0];rvRender();});ch.appendChild(b);});box.appendChild(ch);
+      var f=el('label','vm-field');f.appendChild(el('span','','Driver folders for its Windows PE, separated by ; (optional)'));var inp=el('input','');inp.type='text';inp.id='rvDrivers';inp.value=rv.drivers;inp.addEventListener('input',function(){rv.drivers=inp.value;});f.appendChild(inp);box.appendChild(f);pathBrowse(inp,{append:true});
+      if(rv.building){box.appendChild(el('p','migrate-help','Writing the failback media\u2026'));}
+      if(r&&r.media){var p=el('p','migrate-help selectable','Media: '+r.media);p.appendChild(copyButton(r.media,'path'));box.appendChild(p);}
+      else if(r&&r.message){box.appendChild(el('p','error',r.message));}
+      if(rv.logs.length){var pre=el('pre','log-view');pre.textContent=rv.logs.slice(-12).join('\n');box.appendChild(pre);}
+      next=r&&r.media&&!rv.building?'Next':(rv.building?'Writing…':'Write failback media');nextOff=rv.busy||rv.building;
+    } else if(rv.step===2){
+      box.appendChild(el('p','migrate-help','Boot the original server from the failback media (its CD/DVD drive, or the virtual drive of its controller) and press a key when it asks to start from the disc. It shows its address and waits. Its own Windows is not changed until the copy runs.'));
+      var fa=el('label','vm-field');fa.appendChild(el('span','','Its address, if it is on another network (optional)'));var ai=el('input','');ai.type='text';ai.id='rvAddress';ai.value=rv.address;ai.addEventListener('input',function(){rv.address=ai.value;});fa.appendChild(ai);box.appendChild(fa);
+      next=rv.busy?'Connecting…':'Connect and protect';nextOff=rv.busy;why=r&&r.media?'':'Write the failback media first.';
+    } else {
+      if(r&&r.state==='protecting'){
+        box.appendChild(el('p','migrate-help',r.server+' replicates to the original at '+r.receiver+'. To fail back, cut over '+(r.reverseName||(rv.plan&&rv.plan.reverseName)||'the reverse job')+' in its row: the new machine is shut down after the last changes. Then choose Finish: the original restarts from its own disks and the failback media is deleted.'));
+        if(r.message){box.appendChild(el('p','migrate-help',r.message));}
+        var acts=el('div','migrate-row');var open=el('button','secondary-button','Open the reverse job');open.type='button';open.setAttribute('data-rv-openjob','');open.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);});
+        var fb=el('button','primary-button','Fail back…');fb.type='button';fb.setAttribute('data-rv-failback','');fb.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);rpCutOpenForm();});
+        var fin=el('button','secondary-button','Finish');fin.type='button';fin.title='After failing back and once '+r.server+' is shut down: restarts the original from its own disks, deletes the failback media and closes this reverse protection.';fin.setAttribute('data-rv-finish','');fin.addEventListener('click',function(){openMigrateDialog({title:'Finish failing back',paragraphs:['The original server restarts from its own disks and the failback media is deleted. '+r.server+' must be shut down first, so the two never run at once.'],understand:'I understand '+r.server+' is shut down and the original starts now',label:'Type the new server\'s name',expected:r.server,field:'confirm',button:'Finish',path:'/api/repl/reverse',body:{action:'finish',id:r.id},failed:function(){rvLoad();},after:function(data){if(data&&data.record){rv.record=data.record;}if(data&&data.warning){rv.error=data.warning;}rvLoad();rpRefresh();}});});
+        var own=null;if(r.receiverGone){box.appendChild(el('p','migrate-help','The failback media at '+r.receiver+' did not answer when Finish asked it to restart the original, so nothing was closed. If the original is still on the failback media, check its network and choose Finish again.'));own=el('button','secondary-button','Finish: the original already started…');own.type='button';own.setAttribute('data-rv-finish-own','');own.title='Only when the original already runs from its own disks: closes this protection and deletes the failback media without asking the original to restart.';own.addEventListener('click',function(){openMigrateDialog({title:'Finish: the original already started',paragraphs:['Use this only when the original server already runs Windows from its own disks. The failback media is deleted and this protection is closed; the original is not asked to restart.'],understand:'I understand the original already started from its own disks and '+r.server+' is shut down',label:'Type the new server\'s name',expected:r.server,field:'confirm',button:'Finish',path:'/api/repl/reverse',body:{action:'finish',id:r.id,startedOwn:true},failed:function(){rvLoad();},after:function(data){if(data&&data.record){rv.record=data.record;}if(data&&data.warning){rv.error=data.warning;}rvLoad();rpRefresh();}});});}
+        var cn=el('button','secondary-button','Stop reverse protection');cn.type='button';cn.title='Deletes the failback media. The reverse job stays until you delete it.';cn.addEventListener('click',function(){cfmAsk({title:'Stop reverse protection?',text:'The failback media is deleted. The reverse job stays in the list until you delete it.',button:'Stop'},function(){rvPost({action:'cancel',id:r.id},function(d){if(d.warning){rv.error=d.warning;}});});});
+        [open,fb,fin,own,cn].forEach(function(b){if(b){acts.appendChild(b);}});box.appendChild(acts);
+      } else if(r&&r.state==='done'){box.appendChild(el('p','migrate-help','Failed back. The failback media was deleted.'));}
+      next='Close';
+    }
+    byId('rvNext').textContent=next;byId('rvNext').disabled=nextOff;byId('rvBack').disabled=rv.step===0||rv.busy;wzWhy(byId('rvWhy'),why);
+  }
+  function rvPost(body,done){rv.busy=true;rv.error='';rvRender();request('POST','/api/repl/reverse',body,function(err,data){rv.busy=false;if(err){rv.error=err;rvRender();return;}if(data&&data.record){rv.record=data.record;}if(done){done(data||{});}rvLoad();rpRefresh();});}
+  byId('rvClose').addEventListener('click',function(){actShow(byId('rvDialog'),false);});
+  byId('rvBack').addEventListener('click',function(){if(rv.step>0){rv.step--;rv.error='';rvRender();}});
+  byId('rvNext').addEventListener('click',function(){
+    if(rv.step===0){rv.step=1;rvRender();return;}
+    if(rv.step===1){if(rv.record&&rv.record.media&&!rv.building){rv.step=2;rvRender();return;}
+      rvPost({action:'media',agent:rv.agent,job:rv.job,target:rv.target,drivers:rv.drivers.split(';').map(function(x){return x.trim();}).filter(Boolean)});return;}
+    if(rv.step===2){rvPost({action:'connect',id:rv.record&&rv.record.id,address:rv.address},function(){rv.step=3;});return;}
+    actShow(byId('rvDialog'),false);
+  });
+  byId('rpReverse').addEventListener('click',function(){if(rpDetail){rvOpen(rpDetail.agent,rpDetail.id);}});
   function bhLoad(){request('GET','/api/repl/boothere',null,function(err,data){if(err){vmSetStatus('bhStatus',err,true);return;}bh.state=data||{};bhRender();});}
   // bhServers groups the copies by round: a round's copies are one server's disks.
   function bhServers(copies){var by={},out=[];copies.forEach(function(c){var k=c.round?'r:'+c.round:'n:'+c.name;if(!by[k]){by[k]=[];out.push(by[k]);}by[k].push(c);});return out;}
