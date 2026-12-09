@@ -17004,8 +17004,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var st=el('div','migrate-inline-status'+(srcState.error||v.status==='connectfailed'&&srcState.connectFrom===id?' error':''));st.id=id+'SourceStatus';st.setAttribute('role','status');
     st.textContent=srcState.connectFrom===id&&v.status==='connectfailed'?(v.message||''):(srcState.msg&&srcState.msgFor===id?srcState.msg:'');wrap.appendChild(st);
   }
+  var srcKvmPlatforms={'Proxmox VE':'proxmox','KVM host':'kvm','Nutanix AHV':'nutanix','Scale HyperCore':'hypercore'};
   function srcReadAgain(e,c,id){
     if(!e){return;}var v=vmwareState()||{};
+    // KVM platforms read again with the account Discovery holds; without
+    // one, Discovery's KVM read asks for it.
+    var kvmPlatform=srcKvmPlatforms[(c&&c.serverType)||e.serverType||''];
+    if(kvmPlatform){
+      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
+      srcSay(id,'Read '+e.server+' again in Discovery, KVM platforms: its account is kept only while this application runs.',true);return;}
     if(e.kind==='hyperv'){var acct=c&&c.account||'',me=String(latestState&&latestState.signedInAccount||'').toLowerCase();
       if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
       srcState.connect=id;srcState.kind='hyperv';srcState.host=e.server;srcSay(id,'Type the password for '+acct+' to read '+e.server+' again.',false);srcRefreshAll();return;}

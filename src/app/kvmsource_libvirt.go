@@ -464,7 +464,7 @@ func libvirtCommitCommand(uuid, target, overlay string) (string, error) {
 	if !kvmUUIDPattern.MatchString(uuid) || !kvmTargetPattern.MatchString(target) || !strings.HasSuffix(overlay, kvmOverlaySuffix) || !kvmSafePath(overlay) {
 		return "", errors.New("the overlay cannot be merged safely")
 	}
-	return kvmVirsh + " blockcommit " + uuid + " " + target + " --active --pivot --wait && " +
+	return kvmVirsh + " blockcommit " + uuid + " " + target + " --active --shallow --pivot --wait && " +
 		"! " + kvmVirsh + " domblklist " + uuid + " | grep -qF " + kvmQuote(overlay) + " && rm -f " + kvmQuote(overlay), nil
 }
 

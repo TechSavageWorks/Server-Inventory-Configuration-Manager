@@ -519,7 +519,7 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			request.Points = a.pointOptionsFor(nil, log)
 		}
 	}
-	if !cutover {
+	if !cutover && !kvmPlatformSource(vm.Source) {
 		a.saveVCenterCapture(vm, log)
 	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
@@ -527,7 +527,15 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), false)
 		return nil, err
 	}
-	result, err := vmMoveRound(ctx, options, request, log)
+	var result *vmMoveResult
+	if kvmPlatformSource(vm.Source) {
+		a.mu.Lock()
+		inventory := a.vmware.inventoryHolding(vm.ID)
+		a.mu.Unlock()
+		result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+	} else {
+		result, err = vmMoveRound(ctx, options, request, log)
+	}
 	release()
 	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && cutover)
 	if err == nil && result != nil {

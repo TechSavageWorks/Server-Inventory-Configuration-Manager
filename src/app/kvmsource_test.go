@@ -210,7 +210,7 @@ func TestLibvirtHostIsReadIntoTheInventory(t *testing.T) {
 		t.Fatal("a path with a comma must be refused")
 	}
 	commit, err := libvirtCommitCommand(db.ID, "vda", "/var/lib/libvirt/images/db01"+kvmOverlaySuffix)
-	if err != nil || !strings.Contains(commit, "blockcommit "+db.ID+" vda --active --pivot --wait") || !strings.Contains(commit, "rm -f") {
+	if err != nil || !strings.Contains(commit, "blockcommit "+db.ID+" vda --active --shallow --pivot --wait") || !strings.Contains(commit, "rm -f") {
 		t.Fatalf("commit %q %v", commit, err)
 	}
 	if _, err := libvirtCommitCommand(db.ID, "vda", "/var/lib/libvirt/images/db01.qcow2"); err == nil {

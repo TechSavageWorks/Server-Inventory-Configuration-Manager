@@ -291,9 +291,16 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 	if status == "" {
 		status = "idle"
 	}
+	connections := a.vmware.connections()
+	for i := range connections {
+		// A KVM platform's account lives in a.kvm, not in the connection.
+		if kvmSourceOfServerType(connections[i].ServerType) != "" && a.kvm.Get(connections[i].Server) != nil {
+			connections[i].SignedIn = true
+		}
+	}
 	response := vmwareStateResponse{
 		Running: a.vmware.action != "", Action: a.vmware.action, Status: status, Message: a.vmware.message,
-		Server: a.vmware.server, Account: a.vmware.account, Connections: a.vmware.connections(), Certificate: a.vmware.certificate,
+		Server: a.vmware.server, Account: a.vmware.account, Connections: connections, Certificate: a.vmware.certificate,
 		InventorySerial: a.vmware.inventorySerial, OutputFolder: a.vmware.outputFolder, ReportPath: a.vmware.reportPath,
 		RunbookPath: a.vmware.runbookPath, RunbookDocxPath: vmRunbookDocxFor(a.vmware.runbookPath), DiscoveryPath: vmDiscoveryReportFor(a.vmware.reportPath), ReportDocxPath: vmReportBeside(a.vmware.reportPath, vmReportDocx), ReportPDFPath: vmReportBeside(a.vmware.reportPath, vmReportPDF), PlanCSVPath: a.vmware.planCSVPath,
 		GuestSerial: a.vmware.guestSerial, GuestMessage: a.vmware.guestMessage, GuestError: a.vmware.guestError, GuestWorkPath: a.guestWorkPath(), GuestTarget: a.guestTargetStateLocked(), GuestAuto: a.guestAutoStateLocked(), Fixups: a.fixups.List(), RoleChecks: a.roleChecks.List(), LinuxFix: a.lxStateLocked(), Preflight: a.preflightStateLocked(), Rollback: a.rbStateLocked(),

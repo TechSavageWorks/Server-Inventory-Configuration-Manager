@@ -16,7 +16,11 @@ func TestProxmoxRawFileOnDirectoryStorageCopiesAtCutover(t *testing.T) {
 	}
 	inventory := proxmoxInventory("pve1.example.com", read, time.Now())
 	app := inventory.VMs[0]
-	if len(app.Disks) != 2 || app.Disks[0].NoSnapshot == "" || app.Disks[1].NoSnapshot != "" {
+	byLabel := map[string]vmDisk{}
+	for _, d := range app.Disks {
+		byLabel[d.Label] = d
+	}
+	if len(app.Disks) != 2 || byLabel["scsi0"].NoSnapshot == "" || byLabel["scsi1"].NoSnapshot != "" {
 		t.Fatalf("disks %+v", app.Disks)
 	}
 	if !kvmNeedsOffline(app) {
