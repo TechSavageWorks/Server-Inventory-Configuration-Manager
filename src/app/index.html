@@ -15025,7 +15025,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function rpOpenAlerts(){
     var d=byId('rpAlertDialog'),box=byId('rpAlertCards'),items=rpOpenAlertItems();box.textContent='';
     if(!items.length){box.appendChild(el('li','vm-note','No alerts are open now.'));}
-    items.slice(0,30).forEach(function(item){
+    items.forEach(function(item){
       var job=rpAlertJob(item),m=rpAlertMeaning(item,job),li=el('li','rp-alert-card '+(item.alert.level==='error'?'danger':'warning'));
       var head=el('div','rp-alert-head');head.appendChild(el('strong','',item.agent.name+(item.alert.jobName?' · '+item.alert.jobName:'')));head.appendChild(el('span','vm-note',rpWhen(item.alert.time)));li.appendChild(head);
       li.appendChild(el('div','rp-alert-text',item.alert.text));
@@ -15644,7 +15644,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
       else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
       var cover=rpDiskCover(d),dp=d.chunks?(byData?(cover>=0?Math.floor(cover*100):Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal))):Math.floor((d.done||0)*100/d.chunks)):-1;
-      var state=d.error?['fail','Needs attention']:(dp<0?['','Not started']:(syncing&&dp<100?['run','Copying']:(d.verified?['ok','Verified']:['ok','Up to date'])));
+      var state=d.error?['fail','Needs attention']:(dp<0?['','Not started']:(syncing&&dp<100?['run','Copying']:(dp<100?(dp===0?['','Not copied yet']:['','Waiting for the next round']):(d.verified?['ok','Verified']:['ok','Up to date']))));
       var line=dp<0?'':(byData?(cover>=0?'Resumed at '+formatBytesShort(d.resumedAt)+' of '+formatBytesShort(d.diskSize)+' · '+formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' left to read':formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' in use'):formatBytesShort(d.sent||0)+' sent this round')+(speed?' · '+speed:'')+(left?' · '+left+(/^Working/.test(left)?'':' left'):'');
       var card=rpCard(d.source,'Block copy','Goes to '+(d.target||'the receiver')+(d.size?' · '+formatBytesShort(d.size)+' disk':''),state,dp,line);
       if(d.error){card.appendChild(el('div','vm-note xfer-error',d.error));}
