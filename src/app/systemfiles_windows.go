@@ -248,7 +248,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		}
 	}
 	input := map[string]any{"exe": exe, "marker": marker, "files": files, "letters": letters}
-	check, checkErr := a.bhScript("CheckFiles", stage, "", nil)
+	check, checkErr := a.bhScript("CheckFiles", stage, "", "", nil)
 	if checkErr != nil {
 		return check, checkErr
 	}
@@ -262,7 +262,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		}
 		input["driverIsos"] = []string{iso}
 	}
-	result, err := a.bhScript("PrepareFiles", stage, "", input)
+	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err
 	}
@@ -280,7 +280,7 @@ func (a *application) sfUndo() *userMsg {
 	if rec == nil || rec.Removed {
 		return nil
 	}
-	if _, err := a.bhScript("UndoFiles", rec.Stage, rec.Entry, nil); err != nil {
+	if _, err := a.bhScript("UndoFiles", rec.Stage, rec.Entry, "", nil); err != nil {
 		return &userMsg{Say: "The swap's boot entry could not be removed.", Details: err.Error()}
 	}
 	rec.Removed = true
