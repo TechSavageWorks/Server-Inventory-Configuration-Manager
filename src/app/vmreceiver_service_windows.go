@@ -219,6 +219,25 @@ func vmSetReceiverServiceAutomatic(automatic bool) error {
 
 // vmStartReceiverService starts the service (the application is closing
 // while receiving) or stops it (the window takes over).
+// vmStartReceiverServiceNoWait asks Windows to start the receiver service
+// and returns once the request is accepted.
+func vmStartReceiverServiceNoWait() error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(vmReceiverServiceName)
+	if err != nil {
+		return err
+	}
+	defer service.Close()
+	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return err
+	}
+	return nil
+}
+
 func vmControlReceiverService(start bool) error {
 	manager, err := mgr.Connect()
 	if err != nil {
