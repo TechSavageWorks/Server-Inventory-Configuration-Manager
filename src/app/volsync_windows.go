@@ -29,9 +29,9 @@ type vsState struct {
 	plan     *vsPlan
 	loaded   bool
 	password string
-	running  bool
-	cancel   context.CancelFunc
-	links    int // 0 unknown, 1 robocopy copies links, 2 it does not
+	running  bool                          // any drive copies now
+	active   map[string]context.CancelFunc // drives copying now, by letter
+	links    int                           // 0 unknown, 1 robocopy copies links, 2 it does not
 	lastErr  string
 }
 
@@ -292,50 +292,84 @@ func (a *application) vsSetPair(letter string, change func(p *vsPair)) {
 	a.vsSaveLocked()
 }
 
-// vsRunPasses copies the given drives one after another.
+// vsRunPasses copies the given drives side by side, each on its own, and
+// returns when they are done. A drive already copying is left to its own
+// pass, so a long copy of one drive never holds up another (a 38-hour E:
+// pass kept D: from ever copying its files in use again).
 func (a *application) vsRunPasses(letters []string, final bool) {
+	type vsRun struct {
+		p      vsPair
+		ctx    context.Context
+		cancel context.CancelFunc
+	}
 	a.volsync.mu.Lock()
 	plan := a.vsLoadLocked()
-	if plan == nil || a.volsync.running {
+	if plan == nil {
 		a.volsync.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.volsync.running, a.volsync.cancel, a.volsync.lastErr = true, cancel, ""
+	if a.volsync.active == nil {
+		a.volsync.active = map[string]context.CancelFunc{}
+	}
 	host, user, password := plan.Source, plan.User, a.volsync.password
-	var pairs []vsPair
+	var runs []vsRun
 	for _, p := range plan.Pairs {
-		for _, l := range letters {
-			if strings.EqualFold(l, p.Letter) && p.Dest != "" {
-				pairs = append(pairs, p)
-			}
+		key := strings.ToUpper(p.Letter)
+		if p.Dest == "" || !containsFold(letters, p.Letter) {
+			continue
 		}
+		if _, busy := a.volsync.active[key]; busy {
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		a.volsync.active[key] = cancel
+		runs = append(runs, vsRun{p: p, ctx: ctx, cancel: cancel})
+	}
+	if len(runs) > 0 {
+		a.volsync.running, a.volsync.lastErr = true, ""
 	}
 	a.volsync.mu.Unlock()
-	defer func() {
-		cancel()
+	if len(runs) == 0 {
+		return
+	}
+	done := func(r vsRun) {
+		r.cancel()
 		a.volsync.mu.Lock()
-		a.volsync.running, a.volsync.cancel = false, nil
+		delete(a.volsync.active, strings.ToUpper(r.p.Letter))
+		a.volsync.running = len(a.volsync.active) > 0
 		a.volsync.mu.Unlock()
-	}()
-	closer, err := replConnectIPC(host, user, password)
+	}
+	// Shared, so one drive's pass ending never drops the connection another
+	// drive's robocopy still uses.
+	closer, err := replConnectIPCShared(host, user, password)
 	if err != nil {
 		a.volsync.mu.Lock()
 		a.volsync.lastErr = err.Error()
 		a.volsync.mu.Unlock()
-		for _, p := range pairs {
-			a.vsSetPair(p.Letter, func(q *vsPair) { q.State, q.Error = "failed", err.Error() })
+		for _, r := range runs {
+			a.vsSetPair(r.p.Letter, func(q *vsPair) { q.State, q.Error = "failed", err.Error() })
+			done(r)
 		}
 		return
 	}
 	defer closer()
 	links := a.vsRobocopyLinks()
-	for _, p := range pairs {
-		if ctx.Err() != nil {
-			return
-		}
-		a.vsPass(ctx, host, p, final, links)
+	var wg sync.WaitGroup
+	for _, r := range runs {
+		wg.Add(1)
+		go func(r vsRun) {
+			defer wg.Done()
+			defer done(r)
+			a.vsPass(r.ctx, host, r.p, final, links)
+		}(r)
 	}
+	wg.Wait()
+}
+
+// vsActiveLocked says whether a drive copies now.
+func (a *application) vsActiveLocked(letter string) bool {
+	_, busy := a.volsync.active[strings.ToUpper(letter)]
+	return busy
 }
 
 // vsSnapReader is the agent of the job this plan belongs to, when it can
@@ -446,9 +480,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// passes needed it for.
 	inUse := vsInUsePaths(judged, source)
 	var snap vsSnapResult
-	snapTried := false
+	snapTried, snapWhy := false, ""
 	if want := vsSnapList(p.SnapFiles, inUse, vsSnapResult{}); len(want) > 0 && ctx.Err() == nil {
 		if reader, why := a.vsSnapReader(); reader == nil {
+			snapWhy = why
 			if len(inUse) > 0 {
 				a.vmwareLog("Data drives: %s: %d file(s) in use cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
 			}
@@ -460,6 +495,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 			})
 			if snap.Err != nil {
+				snapWhy = snap.Err.Error()
 				a.vmwareLog("Data drives: %s: the shadow copy could not be used: %v", p.Letter+":", snap.Err)
 			}
 		}
@@ -496,6 +532,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
 			q.State, q.Error = "done", ""
 			q.Note = vsInUseNote(q.Failed, vsHasTransient(judged))
+			if snapWhy != "" && len(inUse) > 0 {
+				q.Note += " They were not copied from a shadow copy because " + strings.TrimSuffix(snapWhy, ".") + "."
+			}
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
@@ -531,9 +570,9 @@ func (a *application) volSyncScheduler() {
 		var upgrades []string
 		// Keep every drive's figures current, also between copies, so a row
 		// never shows a stale percentage while its volume fills.
-		if plan != nil && !a.volsync.running {
+		if plan != nil {
 			for i := range plan.Pairs {
-				if plan.Pairs[i].Dest == "" {
+				if plan.Pairs[i].Dest == "" || a.vsActiveLocked(plan.Pairs[i].Letter) {
 					continue
 				}
 				if used, total, ok := vsSpace(plan.Pairs[i].Dest); ok {
@@ -542,8 +581,11 @@ func (a *application) volSyncScheduler() {
 			}
 			a.vsSaveLocked()
 		}
-		if plan != nil && !a.volsync.running && (plan.User == "" || a.volsync.password != "") {
+		if plan != nil && (plan.User == "" || a.volsync.password != "") {
 			for _, p := range plan.Pairs {
+				if a.vsActiveLocked(p.Letter) {
+					continue // its own pass runs; another drive does not wait for it
+				}
 				if vsDue(p, plan.Every, time.Now()) {
 					due = append(due, p.Letter)
 					continue
@@ -564,7 +606,7 @@ func (a *application) volSyncScheduler() {
 			a.vmwareLog("%s", line)
 		}
 		if len(due) > 0 {
-			a.vsRunPasses(due, false)
+			go a.vsRunPasses(due, false)
 		}
 	}
 }
@@ -693,8 +735,8 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Read the old server's drives first."})
 			return
 		}
-		if a.volsync.running {
-			fail(http.StatusConflict, &userMsg{Say: "A copy is running now.", Do: "Stop it or wait for it to finish."})
+		if a.vsActiveLocked(input.Letter) {
+			fail(http.StatusConflict, &userMsg{Say: "This drive is copying now.", Do: "Stop it or wait for it to finish."})
 			return
 		}
 		taken := map[string]string{}
@@ -767,7 +809,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	case "sync", "final":
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
-		running := a.volsync.running
+		running, idle := a.volsync.running, 0
 		needPass := plan != nil && plan.User != "" && a.volsync.password == "" && input.Password == ""
 		if input.Password != "" {
 			a.vsKeepPasswordLocked(input.Password)
@@ -777,8 +819,16 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			for _, p := range plan.Pairs {
 				if p.Dest != "" && (len(input.Letters) == 0 || containsFold(input.Letters, p.Letter)) {
 					letters = append(letters, p.Letter)
+					if !a.vsActiveLocked(p.Letter) {
+						idle++
+					}
 				}
 			}
+		}
+		// A copy only waits for the drive it asks for: Sync now starts every
+		// other drive beside one that is still copying.
+		if input.Action != "final" {
+			running = len(letters) > 0 && idle == 0
 		}
 		a.volsync.mu.Unlock()
 		switch {
@@ -786,7 +836,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Pick a volume of this computer for each drive first."})
 			return
 		case running:
-			fail(http.StatusConflict, &userMsg{Say: "A copy is running now.", Do: "Wait for it to finish."})
+			fail(http.StatusConflict, &userMsg{Say: "Every drive you asked for is copying now.", Do: "Wait for a copy to finish; the next one starts by itself."})
 			return
 		case needPass:
 			fail(http.StatusBadRequest, &userMsg{Say: "Type the password of " + plan.User + " again; it is kept only while the application is open."})
@@ -801,8 +851,8 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "stop":
 		a.volsync.mu.Lock()
-		if a.volsync.cancel != nil {
-			a.volsync.cancel()
+		for _, cancel := range a.volsync.active {
+			cancel()
 		}
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})

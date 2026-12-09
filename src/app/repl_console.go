@@ -87,6 +87,64 @@ type replConsole struct {
 	unseal    func([]byte) ([]byte, error)
 	newClient func(record *replAgentRecord) (replAgentAPI, error)
 	refreshMu sync.Mutex
+	// liveSaved is when the last known jobs were written to disk, so a
+	// restart or an update still shows each agent's jobs (3.5.37 showed
+	// "No replication jobs yet" after an update while the agent turned the
+	// console away and its round kept copying).
+	liveSaved time.Time
+}
+
+// replLiveCachePath is where the last known jobs of each agent are kept,
+// beside agents.json. It holds what the agents reported, never a key.
+func replLiveCachePath(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path)) + "-live.json"
+}
+
+// loadLiveCache fills c.live with the last known jobs, marked as not
+// answering until the first poll, for agents that have no entry yet.
+func (c *replConsole) loadLiveCache() {
+	raw, err := vmReadRecordFile(replLiveCachePath(c.path))
+	if err != nil {
+		return
+	}
+	var saved map[string]*replAgentLive
+	if json.Unmarshal(raw, &saved) != nil {
+		return
+	}
+	for _, record := range c.agents {
+		cached := saved[record.ID]
+		if cached == nil {
+			continue
+		}
+		if existing := c.live[record.ID]; existing != nil {
+			existing.Jobs, existing.Alerts, existing.Version, existing.Computer, existing.Platform = cached.Jobs, cached.Alerts, cached.Version, cached.Computer, cached.Platform
+			continue
+		}
+		cached.Reachable = false
+		cached.Error = "Not checked since this application started; showing the last known jobs."
+		c.live[record.ID] = cached
+	}
+}
+
+// saveLiveCacheLocked writes the last known jobs at most every 30 seconds.
+// Caller holds c.mu.
+func (c *replConsole) saveLiveCacheLocked(force bool) {
+	if !force && time.Since(c.liveSaved) < 30*time.Second {
+		return
+	}
+	keep := map[string]*replAgentLive{}
+	for _, record := range c.agents {
+		if live := c.live[record.ID]; live != nil && len(live.Jobs) > 0 {
+			keep[record.ID] = live
+		}
+	}
+	raw, err := json.Marshal(keep)
+	if err != nil {
+		return
+	}
+	if vmReplaceRecord(replLiveCachePath(c.path), raw) == nil {
+		c.liveSaved = time.Now()
+	}
 }
 
 // replAgentAPI is what the console calls on an agent (a fake in tests).
@@ -134,6 +192,7 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 		}
 		c.agents = append(c.agents, record)
 	}
+	c.loadLiveCache()
 	return c, nil
 }
 
@@ -213,7 +272,7 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 	for i, existing := range c.agents {
 		// The same agent found again under another name (its DNS name after
 		// a short name, rule 202) keeps its record and jobs.
-		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint {
+		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || replSameAgentComputer(existing, record) {
 			record.ID = existing.ID
 			c.agents[i] = record
 			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
@@ -223,6 +282,18 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 	c.agents = append(c.agents, record)
 	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
 	return record, c.saveLocked()
+}
+
+// replSameAgentComputer is true when a record and a newly paired agent are the
+// same computer: one name, one platform. A server paired again by its DNS name
+// after being added by address, or answering with a new certificate, keeps its
+// record and jobs instead of being listed twice.
+func replSameAgentComputer(existing, added *replAgentRecord) bool {
+	a, b := strings.TrimSpace(existing.Name), strings.TrimSpace(added.Name)
+	if a == "" || b == "" || strings.EqualFold(a, existing.Address) || strings.EqualFold(b, added.Address) {
+		return false
+	}
+	return strings.EqualFold(a, b) && strings.EqualFold(existing.OS, added.OS)
 }
 
 // Forget removes an agent from the console only.
@@ -338,6 +409,9 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 	}
 	c.mu.Lock()
 	c.live[id] = live
+	if live.Reachable {
+		c.saveLiveCacheLocked(false)
+	}
 	c.mu.Unlock()
 }
 
