@@ -168,7 +168,7 @@ func (a *application) handleBootOrder(response http.ResponseWriter, runner *mbRu
 	case "bootOrder":
 		err = runner.SetBootOrder(id, order)
 	case "bootRun":
-		if strings.TrimSpace(confirm) != planName {
+		if !strings.EqualFold(strings.TrimSpace(confirm), strings.TrimSpace(planName)) {
 			fail(http.StatusBadRequest, "Confirm with the plan's name to run its boot order.")
 			return
 		}

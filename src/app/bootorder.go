@@ -277,6 +277,7 @@ func boNewRun(plan mbPlanView, mode, by string, now time.Time) (*boRun, error) {
 		names[plan.VMs[i].ID] = &plan.VMs[i]
 	}
 	run := &boRun{PlanID: plan.ID, PlanName: plan.Name, Mode: mode, State: boRunning, By: by, Started: now.UTC()}
+	var scheduled []string
 	for _, g := range order.Groups {
 		rg := boRunGroup{Name: g.Name, Wait: boWaitOf(g), DelayMinutes: g.DelayMinutes, TimeoutMinutes: g.TimeoutMinutes, State: boPending}
 		for _, id := range g.VMs {
@@ -285,6 +286,11 @@ func boNewRun(plan mbPlanView, mode, by string, now time.Time) (*boRun, error) {
 				continue
 			}
 			vm := boRunVM{ID: id, Name: v.Name, State: boPending}
+			if mode == boModeCutover && !v.CutoverAt.IsZero() && v.State != mbDone && v.State != mbCutting {
+				// The plan's own scheduler would cut it over at that
+				// time whatever group it waits in.
+				scheduled = append(scheduled, v.Name)
+			}
 			if mode == boModeCutover && v.State == mbDone && v.RolledBack == nil {
 				// Already cut over: the run waits for it like any other,
 				// without asking again.
@@ -298,6 +304,9 @@ func boNewRun(plan mbPlanView, mode, by string, now time.Time) (*boRun, error) {
 		if len(rg.VMs) > 0 {
 			run.Groups = append(run.Groups, rg)
 		}
+	}
+	if len(scheduled) > 0 {
+		return nil, fmt.Errorf("%s already %s a scheduled cutover, which would run outside the boot order. Clear the schedule first, then cut over in this order", strings.Join(scheduled, ", "), map[bool]string{true: "has", false: "have"}[len(scheduled) == 1])
 	}
 	if len(run.Groups) == 0 {
 		return nil, errors.New("no VM of the boot order is in the plan any more; open Boot order and save it again")

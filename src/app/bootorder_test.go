@@ -515,3 +515,20 @@ func TestBootOrderEndingTestVMsHoldsThePlanForThatRun(t *testing.T) {
 		t.Fatal("the result of ending landed on a newer run")
 	}
 }
+
+func TestBootOrderRefusesAVMWithAScheduledCutover(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	ops := &boFakeOps{plan: boTestPlan(), fixups: map[string]*guestFixStatus{}, roles: map[string]*rcStatus{}}
+	ops.plan.Settings.BootOrder = boSuggestFromView(ops.plan)
+	ops.plan.VMs[1].CutoverAt = now.Add(time.Hour)
+	if _, err := boNewRun(*ops.plan, boModeCutover, "", now); err == nil || !strings.Contains(err.Error(), ops.plan.VMs[1].Name) || !strings.Contains(err.Error(), "Clear the schedule") {
+		t.Fatalf("a scheduled cutover must stop the run: %v", err)
+	}
+	if _, err := boNewRun(*ops.plan, boModeTest, "", now); err != nil {
+		t.Fatalf("a test run is not affected by a cutover schedule: %v", err)
+	}
+	ops.plan.VMs[1].CutoverAt = time.Time{}
+	if _, err := boNewRun(*ops.plan, boModeCutover, "", now); err != nil {
+		t.Fatalf("with the schedule cleared the run starts: %v", err)
+	}
+}
