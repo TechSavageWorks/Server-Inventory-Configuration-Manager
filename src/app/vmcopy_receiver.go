@@ -113,8 +113,11 @@ func (t vmReceiverRawTarget) Close() error {
 type vmReceiver struct {
 	// stopping ends work that outlives a request (a verification) when the
 	// receiver stops.
-	stopping   context.Context
-	stopAll    context.CancelFunc
+	stopping context.Context
+	stopAll  context.CancelFunc
+	// passing counts passes on to the next receiver that still run; Stop
+	// waits for them so no copy stays open after it returns.
+	passing    sync.WaitGroup
 	folder     string
 	records    string
 	disks      map[string]vmReceiverDisk
@@ -146,6 +149,9 @@ type vmReceiver struct {
 	// points is how many recovery points received copies keep
 	// (vmpoints.go); nil keeps the defaults.
 	points *vmPointOptions
+	// forwards are copies passed on to another receiver (cascading,
+	// vmreceiver_forward.go), by lower-case name.
+	forwards map[string]*vmForwardState
 }
 
 // SetPoints changes the recovery points kept for copies opened from now on.
@@ -250,11 +256,13 @@ func (r *vmReceiver) ReleaseIdle(names []string, idle time.Duration) error {
 }
 
 type vmReceiverSession struct {
-	mu    sync.Mutex
-	name  string
-	owner string
-	sink  vmReceiverTarget
-	seen  time.Time
+	mu   sync.Mutex
+	name string
+	// forward: the sender asked for this copy to be passed on.
+	forward bool
+	owner   string
+	sink    vmReceiverTarget
+	seen    time.Time
 
 	// finishing is set while a finish (with its verification, which reads
 	// the whole disk back) runs; it is read without the session lock.
@@ -380,12 +388,19 @@ type vmReceiverOpen struct {
 	// take over its own idle session at once, after a round it abandoned
 	// because a read hung, instead of waiting two minutes.
 	Owner string `json:"owner,omitempty"`
+	// Forward passes the finished copy on to another receiver (cascading,
+	// rule 221). Older receivers ignore it, so the sender checks Forward in
+	// the answer.
+	Forward *vmReceiverForward `json:"forward,omitempty"`
 }
 
 type vmReceiverOpened struct {
 	Session string       `json:"session"`
 	Resumed bool         `json:"resumed"`
 	State   *vmCopyState `json:"state"`
+	// Forward says how the last pass on to the next receiver went; nil when
+	// the copy is not passed on (or the receiver is older).
+	Forward *vmForwardStatus `json:"forward,omitempty"`
 }
 
 type vmReceiverFinish struct {
@@ -595,6 +610,7 @@ func (r *vmReceiver) Transfers() []vmTransfer {
 		}
 		list = append(list, t)
 	}
+	list = append(list, r.forwardTransfers()...)
 	vmSortTransfers(list)
 	return list
 }
@@ -671,6 +687,16 @@ func (r *vmReceiver) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r.stopAll()
+	// A pass on started before stopAll counted itself under r.mu; taking
+	// the lock once means none can start after this point.
+	r.mu.Lock()
+	r.mu.Unlock()
+	passed := make(chan struct{})
+	go func() { r.passing.Wait(); close(passed) }()
+	select {
+	case <-passed:
+	case <-time.After(vmReceiverStopWait):
+	}
 	if r.discovery != nil {
 		r.discovery.Close()
 	}
@@ -770,6 +796,16 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	disk, raw := r.disks[body.Name]
+	if body.Forward != nil {
+		if raw {
+			vmReceiverError(w, http.StatusBadRequest, errVMForwardRaw.Error())
+			return
+		}
+		if err := vmCleanForward(body.Forward); err != nil {
+			vmReceiverError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if !raw && (r.folder == "" || !vmReceiverName.MatchString(body.Name) || strings.Contains(body.Name, "..")) {
 		if r.folder == "" {
 			vmReceiverError(w, http.StatusBadRequest, "this receiver writes only its listed disks; "+body.Name+" is not one of them")
@@ -981,13 +1017,21 @@ claim:
 			}
 		}()
 	}
+	var forward *vmForwardStatus
 	r.mu.Lock()
 	r.sessions[id] = session
 	r.names[key] = id
+	if body.Forward != nil {
+		session.forward = true
+		r.forwardForLocked(key, *body.Forward)
+		forward = r.forwardStatusLocked(key)
+	} else if r.forwards != nil {
+		delete(r.forwards, key) // no longer passed on
+	}
 	r.mu.Unlock()
 	r.log(fmt.Sprintf("Receiving %s (%s, resumed: %t, rescan: %t).", body.Name, vmFormatBytes(body.Size), resumed, body.Rescan))
 	state.Target = body.Name
-	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state})
+	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward})
 }
 
 func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
@@ -1050,6 +1094,9 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 		session.progress.Error = err.Error()
 		vmReceiverError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if session.forward {
+		r.noteForwardWrite(session.name, index)
 	}
 	now := time.Now()
 	p := &session.progress
@@ -1161,6 +1208,10 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 		delete(r.sessions, body.Session)
 		delete(r.names, session.name)
 		r.mu.Unlock()
+		if err == nil && session.forward && session.finishedState != nil {
+			// A whole recovery point: pass it on to the next receiver.
+			r.startForward(session.name, filepath.Base(session.finishedState.Target))
+		}
 	}
 	if err != nil {
 		vmReceiverError(w, http.StatusConflict, err.Error())
@@ -1197,6 +1248,17 @@ type vmRemoteSink struct {
 	RescanProgress func(done, total int)
 	// Reopened is called when the copy was opened again in the round.
 	Reopened func()
+	// Forward asks the receiver to pass the finished copy on to another
+	// receiver (cascading). ForwardStatus is the receiver's answer about its
+	// last pass on; ForwardIgnored is set when the receiver is too old to
+	// pass copies on.
+	Forward        *vmReceiverForward
+	ForwardStatus  *vmForwardStatus
+	ForwardIgnored bool
+	// Waiting is told when the receiver holds the copy while it passes the
+	// last one on; Open waits for it to end (the round's watchdog sees the
+	// waiting as activity).
+	Waiting func(reason string)
 
 	openSource string
 	openChunk  int64
@@ -1442,11 +1504,28 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward})
 	var opened vmReceiverOpened
-	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
-		return nil, false, err
+	for {
+		err := s.call(http.MethodPost, "open", nil, raw, &opened)
+		if err == nil {
+			break
+		}
+		if !vmIsForwardHold(err) {
+			return nil, false, err
+		}
+		// The receiver is passing the last copy on to the next one: wait,
+		// so the next receiver gets one whole recovery point.
+		if s.Waiting != nil {
+			s.Waiting(err.Error())
+		}
+		select {
+		case <-s.ctx.Done():
+			return nil, false, s.ctx.Err()
+		case <-time.After(vmForwardPoll):
+		}
 	}
+	s.ForwardStatus, s.ForwardIgnored = opened.Forward, s.Forward != nil && opened.Forward == nil
 	if opened.State == nil || opened.State.Size != size || int64(len(opened.State.Hashes)) != (size+chunkSize-1)/chunkSize {
 		return nil, false, errors.New("the receiver returned a copy record that does not match this disk")
 	}
@@ -1587,7 +1666,7 @@ func (s *vmRemoteSink) reopen() error {
 		return errVMReceiverNotOpen
 	}
 	s.reopens++
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: s.openSource, Size: s.size, ChunkSize: s.openChunk, Owner: s.Owner})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: s.openSource, Size: s.size, ChunkSize: s.openChunk, Owner: s.Owner, Forward: s.Forward})
 	var opened vmReceiverOpened
 	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
 		return err

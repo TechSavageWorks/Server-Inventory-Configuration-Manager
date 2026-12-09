@@ -740,6 +740,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 				return
 			}
+			link.Then = input.Spec.Receiver.Then // a hop from this computer's receiver
 			input.Spec.Receiver = link
 		}
 		view, err := client.SaveJob(ctx, *input.Spec)
