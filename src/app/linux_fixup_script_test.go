@@ -423,3 +423,35 @@ func TestLinuxFixupReadsTheOldPrefixWhenNoneWasRecorded(t *testing.T) {
 		t.Fatalf("ifcfg: %+v %s", steps, got)
 	}
 }
+
+// A rule that only widens the mask keeps the address and changes the prefix.
+func TestLinuxFixupChangesOnlyTheMaskWhenTheAddressStays(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"10.0.0.15/23"}, ReIPFrom: "10.0.0.15/24"}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100007"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "done" {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192"); !strings.Contains(got, "IPADDR=10.0.0.15\n") || !strings.Contains(got, "PREFIX=23\n") {
+		t.Fatalf("ifcfg: %s", got)
+	}
+}
+
+// A DNS server or gateway that another adapter in the same file also uses
+// is left alone and named to set by hand.
+func TestLinuxFixupLeavesAnotherAdaptersResolverAlone(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/network/interfaces", "auto ens192\niface ens192 inet static\n  address 10.0.0.15/24\n  gateway 10.0.0.1\n  dns-nameservers 10.0.0.53\nauto ens224\niface ens224 inet static\n  address 10.9.9.9/24\n  dns-nameservers 10.0.0.53\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.0.15/24"}, Gateway: "172.16.0.1", DNS: []string{"172.16.0.53"}, ReIPFrom: "10.0.0.15/24", OldGateway: "10.0.0.1", OldDNS: []string{"10.0.0.53"}}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100008"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "warning" || !strings.Contains(step.Message, "set the DNS server 172.16.0.53 by hand") {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	got := r.read("etc/network/interfaces")
+	if strings.Count(got, "dns-nameservers 10.0.0.53") != 2 || !strings.Contains(got, "address 172.16.0.15/24") || !strings.Contains(got, "gateway 172.16.0.1") {
+		t.Fatalf("interfaces: %s", got)
+	}
+}

@@ -435,7 +435,9 @@ reip_config() {
 		ngw="" ndns=""
 	fi
 	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
-		if [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
+		if [ -n "$ogw" ] && [ "$(grep -cE "${b}$(esc "$ogw")$e" "$R$file")" -gt 1 ]; then
+			REIPNOTE="$REIPNOTE; the gateway $ogw appears more than once there (another adapter?), so set the gateway $ngw by hand"
+		elif [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
 			sub "${b}$(esc "$ogw")$e" "$ngw"
 		else
 			REIPNOTE="$REIPNOTE; add the gateway $ngw by hand"
@@ -451,7 +453,11 @@ reip_config() {
 				[ "$d" = "$nip" ] || REIPNOTE="$REIPNOTE; $oip was both the address and a DNS server there, so that DNS entry now reads $nip: set the DNS server $d by hand"
 				continue
 			fi
-			if [ -n "$o" ] && grep -qE "${b}$(esc "$o")$e" "$R$file"; then
+			# A server listed more than once in the file may belong to
+			# another adapter too; it is never changed for both.
+			if [ -n "$o" ] && [ "$(grep -cE "${b}$(esc "$o")$e" "$R$file")" -gt 1 ]; then
+				REIPNOTE="$REIPNOTE; the DNS server $o appears more than once there (another adapter?), so set the DNS server $d by hand"
+			elif [ -n "$o" ] && grep -qE "${b}$(esc "$o")$e" "$R$file"; then
 				sub "${b}$(esc "$o")$e" "$d"
 			else
 				REIPNOTE="$REIPNOTE; add the DNS server $d by hand"
@@ -476,7 +482,16 @@ reip_config() {
 	fmode=$(stat -c %a "$R$file" 2>/dev/null || echo 600)
 	rtext=$(sed -E "${pre#;}" "$R$file" | sed -E "${post#;}") || { REIPNOTE="sed could not read it"; return 1; }
 	printf '%s\n' "$rtext" | write_file "$file" "$fmode" || { REIPNOTE="it could not be written"; return 1; }
-	if ! grep -qE "${b}$(esc "$nip")$e" "$R$file" || grep -qE "${b}$(esc "$oip")$e" "$R$file" || grep -q '@@SIMMREIP' "$R$file"; then
+	# The old address must be gone unless only the mask changed; a changed
+	# mask must show in the file as the new prefix or the new mask.
+	bad=""
+	grep -qE "${b}$(esc "$nip")$e" "$R$file" || bad=1
+	[ "$oip" != "$nip" ] && grep -qE "${b}$(esc "$oip")$e" "$R$file" && bad=1
+	grep -q '@@SIMMREIP' "$R$file" && bad=1
+	if [ "$op" != "$np" ] && ! grep -qE "${b}$(esc "$nip")/$np$e|${b}$(esc "$nmask")$e|^[[:space:]]*PREFIX[0-9]*=[\"']?$np[\"']?[[:space:]]*\$" "$R$file"; then
+		bad=1
+	fi
+	if [ -n "$bad" ]; then
 		cp -p "$R$BACKUP/files$file" "$R$file" 2>/dev/null
 		REIPNOTE="the rewritten file did not hold the new address alone, so it was put back"
 		return 1
