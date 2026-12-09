@@ -14,23 +14,41 @@ import (
 	"strings"
 )
 
+// vmIdentityReadSize is one read from offset 0 that covers the MBR and the
+// GPT header for 512-byte and 4096-byte sectors alike. A raw PhysicalDrive
+// handle accepts only reads whose offset and length are whole sectors, so
+// the header is parsed from inside this buffer, never read on its own.
+const vmIdentityReadSize = 8192
+
 // vmReadDiskIdentity returns "gpt:<GUID>" or "mbr:<8 hex digits>", or ""
 // when the disk has no partition table it can read (blank, or unreadable).
 func vmReadDiskIdentity(r io.ReaderAt) string {
-	mbr := make([]byte, 512)
-	if n, _ := r.ReadAt(mbr, 0); n < 512 || mbr[510] != 0x55 || mbr[511] != 0xAA {
+	buf := make([]byte, vmIdentityReadSize)
+	n, _ := r.ReadAt(buf, 0)
+	if n < 512 {
+		// A device that refuses the long read (a smaller final read is not
+		// expected on a real disk) still gives its first 4096 bytes.
+		if n, _ = r.ReadAt(buf[:4096], 0); n < 512 {
+			return ""
+		}
+	}
+	buf = buf[:n]
+	if buf[510] != 0x55 || buf[511] != 0xAA {
 		return ""
 	}
 	protective := false
 	for i := 0; i < 4; i++ {
-		if mbr[446+i*16+4] == 0xEE {
+		if buf[446+i*16+4] == 0xEE {
 			protective = true
 		}
 	}
 	if protective {
-		for _, sector := range []int64{512, 4096} {
-			header := make([]byte, 92)
-			if n, _ := r.ReadAt(header, sector); n < 92 || !bytes.Equal(header[:8], []byte("EFI PART")) {
+		for _, sector := range []int{512, 4096} {
+			if len(buf) < sector+92 {
+				continue
+			}
+			header := buf[sector : sector+92]
+			if !bytes.Equal(header[:8], []byte("EFI PART")) {
 				continue
 			}
 			g := header[56:72]
@@ -41,7 +59,7 @@ func vmReadDiskIdentity(r io.ReaderAt) string {
 		}
 		return ""
 	}
-	signature := binary.LittleEndian.Uint32(mbr[440:444])
+	signature := binary.LittleEndian.Uint32(buf[440:444])
 	if signature == 0 {
 		return ""
 	}

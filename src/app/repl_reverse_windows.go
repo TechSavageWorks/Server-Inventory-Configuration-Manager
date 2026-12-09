@@ -114,7 +114,8 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusBadRequest, "That job no longer exists.")
 			return
 		}
-		if why := rvEligibleWhy(hello.Platform+" "+hello.OS, *view); why != "" {
+		seen := console.Seen(input.Agent, input.Job)
+		if why := rvEligibleWhy(hello.Platform+" "+hello.OS, *view, seen); why != "" {
 			a.replFail(response, http.StatusConflict, why)
 			return
 		}
@@ -123,7 +124,12 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusConflict, "The new machine's disks could not be read: "+err.Error())
 			return
 		}
-		disks, err := rvDisksFor(view.Spec, now)
+		copied, err := rvCopiedIdentities(view.Spec, view.Status, seen)
+		if err != nil {
+			a.replFail(response, http.StatusConflict, err.Error())
+			return
+		}
+		disks, err := rvDisksFor(copied, now)
 		if err != nil {
 			a.replFail(response, http.StatusConflict, err.Error())
 			return

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -162,12 +163,69 @@ func (s *rvStore) Put(record rvRecord) error {
 	return s.saveLocked()
 }
 
+// replSeenJob is what this console saw of a job on its own agent before a
+// failover (rule 224): the disk identities its rounds read and when it
+// finished its cutover. The new machine's agent cannot say either, because
+// its copied jobs.json was saved before the final round ended, so this
+// console's own record is what reverse protection trusts.
+type replSeenJob struct {
+	Name       string            `json:"name"`
+	Identities map[string]string `json:"identities"` // source disk ID to identity
+	CutoverAt  time.Time         `json:"cutoverAt,omitempty"`
+}
+
+// replSeenPath keeps replSeenJob records beside agents.json; no key or code.
+func replSeenPath(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path)) + "-seen.json"
+}
+
+// replNoteSeen adds what one poll shows to the seen records and says whether
+// anything changed. A cutover once seen is never forgotten, and identities
+// are only added or replaced by a newer reading, never cleared.
+func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView) bool {
+	changed := false
+	for _, job := range jobs {
+		key := agent + "|" + job.Spec.ID
+		record := seen[key]
+		identities := map[string]string{}
+		for _, d := range job.Status.Disks {
+			if d.Identity != "" {
+				identities[d.Source] = d.Identity
+			}
+		}
+		if record == nil {
+			if len(identities) == 0 && job.Status.CutoverAt.IsZero() {
+				continue
+			}
+			record = &replSeenJob{Identities: map[string]string{}}
+			seen[key] = record
+			changed = true
+		}
+		if record.Name != job.Spec.Name {
+			record.Name, changed = job.Spec.Name, true
+		}
+		if record.Identities == nil {
+			record.Identities = map[string]string{}
+		}
+		for source, id := range identities {
+			if record.Identities[source] != id {
+				record.Identities[source], changed = id, true
+			}
+		}
+		if record.CutoverAt.IsZero() && !job.Status.CutoverAt.IsZero() {
+			record.CutoverAt, changed = job.Status.CutoverAt, true
+		}
+	}
+	return changed
+}
+
 // rvEligibleWhy says why a forward job cannot be protected in reverse, or "".
-func rvEligibleWhy(platform string, view replJobView) string {
+// seen is this console's record of the job from before the failover.
+func rvEligibleWhy(platform string, view replJobView, seen replSeenJob) string {
 	if !strings.Contains(strings.ToLower(platform), "windows") {
 		return "Protect in reverse works for Windows servers for now; this server runs " + platform + "."
 	}
-	if view.Status.CutoverAt.IsZero() {
+	if view.Status.CutoverAt.IsZero() && seen.CutoverAt.IsZero() {
 		return "Protect in reverse is offered once this job is cut over and its server runs on the new machine."
 	}
 	if len(view.Spec.Disks) == 0 {
@@ -176,11 +234,46 @@ func rvEligibleWhy(platform string, view replJobView) string {
 	return ""
 }
 
-// rvDisksFor lists the forward job's disks as the new machine shows them now.
-// The new machine boots from the copies, so each copied disk keeps the
-// original's partition table identity; a disk without one cannot be
-// matched and stops the plan.
-func rvDisksFor(spec replJobSpec, now []replDiskInfo) ([]rvDisk, error) {
+// rvCopiedIdentities lists the identities of the disks the forward job
+// copied, in the job's disk order, from this console's record or the job's
+// own status. A copied disk whose identity was never read stops the plan:
+// failback must never guess which disks of the original to write.
+func rvCopiedIdentities(spec replJobSpec, status replJobStatus, seen replSeenJob) ([]string, error) {
+	known := map[string]string{}
+	for _, d := range status.Disks {
+		if d.Identity != "" {
+			known[d.Source] = d.Identity
+		}
+	}
+	for source, id := range seen.Identities {
+		if id != "" {
+			known[source] = id
+		}
+	}
+	out := []string{}
+	missing := []string{}
+	for _, d := range spec.Disks {
+		id, ok := vmCleanDiskIdentity(known[d.Source])
+		if !ok {
+			missing = append(missing, d.Source)
+			continue
+		}
+		out = append(out, id)
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("the identity of disk %s this job copied was never recorded (its rounds ran on an agent older than this version), so failback cannot tell which disk of the original to write", strings.Join(missing, ", "))
+	}
+	return out, nil
+}
+
+// rvDisksFor lists the forward job's copied disks as the new machine shows
+// them now. Only disks whose identity the forward job copied are planned:
+// any other disk of the new machine, even one whose identity the original
+// also has, is never part of failback.
+func rvDisksFor(copied []string, now []replDiskInfo) ([]rvDisk, error) {
+	if len(copied) == 0 {
+		return nil, errors.New("this job copied no disk whose identity is known")
+	}
 	if len(now) == 0 {
 		return nil, errors.New("the new machine listed no disks; check its agent answers")
 	}
@@ -192,25 +285,22 @@ func rvDisksFor(spec replJobSpec, now []replDiskInfo) ([]rvDisk, error) {
 	}
 	out := []rvDisk{}
 	used := map[string]bool{}
-	// Every disk of the new machine with an identity, the system disk first.
-	ordered := append([]replDiskInfo(nil), now...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].System && !ordered[j].System })
-	for _, d := range ordered {
-		if d.Identity == "" || used[d.Identity] {
-			continue
+	for _, id := range copied {
+		if used[id] {
+			return nil, fmt.Errorf("two disks this job copied share one identity (%s), so the original disk for each cannot be told apart", id)
 		}
-		if len(byIdentity[d.Identity]) > 1 {
-			return nil, fmt.Errorf("disks %s of the new machine share one identity (%s), so the original disk for each cannot be told apart", rvJoinIDs(byIdentity[d.Identity]), d.Identity)
+		used[id] = true
+		list := byIdentity[id]
+		if len(list) == 0 {
+			return nil, fmt.Errorf("no disk of the new machine has the identity %s of a disk this job copied; it may have been reinitialized since the failover", id)
 		}
-		used[d.Identity] = true
+		if len(list) > 1 {
+			return nil, fmt.Errorf("disks %s of the new machine share one identity (%s), so the original disk for each cannot be told apart", rvJoinIDs(list), id)
+		}
+		d := list[0]
 		out = append(out, rvDisk{Source: d.ID, Size: d.Size, Identity: d.Identity, System: d.System})
 	}
-	if len(out) == 0 {
-		return nil, errors.New("no disk of the new machine has a partition table this application can read")
-	}
-	if len(out) < len(spec.Disks) {
-		return nil, fmt.Errorf("the job copied %d disks but only %d disks of the new machine have a partition table to match", len(spec.Disks), len(out))
-	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].System && !out[j].System })
 	return out, nil
 }
 

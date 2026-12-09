@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +17,37 @@ func rvTestGPT(sector int, guid [16]byte) []byte {
 	copy(disk[sector:], "EFI PART")
 	copy(disk[sector+56:], guid[:])
 	return disk
+}
+
+// rvSectorDevice behaves like a raw PhysicalDrive handle: it refuses any
+// read whose offset or length is not a whole number of sectors.
+type rvSectorDevice struct {
+	data   []byte
+	sector int
+}
+
+func (d rvSectorDevice) ReadAt(p []byte, off int64) (int, error) {
+	if off%int64(d.sector) != 0 || len(p)%d.sector != 0 {
+		return 0, errors.New("the parameter is incorrect")
+	}
+	return bytes.NewReader(d.data).ReadAt(p, off)
+}
+
+func TestDiskIdentityReadsWholeSectorsFromARawDisk(t *testing.T) {
+	guid := [16]byte{0x78, 0x56, 0x34, 0x12, 0xBC, 0x9A, 0xF0, 0xDE, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF}
+	for _, sector := range []int{512, 4096} {
+		disk := make([]byte, 1<<20)
+		copy(disk, rvTestGPT(sector, guid))
+		if got := vmReadDiskIdentity(rvSectorDevice{disk, sector}); got != "gpt:12345678-9ABC-DEF0-0123-456789ABCDEF" {
+			t.Fatalf("raw %d-byte sectors: %q", sector, got)
+		}
+		mbr := make([]byte, 1<<20)
+		binary.LittleEndian.PutUint32(mbr[440:], 0x1A2B3C4D)
+		mbr[510], mbr[511] = 0x55, 0xAA
+		if got := vmReadDiskIdentity(rvSectorDevice{mbr, sector}); got != "mbr:1A2B3C4D" {
+			t.Fatalf("raw mbr %d: %q", sector, got)
+		}
+	}
 }
 
 func TestDiskIdentityReadsGPTAndMBR(t *testing.T) {
@@ -50,38 +82,52 @@ func TestDiskIdentityReadsGPTAndMBR(t *testing.T) {
 }
 
 func TestReverseProtectionMatchesOnlyTheOriginalsDisks(t *testing.T) {
-	cut := replJobView{Spec: replJobSpec{Name: "APP01", IntervalMinutes: 5, Disks: []replDiskMap{{Source: "disk0", Target: "a.vhdx"}, {Source: "disk1", Target: "b.vhdx"}}}}
-	if why := rvEligibleWhy("Windows Server 2022", cut); !strings.Contains(why, "cut over") {
+	cut := replJobView{Spec: replJobSpec{Name: "APP01", IntervalMinutes: 5, Disks: []replDiskMap{{Source: "0", Target: "a.vhdx"}, {Source: "1", Target: "b.vhdx"}}}}
+	if why := rvEligibleWhy("Windows Server 2022", cut, replSeenJob{}); !strings.Contains(why, "cut over") {
 		t.Fatalf("not cut over: %q", why)
 	}
 	cut.Status.CutoverAt = time.Now()
-	if why := rvEligibleWhy("Linux", cut); !strings.Contains(why, "Windows") {
+	if why := rvEligibleWhy("Linux", cut, replSeenJob{}); !strings.Contains(why, "Windows") {
 		t.Fatalf("linux: %q", why)
 	}
-	if why := rvEligibleWhy("Windows Server 2022", cut); why != "" {
+	if why := rvEligibleWhy("Windows Server 2022", cut, replSeenJob{}); why != "" {
 		t.Fatal(why)
+	}
+	// The copied identities come from the forward job; disk 2 of the new
+	// machine also matches a disk of the original but was never in the
+	// job, so it is not planned.
+	if _, err := rvCopiedIdentities(cut.Spec, cut.Status, replSeenJob{}); err == nil {
+		t.Fatal("a job with no recorded identities was planned")
+	}
+	seen := replSeenJob{Identities: map[string]string{"0": "gpt:11111111-1111-1111-1111-111111111111", "1": "mbr:00000002"}}
+	copied, err := rvCopiedIdentities(cut.Spec, cut.Status, seen)
+	if err != nil || len(copied) != 2 {
+		t.Fatalf("copied %v %v", copied, err)
 	}
 	now := []replDiskInfo{
 		{ID: "1", Size: 200, Identity: "mbr:00000002"},
 		{ID: "0", Size: 100, Identity: "gpt:11111111-1111-1111-1111-111111111111", System: true},
-		{ID: "2", Size: 50, Identity: "mbr:00000003"}, // gained after the cutover
+		{ID: "2", Size: 50, Identity: "mbr:00000003"}, // not in the job
 		{ID: "3", Size: 50},
 	}
-	disks, err := rvDisksFor(cut.Spec, now)
-	if err != nil || len(disks) != 3 || !disks[0].System {
+	disks, err := rvDisksFor(copied, now)
+	if err != nil || len(disks) != 2 || !disks[0].System {
 		t.Fatalf("disks %+v %v", disks, err)
 	}
-	if arg := rvMatchArgument(disks); arg != "match:gpt:11111111-1111-1111-1111-111111111111,mbr:00000002,mbr:00000003" {
+	if arg := rvMatchArgument(disks); arg != "match:gpt:11111111-1111-1111-1111-111111111111,mbr:00000002" {
 		t.Fatal(arg)
 	}
 	dup := append([]replDiskInfo(nil), now...)
 	dup[2].Identity = "mbr:00000002"
-	if _, err := rvDisksFor(cut.Spec, dup); err == nil {
+	if _, err := rvDisksFor(copied, dup); err == nil {
 		t.Fatal("a shared identity was accepted")
+	}
+	if _, err := rvDisksFor(copied, now[1:]); err == nil {
+		t.Fatal("a copied disk missing from the new machine was accepted")
 	}
 	offered := []vmReceiverDisk{{Name: "disk-0", Size: 100, Identity: "gpt:11111111-1111-1111-1111-111111111111"}, {Name: "disk-1", Size: 300, Identity: "mbr:00000002"}}
 	matched, notes, err := rvMatchReceiver(disks, offered, len(cut.Spec.Disks))
-	if err != nil || len(matched) != 2 || matched[0].Target != "disk-0" || matched[1].Target != "disk-1" || len(notes) != 1 {
+	if err != nil || len(matched) != 2 || matched[0].Target != "disk-0" || matched[1].Target != "disk-1" || len(notes) != 0 {
 		t.Fatalf("matched %+v notes %v err %v", matched, notes, err)
 	}
 	small := []vmReceiverDisk{{Name: "disk-0", Size: 10, Identity: "gpt:11111111-1111-1111-1111-111111111111"}, offered[1]}
@@ -134,5 +180,48 @@ func TestReverseStoreKeepsRecordsAndOnlyOurMedia(t *testing.T) {
 	}
 	if !rvIsOurMedia(`C:\Out\Failback\`+rvMediaName(id), id) || rvIsOurMedia(`C:\Out\Windows.iso`, id) || rvIsOurMedia("", id) {
 		t.Fatal("media check")
+	}
+}
+
+func TestTheConsoleKeepsACutoverTheNewMachineCannotReport(t *testing.T) {
+	seen := map[string]*replSeenJob{}
+	before := replJobView{Spec: replJobSpec{ID: "j1", Name: "APP01", Disks: []replDiskMap{{Source: "0"}}}}
+	before.Status.Disks = []replDiskStatus{{Source: "0", Identity: "mbr:0000ABCD"}}
+	if !replNoteSeen(seen, "a1", []replJobView{before}) {
+		t.Fatal("identities were not noted")
+	}
+	cut := before
+	cut.Status.CutoverAt = time.Now().UTC()
+	replNoteSeen(seen, "a1", []replJobView{cut})
+	// After the failover the new machine's copied jobs.json shows no cutover
+	// and an interrupted round with no identities.
+	after := replJobView{Spec: before.Spec}
+	after.Status.Disks = []replDiskStatus{{Source: "0"}}
+	replNoteSeen(seen, "a1", []replJobView{after})
+	record := seen["a1|j1"]
+	if record == nil || record.CutoverAt.IsZero() || record.Identities["0"] != "mbr:0000ABCD" {
+		t.Fatalf("record %+v", record)
+	}
+	if why := rvEligibleWhy("Windows Server 2025", after, *record); why != "" {
+		t.Fatal(why)
+	}
+	if ids, err := rvCopiedIdentities(after.Spec, after.Status, *record); err != nil || len(ids) != 1 {
+		t.Fatalf("%v %v", ids, err)
+	}
+	// The record survives a console restart.
+	dir := t.TempDir()
+	c, err := newReplConsole(filepath.Join(dir, "agents.json"), func(b []byte) ([]byte, error) { return b, nil }, func(b []byte) ([]byte, error) { return b, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.noteSeenLocked("a1", []replJobView{cut})
+	c.mu.Unlock()
+	c2, err := newReplConsole(filepath.Join(dir, "agents.json"), func(b []byte) ([]byte, error) { return b, nil }, func(b []byte) ([]byte, error) { return b, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c2.Seen("a1", "j1"); got.CutoverAt.IsZero() || got.Identities["0"] != "mbr:0000ABCD" {
+		t.Fatalf("after restart %+v", got)
 	}
 }
