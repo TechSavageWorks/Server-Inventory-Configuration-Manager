@@ -74,7 +74,7 @@ func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, err
 	preview := previews[0]
 	store.Change(agent, job, func(s *jdStatus) { s.Preview = &preview })
 	if entry.Status.Interrupted {
-		a.jdReconcileInterrupted(agent, job, entry, preview)
+		a.jdResolveInterrupted(agent, job)
 		entry = store.Get(agent, job)
 	}
 	return entry, &preview, nil
@@ -89,9 +89,16 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		return errJDBusy
 	}
 	defer store.Release(agent, job)
-	entry, preview, err := a.jdPreview(agent, job)
+	if err := a.jdResolveInterrupted(agent, job); err != nil {
+		return err
+	}
+	_, preview, err := a.jdPreview(agent, job)
 	if err != nil {
 		return err
+	}
+	entry := store.Get(agent, job)
+	if entry == nil {
+		return errors.New("this job's DNS settings are gone")
 	}
 	if preview.Block != "" {
 		return errors.New(preview.Block)
@@ -126,9 +133,14 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	// The record is named and Roll back points at it before anything
 	// changes, so an apply cut short is still undone once DNS is read again.
 	key := jdSettingsKey(entry.Settings)
+	used := entry.Settings
+	if used.OldAddress == "" {
+		used.OldAddress = entry.Status.OldResolved
+	}
 	store.Change(agent, job, func(s *jdStatus) {
 		s.State, s.Message, s.At = cxRunning, "Changing the DNS records on "+server+".", time.Now().UTC()
 		s.Record, s.Undone, s.Interrupted, s.ApplyKey = file, false, false, key
+		s.ApplySettings = &used
 	})
 	if hyperVID != "" {
 		a.cxAttachRollback(hyperVID, label, file)
@@ -202,36 +214,50 @@ func jdNewRecordFile(folder, label, agent, job string, data []byte) (string, err
 	return "", errors.New("no free name for the DNS record in " + folder)
 }
 
-// jdReconcileInterrupted marks, in the record of an apply the application
-// stopped during, the changes DNS now holds as made, when the settings are
-// still the ones that apply worked from.
-func (a *application) jdReconcileInterrupted(agent, job string, entry *jdEntry, preview cxDNSPreview) {
+// jdResolveInterrupted reads DNS again for an apply the application stopped
+// during, with the settings that apply worked from (whatever the job's
+// settings are now), and marks in its record the changes DNS now holds as
+// made. Until that works the apply stays unresolved, and apply and undo are
+// refused, so no undo reports records put back that were never looked at.
+func (a *application) jdResolveInterrupted(agent, job string) error {
 	store := a.jobDNS()
-	if entry.Status.ApplyKey != jdSettingsKey(entry.Settings) {
-		store.Change(agent, job, func(s *jdStatus) {
-			s.Interrupted = false
-			s.Message = "The application stopped while DNS changed and the settings changed since; check the records on " + entry.Settings.Server + " by hand before putting them back."
-		})
-		return
+	entry := store.Get(agent, job)
+	if entry == nil || !entry.Status.Interrupted {
+		return nil
+	}
+	used, err := jdInterruptedSettings(*entry)
+	if err != nil {
+		return err
+	}
+	e := *entry
+	e.Settings = used
+	item, why := jdItem(e, used.OldAddress)
+	if why != "" {
+		return errors.New("the change the application stopped during cannot be checked: " + why)
+	}
+	previews, err := a.cxReadDNS(used.Server, []cxDNSItem{item})
+	if err != nil {
+		return errors.New("the application stopped while DNS changed; the DNS server " + used.Server + " must be read again before anything else changes: " + err.Error())
 	}
 	data, err := os.ReadFile(entry.Status.Record)
 	if err != nil {
-		return
+		return errors.New("the record of the interrupted DNS change could not be read: " + err.Error())
 	}
 	var record cxDNSRecordFile
 	if json.Unmarshal(data, &record) != nil {
-		return
+		return errors.New("the record of the interrupted DNS change could not be read")
 	}
-	marked := jdReconcile(&record, preview.Changes)
+	marked := jdReconcile(&record, previews[0].Changes)
 	data, _ = json.MarshalIndent(record, "", "  ")
-	if os.WriteFile(entry.Status.Record, data, 0600) != nil {
-		return
+	if err := os.WriteFile(entry.Status.Record, data, 0600); err != nil {
+		return errors.New("the record of the interrupted DNS change could not be saved: " + err.Error())
 	}
 	store.Change(agent, job, func(s *jdStatus) {
 		s.Interrupted = false
 		s.Message = fmt.Sprintf("The application stopped while DNS changed; %d of the changes had been made. Make the changes now finishes them, or Put the old records back undoes them.", marked)
 	})
 	a.vmwareLog("DNS of %s: %d changes were made before the application stopped.", vmNonEmpty(entry.JobName, job), marked)
+	return nil
 }
 
 // jdAtCutover runs at a job's cutover or failover: the approved changes are
@@ -288,8 +314,8 @@ func (a *application) jdUndo(agent, job string) error {
 	}
 	if entry.Status.Interrupted {
 		// Read DNS first, so the changes made before the stop are undone.
-		if _, _, err := a.jdPreview(agent, job); err != nil {
-			return errors.New("DNS must be read again before the old records are put back: " + err.Error())
+		if err := a.jdResolveInterrupted(agent, job); err != nil {
+			return err
 		}
 		entry = store.Get(agent, job)
 	}
@@ -554,8 +580,9 @@ func (a *application) startJobDNSWatch() {
 		time.Sleep(time.Minute)
 		entries := a.jobDNS().List()
 		for _, e := range entries {
-			if e.Status.Interrupted && e.Settings.Enabled {
-				a.jdPreview(e.Agent, e.Job) // read only; finds what was made before a stop
+			if e.Status.Interrupted && e.Status.Record != "" && a.jobDNS().Claim(e.Agent, e.Job) {
+				a.jdResolveInterrupted(e.Agent, e.Job) // read only on DNS; finds what was made before a stop
+				a.jobDNS().Release(e.Agent, e.Job)
 			}
 		}
 		if len(entries) == 0 {

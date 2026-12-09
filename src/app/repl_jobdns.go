@@ -62,11 +62,36 @@ type jdStatus struct {
 	// holds as made (jdReconcile), so undo and Roll back cover them.
 	Interrupted bool   `json:"interrupted,omitempty"`
 	ApplyKey    string `json:"applyKey,omitempty"`
+	// ApplySettings are the settings that apply worked from, with the old
+	// address it used, so an interrupted apply is read back against them
+	// even after the job's settings changed or DNS changes were turned off.
+	ApplySettings *jdSettings `json:"applySettings,omitempty"`
 }
 
 // jdSettingsKey names what a change list is worked out from.
 func jdSettingsKey(s jdSettings) string {
 	return strings.ToLower(strings.Join([]string{s.Server, s.Zone, s.HostName, s.OldAddress, s.NewAddress}, "|"))
+}
+
+// jdInterruptedSettings are the settings an interrupted apply worked from,
+// with the old address it used and turned on, so it is checked against what
+// it changed even after the job's settings changed or were turned off.
+func jdInterruptedSettings(e jdEntry) (jdSettings, error) {
+	if e.Status.ApplySettings != nil {
+		used := *e.Status.ApplySettings
+		used.Enabled = true
+		return used, nil
+	}
+	// Saved by a version that kept only the settings' key.
+	if e.Status.ApplyKey != jdSettingsKey(e.Settings) {
+		return jdSettings{}, errors.New("the application stopped while DNS changed and the settings changed since; put back the settings that change used (server " + e.Settings.Server + ") so DNS can be checked, then try again")
+	}
+	used := e.Settings
+	if used.OldAddress == "" {
+		used.OldAddress = e.Status.OldResolved
+	}
+	used.Enabled = true
+	return used, nil
 }
 
 // jdSameChange says whether two changes are the same record change.

@@ -315,3 +315,30 @@ func TestOneJobsDNSIsChangedByOneRequestAtATime(t *testing.T) {
 		t.Fatal("claim after release refused")
 	}
 }
+
+// An apply cut short is checked against the settings it worked from, even
+// after the job's settings changed or DNS changes were turned off; an older
+// record that kept only the key stays unresolved when the settings changed.
+func TestAnInterruptedApplyIsCheckedAgainstTheSettingsItUsed(t *testing.T) {
+	used := jdSettings{Enabled: true, Server: "dns1.example.com", Zone: "example.com", HostName: "app01", NewAddress: "10.0.0.20/24"}
+	e := jdEntry{Agent: "ag", Job: "j1", Settings: jdSettings{Enabled: false, Server: "dns2.example.com", Zone: "example.com", HostName: "app02", NewAddress: "10.0.0.30/24"}}
+	e.Status.Interrupted = true
+	e.Status.ApplyKey = jdSettingsKey(used)
+	withOld := used
+	withOld.OldAddress = "10.0.0.10"
+	e.Status.ApplySettings = &withOld
+	got, err := jdInterruptedSettings(e)
+	if err != nil || got.Server != "dns1.example.com" || got.HostName != "app01" || got.OldAddress != "10.0.0.10" || !got.Enabled {
+		t.Fatalf("settings = %+v, %v", got, err)
+	}
+	e.Status.ApplySettings = nil
+	if _, err := jdInterruptedSettings(e); err == nil {
+		t.Fatal("an older record with changed settings must stay unresolved")
+	}
+	e.Settings = used
+	e.Status.OldResolved = "10.0.0.10"
+	got, err = jdInterruptedSettings(e)
+	if err != nil || got.OldAddress != "10.0.0.10" {
+		t.Fatalf("unchanged settings = %+v, %v", got, err)
+	}
+}
