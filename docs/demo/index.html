@@ -14841,8 +14841,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(kind==='rp'){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var st=j.status||{},spec=j.spec||{},running=st.state==='syncing'||st.state==='cutting-over';
       vmArr(st.disks).forEach(function(d){rows.push([d.source+' to '+(d.target||'the receiver'),running?bwRate('rp|'+spec.id+'|'+d.source,d.sent)*8:0]);});
       var pl=rpLivePlan();if(pl){vmArr(pl.pairs).forEach(function(p){rows.push([p.letter+': files to '+(p.dest||'this computer'),p.state==='running'?(Number(p.rate)||0)*8:0]);});}return rows;}
-    if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
-    if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&(Number(l.bytesPerSecond)||Number(l.verifyBytesPerSecond))||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
+    if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){if(r.phase==='verify'){return;}var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
+    if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&l.phase!=='verify'&&Number(l.bytesPerSecond)||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
     return null;}
   function bwBuild(host){var d=document.createElement('details');d.className='bw-panel';keepOpen(d,'bw:'+host.getAttribute('data-bw'),host.getAttribute('data-bw')==='rp');
     var sm=document.createElement('summary');sm.appendChild(el('span','bw-title','Network now'));sm.appendChild(el('span','bw-total','Reading\u2026'));var mini=el('div','dp-bar bw-mini');mini.appendChild(el('span',''));sm.appendChild(mini);sm.appendChild(el('span','bw-link',''));d.appendChild(sm);
@@ -14861,9 +14861,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!rows.length){list.appendChild(el('li','bw-none','Nothing is moving data right now.'));}
     rows.forEach(function(r){var li=el('li');li.setAttribute('data-bw-row','');li.appendChild(el('span','',r[0]));li.appendChild(el('span','',r[1]>0?bwBits(r[1])+(link?' ('+Math.min(100,Math.round(100*r[1]/link))+'%)':''):'Idle'));list.appendChild(li);});
     var a=vmArr(v.adapters);d.querySelector('.bw-note').textContent=v.error?'The counters could not be read: '+v.error:(a.length>1?'Adding up '+a.length+' network adapters; the busiest is '+a[0].name+'.':'');}
-  function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){bwRender(hs[i]);}}}
+  // bwShown: an empty host is display:none, so look at its parent.
+  function bwShown(h){var p=h.parentElement;return !!(h.offsetParent||(p&&p.offsetParent));}
+  function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){bwRender(hs[i]);}}}
   function renderRpBw(){bwRender(byId('rpBwBox'));}
-  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
+  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
   function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
     var b=e.target.closest('button,a,input,select,textarea,summary,label');

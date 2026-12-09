@@ -96,7 +96,9 @@ type replConsole struct {
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
 // beside agents.json. It holds what the agents reported, never a key.
-func replLiveCachePath(path string) string { return strings.TrimSuffix(path, filepath.Ext(path)) + "-live.json" }
+func replLiveCachePath(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path)) + "-live.json"
+}
 
 // loadLiveCache fills c.live with the last known jobs, marked as not
 // answering until the first poll, for agents that have no entry yet.
