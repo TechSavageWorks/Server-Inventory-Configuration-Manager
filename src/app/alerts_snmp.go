@@ -82,6 +82,7 @@ var snmpEventNumbers = map[string]int{
 	alSourceDown:     11,
 	alFailedOver:     12,
 	alSourceBack:     13,
+	alReplicaCheck:   14,
 	alTestSend:       99,
 }
 
