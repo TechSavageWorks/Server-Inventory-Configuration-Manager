@@ -1,3 +1,11 @@
+## Disk size calculator (unreleased, rule 228)
+
+Tools > Disk size calculator converts the size Windows should show into the number to type on Scale HyperCore (decimal GB), Nutanix, Proxmox, Hyper-V and VMware (GiB), and sizes a live move from used space. Platform moves and the running target's space check show both units. `Disk-Size-Calculator.exe` (`src/disksize`) is a standalone signed release asset, signed once per source hash. Not field-validated: the standalone EXE on Windows Server 2012 R2 without WebView2.
+
+## Release preparation for 3.5.42
+
+Live Scale move (PCRODBROCNEW-TA, a workgroup VM): its C: filled while the VHDX copy of a 396 GB C: grew, and D:'s open files stayed uncopied because the agent on the old server was never updated (the console's sign-in is local). AGENTS rule 226: receivers keep `spaceReserve` free and answer 507, the job and drive copies wait and retry; dynamic VHDX reuses blocks that went back to zero; the files method counts and removes the job's own idle VHDX copy; the D: note names why the shadow copy was not used; the automatic agent update uses the drive copy's held domain account. Duplicate rule 223 (SNMP, REST, PowerShell) is now rule 227. The release also carries #724, #728, #729 (+#744), #730, #732 (+#743), #733 to #740. Tests: `go test .` on Linux passed; GOOS=windows vet clean. Not field-validated on the Scale VM.
+
 ## KVM-family sources (source work, not released yet)
 
 Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; VMs of all four move agentless to Hyper-V through Move VMs and Migration plans: libvirt checkpoints with pull-mode backups and Proxmox QEMU dirty bitmaps read only changed blocks; Nutanix rounds stream per-disk images; HyperCore rounds read an export to an SMB share; guest shutdown at cutover. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
@@ -12,7 +20,7 @@ Migration plans gets scheduled replica checks: each VM's copy starts as the plan
 
 ## SNMP traps, REST API and PowerShell module (unreleased)
 
-Gap item 13 (AGENTS rule 223): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.
+Gap item 13 (AGENTS rule 227): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.
 
 ## Several disks into a running target (unreleased)
 

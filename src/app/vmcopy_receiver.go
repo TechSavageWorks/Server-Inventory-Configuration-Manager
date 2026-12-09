@@ -94,7 +94,11 @@ type vmReceiverConfig struct {
 	// FreeBytes reports the free space where copies are written, for the
 	// find answer. Optional.
 	FreeBytes func() uint64
-	Version   string
+	// Space reports free and total bytes of the folder's volume; chunks
+	// into the folder are refused while it is almost full (rule 226).
+	// Optional.
+	Space   func() (free, total uint64, ok bool)
+	Version string
 	// Identity is the certificate and code to use, kept across restarts
 	// (vmreceiver_identity.go); nil makes new ones for this run only.
 	Identity *vmReceiverIdentity
@@ -152,6 +156,11 @@ type vmReceiver struct {
 	pairs     map[string]*vmPairRequest
 	discovery *vmDiscoveryResponder
 	freeBytes func() uint64
+	// space and the last reading of it (rule 226).
+	space     func() (free, total uint64, ok bool)
+	spaceMu   sync.Mutex
+	spaceAt   time.Time
+	spaceFull string
 	version   string
 	hostName  string
 	// points is how many recovery points received copies keep
@@ -176,6 +185,37 @@ func (r *vmReceiver) pointOptions() *vmPointOptions {
 		return r.points
 	}
 	return &vmPointOptions{Policy: vmDefaultPointPolicy(), Log: r.log}
+}
+
+// errVMReceiverFull is wrapped by the sender when the receiver's folder
+// volume is almost full (rule 226): the round waits, it does not fail.
+var errVMReceiverFull = errors.New("the receiving computer's drive is almost full")
+
+// folderFull reads the folder volume's free space at most every 5 seconds
+// and says why chunks wait, or "".
+func (r *vmReceiver) folderFull() string {
+	if r.space == nil {
+		return ""
+	}
+	r.spaceMu.Lock()
+	defer r.spaceMu.Unlock()
+	if time.Since(r.spaceAt) < 5*time.Second {
+		return r.spaceFull
+	}
+	r.spaceAt = time.Now()
+	was := r.spaceFull
+	r.spaceFull = ""
+	if free, total, ok := r.space(); ok && spaceLow(free, total) {
+		r.spaceFull = spaceLowText("The drive that holds "+r.folder, free, total)
+	}
+	if r.spaceFull != was && r.log != nil {
+		if r.spaceFull != "" {
+			r.log(r.spaceFull)
+		} else {
+			r.log("The drive that holds " + r.folder + " has room again; copies go on.")
+		}
+	}
+	return r.spaceFull
 }
 
 // errVMReceiverHeld is wrapped by the sender when the receiver refuses a disk
@@ -517,7 +557,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, version: config.Version, hostName: hostName, restart: config.Restart}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -1098,6 +1138,13 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
+	if _, raw := session.sink.(vmReceiverRawTarget); !raw && hash != vmCopyZeroHash {
+		if full := r.folderFull(); full != "" {
+			session.progress.Error = full
+			vmReceiverError(w, http.StatusInsufficientStorage, full)
+			return
+		}
+	}
 	session.finishedKey, session.finishedState = "", nil
 	written, err := session.sink.Write(index, data, hash)
 	if err != nil {
@@ -1491,6 +1538,9 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		last = errors.New("the receiver refused: " + problem.Error)
 		if response.StatusCode == http.StatusLocked {
 			return fmt.Errorf("%w (%s)", errVMReceiverHeld, last.Error())
+		}
+		if response.StatusCode == http.StatusInsufficientStorage {
+			return fmt.Errorf("%w: %s", errVMReceiverFull, problem.Error)
 		}
 		if s.session != "" && (action == "chunk" || action == "rescan" || action == "checkpoint" || action == "finish") &&
 			(response.StatusCode == http.StatusNotFound && problem.Error == vmReceiverNotOpenText ||
