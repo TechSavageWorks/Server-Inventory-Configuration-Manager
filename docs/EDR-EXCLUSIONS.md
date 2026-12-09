@@ -533,6 +533,14 @@ Backup products that sign in to guests with a stored account (for example Acroni
 
 On a server with no Edge, no Chrome and no Microsoft WebView2 Runtime, the application asks whether to install the runtime. Only after Yes does it download Microsoft's bootstrapper (`MicrosoftEdgeWebview2Setup-<random>.exe`, from go.microsoft.com and Microsoft's download servers only) into `%LOCALAPPDATA%\Server Inventory Configuration Manager\Runtime\WebView2-Setup`, or use an installer the operator chose, and runs it with `/install` only when its Authenticode signature is valid and signed by Microsoft Corporation. The folder is removed afterwards. Nothing else is installed or changed.
 
+## In-use files read from a shadow copy
+
+During a live target move, files that robocopy reports as in use (errors 32 and 33) on D: and the other drives are read by the replication agent on the old server from one Volume Shadow Copy it takes through the VSS requester interface (non-persistent, auto-release, copy type, the same set the agent already takes for disk rounds). Windows removes the shadow copy when the agent releases it or ends; the agent never deletes a shadow copy, never runs vssadmin, wmic or PowerShell. The file contents travel inside the agent's own HTTPS connection to the console in 4 MB chunks, and only chunks whose SHA-256 differs from the copy already on the new server are sent.
+
+## Automatic agent updates
+
+When the replication console sees a Windows agent older than itself that answers and has no cutover running, it updates that agent with the same push as Install agents (PowerShell remoting by DNS name with Kerberos, the program sent inside the session, its hash and signature checked, the agent's own `--agent-install`), using the Windows account the console runs as. It tries each agent version once every 30 minutes. No administrative share, remote service manager, WMI process start, task or CredSSP is used.
+
 ## Exclusions
 
 Use the narrowest form your product allows. Prefer the signer (certificate)

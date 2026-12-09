@@ -59,6 +59,8 @@ type replRuntime struct {
 	serial    int
 	cancel    context.CancelFunc
 	refreshed time.Time
+	// update is what automatic agent updates did this run.
+	update replAgentUpdateState
 }
 
 type replPushResult struct {
@@ -124,6 +126,7 @@ func (a *application) replPoll() {
 		console.Refresh(ctx)
 		cancel()
 		a.replKeepLocalReceiver(console)
+		a.replAutoUpdateAgents(console)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
 		a.mu.Unlock()
@@ -367,7 +370,7 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	}
 	a.mu.Lock()
 	console := a.replConsoleLocked()
-	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked()}
+	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked(), "agentUpdates": a.repl.update}
 	if !a.repl.refreshed.IsZero() {
 		state["refreshed"] = a.repl.refreshed.UTC()
 	}
