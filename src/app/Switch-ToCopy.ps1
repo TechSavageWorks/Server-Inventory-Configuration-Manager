@@ -34,7 +34,7 @@
 # Nothing is installed or started on this computer, no service or task is
 # made and no shadow copy is touched. Windows PowerShell 3.0 compatible.
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo', 'NewVolume', 'CheckFiles', 'PrepareFiles', 'UndoFiles')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo', 'NewVolume', 'CheckFiles', 'PrepareFiles', 'UndoFiles', 'CheckPermanent', 'PreparePermanent', 'UndoPermanent', 'CleanupPermanent')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$ImagePath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
     [Parameter(Mandatory = $true)][string]$WorkPath,
@@ -46,13 +46,17 @@ $ErrorActionPreference = 'Stop'
 $script:Description = 'Moved server (copy)'
 $script:SwapDescription = 'Moved server (swap files)'
 $script:SwapOptions = 'Moved server (swap files) ramdisk'
+$script:PermDescription = 'Moved server (make permanent)'
+$script:PermOptions = 'Moved server (make permanent) ramdisk'
 $script:OfflineFolder = 'ProgramData\Server Inventory and Migration Manager\Guest-Migration\Offline'
 $script:AttachFolder = 'ProgramData\Server Inventory and Migration Manager\Attach-Disks'
+$script:PermProgramFolder = 'ProgramData\Server Inventory and Migration Manager\Permanent'
 $script:CopyDisks = $null
 $script:DiskBlocks = @()
 $script:DiskNotes = @()
 $script:Bcd = Join-Path $env:SystemRoot 'System32\bcdedit.exe'
 $script:Reg = Join-Path $env:SystemRoot 'System32\reg.exe'
+$script:Robocopy = Join-Path $env:SystemRoot 'System32\Robocopy.exe'
 
 function Write-Log([string]$Text) { [Console]::Out.WriteLine((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $Text); [Console]::Out.Flush() }
 
@@ -807,12 +811,12 @@ function Get-BootSdi([bool]$Uefi) {
 
 # The swap: a copy of this computer's own Winre.wim that runs this
 # application's own signed executable in place of the recovery tools.
-function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]$Marker) {
+function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]$Marker, [string]$WimName = 'swap.wim', [string]$ModeFlag = '--swap-system') {
     $sig = Get-AuthenticodeSignature -LiteralPath $Exe
     $mount = Join-Path $WorkPath ('SwapImage-' + [guid]::NewGuid().ToString('N'))
-    $target = Join-Path $SwapFolder 'swap.wim'
+    $target = Join-Path $SwapFolder $WimName
     New-Item -ItemType Directory -Path $mount -Force | Out-Null
-    $copy = Join-Path $SwapFolder 'swap-new.wim'
+    $copy = Join-Path $SwapFolder ($WimName + '-new.wim')
     Copy-Item -LiteralPath $Wim -Destination $copy -Force
     Set-ItemProperty -LiteralPath $copy -Name IsReadOnly -Value $false
     $saved = $false
@@ -821,7 +825,7 @@ function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]
         $dir = Join-Path $mount 'SIMM'
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         Copy-Item -LiteralPath $Exe -Destination (Join-Path $dir 'Swap.exe') -Force
-        $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, --swap-system " + $Marker + "`r`n"
+        $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, " + $ModeFlag + " " + $Marker + "`r`n"
         [IO.File]::WriteAllText((Join-Path $mount 'Windows\System32\winpeshl.ini'), $ini, (New-Object Text.UTF8Encoding($false)))
         Dismount-WindowsImage -Path $mount -Save -ErrorAction Stop | Out-Null
         $saved = $true
@@ -996,6 +1000,816 @@ function Invoke-Undo {
     return $result
 }
 
+function Get-CurrentEntryVerbose {
+    $r = Invoke-Native $script:Bcd @('/enum', '{current}', '/v')
+    if ($r.Code -ne 0) { throw ('Windows could not read this computer''s boot settings: ' + $r.Text) }
+    return $r.Text
+}
+
+function Remove-StartupLine([string]$Ini, [string]$Pattern) {
+    if (-not (Test-Path -LiteralPath $Ini)) { return }
+    $lines = @([IO.File]::ReadAllLines($Ini))
+    if (-not (@($lines) -match $Pattern)) { return }
+    $out = New-Object System.Collections.ArrayList
+    $section = ''
+    $entries = @{}
+    $order = New-Object System.Collections.ArrayList
+    $flushStartup = {
+        $idx = 0
+        foreach ($key in $order) {
+            $item = $entries[$key]
+            if ($item.cmd -and ($item.cmd -match $Pattern)) { continue }
+            [void]$out.Add($idx.ToString() + 'CmdLine=' + [string]$item.cmd)
+            [void]$out.Add($idx.ToString() + 'Parameters=' + [string]$item.params)
+            $idx++
+        }
+    }
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            if ($section -eq 'Startup') { & $flushStartup }
+            $section = $Matches[1]
+            [void]$out.Add($line)
+            continue
+        }
+        if ($section -eq 'Startup') {
+            if ($line -match '^\s*(\d+)CmdLine=(.*)$') {
+                $k = $Matches[1]
+                if (-not $entries.ContainsKey($k)) { $entries[$k] = @{ cmd = ''; params = '' }; [void]$order.Add($k) }
+                $entries[$k].cmd = $Matches[2]
+                continue
+            }
+            if ($line -match '^\s*(\d+)Parameters=(.*)$') {
+                $k = $Matches[1]
+                if (-not $entries.ContainsKey($k)) { $entries[$k] = @{ cmd = ''; params = '' }; [void]$order.Add($k) }
+                $entries[$k].params = $Matches[2]
+                continue
+            }
+        }
+        [void]$out.Add($line)
+    }
+    if ($section -eq 'Startup') { & $flushStartup }
+    [IO.File]::WriteAllLines($Ini, [string[]]$out.ToArray(), [Text.Encoding]::Unicode)
+}
+
+function Remove-PermanentEntries {
+    $r = Invoke-Native $script:Bcd @('/enum', 'all', '/v')
+    $removed = 0
+    foreach ($block in ($r.Text -split "(`r?`n){2,}")) {
+        if ($block -notmatch '(?m)^identifier\s+(\{[0-9A-Fa-f-]{36}\})') { continue }
+        $id = $Matches[1]
+        if ($block -match ('(?m)^description\s+' + [regex]::Escape($script:PermDescription) + '( ramdisk)?\s*$')) {
+            $d = Invoke-Native $script:Bcd @('/delete', $id)
+            if ($d.Code -eq 0) { $removed++ }
+        }
+    }
+    return $removed
+}
+
+function Find-PermanentRecoveryImage([string]$Work) {
+    $found = Find-RecoveryImage $Work
+    if ($found) { return $found }
+    # When running natively from a VHDX, Winre.wim often sits on the target's
+    # original Windows volume or recovery partition rather than inside the VHD.
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+        if (-not $v.DriveLetter) { continue }
+        $cand = Join-Path ([string]$v.DriveLetter) 'Windows\System32\Recovery\Winre.wim'
+        if (Test-Path -LiteralPath $cand -PathType Leaf) {
+            return [pscustomobject]@{ Path = $cand; Cleanup = $null }
+        }
+    }
+    foreach ($p in @(Get-Partition -ErrorAction SilentlyContinue)) {
+        $isRec = ([string]$p.GptType -eq '{de94bba4-06d1-4d40-a16a-bfd50179d6ac}') -or ($p.MbrType -eq 39)
+        if (-not $isRec) { continue }
+        $folder = Join-Path $Work ('PermRecovery-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        try { Add-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath ($folder + '\') -ErrorAction Stop }
+        catch { Remove-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue; continue }
+        $wim = Join-Path $folder 'Recovery\WindowsRE\Winre.wim'
+        $cleanup = { param($f, $d, $pn) try { Remove-PartitionAccessPath -DiskNumber $d -PartitionNumber $pn -AccessPath ($f + '\') } catch { }; Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }.GetNewClosure()
+        if (Test-Path -LiteralPath $wim -PathType Leaf) {
+            return [pscustomobject]@{ Path = $wim; Cleanup = { & $cleanup $folder $p.DiskNumber $p.PartitionNumber }.GetNewClosure() }
+        }
+        & $cleanup $folder $p.DiskNumber $p.PartitionNumber
+    }
+    return $null
+}
+
+function Get-PermanentBootSdi([bool]$Uefi) {
+    foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
+        $p = Join-Path $env:SystemRoot ('Boot\DVD\' + $kind + '\boot.sdi')
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    }
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+        if (-not $v.DriveLetter) { continue }
+        foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
+            $p = Join-Path ([string]$v.DriveLetter) ('Windows\Boot\DVD\' + $kind + '\boot.sdi')
+            if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+        }
+    }
+    throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs. Nothing was changed.'
+}
+
+function Find-PermanentImage([string]$Relative) {
+    $rel = $Relative.TrimStart('\')
+    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+        if (-not $v.DriveLetter) { continue }
+        $p = Join-Path ([string]$v.DriveLetter) $rel
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    }
+    return $null
+}
+
+function Test-CopyDiskIdentity($Disk, $Want) {
+    if ([string]$Want.style -eq 'GPT') {
+        return ([string]$Disk.Guid).Trim('{}') -ieq ([string]$Want.id).Trim('{}')
+    }
+    return ([string]$Disk.Signature) -eq ([string]$Want.id)
+}
+
+function Get-PermanentDataNeed([int64]$UsedBytes) {
+    if ($UsedBytes -lt 0) { $UsedBytes = 0 }
+    $margin = [int64]($UsedBytes / 100)
+    if ($margin -lt [int64]256MB) { $margin = [int64]256MB }
+    if ($margin -gt [int64]2GB) { $margin = [int64]2GB }
+    return $UsedBytes + $margin
+}
+
+function Get-PermanentCheckFacts {
+    $facts = [ordered]@{
+        ok             = $true
+        computer       = [string]$env:COMPUTERNAME
+        windows        = ''
+        build          = 0
+        uefi           = $false
+        runningFromVhd = $false
+        vhdEntry       = ''
+        bootVhdx       = ''
+        bootVhdxRel    = ''
+        hostVolume     = ''
+        hostFileSystem = ''
+        hostFreeBytes  = [int64]0
+        hostTotalBytes = [int64]0
+        hostBitLocker  = $false
+        hostVolumeId   = ''
+        vhdUsedBytes   = [int64]0
+        vhdFileBytes   = [int64]0
+        needBytes      = [int64]0
+        recovery       = $false
+        bootSdi        = $false
+        dataDisks      = @()
+        emptyDisks     = @()
+        blocks         = @()
+        notes          = @()
+    }
+    $blocks = New-Object System.Collections.ArrayList
+    $notes = New-Object System.Collections.ArrayList
+
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $facts.windows = [string]$os.Caption
+    $facts.build = [int]$os.BuildNumber
+    $v = [Environment]::OSVersion.Version
+    if ($v.Major -lt 6 -or ($v.Major -eq 6 -and $v.Minor -lt 2)) {
+        [void]$blocks.Add('This computer runs ' + $facts.windows + '. Making a copy permanent needs Windows Server 2012 or later.')
+    }
+
+    $current = Get-CurrentEntryVerbose
+    $facts.uefi = ($current -match 'winload\.efi')
+    if ($current -match '(?m)^identifier\s+(\{[0-9A-Fa-f-]{36}\})') { $facts.vhdEntry = $Matches[1] }
+    $facts.runningFromVhd = ($current -match 'vhd=\[')
+
+    if (-not $facts.runningFromVhd) {
+        [void]$blocks.Add('This computer is not running from a virtual disk copy now.')
+        $facts.blocks = @($blocks)
+        $facts.notes = @($notes)
+        return $facts
+    }
+
+    $volSpec = ''; $relPath = ''
+    if ($current -match '(?m)^(?:osdevice|device)\s+vhd=\[([^\]]+)\]([^\r\n]+)') {
+        $volSpec = $Matches[1].Trim()
+        $relPath = $Matches[2].Trim()
+    }
+    if (-not $relPath) {
+        [void]$blocks.Add('The boot virtual disk path could not be read from the current boot entry.')
+    } else {
+        $facts.bootVhdxRel = $relPath
+        if ($volSpec -match '^([A-Za-z]):$') {
+            $cand = $Matches[1].ToUpper() + ':' + $relPath
+            if (Test-Path -LiteralPath $cand -PathType Leaf) {
+                $facts.hostVolume = $Matches[1].ToUpper() + ':'
+                $facts.bootVhdx = $cand
+            }
+        }
+        if (-not $facts.bootVhdx) {
+            $foundCand = Find-PermanentImage $relPath
+            if ($foundCand -and $foundCand -match '^([A-Za-z]):\\') {
+                $facts.hostVolume = $Matches[1].ToUpper() + ':'
+                $facts.bootVhdx = $foundCand
+            }
+        }
+        if (-not $facts.bootVhdx) {
+            [void]$blocks.Add('The volume holding the boot virtual disk (' + $relPath + ') has no drive letter or could not be found. Give it a drive letter in Disk Management, then check again.')
+        }
+    }
+
+    $sysLetter = $env:SystemDrive.Substring(0, 1)
+    try {
+        $sysVol = Get-Volume -DriveLetter $sysLetter -ErrorAction Stop
+        $facts.vhdUsedBytes = [int64]($sysVol.Size - $sysVol.SizeRemaining)
+        if ($facts.vhdUsedBytes -lt 0) { $facts.vhdUsedBytes = 0 }
+    } catch { }
+    $facts.needBytes = $facts.vhdUsedBytes + [int64]4GB
+
+    if ($facts.bootVhdx) {
+        if ($facts.bootVhdx -notmatch '(?i)\.vhdx$') {
+            [void]$blocks.Add('The boot virtual disk must be a .vhdx file.')
+        }
+        $facts.vhdFileBytes = [int64](Get-Item -LiteralPath $facts.bootVhdx).Length
+        $topSeg = ($facts.bootVhdxRel.TrimStart('\') -split '\\')[0]
+        if (@('windows', 'program files', 'program files (x86)', 'programdata', 'users') -contains $topSeg.ToLowerInvariant()) {
+            [void]$blocks.Add('The boot virtual disk is inside ' + $topSeg + ', which would clash with Windows folders on the physical volume. Move the copy into its own folder first.')
+        }
+        $hostLetter = $facts.hostVolume.Substring(0, 1)
+        $hostVolObj = Get-Volume -DriveLetter $hostLetter -ErrorAction SilentlyContinue
+        if (-not $hostVolObj) {
+            [void]$blocks.Add('Could not read the host volume ' + $facts.hostVolume + '.')
+        } else {
+            $facts.hostFileSystem = [string]$hostVolObj.FileSystem
+            $facts.hostFreeBytes = [int64]$hostVolObj.SizeRemaining
+            $facts.hostTotalBytes = [int64]$hostVolObj.Size
+            if ($facts.hostFileSystem -ne 'NTFS') {
+                [void]$blocks.Add($facts.hostVolume + ' is ' + $facts.hostFileSystem + '. The permanent physical volume must be NTFS.')
+            }
+            try {
+                $hostPart = Get-Partition -DriveLetter $hostLetter -ErrorAction Stop
+                $hostDisk = Get-Disk -Number $hostPart.DiskNumber -ErrorAction Stop
+                if ([string]$hostDisk.BusType -eq 'File Backed Virtual') {
+                    [void]$blocks.Add($facts.hostVolume + ' is on another virtual disk file rather than a physical disk.')
+                }
+                $facts.hostVolumeId = [Convert]::ToBase64String((Get-VolumeId $facts.hostVolume $true))
+            } catch {
+                [void]$blocks.Add('Could not read the disk holding ' + $facts.hostVolume + ': ' + $_.Exception.Message)
+            }
+            try {
+                $bl = Get-CimInstance -Namespace 'root\cimv2\security\microsoftvolumeencryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $facts.hostVolume + "'") -ErrorAction Stop
+                if ($bl -and [int]$bl.ProtectionStatus -ne 0) {
+                    $facts.hostBitLocker = $true
+                    [void]$blocks.Add('BitLocker protects ' + $facts.hostVolume + '. Turn BitLocker off there first so Windows Recovery can write to it without a recovery key.')
+                }
+            } catch { }
+            if ($facts.hostFreeBytes -lt $facts.needBytes) {
+                [void]$blocks.Add(('{0} has {1:N1} GB free; moving the running system there needs at least {2:N1} GB ({3:N1} GB used plus 4 GB).' -f $facts.hostVolume, ($facts.hostFreeBytes / 1GB), ($facts.needBytes / 1GB), ($facts.vhdUsedBytes / 1GB)))
+            }
+        }
+    }
+
+    New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
+    $rec = Find-PermanentRecoveryImage $WorkPath
+    if ($rec) {
+        $facts.recovery = $true
+        if ($rec.Cleanup) { & $rec.Cleanup }
+    } else {
+        [void]$blocks.Add('This computer has no Windows Recovery image (Winre.wim), which is needed to move the operating system onto the physical disk.')
+    }
+    try {
+        [void](Get-PermanentBootSdi ([bool]$facts.uefi))
+        $facts.bootSdi = $true
+    } catch {
+        [void]$blocks.Add($_.Exception.Message)
+    }
+
+    # Inspect attached data VHDXs recorded by Attach-Disks\Disks.json.
+    $dataDisks = New-Object System.Collections.ArrayList
+    $disksJson = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Attach-Disks\Disks.json'
+    if (Test-Path -LiteralPath $disksJson -PathType Leaf) {
+        try {
+            $rawJson = [IO.File]::ReadAllText($disksJson)
+            $entries = @()
+            if ($rawJson.Trim()) {
+                $parsed = $rawJson | ConvertFrom-Json
+                if ($null -ne $parsed) { $entries = @($parsed) }
+            }
+            foreach ($want in $entries) {
+                $dd = [ordered]@{
+                    image        = ''
+                    relative     = [string]$want.relative
+                    style        = [string]$want.style
+                    id           = [string]$want.id
+                    attached     = $false
+                    diskNumber   = -1
+                    letters      = ''
+                    label        = ''
+                    fileSystem   = ''
+                    cluster      = [int64]4096
+                    usedBytes    = [int64]0
+                    virtualBytes = [int64]0
+                    needBytes    = [int64]0
+                    problem      = ''
+                }
+                $dPath = Find-PermanentImage $dd.relative
+                if (-not $dPath) {
+                    $dd.problem = 'The data virtual disk ' + $dd.relative + ' was not found on any volume.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                $dd.image = $dPath
+                $img = Get-DiskImage -ImagePath $dPath
+                $dd.virtualBytes = [int64]$img.Size
+                if (-not $img.Attached) {
+                    $dd.problem = 'The data virtual disk ' + $dPath + ' is not attached right now.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                $disk = Get-Disk | Where-Object { $_.Path -eq $img.DevicePath -or $_.Number -eq $img.Number } | Select-Object -First 1
+                if (-not $disk) {
+                    $dd.problem = 'The attached data virtual disk ' + $dPath + ' could not be matched to a Windows disk.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                if (-not (Test-CopyDiskIdentity $disk $want)) {
+                    $dd.problem = 'The attached disk for ' + $dPath + ' does not match the identity Prepare recorded.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                $dd.attached = $true
+                $dd.diskNumber = [int]$disk.Number
+                $parts = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter })
+                if ($parts.Count -eq 0) {
+                    $dd.problem = 'The data virtual disk ' + $dPath + ' has no drive letter assigned.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                if ($parts.Count -gt 1) {
+                    $dd.problem = 'The data virtual disk ' + $dPath + ' has more than one partition with a drive letter, which cannot move automatically.'
+                    [void]$blocks.Add($dd.problem)
+                    [void]$dataDisks.Add($dd)
+                    continue
+                }
+                $p = $parts[0]
+                $dd.letters = [string]$p.DriveLetter
+                $volObj = Get-Volume -DriveLetter $p.DriveLetter -ErrorAction SilentlyContinue
+                if ($volObj) {
+                    $dd.label = [string]$volObj.FileSystemLabel
+                    $dd.fileSystem = [string]$volObj.FileSystem
+                    if ($volObj.AllocationUnitSize -gt 0) { $dd.cluster = [int64]$volObj.AllocationUnitSize }
+                    $used = [int64]($volObj.Size - $volObj.SizeRemaining)
+                    if ($used -lt 0) { $used = 0 }
+                    $dd.usedBytes = $used
+                }
+                $dd.needBytes = Get-PermanentDataNeed $dd.usedBytes
+                [void]$dataDisks.Add($dd)
+            }
+        } catch {
+            [void]$blocks.Add('Could not read Attach-Disks\Disks.json: ' + $_.Exception.Message)
+        }
+    }
+    $facts.dataDisks = @($dataDisks)
+
+    # Enumerate strictly RAW / unpartitioned physical disks.
+    $emptyDisks = New-Object System.Collections.ArrayList
+    foreach ($d in @(Get-Disk | Sort-Object Number)) {
+        if ([string]$d.PartitionStyle -ne 'RAW') { continue }
+        $existingParts = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)
+        if ($existingParts.Count -gt 0) { continue }
+        if ($d.IsBoot -or $d.IsSystem) { continue }
+        if ([string]$d.BusType -eq 'File Backed Virtual') { continue }
+        if ($d.IsReadOnly -or $d.Size -le 0) { continue }
+        [void]$emptyDisks.Add([ordered]@{
+            number         = [int]$d.Number
+            friendlyName   = [string]$d.FriendlyName
+            model          = ([string]$d.Manufacturer + ' ' + [string]$d.Model).Trim()
+            serial         = [string]$d.SerialNumber
+            sizeBytes      = [int64]$d.Size
+            busType        = [string]$d.BusType
+            partitionStyle = [string]$d.PartitionStyle
+            partitions     = 0
+            isOffline      = [bool]$d.IsOffline
+            isReadOnly     = [bool]$d.IsReadOnly
+            isBoot         = $false
+            isSystem       = $false
+        })
+    }
+    $facts.emptyDisks = @($emptyDisks)
+
+    if ($dataDisks.Count -gt 0) {
+        if ($emptyDisks.Count -lt $dataDisks.Count) {
+            [void]$blocks.Add(('This server has ' + $dataDisks.Count + ' data disk(s) on virtual disks, so making it permanent needs at least ' + $dataDisks.Count + ' empty unpartitioned physical disk(s).'))
+        } else {
+            $needsSorted = @($dataDisks | Sort-Object { $_.needBytes } -Descending)
+            $sizesSorted = @($emptyDisks | Sort-Object { $_.sizeBytes } -Descending)
+            for ($i = 0; $i -lt $needsSorted.Count; $i++) {
+                if ($sizesSorted[$i].sizeBytes -lt $needsSorted[$i].needBytes) {
+                    [void]$blocks.Add(('No empty physical disk is large enough for ' + (Split-Path -Leaf $needsSorted[$i].image) + ' (' + $needsSorted[$i].letters + ': needs ' + ('{0:N1} GB' -f ($needsSorted[$i].needBytes / 1GB)) + ').'))
+                    break
+                }
+            }
+        }
+    }
+
+    if ($facts.hostVolume) {
+        [void]$notes.Add('Existing files on ' + $facts.hostVolume + ' are kept in a "Before permanent" folder and nothing is deleted.')
+    }
+    [void]$notes.Add('Your old virtual disk files and fallback boot entry stay untouched until you confirm removing them after the move completes.')
+    $facts.blocks = @($blocks)
+    $facts.notes = @($notes)
+    return $facts
+}
+
+function Invoke-PreparePermanent {
+    $result = [ordered]@{ ok = $false; step = 'check'; error = ''; entry = ''; options = ''; signature = ''; dataMappings = @() }
+    $facts = Get-PermanentCheckFacts
+    if (@($facts.blocks).Count -gt 0) {
+        $result.error = (@($facts.blocks) -join ' ')
+        return $result
+    }
+    $in = Read-Input
+    if (-not $in) { throw 'No permanent move input was given.' }
+    $exe = [string]$in.exe
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'This application''s program file was not found.' }
+    $marker = [string]$in.marker
+    if ($marker -notmatch '^[0-9a-f]{32}$') { throw 'No valid permanent move marker was given.' }
+
+    $mappings = @()
+    if ($in.mappings) { $mappings = @($in.mappings) }
+    $confirmDisks = @()
+    if ($in.confirmDisks) { $confirmDisks = @($in.confirmDisks | ForEach-Object { [int]$_ }) }
+
+    # Validate explicit mapping and confirmDisks against fresh RAW disks.
+    $dataDisks = @($facts.dataDisks)
+    if ($dataDisks.Count -ne $mappings.Count) {
+        throw ('Expected ' + $dataDisks.Count + ' data disk mapping(s), got ' + $mappings.Count + '.')
+    }
+    $chosenPairs = @()
+    $usedNumbers = @{}
+    foreach ($dd in $dataDisks) {
+        $m = @($mappings | Where-Object { ([string]$_.image -ieq $dd.image) -or ([string]$_.image -ieq $dd.relative) -or ([string]$_.image -ieq (Split-Path -Leaf $dd.image)) }) | Select-Object -First 1
+        if (-not $m) { throw ('No target empty physical disk was chosen for ' + $dd.image + '.') }
+        $num = [int]$m.diskNumber
+        if ($usedNumbers.ContainsKey($num)) { throw ('Disk ' + $num + ' was chosen more than once.') }
+        if ($confirmDisks -notcontains $num) { throw ('Disk ' + $num + ' was not confirmed.') }
+        $disk = Get-Disk -Number $num -ErrorAction Stop
+        if ($disk.IsBoot -or $disk.IsSystem) { throw ('Disk ' + $num + ' holds boot or system files.') }
+        if ([string]$disk.BusType -eq 'File Backed Virtual') { throw ('Disk ' + $num + ' is a virtual disk file.') }
+        if ([string]$disk.PartitionStyle -ne 'RAW' -or @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue).Count -gt 0) {
+            throw ('Disk ' + $num + ' is not empty (RAW/unpartitioned), so it was left alone.')
+        }
+        if ($disk.IsReadOnly) { throw ('Disk ' + $num + ' is read-only.') }
+        if ($disk.Size -lt $dd.needBytes) { throw ('Disk ' + $num + ' is too small for ' + $dd.image + '.') }
+        $usedNumbers[$num] = $true
+        $chosenPairs += [pscustomobject]@{ data = $dd; target = $num }
+    }
+    if ($confirmDisks.Count -ne $chosenPairs.Count) {
+        throw 'The confirmed empty disk numbers do not match the chosen disks.'
+    }
+
+    New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    $hostRoot = $facts.hostVolume + '\'
+    $movedRoot = Join-Path $hostRoot 'Moved server'
+    $permFolder = Join-Path $movedRoot 'Permanent'
+    New-Item -ItemType Directory -Path $permFolder -Force | Out-Null
+
+    $result.step = 'recovery'
+    Write-Log 'Building the Windows Recovery image that moves the running OS onto the physical volume.'
+    $rec = Find-PermanentRecoveryImage $WorkPath
+    if (-not $rec) { throw 'This computer has no Windows Recovery image. Nothing was changed.' }
+    try {
+        $result.signature = New-SwapImage $rec.Path $exe $permFolder $marker 'permanent.wim' '--permanent-system'
+        Copy-Item -LiteralPath (Get-PermanentBootSdi ([bool]$facts.uefi)) -Destination (Join-Path $permFolder 'boot.sdi') -Force
+    } finally {
+        if ($rec.Cleanup) { & $rec.Cleanup }
+    }
+
+    # Copy data disks onto confirmed RAW physical disks before changing boot settings.
+    $recordedData = @()
+    if ($chosenPairs.Count -gt 0) {
+        $result.step = 'datadisks'
+        $permProg = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Permanent'
+        $permBackup = Join-Path $permProg 'Backup'
+        New-Item -ItemType Directory -Path $permBackup -Force | Out-Null
+        $disksJson = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Attach-Disks\Disks.json'
+        $gp = Join-Path $env:SystemRoot 'System32\GroupPolicy'
+        $ini = Join-Path $gp 'Machine\Scripts\scripts.ini'
+        $gpt = Join-Path $gp 'gpt.ini'
+        if ((Test-Path -LiteralPath $disksJson) -and -not (Test-Path -LiteralPath (Join-Path $permBackup 'Disks.json'))) {
+            Copy-Item -LiteralPath $disksJson -Destination (Join-Path $permBackup 'Disks.json') -Force
+        }
+        if ((Test-Path -LiteralPath $ini) -and -not (Test-Path -LiteralPath (Join-Path $permBackup 'Machine_Scripts_scripts.ini'))) {
+            Copy-Item -LiteralPath $ini -Destination (Join-Path $permBackup 'Machine_Scripts_scripts.ini') -Force
+        }
+        if ((Test-Path -LiteralPath $gpt) -and -not (Test-Path -LiteralPath (Join-Path $permBackup 'gpt.ini'))) {
+            Copy-Item -LiteralPath $gpt -Destination (Join-Path $permBackup 'gpt.ini') -Force
+        }
+
+        foreach ($pair in $chosenPairs) {
+            $dd = $pair.data
+            $num = $pair.target
+            $letter = $dd.letters.ToUpper()
+            $disk = Get-Disk -Number $num -ErrorAction Stop
+            if ([string]$disk.PartitionStyle -ne 'RAW' -or @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue).Count -gt 0) {
+                throw ('Disk ' + $num + ' is no longer empty.')
+            }
+            if ($disk.IsOffline) { Set-Disk -Number $num -IsOffline $false }
+            if ($disk.IsReadOnly) { Set-Disk -Number $num -IsReadOnly $false }
+
+            $label = [string]$dd.label
+            if ($label.Length -gt 32) { $label = $label.Substring(0, 32) }
+            $cluster = [int]$dd.cluster
+            if ($cluster -lt 4096 -or $cluster -gt 2097152) { $cluster = 4096 }
+
+            $mnt = Join-Path $WorkPath ('PermData-' + $num + '-' + $stamp)
+            New-Item -ItemType Directory -Path $mnt -Force | Out-Null
+            Write-Log ('Initializing and formatting empty physical Disk ' + $num + ' for ' + $letter + ': (' + (Split-Path -Leaf $dd.image) + ').')
+            Initialize-Disk -Number $num -PartitionStyle GPT -ErrorAction Stop
+            $newPart = New-Partition -DiskNumber $num -UseMaximumSize -AssignDriveLetter:$false -ErrorAction Stop
+            Format-Volume -Partition $newPart -FileSystem NTFS -NewFileSystemLabel $label -AllocationUnitSize $cluster -Confirm:$false -Force -ErrorAction Stop | Out-Null
+            Add-PartitionAccessPath -DiskNumber $num -PartitionNumber $newPart.PartitionNumber -AccessPath ($mnt + '\') -ErrorAction Stop
+            try {
+                Write-Log ('Copying ' + $letter + ': onto Disk ' + $num + ' with Robocopy.')
+                $rcArgs = @(($letter + ':\.'), $mnt, '/MIR', '/B', '/COPYALL', '/DCOPY:DAT', '/XJ', '/R:1', '/W:1', '/MT:16', '/XD', 'System Volume Information', '$RECYCLE.BIN', '/XF', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', '/NP', '/NDL', '/NFL', '/BYTES')
+                $rc = Invoke-Native $script:Robocopy $rcArgs
+                if ($rc.Code -lt 0 -or $rc.Code -ge 8) {
+                    throw ('Robocopy failed copying ' + $letter + ': to Disk ' + $num + ' (code ' + $rc.Code + '). Nothing on the virtual disk was detached or removed.')
+                }
+                Write-Log ('Moving drive letter ' + $letter + ': from virtual disk ' + $dd.diskNumber + ' to physical Disk ' + $num + '.')
+                $vhdPart = Get-Partition -DiskNumber $dd.diskNumber | Where-Object { [string]$_.DriveLetter -ieq $letter } | Select-Object -First 1
+                if (-not $vhdPart) { throw ('Drive letter ' + $letter + ': vanished from the data virtual disk.') }
+                Remove-PartitionAccessPath -DiskNumber $dd.diskNumber -PartitionNumber $vhdPart.PartitionNumber -AccessPath ($letter + ':\') -ErrorAction Stop
+                Remove-PartitionAccessPath -DiskNumber $num -PartitionNumber $newPart.PartitionNumber -AccessPath ($mnt + '\') -ErrorAction Stop
+                Add-PartitionAccessPath -DiskNumber $num -PartitionNumber $newPart.PartitionNumber -AccessPath ($letter + ':\') -ErrorAction Stop
+            } finally {
+                try { Remove-PartitionAccessPath -DiskNumber $num -PartitionNumber $newPart.PartitionNumber -AccessPath ($mnt + '\') -ErrorAction SilentlyContinue } catch { }
+                Remove-Item -LiteralPath $mnt -Force -ErrorAction SilentlyContinue
+            }
+
+            Write-Log ('Detaching data virtual disk ' + $dd.image + ' (file stays intact on disk).')
+            Dismount-DiskImage -ImagePath $dd.image -ErrorAction Stop | Out-Null
+
+            $dataVolId = ''
+            if ($dd.image -match '^([A-Za-z]):\\') {
+                try { $dataVolId = [Convert]::ToBase64String((Get-VolumeId ($Matches[1].ToUpper() + ':') $true)) } catch { }
+            }
+            $recordedData += [ordered]@{
+                image        = $dd.image
+                relative     = $dd.relative
+                letter       = $letter
+                style        = $dd.style
+                id           = $dd.id
+                targetDisk   = $num
+                usedBytes    = $dd.usedBytes
+                hostVolumeId = $dataVolId
+            }
+        }
+
+        [IO.File]::WriteAllText((Join-Path $permBackup 'undo-data.json'), (ConvertTo-Json -InputObject @($recordedData) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+        Remove-StartupLine $ini 'Attach-CopyDisks\.cmd'
+        Update-GptIni $gpt
+        [IO.File]::WriteAllText($disksJson, '[]', (New-Object Text.UTF8Encoding($false)))
+    }
+    $result.dataMappings = @($recordedData)
+
+    $result.step = 'boot'
+    Write-Log 'Adding one-time Windows Recovery boot entry while keeping the virtual disk boot entry as default.'
+    $backup = Join-Path $WorkPath ('BCD-before-perm-' + $stamp)
+    $r = Invoke-Native $script:Bcd @('/export', $backup)
+    if ($r.Code -ne 0) { throw ('The boot settings could not be saved first: ' + $r.Text) }
+    [void](Remove-PermanentEntries)
+
+    $rel = '\Moved server\Permanent'
+    $r = Invoke-Native $script:Bcd @('/create', '/d', $script:PermOptions, '/device')
+    if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') {
+        throw ('The permanent move boot settings could not be made: ' + $r.Text)
+    }
+    $opts = $Matches[1]
+    $result.options = $opts
+    $r = Invoke-Native $script:Bcd @('/create', '/d', $script:PermDescription, '/application', 'osloader')
+    if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') {
+        [void](Invoke-Native $script:Bcd @('/delete', $opts))
+        throw ('The permanent move boot entry could not be made: ' + $r.Text)
+    }
+    $id = $Matches[1]
+    $result.entry = $id
+
+    $device = 'ramdisk=[' + $facts.hostVolume + ']' + $rel + '\permanent.wim,' + $opts
+    $loader = $(if ($facts.uefi) { '\windows\system32\winload.efi' } else { '\windows\system32\winload.exe' })
+    $steps = @(
+        @('/set', $opts, 'ramdisksdidevice', ('partition=' + $facts.hostVolume)),
+        @('/set', $opts, 'ramdisksdipath', ($rel + '\boot.sdi')),
+        @('/set', $id, 'device', $device),
+        @('/set', $id, 'osdevice', $device),
+        @('/set', $id, 'path', $loader),
+        @('/set', $id, 'systemroot', '\windows'),
+        @('/set', $id, 'winpe', 'yes'),
+        @('/set', $id, 'detecthal', 'yes'),
+        @('/default', $facts.vhdEntry),
+        @('/bootsequence', $id)
+    )
+    foreach ($bcdArgs in $steps) {
+        $r = Invoke-Native $script:Bcd $bcdArgs
+        if ($r.Code -ne 0) {
+            [void](Invoke-Native $script:Bcd @('/delete', $id))
+            [void](Invoke-Native $script:Bcd @('/delete', $opts))
+            throw ('The permanent move boot entry could not be set (' + ($bcdArgs -join ' ') + '): ' + $r.Text)
+        }
+    }
+
+    $protect = New-Object System.Collections.ArrayList
+    $bootTop = ($facts.bootVhdxRel.TrimStart('\') -split '\\')[0]
+    if ($bootTop) { [void]$protect.Add($bootTop) }
+    foreach ($rd in $recordedData) {
+        if ($rd.image -like ($facts.hostVolume + '\*')) {
+            $dTop = ($rd.relative.TrimStart('\') -split '\\')[0]
+            if ($dTop -and ($protect -notcontains $dTop)) { [void]$protect.Add($dTop) }
+        }
+    }
+    $planObj = [ordered]@{
+        marker       = $marker
+        bootVhdx     = $facts.bootVhdxRel
+        hostVolume   = $facts.hostVolume
+        hostVolumeId = $facts.hostVolumeId
+        vhdEntry     = $facts.vhdEntry
+        uefi         = [bool]$facts.uefi
+        protect      = @($protect)
+        permEntry    = $id
+        permOptions  = $opts
+        preparedAt   = (Get-Date).ToUniversalTime().ToString('o')
+        computer     = $env:COMPUTERNAME
+    }
+    [IO.File]::WriteAllText((Join-Path $permFolder 'permanent.json'), ($planObj | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
+
+    $result.ok = $true
+    $result.step = 'done'
+    return $result
+}
+
+function Invoke-UndoPermanent {
+    $result = [ordered]@{ ok = $true; removed = $false; error = '' }
+    $in = Read-Input
+    $n = Remove-PermanentEntries
+    $result.removed = ($n -gt 0)
+    if ($in -and $in.vhdEntry -and ([string]$in.vhdEntry -match '^\{[0-9A-Fa-f-]{36}\}$')) {
+        [void](Invoke-Native $script:Bcd @('/default', [string]$in.vhdEntry))
+    }
+
+    $hostVol = ''
+    if ($in -and $in.hostVolume) { $hostVol = [string]$in.hostVolume }
+    if ($hostVol) {
+        $pf = Join-Path ($hostVol + '\') 'Moved server\Permanent'
+        foreach ($fn in @('permanent.json', 'permanent-failed.json', 'permanent.wim', 'boot.sdi')) {
+            $fp = Join-Path $pf $fn
+            if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    $permBackup = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Permanent\Backup'
+    $undoList = @()
+    $undoJson = Join-Path $permBackup 'undo-data.json'
+    if (Test-Path -LiteralPath $undoJson -PathType Leaf) {
+        try {
+            $raw = [IO.File]::ReadAllText($undoJson)
+            if ($raw.Trim()) { $undoList = @($raw | ConvertFrom-Json) }
+        } catch { }
+    } elseif ($in -and $in.dataDisks) {
+        $undoList = @($in.dataDisks)
+    }
+
+    foreach ($d in $undoList) {
+        $imgPath = [string]$d.image
+        if (-not $imgPath -or -not (Test-Path -LiteralPath $imgPath -PathType Leaf)) {
+            if ($d.relative) { $imgPath = Find-PermanentImage ([string]$d.relative) }
+        }
+        if (-not $imgPath -or -not (Test-Path -LiteralPath $imgPath -PathType Leaf)) { continue }
+        $letter = ([string]$d.letter).TrimEnd(':').ToUpper()
+        $targetNum = [int]$d.targetDisk
+        if ($letter -and $targetNum -ge 0) {
+            try {
+                $tp = Get-Partition -DiskNumber $targetNum -ErrorAction SilentlyContinue | Where-Object { [string]$_.DriveLetter -ieq $letter } | Select-Object -First 1
+                if ($tp) { Remove-PartitionAccessPath -DiskNumber $targetNum -PartitionNumber $tp.PartitionNumber -AccessPath ($letter + ':\') -ErrorAction Stop }
+            } catch { }
+        }
+        $img = Get-DiskImage -ImagePath $imgPath
+        if (-not $img.Attached) {
+            Mount-DiskImage -ImagePath $imgPath -StorageType VHDX -Access ReadWrite -ErrorAction Stop | Out-Null
+            Start-Sleep -Seconds 2
+        }
+        $disk = Get-DiskImage -ImagePath $imgPath | Get-Disk
+        if ($disk) {
+            if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
+            if ($disk.IsReadOnly) { Set-Disk -Number $disk.Number -IsReadOnly $false }
+            if ($letter) {
+                $hasL = Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Where-Object { [string]$_.DriveLetter -ieq $letter }
+                if (-not $hasL) {
+                    $vp = Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Where-Object { $_.Size -ge 100MB -and [string]$_.GptType -ne '{e3c9e316-0b5c-4db8-817d-f92df00215ae}' } | Select-Object -First 1
+                    if ($vp) { Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $vp.PartitionNumber -AccessPath ($letter + ':\') -ErrorAction SilentlyContinue }
+                }
+            }
+        }
+    }
+
+    $disksJson = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Attach-Disks\Disks.json'
+    $savedDisks = Join-Path $permBackup 'Disks.json'
+    if (Test-Path -LiteralPath $savedDisks -PathType Leaf) {
+        Copy-Item -LiteralPath $savedDisks -Destination $disksJson -Force
+    }
+    $gp = Join-Path $env:SystemRoot 'System32\GroupPolicy'
+    $ini = Join-Path $gp 'Machine\Scripts\scripts.ini'
+    $gpt = Join-Path $gp 'gpt.ini'
+    $savedIni = Join-Path $permBackup 'Machine_Scripts_scripts.ini'
+    $savedGpt = Join-Path $permBackup 'gpt.ini'
+    if (Test-Path -LiteralPath $savedIni -PathType Leaf) { Copy-Item -LiteralPath $savedIni -Destination $ini -Force }
+    if (Test-Path -LiteralPath $savedGpt -PathType Leaf) { Copy-Item -LiteralPath $savedGpt -Destination $gpt -Force }
+    Update-GptIni $gpt
+    return $result
+}
+
+function Invoke-CleanupPermanent {
+    $result = [ordered]@{ ok = $false; removed = $false; deleted = @(); error = '' }
+    $in = Read-Input
+    if (-not $in) { throw 'No cleanup details were given.' }
+    $curVerbose = Get-CurrentEntryVerbose
+    if ($curVerbose -match 'vhd=\[') {
+        throw 'This computer still runs from a virtual disk copy. Restart into the permanent physical Windows first.'
+    }
+    $curId = ''
+    if ($curVerbose -match '(?m)^identifier\s+(\{[0-9A-Fa-f-]{36}\})') { $curId = $Matches[1] }
+
+    $vhdId = [string]$in.vhdEntry
+    $bootRel = [string]$in.bootVhdxRel
+    if ($vhdId -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'No recorded virtual disk boot entry was named.' }
+    if ($curId -and ($vhdId -ieq $curId)) { throw 'Refused to delete the currently running boot entry.' }
+
+    $r = Invoke-Native $script:Bcd @('/enum', $vhdId, '/v')
+    if ($r.Code -eq 0) {
+        if ($r.Text -notmatch 'vhd=\[') {
+            throw 'That boot entry is not a virtual disk entry, so it was left alone.'
+        }
+        if ($bootRel -and ($r.Text -notmatch [regex]::Escape($bootRel.TrimStart('\')))) {
+            throw 'That boot entry does not match the recorded boot virtual disk path, so it was left alone.'
+        }
+        $del = Invoke-Native $script:Bcd @('/delete', $vhdId)
+        if ($del.Code -ne 0) { throw ('The virtual disk boot entry could not be removed: ' + $del.Text) }
+        $result.removed = $true
+    }
+    [void](Remove-PermanentEntries)
+    [void](Invoke-Native $script:Bcd @('/default', '{current}'))
+
+    $toDelete = New-Object System.Collections.ArrayList
+    $seen = @{}
+    $addTarget = {
+        param([string]$p)
+        if (-not $p -or $p -notmatch '(?i)\.vhdx$') { return }
+        $low = $p.ToLowerInvariant()
+        if ($seen.ContainsKey($low)) { return }
+        if (Test-Path -LiteralPath $p -PathType Leaf) {
+            $seen[$low] = $true
+            [void]$toDelete.Add($p)
+        }
+    }
+    if ($bootRel) {
+        & $addTarget (Join-Path ($env:SystemDrive + '\') $bootRel.TrimStart('\'))
+    }
+    if ($in.vhdxPaths) {
+        foreach ($p in @($in.vhdxPaths)) { & $addTarget ([string]$p) }
+    }
+    if ($in.dataDisks) {
+        foreach ($d in @($in.dataDisks)) {
+            if ($d.image) { & $addTarget ([string]$d.image) }
+            if ($d.relative) {
+                & $addTarget (Join-Path ($env:SystemDrive + '\') ([string]$d.relative).TrimStart('\'))
+                if ($d.hostVolumeId) {
+                    foreach ($v in @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+                        if (-not $v.DriveLetter) { continue }
+                        try {
+                            $vid = [Convert]::ToBase64String((Get-VolumeId ([string]$v.DriveLetter) $true))
+                            if ($vid -eq [string]$d.hostVolumeId) {
+                                & $addTarget (Join-Path ([string]$v.DriveLetter) ([string]$d.relative).TrimStart('\'))
+                            }
+                        } catch { }
+                    }
+                }
+            }
+        }
+    }
+
+    $deleted = New-Object System.Collections.ArrayList
+    foreach ($p in $toDelete) {
+        $img = Get-DiskImage -ImagePath $p
+        if ($img -and $img.Attached) {
+            throw ('The virtual disk ' + $p + ' is still attached, so it was left alone.')
+        }
+        Remove-Item -LiteralPath $p -Force -ErrorAction Stop
+        [void]$deleted.Add($p)
+    }
+    $result.deleted = @($deleted)
+    $result.ok = $true
+    return $result
+}
+
 try {
     if ($Mode -eq 'Check' -or $Mode -eq 'Prepare') { Read-CopyDisks }
     switch ($Mode) {
@@ -1006,6 +1820,10 @@ try {
         'CheckFiles' { $f = Get-FilesFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }
         'PrepareFiles' { Write-Result (Invoke-PrepareFiles) }
         'UndoFiles' { Write-Result (Invoke-UndoFiles) }
+        'CheckPermanent' { $f = Get-PermanentCheckFacts; Write-Result ([ordered]@{ ok = $true; permCheck = $f }) }
+        'PreparePermanent' { Write-Result (Invoke-PreparePermanent) }
+        'UndoPermanent' { Write-Result (Invoke-UndoPermanent) }
+        'CleanupPermanent' { Write-Result (Invoke-CleanupPermanent) }
     }
 } catch {
     Write-Result ([ordered]@{ ok = $false; error = $_.Exception.Message })

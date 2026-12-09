@@ -372,6 +372,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
 .bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
 .act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
+.bh-perm-list{display:flex;flex-direction:column;gap:var(--s2,8px);margin:var(--s1,4px) 0}.bh-perm-row{border:1px solid #dbe3ed;border-radius:8px;padding:var(--s2,8px) var(--s3,10px);background:#fbfcfe;display:flex;flex-direction:column;gap:var(--s1,4px)}.bh-perm-meta{font-size:max(10.5px,calc(12.5*var(--fz)));color:#334156}
     .dock-status{min-height:calc(20*var(--fz));align-items:center}.act-line{display:inline-flex;align-items:center;gap:var(--s2,8px);min-width:0;flex:0 1 auto}.act-line.hidden{display:none}.act-line .as-bar{width:120px;flex:0 0 120px}.act-line-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.act-line-button{flex:0 0 auto}
     .shortcuts-dialog{border:1px solid #d6dde8;border-radius:14px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;color:#172033;box-shadow:0 18px 50px rgba(15,23,42,.28)}.shortcuts-dialog::backdrop{background:rgba(15,23,42,.38)}
 .shortcuts-head{display:flex;align-items:center;justify-content:space-between;gap:calc(12*var(--sp));padding:calc(14*var(--sp)) calc(18*var(--sp));border-bottom:1px solid #e3e8ef}.shortcuts-head h2{margin:0;font-size:max(10.5px,calc(16*var(--fz)))}
@@ -2068,7 +2069,7 @@ tr.rck-passed td:nth-child(3){color:#1a7f37;font-weight:600}
             <section class="migrate-card" id="bhCard" aria-labelledby="bhTitle">
               <h4 id="bhTitle">Make this computer the moved server</h4>
               <p class="migrate-help">For a running Windows target that received a whole server's copy, on any platform. Restarting starts this computer from the copy with Windows' own boot from a virtual disk: the copy gets this computer's drivers, takes the old server's IP settings and becomes the default once it starts. This computer's own Windows stays in the boot menu as the way back. A server with several disks moves whole: the disk holding Windows is started from, and its other disks stay as copies here and are attached at every start with their own drive letters. The volume holding the copy needs room for the old server's used data, some for growth and a page file the size of this computer's memory; Windows is set not to grow the copy to its full disk size.</p>
-              <div class="rp-two"><label class="vm-field">Copy of the server<select id="bhCopy"></select></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="bhCheck" type="button">Check</button><button class="primary-button" id="bhPrepare" type="button" aria-haspopup="dialog" disabled>Prepare&hellip;</button><button class="secondary-button" id="bhRestart" type="button" aria-haspopup="dialog" disabled>Restart into it&hellip;</button><button class="secondary-button" id="bhUndo" type="button" aria-haspopup="dialog" disabled>Remove the boot entry&hellip;</button></div></div></div>
+              <div class="rp-two"><label class="vm-field">Copy of the server<select id="bhCopy"></select></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="bhCheck" type="button">Check</button><button class="primary-button" id="bhPrepare" type="button" aria-haspopup="dialog" disabled>Prepare&hellip;</button><button class="secondary-button" id="bhRestart" type="button" aria-haspopup="dialog" disabled>Restart into it&hellip;</button><button class="secondary-button" id="bhUndo" type="button" aria-haspopup="dialog" disabled>Remove the boot entry&hellip;</button><button class="primary-button hidden" id="bhPermOpen" type="button" aria-haspopup="dialog">Make it permanent&hellip;</button><button class="secondary-button hidden" id="bhPermUndo" type="button" aria-haspopup="dialog">Undo permanent move&hellip;</button><button class="primary-button hidden" id="bhPermCleanup" type="button" aria-haspopup="dialog">Remove old VHDX copies&hellip;</button></div></div></div>
               <p class="vm-note fv-why" id="bhWhy" role="status" aria-live="polite"></p>
               <ul class="vm-findings" id="bhFacts"></ul>
               <div class="migrate-inline-status" id="bhStatus" role="status" aria-live="polite"></div>
@@ -3000,6 +3001,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <div class="restore-dialog-error hidden" id="migrateDialogError" role="alert"></div>
   </div>
   <div class="restore-dialog-actions"><button class="secondary-button" id="migrateDialogCancel" type="button">Cancel</button><button class="primary-button danger-primary" id="migrateConfirmButton" type="button" disabled>Confirm</button></div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog hidden" id="bhPermDialog" aria-labelledby="bhPermTitle">
+  <div class="shortcuts-head"><h2 id="bhPermTitle">Make this server permanent</h2><button class="secondary-button" id="bhPermClose" type="button">Close</button></div>
+  <div class="about-body">
+    <p class="migrate-help">Moves the running server from its virtual disk copies onto this computer's own physical disks so the virtual disk files are no longer needed. Windows Recovery copies the running Windows drive onto its physical NTFS volume, keeping existing files in a "Before permanent" folder, and leaves the old virtual disk fallback entry intact until the physical start succeeds.</p>
+    <p class="vm-note" id="bhPermScanStatus" role="status" aria-live="polite"></p>
+    <ul class="vm-findings" id="bhPermFacts"></ul>
+    <div class="hidden" id="bhPermDataBox">
+      <div class="vm-counts-title">Data virtual disks to copy onto empty physical disks</div>
+      <p class="vm-note">Choose an empty unpartitioned physical disk for each attached data virtual disk. Each chosen disk is formatted NTFS and receives a mirror copy with its permissions, then gets its drive letter.</p>
+      <div class="bh-perm-list" id="bhPermDataList"></div>
+    </div>
+    <label class="vm-field hidden" id="bhPermDisksConfirmField">Type the empty physical disk number(s) to format<input id="bhPermDisksConfirm" type="text" spellcheck="false" autocomplete="off" placeholder="1, 2"></label>
+    <label class="vm-field">Type this computer's name to confirm<input id="bhPermConfirm" type="text" spellcheck="false" autocomplete="off"></label>
+    <div class="fv-why" id="bhPermWhy" role="status" aria-live="polite"></div>
+    <div class="migrate-inline-status" id="bhPermStatus" role="status" aria-live="polite"></div>
+    <div class="about-actions"><button class="primary-button" id="bhPermStart" type="button" disabled>Prepare permanent move</button><button class="secondary-button" id="bhPermRecheck" type="button">Check again</button><button class="secondary-button" id="bhPermCancel" type="button">Cancel</button></div>
+  </div>
 </dialog>
 <dialog class="shortcuts-dialog act-dialog cp-dialog hidden" id="cpDialog" aria-labelledby="cpDialogTitle">
   <div class="shortcuts-head"><h2 id="cpDialogTitle">Checkpoints of new VMs</h2><button class="secondary-button" id="cpClose" type="button">Close</button></div>
@@ -16105,7 +16124,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpLivePassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpLiveCopy(byId('rpLivePassword').value);}});
   // Make this computer the moved server (rule 198): a running target starts
   // from the copy it received, with Windows' own boot from a virtual disk.
-  var bh={state:null,busy:false,poll:0};
+  var bh={state:null,busy:false,poll:0,permDisks:{},permCfm:false};
   function bhGB(n){return (Number(n||0)/1073741824).toFixed(1)+' GB';}
   // Protect in reverse and fail back (rule 224, 2026-12-09, gap item 6:
   // one-button reverse protection like Veeam and Double-Take). After a job is
@@ -16189,14 +16208,135 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function bhServers(copies){var by={},out=[];copies.forEach(function(c){var k=c.round?'r:'+c.round:'n:'+c.name;if(!by[k]){by[k]=[];out.push(by[k]);}by[k].push(c);});return out;}
   function bhSelectServer(sel,servers,name){var n=String(name||'').toLowerCase();servers.forEach(function(g){if(g.some(function(c){return c.name.toLowerCase()===n;})){sel.value=g[0].name;}});}
   function bhDiskCount(name){var g=bhServers(vmArr((bh.state||{}).copies).filter(function(c){return /\.vhdx$/i.test(c.name);})).filter(function(g){return g.some(function(c){return c.name===name;});})[0];return g?g.length:1;}
+  function bhPermParseDisks(raw){
+    var txt=trimText(raw).replace(/\bdisk\s*/gi,'');if(!txt){return null;}
+    var parts=txt.split(/[\s,;]+/),seen={},out=[];
+    for(var i=0;i<parts.length;i++){
+      var p=parts[i];if(!p){continue;}
+      if(!/^\d+$/.test(p)){return null;}
+      var n=Number(p);if(!seen[n]){seen[n]=true;out.push(n);}
+    }
+    out.sort(function(a,b){return a-b;});return out.length?out:null;
+  }
+  function bhPermSelected(){
+    var st=bh.state||{},perm=st.permanent||{},chk=perm.check||null,dataDisks=chk?vmArr(chk.dataDisks):[],empty=chk?vmArr(chk.emptyDisks):[];
+    var byNum={};empty.forEach(function(e){byNum[String(e.number)]=e;});
+    var mappings=[],nums=[],seen={},why='';
+    for(var i=0;i<dataDisks.length;i++){
+      var dd=dataDisks[i],raw=bh.permDisks[dd.image];
+      if(raw===undefined||raw===''){why='Choose an empty physical disk for '+(String(dd.image||'').split('\\').pop()||'each data disk')+'.';break;}
+      var n=Number(raw),ed=byNum[String(n)];
+      if(!ed){why='Disk '+n+' is not an empty physical disk.';break;}
+      if(Number(ed.sizeBytes||0)<Number(dd.needBytes||0)){why='Disk '+n+' is too small for '+(String(dd.image||'').split('\\').pop()||'that data disk')+'.';break;}
+      if(seen[n]){why='Disk '+n+' was chosen more than once. Choose a separate empty disk for each data disk.';break;}
+      seen[n]=true;nums.push(n);mappings.push({image:dd.image,diskNumber:n});
+    }
+    var sorted=nums.slice().sort(function(a,b){return a-b;});
+    return {mappings:mappings,nums:sorted,valid:!why&&mappings.length===dataDisks.length,why:why,dataCount:dataDisks.length};
+  }
+  function bhPermEnsureCfm(){
+    if(bh.permCfm){return;}
+    bh.permCfm=true;
+    cfmBox(byId('bhPermConfirm'),{
+      also:[byId('bhPermDisksConfirmField')],
+      what:function(name){
+        var sel=bhPermSelected();
+        if(sel.dataCount>0){
+          var dn=sel.nums.length?sel.nums.map(function(n){return 'Disk '+n;}).join(', '):'the chosen empty physical disk(s)';
+          return 'I understand '+name+' will format '+dn+', move data virtual disks there, and prepare to copy the running system onto its physical disk on restart';
+        }
+        return 'I understand '+name+' will prepare to copy the running system onto its physical disk on restart (virtual disk files stay until I remove them later)';
+      }
+    });
+  }
+  function bhPermSyncConfirm(){
+    bhPermEnsureCfm();
+    var st=bh.state||{},perm=st.permanent||{},chk=perm.check||null,running=!!st.running;
+    var permRec=perm.record||null,permPrepared=!!(permRec&&permRec.state==='prepared'&&!permRec.removed);
+    var sel=bhPermSelected(),blocks=chk?vmArr(chk.blocks):[];
+    var typedDisksOk=true;
+    var df=byId('bhPermDisksConfirmField');
+    var cfmKey=sel.nums.join(',');
+    var nameOk=cfmOk(byId('bhPermConfirm'),st.computer||'',cfmKey);
+    if(df){df.classList.toggle('hidden',!(sel.dataCount>0&&cfmStyle()==='typed'));}
+    if(sel.dataCount>0&&cfmStyle()==='typed'){
+      var typed=bhPermParseDisks(byId('bhPermDisksConfirm').value);
+      typedDisksOk=!!typed&&sel.valid&&typed.length===sel.nums.length&&typed.every(function(v,idx){return v===sel.nums[idx];});
+    }
+    var canStart=!running&&!!st.administrator&&!permPrepared&&!!chk&&chk.ok!==false&&!!chk.runningFromVhd&&!blocks.length&&sel.valid&&nameOk&&typedDisksOk;
+    var why='';
+    if(!st.administrator){why='Making this computer permanent changes disks and boot settings, so the application must run as an administrator.';}
+    else if(st.running==='check-permanent'){why='Checking this computer\u2026';}
+    else if(st.running==='prepare-permanent'){why='Preparing permanent move\u2026'+(vmArr(perm.lines).length?' '+perm.lines[perm.lines.length-1]:'');}
+    else if(running){why='Wait for the running step to finish first.';}
+    else if(permPrepared){why='Already prepared. Close this window and choose Restart into it\u2026';}
+    else if(perm.lastError){why=perm.lastError;}
+    else if(!chk){why='Checking this computer first.';}
+    else if(!chk.runningFromVhd){why='This computer is not running from a virtual disk copy now.';}
+    else if(blocks.length){why=blocks[0];}
+    else if(!sel.valid){why=sel.why;}
+    else if(!nameOk||!typedDisksOk){
+      if(cfmStyle()==='typed'){why=sel.dataCount>0?'Type this computer\'s name ('+st.computer+') and the empty disk number(s) ('+(sel.nums.join(', ')||'none')+') to confirm.':'Type this computer\'s name ('+st.computer+') to confirm.';}
+      else if(cfmStyle()==='tick'){why='Tick the confirmation box above.';}
+    }
+    byId('bhPermWhy').textContent=why;
+    byId('bhPermStart').disabled=!canStart;
+    byId('bhPermRecheck').disabled=running||!st.administrator;
+  }
+  function bhPermRender(){
+    var dlg=byId('bhPermDialog');if(!dlg||!dlg.open){return;}
+    bhPermEnsureCfm();
+    var st=bh.state||{},perm=st.permanent||{},chk=perm.check||null;
+    byId('bhPermScanStatus').textContent=st.running==='check-permanent'?'Checking the host volume, Windows Recovery image and attached disks\u2026':(chk?'':'Click Check again to inspect this computer.');
+    var list=byId('bhPermFacts');list.textContent='';
+    if(chk){
+      vmArr(chk.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
+      list.appendChild(el('li','','This computer: '+(chk.windows||'Windows')+', '+(chk.uefi?'UEFI':'BIOS')+'.'));
+      if(chk.bootVhdx){list.appendChild(el('li','','Running boot virtual disk: '+chk.bootVhdx+' on '+(chk.hostVolume||'')+' ('+(chk.hostFileSystem||'')+'), '+bhGB(chk.vhdUsedBytes)+' to copy, '+bhGB(chk.hostFreeBytes)+' free ('+bhGB(chk.needBytes)+' needed).'));}
+      vmArr(chk.notes).forEach(function(n){list.appendChild(el('li','',n));});
+    }
+    var dataDisks=chk?vmArr(chk.dataDisks):[],empty=chk?vmArr(chk.emptyDisks):[];
+    byId('bhPermDataBox').classList.toggle('hidden',!dataDisks.length);
+    var box=byId('bhPermDataList');
+    var sig=JSON.stringify([dataDisks,empty]);
+    if(box.getAttribute('data-sig')!==sig){
+      box.setAttribute('data-sig',sig);box.textContent='';
+      dataDisks.forEach(function(dd){
+        var row=el('div','bh-perm-row');
+        var meta=el('div','bh-perm-meta');
+        meta.appendChild(el('strong','',String(dd.image||dd.relative||'').split('\\').pop()));
+        meta.appendChild(document.createTextNode(' ('+(dd.letters||'?')+': \u2014 '+bhGB(dd.usedBytes)+' used, needs at least '+bhGB(dd.needBytes)+')'));
+        row.appendChild(meta);
+        var lab=el('label','vm-field','Target empty physical disk');
+        var sel=document.createElement('select');sel.setAttribute('data-bh-perm-disk',dd.image);
+        sel.appendChild(el('option','','Choose an empty unpartitioned disk\u2026'));
+        empty.forEach(function(ed){
+          var fits=Number(ed.sizeBytes||0)>=Number(dd.needBytes||0);
+          var label='Disk '+ed.number+' \u2014 '+(ed.friendlyName||ed.model||'Physical disk')+', '+bhGB(ed.sizeBytes)+(fits?'':' (too small)');
+          var opt=el('option','',label);opt.value=String(ed.number);opt.disabled=!fits;sel.appendChild(opt);
+        });
+        if(bh.permDisks[dd.image]!==undefined){sel.value=String(bh.permDisks[dd.image]);}
+        sel.addEventListener('change',function(){bh.permDisks[dd.image]=sel.value;bhPermSyncConfirm();});
+        lab.appendChild(sel);row.appendChild(lab);box.appendChild(row);
+      });
+    }
+    bhPermSyncConfirm();
+  }
   function bhRender(){
     var st=bh.state||{},sel=byId('bhCopy'),keep=sel.value,rec=st.record&&!st.record.removed?st.record:null;
+    var perm=st.permanent||{},permRec=perm.record||null;
     var copies=vmArr(st.copies).filter(function(c){return /\.vhdx$/i.test(c.name);});
     var sig=copies.map(function(c){return c.name+(c.complete?'1':'0')+(c.busy?'b':'')+(c.held||'');}).join('|');
     // One choice per server: every copy of one round is one server's disks (rule 214).
     var servers=bhServers(copies);
     if(sel.getAttribute('data-sig')!==sig){sel.textContent='';if(!copies.length){sel.appendChild(el('option','','No copies in '+(st.folder||'the receive folder')));}servers.forEach(function(g){var c=g[0],n=g.length,done=g.every(function(x){return x.complete;}),held=g.some(function(x){return x.held;});var o=el('option','',c.name+(n>1?' ('+n+' disks)':'')+(done?'':' (not finished)')+(held?' (held)':''));o.value=c.name;o.title=g.map(function(x){return x.name;}).join(', ');sel.appendChild(o);});sel.setAttribute('data-sig',sig);if(keep){bhSelectServer(sel,servers,keep);}if(rec){bhSelectServer(sel,servers,rec.copy);}}
     var last=st.last,facts=last&&last.facts,running=!!st.running,list=byId('bhFacts');list.textContent='';
+    var runningFromVhd=!!(st.runningFromVhd||(facts&&facts.runningFromVhd)||(perm.check&&perm.check.runningFromVhd));
+    var permPrepared=!!(permRec&&permRec.state==='prepared'&&!permRec.removed);
+    var permFailed=!!(permRec&&permRec.state==='failed'&&!permRec.removed);
+    var permBooted=!!(permRec&&(permRec.state==='booted'||permRec.state==='finished')&&!permRec.cleaned);
+    var permCleaned=!!(permRec&&(permRec.cleaned||permRec.state==='cleaned'));
+    var oldFiles=vmArr(st.oldFiles);
     if(facts){
       vmArr(facts.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
       list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' of data on a '+bhGB(facts.virtualBytes)+' disk.'));
@@ -16207,27 +16347,76 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }
     if(last&&last.entry&&rec&&vmArr(rec.data).length){list.appendChild(el('li','','The moved server attaches '+vmArr(rec.data).join(', ')+' at every start.'));}
     if(last&&last.entry&&rec){list.appendChild(el('li','','Ready: '+(last.drivers||0)+' driver package(s) of this computer'+(vmArr(last.guestDrivers).length?' and '+vmArr(last.guestDrivers).length+' signed guest driver package(s) for this platform':'')+' were added to the copy and its boot entry is set for the next start only.'));}
+    if(permPrepared){list.appendChild(el('li','','Permanent move prepared for '+(permRec.bootVhdx||'the boot copy')+' onto '+(permRec.hostVolume||'the physical volume')+'. Restart to copy it in Windows Recovery.'));}
+    if(permFailed){list.appendChild(el('li','vm-finding-block','Permanent move did not complete'+(permRec.putBack?' (the original volume was put back)':'')+': '+(permRec.error||'see logs.'))); }
+    if(permBooted){list.appendChild(el('li','','Running from the permanent physical volume.'+(oldFiles.length?' Old virtual disk files remaining: '+oldFiles.join(', '):'')));}
+    if(permCleaned){list.appendChild(el('li','','Old virtual disk copies and the virtual disk fallback boot entry were removed.'));}
     var ok=facts&&!vmArr(facts.blocks).length&&last.ok&&!st.lastError;
     var why='';
     if(!st.administrator){why='Starting from a copy changes this computer\'s boot settings, so the application must run as an administrator.';}
-    else if(running){why=(st.running==='prepare'?'Preparing ':'Checking ')+st.runningCopy+'…'+(vmArr(st.lines).length?' '+st.lines[st.lines.length-1]:'');}
+    else if(running){
+      var lines=st.running&&st.running.indexOf('-permanent')>0?vmArr(perm.lines):vmArr(st.lines);
+      var verb=st.running==='prepare'?'Preparing ':(st.running==='check-permanent'?'Checking permanent move':(st.running==='prepare-permanent'?'Preparing permanent move':(st.running==='undo-permanent'?'Undoing permanent move':(st.running==='cleanup-permanent'?'Removing old virtual disk copies':'Checking '+(st.runningCopy||'')))));
+      why=verb+'\u2026'+(lines.length?' '+lines[lines.length-1]:'');
+    }
+    else if(perm.lastError){why=perm.lastError;}
     else if(st.lastError){why=st.lastError;}
+    else if(permPrepared){why='Permanent move prepared '+fmtWhen(permRec.preparedAt)+'. Restart to finish moving onto physical disks.';}
+    else if(permFailed){why='Permanent move did not finish: '+(permRec.error||'check the logs.');}
+    else if(permBooted){why='This computer now runs from its physical volume. Remove old virtual disk copies when ready.';}
+    else if(permCleaned){why='Permanent move complete. Old virtual disk copies were removed.';}
     else if(rec){why='Prepared '+fmtWhen(rec.preparedAt)+'. Restart to start as the moved server.';}
+    else if(runningFromVhd){why='Running from a virtual disk copy. Choose Make it permanent\u2026 to move onto physical disks.';}
     else if(!facts){why='Check the copy first.';}
     byId('bhWhy').textContent=why;
-    byId('bhCheck').disabled=running||!copies.length||!st.administrator;
+    byId('bhCheck').disabled=running||!st.administrator||(!copies.length&&!runningFromVhd);
     byId('bhPrepare').disabled=running||!!rec||!ok||!st.administrator;
-    byId('bhRestart').disabled=running||!rec;
+    byId('bhRestart').disabled=running||(!rec&&!permPrepared);
     byId('bhUndo').disabled=running||!rec;
+    byId('bhPermOpen').classList.toggle('hidden',!runningFromVhd&&!permPrepared&&!permFailed);
+    byId('bhPermOpen').disabled=running||!st.administrator||permPrepared;
+    byId('bhPermUndo').classList.toggle('hidden',!(runningFromVhd&&(permPrepared||permFailed)));
+    byId('bhPermUndo').disabled=running||!st.administrator;
+    byId('bhPermCleanup').classList.toggle('hidden',!permBooted);
+    byId('bhPermCleanup').disabled=running||!st.administrator||!permBooted;
+    bhPermRender();
   }
-  byId('bhCheck').addEventListener('click',function(){vmSetStatus('bhStatus','',false);request('POST','/api/repl/boothere',{action:'check',copy:byId('bhCopy').value},function(err){if(err){vmSetStatus('bhStatus',err,true);}bhLoad();});});
+  byId('bhCheck').addEventListener('click',function(){vmSetStatus('bhStatus','',false);var st=bh.state||{},c=byId('bhCopy').value;request('POST','/api/repl/boothere',(st.runningFromVhd&&!c)?{action:'check-permanent'}:{action:'check',copy:c},function(err){if(err){vmSetStatus('bhStatus',err,true);}bhLoad();});});
   byId('bhPrepare').addEventListener('click',function(){var st=bh.state||{},c=byId('bhCopy').value;
     var n=bhDiskCount(c);
     openMigrateDialog({title:'Prepare '+st.computer+' to start as the moved server',paragraphs:[(n>1?'The server has '+n+' disk copies. The one holding Windows is started from; the others stay on this computer and are attached at every start with their own drive letters, and services that use them are started then. ':'')+'The copy '+c+' gets this computer\'s drivers and a one-time fix-up that puts the old server\'s IP settings on this computer\'s network adapter. A boot entry for the copy is added for the next start only; this computer\'s own Windows stays the default until the copy has started once.','Replication into this copy stops now. Cut the job over in Replicate servers first, so the copy holds the old server\'s last state and the old server is shut down.'],understand:'I understand the old server is shut down and '+st.computer+' will start as it',path:'/api/repl/boothere',field:'confirm',body:{action:'prepare',copy:c,sourceDown:true},expected:st.computer,label:'Type this computer\'s name',button:'Prepare',after:function(){bhLoad();}});});
-  byId('bhRestart').addEventListener('click',function(){var st=bh.state||{};
-    openMigrateDialog({title:'Restart '+st.computer+' into the moved server',paragraphs:['This computer restarts in 30 seconds and starts from the copy. The first start installs devices and can restart once more. If the copy does not start, the next start goes back to this computer\'s own Windows.'],understand:'I understand '+st.computer+' restarts now',path:'/api/repl/boothere',field:'confirm',body:{action:'restart'},expected:st.computer,label:'Type this computer\'s name',button:'Restart',after:function(){vmSetStatus('bhStatus','Restarting in 30 seconds.',false);}});});
+  byId('bhRestart').addEventListener('click',function(){var st=bh.state||{},permRec=(st.permanent||{}).record||null,permReady=!!(permRec&&permRec.state==='prepared'&&!permRec.removed);
+    openMigrateDialog({title:'Restart '+st.computer+(permReady?' to finish making it permanent':' into the moved server'),paragraphs:[permReady?'This computer restarts in 30 seconds into Windows Recovery to copy the running Windows volume onto its physical volume, then starts from it. The virtual disk fallback stays in the boot menu until the physical start succeeds.':'This computer restarts in 30 seconds and starts from the copy. The first start installs devices and can restart once more. If the copy does not start, the next start goes back to this computer\'s own Windows.'],understand:'I understand '+st.computer+' restarts now',path:'/api/repl/boothere',field:'confirm',body:{action:'restart'},expected:st.computer,label:'Type this computer\'s name',button:'Restart',after:function(){vmSetStatus('bhStatus','Restarting in 30 seconds.',false);}});});
   byId('bhUndo').addEventListener('click',function(){var st=bh.state||{},rec=st.record||{};
     openMigrateDialog({title:'Remove the boot entry for '+rec.copy,paragraphs:['Only the boot entry this application added is removed. The copy keeps the drivers and fix-up, and replication into it starts again on its next round.'],understand:'I understand the boot entry for the copy is removed',path:'/api/repl/boothere',field:'confirm',body:{action:'undo'},expected:rec.copy,label:'Type the copy\'s name',button:'Remove',after:function(){bhLoad();}});});
+  byId('bhPermOpen').addEventListener('click',function(){
+    var st=bh.state||{},perm=st.permanent||{};
+    vmSetStatus('bhPermStatus','',false);cfmClear(byId('bhPermConfirm'));byId('bhPermDisksConfirm').value='';bh.permDisks={};
+    actShow(byId('bhPermDialog'),true);
+    if(!perm.check){request('POST','/api/repl/boothere',{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});}
+    else{bhPermRender();}
+  });
+  ['bhPermClose','bhPermCancel'].forEach(function(id){byId(id).addEventListener('click',function(){actShow(byId('bhPermDialog'),false);});});
+  byId('bhPermRecheck').addEventListener('click',function(){vmSetStatus('bhPermStatus','',false);request('POST','/api/repl/boothere',{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});});
+  byId('bhPermConfirm').addEventListener('input',bhPermSyncConfirm);
+  byId('bhPermDisksConfirm').addEventListener('input',bhPermSyncConfirm);
+  byId('bhPermStart').addEventListener('click',function(){
+    var st=bh.state||{},sel=bhPermSelected();
+    if(!sel.valid){bhPermSyncConfirm();return;}
+    var text=['Windows Recovery will copy the running system drive onto its physical NTFS volume at the next restart, keeping existing files in a "Before permanent" folder.'];
+    if(sel.dataCount>0){text.push('Empty physical disk(s) '+sel.nums.join(', ')+' will be initialized, formatted NTFS, and given the data virtual disks\' files and drive letters right now (existing data virtual disk files stay untouched).');}
+    cfmAsk({title:'Prepare '+st.computer+' to make it permanent?',text:text,button:'Prepare permanent move'},function(){
+      vmSetStatus('bhPermStatus','',false);byId('bhPermStart').disabled=true;
+      request('POST','/api/repl/boothere',{action:'prepare-permanent',confirm:cfmVal(byId('bhPermConfirm'),st.computer),mappings:sel.mappings,confirmDisks:sel.nums},function(err){
+        if(err){vmSetStatus('bhPermStatus',err,true);bhPermSyncConfirm();return;}
+        actShow(byId('bhPermDialog'),false);bhLoad();
+      });
+    });
+  });
+  byId('bhPermUndo').addEventListener('click',function(){var st=bh.state||{};
+    openMigrateDialog({title:'Undo permanent move preparation',paragraphs:['Removes the temporary Windows Recovery boot entry and reattaches any detached data virtual disks with their startup script. Your physical data disks are not erased and your virtual disk files stay intact.'],understand:'I understand the temporary permanent-move settings are removed and data virtual disks are reattached',path:'/api/repl/boothere',field:'confirm',body:{action:'undo-permanent'},expected:st.computer,label:'Type this computer\'s name',button:'Undo permanent move',after:function(){bhLoad();}});});
+  byId('bhPermCleanup').addEventListener('click',function(){var st=bh.state||{},files=vmArr(st.oldFiles);
+    openMigrateDialog({title:'Remove old virtual disk copies',paragraphs:['This computer now runs from its physical volume. Removes only the recorded virtual disk fallback boot entry and deletes only these recorded .vhdx files:'],list:files,understand:'I understand the old virtual disk copies and fallback boot entry are deleted now',path:'/api/repl/boothere',field:'confirm',body:{action:'cleanup-permanent'},expected:st.computer,label:'Type this computer\'s name',button:'Remove old copies',after:function(){bhLoad();}});});
   setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   // The old server's other drives (rule 195): copied as files into volumes of
   // this computer that need room only for the data they use.

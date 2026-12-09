@@ -59,18 +59,22 @@ type bhFacts struct {
 
 // bhResult is the script's answer for any mode.
 type bhResult struct {
-	OK           bool            `json:"ok"`
-	Error        string          `json:"error"`
-	Step         string          `json:"step"`
-	Facts        *bhFacts        `json:"facts"`
-	Drivers      int             `json:"drivers"`
-	GuestDrivers json.RawMessage `json:"guestDrivers"`
-	BootDrivers  json.RawMessage `json:"bootDrivers"`
-	Entry        string          `json:"entry"`
-	Removed      bool            `json:"removed"`
-	Path         string          `json:"path"`
-	Letters      json.RawMessage `json:"letters"`
-	Attached     json.RawMessage `json:"attached"`
+	OK           bool                `json:"ok"`
+	Error        string              `json:"error"`
+	Step         string              `json:"step"`
+	Facts        *bhFacts            `json:"facts"`
+	PermCheck    *bhPermCheckResult  `json:"permCheck,omitempty"`
+	Drivers      int                 `json:"drivers"`
+	GuestDrivers json.RawMessage     `json:"guestDrivers"`
+	BootDrivers  json.RawMessage     `json:"bootDrivers"`
+	Entry        string              `json:"entry"`
+	Options      string              `json:"options,omitempty"`
+	Removed      bool                `json:"removed"`
+	Path         string              `json:"path"`
+	Letters      json.RawMessage     `json:"letters"`
+	Attached     json.RawMessage     `json:"attached"`
+	DataMappings []bhPermDataMapping `json:"dataMappings,omitempty"`
+	Deleted      []string            `json:"deleted,omitempty"`
 }
 
 // bhRecord is kept in LocalAppData Replication\boothere.json: the boot

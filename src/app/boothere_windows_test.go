@@ -16,6 +16,9 @@ func TestBootHereScriptsParseAndKeepTheAttachLine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "attach.ps1"), []byte(bhAttachScript), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(folder, "finish.ps1"), []byte(bhFinishPermanentScript), 0600); err != nil {
+		t.Fatal(err)
+	}
 	source, err := filepath.Abs("Switch-ToCopy.ps1")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +30,7 @@ foreach ($file in @((Get-ChildItem -LiteralPath $args[0] -Filter *.ps1).FullName
     foreach ($e in $errors) { $bad++; [Console]::Out.WriteLine((Split-Path -Leaf $file) + ':' + $e.Extent.StartLineNumber + ': ' + $e.Message) }
 }
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($args[1], [ref]$null, [ref]$null)
-foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Add-StartupLine', 'Update-GptIni') -contains $n.Name }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Add-StartupLine', 'Remove-StartupLine', 'Update-GptIni') -contains $n.Name }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
 $ini = Join-Path $args[0] 'scripts.ini'; $saved = Join-Path $args[0] 'saved.ini'; $gpt = Join-Path $args[0] 'gpt.ini'
 [IO.File]::WriteAllLines($ini, [string[]]@('[Startup]', '0CmdLine=existing.cmd', '0Parameters='), [Text.Encoding]::Unicode)
 Add-StartupLine $ini 'attach.cmd' 'attach\.cmd'
@@ -40,6 +43,9 @@ $now = [IO.File]::ReadAllText($ini); $kept = [IO.File]::ReadAllText($saved); $g 
 if ($now -notmatch '1CmdLine=attach\.cmd' -or $now -notmatch '2CmdLine=once\.cmd' -or ([regex]::Matches($now, 'attach\.cmd')).Count -ne 1) { $bad++; [Console]::Out.WriteLine('order: ' + $now) }
 if ($kept -notmatch 'attach\.cmd' -or $kept -match 'once\.cmd') { $bad++; [Console]::Out.WriteLine('saved: ' + $kept) }
 if ($g -notmatch 'Version=2' -or $g -notmatch '42B5FAAE') { $bad++; [Console]::Out.WriteLine('gpt: ' + $g) }
+Remove-StartupLine $ini 'attach\.cmd'
+$afterRemove = [IO.File]::ReadAllText($ini)
+if ($afterRemove -match 'attach\.cmd' -or $afterRemove -notmatch '0CmdLine=existing\.cmd' -or $afterRemove -notmatch '1CmdLine=once\.cmd') { $bad++; [Console]::Out.WriteLine('remove: ' + $afterRemove) }
 [Console]::Out.WriteLine('bad=' + $bad)`
 	checker := filepath.Join(t.TempDir(), "Check.ps1")
 	if err := os.WriteFile(checker, []byte(check), 0600); err != nil {

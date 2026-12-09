@@ -20,14 +20,24 @@ import (
 //go:embed Switch-ToCopy.ps1
 var bhScriptData []byte
 
-// bhState is the running Check or Prepare, shown by GET.
+// bhState is the running Check, Prepare, or Permanent action, shown by GET.
 type bhState struct {
-	mu      sync.Mutex
-	running string // "check" or "prepare" while one runs
-	copy    string
-	lines   []string
-	last    *bhResult
-	lastErr string
+	mu        sync.Mutex
+	running   string // "check", "prepare", "check-permanent", "prepare-permanent", etc.
+	copy      string
+	lines     []string
+	last      *bhResult
+	lastErr   string
+	permCheck *bhPermCheckResult
+	permLines []string
+	permErr   string
+}
+
+func (a *application) bhBusy() bool {
+	a.boothere.mu.Lock()
+	r := a.boothere.running
+	a.boothere.mu.Unlock()
+	return r == "prepare" || r == "prepare-permanent" || r == "undo-permanent" || r == "cleanup-permanent"
 }
 
 func (a *application) bhRecordPath() string {
@@ -98,8 +108,16 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 		return
 	}
 	folder, copies, receiver, err := a.bhCopies()
+	runningFromVHD := permIsNativeVHDBoot()
 	if request.Method == http.MethodGet {
-		state := map[string]any{"ok": true, "folder": folder, "computer": os.Getenv("COMPUTERNAME"), "administrator": isAdministrator()}
+		permRec := a.bhRefreshPermanentRecord()
+		state := map[string]any{
+			"ok":             true,
+			"folder":         folder,
+			"computer":       os.Getenv("COMPUTERNAME"),
+			"administrator":  isAdministrator(),
+			"runningFromVhd": runningFromVHD,
+		}
 		if err != nil {
 			state["error"] = "The copies could not be listed: " + err.Error()
 			copies = []replCopyInfo{}
@@ -114,15 +132,25 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 			state["last"] = a.boothere.last
 		}
 		state["lastError"] = a.boothere.lastErr
+		permView := a.bhPermanentStateLocked()
 		a.boothere.mu.Unlock()
+		if permRec != nil {
+			permView.Record = permRec
+			if !runningFromVHD && (permRec.State == "booted" || permRec.State == "finished") && !permRec.Cleaned {
+				state["oldFiles"] = bhPermanentOldFiles(permRec)
+			}
+		}
+		state["permanent"] = permView
 		writeJSON(response, http.StatusOK, state)
 		return
 	}
 	var input struct {
-		Action     string `json:"action"`
-		Copy       string `json:"copy"`
-		Confirm    string `json:"confirm"`
-		SourceDown bool   `json:"sourceDown"`
+		Action       string               `json:"action"`
+		Copy         string               `json:"copy"`
+		Confirm      string               `json:"confirm"`
+		SourceDown   bool                 `json:"sourceDown"`
+		Mappings     []bhPermMappingInput `json:"mappings,omitempty"`
+		ConfirmDisks []int                `json:"confirmDisks,omitempty"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -133,12 +161,26 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 		fail(http.StatusForbidden, &userMsg{Say: "Starting this computer from a copy changes its boot settings, which needs administrator rights.", Do: "Start the application as an administrator."})
 		return
 	}
-	if err != nil {
+	isPermAction := input.Action == "check-permanent" || input.Action == "prepare-permanent" || input.Action == "undo-permanent" || input.Action == "cleanup-permanent"
+	if err != nil && !isPermAction && !(input.Action == "check" && input.Copy == "" && runningFromVHD) {
 		fail(http.StatusInternalServerError, &userMsg{Say: "The copies in " + folder + " could not be listed.", Details: err.Error()})
 		return
 	}
 	switch input.Action {
 	case "check":
+		if strings.TrimSpace(input.Copy) == "" && runningFromVHD {
+			a.boothere.mu.Lock()
+			if a.boothere.running != "" {
+				a.boothere.mu.Unlock()
+				fail(http.StatusConflict, &userMsg{Say: "A check of the copy is running now.", Do: "Wait for it to finish."})
+				return
+			}
+			a.boothere.running, a.boothere.permLines, a.boothere.permErr = "check-permanent", nil, ""
+			a.boothere.mu.Unlock()
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+			go a.bhRunPermanentCheck(folder)
+			return
+		}
 		picks, m := bhPickCopies(copies, input.Copy)
 		if m != nil {
 			fail(http.StatusBadRequest, m)
@@ -154,6 +196,46 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 		a.boothere.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		go a.bhRun("check", folder, picks, receiver)
+	case "check-permanent":
+		a.boothere.mu.Lock()
+		if a.boothere.running != "" {
+			a.boothere.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "Another operation on this computer's copy is running now.", Do: "Wait for it to finish."})
+			return
+		}
+		a.boothere.running, a.boothere.permLines, a.boothere.permErr = "check-permanent", nil, ""
+		a.boothere.mu.Unlock()
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+		go a.bhRunPermanentCheck(folder)
+	case "prepare-permanent":
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), computer) {
+			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
+			return
+		}
+		status, m := a.bhStartPreparePermanent(input.Mappings, input.ConfirmDisks)
+		if m != nil {
+			fail(status, m)
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "undo-permanent":
+		removed, m := a.bhUndoPermanent()
+		if m != nil {
+			fail(http.StatusBadRequest, m)
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "removed": removed})
+	case "cleanup-permanent":
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), computer) {
+			fail(http.StatusBadRequest, &userMsg{Say: "Confirm with this computer's name, " + computer + "."})
+			return
+		}
+		deleted, removed, m := a.bhCleanupPermanent(receiver)
+		if m != nil {
+			fail(http.StatusBadRequest, m)
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "deleted": deleted, "removed": removed})
 	case "prepare":
 		if !input.SourceDown {
 			fail(http.StatusBadRequest, &userMsg{Say: "The old server must be shut down first.", Do: "Cut its job over in Replicate servers (its Cut over shuts it down), then tick that it is shut down."})
@@ -246,20 +328,31 @@ func (a *application) bhStartPrepare(copyName string) (int, *userMsg) {
 }
 
 // bhRestart restarts this computer in 30 seconds; it starts from the copy
-// once (the boot entry is set with /bootsequence).
+// or the permanent-move Windows Recovery image once (/bootsequence).
 func (a *application) bhRestart() *userMsg {
+	perm := a.bhRefreshPermanentRecord()
+	permReady := perm != nil && perm.State == "prepared" && !perm.Removed
 	rec := a.bhLoadRecord()
-	if rec == nil || rec.Removed {
+	if !permReady && (rec == nil || rec.Removed) {
 		return &userMsg{Say: "This computer has no boot entry for a copy yet.", Do: "Prepare it first."}
 	}
+	msg := "Starting as the moved server from its copy."
+	if permReady {
+		msg = "Moving the running server onto its physical disks."
+	}
 	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
-	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", "Starting as the moved server from its copy.")
+	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", msg)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if out, err := command.CombinedOutput(); err != nil {
 		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; it starts from the copy once.", Details: strings.TrimSpace(string(out))}
 	}
-	rec.RestartAt = time.Now().UTC()
-	_ = a.bhSaveRecord(*rec)
+	if permReady {
+		perm.RestartAt = time.Now().UTC()
+		_ = a.bhSavePermanentRecord(*perm)
+	} else if rec != nil {
+		rec.RestartAt = time.Now().UTC()
+		_ = a.bhSaveRecord(*rec)
+	}
 	return nil
 }
 
@@ -395,7 +488,11 @@ func (a *application) bhScript(mode, image, entry, list string, input any) (*bhR
 		command = exec.Command(a.powerShellPath, arguments...)
 		command.Stdin = strings.NewReader(string(data) + "\n")
 	}
-	waitErr := a.runEngineProcess(command, func(line string) { a.bhLine(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
+	logFn := a.bhLine
+	if strings.HasSuffix(mode, "Permanent") {
+		logFn = a.bhPermLine
+	}
+	waitErr := a.runEngineProcess(command, func(line string) { logFn(strings.TrimSpace(line)) }, func(*exec.Cmd) {})
 	data, readErr := os.ReadFile(resultPath)
 	if readErr != nil {
 		if waitErr != nil {

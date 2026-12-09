@@ -880,3 +880,96 @@ func vsOfferPlanPassword(plan *vsPlan, held *string, store *vcRemember, host, ag
 	vsKeepPlanPassword(plan, held, store, password, now)
 	return true
 }
+
+// vsApplySystemChoiceToPlan copies only the system-drive decision and the
+// system pair onto current, leaving D:/E: data-drive pairs untouched.
+func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
+	if current == nil || updated == nil {
+		return
+	}
+	current.SystemMethod = updated.SystemMethod
+	current.SystemWhy = updated.SystemWhy
+	current.SystemSet = updated.SystemSet
+	if p, q := vsSystemPair(current), vsSystemPair(updated); p != nil && q != nil {
+		*p = *q
+	}
+}
+
+// vsMergeReadPlan builds an updated plan after reading the source server's
+// drives, preserving every matching drive's live copy state and options.
+func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair, readAt time.Time) *vsPlan {
+	pairs := append([]vsPair(nil), fresh...)
+	same := old != nil && ffSameServer(old.Source, host)
+	if same {
+		seen := map[string]bool{}
+		for i := range pairs {
+			seen[strings.ToLower(pairs[i].Letter)] = true
+			for _, o := range old.Pairs {
+				if strings.EqualFold(o.Letter, pairs[i].Letter) {
+					u, t := pairs[i].UsedBytes, pairs[i].TotalBytes
+					pairs[i] = o
+					pairs[i].UsedBytes, pairs[i].TotalBytes = u, t
+					break
+				}
+			}
+		}
+		for _, o := range old.Pairs {
+			if !seen[strings.ToLower(o.Letter)] && o.Dest != "" {
+				pairs = append(pairs, o)
+			}
+		}
+	}
+	plan := &vsPlan{
+		Source:   host,
+		User:     strings.TrimSpace(user),
+		Pairs:    pairs,
+		ReadAt:   readAt,
+		Agent:    agent,
+		Job:      job,
+		Shutdown: true,
+	}
+	if same {
+		plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
+		if plan.Agent == "" || (plan.Job == "" && strings.EqualFold(plan.Agent, old.Agent)) {
+			plan.Agent, plan.Job = old.Agent, old.Job
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+	}
+	return plan
+}
+
+// vsFinalizeReadPlan reconciles a newly read plan against the live locked plan
+// so any drive currently copying keeps its live pair state untouched.
+func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vsPlan {
+	if live == nil || next == nil || !ffSameServer(live.Source, next.Source) {
+		return next
+	}
+	liveByLetter := map[string]vsPair{}
+	for _, p := range live.Pairs {
+		liveByLetter[strings.ToLower(p.Letter)] = p
+	}
+	for i := range next.Pairs {
+		key := strings.ToLower(next.Pairs[i].Letter)
+		lp, ok := liveByLetter[key]
+		if !ok {
+			continue
+		}
+		if lp.System && next.Pairs[i].System && (active == nil || !active(lp.Letter)) {
+			continue
+		}
+		u, t := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes
+		suggestDest := next.Pairs[i].Dest
+		next.Pairs[i] = lp
+		if u > 0 || t > 0 {
+			next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes = u, t
+		}
+		if next.Pairs[i].Dest == "" && suggestDest != "" && (active == nil || !active(lp.Letter)) {
+			next.Pairs[i].Dest = suggestDest
+		}
+	}
+	next.Every, next.Shutdown, next.Restart = live.Every, live.Shutdown, live.Restart
+	if live.Agent != "" && (next.Agent == "" || (next.Job == "" && strings.EqualFold(next.Agent, live.Agent))) {
+		next.Agent, next.Job = live.Agent, live.Job
+	}
+	return next
+}
