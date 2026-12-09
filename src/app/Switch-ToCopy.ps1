@@ -14,6 +14,13 @@
 #            the default until the copy has started once.
 #            The old server's other drives, copied as files into volumes
 #            of this computer, get their old letters in the copy.
+#            A server with several disks (AGENTS.md rule 214): -ImageList
+#            names every copy of the job's round. The one holding Windows is
+#            started from; the others stay VHDX files on this computer's
+#            volumes and a permanent start-up script in the copy attaches
+#            them at every start with their own drive letters, checking each
+#            is the disk Prepare recorded, then starts the services and SQL
+#            Server instances that use them.
 #   NewVolume makes one NTFS volume on an empty disk of this computer for an
 #            old drive, mounted in a folder with no drive letter.
 #   Undo     removes the boot entry this script added (never another entry).
@@ -32,6 +39,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ResultPath,
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [string]$EntryId = '',
+    [string]$ImageList = '',
     [switch]$FilesFromInput
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +47,10 @@ $script:Description = 'Moved server (copy)'
 $script:SwapDescription = 'Moved server (swap files)'
 $script:SwapOptions = 'Moved server (swap files) ramdisk'
 $script:OfflineFolder = 'ProgramData\Server Inventory and Migration Manager\Guest-Migration\Offline'
+$script:AttachFolder = 'ProgramData\Server Inventory and Migration Manager\Attach-Disks'
+$script:CopyDisks = $null
+$script:DiskBlocks = @()
+$script:DiskNotes = @()
 $script:Bcd = Join-Path $env:SystemRoot 'System32\bcdedit.exe'
 $script:Reg = Join-Path $env:SystemRoot 'System32\reg.exe'
 
@@ -250,8 +262,83 @@ function Get-GuestDriverNotes([object]$G) {
     return $notes
 }
 
+# Opens one copy read only, notes whether it holds Windows and records the
+# identity the attach script checks at every start. Always detached again.
+function Read-CopyDisk([string]$Path) {
+    $d = [ordered]@{ image = $Path; windows = $false; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; relative = ''; style = ''; id = ''; letters = ''; problem = '' }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { $d.problem = 'The copy ' + $Path + ' is not on this computer.'; return $d }
+    if ($Path -notmatch '(?i)\.vhdx$') { $d.problem = 'The copy ' + $Path + ' must be a .vhdx file.'; return $d }
+    $d.imageBytes = [int64](Get-Item -LiteralPath $Path).Length
+    if ($Path -match '^([A-Za-z]):\\(.+)$') { $d.volume = $Matches[1].ToUpper() + ':'; $d.relative = $Matches[2] } else { $d.problem = 'The copy ' + $Path + ' must be on a volume of this computer with a drive letter.'; return $d }
+    $image = Get-DiskImage -ImagePath $Path
+    $d.virtualBytes = [int64]$image.Size
+    if ($image.Attached) { $d.problem = 'The copy ' + $Path + ' is attached on this computer. Detach it first.'; return $d }
+    try {
+        $vol = Get-Volume -DriveLetter $d.volume.Substring(0, 1)
+        if (@('NTFS', 'ReFS') -notcontains [string]$vol.FileSystem) { $d.problem = 'The copy ' + $Path + ' is on ' + $vol.FileSystem + '. Windows attaches a VHDX only from an NTFS or ReFS volume.'; return $d }
+    } catch { }
+    $paths = @()
+    try {
+        Mount-DiskImage -ImagePath $Path -Access ReadOnly -NoDriveLetter -ErrorAction Stop | Out-Null
+        $disk = Get-DiskImage -ImagePath $Path | Get-Disk
+        if ($disk.IsOffline -and [string]$disk.OfflineReason -match 'Signature|Collision|4') { $d.problem = 'The copy ' + $Path + ' has the same disk signature as a disk of this computer, so Windows would change it. Nothing was changed.'; return $d }
+        $d.style = [string]$disk.PartitionStyle
+        if ($d.style -eq 'GPT') { $d.id = ([string]$disk.Guid).Trim('{}') } else { $d.id = [string]$disk.Signature }
+        if (-not $d.id -or $d.id -eq '0') { $d.problem = 'The copy ' + $Path + ' has no disk identity to check at each start.'; return $d }
+        if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
+        foreach ($part in @(Get-Partition -DiskNumber $disk.Number)) {
+            if ($part.Size -lt 1GB) { continue }
+            $folder = Join-Path $env:TEMP ('SIMM-Look-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            try { Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber -AccessPath ($folder + '\') } catch { Remove-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue; continue }
+            $paths += , @($disk.Number, $part.PartitionNumber, $folder)
+            if (Test-Path -LiteralPath (Join-Path $folder 'Windows\System32\config\SYSTEM')) { $d.windows = $true }
+        }
+    } finally {
+        foreach ($p in $paths) { try { Remove-PartitionAccessPath -DiskNumber $p[0] -PartitionNumber $p[1] -AccessPath ($p[2] + '\') } catch { }; Remove-Item -LiteralPath $p[2] -Force -ErrorAction SilentlyContinue }
+        Dismount-DiskImage -ImagePath $Path -ErrorAction SilentlyContinue | Out-Null
+    }
+    return $d
+}
+
+# Finds, among every copy of the round, the one holding Windows and checks
+# the others can be attached. Sets the image this run starts from.
+function Read-CopyDisks {
+    if (-not $ImageList) { return }
+    $list = @($ImageList.Split('|') | Where-Object { $_ })
+    if ($list.Count -lt 2) { return }
+    $disks = @()
+    foreach ($path in $list) {
+        Write-Log ('Looking at the copy ' + $path + ' (read only).')
+        $disks += , (Read-CopyDisk $path)
+    }
+    $blocks = @(); $notes = @()
+    foreach ($d in $disks) { if ($d.problem) { $blocks += $d.problem } }
+    $win = @($disks | Where-Object { $_.windows })
+    if ($blocks.Count -eq 0) {
+        if ($win.Count -eq 0) { $blocks += 'None of the server''s ' + $disks.Count + ' disk copies holds Windows, so there is nothing to start from. A disk protected by BitLocker on the source cannot be read here.' }
+        elseif ($win.Count -gt 1) { $blocks += 'More than one of the server''s disk copies holds Windows (' + (@($win | ForEach-Object { Split-Path -Leaf $_.image }) -join ', ') + '), so the one to start from is not clear.' }
+    }
+    $ids = @{}
+    foreach ($d in $disks) { if ($d.id) { if ($ids.ContainsKey($d.id)) { $blocks += 'Two copies (' + (Split-Path -Leaf $ids[$d.id]) + ', ' + (Split-Path -Leaf $d.image) + ') are the same disk.' } else { $ids[$d.id] = $d.image } } }
+    if ($win.Count -eq 1) {
+        Set-Variable -Name ImagePath -Scope Script -Value $win[0].image
+        $data = @($disks | Where-Object { -not $_.windows })
+        $notes += ('The moved server starts from ' + (Split-Path -Leaf $win[0].image) + '. Its other ' + $data.Count + ' disk(s) stay as copies on this computer and are attached at every start with their own drive letters.')
+        try {
+            foreach ($v in @($data | ForEach-Object { $_.volume } | Sort-Object -Unique)) {
+                $bl = Get-CimInstance -Namespace 'root\cimv2\security\microsoftvolumeencryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $v + "'") -ErrorAction Stop
+                if ($bl -and [int]$bl.ProtectionStatus -ne 0) { $notes += ('BitLocker protects ' + $v + ', where disk copies are kept. The moved server can attach them only while ' + $v + ' unlocks by itself at start.') }
+            }
+        } catch { }
+    }
+    $script:CopyDisks = $disks
+    $script:DiskBlocks = $blocks
+    $script:DiskNotes = $notes
+}
+
 function Get-CheckFacts {
-    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; blocks = @(); notes = @() }
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; image = $ImagePath; imageBytes = [int64]0; virtualBytes = [int64]0; volume = ''; fileSystem = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; disks = @(); memoryBytes = [int64]0; runningFromVhd = $false; attached = $false; guestDrivers = $null; blocks = @(); notes = @() }
     $blocks = New-Object System.Collections.ArrayList
     $notes = New-Object System.Collections.ArrayList
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -290,6 +377,11 @@ function Get-CheckFacts {
     $facts.needBytes = [Math]::Max([int64]10GB, [int64]($facts.imageBytes / 10)) + $facts.memoryBytes + 2GB
     if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; starting from the copy needs {2:N1} GB more for what the moved server writes and its page file.' -f $facts.volume, ($facts.freeBytes / 1GB), ($facts.needBytes / 1GB))) }
     [void]$notes.Add('This computer''s own Windows stays in the boot menu, so you can go back to it.')
+    if ($script:CopyDisks) {
+        $facts.disks = @($script:CopyDisks | ForEach-Object { [ordered]@{ image = $_.image; windows = $_.windows; imageBytes = $_.imageBytes; virtualBytes = $_.virtualBytes; volume = $_.volume; style = $_.style; letters = $_.letters } })
+        foreach ($b in $script:DiskBlocks) { [void]$blocks.Add($b) }
+        foreach ($n in $script:DiskNotes) { [void]$notes.Add($n) }
+    }
     $facts.blocks = @($blocks)
     $facts.notes = @($notes)
     return $facts
@@ -317,40 +409,32 @@ function Export-OwnDrivers([string]$Folder) {
     return $count
 }
 
-function Add-StartupScript([string]$Root, [hashtable]$Files) {
-    $target = Join-Path $Root $script:OfflineFolder
-    $saved = Join-Path $target 'Policy'
-    $replaced = Test-Path -LiteralPath (Join-Path $target 'Run-OfflineFixup.ps1')
-    New-Item -ItemType Directory -Path $saved -Force | Out-Null
-    foreach ($name in $Files.Keys) { [IO.File]::WriteAllBytes((Join-Path $target $name), [Convert]::FromBase64String([string]$Files[$name])) }
-    $gp = Join-Path $Root 'Windows\System32\GroupPolicy'
-    $scripts = Join-Path $gp 'Machine\Scripts'
-    New-Item -ItemType Directory -Path (Join-Path $scripts 'Startup') -Force | Out-Null
-    $ini = Join-Path $scripts 'scripts.ini'
-    $gpt = Join-Path $gp 'gpt.ini'
-    foreach ($pair in @(@($ini, 'Machine_Scripts_scripts.ini'), @($gpt, 'gpt.ini'))) {
-        $copy = Join-Path $saved $pair[1]
-        if ((Test-Path -LiteralPath $pair[0]) -and -not (Test-Path -LiteralPath $copy) -and -not $replaced) { Copy-Item -LiteralPath $pair[0] -Destination $copy -Force }
-    }
-    $command = '%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd'
+# Adds one command to the [Startup] section of a local Group Policy
+# scripts.ini, after the commands already there, unless one matching
+# $Pattern is there.
+function Add-StartupLine([string]$Ini, [string]$Command, [string]$Pattern) {
     $lines = @()
-    if (Test-Path -LiteralPath $ini) { $lines = @([IO.File]::ReadAllLines($ini)) }
-    if (-not (@($lines) -match 'Run-OfflineFixup\.cmd')) {
-        $out = New-Object System.Collections.ArrayList
-        $section = ''; $index = 0; $added = $false
-        foreach ($line in $lines) {
-            if ($line -match '^\s*\[(.+)\]\s*$') {
-                if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
-                $section = $Matches[1]
-            } elseif ($section -eq 'Startup' -and $line -match '^\s*(\d+)CmdLine') { $index = [Math]::Max($index, [int]$Matches[1] + 1) }
-            [void]$out.Add($line)
-        }
-        if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
-        if (-not $added) { [void]$out.Add('[Startup]'); [void]$out.Add('0CmdLine=' + $command); [void]$out.Add('0Parameters=') }
-        [IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), [Text.Encoding]::Unicode)
+    if (Test-Path -LiteralPath $Ini) { $lines = @([IO.File]::ReadAllLines($Ini)) }
+    if (@($lines) -match $Pattern) { return }
+    $out = New-Object System.Collections.ArrayList
+    $section = ''; $index = 0; $added = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $Command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
+            $section = $Matches[1]
+        } elseif ($section -eq 'Startup' -and $line -match '^\s*(\d+)CmdLine') { $index = [Math]::Max($index, [int]$Matches[1] + 1) }
+        [void]$out.Add($line)
     }
+    if ($section -eq 'Startup' -and -not $added) { [void]$out.Add($index.ToString() + 'CmdLine=' + $Command); [void]$out.Add($index.ToString() + 'Parameters='); $added = $true }
+    if (-not $added) { [void]$out.Add('[Startup]'); [void]$out.Add('0CmdLine=' + $Command); [void]$out.Add('0Parameters=') }
+    [IO.File]::WriteAllLines($Ini, [string[]]$out.ToArray(), [Text.Encoding]::Unicode)
+}
+
+# Raises the machine version of a local Group Policy gpt.ini and adds the
+# scripts extension pair, so Windows reads the startup scripts again.
+function Update-GptIni([string]$Gpt) {
     $text = "[General]`r`n"
-    if (Test-Path -LiteralPath $gpt) { $text = [IO.File]::ReadAllText($gpt) }
+    if (Test-Path -LiteralPath $Gpt) { $text = [IO.File]::ReadAllText($Gpt) }
     $version = 0
     if ($text -match '(?im)^\s*Version\s*=\s*(\d+)') { $version = [int64]$Matches[1] }
     $user = [int64][Math]::Floor($version / 65536); $machine = $version % 65536
@@ -363,7 +447,49 @@ function Add-StartupScript([string]$Root, [hashtable]$Files) {
         $merged = (@($items | Sort-Object -Unique) -join '')
         $text = [regex]::Replace($text, '(?im)^(\s*gPCMachineExtensionNames\s*=\s*).*$', ('${1}' + $merged.Replace('$', '$$')))
     } else { $text = $text.TrimEnd() + "`r`ngPCMachineExtensionNames=" + $pair + "`r`n" }
-    [IO.File]::WriteAllText($gpt, $text, [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText($Gpt, $text, [Text.Encoding]::Unicode)
+}
+
+# Writes the one-time fix-up into the copy and its startup line. With
+# $Attach (a server with data disks), the attach files and their permanent
+# startup line go in first, before the policy files are saved for the
+# one-time runner to put back, so the attach line stays after the fix-up and
+# runs before it at every start.
+function Add-StartupScript([string]$Root, [hashtable]$Files, [hashtable]$Attach, [object[]]$Disks) {
+    $target = Join-Path $Root $script:OfflineFolder
+    $saved = Join-Path $target 'Policy'
+    $replaced = Test-Path -LiteralPath (Join-Path $target 'Run-OfflineFixup.ps1')
+    New-Item -ItemType Directory -Path $saved -Force | Out-Null
+    foreach ($name in $Files.Keys) { [IO.File]::WriteAllBytes((Join-Path $target $name), [Convert]::FromBase64String([string]$Files[$name])) }
+    $gp = Join-Path $Root 'Windows\System32\GroupPolicy'
+    $scripts = Join-Path $gp 'Machine\Scripts'
+    New-Item -ItemType Directory -Path (Join-Path $scripts 'Startup') -Force | Out-Null
+    $ini = Join-Path $scripts 'scripts.ini'
+    $gpt = Join-Path $gp 'gpt.ini'
+    $attachCommand = '%ProgramData%\Server Inventory and Migration Manager\Attach-Disks\Attach-CopyDisks.cmd'
+    if ($Attach) {
+        $folder = Join-Path $Root $script:AttachFolder
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        foreach ($name in $Attach.Keys) { [IO.File]::WriteAllBytes((Join-Path $folder $name), [Convert]::FromBase64String([string]$Attach[$name])) }
+        $list = @($Disks | ForEach-Object { [ordered]@{ relative = $_.relative; style = $_.style; id = $_.id; image = (Split-Path -Leaf $_.image) } })
+        [IO.File]::WriteAllText((Join-Path $folder 'Disks.json'), (ConvertTo-Json -InputObject $list -Depth 4), (New-Object Text.UTF8Encoding($false)))
+        Add-StartupLine $ini $attachCommand 'Attach-CopyDisks\.cmd'
+        Update-GptIni $gpt
+    }
+    foreach ($pair in @(@($ini, 'Machine_Scripts_scripts.ini'), @($gpt, 'gpt.ini'))) {
+        $copy = Join-Path $saved $pair[1]
+        if ((Test-Path -LiteralPath $pair[0]) -and -not (Test-Path -LiteralPath $copy) -and -not $replaced) { Copy-Item -LiteralPath $pair[0] -Destination $copy -Force }
+    }
+    if ($Attach -and $replaced) {
+        # Prepared before: the saved policy is put back after the fix-up, so it
+        # must hold the attach line too.
+        $savedIni = Join-Path $saved 'Machine_Scripts_scripts.ini'
+        $savedGpt = Join-Path $saved 'gpt.ini'
+        Add-StartupLine $savedIni $attachCommand 'Attach-CopyDisks\.cmd'
+        Update-GptIni $savedGpt
+    }
+    Add-StartupLine $ini '%ProgramData%\Server Inventory and Migration Manager\Guest-Migration\Offline\Run-OfflineFixup.cmd' 'Run-OfflineFixup\.cmd'
+    Update-GptIni $gpt
 }
 
 # The storage drivers this computer starts with are given boot start in the
@@ -571,7 +697,17 @@ function Invoke-Prepare {
         $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
         $result.step = 'stage'
         Write-Log 'Writing the one-time fix-up into the copy.'
-        Add-StartupScript $root $files
+        $attach = $null; $dataDisks = @()
+        if ($script:CopyDisks) {
+            $dataDisks = @($script:CopyDisks | Where-Object { -not $_.windows })
+            if ($dataDisks.Count -gt 0) {
+                if (-not $in.attach) { throw 'The attach files for the server''s other disks were not given. Nothing was changed.' }
+                $attach = @{}
+                foreach ($p in $in.attach.PSObject.Properties) { $attach[$p.Name] = [string]$p.Value }
+                Write-Log ('Writing the start-up script that attaches the server''s other ' + $dataDisks.Count + ' disk(s) at every start.')
+            }
+        }
+        Add-StartupScript $root $files $attach $dataDisks
     } finally {
         foreach ($p in $paths) { try { Remove-PartitionAccessPath -DiskNumber $p[0] -PartitionNumber $p[1] -AccessPath ($p[2] + '\') } catch { }; Remove-Item -LiteralPath $p[2] -Force -ErrorAction SilentlyContinue }
         if ($mounted) { Dismount-DiskImage -ImagePath $ImagePath -ErrorAction SilentlyContinue }
@@ -861,6 +997,7 @@ function Invoke-Undo {
 }
 
 try {
+    if ($Mode -eq 'Check' -or $Mode -eq 'Prepare') { Read-CopyDisks }
     switch ($Mode) {
         'Check' { $f = Get-CheckFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }
         'Prepare' { Write-Result (Invoke-Prepare) }

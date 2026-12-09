@@ -352,6 +352,8 @@ type application struct {
 	fixups        guestFixBoard
 	roleChecks    rcBoard
 	replicaChecks *rckRunner
+	// bootRuns are the migration plans' boot order runs (bootorder.go).
+	bootRuns *boStore
 	// kicks lets Check now end a waiting loop's sleep (waitkick.go).
 	kicks waitKicks
 	// linuxFix is the Linux guest fix-up over SSH (linux_fixup_windows.go);
@@ -2660,6 +2662,7 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startBackups()
 	go a.startAlerts()
 	go a.startReplicaChecks()
+	go a.startJobDNSWatch()
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
 	mux.HandleFunc("/api/sql/", a.handleSQL)
@@ -2691,9 +2694,13 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
+	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
+	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)

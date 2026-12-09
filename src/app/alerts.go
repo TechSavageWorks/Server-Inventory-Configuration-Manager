@@ -56,7 +56,12 @@ const (
 	// alReplicaCheck: a scheduled replica check failed or needs review
 	// (replicacheck.go).
 	alReplicaCheck = "replicacheck"
-	alTestSend     = "test"
+	// Failover monitoring (rule 215): the old server stopped answering,
+	// a failover ran, or the old server answered again after one.
+	alSourceDown = "sourcedown"
+	alFailedOver = "failedover"
+	alSourceBack = "sourceback"
+	alTestSend   = "test"
 )
 
 // Channel kinds.
@@ -120,6 +125,9 @@ var alEventCatalog = []alEventInfo{
 	{alVerifyFailed, "Verification failed", "The checks that keep running after a Hyper-V build found a new failure.", "error"},
 	{alAgentOffline, "Agent offline", "A replication agent has not answered for the set number of minutes.", "error"},
 	{alReplicaCheck, "Replica check failed or needs review", "A replica check started a copy as an isolated test VM and a check failed or needs a look. Passed checks send nothing.", "error"},
+	{alSourceDown, "Server down", "A watched replication job's server missed its set number of checks in a row while this computer still reached the network.", "error"},
+	{alFailedOver, "Failed over", "A watched server's copy was started as the server, by one click or by itself, or the failover stopped with an error.", "warning"},
+	{alSourceBack, "Old server back after failover", "A server that was failed over answers again; its job was paused so it copies nothing over the copy.", "warning"},
 	{alCleared, "Problem cleared", "A row that was failed, behind or offline is back to normal (sent only after its problem was sent).", "success"},
 }
 
@@ -138,7 +146,7 @@ func alEventInfoFor(kind string) alEventInfo {
 // alUrgent events still go out during quiet hours when the channel allows it.
 func alUrgent(kind string) bool {
 	switch kind {
-	case alJobFailed, alCutoverFailed, alAgentOffline, alVerifyFailed:
+	case alJobFailed, alCutoverFailed, alAgentOffline, alVerifyFailed, alSourceDown, alFailedOver, alSourceBack:
 		return true
 	}
 	return false
