@@ -56,20 +56,27 @@ func (a *application) vsVolumesRoot() string {
 }
 
 // vsLoadLocked reads the saved plan once.
+// vsHeldInfo returns the agent ID, user name, password and old server name
+// the drive copies hold in memory when the account is a domain account.
+func (a *application) vsHeldInfo() (agent, user, password, source string) {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	plan := a.vsLoadLocked()
+	if plan == nil || plan.User == "" || a.volsync.password == "" {
+		return "", "", "", ""
+	}
+	if !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
+		return "", "", "", ""
+	}
+	return plan.Agent, plan.User, a.volsync.password, plan.Source
+}
+
 // vsHeldAccount is the agent whose server the drive copies of a live
 // target move read, with the domain account and password they hold for it,
 // or "" when none is held or the account is local to either computer.
 func (a *application) vsHeldAccount() (agent, user, password string) {
-	a.volsync.mu.Lock()
-	defer a.volsync.mu.Unlock()
-	plan := a.vsLoadLocked()
-	if plan == nil || plan.Agent == "" || plan.User == "" || a.volsync.password == "" {
-		return "", "", ""
-	}
-	if !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
-		return "", "", ""
-	}
-	return plan.Agent, plan.User, a.volsync.password
+	agent, user, password, _ = a.vsHeldInfo()
+	return agent, user, password
 }
 
 // vsDriveAccount is the domain account a live target move's drive copies
@@ -103,7 +110,7 @@ func (a *application) vsLoadLocked() *vsPlan {
 				// was kept sealed for this Windows user: an update or a
 				// restart then carries the copies on by itself.
 				if plan.User != "" && a.volsync.password == "" {
-					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(u, plan.User) {
+					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(plan.User)) {
 						a.volsync.password = pw
 					}
 				}
@@ -122,20 +129,24 @@ func (a *application) vsLoadLocked() *vsPlan {
 
 // vsOfferPassword gives the drive copies the password of an account typed
 // elsewhere (Pair again, Update agent) when it is the account they use for
-// that server and they hold none, so one typed password serves both
-// (James, 2026-12-09: Pair again asked for a password after 3.5.44's
-// restart while the drive copies waited for the same one).
+// that server, so one typed password serves both and Remember seals it even
+// when an unremembered or older password was already in memory.
 func (a *application) vsOfferPassword(host, user, password string) bool {
-	if host == "" || user == "" || password == "" {
+	return a.vsOfferAgentPassword(host, "", "", user, password)
+}
+
+// vsOfferAgentPassword is vsOfferPassword with the paired agent's ID and
+// computer name so IP-addressed agents still match the drive-copy plan.
+func (a *application) vsOfferAgentPassword(host, agentID, agentComputer, user, password string) bool {
+	if (strings.TrimSpace(host) == "" && agentID == "" && strings.TrimSpace(agentComputer) == "") || strings.TrimSpace(user) == "" || password == "" {
 		return false
 	}
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	plan := a.vsLoadLocked()
-	if plan == nil || plan.User == "" || a.volsync.password != "" || !strings.EqualFold(strings.TrimSpace(plan.User), strings.TrimSpace(user)) || !ffSameServer(plan.Source, host) {
+	if !vsOfferPlanPassword(plan, &a.volsync.password, a.vcRememberStore(), host, agentID, agentComputer, user, password, time.Now()) {
 		return false
 	}
-	a.vsKeepPasswordLocked(password)
 	a.vsSaveLocked()
 	return true
 }
@@ -143,17 +154,7 @@ func (a *application) vsOfferPassword(host, user, password string) bool {
 // vsKeepPasswordLocked keeps a typed password in memory and, with Remember
 // sign-ins on, sealed for next time; a waiting copy's note goes back.
 func (a *application) vsKeepPasswordLocked(password string) {
-	plan := a.volsync.plan
-	if password == "" || plan == nil || plan.User == "" {
-		return
-	}
-	a.volsync.password = password
-	_ = a.vcRememberStore().Remember(vsRememberKey(plan.Source), plan.User, password, "", time.Now())
-	for i := range plan.Pairs {
-		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
-			plan.Pairs[i].Note = vsInterruptedNote
-		}
-	}
+	vsKeepPlanPassword(a.volsync.plan, &a.volsync.password, a.vcRememberStore(), password, time.Now())
 }
 
 func (a *application) vsSaveLocked() {

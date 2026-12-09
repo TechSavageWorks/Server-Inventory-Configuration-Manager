@@ -15014,7 +15014,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(rpPushSerial>=0&&!s.pushing){vmSetStatus('rpPushStatus','',false);rpOpenNewJobFor(s.pushResults);}
       rpPushSerial=s.serial||0;
     }
-    if(s.pushing){vmSetStatus('rpPushStatus','Installing. Each server takes about a minute.',false);}
+    if(s.pushing&&!trimText(byId('rpPushStatus').textContent)){vmSetStatus('rpPushStatus','Installing. Each server takes about a minute.',false);}
   }
   // Open alerts (rule 233): the Alerts tile filters the list to the jobs
   // with an open alert and opens a window that says what each alert means,
@@ -15210,11 +15210,25 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // domain account the drive copies use, never this computer's local
   // account; Remember keeps the password sealed so updates never ask.
   var rpPairFor=null;
-  function rpDriveAccountFor(host){var d=rpState&&rpState.driveAccount;if(!d||!d.user||!host){return '';}var h=String(host).replace(/:\d+$/,'');if(ffSameServer(d.source||'',h)){return d.user;}return rpAgents().some(function(a){if(a.id!==d.agent){return false;}var ad=String(a.address||'').replace(/:\d+$/,'');return rpSameName(ad,h)||rpSameName(a.name,h);})?d.user:'';}
-  function rpPairBody(host,port,user,password,remember){var b={hosts:host,user:user,password:password,remember:!!remember};var n=Number(port||trimText(byId('rpPort').value)||44390);if(n){b.port=n;}return b;}
-  function rpPairPushHeld(host,port,user){vmSetStatus('rpPushStatus','Pairing '+host+' with '+user+', the account its drive copies use.',false);rpPost('/api/repl/push',rpPairBody(host,port,'','',false),'rpPushStatus',function(err){if(!err){if(rpState){rpState.pushing=true;}renderRp();}});}
+  function rpIsIP(h){return /^\d+\.\d+\.\d+\.\d+$/.test(h)||h.indexOf(':')>=0;}
+  function rpMatchAccount(acct,host){
+    if(!acct||!acct.user||!host){return '';}
+    var h=String(host).replace(/:\d+$/,''),hl=h.toLowerCase(),src=acct.source||'';
+    if(src&&ffSameServer(src,h)){return acct.user;}
+    return rpAgents().some(function(a){
+      var ad=String(a.address||'').replace(/:\d+$/,'');
+      if(!(ad.toLowerCase()===hl||rpSameName(ad,h)||rpSameName(a.name,h))){return false;}
+      if(acct.agent&&a.id===acct.agent){return true;}
+      if(!src){return false;}
+      if(ffSameServer(src,ad)){return true;}
+      return (rpIsIP(h)||h.indexOf('.')<0)&&(ffSameServer(src,a.name||'')||ffSameServer(src,(a.live&&a.live.computer)||''));
+    })?acct.user:'';
+  }
+  function rpDriveAccountFor(host){return rpMatchAccount(rpState&&rpState.driveAccount,host);}
+  function rpPairBody(host,port,user,password,remember,held){var b={hosts:host,user:user,password:password,remember:!!remember};if(held){b.held=true;}var n=Number(port||trimText(byId('rpPort').value)||44390);if(n){b.port=n;}return b;}
+  function rpPairPushHeld(host,port,user){vmSetStatus('rpPushStatus','Pairing '+host+' with '+user+', the account its drive copies use.',false);rpPost('/api/repl/push',rpPairBody(host,port,'','',false,true),'rpPushStatus',function(err,data){if(!err){var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);renderRp();return;}vmSetStatus('rpPushStatus','Pairing '+host+' with '+user+', the account its drive copies use.',false);if(rpState){rpState.pushing=true;}renderRp();}});}
   function rpPairOpen(host,port,user){rpPairFor={host:host,port:port};var d=byId('rpPairDialog');byId('rpPairTitle').textContent='Pair again with '+host;byId('rpPairUser').value=user||'';byId('rpPairPass').value='';vmSetStatus('rpPairStatus',user?'Type the password for '+user+'.':'Type a domain administrator of '+host+'. This computer\'s own account cannot reach it.',false);actShow(d,true,function(){byId('rpPairPass').value='';rpPairFor=null;});(user?byId('rpPairPass'):byId('rpPairUser')).focus();}
-  function rpPairGo(){if(!rpPairFor){return;}var u=trimText(byId('rpPairUser').value),pw=byId('rpPairPass').value;if(!u){vmSetStatus('rpPairStatus','Type the domain account.',true);byId('rpPairUser').focus();return;}if(!pw){vmSetStatus('rpPairStatus','Type the password for '+u+'.',true);byId('rpPairPass').focus();return;}var f=rpPairFor,go=byId('rpPairGo');go.disabled=true;rpPost('/api/repl/push',rpPairBody(f.host,f.port,u,pw,byId('rpPairRemember').checked),'rpPairStatus',function(err){go.disabled=false;if(err){return;}byId('rpPairPass').value='';actShow(byId('rpPairDialog'),false);vmSetStatus('rpPushStatus','Pairing '+f.host+' again with '+u+'.',false);if(rpState){rpState.pushing=true;}renderRp();});}
+  function rpPairGo(){if(!rpPairFor){return;}var u=trimText(byId('rpPairUser').value),pw=byId('rpPairPass').value;if(!u){vmSetStatus('rpPairStatus','Type the domain account.',true);byId('rpPairUser').focus();return;}if(!pw){vmSetStatus('rpPairStatus','Type the password for '+u+'.',true);byId('rpPairPass').focus();return;}var f=rpPairFor,go=byId('rpPairGo');go.disabled=true;rpPost('/api/repl/push',rpPairBody(f.host,f.port,u,pw,byId('rpPairRemember').checked),'rpPairStatus',function(err,data){go.disabled=false;if(err){return;}byId('rpPairPass').value='';actShow(byId('rpPairDialog'),false);var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);renderRp();return;}vmSetStatus('rpPushStatus','Pairing '+f.host+' again with '+u+'.',false);if(rpState){rpState.pushing=true;}renderRp();});}
   byId('rpPairGo').addEventListener('click',rpPairGo);
   byId('rpPairPass').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rpPairGo();}});
   ['rpPairClose','rpPairCancel'].forEach(function(id){byId(id).addEventListener('click',function(){actShow(byId('rpPairDialog'),false);});});
@@ -15222,9 +15236,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // account; an empty different-account choice would fall back to the local
   // account, so it stops here too (rule 211).
   // rpHeldFor: the domain account a live target move's drive copies hold
-  // for this server (name only). On a local sign-in the console pushes with
-  // it, so Pair again and Update agent ask for nothing (James, 2026-12-09).
-  function rpHeldFor(host){var h=rpState&&rpState.heldAccount;if(!h||!h.agent||!host){return '';}var n=String(host).replace(/:\d+$/,'').toLowerCase();return rpAgents().some(function(a){if(a.id!==h.agent){return false;}var ad=String(a.address||'').replace(/:\d+$/,'').toLowerCase();return ad===n||rpSameName(ad,n)||rpSameName(a.name,n);})?h.user:'';}
+  // for this server (name only). Pair again and Update agent push with it
+  // and ask for nothing (James, 2026-12-09).
+  function rpHeldFor(host){return rpMatchAccount(rpState&&rpState.heldAccount,host);}
   // rpDriveUserFor: the domain account a live target move's drive copies use
   // for this server, offered when Pair again must ask for a password.
   function rpDriveUserFor(host){var pl=vs&&vs.state&&vs.state.plan;if(!pl||!pl.user||!host){return '';}var h=String(host).replace(/:\d+$/,'');return ffSameServer(pl.source||'',h)?pl.user:'';}
@@ -15947,6 +15961,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(linux&&!/^[0-9]{1,5}$/.test(sshPort)){vmSetStatus('rpPushStatus','Type the SSH port as a number.',true);return;}
     if(!linux&&!o.held&&trimText(byId('rpUser').value)&&!byId('rpPassword').value){vmSetStatus('rpPushStatus','Type the account\'s password, or choose your current sign-in.',true);return;}
     var body={hosts:hosts,user:o.held?'':trimText(byId('rpUser').value),password:o.held?'':byId('rpPassword').value,port:Number(port)};
+    if(o.held){body.held=true;}
     if(linux){body.platform='linux';body.sshPort=Number(sshPort);body.hostKeys=rpTrusted;}
     rpPost('/api/repl/push',body,'rpPushStatus',function(err,data){if(!err){byId('rpPassword').value='';var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);}if(rpState&&dl.length<String(hosts).split(/[\s,;]+/).filter(Boolean).length){rpState.pushing=true;}renderRp();}});
   }

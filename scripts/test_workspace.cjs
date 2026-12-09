@@ -5523,6 +5523,39 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
   assert(f.replCalls.every(c=>c.token==='workspace-test'));assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: Pair again fills driveAccount, posts remember, and uses heldAccount without opening the window',async()=>{const f=await fixture(browser);try{
+  Object.assign(f.repl,{serial:1,
+   driveAccount:{agent:'ag1',user:'CORP\\driveadmin',source:'OLDSRV'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'10.20.30.40:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:false,error:'the agent key is wrong',computer:'OLDSRV',platform:'Windows',jobs:[],alerts:[]}}],
+   summary:{agents:1,unreachable:1,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');
+  await f.page.waitForSelector('[data-rp-repair="ag1"]',{timeout:15000});
+  await f.page.locator('[data-rp-repair="ag1"]').first().click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpPairDialog').open);
+  assert.equal(await f.page.locator('#rpPairUser').inputValue(),'CORP\\driveadmin','Pair again fills driveAccount for an IP-addressed agent');
+  assert(await f.page.locator('#rpPairRemember').isChecked(),'Remember it is ticked by default');
+  await f.page.locator('#rpPairPass').fill('Fict1onal!');
+  await f.page.locator('#rpPairGo').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPairDialog').open&&!document.querySelector('#rpPushStop').classList.contains('hidden'));
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'10.20.30.40',user:'CORP\\driveadmin',password:'Fict1onal!',remember:true,port:44390});
+  delete f.repl.driveAccount;
+  Object.assign(f.repl,{pushing:false,serial:2,heldAccount:{agent:'ag1',user:'CORP\\driveadmin',source:'OLDSRV'},pushResults:[{host:'10.20.30.40',ok:true}]});
+  await f.page.waitForFunction(()=>document.querySelector('#rpPushStop').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.locator('[data-rp-repair="ag1"]').first().click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPushStop').classList.contains('hidden'),null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpPairDialog').evaluate(d=>!!d.open),false,'heldAccount pairs directly on a domain-joined console without opening the dialog');
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'10.20.30.40',user:'',password:'',remember:false,held:true,port:44390});
+  assert((await f.page.locator('#rpPushStatus').textContent()).includes('CORP\\driveadmin, the account its drive copies use'));
+  Object.assign(f.repl,{pushing:false,serial:3,heldAccount:{agent:'',user:'CORP\\unbound',source:'OLDSRV'},pushResults:[{host:'10.20.30.40',ok:true}]});
+  await f.page.waitForFunction(()=>document.querySelector('#rpPushStop').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.locator('[data-rp-repair="ag1"]').first().click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPushStop').classList.contains('hidden'),null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpPairDialog').evaluate(d=>!!d.open),false,'unbound heldAccount pairs directly without opening the dialog');
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'10.20.30.40',user:'',password:'',remember:false,held:true,port:44390});
+  assert((await f.page.locator('#rpPushStatus').textContent()).includes('CORP\\unbound, the account its drive copies use'));
+  assert.deepEqual(await inlineActionForms(f.page),[]);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('New migration: one sequence of screens picks VMs, fills the target, maps networks, recommends the way, sets waves and timed cutovers, checks, and starts a migration plan with one tick box (the default confirmation)',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.inventory.vms[1].snapshots=[{name:'before patch',created:'2026-10-06T00:00:00Z'}];
   f.vm.inventory.vms.find(v=>v.id==='vm-app01').mediaImages=['[DS-SSD-01] ISO Files/en_windows_server_2022.iso'];
