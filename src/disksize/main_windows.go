@@ -215,11 +215,11 @@ type settings struct {
 	Max   bool   `json:"max,omitempty"`
 }
 
+// windowPlacement matches Windows' 44-byte WINDOWPLACEMENT.
 type windowPlacement struct {
 	Length, Flags, ShowCmd uint32
 	MinPos, MaxPos         [2]int32
 	Normal                 rect
-	Device                 rect
 }
 
 func settingsPath() string {
