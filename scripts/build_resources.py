@@ -11,7 +11,7 @@ def block(key,value=b'',children=(),text=False):
     for child in children:
         data.extend(b'\0'*(align(len(data))-len(data)));data.extend(child)
     struct.pack_into('<H',data,0,len(data));return bytes(data)
-def version_info(version):
+def version_info(version,description='Server Inventory and Migration Manager',internal='Server-Inventory-Configuration-Manager',product='Server Inventory Configuration Manager'):
     # X.Y.Z, or X.Y.Z-test.N for a test build (AGENTS rule 61): N is the build field.
     match=re.fullmatch(r'(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-test\.([1-9]\d{0,4}))?',version)
     if not match:raise ValueError('version must be X.Y.Z or X.Y.Z-test.N')
@@ -19,12 +19,12 @@ def version_info(version):
     if any(v<0 or v>65535 for v in [major,minor,patch,build]):raise ValueError('version outside Windows metadata range')
     ms=(major<<16)|minor;ls=(patch<<16)|build
     fixed=struct.pack('<13I',0xfeef04bd,0x10000,ms,ls,ms,ls,0x3f,0,0x40004,1,0,0,0)
-    values={'CompanyName':'TechSavage1989','FileDescription':'Server Inventory and Migration Manager','FileVersion':version,'InternalName':'Server-Inventory-Configuration-Manager','OriginalFilename':'Server-Inventory-Configuration-Manager.exe','ProductName':'Server Inventory Configuration Manager','ProductVersion':version}
+    values={'CompanyName':'TechSavage1989','FileDescription':description,'FileVersion':version,'InternalName':internal,'OriginalFilename':internal+'.exe','ProductName':product,'ProductVersion':version}
     table=block('040904b0',children=[block(k,wide(v),text=True) for k,v in values.items()])
     strings=block('StringFileInfo',children=[table])
     variables=block('VarFileInfo',children=[block('Translation',struct.pack('<HH',1033,1200))])
     return block('VS_VERSION_INFO',fixed,[strings,variables])
-def build(icon,version):
+def build(icon,version,**names):
     ico=pathlib.Path(icon).read_bytes();reserved,kind,count=struct.unpack_from('<HHH',ico)
     if reserved!=0 or kind!=1 or count==0:raise ValueError('invalid icon')
     icons=[];group=bytearray(struct.pack('<HHH',0,1,count))
@@ -33,7 +33,7 @@ def build(icon,version):
         payload=ico[offset:offset+size]
         if len(payload)!=size:raise ValueError('truncated icon')
         icons.append((i+1,payload));group.extend(struct.pack('<BBBBHHIH',w,h,cc,0,planes,bpp,size,i+1))
-    tree={3:{rid:{1033:payload} for rid,payload in icons},14:{1:{1033:bytes(group)}},16:{1:{1033:version_info(version)}}}
+    tree={3:{rid:{1033:payload} for rid,payload in icons},14:{1:{1033:bytes(group)}},16:{1:{1033:version_info(version,**names)}}}
     buf=bytearray();relocations=[]
     def alloc(size):
         offset=align(len(buf));buf.extend(b'\0'*(offset-len(buf)+size));return offset
@@ -54,6 +54,9 @@ def build(icon,version):
     symbol=struct.pack('<8sIhHBB',b'.rsrc\0\0\0',0,1,0,3,0)
     return header+section+buf+relocs+symbol+struct.pack('<I',4)
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--icon',default='src/app/server_inventory.ico');parser.add_argument('--version',required=True);parser.add_argument('--output',default='src/app/application_windows_amd64.syso');args=parser.parse_args()
-    pathlib.Path(args.output).write_bytes(build(args.icon,args.version))
+    parser=argparse.ArgumentParser();parser.add_argument('--icon',default='src/app/server_inventory.ico');parser.add_argument('--version',required=True);parser.add_argument('--output',default='src/app/application_windows_amd64.syso')
+    # The standalone Disk Size Calculator (AGENTS rule 225) names itself; the application keeps its defaults.
+    parser.add_argument('--description');parser.add_argument('--internal');parser.add_argument('--product');args=parser.parse_args()
+    names={k:v for k,v in (('description',args.description),('internal',args.internal),('product',args.product)) if v}
+    pathlib.Path(args.output).write_bytes(build(args.icon,args.version,**names))
     print(args.output)

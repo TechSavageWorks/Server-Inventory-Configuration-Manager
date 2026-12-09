@@ -449,6 +449,12 @@ It writes VHDX (dynamic, or fixed so it never grows), qcow2, VDI (dynamic or fix
 
 The source is only read, and an existing file is never replaced. **Stop** keeps what was copied: **Continue** (or converting again to the same file) carries on from there. Converting again after the source changed, for example a final pass after the VM is shut down, rewrites only the 4 MB chunks that changed. Each output keeps a small `<file>.copy.json` record beside it for this; delete it with the file. Collection, restore, file migration, VMware steps, updates and closing the application wait while a conversion runs.
 
+### Size a target disk
+
+Scale HyperCore counts disk sizes in decimal GB, while Windows, Hyper-V, VMware, Nutanix and Proxmox count in GiB, and Windows' own partitions take about 1.1 GB of a system disk. So a 550 GB disk typed in HyperCore shows as about 511 GB in Windows. **Tools > Disk size calculator…** gives the number to type on each platform for the size Windows should show, what Windows will show for a number already typed, and the size a live move needs from the old drive's used space. The same figures show wherever the application asks for a target disk size.
+
+The calculator also comes as its own small program, **Disk-Size-Calculator.exe**, signed and attached to every release from this one on. It needs nothing installed and runs on Windows Server 2012 and later.
+
 ### Copy this computer to a virtual disk (P2V)
 
 **This computer…** (beside **Browse**) lists the disks of the computer the application runs on. Choose one and convert it like any disk file, or send it straight to a host. Each NTFS and ReFS volume is read from a new Volume Shadow Copy, so the computer keeps running; the shadow copies are deleted when the step ends. Save the new file on another disk or a network share (the disk being copied is refused as the destination). Converting again into the same file later copies only what changed, so a final pass after stopping applications is quick. It needs administrator rights, and volumes that span several disks are refused.
