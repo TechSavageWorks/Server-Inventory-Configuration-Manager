@@ -170,7 +170,7 @@ type replJobSpec struct {
 	// disks with the source (a failback onto disks holding an older copy).
 	RescanFirst bool       `json:"rescanFirst,omitempty"`
 	CutoverAt   *time.Time `json:"cutoverAt,omitempty"`
-	// FilesOnly is a live target move (rule 212) whose every drive, the
+	// FilesOnly is a live target move (rule 215) whose every drive, the
 	// system drive included, is copied as files by the console: the job
 	// sends no disk blocks and its rounds only keep the schedule, the
 	// cutover and the old server's shutdown. Older agents refuse it.
@@ -361,7 +361,11 @@ type replOpenedDisks struct {
 	// disk's result, so change tracking can move its marker forward. It
 	// may be nil.
 	Commit func(results map[string]*vmCopyResult) error
-	Close  func()
+	// Reached, when set, is told how far from the start of a disk the
+	// receiver has saved this round's chunks, so an interrupted full
+	// pass resumes there next round (rule 213).
+	Reached func(disk string, offset int64)
+	Close   func()
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -1425,6 +1429,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
+				if opened.Reached != nil && p.SavedBytes > 0 {
+					opened.Reached(disk.Source, p.SavedBytes)
+				}
 			}}
 			if !rescan {
 				options.Work = opened.Used[disk.Source]

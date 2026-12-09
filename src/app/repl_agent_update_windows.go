@@ -20,8 +20,22 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.repl.update.Tried = map[string]time.Time{}
 		a.repl.update.Errors = map[string]string{}
 	}
+	// An update asked for by hand while a round copied runs first, with
+	// the account given then, once the agent no longer copies.
+	if id, ok := replDeferredReady(rows, a.repl.update.Waiting); ok {
+		wait := a.repl.update.Waiting[id]
+		delete(a.repl.update.Waiting, id)
+		a.repl.serial++
+		a.mu.Unlock()
+		a.replRunUpdate(id, wait.Host, wait.User, wait.Password, wait.Port, "the round ended, so the update you asked for runs now")
+		return
+	}
 	row, ok := replAgentUpdateNext(rows, appVersion, &a.repl.update, time.Now())
 	if !ok {
+		a.mu.Unlock()
+		return
+	}
+	if _, waiting := a.repl.update.Waiting[row.ID]; waiting {
 		a.mu.Unlock()
 		return
 	}
@@ -37,7 +51,14 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.mu.Unlock()
 		return
 	}
+	a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
 	a.mu.Unlock()
+	a.replRunUpdate(row.ID, replAgentHost(row.Address), "", "", replRegisterPortFrom(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it with your sign-in", row.Live.Version, appVersion))
+}
+
+// replRunUpdate pushes this console's version to one agent in the
+// background; its jobs carry on after.
+func (a *application) replRunUpdate(id, host, user, password string, port int, why string) {
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -47,23 +68,24 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.endCriticalOperation()
 		return
 	}
+	if a.repl.update.Errors == nil {
+		a.repl.update.Errors = map[string]string{}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	a.repl.pushing, a.repl.cancel = true, cancel
-	a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
-	a.repl.update.Running = row.ID
+	a.repl.update.Running = id
 	a.mu.Unlock()
-	host := replAgentHost(row.Address)
-	a.replLog(fmt.Sprintf("%s: its agent is %s and this console is %s; updating it with your sign-in. Its jobs carry on after the update.", host, row.Live.Version, appVersion))
+	a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
 	go func() {
 		defer a.endCriticalOperation()
 		defer cancel()
-		err := a.replPushOne(ctx, host, "", "", replRegisterPortFrom(row.Address), a.replLog)
+		err := a.replPushOne(ctx, host, user, password, port, a.replLog)
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
 		if err != nil {
-			a.repl.update.Errors[row.ID] = err.Error()
+			a.repl.update.Errors[id] = err.Error()
 		} else {
-			delete(a.repl.update.Errors, row.ID)
+			delete(a.repl.update.Errors, id)
 		}
 		a.repl.serial++
 		a.mu.Unlock()

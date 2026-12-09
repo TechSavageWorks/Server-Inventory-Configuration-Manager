@@ -1214,6 +1214,12 @@ type vmRemoteSink struct {
 	openSource string
 	openChunk  int64
 	reopens    int
+	// unconfirmed holds the chunks written since the last checkpoint the
+	// receiver saved, and lost the lowest of them a reopened copy did not
+	// hold (vmResumeFloor); -1 when none.
+	unconfirmed map[int]string
+	lost        int
+	lostSet     bool
 
 	sentMu sync.Mutex
 	sent   int64
@@ -1554,8 +1560,34 @@ func (s *vmRemoteSink) Write(index int, data []byte, hash string) (int64, error)
 		s.sentMu.Lock()
 		s.sent += int64(len(body))
 		s.sentMu.Unlock()
+		if s.unconfirmed == nil {
+			s.unconfirmed = map[int]string{}
+		}
+		s.unconfirmed[index] = hash
 	}
 	return answer.Written, err
+}
+
+// ResumeFloor is the lowest chunk this pass wrote that a reopened copy
+// did not hold (the receiver restarted before saving it), or -1.
+func (s *vmRemoteSink) ResumeFloor() int {
+	if !s.lostSet {
+		return -1
+	}
+	return s.lost
+}
+
+// noteLost records the chunks written since the receiver last saved its
+// record that the reopened copy does not hold.
+func (s *vmRemoteSink) noteLost(held *vmCopyState) {
+	for index, hash := range s.unconfirmed {
+		if held != nil && index < len(held.Hashes) && held.Hashes[index] == hash {
+			continue
+		}
+		if !s.lostSet || index < s.lost {
+			s.lost, s.lostSet = index, true
+		}
+	}
 }
 
 func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
@@ -1568,6 +1600,9 @@ func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
 		if err = s.reopen(); err == nil {
 			err = send()
 		}
+	}
+	if err == nil {
+		s.unconfirmed = nil
 	}
 	return err
 }
@@ -1591,6 +1626,7 @@ func (s *vmRemoteSink) reopen() error {
 		return errors.New("the receiver returned a copy record that does not match this disk")
 	}
 	s.session = opened.Session
+	s.noteLost(opened.State)
 	if s.Reopened != nil {
 		s.Reopened()
 	}

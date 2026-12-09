@@ -1269,7 +1269,7 @@ body{background:#f3f5f9;color:#1b2333}
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.40. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.41. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -2824,7 +2824,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.40</strong> · Collector <strong>v3.5.40</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.41</strong> · Collector <strong>v3.5.41</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
@@ -3119,8 +3119,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.40 · Collector v3.5.40</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.40.</div></div>
+    <div class="about-versions">Interface v3.5.41 · Collector v3.5.41</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.41.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -14365,7 +14365,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var chip=el('span','rp-chip '+(live.reachable||flow?'good':'warning'),live.reachable?'Answering':(flow?'Sending data':'Not answering'));if(!live.reachable&&live.error){chip.title=(flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',flow?'1':'0');title.appendChild(chip);
       if(!live.reachable&&/agent key/i.test(live.error||'')){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}title.appendChild(rpRepairButton(a));}
       if(stale){title.appendChild(el('span','vm-note',flow?'status from this receiver; the agent\'s own status did not answer':'last known state'));}
-      if(rpNeedsUpdate(a)&&!(rpState&&rpState.agentUpdates&&rpState.agentUpdates.running===a.id)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';title.appendChild(oc);title.appendChild(rpUpdateButton(a));}
+      if(rpNeedsUpdate(a)&&!(rpState&&rpState.agentUpdates&&(rpState.agentUpdates.running===a.id||(rpState.agentUpdates.waiting||{})[a.id]))){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';title.appendChild(oc);title.appendChild(rpUpdateButton(a));}
       var nb=rpButton('New job','data-rp-new',a.id);nb.title='New replication job for '+(a.name||a.address);title.appendChild(nb);
       gtd.appendChild(title);gr.appendChild(gtd);tbody.appendChild(gr);
       if(!jobs.length){var er=el('tr','rp-empty-row');var etd=el('td','vm-note','No replication jobs yet.');etd.colSpan=7;er.appendChild(etd);tbody.appendChild(er);return;}
@@ -14413,7 +14413,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var facts=[['Address',a.address,'address'],['Platform',live.platform||''],['Agent version',rpSeenVer(a)],['Jobs',String(vmArr(live.jobs).length)]];
         var keyWrong=!live.reachable&&/agent key/i.test(live.error||'');if(keyWrong){facts.push(['Not answering','This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key.']);lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){facts.push(['Not answering',live.error]);}if(!live.reachable&&live.hint){facts.push(['What to do',live.hint]);}
-        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){facts.push(['Agent update',upErr?'Not updated: '+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').']);lead.appendChild(rpUpdateButton(a));}
+        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if((up.waiting||{})[a.id]){facts.push(['Agent update','Waits until the copy round ends, then updates by itself (asked '+fmtWhen(up.waiting[a.id].at)+').']);}else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){facts.push(['Agent update',upErr?'Not updated: '+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').']);lead.appendChild(rpUpdateButton(a));}
         if(live.reachable&&live.lastStop){facts.push(['Earlier',live.lastStop]);}
         f.appendChild(dpFacts(facts));
         var row=el('div','dp-actions');row.appendChild(rpButton('Refresh','data-rp-refresh',a.id));
@@ -14550,7 +14550,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(d.system){
           // The disk Windows starts from comes over as a copy that starts as
           // a virtual disk, or as its files swapped into this computer's own
-          // Windows drive at the restart (rule 212); the application chooses
+          // Windows drive at the restart (rule 215); the application chooses
           // by what this computer has, and the person can change it.
           var pl0=vs&&vs.state&&vs.state.plan,auto=el('option','',rpSysAutoText(pl0));auto.value='auto';how.appendChild(auto);
           var sv=el('option','','A copy of the disk (VHDX) that starts as a virtual disk');sv.value='vhdx';how.appendChild(sv);
@@ -15056,7 +15056,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!linux&&trimText(byId('rpUser').value)&&!byId('rpPassword').value){vmSetStatus('rpPushStatus','Type the account\'s password, or choose your current sign-in.',true);return;}
     var body={hosts:hosts,user:trimText(byId('rpUser').value),password:byId('rpPassword').value,port:Number(port)};
     if(linux){body.platform='linux';body.sshPort=Number(sshPort);body.hostKeys=rpTrusted;}
-    rpPost('/api/repl/push',body,'rpPushStatus',function(err){if(!err){byId('rpPassword').value='';if(rpState){rpState.pushing=true;}renderRp();}});
+    rpPost('/api/repl/push',body,'rpPushStatus',function(err,data){if(!err){byId('rpPassword').value='';var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);}if(rpState&&dl.length<String(hosts).split(/[\s,;]+/).filter(Boolean).length){rpState.pushing=true;}renderRp();}});
   }
   byId('rpPush').addEventListener('click',function(){rpStartPush(byId('rpHosts').value);});
   byId('rpPushResults').addEventListener('click',function(e){
