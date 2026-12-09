@@ -173,6 +173,11 @@ switch ($Mode) {
             param($Address, $Prefix, $Adapter)
             # SkipAsSource keeps the new server's own address for its own
             # connections; the old address only answers for the old name.
+            # New-NetIPAddress turns DHCP off on the adapter, and neither its
+            # clean-up nor Undo would turn it on again, so a DHCP adapter is
+            # refused before anything changes.
+            $if = Get-NetIPInterface -InterfaceAlias $Adapter -AddressFamily IPv4 -ErrorAction Stop
+            if ([string]$if.Dhcp -eq 'Enabled') { throw ($Adapter + ' on the new server gets its address from DHCP. Give it a static address first (or choose an adapter with one), then fail over again. Nothing was changed.') }
             New-NetIPAddress -InterfaceAlias $Adapter -IPAddress $Address -PrefixLength $Prefix -SkipAsSource $true -ErrorAction Stop | Out-Null
             $deadline = (Get-Date).AddSeconds(30)
             do {

@@ -247,6 +247,15 @@ func ffPathsOverlap(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
+// ffLocalAlias is a name that means "the computer this runs on".
+func ffLocalAlias(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "localhost", ".", "127.0.0.1", "::1", "[::1]":
+		return true
+	}
+	return false
+}
+
 // ffCheckJob checks a job before it is saved. thisComputer is this
 // computer's name.
 func ffCheckJob(j *ffJob, thisComputer string) error {
@@ -260,6 +269,14 @@ func ffCheckJob(j *ffJob, thisComputer string) error {
 	}
 	if j.Source == "" {
 		return errors.New("Type the old server's name.")
+	}
+	// localhost means this computer here, but the new server's own inside
+	// its remote session, so it is saved under this computer's name.
+	if ffLocalAlias(j.Source) {
+		if strings.TrimSpace(thisComputer) == "" {
+			return errors.New("Type the old server's name instead of " + j.Source + ".")
+		}
+		j.Source = strings.TrimSpace(thisComputer)
 	}
 	if j.Target, err = ffCleanHost(j.Target, "new server"); err != nil {
 		return err

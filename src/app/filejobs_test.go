@@ -1336,3 +1336,30 @@ func TestFileJobFailoverStopsWhenItsUndoRecordCannotBeSaved(t *testing.T) {
 		t.Fatal("Save must report a failed write")
 	}
 }
+
+// localhost as the old server is this computer, never the new server's own
+// files read inside its remote session.
+func TestFileJobLocalhostSourceIsSavedAsThisComputer(t *testing.T) {
+	j := ffTestJob()
+	j.Source, j.Target = "localhost", "FS02"
+	if err := ffCheckJob(&j, "ADMIN01"); err != nil || j.Source != "ADMIN01" {
+		t.Fatalf("localhost must be saved as this computer: %q %v", j.Source, err)
+	}
+	j = ffTestJob()
+	j.Source = "LOCALHOST"
+	if err := ffCheckJob(&j, ""); err == nil {
+		t.Fatal("localhost with no known computer name must be refused")
+	}
+}
+
+func TestFileFailoverRefusesADHCPAdapterBeforeAnyChange(t *testing.T) {
+	data, err := os.ReadFile("Invoke-FileFailover.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	dhcp, add := strings.Index(s, "[string]$if.Dhcp -eq 'Enabled'"), strings.Index(s, "New-NetIPAddress -InterfaceAlias")
+	if dhcp < 0 || add < 0 || dhcp > add {
+		t.Fatal("TakeAddress must refuse a DHCP adapter before New-NetIPAddress")
+	}
+}
