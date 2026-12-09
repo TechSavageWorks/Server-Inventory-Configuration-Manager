@@ -181,14 +181,16 @@ rule_name_for_mac() {
 
 NET_DIRS="/etc/NetworkManager/system-connections /etc/sysconfig/network-scripts /etc/sysconfig/network /etc/netplan /etc/network"
 
-# config_with text: the first network configuration file that holds text.
+# config_with address: the first network configuration file that holds the
+# whole address (10.0.0.15 never matches 10.0.0.150).
 config_with() {
+	re="(^|[^0-9.])$(printf '%s' "$1" | sed 's/\./\\./g')([^0-9.]|$)"
 	for d in $NET_DIRS; do
 		[ -d "$R$d" ] || continue
-		f=$(grep -rlsF -- "$1" "$R$d" 2>/dev/null | grep -v '\.simm-' | head -n 1)
+		f=$(grep -rlsE -- "$re" "$R$d" 2>/dev/null | grep -v '\.simm-' | head -n 1)
 		[ -n "$f" ] && { printf '%s' "${f#$R}"; return 0; }
 	done
-	[ -f "$R/etc/network/interfaces" ] && grep -qsF -- "$1" "$R/etc/network/interfaces" && printf '%s' /etc/network/interfaces
+	[ -f "$R/etc/network/interfaces" ] && grep -qsE -- "$re" "$R/etc/network/interfaces" && printf '%s' /etc/network/interfaces
 	return 0
 }
 

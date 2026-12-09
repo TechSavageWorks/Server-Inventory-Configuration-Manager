@@ -455,3 +455,23 @@ func TestLinuxFixupLeavesAnotherAdaptersResolverAlone(t *testing.T) {
 		t.Fatalf("interfaces: %s", got)
 	}
 }
+
+// The configuration of 10.0.0.15 is found even when another adapter's file
+// that holds 10.0.0.150 is read first (NetworkManager before ifcfg).
+func TestLinuxFixupFindsTheWholeAddressNotALongerOne(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/NetworkManager/system-connections/ens160.nmconnection", "[connection]\ninterface-name=ens160\n[ipv4]\naddress1=10.0.0.150/24\n")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.0.15/24"}, ReIPFrom: "10.0.0.15/24"}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100009"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "done" {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192"); !strings.Contains(got, "IPADDR=172.16.0.15\n") {
+		t.Fatalf("ens192: %s", got)
+	}
+	if got := r.read("etc/NetworkManager/system-connections/ens160.nmconnection"); !strings.Contains(got, "address1=10.0.0.150/24\n") {
+		t.Fatalf("ens160: %s", got)
+	}
+}
