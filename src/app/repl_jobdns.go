@@ -307,3 +307,26 @@ func jdDueAtCutover(e jdEntry, v replJobView, bound bool) bool {
 	}
 	return e.Status.At.IsZero() || e.Status.At.Before(v.Status.CutoverAt)
 }
+
+// jdEarlierChanges are the changes the job's last record made that were not
+// put back.
+func jdEarlierChanges(status jdStatus) []cxDNSChange {
+	if status.Record == "" || status.Undone {
+		return nil
+	}
+	data, err := os.ReadFile(status.Record)
+	if err != nil {
+		return nil
+	}
+	var old cxDNSRecordFile
+	if json.Unmarshal(data, &old) != nil {
+		return nil
+	}
+	out := []cxDNSChange{}
+	for _, c := range old.Changes {
+		if c.State == "done" {
+			out = append(out, c)
+		}
+	}
+	return out
+}

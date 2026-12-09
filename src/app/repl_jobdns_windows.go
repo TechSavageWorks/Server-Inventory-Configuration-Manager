@@ -96,7 +96,10 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	}
 	label := vmNonEmpty(entry.JobName, job)
 	file := filepath.Join(folder, safeName(label)+"-"+time.Now().Format("20060102-150405")+"-dns.json")
-	record := cxDNSRecordFile{Server: server, VM: label, SavedAt: time.Now().UTC(), Changes: preview.Changes}
+	// Changes an earlier apply made and nobody put back stay in this record,
+	// so a retry after a partial apply still undoes every change made.
+	earlier := jdEarlierChanges(entry.Status)
+	record := cxDNSRecordFile{Server: server, VM: label, SavedAt: time.Now().UTC(), Changes: append(append([]cxDNSChange{}, earlier...), preview.Changes...)}
 	data, _ := json.MarshalIndent(record, "", "  ")
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		return err
@@ -106,7 +109,7 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	})
 	applied, err := a.cxApplyChanges(server, preview.Changes)
 	if len(applied) > 0 {
-		record.Changes = applied
+		record.Changes = append(append([]cxDNSChange{}, earlier...), applied...)
 		data, _ = json.MarshalIndent(record, "", "  ")
 		os.WriteFile(file, data, 0600)
 		if hyperVID != "" {

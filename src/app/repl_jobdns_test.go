@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -241,5 +243,24 @@ func TestAgentReportsTheDataItsVolumesUse(t *testing.T) {
 	replNoteUsed(disks, func(mount string) (uint64, uint64, bool) { return 30 << 30, 100 << 30, true })
 	if disks[0].Volumes[0].Used != 70<<30 || disks[0].Volumes[1].Used != 0 {
 		t.Fatalf("used %+v", disks[0].Volumes)
+	}
+}
+
+func TestARetryAfterAPartialDNSApplyKeepsTheEarlierChanges(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "dns.json")
+	record := cxDNSRecordFile{Server: "dns1", Changes: []cxDNSChange{
+		{Op: "add", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.0.5", State: "done"},
+		{Op: "add", Type: "PTR", Zone: "0.0.10.in-addr.arpa", Name: "5", Data: "app01.example.com.", State: "failed"},
+	}}
+	data, _ := json.Marshal(record)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := jdEarlierChanges(jdStatus{State: cxFailed, Record: file})
+	if len(got) != 1 || got[0].Type != "A" {
+		t.Fatalf("earlier changes %+v", got)
+	}
+	if len(jdEarlierChanges(jdStatus{Record: file, Undone: true})) != 0 {
+		t.Fatal("changes already put back were carried")
 	}
 }
