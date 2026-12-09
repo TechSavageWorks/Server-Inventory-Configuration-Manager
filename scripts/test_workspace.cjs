@@ -6226,6 +6226,19 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await new Promise(r=>setTimeout(r,300));assert(f.opens.includes('supportbundle'),'Open folder opens the Support folder');
   await f.page.locator('#spClose').click();assert.equal(await f.page.locator('#spDialog').evaluate(d=>d.open),false);
  }finally{await f.close();}});
+ await check('Tools > Disk size calculator gives the size to type on each platform for the size Windows should show',async()=>{const f=await fixture(browser);try{
+  await f.page.locator('#mbToolsButton').click();await f.page.locator('#mbDiskSize').click();await f.page.waitForSelector('#dsDialog[open]');
+  const row=async name=>(await f.page.locator('#dsRows tr',{hasText:name}).innerText()).replace(/\s+/g,' ');
+  assert(/Scale HyperCore .* 646 600\.\d GB/.test(await row('Scale HyperCore')),'600 GB on C: is 646 on Scale');
+  assert(/Hyper-V .* 602 600\.\d GB/.test(await row('Hyper-V')),'Hyper-V adds the boot partitions');
+  await f.page.locator('#dsModes [data-ds-mode="plat"]').click();
+  await f.page.locator('#dsFields [data-ds="value"]').fill('550');
+  assert(/Scale HyperCore .* 550 511\.\d GB/.test(await row('Scale HyperCore')),'550 typed on Scale shows about 511 in Windows');
+  await f.page.locator('#dsModes [data-ds-mode="move"]').click();
+  await f.page.locator('#dsFields [data-ds="used"]').fill('396');
+  assert(/Scale HyperCore .* 5\d\d \d+\.\d GB/.test(await row('Scale HyperCore')),'a live move sizes C: from the used space');
+  await f.page.locator('#dsClose').click();assert.equal(await f.page.locator('#dsDialog').evaluate(d=>d.open),false);
+ }finally{await f.close();}});
  await check('Customers and sites: rows are labelled in place, the filter and the activity strip follow the chosen customer, each customer shows its worst state, and nothing moves while ticking',async()=>{const f=await fixture(browser);try{
   const now=Date.now(),iso=t=>new Date(t).toISOString();
   const base={kind:'plan',method:'Migration plan',plan:'p1',percent:-1,lagSeconds:600,wave:1,limitMinutes:60,actions:['sync','pause','cutover','wave']};

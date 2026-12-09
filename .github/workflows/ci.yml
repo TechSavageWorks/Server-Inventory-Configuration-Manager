@@ -273,6 +273,13 @@ jobs:
           $version=[regex]::Match($main,'appVersion\s*=\s*"(?<v>\d+\.\d+\.\d+(?:-test\.\d+)?)"').Groups['v'].Value
           if(-not $version){throw 'Missing source version'}
           "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Disk size calculator window opens and shows the sums
+        shell: powershell
+        run: |
+          # AGENTS.md rule 226: the standalone calculator is a native window.
+          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator' --manifest src/disksize/disksize.manifest
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go test -count=1 -v ./src/disksize
       - name: Verify SVG-derived icon assets
         shell: powershell
         run: |
