@@ -903,6 +903,10 @@ func ffStateOf(j ffJob, a *ffActivity, needsPass bool) string {
 		return "failingover"
 	case a != nil && a.Kind == "undo":
 		return "undoing"
+	case !j.FailedOverAt.IsZero() && j.FailoverError != "":
+		// Undo failed part way: some shares or the address may already be
+		// gone, so the new server is not known to be serving users.
+		return "undofailed"
 	case !j.FailedOverAt.IsZero():
 		return "failedover"
 	case a != nil && a.Kind == "sync" && j.LastSync.IsZero():
@@ -2273,7 +2277,7 @@ func ffOverviewRows(views []ffJobView) []asRow {
 			row.State = asCuttingOver
 		case "failedover":
 			row.State, row.CutOver = asCutOver, v.FailedOverAt
-		case "failoverfailed":
+		case "failoverfailed", "undofailed":
 			row.State, row.Reason = asFailed, v.FailoverError
 		case "failed", "needspassword":
 			row.State = asFailed

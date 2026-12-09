@@ -74,10 +74,12 @@ function Test-AliasPresent {
     $tool = Get-Netdom
     $names = & $tool computername $On '/enumerate:altnames' 2>&1
     if ($LASTEXITCODE -ne 0) { throw ('netdom could not list the alternate names of ' + $On + ' (exit code ' + $LASTEXITCODE + ').') }
-    $short = ($Alias -split '\.')[0]
+    # A full name must match exactly; only a short name also matches that name in any domain.
+    $qualified = $Alias.Contains('.')
     foreach ($line in @($names)) {
         $text = ([string]$line).Trim()
-        if ($text -ieq $Alias -or $text -ieq $short -or $text -like ($short + '.*')) { return $true }
+        if ($text -ieq $Alias) { return $true }
+        if (-not $qualified -and $text -like ($Alias + '.*')) { return $true }
     }
     return $false
 }

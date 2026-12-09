@@ -1403,3 +1403,19 @@ func TestFileFailoverRefusesADHCPAdapterBeforeAnyChange(t *testing.T) {
 		t.Fatal("TakeAddress must refuse a DHCP adapter before New-NetIPAddress")
 	}
 }
+
+// A failover whose Undo failed part way is not shown as running on the new
+// server, because Undo may already have removed shares or the address.
+func TestFileJobUndoFailureIsNotShownAsFailedOver(t *testing.T) {
+	j := ffJob{FailedOverAt: time.Now()}
+	if got := ffStateOf(j, nil, false); got != "failedover" {
+		t.Fatalf("state %q, want failedover", got)
+	}
+	j.FailoverError = "Undo could not put everything back."
+	if got := ffStateOf(j, nil, false); got != "undofailed" {
+		t.Fatalf("state %q, want undofailed", got)
+	}
+	if got := ffStateOf(j, &ffActivity{Kind: "undo"}, false); got != "undoing" {
+		t.Fatalf("state %q while Undo runs again, want undoing", got)
+	}
+}

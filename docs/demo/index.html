@@ -7933,8 +7933,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // minutes; Fail over shares them there and can take the old server's name
   // or address; Undo puts it back. Every change goes through /api/filejobs.
   var ff={state:null,timer:null,sig:'',pick:'',filter:'',wz:null,fo:null,pass:null};
-  var ffStates={new:['New',''],seeding:['Initial copy',''],syncing:['Copying',''],checking:['Checking',''],insync:['In sync',' good'],paused:['Paused',' warning'],needspassword:['Needs password',' warning'],failed:['Failed',' danger'],failingover:['Failing over',''],failedover:['Failed over',' good'],failoverfailed:['Failover failed',' danger'],undoing:['Undoing','']};
-  var ffFilters={all:[],good:['insync'],busy:['seeding','syncing','checking','failingover','undoing'],warning:['new','paused','needspassword','failed','failoverfailed'],done:['failedover']};
+  var ffStates={new:['New',''],seeding:['Initial copy',''],syncing:['Copying',''],checking:['Checking',''],insync:['In sync',' good'],paused:['Paused',' warning'],needspassword:['Needs password',' warning'],failed:['Failed',' danger'],failingover:['Failing over',''],failedover:['Failed over',' good'],failoverfailed:['Failover failed',' danger'],undofailed:['Undo failed',' danger'],undoing:['Undoing','']};
+  var ffFilters={all:[],good:['insync'],busy:['seeding','syncing','checking','failingover','undoing'],warning:['new','paused','needspassword','failed','failoverfailed','undofailed'],done:['failedover']};
   var ffStepState={todo:['To do',''],running:['Running',''],done:['Done',' good'],failed:['Failed',' danger'],skipped:['Skipped','']};
   function ffOpen(){ffLoad();if(!ff.timer){ff.timer=setInterval(function(){var p=byId('tabFiles');if(p&&p.classList.contains('active')){ffLoad();}},3000);}}
   function ffLoad(){request('GET','/api/filejobs',null,function(err,data){var e=byId('ffError'),le=!err&&data&&data.loadError||'';e.textContent=err||le;e.classList.toggle('hidden',!(err||le));if(err){return;}ff.state=data;ffRender();});}
@@ -7957,6 +7957,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ffHint(j){
     if(j.state==='needspassword'){return 'Type the passwords';}
     if(j.state==='failed'||j.state==='failoverfailed'){return 'Failed';}
+    if(j.state==='undofailed'){return 'Undo failed';}
     if(j.state==='new'){return 'Not copied yet';}
     if(j.state==='paused'){return 'Paused';}
     if(j.state==='failedover'){return 'Running on '+ffShort(ffTargetName(j));}
@@ -7965,7 +7966,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ffFixAct(j){
     if(j.state==='needspassword'){return ['passwords','Type passwords\u2026'];}
     if(j.state==='failed'){return ['sync','Copy again'];}
-    if(j.state==='failoverfailed'){return ['undo','Undo failover\u2026'];}
+    if(j.state==='failoverfailed'||j.state==='undofailed'){return ['undo','Undo failover\u2026'];}
     if(j.state==='new'){return ['sync','Start copying'];}
     return null;
   }
@@ -7973,7 +7974,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ffRender(){
     var jobs=ffJobs(),counts={all:jobs.length,good:0,busy:0,warning:0,done:0};
     jobs.forEach(function(j){for(var k in ffFilters){if(k!=='all'&&ffFilters[k].indexOf(j.state)>=0){counts[k]++;}}});
-    var bad=jobs.filter(function(j){return j.state==='failed'||j.state==='failoverfailed'||j.state==='needspassword';}).length;
+    var bad=jobs.filter(function(j){return j.state==='failed'||j.state==='failoverfailed'||j.state==='undofailed'||j.state==='needspassword';}).length;
     setToolBadge('filesBadge',bad?String(bad):'');
     var sig=tfSig()+JSON.stringify([jobs,ff.filter]);if(sig===ff.sig){return;}ff.sig=sig;
     var sum=byId('ffSummary');sum.textContent='';
@@ -8011,7 +8012,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var split=el('div','dp-split'),main=el('div','dp-main');
       var w=ffWork(j);if(w){var wl=el('div','dp-cell ff-live');dpWork(wl,w,j.name);main.appendChild(wl);}
       if(j.lastError){main.appendChild(errLine(j.lastError,'migrate-detail danger','fferr:'+j.id));}
-      if(j.failoverError&&j.state==='failoverfailed'){main.appendChild(errLine(j.failoverError,'migrate-detail danger','fffo:'+j.id));}
+      if(j.failoverError&&(j.state==='failoverfailed'||j.state==='undofailed')){main.appendChild(errLine(j.failoverError,'migrate-detail danger','fffo:'+j.id));}
       // Folders.
       var t=el('table','vm-table ff-items'),th=el('thead'),hr=el('tr');['Folder','Goes to','Shared as','State','Files','Size','Last copy'].forEach(function(h){hr.appendChild(el('th','',h));});th.appendChild(hr);t.appendChild(th);var body=el('tbody');
       vmArr(j.items).forEach(function(i){var r=el('tr');r.setAttribute('data-ff-item',i.name);
@@ -8029,18 +8030,18 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       // Failover or undo steps.
       if(vmArr(j.steps).length){var sb=el('div','ff-steps');sb.appendChild(el('h4','rb-heading',j.stepsKind==='undo'?'Undo steps':'Failover steps'));var ol=el('ol','ff-step-list');j.steps.forEach(function(s){var li=el('li');li.setAttribute('data-ff-step',s.id);var ss=ffStepState[s.state]||[s.state,''];li.appendChild(el('span','mp-chip'+ss[1],ss[0]));li.appendChild(el('span','',' '+s.title));if(s.message){li.appendChild(el('div','vm-note',s.message));}ol.appendChild(li);});sb.appendChild(ol);main.appendChild(sb);}
       // Actions (rule 173: the pane's Tasks column lists them).
-      var acts=el('div','dp-actions'),busy=ffBusy(j),fo=j.state==='failedover'||j.state==='failoverfailed';
+      var acts=el('div','dp-actions'),busy=ffBusy(j),fo=j.state==='failedover'||j.state==='failoverfailed'||j.state==='undofailed';
       function add(act,label,dis,why){var b=ffActButton(act,label,j);b.disabled=!!dis;if(dis&&why){offWhy(b,why);}acts.appendChild(b);return b;}
       add('sync','Copy now',busy||j.paused||fo,busy?'A step runs for this job now.':(j.paused?'The job is paused. Resume it first.':'The job has failed over. Undo the failover to copy again.'));
       add('check','Check',busy||fo,busy?'A step runs for this job now.':'The job has failed over.');
       if(j.paused){add('resume','Resume',fo,'The job has failed over.');}else{add('pause','Pause',fo||j.state==='failingover'||j.state==='undoing','The job has failed over.');}
       if(busy){add('stop','Stop',j.activity.kind==='failover'||j.activity.kind==='undo','A failover or undo is never stopped part way.');}
-      add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026',busy||j.state==='failedover'||!ffSynced(j),busy?'A step runs for this job now.':(j.state==='failedover'?'The job has already failed over.':'Copy the folders at least once first.'));
+      add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026',busy||j.state==='failedover'||j.state==='undofailed'||!ffSynced(j),busy?'A step runs for this job now.':(j.state==='failedover'?'The job has already failed over.':j.state==='undofailed'?'Finish Undo first: run it again to put the rest back.':'Copy the folders at least once first.'));
       if(fo||j.undo){add('undo','Undo failover\u2026',busy||!j.undo,busy?'A step runs for this job now.':'Nothing to undo.');}
       add('edit','Change\u2026',busy||fo,busy?'A step runs for this job now.':'Undo the failover to change the job.');
       add('passwords','Type passwords\u2026',false);
       add('forget','Forget passwords',!(j.sourceHeld||j.targetHeld),'No password is kept for this job.');
-      add('delete','Delete\u2026',busy||j.state==='failedover'||!!j.undo,busy?'Wait for the step to end.':'Undo the failover first: deleting the job would lose what Undo puts back.');
+      add('delete','Delete\u2026',busy||j.state==='failedover'||j.state==='undofailed'||!!j.undo,busy?'Wait for the step to end.':'Undo the failover first: deleting the job would lose what Undo puts back.');
       main.appendChild(acts);
       split.appendChild(main);
       var foText=[];if(j.failover){if(j.failover.shutdown){foText.push('shut the old server down');}if(j.failover.takeAddress){foText.push('take its address '+ipMaskText(j.failover.address)+(j.failover.adapter?' on '+j.failover.adapter:''));}if(j.failover.name==='alias'){foText.push('answer to its name');}if(j.failover.name==='dns'){foText.push('move its DNS record'+(j.failover.dnsServer?' on '+j.failover.dnsServer:''));}}
