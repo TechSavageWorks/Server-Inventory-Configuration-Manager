@@ -719,8 +719,8 @@ func vmRunPowerShell(script string) (string, error) {
 
 var vmReceiverServiceCache struct {
 	sync.Mutex
-	at                 time.Time
-	installed, running bool
+	at                  time.Time
+	installed, running  bool
 	agent, agentRunning bool
 }
 
