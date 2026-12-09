@@ -802,6 +802,85 @@ func vsReclaimCopies(copies []replCopyInfo, job string) []replCopyInfo {
 	return out
 }
 
+// vsPlanMatchesTarget reports whether a drive-copy plan uses user on the
+// pushed target server, matching by server name, paired agent ID, or the
+// agent's reported computer name so IP-addressed agents still match.
+func vsPlanMatchesTarget(plan *vsPlan, host, agentID, agentComputer, user string) bool {
+	if plan == nil {
+		return false
+	}
+	planUser := strings.TrimSpace(plan.User)
+	wantUser := strings.TrimSpace(user)
+	if planUser == "" || wantUser == "" || !strings.EqualFold(planUser, wantUser) {
+		return false
+	}
+	host = replAgentHost(host)
+	if ffSameServer(plan.Source, host) {
+		return true
+	}
+	if agentID != "" && plan.Agent != "" && plan.Agent == agentID {
+		return true
+	}
+	if agentComputer != "" && ffSameServer(plan.Source, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsHeldMatch reports whether a drive-copy held account belongs to an agent
+// target, matching by agent ID, server name, or the agent's computer name
+// even when heldAgent is empty on an unbound plan.
+func vsHeldMatch(heldAgent, heldUser, heldSource, host, agentID, agentComputer string) bool {
+	if strings.TrimSpace(heldUser) == "" {
+		return false
+	}
+	if agentID != "" && heldAgent != "" && agentID == heldAgent {
+		return true
+	}
+	host = replAgentHost(host)
+	if heldSource != "" && ffSameServer(heldSource, host) {
+		return true
+	}
+	if agentComputer != "" && heldSource != "" && ffSameServer(heldSource, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsKeepPlanPassword updates the in-memory password, clears any waiting
+// password note on resuming drives, and seals the password into store when
+// Remember sign-ins is on.
+func vsKeepPlanPassword(plan *vsPlan, held *string, store *vcRemember, password string, now time.Time) {
+	if password == "" || plan == nil || plan.User == "" {
+		return
+	}
+	if held != nil {
+		*held = password
+	}
+	if store != nil {
+		_ = store.Remember(vsRememberKey(plan.Source), plan.User, password, "", now)
+	}
+	for i := range plan.Pairs {
+		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
+			plan.Pairs[i].Note = vsInterruptedNote
+		}
+	}
+}
+
+// vsOfferPlanPassword gives a matching drive-copy plan a verified push
+// password and seals it when Remember sign-ins is on, even when an older or
+// unremembered password was already in memory.
+func vsOfferPlanPassword(plan *vsPlan, held *string, store *vcRemember, host, agentID, agentComputer, user, password string, now time.Time) bool {
+	if (strings.TrimSpace(host) == "" && agentID == "" && strings.TrimSpace(agentComputer) == "") || strings.TrimSpace(user) == "" || password == "" {
+		return false
+	}
+	if !vsPlanMatchesTarget(plan, host, agentID, agentComputer, user) {
+		return false
+	}
+	vsKeepPlanPassword(plan, held, store, password, now)
+	return true
+}
+
 // vsApplySystemChoiceToPlan copies only the system-drive decision and the
 // system pair onto current, leaving D:/E: data-drive pairs untouched.
 func vsApplySystemChoiceToPlan(current, updated *vsPlan) {

@@ -378,8 +378,8 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		return
 	}
 	// The account the drive copies hold, name only: Pair again and Update
-	// agent use it on a local sign-in without asking (never the password).
-	heldAgent, heldUser, _ := a.vsHeldAccount()
+	// agent use it (never the password).
+	heldAgent, heldUser, _, heldSource := a.vsHeldInfo()
 	a.mu.Lock()
 	console := a.replConsoleLocked()
 	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked(), "agentUpdates": a.repl.update}
@@ -387,7 +387,7 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		state["refreshed"] = a.repl.refreshed.UTC()
 	}
 	if heldUser != "" {
-		state["heldAccount"] = map[string]string{"agent": heldAgent, "user": heldUser}
+		state["heldAccount"] = map[string]string{"agent": heldAgent, "user": heldUser, "source": heldSource}
 	}
 	if driveAgent, driveUser, driveSource := a.vsDriveAccount(); driveUser != "" {
 		state["driveAccount"] = map[string]string{"agent": driveAgent, "user": driveUser, "source": driveSource}
@@ -458,10 +458,13 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		// Now updates an agent even while one of its jobs copies; the
 		// round then resumes from where the receiver saved it.
 		Now bool `json:"now"`
-		// Remember turns on Remember sign-ins (rule 25) before the typed
-		// password is handed to the drive copies, so it is sealed and an
-		// update never asks for it again (Pair again's window, 3.5.46).
+		// Remember turns on Remember sign-ins (rule 25) once authentication
+		// succeeds, so the password is sealed and an update never asks again.
 		Remember bool `json:"remember"`
+		// Held pushes with the domain account already held in memory for
+		// the server's drive copies even when this computer uses a domain
+		// sign-in or the drive plan is not bound to an agent ID yet.
+		Held bool `json:"held"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -516,20 +519,38 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	// Restarting an agent ends the round it copies, so a Windows agent
 	// whose job copies now is updated once that round ends (James,
 	// 2026-12-09), unless the request asks for now.
-	// On a local sign-in (a workgroup target running the console), a
-	// server whose drive copies hold its domain account is reached with
-	// that account, so Pair again and Update agent ask for nothing
-	// (James, 2026-12-09).
+	// When Held is asked for, or on a local sign-in (a workgroup target
+	// running the console), a server whose drive copies hold its domain
+	// account is reached with that account, so Pair again and Update agent
+	// ask for nothing (James, 2026-12-09).
+	type replHostMeta struct {
+		id       string
+		computer string
+	}
+	hostMeta := map[string]replHostMeta{}
+	var rows []replAgentRow
+	if !linux {
+		rows, _ = console.Rows()
+		for _, host := range hosts {
+			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok {
+				hostMeta[host] = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+			}
+		}
+	}
 	accounts := map[string][2]string{}
-	if !linux && user == "" && replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME")) {
-		if heldAgent, heldUser, heldPassword := a.vsHeldAccount(); heldUser != "" {
-			rows, _ := console.Rows()
+	if !linux && user == "" && (input.Held || replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))) {
+		if heldAgent, heldUser, heldPassword, heldSource := a.vsHeldInfo(); heldUser != "" {
 			for _, host := range hosts {
-				if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && row.ID == heldAgent {
+				meta := hostMeta[host]
+				if vsHeldMatch(heldAgent, heldUser, heldSource, host, meta.id, meta.computer) {
 					accounts[host] = [2]string{heldUser, heldPassword}
 				}
 			}
 		}
+	}
+	if !linux && input.Held && user == "" && len(accounts) != len(hosts) {
+		a.replFail(response, http.StatusBadRequest, "The drive copies do not hold that account's password anymore. Pair again and type the password.")
+		return
 	}
 	accountFor := func(host string) (string, string) {
 		if held, ok := accounts[host]; ok {
@@ -537,14 +558,12 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		}
 		return user, password
 	}
-	remembering := input.Remember && !linux && user != "" && password != "" && a.vcRememberStore().SetEnabled(true) == nil
 	// An agent that refuses this console's key is paired again without
 	// being installed or updated (Mode Pair), so its running round carries
 	// on (James, 2026-12-09: Pair again on a 3.5.43 agent would have
 	// updated it and ended C:'s round at 41%).
 	modes := map[string]string{}
 	if !linux {
-		rows, _ := console.Rows()
 		for _, host := range hosts {
 			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && replAgentKeyRefused(row) {
 				modes[host] = "Pair"
@@ -553,7 +572,6 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	}
 	deferred := []string{}
 	if !linux && !input.Now {
-		rows, _ := console.Rows()
 		keep := hosts[:0]
 		a.mu.Lock()
 		for _, host := range hosts {
@@ -566,7 +584,17 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				a.repl.update.Waiting = map[string]replDeferredUpdate{}
 			}
 			hu, hp := accountFor(host)
-			a.repl.update.Waiting[row.ID] = replDeferredUpdate{Host: host, User: hu, Password: hp, Port: port, At: time.Now().UTC()}
+			meta := hostMeta[host]
+			a.repl.update.Waiting[row.ID] = replDeferredUpdate{
+				Host:          host,
+				User:          hu,
+				Password:      hp,
+				Port:          port,
+				Remember:      input.Remember && hu == user && user != "" && password != "",
+				Typed:         user != "" && hu == user,
+				AgentComputer: meta.computer,
+				At:            time.Now().UTC(),
+			}
 			deferred = append(deferred, host)
 		}
 		if len(deferred) > 0 {
@@ -597,13 +625,11 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.pushLog = true, cancel, nil, nil
 	a.mu.Unlock()
 	a.replLog(fmt.Sprintf("Installing the agent on %s.", vmPlural(len(hosts), "server", "servers")))
-	if remembering {
-		a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
-	}
 	go func() {
 		defer a.endCriticalOperation()
 		defer cancel()
 		results := []replPushResult{}
+		rememberLogged := false
 		for _, host := range hosts {
 			if ctx.Err() != nil {
 				results = append(results, replPushResult{Host: host, Error: "Stopped before this server."})
@@ -623,8 +649,23 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 					a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
 				}
 				err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
-				if err == nil && hu == user && a.vsOfferPassword(host, hu, hp) {
-					a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+				if err == nil {
+					meta := hostMeta[host]
+					if meta.id == "" || meta.computer == "" {
+						rowsAfter, _ := console.Rows()
+						if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
+							meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+						}
+					}
+					if input.Remember && hu == user && user != "" && password != "" {
+						if a.vcRememberStore().SetEnabled(true) == nil && !rememberLogged {
+							rememberLogged = true
+							a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
+						}
+					}
+					if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {
+						a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+					}
 				}
 			}
 			result := replPushResult{Host: host, OK: err == nil}

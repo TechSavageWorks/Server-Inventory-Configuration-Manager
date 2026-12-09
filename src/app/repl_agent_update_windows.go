@@ -12,7 +12,7 @@ import (
 func (a *application) replAutoUpdateAgents(console *replConsole) {
 	rows, _ := console.Rows()
 	// Read before a.mu: the drive copies keep their own lock.
-	heldAgent, heldUser, heldPassword := a.vsHeldAccount()
+	heldAgent, heldUser, heldPassword, heldSource := a.vsHeldInfo()
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
@@ -29,16 +29,25 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		delete(a.repl.update.Waiting, id)
 		a.repl.serial++
 		a.mu.Unlock()
-		a.replRunUpdate(id, wait.Host, wait.User, wait.Password, wait.Port, "the round ended, so the update you asked for runs now")
+		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "the round ended, so the update you asked for runs now")
 		return
 	}
 	// An agent that refuses this console's key is paired again by itself
 	// (James, 2026-12-09: pairing must heal itself), with the account its
 	// drive copies hold on a local sign-in, else with this sign-in.
-	if row, ok := replAgentRepairNext(rows, heldAgent, &a.repl.update, time.Now()); ok {
+	repairAgent := heldAgent
+	if repairAgent == "" && heldUser != "" {
+		for _, r := range rows {
+			if vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(r.Address), r.ID, replAgentComputer(r)) {
+				repairAgent = r.ID
+				break
+			}
+		}
+	}
+	if row, ok := replAgentRepairNext(rows, repairAgent, &a.repl.update, time.Now()); ok {
 		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))
 		user, password := "", ""
-		if local && heldAgent == row.ID {
+		if local && vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
 			user, password = heldUser, heldPassword
 		}
 		a.repl.update.Tried[row.ID+"|repair"] = time.Now()
@@ -73,7 +82,7 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		// The drive copies of a live target move hold the old server's
 		// domain account in memory: it reaches that server, so the update
 		// uses it (a local account never pushes, rule 211).
-		if user, password := heldUser, heldPassword; user != "" && heldAgent == row.ID {
+		if user, password := heldUser, heldPassword; user != "" && vsHeldMatch(heldAgent, heldUser, heldSource, replAgentHost(row.Address), row.ID, replAgentComputer(row)) {
 			a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
 			a.mu.Unlock()
 			a.replRunUpdate(row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it with %s, the account its drive copies use", row.Live.Version, appVersion, user))
@@ -106,6 +115,10 @@ func (a *application) replRunUpdate(id, host, user, password string, port int, w
 // restarted (rule 209); an older agent is updated later, once the
 // console can read that its jobs are idle.
 func (a *application) replRunPush(mode, id, host, user, password string, port int, why string) {
+	a.replRunPushOpt(mode, id, host, user, password, port, false, false, "", why)
+}
+
+func (a *application) replRunPushOpt(mode, id, host, user, password string, port int, remember, typed bool, agentComputer, why string) {
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -131,6 +144,14 @@ func (a *application) replRunPush(mode, id, host, user, password string, port in
 		defer a.endCriticalOperation()
 		defer cancel()
 		err := a.replPushOneMode(ctx, mode, host, user, password, port, a.replLog)
+		if err == nil && typed && user != "" && password != "" {
+			if remember && a.vcRememberStore().SetEnabled(true) == nil {
+				a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+			}
+			if a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
+				a.replLog(host + ": the drive copies use " + user + " too, so they have its password now.")
+			}
+		}
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
 		if err != nil {

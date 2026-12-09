@@ -34,11 +34,27 @@ type replAgentUpdateState struct {
 // replDeferredUpdate is one update that waits for a round to end. The
 // password stays in memory only and never reaches the page.
 type replDeferredUpdate struct {
-	Host     string    `json:"host"`
-	User     string    `json:"user,omitempty"`
-	Password string    `json:"-"`
-	Port     int       `json:"port"`
-	At       time.Time `json:"at"`
+	Host          string    `json:"host"`
+	User          string    `json:"user,omitempty"`
+	Password      string    `json:"-"`
+	Port          int       `json:"port"`
+	Remember      bool      `json:"-"`
+	Typed         bool      `json:"-"`
+	AgentComputer string    `json:"-"`
+	At            time.Time `json:"at"`
+}
+
+// replAgentComputer returns the agent's reported computer name for matching
+// drive-copy plans when the agent was added by IP address.
+func replAgentComputer(row replAgentRow) string {
+	if c := strings.TrimSpace(row.Live.Computer); c != "" {
+		return c
+	}
+	name := strings.TrimSpace(row.Name)
+	if name != "" && !strings.EqualFold(name, strings.TrimSpace(row.Address)) && !strings.EqualFold(name, replAgentHost(row.Address)) {
+		return name
+	}
+	return ""
 }
 
 // replAgentCopying reports whether an agent that answers has a job copying
