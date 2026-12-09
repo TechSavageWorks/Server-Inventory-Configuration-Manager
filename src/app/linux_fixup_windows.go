@@ -187,6 +187,9 @@ func (a *application) handleLinuxFix(response http.ResponseWriter, request *http
 		options.VM = vm.Name
 		if options.Mode != lxModeUndo {
 			options.NICs = lxNICsFor(*vm, nil)
+			if options.Mode == lxModeFixup || options.Mode == lxModeOffline {
+				options.NICs = lxApplyReIP(options.NICs, *vm, a.cxNewAddressFor(*vm))
+			}
 		}
 	}
 	if err := options.validate(); err != nil {
@@ -324,6 +327,10 @@ func (a *application) startLinuxAfterCutover(vm vmMachine, hyperVID, host string
 	account, held := a.linuxFix.accounts[key]
 	a.mu.Unlock()
 	nics := lxNICsFor(vm, nil)
+	// SSH still reaches the recorded address: the new one is put on by the
+	// fix-up and used from its restart.
+	address0 := lxFirstAddress(nics)
+	nics = lxApplyReIP(nics, vm, a.cxNewAddressFor(vm))
 	now := time.Now().UTC()
 	skip := func(why string) string {
 		a.fixups.Set(guestFixStatus{VM: vm.Name, HyperVID: hyperVID, Host: host, Via: "SSH", State: guestFixSkipped, Message: why, Started: now, Finished: now})
@@ -339,8 +346,8 @@ func (a *application) startLinuxAfterCutover(vm vmMachine, hyperVID, host string
 		return skip(vm.Name + " runs Linux and no Linux account was used for it before the cutover, so it was not fixed up. In Prepare and fix up, run Fix up after the cutover over SSH (or Prepare before the next cutover, so this runs by itself).")
 	}
 	address := account.Address
-	if first := lxFirstAddress(nics); first != "" && address == "" {
-		address = first
+	if address0 != "" && address == "" {
+		address = address0
 	}
 	target := replSSHTarget{Host: address, Port: account.Port, User: account.User, Password: account.password, HostKey: account.HostKey}
 	options := lxFixupOptions{Mode: lxModeFixup, VM: vm.Name, NICs: nics, RemoveTools: true, InstallDaemons: true, Restart: true}
