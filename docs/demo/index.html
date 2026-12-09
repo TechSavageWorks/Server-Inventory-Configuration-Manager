@@ -14869,6 +14869,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function bwShown(h){var p=h.parentElement;return !!(h.offsetParent||(p&&p.offsetParent));}
   function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){bwRender(hs[i]);}}}
   function renderRpBw(){bwRender(byId('rpBwBox'));}
+  // bwDrawSoon draws a list's panel with the list itself, so it never appears
+  // later and moves the rows below it (rule 51).
+  function bwDrawSoon(id){var h=byId(id);if(h&&!h.firstChild&&!bw.missing&&bwShown(h)){bwRender(h);}}
   setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
   function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
@@ -15369,7 +15372,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function asAge(sec){sec=Number(sec)||0;if(sec<60){return 'under a minute';}if(sec<3600){return Math.round(sec/60)+' min';}if(sec<172800){var m=Math.round(sec%3600/60);return Math.floor(sec/3600)+' h'+(m?' '+m+' min':'');}return Math.round(sec/86400)+' days';}
   function asSetFilter(name){asFilter=(asFilter===name||name==='all')?'':name;renderAs();}
   function asBadge(){var b=byId('serversBadge'),st=(asState&&asState.summary&&asState.summary.states)||{},busy=(st.seeding||0)+(st.cuttingover||0);b.classList.toggle('hidden',!st.failed&&!busy);b.textContent=st.failed?st.failed+' failed':busy+' copying';}
-  function renderAs(){
+  function renderAs(){bwDrawSoon('asBwBox');
     if(!asState){return;}
     var rows=asRows(),keys={},sum=asState.summary||{},states=sum.states||{};
     rows.forEach(function(r){keys[r.key]=true;});Object.keys(asChosen).forEach(function(k){if(!keys[k]){delete asChosen[k];}});
@@ -18072,7 +18075,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('vcRememberOn').addEventListener('change',function(){vcRememberPost({enabled:this.checked});});
   byId('vcRememberList').addEventListener('click',function(e){var b=e.target.closest('[data-vc-forget]');if(b){vcRememberPost({forget:b.getAttribute('data-vc-forget')});}});
   function mpBadge(){var b=byId('plansBadge'),list=mpState?vmArr(mpState.plans):[],copying=0,failed=0;list.forEach(function(p){copying+=p.summary.copying;failed+=p.summary.failed;});b.classList.toggle('hidden',!copying&&!failed);b.textContent=failed?failed+' failed':copying+' copying';}
-  function renderMp(){
+  function renderMp(){bwDrawSoon('mpBwBox');
     if(!mpState){return;}
     mpBadge();
     byId('mpError').textContent=mpState.error||'';byId('mpError').classList.toggle('hidden',!mpState.error);
