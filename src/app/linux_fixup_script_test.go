@@ -363,3 +363,28 @@ func TestLinuxFixupSwapsDNSServersWithoutChangingOneTwice(t *testing.T) {
 		}
 	}
 }
+
+// A gateway that is also a DNS server, and old DNS servers past the end of
+// the new list, are named to change by hand instead of being guessed at.
+func TestLinuxFixupNamesWhatItCannotTellApart(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\nGATEWAY=10.0.0.1\nDNS1=10.0.0.1\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"10.0.0.16/24"}, Gateway: "10.0.0.254", DNS: []string{"10.0.0.53"}, ReIPFrom: "10.0.0.15/24", OldGateway: "10.0.0.1", OldDNS: []string{"10.0.0.1"}}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100003"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "warning" || !strings.Contains(step.Message, "both the gateway and a DNS server") {
+		t.Fatalf("shared: %+v", steps)
+	}
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192"); !strings.Contains(got, "IPADDR=10.0.0.16\n") || !strings.Contains(got, "GATEWAY=10.0.0.1\n") || !strings.Contains(got, "DNS1=10.0.0.1\n") {
+		t.Fatalf("ifcfg: %s", got)
+	}
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\nDNS1=10.0.0.10\nDNS2=10.0.0.11\n")
+	nics = []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"10.0.0.16/24"}, DNS: []string{"172.16.0.53"}, ReIPFrom: "10.0.0.15/24", OldDNS: []string{"10.0.0.10", "10.0.0.11"}}}
+	steps = r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100004"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "warning" || !strings.Contains(step.Message, "remove the old DNS server 10.0.0.11 by hand") {
+		t.Fatalf("surplus: %+v", steps)
+	}
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192"); !strings.Contains(got, "DNS1=172.16.0.53\n") {
+		t.Fatalf("ifcfg: %s", got)
+	}
+}

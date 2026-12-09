@@ -414,6 +414,14 @@ reip_config() {
 		pre="$pre;s#^([[:space:]]*PREFIX[0-9]*=[\"']?)$op([\"']?[[:space:]]*)\$#\\1@@SIMMREIP$n@@\\2#"; post="$post;s#@@SIMMREIP$n@@#$np#g"; n=$((n + 1))
 	fi
 	sub "${b}$(esc "$oip")$e" "$nip"
+	# A value the old gateway and an old DNS server share cannot be told
+	# apart in the text, so neither is changed and both are left to do by hand.
+	shared=""
+	case ",$odns," in *",$ogw,"*) [ -n "$ogw" ] && shared=$ogw ;; esac
+	if [ -n "$shared" ] && { [ "$ngw" != "$ogw" ] || [ -n "$ndns" ]; }; then
+		REIPNOTE="$REIPNOTE; $shared is both the gateway and a DNS server there, so set the gateway ${ngw:-$ogw} and the DNS servers ${ndns:-$odns} by hand"
+		ngw="" ndns=""
+	fi
 	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
 		if [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
 			sub "${b}$(esc "$ogw")$e" "$ngw"
@@ -432,6 +440,13 @@ reip_config() {
 			else
 				REIPNOTE="$REIPNOTE; add the DNS server $d by hand"
 			fi
+		done
+		# Old DNS servers past the end of the new list are not removed from
+		# the text (each format lists them differently); they are named.
+		while [ -n "$rold" ]; do
+			o=${rold%%,*}; [ "$rold" = "$o" ] && rold="" || rold=${rold#*,}
+			case ",$ndns," in *",$o,"*) continue ;; esac
+			grep -qE "${b}$(esc "$o")$e" "$R$file" && REIPNOTE="$REIPNOTE; remove the old DNS server $o by hand"
 		done
 	fi
 	REIPNOTE=${REIPNOTE#; }
