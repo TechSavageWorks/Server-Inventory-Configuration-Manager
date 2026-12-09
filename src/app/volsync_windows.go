@@ -894,7 +894,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		plan := &vsPlan{Source: host, User: strings.TrimSpace(input.User), Pairs: pairs, ReadAt: time.Now().UTC(), Agent: input.Agent, Job: input.Job, Shutdown: true}
 		if old != nil && ffSameServer(old.Source, host) {
 			plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
-			if plan.Agent == "" {
+			// Reading the drives again never loses the job they belong to:
+			// a read sent without a job (the editor before Save) keeps it.
+			if plan.Agent == "" || (plan.Job == "" && strings.EqualFold(plan.Agent, old.Agent)) {
 				plan.Agent, plan.Job = old.Agent, old.Job
 			}
 		}

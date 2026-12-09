@@ -36,6 +36,12 @@ const (
 	replSnapMaxSessions = 4
 	replSnapBodyLimit   = 48 << 20
 	replSnapEnd         = ^uint64(0)
+	// replSnapSkip frames carry no data: their length is how many bytes the
+	// agent read and found already the same here, so the console's progress
+	// moves while a large file that barely changed is compared (64 KB/s
+	// shown on P_ROD_log.ldf, 2026-12-09, counted only what was sent).
+	replSnapSkip      = ^uint64(0) - 1
+	replSnapSkipEvery = 64 << 20
 )
 
 var (
@@ -244,12 +250,36 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 	}
 	buffer := make([]byte, replSnapChunk)
 	var frame [12]byte
+	var skipped int64
+	sendSkipped := func() bool {
+		if skipped == 0 {
+			return true
+		}
+		binary.BigEndian.PutUint64(frame[:8], replSnapSkip)
+		binary.BigEndian.PutUint32(frame[8:], uint32(skipped))
+		skipped = 0
+		if _, werr := w.Write(frame[:]); werr != nil {
+			return false
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return true
+	}
 	for index := 0; ; index++ {
 		n, err := io.ReadFull(file, buffer)
 		if n > 0 {
 			sum := sha256.Sum256(buffer[:n])
 			at := index * sha256.Size
-			if at+sha256.Size > len(have) || !bytes.Equal(have[at:at+sha256.Size], sum[:]) {
+			if at+sha256.Size <= len(have) && bytes.Equal(have[at:at+sha256.Size], sum[:]) {
+				skipped += int64(n)
+				if skipped >= replSnapSkipEvery && !sendSkipped() {
+					return
+				}
+			} else {
+				if !sendSkipped() {
+					return
+				}
 				binary.BigEndian.PutUint64(frame[:8], uint64(index)*replSnapChunk)
 				binary.BigEndian.PutUint32(frame[8:], uint32(n))
 				if _, werr := w.Write(frame[:]); werr != nil {
@@ -269,6 +299,9 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 		if err != nil {
 			return // no end frame: the console sees the stream was cut
 		}
+	}
+	if !sendSkipped() {
+		return
 	}
 	binary.BigEndian.PutUint64(frame[:8], replSnapEnd)
 	binary.BigEndian.PutUint32(frame[8:], 0)
@@ -381,6 +414,13 @@ func replSnapReadStream(response *http.Response, apply func(int64, []byte) error
 		if offset == replSnapEnd {
 			return size, modified, nil
 		}
+		if offset == replSnapSkip {
+			// Read and the same here: only progress, never data.
+			if err := apply(-int64(length), nil); err != nil {
+				return 0, time.Time{}, err
+			}
+			continue
+		}
 		if length > replSnapChunk || int64(offset)+int64(length) > size || offset%replSnapChunk != 0 {
 			return 0, time.Time{}, errors.New("the agent sent a bad chunk")
 		}
@@ -466,6 +506,13 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	updated := append([]byte(nil), hashes...)
 	var sent int64
 	size, modified, err := reader.SnapFile(ctx, id, rel, hashes, func(offset int64, data []byte) error {
+		if data == nil {
+			// The agent read -offset bytes that were already the same here.
+			if progress != nil && offset < 0 {
+				progress(-offset)
+			}
+			return nil
+		}
 		if _, err := file.WriteAt(data, offset); err != nil {
 			return err
 		}

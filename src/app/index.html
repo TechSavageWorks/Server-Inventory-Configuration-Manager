@@ -15475,10 +15475,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // A job taking in a restored copy (rule 222) shows that in its row.
   function rpSeedOf(j){var t=rpState&&rpState.seed;return t&&j&&j.spec&&t.job===j.spec.id?t:null;}
   function rpSeedPct(t){return t&&t.total?Math.min(100,Math.floor((t.done||0)*100/t.total)):0;}
+  // A round that resumed an interrupted full pass (rule 213) reports its
+  // work from where it resumed; show the whole disk's progress so an update
+  // or a save never looks like a restart from 0%.
+  function rpDiskCover(d){if(!(d&&d.resumedAt>0&&d.diskSize>0&&d.workTotal>0)){return -1;}var f=Math.min(1,(d.workDone||0)/d.workTotal);return Math.min(1,(d.resumedAt+(d.diskSize-d.resumedAt)*f)/d.diskSize);}
   function rpProgressCell(j,short){
     var sk=rpSeedOf(j);if(sk&&sk.state==='running'){var ts=el('td','rp-progress'),sp=rpSeedPct(sk);if(short){var cs=el('div','dp-cell');ts.appendChild(cs);dpWork(cs,dpWorkOf('Restored copy',sk.step||'Taking in the restored copy',sp,{bits:sk.total?[formatBytesShort(sk.done||0)+' of '+formatBytesShort(sk.total)]:[]}),((j.spec&&j.spec.name)||'Job')+' restored copy');}else{ts.appendChild(rpSeedBar(sk,j));}return ts;}
     var st=j.status||{},td=el('td','rp-progress'),disks=vmArr(st.disks),chunks=0,done=0,read=0,sent=0,size=0,wt=0,wd=0;
-    disks.forEach(function(d){chunks+=d.chunks||0;done+=d.done||0;read+=d.read||0;sent+=d.sent||0;size+=d.size||0;wt+=d.workTotal||0;wd+=d.workDone||0;});
+    disks.forEach(function(d){chunks+=d.chunks||0;done+=d.done||0;read+=d.read||0;sent+=d.sent||0;size+=d.size||0;var cv=rpDiskCover(d);if(cv>=0){wt+=d.diskSize;wd+=cv*d.diskSize;}else{wt+=d.workTotal||0;wd+=d.workDone||0;}});
     var running=st.state==='syncing'||st.state==='cutting-over',first=!st.recoveryPoint||/^0001-/.test(st.recoveryPoint);
     var tone={error:'danger',paused:'',held:'','cut-over':'good'}[st.state];if(tone===undefined){tone=running?'active':(rpJobBucket(j)==='behind'?'warning':'good');}
     // A round measures the data in use when the agent reports it (3.5.32
@@ -15601,7 +15605,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var tile=function(big,label,cls){var t=el('div','mp-stat rp-tile'+(cls?' '+cls:''));t.appendChild(el('strong','',big));t.appendChild(el('span','',label));tiles.appendChild(t);};
     var hasRP=st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint),late=hasRP&&spec.rpoMinutes&&j.rpoSeconds>spec.rpoMinutes*60;
     tile(hasRP?rpAge(j.rpoSeconds)+' old':'None yet','Recovery point'+(hasRP?' · '+rpWhen(st.recoveryPoint):''),late?'warning':'');
-    var seedPct=-1;if(!rpSeeded(j)){var wd=0,wt=0;vmArr(st.disks).forEach(function(d){if(d.workTotal>0){wd+=d.workDone||0;wt+=d.workTotal;}else if(d.chunks){wd+=d.done||0;wt+=d.chunks;}});if(wt){seedPct=Math.min(99,Math.floor(wd*100/wt));}}
+    var seedPct=-1;if(!rpSeeded(j)){var wd=0,wt=0;vmArr(st.disks).forEach(function(d){var cv=rpDiskCover(d);if(cv>=0){wd+=cv*d.diskSize;wt+=d.diskSize;}else if(d.workTotal>0){wd+=d.workDone||0;wt+=d.workTotal;}else if(d.chunks){wd+=d.done||0;wt+=d.chunks;}});if(wt){seedPct=Math.min(99,Math.floor(wd*100/wt));}}
     tile(rpSeeded(j)?'Done':(seedPct>=0?seedPct+'%':'Not yet'),'First copy');
     tile(st.totalSent?formatBytesShort(st.totalSent):'0 B','Sent in all · '+formatCount(st.rounds||0)+' rounds');
     tile(st.state==='cut-over'?'Done':(spec.cutoverAt?rpWhen(spec.cutoverAt):'When you choose'),'Cutover');
@@ -15626,9 +15630,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var byData=syncing&&d.workTotal>0;
       if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
       else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
-      var dp=d.chunks?(byData?Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal)):Math.floor((d.done||0)*100/d.chunks)):-1;
+      var cover=rpDiskCover(d),dp=d.chunks?(byData?(cover>=0?Math.floor(cover*100):Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal))):Math.floor((d.done||0)*100/d.chunks)):-1;
       var state=d.error?['fail','Needs attention']:(dp<0?['','Not started']:(syncing&&dp<100?['run','Copying']:(d.verified?['ok','Verified']:['ok','Up to date'])));
-      var line=dp<0?'':(byData?formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' in use':formatBytesShort(d.sent||0)+' sent this round')+(speed?' · '+speed:'')+(left?' · '+left+(/^Working/.test(left)?'':' left'):'');
+      var line=dp<0?'':(byData?(cover>=0?'Resumed at '+formatBytesShort(d.resumedAt)+' of '+formatBytesShort(d.diskSize)+' · '+formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' left to read':formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' in use'):formatBytesShort(d.sent||0)+' sent this round')+(speed?' · '+speed:'')+(left?' · '+left+(/^Working/.test(left)?'':' left'):'');
       var card=rpCard(d.source,'Block copy','Goes to '+(d.target||'the receiver')+(d.size?' · '+formatBytesShort(d.size)+' disk':''),state,dp,line);
       if(d.error){card.appendChild(el('div','vm-note xfer-error',d.error));}
       if(dp>=0&&byData){card.appendChild(el('div','vm-note rp-card-more',formatBytesShort(d.read||0)+' checked, '+(d.written!=null?formatBytesShort(d.written)+' changed, ':'')+formatBytesShort(d.sent||0)+' sent'));}
