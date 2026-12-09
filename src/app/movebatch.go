@@ -1791,6 +1791,18 @@ func (r *mbRunner) Sweep() {
 		item.VM.LastAttempt, item.VM.SyncNow, item.VM.Error, item.VM.Waiting = now.UTC(), false, "", ""
 		r.live[item.Plan.ID+"|"+item.VM.ID] = &mbLive{Started: now, Cutover: item.Cutover, Disks: map[string]vmCopyProgress{}}
 	}
+	// Each copy round's cancel is registered under the same lock that
+	// counts it running, so a pause or Stop copies that sees the round
+	// can always stop it.
+	roundCtx := make([]context.Context, len(work))
+	for i, item := range work {
+		roundCtx[i] = contexts[item.Plan.ID]
+		if !item.Cutover {
+			var cancel context.CancelFunc
+			roundCtx[i], cancel = context.WithCancel(roundCtx[i])
+			r.roundsMap()[item.Plan.ID+"|"+item.VM.ID] = cancel
+		}
+	}
 	r.saveLocked()
 	var claim mbClaim
 	if update {
@@ -1802,15 +1814,8 @@ func (r *mbRunner) Sweep() {
 	}
 
 	var wait sync.WaitGroup
-	for _, item := range work {
-		ctx := contexts[item.Plan.ID]
-		if !item.Cutover {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithCancel(ctx)
-			r.mu.Lock()
-			r.roundsMap()[item.Plan.ID+"|"+item.VM.ID] = cancel
-			r.mu.Unlock()
-		}
+	for i, item := range work {
+		ctx := roundCtx[i]
 		wait.Add(1)
 		go func(item mbWork, ctx context.Context) {
 			defer wait.Done()

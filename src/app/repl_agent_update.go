@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"net"
 	"strings"
 	"time"
 )
@@ -23,6 +25,119 @@ type replAgentUpdateState struct {
 	// Errors and Running are shown on the agent's row.
 	Errors  map[string]string `json:"errors,omitempty"`
 	Running string            `json:"running,omitempty"`
+	// Waiting holds updates asked for by hand while a job of that agent
+	// copied (James, 2026-12-09: a manual Update agent restarted C:'s
+	// round). They run once the round ends, with the account given then.
+	Waiting map[string]replDeferredUpdate `json:"waiting,omitempty"`
+}
+
+// replDeferredUpdate is one update that waits for a round to end. The
+// password stays in memory only and never reaches the page.
+type replDeferredUpdate struct {
+	Host     string    `json:"host"`
+	User     string    `json:"user,omitempty"`
+	Password string    `json:"-"`
+	Port     int       `json:"port"`
+	At       time.Time `json:"at"`
+}
+
+// replAgentCopying reports whether an agent that answers has a job copying
+// or cutting over now, so restarting it would end that round.
+func replAgentCopying(row replAgentRow) bool {
+	if !row.Live.Reachable {
+		return false
+	}
+	for _, job := range row.Live.Jobs {
+		if job.Status.State == replStateSyncing || job.Status.State == replStateCutover {
+			return true
+		}
+	}
+	return false
+}
+
+// replAgentForHost finds the agent row a typed server name or address
+// names (address, full name or short name, any case). Customers' servers
+// share short names such as DC01, so a name match is taken only when the
+// domains do not differ and, when more than one agent has that name, the
+// typed name resolves to an address the agent's address resolves to too
+// (as pairing does, replSameAgentHost).
+func replAgentForHost(ctx context.Context, rows []replAgentRow, host string, lookup func(context.Context, string) ([]string, error)) (replAgentRow, bool) {
+	want := strings.ToLower(strings.TrimSpace(host))
+	if want == "" {
+		return replAgentRow{}, false
+	}
+	split := func(name string) (string, string) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if net.ParseIP(name) != nil {
+			return name, ""
+		}
+		if dot := strings.IndexByte(name, '.'); dot > 0 {
+			return name[:dot], name[dot+1:]
+		}
+		return name, ""
+	}
+	for _, row := range rows {
+		if strings.EqualFold(replAgentHost(row.Address), want) {
+			return row, true
+		}
+	}
+	if net.ParseIP(want) != nil {
+		return replAgentRow{}, false
+	}
+	wantShort, wantDomain := split(want)
+	var found []replAgentRow
+	for _, row := range rows {
+		matched := false
+		for _, name := range []string{replAgentHost(row.Address), row.Name} {
+			short, domain := split(name)
+			if short != wantShort || net.ParseIP(short) != nil {
+				continue
+			}
+			if domain != "" && wantDomain != "" && domain != wantDomain {
+				continue
+			}
+			matched = true
+		}
+		if matched {
+			found = append(found, row)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], true
+	}
+	if lookup == nil {
+		return replAgentRow{}, false
+	}
+	var confirmed []replAgentRow
+	for _, row := range found {
+		if replSameAgentHost(ctx, row.Address, want, lookup) {
+			confirmed = append(confirmed, row)
+		}
+	}
+	if len(confirmed) == 1 {
+		return confirmed[0], true
+	}
+	return replAgentRow{}, false
+}
+
+// replDeferredReady picks a waiting update whose agent no longer copies.
+// Waiting updates of agents that are gone are dropped.
+func replDeferredReady(rows []replAgentRow, waiting map[string]replDeferredUpdate) (string, bool) {
+	byID := map[string]replAgentRow{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	for id := range waiting {
+		row, ok := byID[id]
+		if !ok {
+			delete(waiting, id)
+			continue
+		}
+		if row.Live.Reachable && !replAgentCopying(row) {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // replAgentOlder reports whether an agent of version has an update in this
