@@ -21,6 +21,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
 - [Command line](#command-line)
+- [REST API and PowerShell](#rest-api-and-powershell)
 - [Updates and settings](#updates-and-settings)
 - [Development notes](#development-notes)
 
@@ -560,6 +561,7 @@ For every other way of moving (P2V, V2P, disk conversions, file shares, restores
 <img src="images/alerts.png" alt="Alerts with an e-mail and a Teams channel, quiet hours and a rule" width="900">
 
 - **Events:** a job or copy failed (agent replication, a migration plan's round, Move VMs, a conversion, a restore or a file share step), a copy older than its RPO, a cutover done or failed, a test ready, a failed check after a Hyper-V build, an agent that has not answered for the set minutes, and optionally a problem cleared. Only changes are sent: nothing that was already so when alerts were turned on, and the same alert is not repeated within the minutes you set.
+- **SNMP traps:** SNMPv2c with a community, or SNMPv3 signed with SHA or SHA-256 and encrypted with AES-128, to your monitoring server's port (162 unless you change it). **Save MIB file** gives your manager `SERVER-INVENTORY-MIGRATION-MIB`, also in `docs/snmp/`.
 - **Channels:** e-mail over SMTP (STARTTLS, TLS, or an internal relay without sign-in), a Microsoft Teams webhook (Workflows or the older incoming webhook, sent as an Adaptive Card), a Slack incoming webhook, or any webhook that takes JSON, with an optional header and an HMAC-SHA256 signature (`X-SIMM-Timestamp` and `X-SIMM-Signature`).
 - **E-mail sign-in:** a password or app password (Gmail needs an app password; Microsoft 365 needs SMTP AUTH turned on for the mailbox), or **Sign in with Microsoft** or **Sign in with Google** using your own app registration: the page shows the redirect address to register, the sign-in opens in your browser, and only the refresh token is kept.
 - **Rules:** each rule ticks events and channels, and can be limited to some migration plans or to servers, VMs and plans whose name contains a customer name or prefix.
@@ -598,6 +600,24 @@ Scripts and schedulers can drive migration plans while the application is open f
 ```
 
 `--confirm` takes the plan's name wherever the window asks you to confirm. A password is never taken on the command line: `--password-stdin` reads it from standard input for one sign-in. Exit codes: 0 done, 1 refused or failed, 2 wrong command line, 3 the application is not open, 4 no such plan or VM, 5 the verification found differences.
+
+## REST API and PowerShell
+
+**Help > Settings > Automation** lets monitoring tools and scripts read and drive the same jobs and plans the window shows.
+
+- **API keys:** **Make a key** shows the key once; copy it then. A key is read only (status, servers, plans, jobs) or can also operate (sync, test, end test, verify, failover, cutover, pause, resume). Only a hash of each key is kept, and **Remove** turns one off at once.
+- **REST API:** `/api/v1` on this computer. Turn on **Listen over HTTPS** for this computer only or for the network (port 47443 unless you change it); it uses its own certificate, whose SHA-256 thumbprint is shown to pin. Send the key as `Authorization: Bearer <key>`. `/api/v1/openapi.json` describes every call. Test, failover and cutover need `confirm` with the plan's name or the job's server, as the window asks.
+- **PowerShell module:** **Install for me** puts the `MigrationManager` module in your PowerShell modules folder (Windows PowerShell 3.0 or later, so Windows Server 2012 too); **Save to a folder…** puts it anywhere. It is signed and talks only to the REST API.
+
+```powershell
+Connect-MigrationManager                     # this computer, while the application is open
+Connect-MigrationManager -ComputerName ADMIN01 -ApiKey $key -Thumbprint 9F2C...
+Get-MigrationManagerStatus
+Get-MigrationManagerPlan -Name 'Wave 1'
+Start-MigrationManagerSync -Plan 'Wave 1'
+Start-MigrationManagerCutover -Plan 'Wave 1' -VM APP01 -Confirmation 'Wave 1' -At (Get-Date '22:00')
+Start-MigrationManagerFailover -Job FS01 -Confirmation FS01
+```
 
 ## Updates and settings
 
