@@ -87,3 +87,19 @@ func robocopyLog(paths ...string) string {
 	}
 	return out
 }
+
+func TestShadowCopyOfInUseFilesReportsItsProgress(t *testing.T) {
+	source, dest, cache := t.TempDir(), t.TempDir(), t.TempDir()
+	data := bytes.Repeat([]byte("x"), 2*replSnapChunk+7)
+	os.WriteFile(filepath.Join(source, "a.mdf"), data, 0600)
+	os.WriteFile(filepath.Join(source, "b.ldf"), data[:10], 0600)
+	var seen []vsSnapProgress
+	result := vsSnapCopyProgress(context.Background(), &snapFake{root: source}, "D", dest, cache, []string{"a.mdf", "b.ldf"}, func(string) {}, func(p vsSnapProgress) { seen = append(seen, p) })
+	if len(result.Copied) != 2 || len(seen) < 2 {
+		t.Fatalf("copied %v, progress %+v", result.Copied, seen)
+	}
+	last := seen[len(seen)-1]
+	if seen[0].File != 1 || seen[0].Files != 2 || last.File != 2 || last.Name != "b.ldf" || last.Sent > int64(len(data))+10 || last.Sent < int64(len(data)) {
+		t.Fatalf("progress = %+v", seen)
+	}
+}

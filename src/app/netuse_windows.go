@@ -3,6 +3,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"time"
@@ -54,7 +56,17 @@ func (a *application) handleNetUse(response http.ResponseWriter, request *http.R
 		return
 	}
 	now := time.Now().UTC()
+	// A failure inside Windows' counters must still answer, so the panel
+	// says why instead of a dropped request.
+	defer func() {
+		if r := recover(); r != nil {
+			writeJSON(response, http.StatusOK, netUseMeter.Fail(now, fmt.Errorf("Windows' network counters failed: %v", r)))
+		}
+	}()
 	counters, err := nuReadCounters()
+	if err == nil && len(counters) == 0 {
+		err = errors.New("Windows listed no connected network adapter with a link speed.")
+	}
 	if err != nil {
 		writeJSON(response, http.StatusOK, netUseMeter.Fail(now, err))
 		return

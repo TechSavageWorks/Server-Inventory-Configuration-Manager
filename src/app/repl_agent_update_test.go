@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,5 +66,27 @@ func TestPairingTheSameComputerAgainKeepsItsRecord(t *testing.T) {
 	unnamed := &replAgentRecord{Name: "10.0.0.5:44390", OS: "windows", Address: "10.0.0.5:44390"}
 	if replSameAgentComputer(unnamed, &replAgentRecord{Name: "10.0.0.5:44390", OS: "windows", Address: "10.0.0.6:44390"}) {
 		t.Fatal("a record named by its address is matched by address only")
+	}
+}
+
+func TestPairingANamesakeOnAnotherComputerAddsANewRecord(t *testing.T) {
+	lookup := func(_ context.Context, host string) ([]string, error) {
+		switch strings.ToLower(host) {
+		case "pcrodbrocnew.pcrod.mass":
+			return []string{"172.16.2.20"}, nil
+		case "dc01.customer-b.local":
+			return []string{"10.9.0.4"}, nil
+		}
+		return nil, errors.New("not found")
+	}
+	ctx := context.Background()
+	if !replSameAgentHost(ctx, "172.16.2.20:44390", "pcrodbrocnew.pcrod.mass:44390", lookup) {
+		t.Fatal("the same computer by its DNS name must match its address")
+	}
+	if replSameAgentHost(ctx, "10.1.0.4:44390", "dc01.customer-b.local:44390", lookup) {
+		t.Fatal("another customer's DC01 must not replace this one")
+	}
+	if replSameAgentHost(ctx, "10.1.0.4:44390", "unknown:44390", lookup) {
+		t.Fatal("a name that does not resolve proves nothing")
 	}
 }
