@@ -33,7 +33,7 @@ func TestLinuxFixupScriptQuotesAndChecksEveryValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"\tSIMM_MODE='fixup'\n", "\tSIMM_NICS='00:50:56:aa:bb:cc||192.0.2.20/24|192.0.2.1|192.0.2.53|corp.example.com'\n", "\tSIMM_REMOVE_TOOLS='1'\n", "\tSIMM_INSTALL_DAEMONS='0'\n", "if [ \"${SIMM_INNER:-0}\" != 1 ]; then\n"} {
+	for _, want := range []string{"\tSIMM_MODE='fixup'\n", "\tSIMM_NICS='00:50:56:aa:bb:cc||192.0.2.20/24|192.0.2.1|192.0.2.53|corp.example.com|||'\n", "\tSIMM_REMOVE_TOOLS='1'\n", "\tSIMM_INSTALL_DAEMONS='0'\n", "if [ \"${SIMM_INNER:-0}\" != 1 ]; then\n"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script lacks %q", want)
 		}
