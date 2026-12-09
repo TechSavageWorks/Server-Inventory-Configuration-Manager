@@ -29,6 +29,11 @@ type lcWindowsOps struct {
 	plan   *vsPlan
 }
 
+// DNS changes the job's DNS records at the cutover (rule 223).
+func (o *lcWindowsOps) DNS() (string, string) {
+	return o.a.jdAtCutover(o.agent, o.job, "")
+}
+
 func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 	jobs, err := o.client.Jobs(ctx)
 	if err != nil {
@@ -162,17 +167,9 @@ func (o *lcWindowsOps) Prepare() error {
 	if err != nil {
 		return err
 	}
-	name := ""
-	for _, c := range copies {
-		if c.Job == o.job && strings.EqualFold(lcExt(c.Name), ".vhdx") {
-			if name != "" {
-				return errors.New("the job has more than one copy; a server with more than one system disk is not supported yet")
-			}
-			name = c.Name
-		}
-	}
-	if name == "" {
-		return errors.New("the job's copy is not in this computer's receive folder")
+	name, m := bhJobCopy(copies, o.job)
+	if m != nil {
+		return errors.New(m.Text())
 	}
 	if status, m := o.a.bhStartPrepare(name); m != nil {
 		_ = status
@@ -231,6 +228,11 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan) error {
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
+	}
+	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
+		copied := *plan
+		copied.DNS = true
+		plan = &copied
 	}
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err

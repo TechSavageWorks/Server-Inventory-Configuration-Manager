@@ -127,7 +127,7 @@ async function fixture(browser,old=false){
  const dcCalls=[];
  const dcFix=dcFixture();
  const sqlFix=sqlFixture();
- const boothere={record:null,last:null}; const volsync={plan:null,running:false};
+ const boothere={record:null,last:null}; const volsync={plan:null,running:false}; const jobDns={};
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
@@ -462,6 +462,16 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}send(200,{ok:true,computer:data.computer.toUpperCase(),address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:data.folder||'C:\\Received',thumbprint:'AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899',code:'ABCDEFGHJKLMNPQRSTUV'});return;}
+   if(action==='jobdns'){const k=(req.method==='GET'?url.searchParams.get('agent')+'|'+url.searchParams.get('job'):data.agent+'|'+data.job);const e=jobDns[k]||{agent:k.split('|')[0],job:k.split('|')[1],settings:{auto:true},status:{}};
+    if(req.method==='GET'){send(200,{ok:true,entry:e});return;}
+    if(data.action==='save'){e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
+    if(data.action==='preview'){e.status.preview={key:k,fqdn:'app01.example.com',old:'192.0.2.15',new:'10.20.0.15',changes:[{op:'add',type:'A',zone:'example.com',name:'app01',data:'10.20.0.15'},{op:'remove',type:'A',zone:'example.com',name:'app01',data:'192.0.2.15'}],notes:['No reverse zone holds 10.20.0.15, so no PTR record is added for it.'],hash:'h1'};send(200,{ok:true,entry:e});return;}
+    if(data.confirm!=='APP01'){send(400,{ok:false,error:'Confirm with the job\'s name, APP01.'});return;}
+    if(data.action==='approve'){e.settings.approved=data.hash;send(200,{ok:true,entry:e});return;}
+    if(data.action==='apply'){e.status=Object.assign(e.status,{state:'done',message:'Add A app01 to 10.20.0.15; remove A app01 to 192.0.2.15.',record:'C:\\x-dns.json',undone:false});send(200,{ok:true,entry:e});return;}
+    if(data.action==='undo'){e.status=Object.assign(e.status,{undone:true,state:'done',message:'Old records put back.'});send(200,{ok:true,entry:e});return;}
+    send(400,{error:'unknown'});return;}
+   if(action==='dryrun'){if(!(data.disks||[]).length){send(400,{ok:false,error:'Choose the disks to replicate first.'});return;}send(200,{ok:true,dryRun:{vms:data.disks.map(id=>({id,name:'Disk '+id,usedBytes:64424509440,seedSeconds:3600,changePerDay:1932735283,syncSeconds:20,cutoverSeconds:300})),rate:104857600,rateMeasured:false,limitMbps:data.throttle.limitMbps,concurrency:1,seedBytes:64424509440*data.disks.length,seedSeconds:3600*data.disks.length,syncBytesPerDay:1932735283*data.disks.length,syncMbps:0.4,longestCutover:420,copyNeed:68719476736,copyFree:-1,copyOk:true,datastores:[],assumptions:['The server is taken to change 3% of its used data a day; its first rounds replace that with what changed.'],warnings:[]}});return;}
    if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
@@ -567,6 +577,7 @@ async function fixture(browser,old=false){
    if(data.action==='placement'&&plans.placement){send(200,{ok:true,placement:plans.placement});return;}
    if(data.action==='sync'){send(200,{ok:true,sync:plans.syncAnswer||{queued:(data.vmIds&&data.vmIds.length)||1}});return;}
    if(data.action==='create'){plans.plans.push({id:'p1',name:data.name,server:'vc01.example.com',paused:false,settings:data.settings,throttle:'no limit',summary:{total:data.vmIds.length,waiting:data.vmIds.length,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:data.vmIds.map(id=>({id,name:id.replace('vm-','').toUpperCase(),wave:0,state:'waiting',seeded:false,failures:0}))});send(200,{ok:true,id:'p1'});return;}
+   if(data.action==='bootOrder'){const bp=plans.plans.find(x=>x.id===data.id);if(bp){bp.settings=Object.assign({},bp.settings,{bootOrder:data.bootOrder&&data.bootOrder.groups.length?data.bootOrder:null});}}
    if(plans.answers&&plans.answers[data.action]){send(200,plans.answers[data.action]);return;}
    send(200,{ok:true});return;
   }
@@ -2136,6 +2147,50 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Menu bar items that are off say why too.
   await f.page.locator('#mbToolsButton').click();const cons=f.page.locator('#mbConsoles');
   await f.page.waitForFunction(()=>/No console is open/.test(document.querySelector('#mbConsoles').title));assert(await cons.isDisabled(),'Consoles is off');await f.page.keyboard.press('Escape');
+ }finally{await f.close();}});
+ await check('Migration plans: a boot order cuts over or tests the VMs group by group, and a run on hold offers Retry, Continue and Stop',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  const vm=(id,name,wave,o)=>Object.assign({id,name,wave,state:'ready',seeded:true,failures:0,lastSync:now},o);
+  const vms=[vm('vm-web01','WEB01',2),vm('vm-sql01','SQL01',1,{roles:['sql'],found:[{role:'sql',evidence:'MSSQLSERVER running'}]}),vm('vm-dc01','DC01',1,{roles:['dc'],found:[{role:'dc',evidence:'Domain controller'}]})];
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{fixUp:true,startVMs:true},throttle:'no limit',summary:{total:3,waiting:0,copying:0,ready:3,testing:0,scheduled:0,done:0,failed:0},vms}];
+  f.plans.answers={bootSuggest:{ok:true,bootOrder:{groups:[{name:'Domain controllers',vms:['vm-dc01'],wait:'checks',delayMinutes:1},{name:'SQL Server',vms:['vm-sql01'],wait:'checks'},{name:'Wave 2',vms:['vm-web01'],wait:'fixedup'}]}}};
+  await vmwareConnected(f);await goTool(f,'plans');await f.page.waitForFunction(()=>document.querySelectorAll('#mpRows tr[data-dp-id]').length===3,null,{timeout:15000});
+  await f.page.locator('#mpBootButton').click();await f.page.locator('#boDialog').waitFor();
+  assert((await f.page.locator('#boGroups').textContent()).includes('No groups yet'),'a plan without a boot order says so');
+  assert(await f.page.locator('#boRun').isDisabled(),'nothing runs before a boot order is saved');
+  await f.page.locator('#boSuggest').click();await f.page.waitForSelector('[data-bo-group="2"]');
+  assert.deepEqual(await f.page.locator('[data-bo-name]').evaluateAll(l=>l.map(x=>x.value)),['Domain controllers','SQL Server','Wave 2']);
+  assert(await f.page.locator('[data-bo-group="0"] [data-role="dc"]').count(),'group VMs show their role badges');
+  assert.equal(await f.page.locator('[data-bo-wait="2"]').inputValue(),'fixedup');
+  // Groups move by their grip with the keyboard (rule 171).
+  await f.page.locator('[data-bo-group="2"] .ro-handle').focus();await f.page.keyboard.press('Home');
+  assert.deepEqual(await f.page.locator('[data-bo-name]').evaluateAll(l=>l.map(x=>x.value)),['Wave 2','Domain controllers','SQL Server'],'Home moves a group to the top');
+  await f.page.locator('[data-bo-group="0"] .ro-handle').focus();await f.page.keyboard.press('End');
+  await f.page.locator('[data-bo-delay="2"]').fill('5');
+  // A poll while the person is in a group field keeps the field and its focus.
+  await f.page.locator('[data-bo-name="1"]').focus();await f.page.waitForTimeout(3600);
+  assert(await f.page.evaluate(()=>document.activeElement&&document.activeElement.getAttribute('data-bo-name')==='1'),'a poll took the focus out of the group name');
+  await f.page.locator('#boSave').click();await f.page.waitForFunction(()=>document.querySelector('#boStatus').textContent==='Saved.');
+  const saved=f.planCalls.filter(c=>c.body.action==='bootOrder').at(-1).body;
+  assert.deepEqual(saved.bootOrder.groups.map(g=>g.name),['Domain controllers','SQL Server','Wave 2']);assert.equal(saved.bootOrder.groups[2].delayMinutes,5);
+  await f.page.locator('#boConfirm').fill('Wave 1');await f.page.waitForFunction(()=>!document.querySelector('#boRun').disabled,null,{timeout:10000});
+  await f.page.locator('#boRun').click();await f.page.waitForFunction(()=>!document.querySelector('#boDialog').open);
+  const run=f.planCalls.filter(c=>c.body.action==='bootRun').at(-1).body;assert.equal(run.mode,'cutover');assert.equal(run.confirm,'Wave 1');
+  assert.equal(await f.page.locator('#mpBootButton').textContent(),'Boot order (3 groups)…');
+  // The run waits on SQL Server's checks: the strip says so and offers Retry, Continue and Stop.
+  f.plans.bootRuns=[{planId:'p1',planName:'Wave 1',mode:'cutover',state:'hold',started:now,group:1,message:'SQL Server did not finish: SQL01 role checks failed: SQL Server did not start. Retry the group, continue with the next one, or stop.',
+   groups:[{name:'Domain controllers',wait:'checks',state:'done',vms:[{id:'vm-dc01',name:'DC01',state:'ready',asked:true}]},{name:'SQL Server',wait:'checks',state:'waiting',vms:[{id:'vm-sql01',name:'SQL01',state:'failed',why:'role checks failed',asked:true}]},{name:'Wave 2',wait:'fixedup',state:'pending',vms:[{id:'vm-web01',name:'WEB01',state:'pending'}]}]}];
+  await f.page.locator('#mpSyncAll').click();await f.page.waitForSelector('#mpBootStrip[data-bo-run="hold"]');
+  const strip=await f.page.locator('#mpBootStrip').textContent();
+  assert(strip.includes('On hold')&&strip.includes('Group 2 of 3: SQL Server')&&strip.includes('SQL01 role checks failed'),strip);
+  await f.page.locator('#mpBootStrip [data-bo-retry]').click();await f.page.waitForFunction(()=>true);
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='bootRetry');i++){await f.page.waitForTimeout(50);}
+  assert(f.planCalls.some(c=>c.body.action==='bootRetry'&&c.body.id==='p1'),'Retry asks the plan');
+  await layoutAt(f,'Migration plans boot order strip');
+  await f.page.locator('#mpBootStrip [data-bo-show]').click();await f.page.locator('#boDialog').waitFor();
+  assert.equal(await f.page.locator('[data-bo-group="1"] .bo-vm-state').textContent(),'Failed','the window shows each VM\'s state in the run');
+  assert(await f.page.locator('#boRun').isDisabled(),'a second run does not start while one is on hold');
+  await layoutAt(f,'Boot order window');
  }finally{await f.close();}});
  await check('Right-click menus on list rows run the row\'s own actions, grey out what does not apply, and the menu bar and icon toolbar reach every tool',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();
@@ -5307,6 +5362,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(f.replCalls.filter(c=>c.action==='push').length,0);
   assert((await f.page.locator('#rpAlerts').textContent()).includes('FILE01 is behind'));assert.equal(await f.page.locator('#replicationTabBadge').textContent(),'1 alert');
   await f.page.locator('[data-rp-new="ag1"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  // The estimate before the job starts (rule 222) opens in its own window and reads only.
+  await f.page.locator('#rdOpen').click();await f.page.waitForFunction(()=>document.querySelector('#rdDialog').open&&document.querySelector('#rdBox .dr-tiles'));
+  assert((await f.page.locator('#rdBox').textContent()).includes('Needed in the receiver'),'the estimate speaks of disks and the receiver');
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='dryrun').map(c=>c.body.disks),[['0','1']]);
+  await f.page.locator('#rdDone').click();
   assert.equal(await f.page.locator('[data-rp-target="0"]').inputValue(),'APP01-disk0.vhdx');assert((await f.page.locator('#rpJobDisks').textContent()).includes('(spanned)'));
   await f.page.locator('#rpRecvAddress').fill('192.0.2.50');await f.page.locator('#rpRecvThumbprint').fill('3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e');await f.page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
   await f.page.locator('#rpRecvCheck').click();await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="1"]').tagName==='SELECT');
@@ -5327,6 +5387,21 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#rpEditor').isHidden());assert.equal(await f.page.locator('#rpRecvCode').inputValue(),'','the pairing code is cleared');
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Every 5 minutes'));
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
+  // DNS at cutover (rule 222): saved, read from the DNS server, approved by the job's name, made and put back.
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('DNS at cutover'));
+  await viaTask(f,'#jdOpen');await f.page.waitForFunction(()=>document.querySelector('#jdDialog').open);
+  await f.page.waitForFunction(()=>document.querySelector('#jdHost').value==='app01');
+  assert(await f.page.locator('#jdServer').isDisabled(),'the fields wait for DNS changes to be turned on');
+  await f.page.locator('#jdEnabled').check();await f.page.locator('#jdServer').fill('dc01.example.com');await f.page.locator('#jdZone').fill('example.com');await f.page.locator('#jdNew').fill('10.20.0.15 255.255.255.0');
+  await f.page.locator('#jdSave').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Remove A app01'));
+  assert(await f.page.locator('#jdApprove').isDisabled(),'approval needs the job name');
+  await f.page.locator('#jdTyped').fill('APP01');await f.page.locator('#jdApprove').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Approved'));
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='approve').map(c=>c.body),[{action:'approve',hash:'h1',confirm:'APP01',agent:'ag1',job:'a1b2c3d4e5f60718'}]);
+  await f.page.locator('#jdApply').click();await f.page.waitForFunction(()=>!document.querySelector('#jdUndo').disabled);
+  await f.page.locator('#jdUndo').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Old records put back'));
+  assert.deepEqual(await inlineActionForms(f.page),[],'DNS options open in their own window');
+  await f.page.locator('#jdClose').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Moves app01'));
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options open in their own window');
   assert(await f.page.locator('#rpCutover').isDisabled(),'cutover needs the typed name');
   assert(await f.page.locator('#rpFinishByHand').isDisabled(),'finishing by hand needs the typed name');
