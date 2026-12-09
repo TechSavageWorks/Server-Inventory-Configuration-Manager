@@ -62,6 +62,10 @@ type rvRecord struct {
 	Receiver   string `json:"receiver,omitempty"`
 	ReverseJob string `json:"reverseJob,omitempty"`
 	Message    string `json:"message,omitempty"`
+	// ReceiverGone is set when Finish could not reach the failback media's
+	// receiver: the page then offers Finish with the operator's confirmation
+	// that the original already started from its own disks.
+	ReceiverGone bool `json:"receiverGone,omitempty"`
 }
 
 // rvView is what the page sees: no secret.
@@ -489,4 +493,23 @@ func rvNewID() string {
 // rvMediaKeptText says the failback media is still on disk and what to do.
 func rvMediaKeptText(path string, err error) string {
 	return "The failback media " + path + " could not be deleted (" + err.Error() + "). It holds the receiver's key and pairing code: eject it from the server or VM that has it attached, then choose Delete the failback media."
+}
+
+// errRVReceiverGone is Finish finding no failback receiver on the original.
+var errRVReceiverGone = errors.New("the failback media on the original does not answer, so it was not asked to restart.")
+
+// rvUnreachedFinish decides Finish when the original's receiver does not
+// answer: the protection is kept (its identity and media too) unless the
+// operator confirmed that the original already started from its own disks,
+// because a receiver that only lost its network would leave the original in
+// Windows PE with no way to ask it again.
+func rvUnreachedFinish(startedOwn bool) error {
+	if startedOwn {
+		return nil
+	}
+	return errRVReceiverGone
+}
+
+func rvReceiverGoneText(receiver string) string {
+	return "The failback media at " + receiver + " does not answer, so the original was not asked to restart and nothing was closed. If the original is still on the failback media, check its network and choose Finish again. If it already started from its own disks, choose Finish: the original already started."
 }

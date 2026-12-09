@@ -366,3 +366,21 @@ func TestKeptFailbackMediaSaysWhatToDo(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishKeepsTheProtectionWhenTheOriginalsReceiverDoesNotAnswer(t *testing.T) {
+	if err := rvUnreachedFinish(false); !errors.Is(err, errRVReceiverGone) {
+		t.Fatalf("unreachable receiver without confirmation = %v, want errRVReceiverGone", err)
+	}
+	if err := rvUnreachedFinish(true); err != nil {
+		t.Fatalf("confirmed the original already started = %v, want nil", err)
+	}
+	text := rvReceiverGoneText("192.0.2.40:44379")
+	for _, want := range []string{"192.0.2.40:44379", "nothing was closed", "already started"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("message %q lacks %q", text, want)
+		}
+	}
+	if v := (rvRecord{ReceiverGone: true, Sealed: []byte{1}}).view(); !v.ReceiverGone || !v.Sealed || v.rvRecord.Sealed != nil {
+		t.Fatalf("view = %+v", v)
+	}
+}

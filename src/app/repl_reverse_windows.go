@@ -78,6 +78,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		Target  string   `json:"target"`  // what the original server is: physical, hyperv, scale, nutanix, proxmox
 		Drivers []string `json:"drivers"` // driver folders for its Windows PE
 		Confirm string   `json:"confirm"` // finish: the new machine's name, confirming it is off
+	// StartedOwn is the operator's separate confirmation that the original
+	// already started from its own disks (Finish with its receiver gone).
+	StartedOwn bool `json:"startedOwn"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -266,7 +269,13 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				a.replFail(response, http.StatusConflict, why)
 				return
 			}
-			if err := a.rvRestartOriginal(ctx, record); err != nil {
+			if err := a.rvRestartOriginal(ctx, record, input.StartedOwn); err != nil {
+				if errors.Is(err, errRVReceiverGone) {
+					record.ReceiverGone = true
+					store.Put(record)
+					a.replFail(response, http.StatusConflict, rvReceiverGoneText(record.Receiver))
+					return
+				}
 				a.replFail(response, http.StatusConflict, "The original server did not restart into its own disks: "+err.Error()+" Start it from its own disks, then choose Finish again.")
 				return
 			}
@@ -439,9 +448,10 @@ func (a *application) rvFindReceiver(ctx context.Context, thumbprint, typed stri
 }
 
 // rvRestartOriginal asks the failback media's receiver on the original to
-// restart into its own disks. A receiver that no longer answers was already
-// restarted (or started from its disks by hand), which is what Finish needs.
-func (a *application) rvRestartOriginal(ctx context.Context, record rvRecord) error {
+// restart into its own disks. A receiver that does not answer may only have
+// lost its network, so Finish stops (rvUnreachedFinish) unless the operator
+// confirmed that the original already started from its own disks.
+func (a *application) rvRestartOriginal(ctx context.Context, record rvRecord, startedOwn bool) error {
 	if record.Receiver == "" || len(record.Sealed) == 0 {
 		return nil
 	}
@@ -456,7 +466,11 @@ func (a *application) rvRestartOriginal(ctx context.Context, record rvRecord) er
 	call, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, _, err := vmReceiverDescribe(call, record.Receiver, identity.Thumbprint, identity.Code); err != nil {
-		a.rvLog(record.ID, "The failback media's receiver at "+record.Receiver+" does not answer, so the original is not running it any more.")
+		if why := rvUnreachedFinish(startedOwn); why != nil {
+			a.rvLog(record.ID, "The failback media's receiver at "+record.Receiver+" does not answer; Finish waits.")
+			return why
+		}
+		a.rvLog(record.ID, "The failback media's receiver at "+record.Receiver+" does not answer; the operator confirmed the original already started from its own disks.")
 		return nil
 	}
 	if err := vmReceiverRestart(call, record.Receiver, identity.Thumbprint, identity.Code); err != nil {
