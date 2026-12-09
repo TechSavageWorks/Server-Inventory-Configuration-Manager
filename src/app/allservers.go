@@ -230,7 +230,7 @@ type asInput struct {
 	Customers customerTags
 	// Groups is which plan each agent job joined (plangroups.go).
 	Groups planGroupFile
-	Now       time.Time
+	Now    time.Time
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
