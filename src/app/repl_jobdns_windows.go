@@ -111,6 +111,8 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 		os.WriteFile(file, data, 0600)
 		if hyperVID != "" {
 			a.cxAttachRollback(hyperVID, label, file)
+		} else {
+			a.jdAttachRollback(agent, job, file)
 		}
 	}
 	lines := []string{}
@@ -147,6 +149,12 @@ func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) 
 	if entry == nil || !entry.Settings.Enabled {
 		return cxSkipped, "DNS changes are off for this job."
 	}
+	if !a.beginCriticalOperation() {
+		message := "DNS was not changed: an update is being installed. Make the changes now once it has restarted."
+		store.Change(agent, job, func(s *jdStatus) { s.State, s.Message, s.At = cxWaiting, message, time.Now().UTC() })
+		return cxWaiting, message
+	}
+	defer a.endCriticalOperation()
 	_, preview, err := a.jdPreview(agent, job)
 	if err != nil {
 		message := "DNS was not changed: " + err.Error() + "."
@@ -403,6 +411,34 @@ func (a *application) handleReplDryRun(response http.ResponseWriter, request *ht
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "dryRun": result})
+}
+
+// jdAttachRollback puts a DNS record file on the newest rollback record of
+// the job's production VM, so Roll back puts the old records back also when
+// the changes were made by hand after the cutover.
+func (a *application) jdAttachRollback(agent, job, file string) {
+	a.mu.Lock()
+	store := a.rbStoreLocked()
+	a.mu.Unlock()
+	list, err := store.List()
+	if err != nil {
+		return
+	}
+	var newest *rbRecord
+	for index := range list {
+		r := &list[index]
+		if r.Method == rbMethodCopies && strings.EqualFold(r.Source.Agent, agent) && strings.EqualFold(r.Source.Job, job) {
+			if newest == nil || r.CutoverAt.After(newest.CutoverAt) {
+				newest = r
+			}
+		}
+	}
+	if newest == nil {
+		return
+	}
+	if _, err := store.Update(newest.ID, func(r *rbRecord) error { r.DNSRecord = file; return nil }); err == nil {
+		a.rbRefresh()
+	}
 }
 
 // startJobDNSWatch changes the DNS of jobs that cut over onto a new

@@ -212,9 +212,20 @@ func TestJobEstimateUsesUsedDataCompressionAndLimits(t *testing.T) {
 		t.Fatalf("cutover %d", r.LongestCutover)
 	}
 	// Measured history wins over assumptions.
-	h := rdHistoryFrom([]replJobView{{Spec: replJobSpec{Compress: true, IntervalMinutes: 60}, Status: replJobStatus{Rounds: 5, InitialCopyAt: time.Now(), LastDuration: 600, LastRead: 6 << 30, LastSent: 3 << 30, Disks: []replDiskStatus{{Size: 600 << 30}}}}})
+	h := rdHistoryFrom([]replJobView{{Spec: replJobSpec{Compress: true, IntervalMinutes: 60}, Status: replJobStatus{Rounds: 5, InitialCopyAt: time.Now(), LastDuration: 600, LastRead: 6 << 30, LastSent: 3 << 30, Disks: []replDiskStatus{{Size: 600 << 30, Changed: 1024, Sent: 3 << 30}}}}})
 	if len(h.rates) != 1 || len(h.ratios) != 1 || len(h.change) != 1 {
 		t.Fatalf("history %+v", h)
+	}
+	if h.ratios[0] != 0.75 {
+		t.Fatalf("ratio %v, want sent against changed chunks", h.ratios[0])
+	}
+	// A rescan reads everything but sends little: that is not compression.
+	rescan := rdHistoryFrom([]replJobView{{Spec: replJobSpec{Compress: true}, Status: replJobStatus{LastRead: 600 << 30, LastSent: 1 << 20, Disks: []replDiskStatus{{Size: 600 << 30, Changed: 2, Sent: 1 << 20}}}}})
+	if len(rescan.ratios) != 0 {
+		t.Fatalf("a rescan was taken as compression: %+v", rescan.ratios)
+	}
+	if ratio, ok := rdCompressRatio([]replDiskStatus{{Changed: 1000, Sent: 1 << 20}}); !ok || ratio != rdMinRatio {
+		t.Fatalf("zero chunks pushed the ratio to %v", ratio)
 	}
 	r2, _ := rdEstimate(rdInput{Disks: []rdDisk{{ID: "0", Size: 100 << 30, Used: 40 << 30}}, Compress: true, RawTarget: true}, h, -1, vmThrottleSchedule{})
 	if !r2.RateMeasured || r2.CopyNeed != 100<<30 || !r2.CopyOK || !r2.VMs[0].ChangeMeasured {

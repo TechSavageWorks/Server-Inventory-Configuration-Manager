@@ -56,8 +56,10 @@ func rdHistoryFrom(views []replJobView) rdHistory {
 		if st.LastDuration >= 60 && st.LastRead >= drMinMeasured {
 			h.rates = append(h.rates, float64(st.LastRead)/st.LastDuration)
 		}
-		if st.LastRead > 0 && st.LastSent > 0 && st.LastSent <= st.LastRead && v.Spec.Compress {
-			h.ratios = append(h.ratios, float64(st.LastSent)/float64(st.LastRead))
+		if v.Spec.Compress {
+			if ratio, ok := rdCompressRatio(st.Disks); ok {
+				h.ratios = append(h.ratios, ratio)
+			}
 		}
 		size := int64(0)
 		for _, d := range st.Disks {
@@ -73,6 +75,35 @@ func rdHistoryFrom(views []replJobView) rdHistory {
 	}
 	return h
 }
+
+// rdCompressRatio is what compression left of the chunks a round actually
+// sent. Read counts every chunk compared, including unchanged ones that never
+// travel, so the ratio is taken against the changed chunks only, from enough
+// changed data, and never below rdMinRatio (zero chunks travel as a hash and
+// would otherwise look like compression).
+func rdCompressRatio(disks []replDiskStatus) (float64, bool) {
+	changed, sent := int64(0), int64(0)
+	for _, d := range disks {
+		if d.Changed <= 0 || d.Sent <= 0 {
+			continue
+		}
+		changed += int64(d.Changed) * vmCopyChunkSize
+		sent += d.Sent
+	}
+	if changed < rdMinRatioData || sent > changed {
+		return 0, false
+	}
+	ratio := float64(sent) / float64(changed)
+	if ratio < rdMinRatio {
+		ratio = rdMinRatio
+	}
+	return ratio, true
+}
+
+const (
+	rdMinRatio     = 0.2
+	rdMinRatioData = 256 << 20
+)
 
 func vmNonZero64(values ...int64) int64 {
 	for _, v := range values {
