@@ -1,7 +1,8 @@
 #Requires -Version 3.0
 # MigrationManager: the PowerShell module of Server Inventory and Migration
 # Manager. It calls the application's REST API (/api/v1) with
-# Invoke-RestMethod only: it starts no process, compiles nothing, changes no
+# Invoke-RestMethod, or for a pinned certificate one TLS connection of its own
+# per call (SslStream): it starts no process, compiles nothing, changes no
 # policy and keeps no key on disk. Windows PowerShell 3.0 and later.
 
 Set-StrictMode -Version 2.0
@@ -92,20 +93,18 @@ function Invoke-MigrationManagerApi {
         if (-not $Body) { $Body = @{} }
         $arguments.Body = ($Body | ConvertTo-Json -Depth 6 -Compress)
     }
-    $saved = [Net.ServicePointManager]::ServerCertificateValidationCallback
+    if ($c.Pin) {
+        $answer = Invoke-PinnedRequest -Uri $uri -Method $Method -Headers $c.Header -Body $arguments.Body -Pin $c.Pin
+        if ($answer.Status -ge 200 -and $answer.Status -lt 300) {
+            if (-not $answer.Text) { return $null }
+            return ($answer.Text | ConvertFrom-Json)
+        }
+        throw (Get-ApiErrorText -Text $answer.Text -Fallback ('The API answered HTTP ' + $answer.Status + '.'))
+    }
     $protocols = [Net.ServicePointManager]::SecurityProtocol
     try {
         # TLS 1.2 is not on by default in Windows PowerShell 3.0 to 5.1.
         [Net.ServicePointManager]::SecurityProtocol = $protocols -bor 3072
-        if ($c.Pin) {
-            $pin = $c.Pin
-            [Net.ServicePointManager]::ServerCertificateValidationCallback = {
-                param($sender, $certificate, $chain, $errors)
-                $sha = [Security.Cryptography.SHA256]::Create()
-                try { $hash = -join ($sha.ComputeHash($certificate.GetRawCertData()) | ForEach-Object { $_.ToString('X2') }) } finally { $sha.Dispose() }
-                return $hash -eq $pin
-            }.GetNewClosure()
-        }
         return Invoke-RestMethod @arguments
     } catch {
         $message = $_.Exception.Message
@@ -123,19 +122,99 @@ function Invoke-MigrationManagerApi {
                 $reader.Dispose()
             } catch { $text = '' }
         }
-        if ($text) {
-            try {
-                $answer = $text | ConvertFrom-Json
-                if ($answer.error) {
-                    $message = [string]$answer.error
-                    if ($answer.PSObject.Properties['do'] -and $answer.do) { $message = $message + ' ' + [string]$answer.do }
-                }
-            } catch { }
-        }
-        throw $message
+        throw (Get-ApiErrorText -Text $text -Fallback $message)
     } finally {
-        [Net.ServicePointManager]::ServerCertificateValidationCallback = $saved
         [Net.ServicePointManager]::SecurityProtocol = $protocols
+    }
+}
+
+function Get-ApiErrorText {
+    param([string]$Text, [string]$Fallback)
+    if ($Text) {
+        try {
+            $answer = $Text | ConvertFrom-Json
+            if ($answer.PSObject.Properties['error'] -and $answer.error) {
+                $message = [string]$answer.error
+                if ($answer.PSObject.Properties['do'] -and $answer.do) { $message = $message + ' ' + [string]$answer.do }
+                return $message
+            }
+        } catch { }
+    }
+    return $Fallback
+}
+
+function Invoke-PinnedRequest {
+    # One HTTPS request over its own TLS connection. The certificate is checked
+    # against the pinned SHA-256 thumbprint during the handshake, on this
+    # thread, before the key is sent; Windows PowerShell cannot run a
+    # ServicePointManager callback on the threads Invoke-RestMethod uses.
+    param([string]$Uri, [string]$Method, [hashtable]$Headers, [string]$Body, [string]$Pin)
+    $u = [Uri]$Uri
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $client = New-Object Net.Sockets.TcpClient
+    $ssl = $null
+    try {
+        $client.SendTimeout = 120000
+        $client.ReceiveTimeout = 600000
+        $client.Connect($u.Host, $u.Port)
+        $want = $Pin
+        $check = [Net.Security.RemoteCertificateValidationCallback]{
+            param($sender, $certificate, $chain, $errors)
+            if (-not $certificate) { return $false }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $hash = -join ($sha.ComputeHash($certificate.GetRawCertData()) | ForEach-Object { $_.ToString('X2') }) } finally { $sha.Dispose() }
+            return ($hash -eq $want)
+        }.GetNewClosure()
+        $ssl = New-Object Net.Security.SslStream($client.GetStream(), $false, $check)
+        try {
+            $ssl.AuthenticateAsClient($u.Host, $null, [Security.Authentication.SslProtocols]3072, $false)
+        } catch {
+            throw ('The certificate of ' + $u.Host + ' is not the pinned one, or its TLS connection failed. Check -Thumbprint against Help > Settings > Automation on that computer.')
+        }
+        $bodyBytes = New-Object byte[] 0
+        if ($Body) { $bodyBytes = [Text.Encoding]::UTF8.GetBytes($Body) }
+        $head = $Method + ' ' + $u.PathAndQuery + " HTTP/1.1`r`nHost: " + $u.Authority + "`r`nConnection: close`r`nAccept: application/json`r`n"
+        foreach ($name in $Headers.Keys) { $head += $name + ': ' + [string]$Headers[$name] + "`r`n" }
+        if ($Method -eq 'POST') { $head += "Content-Type: application/json`r`nContent-Length: " + $bodyBytes.Length + "`r`n" }
+        $head += "`r`n"
+        $headBytes = [Text.Encoding]::UTF8.GetBytes($head)
+        $ssl.Write($headBytes, 0, $headBytes.Length)
+        if ($bodyBytes.Length) { $ssl.Write($bodyBytes, 0, $bodyBytes.Length) }
+        $ssl.Flush()
+        $all = New-Object IO.MemoryStream
+        $buffer = New-Object byte[] 65536
+        while ($true) {
+            try { $n = $ssl.Read($buffer, 0, $buffer.Length) } catch { break }
+            if ($n -le 0) { break }
+            $all.Write($buffer, 0, $n)
+        }
+        $raw = $all.ToArray()
+        $text = $latin.GetString($raw)
+        $split = $text.IndexOf("`r`n`r`n")
+        if ($split -lt 0) { throw ('The API on ' + $u.Host + ' sent no answer.') }
+        $lines = $text.Substring(0, $split) -split "`r`n"
+        $status = 0
+        if ($lines[0] -match '^HTTP/\d\.\d (\d{3})') { $status = [int]$Matches[1] }
+        $chunked = $false
+        foreach ($line in $lines) { if ($line -match '^Transfer-Encoding:\s*chunked') { $chunked = $true } }
+        $pos = $split + 4
+        $out = New-Object IO.MemoryStream
+        if ($chunked) {
+            while ($pos -lt $text.Length) {
+                $eol = $text.IndexOf("`r`n", $pos)
+                if ($eol -lt 0) { break }
+                $size = [Convert]::ToInt32(($text.Substring($pos, $eol - $pos) -split ';')[0].Trim(), 16)
+                if ($size -le 0) { break }
+                $out.Write($raw, $eol + 2, $size)
+                $pos = $eol + 2 + $size + 2
+            }
+        } else {
+            $out.Write($raw, $pos, $raw.Length - $pos)
+        }
+        return @{ Status = $status; Text = [Text.Encoding]::UTF8.GetString($out.ToArray()) }
+    } finally {
+        if ($ssl) { $ssl.Dispose() }
+        $client.Close()
     }
 }
 

@@ -598,7 +598,7 @@ Scripts and schedulers can drive migration plans while the application is open f
 
 - **API keys:** **Make a key** shows the key once; copy it then. A key is read only (status, servers, plans, jobs) or can also operate (sync, test, end test, verify, failover, cutover, pause, resume). Only a hash of each key is kept, and **Remove** turns one off at once.
 - **REST API:** `/api/v1` on this computer. Turn on **Listen over HTTPS** for this computer only or for the network (port 47443 unless you change it); it uses its own certificate, whose SHA-256 thumbprint is shown to pin. Send the key as `Authorization: Bearer <key>`. `/api/v1/openapi.json` describes every call. Test, failover and cutover need `confirm` with the plan's name or the job's server, as the window asks.
-- **PowerShell module:** **Install for me** puts the `MigrationManager` module in your PowerShell modules folder (Windows PowerShell 3.0 or later, so Windows Server 2012 too); **Save to a folder…** puts it anywhere. It is signed and uses only `Invoke-RestMethod`.
+- **PowerShell module:** **Install for me** puts the `MigrationManager` module in your PowerShell modules folder (Windows PowerShell 3.0 or later, so Windows Server 2012 too); **Save to a folder…** puts it anywhere. It is signed and talks only to the REST API.
 
 ```powershell
 Connect-MigrationManager                     # this computer, while the application is open

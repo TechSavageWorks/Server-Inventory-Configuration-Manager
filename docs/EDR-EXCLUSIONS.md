@@ -545,7 +545,7 @@ When the replication console sees a Windows agent older than itself that answers
 
 - SNMP traps are UDP datagrams the application sends to the monitoring servers you configured; nothing listens for SNMP.
 - The REST API answers on the application's loopback port. Its optional HTTPS listener (TCP 47443 unless changed) listens only when turned on, needs an API key on every request, and adds one firewall rule, `Server Inventory and Migration Manager REST API`, only while it listens on the network.
-- The `MigrationManager` PowerShell module is signed and uses only `Invoke-RestMethod`: it compiles no code, starts no process or shell, uses no encoded commands, remoting or Bypass.
+- The `MigrationManager` PowerShell module is signed and uses only `Invoke-RestMethod` and, for a pinned certificate, a TLS connection of its own (`SslStream`): it compiles no code, starts no process or shell, uses no encoded commands, remoting or Bypass.
 
 ## Exclusions
 
