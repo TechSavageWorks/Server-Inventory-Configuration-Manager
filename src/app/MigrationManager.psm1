@@ -89,12 +89,14 @@ function Invoke-MigrationManagerApi {
     if ($segments.Count) { $uri = $uri + '/' + ($segments -join '/') }
     # A new connection for each call, so the pinned certificate is checked every time.
     $arguments = @{ Uri = $uri; Method = $Method; Headers = $c.Header; ContentType = 'application/json'; DisableKeepAlive = $true }
+    $bodyText = ''
     if ($Method -eq 'POST') {
         if (-not $Body) { $Body = @{} }
-        $arguments.Body = ($Body | ConvertTo-Json -Depth 6 -Compress)
+        $bodyText = ($Body | ConvertTo-Json -Depth 6 -Compress)
+        $arguments['Body'] = $bodyText
     }
     if ($c.Pin) {
-        $answer = Invoke-PinnedRequest -Uri $uri -Method $Method -Headers $c.Header -Body $arguments.Body -Pin $c.Pin
+        $answer = Invoke-PinnedRequest -Uri $uri -Method $Method -Headers $c.Header -Body $bodyText -Pin $c.Pin
         if ($answer.Status -ge 200 -and $answer.Status -lt 300) {
             if (-not $answer.Text) { return $null }
             return ($answer.Text | ConvertFrom-Json)
