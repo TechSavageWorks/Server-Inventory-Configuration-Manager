@@ -388,3 +388,38 @@ func TestLinuxFixupNamesWhatItCannotTellApart(t *testing.T) {
 		t.Fatalf("ifcfg: %s", got)
 	}
 }
+
+// A DNS server that is the old address itself is changed with the address,
+// so a different new DNS server is named to set by hand, never lost.
+func TestLinuxFixupNamesADNSServerThatWasTheOldAddress(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\nDNS1=10.0.0.15\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.0.15/24"}, DNS: []string{"172.16.0.53"}, ReIPFrom: "10.0.0.15/24", OldDNS: []string{"10.0.0.15"}}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100005"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "warning" || !strings.Contains(step.Message, "set the DNS server 172.16.0.53 by hand") {
+		t.Fatalf("fixup: %+v", steps)
+	}
+}
+
+// With no prefix recorded, the old one is read from the guest's file, so a
+// changed mask is still written.
+func TestLinuxFixupReadsTheOldPrefixWhenNoneWasRecorded(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/NetworkManager/system-connections/ens192.nmconnection", "[ipv4]\nmethod=manual\naddress1=10.0.0.15/24,10.0.0.1\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.0.15/23"}, ReIPFrom: "10.0.0.15"}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100006"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "done" {
+		t.Fatalf("nm: %+v", steps)
+	}
+	if got := r.read("etc/NetworkManager/system-connections/ens192.nmconnection"); !strings.Contains(got, "address1=172.16.0.15/23,") {
+		t.Fatalf("nm: %s", got)
+	}
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens193", "DEVICE=ens193\nIPADDR=10.0.1.15\nNETMASK=255.255.255.0\n")
+	nics = []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.0.16/23"}, ReIPFrom: "10.0.1.15"}}
+	steps = r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100007"}, "VIRT=microsoft")
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens193"); !strings.Contains(got, "NETMASK=255.255.254.0\n") {
+		t.Fatalf("ifcfg: %+v %s", steps, got)
+	}
+}

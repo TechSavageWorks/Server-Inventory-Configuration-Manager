@@ -108,7 +108,9 @@ func lxApplyReIP(nics []lxNIC, vm vmMachine, own cxVM) []lxNIC {
 		if oldIP, oldPrefix, err := parseIPv4WithMask(old); err == nil {
 			nic.ReIPFrom = fmt.Sprintf("%s/%d", oldIP, oldPrefix)
 		} else if bare := net.ParseIP(cxBareIP(old)).To4(); bare != nil {
-			nic.ReIPFrom = fmt.Sprintf("%s/%d", bare, prefix)
+			// No prefix was recorded: the fix-up reads the old one from the
+			// guest's file and never assumes the target's.
+			nic.ReIPFrom = bare.String()
 		}
 		nic.OldGateway, nic.OldDNS = nic.Gateway, nic.DNS
 		nic.Addresses = []string{fmt.Sprintf("%s/%d", ip, prefix)}
@@ -233,8 +235,13 @@ func (o lxFixupOptions) validate() error {
 		if len(nic.Addresses) > 16 || len(nic.DNS) > 8 {
 			return errors.New("too many addresses on one adapter")
 		}
+		if nic.ReIPFrom != "" && !strings.Contains(nic.ReIPFrom, "/") {
+			if ip := net.ParseIP(nic.ReIPFrom).To4(); ip == nil || ip.String() != nic.ReIPFrom {
+				return fmt.Errorf("%q is not an IPv4 address", nic.ReIPFrom)
+			}
+		}
 		for _, address := range append(append([]string(nil), nic.Addresses...), nic.ReIPFrom) {
-			if address == "" {
+			if address == "" || (address == nic.ReIPFrom && !strings.Contains(address, "/")) {
 				continue
 			}
 			ip, prefix, err := parseIPv4WithMask(address)
