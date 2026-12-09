@@ -220,3 +220,59 @@ func TestReplicationJobScheduleChangeKeepsTheRunningRound(t *testing.T) {
 		t.Fatalf("the round should finish normally: %+v", view.Status)
 	}
 }
+
+// A Change save of an unchanged job re-sends the same receiver (filled again
+// with its addresses in another order and no code) and the same disks in
+// another order; the running round must keep going (3.5.43: C: went from
+// 89% back to 0% after such a save).
+func TestReplicationJobSaveOfTheSameDisksAndReceiverKeepsTheRound(t *testing.T) {
+	old := replJobSpec{
+		Disks:    []replDiskMap{{Source: "0", Target: "C.vhdx"}, {Source: "1", Target: "D.vhdx"}},
+		Receiver: replReceiverLink{Address: "172.16.2.200:44380", Thumbprint: "AA:BB", Code: "secret", Alternates: []string{"10.0.0.5:44380"}},
+	}
+	same := old
+	same.Disks = []replDiskMap{{Source: "1", Target: "d.vhdx"}, {Source: "0", Target: "C.VHDX"}}
+	same.Receiver = replReceiverLink{Address: "10.0.0.5:44380", Thumbprint: "aabb", Alternates: []string{"172.16.2.200:44380", "192.0.2.9:44380"}}
+	same.Space = &replDefaultSpace
+	if replSpecChangesCopy(old, same) {
+		t.Fatal("the same disks and receiver should not stop the round")
+	}
+	for name, change := range map[string]func(*replJobSpec){
+		"disk":       func(s *replJobSpec) { s.Disks = s.Disks[:1] },
+		"thumbprint": func(s *replJobSpec) { s.Receiver.Thumbprint = "CC" },
+		"code":       func(s *replJobSpec) { s.Receiver.Code = "other" },
+		"address":    func(s *replJobSpec) { s.Receiver.Address, s.Receiver.Alternates = "192.0.2.1:44380", nil },
+		"compress":   func(s *replJobSpec) { s.Compress = !s.Compress },
+	} {
+		next := same
+		next.Disks = append([]replDiskMap(nil), same.Disks...)
+		change(&next)
+		if !replSpecChangesCopy(old, next) {
+			t.Fatalf("a changed %s should stop the round", name)
+		}
+	}
+
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	platform.gate = make(chan struct{})
+	agent.Tick()
+	resend := view.Spec
+	resend.Receiver.Code = ""
+	resend.Receiver.Alternates = append([]string{"192.0.2.9:44380"}, resend.Receiver.Alternates...)
+	resend.Disks = append([]replDiskMap(nil), view.Spec.Disks...)
+	if _, err = agent.SaveJob(resend); err != nil {
+		t.Fatal(err)
+	}
+	agent.mu.Lock()
+	running, pending := agent.jobs[id].running, agent.jobs[id].pending
+	agent.mu.Unlock()
+	if !running || pending != nil {
+		t.Fatalf("the round should keep running: running=%v pending=%v", running, pending != nil)
+	}
+	close(platform.gate)
+	replWaitIdle(t, agent, id)
+}

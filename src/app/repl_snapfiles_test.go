@@ -103,3 +103,30 @@ func TestShadowCopyOfInUseFilesReportsItsProgress(t *testing.T) {
 		t.Fatalf("progress = %+v", seen)
 	}
 }
+
+// A file that barely changed is still counted as it is read, not only by
+// the chunks that differ, so its speed is the read speed.
+func TestUnchangedChunksCountAsReadProgress(t *testing.T) {
+	source, dest, cache := t.TempDir(), t.TempDir(), t.TempDir()
+	data := bytes.Repeat([]byte("log record "), (20*replSnapChunk)/11)
+	os.WriteFile(filepath.Join(source, "P_ROD_log.ldf"), data, 0600)
+	fake := &snapFake{root: source}
+	if r := vsSnapCopy(context.Background(), fake, "D", dest, cache, []string{"P_ROD_log.ldf"}, func(string) {}); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	data[5*replSnapChunk] ^= 1
+	os.WriteFile(filepath.Join(source, "P_ROD_log.ldf"), data, 0600)
+	fake.sent = 0
+	var read int64
+	sent, err := vsSnapCopyFileProgress(context.Background(), fake, "s1", "P_ROD_log.ldf", filepath.Join(dest, "P_ROD_log.ldf"), cache, func(n int64) { read += n })
+	if err != nil || sent != replSnapChunk || fake.sent != replSnapChunk {
+		t.Fatalf("sent %d (fake %d), err %v", sent, fake.sent, err)
+	}
+	if read != int64(len(data)) {
+		t.Fatalf("progress counted %d of %d bytes", read, len(data))
+	}
+	got, _ := os.ReadFile(filepath.Join(dest, "P_ROD_log.ldf"))
+	if !bytes.Equal(got, data) {
+		t.Fatal("the copy differs from the source")
+	}
+}
