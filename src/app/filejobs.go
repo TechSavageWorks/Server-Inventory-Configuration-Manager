@@ -437,11 +437,22 @@ func ffIncompleteItems(j ffJob) (never, partial []string) {
 		switch {
 		case !it.Synced:
 			never = append(never, it.Name)
-		case it.Status == "failed" || it.FailedFiles > 0:
+		case it.FailedFiles > 0 || ffInterruptedStatus(it.Status):
 			partial = append(partial, it.Name)
 		}
 	}
 	return never, partial
+}
+
+// ffInterruptedStatus is true for a folder whose last copy failed or did not
+// end: stopped, or still waiting or copying when the application closed. Its
+// copy may mix the earlier one with part of the next until a copy succeeds.
+func ffInterruptedStatus(status string) bool {
+	switch status {
+	case "failed", "canceled", "waiting", "copying", "verifying", "sharing":
+		return true
+	}
+	return false
 }
 
 func ffFailoverHolds(j ffJob) bool {

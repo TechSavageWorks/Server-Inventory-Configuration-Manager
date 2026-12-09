@@ -523,6 +523,14 @@ func TestFileJobOfflineFailoverNamesIncompleteFolders(t *testing.T) {
 	if err != nil || !strings.Contains(strings.Join(p.Notes, " "), "did not finish") {
 		t.Fatalf("partial folder note %v %+v", err, p)
 	}
+	for _, st := range []string{"canceled", "waiting"} {
+		r.mu.Lock()
+		j.Items[0].Status, j.Items[0].FailedFiles = st, 0
+		r.mu.Unlock()
+		if c, err := r.Preview(saved.ID, true); err != nil || !strings.Contains(strings.Join(c.Notes, " "), "did not finish") {
+			t.Fatalf("a %s copy must be named as not finished: %v %+v", st, err, c)
+		}
+	}
 	r.mu.Lock()
 	j.Items[0].Status = "succeeded"
 	r.mu.Unlock()
