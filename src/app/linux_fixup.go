@@ -114,9 +114,8 @@ func lxApplyReIP(nics []lxNIC, vm vmMachine, own cxVM) []lxNIC {
 		}
 		nic.OldGateway, nic.OldDNS = nic.Gateway, nic.DNS
 		nic.Addresses = []string{fmt.Sprintf("%s/%d", ip, prefix)}
-		if own.Gateway != "" {
-			nic.Gateway = own.Gateway
-		}
+		// An empty gateway means none, as the Windows fix-up reads it.
+		nic.Gateway = own.Gateway
 		if len(own.DNSServers) > 0 {
 			nic.DNS = append([]string(nil), own.DNSServers...)
 		}

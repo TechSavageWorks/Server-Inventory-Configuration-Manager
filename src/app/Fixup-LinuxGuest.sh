@@ -436,6 +436,11 @@ reip_config() {
 		REIPNOTE="$REIPNOTE; $shared is both the gateway and a DNS server there, so set the gateway ${ngw:-$ogw} and the DNS servers ${ndns:-$odns} by hand"
 		ngw="" ndns=""
 	fi
+	# No new gateway means none, as on Windows; a gateway line is not removed
+	# from a file whose format this does not know, so it is named instead.
+	if [ -z "$shared" ] && [ -z "$ngw" ] && [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
+		REIPNOTE="$REIPNOTE; the new address has no gateway, so remove the old gateway $ogw by hand"
+	fi
 	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
 		if [ -n "$ogw" ] && [ "$(grep -cE "${b}$(esc "$ogw")$e" "$R$file")" -gt 1 ]; then
 			REIPNOTE="$REIPNOTE; the gateway $ogw appears more than once there (another adapter?), so set the gateway $ngw by hand"

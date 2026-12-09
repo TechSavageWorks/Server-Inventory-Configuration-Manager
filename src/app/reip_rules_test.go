@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -143,5 +145,27 @@ func TestReIPRulesNeverGiveTheVMWideAddressToAnotherAdapter(t *testing.T) {
 	own, _ = cxResolve(s, vmMachine{ID: "vm-10", Name: "APP10", IPAddress: "10.1.20.16"})
 	if own.NIC != 1 || own.Address != "172.16.40.16/24" {
 		t.Fatalf("no adapters: %+v", own)
+	}
+}
+
+func TestReIPStoresShareOneLockPerFolder(t *testing.T) {
+	dir := t.TempDir()
+	if newReIPStore(dir) != newReIPStore(dir) {
+		t.Fatal("two requests got two stores of one file")
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := newReIPStore(dir).Save(reipSet{Name: fmt.Sprintf("Set %d", i), Rules: []reipRule{{From: "10.1.20.0/24", To: "172.16.40.0/24"}}}); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	sets, err := newReIPStore(dir).List()
+	if err != nil || len(sets) != 8 {
+		t.Fatalf("saves overwrote each other: %d %v", len(sets), err)
 	}
 }

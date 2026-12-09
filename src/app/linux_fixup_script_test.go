@@ -475,3 +475,24 @@ func TestLinuxFixupFindsTheWholeAddressNotALongerOne(t *testing.T) {
 		t.Fatalf("ens160: %s", got)
 	}
 }
+
+// A new address with no gateway means none, as on Windows: the old gateway
+// is not kept silently, and the step names it to remove by hand.
+func TestLinuxFixupNamesTheOldGatewayWhenTheNewAddressHasNone(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\nGATEWAY=10.0.0.1\n")
+	r.tool("rpm", "exit 1")
+	vm := vmMachine{ID: "vm-1", Name: "LIN01", NICs: []vmNIC{{MAC: "00:50:56:aa:bb:cc", StaticAddresses: []string{"10.0.0.15/24"}, Gateways: []string{"10.0.0.1"}}}}
+	nics := lxApplyReIP(lxNICsFor(vm, nil), vm, cxVM{VMID: "vm-1", NIC: 1, Address: "172.16.0.15/24"})
+	if nics[0].Gateway != "" || nics[0].OldGateway != "10.0.0.1" {
+		t.Fatalf("the empty gateway was not kept: %+v", nics)
+	}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100009"}, "VIRT=microsoft")
+	step := lxStep(steps, "IP settings")
+	if step.Status == "done" || !strings.Contains(step.Message, "remove the old gateway 10.0.0.1 by hand") {
+		t.Fatalf("fixup: %+v", step)
+	}
+	if got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192"); !strings.Contains(got, "IPADDR=172.16.0.15\n") {
+		t.Fatalf("address not changed:\n%s", got)
+	}
+}

@@ -282,8 +282,23 @@ type reipStore struct {
 	path string
 }
 
+var (
+	reipStoresMu sync.Mutex
+	reipStores   = map[string]*reipStore{}
+)
+
+// newReIPStore returns the one store of a settings folder, so every request
+// shares its lock over the whole read, change and write.
 func newReIPStore(settingsDir string) *reipStore {
-	return &reipStore{path: filepath.Join(settingsDir, "reip-rules.json")}
+	path := filepath.Join(settingsDir, "reip-rules.json")
+	reipStoresMu.Lock()
+	defer reipStoresMu.Unlock()
+	if store := reipStores[path]; store != nil {
+		return store
+	}
+	store := &reipStore{path: path}
+	reipStores[path] = store
+	return store
 }
 
 type reipFile struct {
