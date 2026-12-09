@@ -480,3 +480,38 @@ func TestBootOrderTimesTheDelayFromWhenTheAsksReturned(t *testing.T) {
 		t.Fatalf("after the delay: %v", ops.tests)
 	}
 }
+
+func TestBootOrderEndingTestVMsHoldsThePlanForThatRun(t *testing.T) {
+	store := newBoStore(filepath.Join(t.TempDir(), "runs.json"))
+	ops := &boFakeOps{plan: boTestPlan(), fixups: map[string]*guestFixStatus{}, roles: map[string]*rcStatus{}}
+	ops.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "Apps", VMs: []string{"app"}, Wait: boWaitStarted}}}
+	now := time.Now()
+	run, _ := boNewRun(*ops.plan, boModeTest, "", now)
+	boStep(run, ops, now)
+	if err := store.Start(run); err != nil {
+		t.Fatal(err)
+	}
+	if run.State != boDone {
+		t.Fatalf("run %s", run.State)
+	}
+	got, ids, err := store.BeginEnding(ops.plan.ID)
+	if err != nil || got != run || strings.Join(ids, ",") != "app" {
+		t.Fatalf("begin: %v %v", ids, err)
+	}
+	if _, _, err := store.BeginEnding(ops.plan.ID); err == nil {
+		t.Fatal("a second End was accepted")
+	}
+	next, _ := boNewRun(*ops.plan, boModeTest, "", now)
+	if err := store.Start(next); err == nil || !strings.Contains(err.Error(), "still being ended") {
+		t.Fatalf("a new run started while the test VMs were ended: %v", err)
+	}
+	store.EndEnding(ops.plan.ID, run, "Every test VM of this run was ended.")
+	if err := store.Start(next); err != nil {
+		t.Fatal(err)
+	}
+	// A late result never lands on the newer run.
+	store.EndEnding(ops.plan.ID, run, "late")
+	if next.Message == "late" {
+		t.Fatal("the result of ending landed on a newer run")
+	}
+}

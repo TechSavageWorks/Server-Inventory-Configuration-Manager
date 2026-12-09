@@ -192,23 +192,10 @@ func (a *application) handleBootOrder(response http.ResponseWriter, runner *mbRu
 		err = store.Change(id, func(run *boRun) error { return boContinue(run, time.Now()) })
 		a.kicks.Kick(waitKickKey("bootorder", ""))
 	case "bootEndTests":
+		var run *boRun
 		var ids []string
-		err = store.Change(id, func(run *boRun) error {
-			if run.Mode != boModeTest {
-				return errors.New("only a test run has test VMs to end")
-			}
-			if run.State == boRunning || run.State == boHold {
-				return errors.New("stop the test run first, or let it finish")
-			}
-			ids = boEndOrder(run)
-			if len(ids) == 0 {
-				return errors.New("no test VM of this run is running")
-			}
-			run.Message = "Ending the test VMs, last group first."
-			return nil
-		})
-		if err == nil {
-			go a.endBootTests(store, id, ids)
+		if run, ids, err = store.BeginEnding(id); err == nil {
+			go a.endBootTests(store, id, run, ids)
 		}
 	}
 	if err != nil {
@@ -219,7 +206,7 @@ func (a *application) handleBootOrder(response http.ResponseWriter, runner *mbRu
 }
 
 // endBootTests ends a test run's test VMs, last group first, one at a time.
-func (a *application) endBootTests(store *boStore, planID string, ids []string) {
+func (a *application) endBootTests(store *boStore, planID string, run *boRun, ids []string) {
 	ops := &boHostOps{a: a}
 	failed := []string{}
 	for _, vmID := range ids {
@@ -242,12 +229,9 @@ func (a *application) endBootTests(store *boStore, planID string, ids []string) 
 			failed = append(failed, name+": "+acFirstSentence(err.Error()))
 		}
 	}
-	_ = store.Change(planID, func(run *boRun) error {
-		if len(failed) == 0 {
-			run.Message = "Every test VM of this run was ended."
-		} else {
-			run.Message = "Some test VMs were not ended: " + strings.Join(failed, "; ") + ". End them from their rows."
-		}
-		return nil
-	})
+	message := "Every test VM of this run was ended."
+	if len(failed) > 0 {
+		message = "Some test VMs were not ended: " + strings.Join(failed, "; ") + ". End them from their rows."
+	}
+	store.EndEnding(planID, run, message)
 }

@@ -672,10 +672,13 @@ type boStore struct {
 	runs map[string]*boRun
 	// busy is set while a step runs, so ticks never overlap.
 	busy map[string]bool
+	// ending holds the run whose test VMs are being ended, so no new run
+	// takes the plan (and adopts those VMs) until that ends.
+	ending map[string]*boRun
 }
 
 func newBoStore(path string) *boStore {
-	s := &boStore{path: path, runs: map[string]*boRun{}, busy: map[string]bool{}}
+	s := &boStore{path: path, runs: map[string]*boRun{}, busy: map[string]bool{}, ending: map[string]*boRun{}}
 	if raw, err := os.ReadFile(path); err == nil {
 		runs := []*boRun{}
 		if json.Unmarshal(raw, &runs) == nil {
@@ -749,9 +752,53 @@ func (s *boStore) Start(run *boRun) error {
 	if old := s.runs[run.PlanID]; old != nil && (old.State == boRunning || old.State == boHold) {
 		return errors.New("this plan's boot order is already running; stop that run first")
 	}
+	if s.ending[run.PlanID] != nil {
+		return errors.New("this plan's test VMs are still being ended; start again once that finishes")
+	}
 	s.runs[run.PlanID] = run
 	s.saveLocked()
 	return nil
+}
+
+// BeginEnding marks a stopped or finished test run as ending its test VMs
+// and returns them, last group first. Until EndEnding no new run starts
+// for the plan.
+func (s *boStore) BeginEnding(planID string) (*boRun, []string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[planID]
+	switch {
+	case run == nil:
+		return nil, nil, errors.New("this plan has no boot order run")
+	case run.Mode != boModeTest:
+		return nil, nil, errors.New("only a test run has test VMs to end")
+	case run.State == boRunning || run.State == boHold:
+		return nil, nil, errors.New("stop the test run first, or let it finish")
+	case s.ending[planID] != nil:
+		return nil, nil, errors.New("the test VMs of this run are already being ended")
+	}
+	ids := boEndOrder(run)
+	if len(ids) == 0 {
+		return nil, nil, errors.New("no test VM of this run is running")
+	}
+	run.Message = "Ending the test VMs, last group first."
+	s.ending[planID] = run
+	s.saveLocked()
+	return run, ids, nil
+}
+
+// EndEnding records how ending the test VMs went on the run that asked for
+// it (never on a later run) and lets the plan start new runs again.
+func (s *boStore) EndEnding(planID string, run *boRun, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ending[planID] == run {
+		delete(s.ending, planID)
+	}
+	if s.runs[planID] == run {
+		run.Message = message
+		s.saveLocked()
+	}
 }
 
 // Change applies fn to a plan's run and saves it.
