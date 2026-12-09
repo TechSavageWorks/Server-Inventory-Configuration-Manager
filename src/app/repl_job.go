@@ -280,6 +280,11 @@ type replDiskStatus struct {
 	Identity string `json:"identity,omitempty"`
 	// Forward is how the receiver last passed this copy on (cascading).
 	Forward *vmForwardStatus `json:"forward,omitempty"`
+	// ResumedAt is where this round resumed an interrupted full pass (rule
+	// 213), and DiskSize the source disk's size, so the bar shows the
+	// whole disk's progress after an update or a save, never 0%.
+	ResumedAt int64 `json:"resumedAt,omitempty"`
+	DiskSize  int64 `json:"diskSize,omitempty"`
 }
 
 type replJobStatus struct {
@@ -372,6 +377,9 @@ type replOpenedDisks struct {
 	// receiver has saved this round's chunks, so an interrupted full
 	// pass resumes there next round (rule 213).
 	Reached func(disk string, offset int64)
+	// Resumed is where each disk resumed an interrupted full pass, so the
+	// job shows the whole disk's progress rather than starting at 0%.
+	Resumed map[string]int64
 	Close   func()
 }
 
@@ -908,11 +916,108 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 // copies or how it sends it, so the round must stop to apply it. Schedule,
 // RPO, cutover and service settings apply without stopping the round.
 func replSpecChangesCopy(old, next replJobSpec) bool {
-	return !reflect.DeepEqual(old.Disks, next.Disks) ||
-		!reflect.DeepEqual(old.Receiver, next.Receiver) || !reflect.DeepEqual(old.Also, next.Also) ||
+	if !replSameDisks(old.Disks, next.Disks) || !replSameReceiver(old.Receiver, next.Receiver) ||
+		!replSameExtraTargets(old.Also, next.Also) ||
 		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
 		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
-		!reflect.DeepEqual(old.Throttle, next.Throttle) || !reflect.DeepEqual(old.Space, next.Space)
+		!reflect.DeepEqual(old.Throttle, next.Throttle) {
+		return true
+	}
+	return !reflect.DeepEqual(replSpaceOrDefault(old.Space), replSpaceOrDefault(next.Space))
+}
+
+// replSpaceOrDefault is the space setting a round actually uses.
+func replSpaceOrDefault(s *replSpace) replSpace {
+	if s == nil {
+		return replDefaultSpace
+	}
+	return *s
+}
+
+// replSameDisks says whether two disk lists copy the same disks to the same
+// targets, whatever their order or letter case. The page sends the disks in
+// the order it draws them, which a Change save may differ in (3.5.43: a save
+// of C: alone stopped its round at 89%).
+func replSameDisks(a, b []replDiskMap) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	key := func(d replDiskMap) string {
+		return strings.ToLower(strings.TrimSpace(d.Source)) + "\x00" + strings.ToLower(strings.TrimSpace(d.Target))
+	}
+	seen := make(map[string]int, len(a))
+	for _, d := range a {
+		seen[key(d)]++
+	}
+	for _, d := range b {
+		k := key(d)
+		if seen[k] == 0 {
+			return false
+		}
+		seen[k]--
+	}
+	return true
+}
+
+// replSameReceiver says whether two links name the same receiver. A Change
+// save of a job to this computer fills the receiver again (its addresses
+// and alternates may come back in another order), and a page that does not
+// show the pairing code sends it empty, so the link is the same receiver
+// when the thumbprint matches, the code matches or the new one is empty,
+// and the two share an address.
+func replSameReceiver(a, b replReceiverLink) bool {
+	if replThumbHex(a.Thumbprint) != replThumbHex(b.Thumbprint) {
+		return false
+	}
+	if b.Code != "" && a.Code != b.Code {
+		return false
+	}
+	shared := false
+	for _, addr := range append([]string{b.Address}, b.Alternates...) {
+		if addr != "" && replLinkHasAddress(a, addr) {
+			shared = true
+			break
+		}
+	}
+	if !shared && !(a.Address == "" && b.Address == "") {
+		return false
+	}
+	if (a.Then == nil) != (b.Then == nil) {
+		return false
+	}
+	if a.Then != nil {
+		return replSameReceiver(*a.Then, *b.Then)
+	}
+	return true
+}
+
+// replThumbHex is a thumbprint's hex digits in upper case.
+func replThumbHex(t string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(t) {
+		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'F') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// replSameExtraTargets compares other targets by ID, in any order.
+func replSameExtraTargets(a, b []replExtraTarget) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	byID := make(map[string]replExtraTarget, len(a))
+	for _, t := range a {
+		byID[t.ID] = t
+	}
+	for _, t := range b {
+		o, ok := byID[t.ID]
+		if !ok || !replSameReceiver(o.Receiver, t.Receiver) {
+			return false
+		}
+	}
+	return true
 }
 
 // applySpecLocked stores spec as the job's settings, creating the job when
@@ -1467,6 +1572,15 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			round := spec.ID + "@" + opened.Snapshot.UTC().Format(time.RFC3339)
 			machine := replMachineInfo()
+			a.mu.Lock()
+			if live() && index < len(job.status.Disks) {
+				d := &job.status.Disks[index]
+				d.ResumedAt, d.DiskSize = 0, source.Size()
+				if !rescan && !final && opened.Resumed != nil {
+					d.ResumedAt = opened.Resumed[disk.Source]
+				}
+			}
+			a.mu.Unlock()
 			options := vmCopyOptions{Verify: final, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {

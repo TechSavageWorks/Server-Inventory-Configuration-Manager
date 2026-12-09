@@ -5444,6 +5444,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents').textContent.includes('APP01'));
   assert.equal(f.replCalls.filter(c=>c.action==='push').length,0);
   assert((await f.page.locator('#rpAlerts').textContent()).includes('FILE01 is behind'));assert.equal(await f.page.locator('#replicationTabBadge').textContent(),'1 alert');
+  // The Alerts tile (rule 233) filters the list and opens what the alert means with a fix.
+  await f.page.locator('#rpSummary [data-rp-filter="alerts"]').click();await f.page.waitForFunction(()=>document.querySelector('#rpAlertDialog').open&&document.querySelector('#rpAlertCards .rp-alert-card'));
+  const ac=await f.page.locator('#rpAlertCards').textContent();assert(ac.includes('FILE01')&&ac.includes('behind'),ac);
+  assert.equal(await f.page.locator('#rpSummary [data-rp-filter="alerts"]').getAttribute('aria-pressed'),'true');
+  await f.page.locator('#rpAlertDialogClose').click();await f.page.locator('#rpSummary [data-rp-filter="alerts"]').click();
   await f.page.locator('[data-rp-new="ag1"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
   // The estimate before the job starts (rule 222) opens in its own window and reads only.
   await f.page.locator('#rdOpen').click();await f.page.waitForFunction(()=>document.querySelector('#rdDialog').open&&document.querySelector('#rdBox .dr-tiles'));
