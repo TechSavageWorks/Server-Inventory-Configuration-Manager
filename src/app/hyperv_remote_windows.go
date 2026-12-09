@@ -529,10 +529,19 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 	}
 	var result *vmMoveResult
 	if kvmPlatformSource(vm.Source) {
+		// The plan's or the move's own source server names the inventory:
+		// two KVM clusters can both have a VM with this ID.
 		a.mu.Lock()
-		inventory := a.vmware.inventoryHolding(vm.ID)
+		var inventory *vmInventory
+		if options.Server != "" {
+			inventory = a.vmware.inventoryFor(options.Server)
+		}
 		a.mu.Unlock()
-		result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+		if inventory == nil {
+			err = fmt.Errorf("%s is not open in Discovery. Read it again in Discovery, then copy again", vmNonEmpty(options.Server, "the VM's platform"))
+		} else {
+			result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+		}
 	} else {
 		result, err = vmMoveRound(ctx, options, request, log)
 	}
