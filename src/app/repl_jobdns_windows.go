@@ -129,7 +129,10 @@ func (a *application) jdApply(agent, job, hash, hyperVID string, auto bool) erro
 	label := vmNonEmpty(entry.JobName, job)
 	// Changes an earlier apply made and nobody put back stay in this record,
 	// so a retry after a partial apply still undoes every change made.
-	earlier, earlierServer := jdEarlierChanges(entry.Status)
+	earlier, earlierServer, err := jdEarlierChanges(entry.Status)
+	if err != nil {
+		return err
+	}
 	if len(earlier) > 0 && !strings.EqualFold(earlierServer, server) {
 		return errors.New("changes made earlier on " + earlierServer + " are still in place; put the old records back there before changing records on " + server)
 	}

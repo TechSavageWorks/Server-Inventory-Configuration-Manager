@@ -256,12 +256,15 @@ func TestARetryAfterAPartialDNSApplyKeepsTheEarlierChanges(t *testing.T) {
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, server := jdEarlierChanges(jdStatus{State: cxFailed, Record: file})
-	if len(got) != 1 || got[0].Type != "A" || server != "dns1" {
+	got, server, err := jdEarlierChanges(jdStatus{State: cxFailed, Record: file})
+	if err != nil || len(got) != 1 || got[0].Type != "A" || server != "dns1" {
 		t.Fatalf("earlier changes %+v", got)
 	}
-	if undone, _ := jdEarlierChanges(jdStatus{Record: file, Undone: true}); len(undone) != 0 {
+	if undone, _, _ := jdEarlierChanges(jdStatus{Record: file, Undone: true}); len(undone) != 0 {
 		t.Fatal("changes already put back were carried")
+	}
+	if _, _, err := jdEarlierChanges(jdStatus{Record: file + ".gone"}); err == nil {
+		t.Fatal("an unreadable record was taken as no earlier changes")
 	}
 }
 

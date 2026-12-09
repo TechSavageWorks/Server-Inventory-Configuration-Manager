@@ -443,18 +443,19 @@ func jdDueAtCutover(e jdEntry, v replJobView, bound bool) bool {
 }
 
 // jdEarlierChanges are the changes the job's last record made that were not
-// put back.
-func jdEarlierChanges(status jdStatus) ([]cxDNSChange, string) {
+// put back. A record that cannot be read is an error, never "no changes",
+// because the next apply would then replace it and lose what it holds.
+func jdEarlierChanges(status jdStatus) ([]cxDNSChange, string, error) {
 	if status.Record == "" || status.Undone {
-		return nil, ""
+		return nil, "", nil
 	}
 	data, err := os.ReadFile(status.Record)
 	if err != nil {
-		return nil, ""
+		return nil, "", errors.New("the record of this job's earlier DNS changes (" + status.Record + ") cannot be read, so nothing more is changed until it can: " + err.Error())
 	}
 	var old cxDNSRecordFile
-	if json.Unmarshal(data, &old) != nil {
-		return nil, ""
+	if err := json.Unmarshal(data, &old); err != nil {
+		return nil, "", errors.New("the record of this job's earlier DNS changes (" + status.Record + ") is damaged, so nothing more is changed until it is put right")
 	}
 	out := []cxDNSChange{}
 	for _, c := range old.Changes {
@@ -462,5 +463,5 @@ func jdEarlierChanges(status jdStatus) ([]cxDNSChange, string) {
 			out = append(out, c)
 		}
 	}
-	return out, old.Server
+	return out, old.Server, nil
 }
