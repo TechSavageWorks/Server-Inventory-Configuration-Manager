@@ -505,6 +505,24 @@ on('/api/vmware/guest-target/vms',function(q){var mode=q.query.get('mode')||'dir
  V.fixups.slice().reverse().forEach(function(f){if(!f.hyperVId||seen[f.vm.toLowerCase()]){return;}seen[f.vm.toLowerCase()]=1;list.push({name:f.vm,id:f.hyperVId,state:'Running',host:f.host||'',cutOver:f.started||'',via:'Migration plan',fix:f});});
  ['HV-TEST01','JUMP01'].forEach(function(n){if(!seen[n.toLowerCase()]){list.push({name:n,id:uuid(),state:'Running',host:mode==='hostdirect'?'HV01':''});}});
  return ok({vms:list});});
+// Batch create-and-pair, copy and cut over for HyperCore, Nutanix and Proxmox (rule 204): one VM after another.
+on('/api/vmware/target/batch',function(q){if(V.running){return bad('Wait for '+V.action+' to finish.');}var t=V.target,d=q.data,ids=d.vmIds||[];
+ if(!ids.length){return bad('Tick the VMs to work on.');}if(String(d.confirm)!==String(ids.length)){return bad('Confirm with the number of VMs: '+ids.length+'.');}
+ if(d.action==='create'&&!t.connected){return bad('Connect to '+(platformNames[t.platform]||'the platform')+' first.');}if(d.action==='create'&&!t.iso){return bad('Upload the receiver media first.');}
+ var vms=ids.map(findVM).filter(Boolean),pname=platformNames[t.platform]||'the platform';
+ t.batch={action:d.action,running:true,started:iso(),items:vms.map(function(vm){return {vmId:vm.id,vm:vm.name,state:'waiting',step:'',message:''};})};t.serial++;
+ var seq=[];vms.forEach(function(vm,i){var it=t.batch.items[i];
+  if(d.action==='create'){
+   seq.push({at:1,msg:'Creating '+vm.name+' on '+pname+'.',log:'Uploaded pairing-'+vm.name.toLowerCase()+'.iso and created '+vm.name+'.',fn:function(){it.state='running';it.step='Creating the VM';t.serial++;}});
+   seq.push({at:2,log:'Its receiver paired with this computer by itself.',fn:function(){it.step='Waiting for its receiver';t.serial++;}});
+   seq.push({at:1,fn:function(){t.created[vm.id]={platform:t.platform,vm:{id:String(100+Object.keys(t.created).length+1),name:vm.name,state:'running'},pairingName:'pairing-'+vm.name.toLowerCase()+'.iso'};t.receivers[vm.id]={link:{address:'192.0.2.'+(60+i)+':8443',thumbprint:'AB:CD:EF'},mapping:['disk-0'],disks:[{name:'disk-0',size:GB(100)}]};it.state='done';it.step='';it.message='Created and paired.';t.serial++;}});
+  }else{var cut=d.action==='cutover';
+   seq.push({at:1,msg:(cut?'Cutting over ':'Copying ')+vm.name+'.',log:(cut?'Shut '+vm.name+' down through VMware Tools.':'Took snapshot of '+vm.name+'.'),fn:function(){it.state='running';it.step=cut?'Shutting down':'Copying';t.serial++;}});
+   seq.push({at:2,log:cut?'Copied the last changes, verified and started '+vm.name+' from its own disk; deleted its pairing disc.':'Copied '+vm.name+'.',fn:function(){it.step=cut?'Verifying':'Copying';t.serial++;}});
+   seq.push({at:1,fn:function(){if(cut){var c=t.created[vm.id];if(c){c.vm.state='running';c.cutOver=true;}}vm._seeded=true;it.state='done';it.step='';it.message=cut?'Cut over.':'Copied.';t.serial++;}});
+  }});
+ begin('target-batch','moving','Working on '+vms.length+' VMs.',seq,function(){t.batch.running=false;t.serial++;end('connected',({create:'Created and paired ',copy:'Copied ',cutover:'Cut over '}[d.action]||'')+vms.length+' VMs.');});
+ return J(202,{ok:true});});
 })();
 
 // A Linux machine, over SSH (linux_fixup_windows.go): trust the host key
@@ -530,21 +548,3 @@ on('/api/vmware/guest-target/vms',function(q){var mode=q.query.get('mode')||'dir
   var tick=function(){if(run.state!=='running'){return;}var s=list.shift();if(s){run.steps.push({step:s[0],status:s[1],message:s[2]});run.message=s[2];return;}run.state=run.steps.some(function(x){return x.status==='warning';})?'warning':'done';run.finished=iso();run.message=(d.vm||d.address)+': '+titles[d.mode]+(d.mode==='check'?' found what is listed; nothing was changed.':' finished.');};
   X.tickers=X.tickers||[];X.tickers.push(tick);return J(202,{ok:true});});
 })();
-// Batch create-and-pair, copy and cut over for HyperCore, Nutanix and Proxmox (rule 204): one VM after another.
-on('/api/vmware/target/batch',function(q){if(V.running){return bad('Wait for '+V.action+' to finish.');}var t=V.target,d=q.data,ids=d.vmIds||[];
- if(!ids.length){return bad('Tick the VMs to work on.');}if(String(d.confirm)!==String(ids.length)){return bad('Confirm with the number of VMs: '+ids.length+'.');}
- if(d.action==='create'&&!t.connected){return bad('Connect to '+(platformNames[t.platform]||'the platform')+' first.');}if(d.action==='create'&&!t.iso){return bad('Upload the receiver media first.');}
- var vms=ids.map(findVM).filter(Boolean),pname=platformNames[t.platform]||'the platform';
- t.batch={action:d.action,running:true,started:iso(),items:vms.map(function(vm){return {vmId:vm.id,vm:vm.name,state:'waiting',step:'',message:''};})};t.serial++;
- var seq=[];vms.forEach(function(vm,i){var it=t.batch.items[i];
-  if(d.action==='create'){
-   seq.push({at:1,msg:'Creating '+vm.name+' on '+pname+'.',log:'Uploaded pairing-'+vm.name.toLowerCase()+'.iso and created '+vm.name+'.',fn:function(){it.state='running';it.step='Creating the VM';t.serial++;}});
-   seq.push({at:2,log:'Its receiver paired with this computer by itself.',fn:function(){it.step='Waiting for its receiver';t.serial++;}});
-   seq.push({at:1,fn:function(){t.created[vm.id]={platform:t.platform,vm:{id:String(100+Object.keys(t.created).length+1),name:vm.name,state:'running'},pairingName:'pairing-'+vm.name.toLowerCase()+'.iso'};t.receivers[vm.id]={link:{address:'192.0.2.'+(60+i)+':8443',thumbprint:'AB:CD:EF'},mapping:['disk-0'],disks:[{name:'disk-0',size:GB(100)}]};it.state='done';it.step='';it.message='Created and paired.';t.serial++;}});
-  }else{var cut=d.action==='cutover';
-   seq.push({at:1,msg:(cut?'Cutting over ':'Copying ')+vm.name+'.',log:(cut?'Shut '+vm.name+' down through VMware Tools.':'Took snapshot of '+vm.name+'.'),fn:function(){it.state='running';it.step=cut?'Shutting down':'Copying';t.serial++;}});
-   seq.push({at:2,log:cut?'Copied the last changes, verified and started '+vm.name+' from its own disk; deleted its pairing disc.':'Copied '+vm.name+'.',fn:function(){it.step=cut?'Verifying':'Copying';t.serial++;}});
-   seq.push({at:1,fn:function(){if(cut){var c=t.created[vm.id];if(c){c.vm.state='running';c.cutOver=true;}}vm._seeded=true;it.state='done';it.step='';it.message=cut?'Cut over.':'Copied.';t.serial++;}});
-  }});
- begin('target-batch','moving','Working on '+vms.length+' VMs.',seq,function(){t.batch.running=false;t.serial++;end('connected',({create:'Created and paired ',copy:'Copied ',cutover:'Cut over '}[d.action]||'')+vms.length+' VMs.');});
- return J(202,{ok:true});});
