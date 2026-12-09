@@ -631,3 +631,46 @@ func (a *application) startJobDNSWatch() {
 		}
 	}
 }
+
+// jdSettleRecord finds the replication job whose DNS record a rollback is
+// about to put back and, when that job's last change was interrupted, reads
+// the DNS server and writes what really changed into the record first. It
+// holds the job's claim until release is called, so no apply or undo of that
+// job runs while the rollback puts records back; afterwards the job's change
+// is marked undone when the rollback put everything back. A record of no job releases nothing.
+func (a *application) jdSettleRecord(file string) (release func(undone bool), err error) {
+	release = func(bool) {}
+	if file == "" {
+		return release, nil
+	}
+	store := a.jobDNS()
+	var found *jdEntry
+	for _, e := range store.List() {
+		if e.Status.Record != "" && strings.EqualFold(filepath.Clean(e.Status.Record), filepath.Clean(file)) {
+			entry := e
+			found = &entry
+			break
+		}
+	}
+	if found == nil {
+		return release, nil
+	}
+	agent, job := found.Agent, found.Job
+	if !store.Claim(agent, job) {
+		return release, errors.New("this job's DNS is being changed right now; roll back again when that ends")
+	}
+	if store.Get(agent, job).Status.Interrupted {
+		if err := a.jdResolveInterrupted(agent, job); err != nil {
+			store.Release(agent, job)
+			return func(bool) {}, err
+		}
+	}
+	return func(undone bool) {
+		store.Change(agent, job, func(st *jdStatus) {
+			if undone && strings.EqualFold(filepath.Clean(st.Record), filepath.Clean(file)) {
+				st.Undone = true
+			}
+		})
+		store.Release(agent, job)
+	}, nil
+}
