@@ -815,7 +815,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		old := a.vsLoadLocked()
-		if old != nil && strings.EqualFold(old.Source, host) {
+		if old != nil && ffSameServer(old.Source, host) {
 			for i := range pairs {
 				for _, o := range old.Pairs {
 					if strings.EqualFold(o.Letter, pairs[i].Letter) {
@@ -827,13 +827,13 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			}
 		}
 		plan := &vsPlan{Source: host, User: strings.TrimSpace(input.User), Pairs: pairs, ReadAt: time.Now().UTC(), Agent: input.Agent, Job: input.Job, Shutdown: true}
-		if old != nil && strings.EqualFold(old.Source, host) {
+		if old != nil && ffSameServer(old.Source, host) {
 			plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
 			if plan.Agent == "" {
 				plan.Agent, plan.Job = old.Agent, old.Job
 			}
 		}
-		if old != nil && strings.EqualFold(old.Source, host) {
+		if old != nil && ffSameServer(old.Source, host) {
 			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
 		}
 		a.volsync.mu.Unlock()
