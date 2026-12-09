@@ -15789,7 +15789,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(p.note&&!s.detail){card.appendChild(el('div','vm-note',p.note));}
         if(p.restored){vsSeedInto(card,p,p.state==='running');}var ff=vsFailedFold(p);if(ff){card.appendChild(ff);}
         card.appendChild(el('div','vm-note rp-card-more',last));body.appendChild(card);});}
-    var cv=vs.state&&vs.state.cutover,mine=cv&&cv.agent===pl.agent&&cv.job===pl.job,list=byId('rpLiveSteps');
+    var cv=vs.state&&vs.state.cutover,mine=cv&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
     if(mine){vmArr(cv.steps).forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.setAttribute('data-lc-step',st.id);
       li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),{done:'Done',failed:'Failed',running:'Running',skipped:'Already done'}[st.state]||'Next'));
@@ -16309,7 +16309,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var rpRebound={};
   function rpShort(n){n=String(n||'').toLowerCase();return /^\d+\.\d+\.\d+\.\d+$/.test(n)?n:n.split('.')[0];}
   function rpLivePlan(){var pl=vs.state&&vs.state.plan;if(!rpDetail||!pl){return null;}
-    if(pl.agent===rpDetail.agent&&pl.job===rpDetail.id){return pl;}
+    if(pl.job&&pl.job===rpDetail.id){return pl;}
     if(!vmArr(pl.pairs).length||(pl.agent&&pl.job&&rpJob(pl.agent,pl.job))){return null;}
     var a=rpAgent(rpDetail.agent);if(!a){return null;}
     var src=trimText(pl.source||'');if(!src||![a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})){return null;}

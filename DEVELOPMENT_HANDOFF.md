@@ -1,4 +1,8 @@
-## Disk size calculator (unreleased, rule 228)
+## Release preparation for 3.5.43
+
+Ships the disk size calculator (#745, rule 228) in the app and as the signed standalone `Disk-Size-Calculator.exe` release asset. Not field-validated: the standalone EXE on Windows Server 2012 R2.
+
+## Disk size calculator (rule 228)
 
 Tools > Disk size calculator converts the size Windows should show into the number to type on Scale HyperCore (decimal GB), Nutanix, Proxmox, Hyper-V and VMware (GiB), and sizes a live move from used space. Platform moves and the running target's space check show both units. `Disk-Size-Calculator.exe` (`src/disksize`) is a standalone signed release asset, signed once per source hash. Not field-validated: the standalone EXE on Windows Server 2012 R2 without WebView2.
 

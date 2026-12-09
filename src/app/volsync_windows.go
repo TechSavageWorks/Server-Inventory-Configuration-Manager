@@ -412,6 +412,33 @@ func (a *application) vsActiveLocked(letter string) bool {
 	return busy
 }
 
+// vsRebindToJob ties the drive copies to the agent that reports their job
+// now, when the record they name was replaced (a pairing again or an agent
+// update can give the same server a new record): the job's ID is its own,
+// so the drives follow it instead of disappearing from the job.
+func (a *application) vsRebindToJob() {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Job == "" {
+		return
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return
+	}
+	agent, ok := console.AgentOfJob(plan.Job)
+	if !ok || agent == plan.Agent {
+		return
+	}
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	if p := a.vsLoadLocked(); p != nil && p.Job == plan.Job && p.Agent != agent {
+		p.Agent = agent
+		a.vsSaveLocked()
+	}
+}
+
 // vsSnapReader is the agent of the job this plan belongs to, when it can
 // read files from a shadow copy; why says what is missing otherwise.
 func (a *application) vsSnapReader() (replSnapReader, string) {
@@ -648,6 +675,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 func (a *application) volSyncScheduler() {
 	for {
 		time.Sleep(30 * time.Second)
+		a.vsRebindToJob()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		due := []string{}
@@ -701,6 +729,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	}
 	fail := func(status int, m *userMsg) { writeUserError(response, status, m) }
 	if request.Method == http.MethodGet {
+		a.vsRebindToJob()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		state := map[string]any{"ok": true, "running": a.volsync.running, "error": a.volsync.lastErr, "hasPassword": a.volsync.password != ""}

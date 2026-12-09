@@ -602,6 +602,32 @@ func (c *replConsole) Live(id string) (reachable, ok bool) {
 	return false, false
 }
 
+// AgentOfJob is the agent that reports a job with this ID now, so a
+// record tied to the job finds it again when the agent's record was
+// replaced (paired again, or added again after an update).
+func (c *replConsole) AgentOfJob(job string) (string, bool) {
+	if job == "" {
+		return "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	found := ""
+	for id, live := range c.live {
+		if live == nil {
+			continue
+		}
+		for _, j := range live.Jobs {
+			if j.Spec.ID == job {
+				if found != "" && found != id {
+					return "", false
+				}
+				found = id
+			}
+		}
+	}
+	return found, found != ""
+}
+
 // KnownThumbprints lists the certificate thumbprints of the agents this
 // console already has, so a found agent can say it is added (rule 202).
 func (c *replConsole) KnownThumbprints() map[string]string {
