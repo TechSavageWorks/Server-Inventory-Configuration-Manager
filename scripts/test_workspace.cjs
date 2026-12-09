@@ -7066,7 +7066,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Folders belong to the server they were read from: another old server starts with nothing ticked.
   for(const src of ['FS02.corp.example.com','FS01.corp.example.com']){
     await p.locator('[data-ff-pick]').first().check();
-    await p.locator('#ffBack').click();await p.locator('#ffWzSource').fill(src);await p.locator('#ffNext').click();
+    await p.locator('#ffBack').click();await p.waitForSelector('#ffWzSource');
+    await p.locator('#ffWzSource').fill(src);await p.waitForFunction(v=>{const i=document.querySelector('#ffWzSource');return i&&i.value===v;},src);
+    await p.locator('#ffNext').click();
     await p.waitForSelector('[data-ff-pick]');
     // The new server's folders are read in the background, so give the list a moment to be replaced.
     await p.waitForFunction(()=>!document.querySelector('[data-ff-pick]:checked'),null,{timeout:5000}).catch(()=>{});
