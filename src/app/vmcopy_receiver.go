@@ -1036,6 +1036,7 @@ claim:
 			return
 		}
 		session.rescanning = true
+		session.show(session.snapshot(session.seen))
 		local, _ := sink.(*vmLocalSink)
 		if local != nil && local.state != nil {
 			// Until the compare ends the record cannot be trusted: a
@@ -1051,6 +1052,7 @@ claim:
 			err := rescanner.Rescan(rescanCtx, func(done, total int) {
 				session.mu.Lock()
 				session.rescanDone, session.seen = done, time.Now()
+				session.show(session.snapshot(session.seen))
 				session.mu.Unlock()
 			})
 			session.mu.Lock()
@@ -1061,11 +1063,14 @@ claim:
 				local.state.Writer = body.Owner
 				saveVMCopyState(local.state)
 			}
+			session.show(session.snapshot(session.seen))
 			session.mu.Unlock()
 			if err == nil {
 				r.log(fmt.Sprintf("Rescanned %s: only chunks that differ will be written.", body.Name))
 			}
 		}()
+	} else {
+		session.show(session.snapshot(session.seen))
 	}
 	var forward *vmForwardStatus
 	r.mu.Lock()
@@ -1141,6 +1146,7 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	if _, raw := session.sink.(vmReceiverRawTarget); !raw && hash != vmCopyZeroHash {
 		if full := r.folderFull(); full != "" {
 			session.progress.Error = full
+			session.show(session.snapshot(session.seen))
 			vmReceiverError(w, http.StatusInsufficientStorage, full)
 			return
 		}
@@ -1149,6 +1155,7 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	written, err := session.sink.Write(index, data, hash)
 	if err != nil {
 		session.progress.Error = err.Error()
+		session.show(session.snapshot(session.seen))
 		vmReceiverError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1168,6 +1175,7 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	}
 	session.meter.Add(now, p.BytesRead)
 	session.position.Add(now, int64(p.Done))
+	session.show(session.snapshot(now))
 	vmReceiverJSON(w, map[string]int64{"written": written})
 }
 
@@ -1258,6 +1266,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 			state.Target = filepath.Base(state.Target)
 			r.log(fmt.Sprintf("Finished %s (verified: %t).", state.Target, state.Verified))
 		}
+		session.show(session.snapshot(session.seen))
 	case "close":
 		err = session.sink.Close()
 		r.mu.Lock()
