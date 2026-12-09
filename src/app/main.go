@@ -2753,6 +2753,9 @@ func (a *application) serve(listener net.Listener) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
+		os.Exit(runSwapSystem(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--update-helper" {
 		os.Exit(runUpdateHelper(os.Args[2:]))
 	}

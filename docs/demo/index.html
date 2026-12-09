@@ -14902,10 +14902,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         // can start from, or as its files into a volume that only needs room
         // for the data they use (rule 197: one job, one list).
         var how=document.createElement('select');how.setAttribute('data-rp-how',d.id);how.setAttribute('aria-label','How disk '+d.id+' goes to this computer');
+        if(d.system){
+          // The disk Windows starts from comes over as a copy that starts as
+          // a virtual disk, or as its files swapped into this computer's own
+          // Windows drive at the restart (rule 212); the application chooses
+          // by what this computer has, and the person can change it.
+          var pl0=vs&&vs.state&&vs.state.plan,auto=el('option','',rpSysAutoText(pl0));auto.value='auto';how.appendChild(auto);
+          var sv=el('option','','A copy of the disk (VHDX) that starts as a virtual disk');sv.value='vhdx';how.appendChild(sv);
+          var sf=el('option','','Its files, swapped into this computer\'s Windows drive at the restart');sf.value='sysfiles';how.appendChild(sf);
+          var local0=rpLocalInfo();
+          how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(pl0&&pl0.systemSet?(pl0.systemMethod==='files'?'sysfiles':'vhdx'):(local0&&local0.hyperV?'vhdx':'auto'));
+          wrap.appendChild(how);field.classList.toggle('hidden',rpSysFiles(how.value));
+          var why=el('div','vm-note rp-sys-why');why.setAttribute('data-rp-sys-why','');why.textContent=pl0&&pl0.systemWhy?pl0.systemWhy:'';wrap.appendChild(why);
+        }else{
         var ov=el('option','','A copy of the disk (VHDX)');ov.value='vhdx';how.appendChild(ov);
-        var of=el('option','',d.system?'Its files, into a volume (not for the disk Windows starts from)':'Its files, into a volume of this computer (below)');of.value='files';of.disabled=!!d.system;how.appendChild(of);
-        how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(asFiles?'files':'vhdx');if(d.system){how.value='vhdx';}
+        var of=el('option','','Its files, into a volume of this computer (below)');of.value='files';how.appendChild(of);
+        how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(asFiles?'files':'vhdx');
         wrap.appendChild(how);field.classList.toggle('hidden',how.value==='files');
+        }
       }
       wrap.appendChild(field);row.appendChild(wrap);
       box.appendChild(row);
@@ -14920,7 +14934,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(spec){var pl=vs&&vs.state&&vs.state.plan;return !chosen.hasOwnProperty(d.id)&&!!(pl&&pl.job&&pl.job===spec.id);}
     var l=rpLocalInfo();return !(l&&l.hyperV);
   }
-  function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&h.value==='files');});}
+  function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&(h.value==='files'||h.value==='sysfiles'||h.value==='auto'));});}
+  // The system disk's choice: "auto" follows what the application chose once
+  // the old server's drives are read.
+  function rpSysFiles(v){var pl=vs&&vs.state&&vs.state.plan;return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
+  function rpSysAutoText(pl){if(!pl||!pl.systemMethod){return 'Choose for me (after reading its drives below)';}return 'Choose for me: '+(pl.systemMethod==='files'?'its files, swapped in at the restart':'a copy of the disk (VHDX)');}
+  function rpSysPost(v){var pl=vs&&vs.state&&vs.state.plan;if(!pl){return;}vsPost({action:'system',method:v==='sysfiles'?'files':(v==='vhdx'?'vhdx':'')},function(err){if(err){var h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]');if(h){h.parentNode.value=pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}}});}
+  function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var pl=vs&&vs.state&&vs.state.plan,auto=h.querySelector('option[value="auto"]');auto.textContent=rpSysAutoText(pl);var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}}
   function vsShowBlock(){
     var on=!!rpEditing&&byId('rpTargetLocal').checked&&rpFilesWanted(),b=byId('vsBlock');
     if(on&&b.classList.contains('hidden')){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(vs.state&&vs.state.plan&&vs.state.plan.source)||a.name||'';}vsLoad();}
@@ -14941,9 +14961,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(useLocal){if(!trimText(byId('rpLocalFolder').value)){vmSetStatus('rpJobStatus','Choose the destination folder on this computer.',true);return;}spec.receiver={address:'',thumbprint:'',code:''};body.local=true;body.folder=trimText(byId('rpLocalFolder').value);}
     else if(spec.receiver.code&&spec.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('rpJobStatus','Type the 20-character pairing code the receiver shows.',true);return;}
     var files=useLocal&&rpFilesWanted();
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(useLocal&&how&&how.value==='files'){return;}spec.disks.push({source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value)});});
-    if(!spec.disks.length){vmSetStatus('rpJobStatus',files?'Choose a copy of the disk (VHDX) for the disk Windows starts from: its other drives go as files.':'Choose at least one disk to replicate.',true);return;}
-    var vplan=vs.state&&vs.state.plan;
+    var vplan=vs.state&&vs.state.plan,sysAsFiles=false,sysPending=false;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(useLocal&&how&&how.value==='files'){return;}
+      if(useLocal&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
+      spec.disks.push({source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value)});});
+    if(sysPending){vmSetStatus('rpJobStatus','Read the old server\'s drives below first, so the application can choose how its Windows drive comes over.',true);byId('vsRead').focus();return;}
+    if(sysAsFiles&&!spec.disks.length){spec.filesOnly=true;}
+    if(!spec.disks.length&&!sysAsFiles){vmSetStatus('rpJobStatus',files?'Choose how the disk Windows starts from comes over: its files, or a copy of the disk.':'Choose at least one disk to replicate.',true);return;}
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
     if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of this computer, or an empty disk to format, for each drive whose files you want.',true);return;}
     rpPost('/api/repl/job',body,'rpJobStatus',function(err,data){if(err){return;}var agent=rpEditing.agent;
@@ -15415,7 +15439,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',function(){rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';});
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
-  byId('rpJobDisks').addEventListener('change',function(e){var how=e.target.closest('[data-rp-how]');if(how){var t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',how.value==='files');}}vsShowBlock();});
+  byId('rpJobDisks').addEventListener('change',function(e){var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
   ['rpRecvAddress','rpRecvThumbprint','rpRecvCode'].forEach(function(id){byId(id).addEventListener('input',function(){
     var had=!!rpReceiver&&id!=='rpRecvCode';if(had){rpReceiver=null;renderRpJobDisks();}
@@ -15517,13 +15541,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var st=vs.state||{},plan=st.plan||null,running=!!st.running,body=byId('vsBody');
     if(plan&&!byId('vsSource').value&&document.activeElement!==byId('vsSource')){byId('vsSource').value=plan.source||'';}
     var dests=vmArr(st.dests),disks=vmArr(st.blankDisks),pairs=plan?vmArr(plan.pairs):[];
-    var sig=JSON.stringify([pairs,dests,disks,running]);
+    var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy]);rpSysSync();
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
       if(!pairs.length){var tr=document.createElement('tr'),td=el('td','vm-note',plan?'The old server has no other drives with data.':'Read the old server\'s drives first.');td.colSpan=5;tr.appendChild(td);body.appendChild(tr);}
       pairs.forEach(function(p){
         var tr=document.createElement('tr');tr.setAttribute('data-vs-letter',p.letter);
         var d=el('td','',p.letter+':'+(p.label?' '+p.label:''));tr.appendChild(d);
         var u=el('td','',bhGB(p.usedBytes)+' of '+bhGB(p.totalBytes));u.title='The volume it goes to needs at least '+bhGB(p.usedBytes*1.05+1073741824)+'.';tr.appendChild(u);
+        if(p.system){var gs=el('td','vs-sys');gs.setAttribute('data-vs-system',p.letter);gs.appendChild(el('div','',plan.systemMethod==='files'?'Staged in '+(p.dest||'the Moved server folder')+', swapped in at the restart':'A copy of the disk (VHDX), above'));if(plan.systemWhy){gs.appendChild(el('div','vm-note',plan.systemWhy));}tr.appendChild(gs);}
+        else{
         var g=document.createElement('td'),sel=document.createElement('select');sel.setAttribute('data-vs-dest',p.letter);sel.setAttribute('aria-label','Where '+p.letter+': goes');sel.disabled=running;
         var none=el('option','','Not copied');none.value='';sel.appendChild(none);
         dests.forEach(function(x){var taken=pairs.some(function(o){return o.letter!==p.letter&&o.dest&&o.dest.toLowerCase()===x.path.toLowerCase();});
@@ -15531,6 +15557,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(p.dest&&!dests.some(function(x){return x.path.toLowerCase()===p.dest.toLowerCase();})){var od=el('option','',p.dest);od.value=p.dest;sel.appendChild(od);}
         disks.forEach(function(k){var o=el('option','','Format empty disk '+k.number+' ('+bhGB(k.size)+')…');o.value='disk:'+k.number;o.disabled=k.size<p.usedBytes*1.05+1073741824;sel.appendChild(o);});
         sel.value=p.dest||'';g.appendChild(sel);tr.appendChild(g);
+        }
         var s=vsStateText(p),sc=document.createElement('td'),lab=el('span','vs-state '+s.cls,s.text);if(s.title){lab.title=s.title;}sc.appendChild(lab);
         if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}
         if(s.detail){sc.appendChild(el('div','vm-note vs-live',s.detail));}else if(p.note){sc.appendChild(el('div','vm-note',p.note));}

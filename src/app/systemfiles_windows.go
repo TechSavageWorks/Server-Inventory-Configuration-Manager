@@ -1,0 +1,306 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// The system drive copied as files and swapped in at the restart (rule 212).
+
+func (a *application) sfRecordPath() string {
+	return filepath.Join(a.update.appDataRoot, "Replication", "systemfiles.json")
+}
+
+func (a *application) sfLoadRecord() *sfRecord {
+	data, err := os.ReadFile(a.sfRecordPath())
+	if err != nil {
+		return nil
+	}
+	var r sfRecord
+	if json.Unmarshal(data, &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+func (a *application) sfSaveRecord(r sfRecord) error {
+	path := a.sfRecordPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	temp := path + ".tmp"
+	if err := os.WriteFile(temp, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(temp, path)
+}
+
+// vsApplySystemMethod decides how the old server's system drive comes over
+// and points its pair at the stage folder for files, or at nothing for a
+// virtual disk. want is "" (keep the person's choice), "auto", "files" or
+// "vhdx". It reads this computer only.
+func (a *application) vsApplySystemMethod(plan *vsPlan, want string) *userMsg {
+	p := vsSystemPair(plan)
+	if p == nil {
+		return nil
+	}
+	f := a.vsSystemFacts(p)
+	method, refused := vsSystemDecision(plan, f, want)
+	if refused != "" {
+		return &userMsg{Say: refused, Do: "Copy it as a virtual disk instead, or fix that first."}
+	}
+	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
+	if system == "" {
+		system = "C:"
+	}
+	if method == "files" {
+		dest := vsStagePath(system, p.Letter)
+		if err := os.MkdirAll(dest, 0700); err != nil {
+			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "The stage folder "+dest+" could not be made: "+err.Error(), false
+			p.Dest = ""
+			return nil
+		}
+		if !strings.EqualFold(p.Dest, dest) || p.Base <= 0 {
+			if used, _, ok := vsSpace(system + `\`); ok {
+				p.Base = used
+			}
+			p.State, p.FinalOK, p.Error, p.Note = "", false, "", ""
+		}
+		p.Dest = dest
+		return nil
+	}
+	if p.Dest != "" {
+		p.State, p.FinalOK, p.Error, p.Note = "", false, "", ""
+	}
+	p.Dest, p.Base = "", 0
+	return nil
+}
+
+var sfWinREOnce struct {
+	sync.Mutex
+	at time.Time
+	ok bool
+}
+
+// vsSystemFacts reads what the choice needs from this computer.
+func (a *application) vsSystemFacts(p *vsPair) vsSystemFacts {
+	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
+	if system == "" {
+		system = "C:"
+	}
+	f := vsSystemFacts{Used: p.UsedBytes}
+	if used, total, ok := vsSpace(system + `\`); ok {
+		f.Free = vsStagedFree(p, total-used, used)
+	}
+	f.FromVHD = sfNativeVHDBoot()
+	f.BitLocker = sfBitLocker(system)
+	f.WinRE = sfHasWinRE()
+	if !a.vsRobocopyLinks() {
+		f.Block = "Robocopy on this computer cannot copy links as links, which the old server's Windows needs."
+	}
+	return f
+}
+
+var sfIsNativeVhdBoot = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsNativeVhdBoot")
+
+func sfNativeVHDBoot() bool {
+	if sfIsNativeVhdBoot.Find() != nil {
+		return false
+	}
+	var native int32
+	r, _, _ := sfIsNativeVhdBoot.Call(uintptr(unsafe.Pointer(&native)))
+	return r != 0 && native != 0
+}
+
+// sfBitLocker reads the system volume's first sector from the disk itself:
+// the volume device shows an unlocked BitLocker volume as plain NTFS.
+func sfBitLocker(system string) bool {
+	device, err := vmOpenDevice(`\\.\` + system)
+	if err != nil {
+		return false
+	}
+	out := make([]byte, 8+24*4)
+	var returned uint32
+	err = windows.DeviceIoControl(windows.Handle(device.Fd()), vmIoctlVolumeGetVolumeDiskExtent, nil, 0, &out[0], uint32(len(out)), &returned, nil)
+	device.Close()
+	if err != nil || binary.LittleEndian.Uint32(out) < 1 {
+		return false
+	}
+	disk := binary.LittleEndian.Uint32(out[8:])
+	start := int64(binary.LittleEndian.Uint64(out[16:]))
+	raw, err := vmOpenDevice(`\\.\PhysicalDrive` + strconv.Itoa(int(disk)))
+	if err != nil {
+		return false
+	}
+	defer raw.Close()
+	sector := make([]byte, 4096)
+	if _, err := raw.ReadAt(sector, start); err != nil {
+		return false
+	}
+	return bytes.Equal(sector[3:11], []byte("-FVE-FS-"))
+}
+
+// sfHasWinRE: Windows Recovery's image is on this computer, in its Windows
+// folder or its recovery partition (asked once every 10 minutes).
+func sfHasWinRE() bool {
+	sfWinREOnce.Lock()
+	defer sfWinREOnce.Unlock()
+	if !sfWinREOnce.at.IsZero() && time.Since(sfWinREOnce.at) < 10*time.Minute {
+		return sfWinREOnce.ok
+	}
+	root := os.Getenv("SystemRoot")
+	ok := false
+	if _, err := os.Stat(filepath.Join(root, "System32", "Recovery", "Winre.wim")); err == nil {
+		ok = true
+	} else {
+		command := exec.Command(filepath.Join(root, "System32", "reagentc.exe"), "/info")
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+		if out, err := command.Output(); err == nil {
+			ok = strings.Contains(strings.ToLower(string(out)), `\\?\globalroot\device\harddisk`)
+		}
+	}
+	sfWinREOnce.at, sfWinREOnce.ok = time.Now(), ok
+	return ok
+}
+
+func sfNewMarker() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// sfPrepare prepares this computer to swap in the staged files at its next
+// start and waits for it. The caller (the live cutover) has run the final
+// copies and shut the old server down.
+func (a *application) sfPrepare(job string) error {
+	plan := a.vsPlanCopy()
+	p := vsSystemPair(plan)
+	if !vsFilesSystem(plan) || p == nil {
+		return errors.New("the old server's system drive is not copied as files")
+	}
+	if why := vsReadyForPrepare(plan); why != "" {
+		return errors.New(why)
+	}
+	if rec := a.sfLoadRecord(); sfReady(rec) {
+		return nil
+	}
+	a.boothere.mu.Lock()
+	if a.boothere.running != "" {
+		a.boothere.mu.Unlock()
+		return errors.New("a check of the copy is running now")
+	}
+	a.boothere.running, a.boothere.copy, a.boothere.lines, a.boothere.last, a.boothere.lastErr = "prepare", p.Letter+": (files)", nil, nil, ""
+	a.boothere.mu.Unlock()
+	if !a.beginCriticalOperation() {
+		a.bhFinish(nil, "An update is being installed.")
+		return errors.New("an update is being installed; try again after it finishes")
+	}
+	defer a.endCriticalOperation()
+	result, err := a.sfRun(job, plan, p)
+	a.bhFinish(result, errText(err))
+	return err
+}
+
+func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, error) {
+	stage := strings.TrimRight(p.Dest, `\`)
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	engine, err := embeddedPayloads.ReadFile(guestEngineName)
+	if err != nil {
+		return nil, err
+	}
+	files, err := bhFiles(engine, guestOfflineNewRun())
+	if err != nil {
+		return nil, err
+	}
+	marker, err := sfNewMarker()
+	if err != nil {
+		return nil, err
+	}
+	var letters []map[string]string
+	for _, l := range vsDriveLetters(plan) {
+		if !strings.EqualFold(l["letter"], p.Letter) {
+			letters = append(letters, l)
+		}
+	}
+	input := map[string]any{"exe": exe, "marker": marker, "files": files, "letters": letters}
+	check, checkErr := a.bhScript("CheckFiles", stage, "", nil)
+	if checkErr != nil {
+		return check, checkErr
+	}
+	if check.Facts != nil && len(check.Facts.Blocks) > 0 {
+		return check, errors.New(strings.Join(check.Facts.Blocks, " "))
+	}
+	if bhWantsVirtIODownload(check.Facts) {
+		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
+		if downloadErr != nil {
+			return check, errors.New("This computer runs on " + check.Facts.GuestDrivers.PlatformName + " and its VirtIO drivers could not be downloaded (" + downloadErr.Error() + "). Attach the platform's guest tools disc (or the virtio-win ISO) to this computer and run Cut over again. Nothing was changed.")
+		}
+		input["driverIsos"] = []string{iso}
+	}
+	result, err := a.bhScript("PrepareFiles", stage, "", input)
+	if err != nil {
+		return result, err
+	}
+	rec := sfRecord{Stage: stage, Letter: p.Letter, Job: job, Entry: result.Entry, Marker: marker, Drivers: result.Drivers, PreparedAt: time.Now().UTC(), PreparedBy: a.signedInAccount}
+	if err := a.sfSaveRecord(rec); err != nil {
+		a.bhLine("The record of the swap could not be saved: " + err.Error())
+	}
+	a.bhLine("Ready. At the restart Windows Recovery swaps the old server's files in, then starts it.")
+	return result, nil
+}
+
+// sfUndo removes the swap's boot entry and its marker; the staged files stay.
+func (a *application) sfUndo() *userMsg {
+	rec := a.sfLoadRecord()
+	if rec == nil || rec.Removed {
+		return nil
+	}
+	if _, err := a.bhScript("UndoFiles", rec.Stage, rec.Entry, nil); err != nil {
+		return &userMsg{Say: "The swap's boot entry could not be removed.", Details: err.Error()}
+	}
+	rec.Removed = true
+	_ = a.sfSaveRecord(*rec)
+	return nil
+}
+
+// sfRestart restarts this computer in 30 seconds into the one-time swap.
+func (a *application) sfRestart() *userMsg {
+	rec := a.sfLoadRecord()
+	if !sfReady(rec) {
+		return &userMsg{Say: "The old server's files are not ready to be swapped in yet.", Do: "Run Cut over again."}
+	}
+	shutdown := filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe")
+	command := exec.Command(shutdown, "/r", "/t", "30", "/d", "p:4:2", "/c", "Swapping in the moved server's files.")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	if out, err := command.CombinedOutput(); err != nil {
+		return &userMsg{Say: "Windows did not accept the restart.", Do: "Restart this computer yourself; the swap runs once at the next start.", Details: strings.TrimSpace(string(out))}
+	}
+	rec.RestartAt = time.Now().UTC()
+	_ = a.sfSaveRecord(*rec)
+	return nil
+}
