@@ -53,7 +53,9 @@ func (h rckWindowsHost) StartTest(ctx context.Context, planID, vmID string) erro
 	if err != nil {
 		return err
 	}
-	return runner.StartTest(ctx, planID, vmID)
+	// Through the plans' own guarded test step, so an update install and
+	// closing wait for it and other test steps take turns with it.
+	return h.a.withPlanTestStep(func(c context.Context) error { return runner.StartTest(c, planID, vmID) })
 }
 
 func (h rckWindowsHost) TestOf(planID, vmID string) (*mbTest, *rcTestCheck, error) {
@@ -146,7 +148,7 @@ func (h rckWindowsHost) EndTest(ctx context.Context, planID, vmID string) error 
 	if err != nil {
 		return err
 	}
-	return runner.EndTest(ctx, planID, vmID)
+	return h.a.withPlanTestStep(func(c context.Context) error { return runner.EndTest(c, planID, vmID) })
 }
 
 func (h rckWindowsHost) ReadScript(path string) (string, error) {
@@ -216,6 +218,9 @@ func (a *application) startReplicaChecks() *rckRunner {
 // handleReplicaChecks serves /api/replicachecks: GET the schedules and runs,
 // POST save, run, stop.
 func (a *application) handleReplicaChecks(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
 	runner := a.startReplicaChecks()
 	if request.Method == http.MethodGet {
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "replicaChecks": runner.View(), "targets": rckWindowsHost{a: a}.Targets()})
@@ -229,6 +234,7 @@ func (a *application) handleReplicaChecks(response http.ResponseWriter, request 
 		Action   string      `json:"action"`
 		Plan     string      `json:"plan"`
 		VMIDs    []string    `json:"vmIds"`
+		Only     bool        `json:"only"`
 		Schedule rckSchedule `json:"schedule"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(response, request.Body, 256*1024)).Decode(&input); err != nil {
@@ -251,6 +257,10 @@ func (a *application) handleReplicaChecks(response http.ResponseWriter, request 
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "schedule": saved, "replicaChecks": runner.View()})
 	case "run":
+		if input.Only && len(input.VMIDs) == 0 {
+			writeUserError(response, http.StatusBadRequest, &userMsg{Say: "No VM is ticked", Do: "Tick at least one VM, or choose Every VM in sync"})
+			return
+		}
 		queued, skipped, err := runner.RunNow(input.Plan, input.VMIDs)
 		if err != nil {
 			writeUserError(response, http.StatusBadRequest, err)
