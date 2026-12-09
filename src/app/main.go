@@ -2655,6 +2655,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/rolecheck", a.handleRoleChecks)
 	mux.HandleFunc("/api/replicachecks", a.handleReplicaChecks)
 	mux.HandleFunc("/api/cutover", a.handleCutoverActions)
+	mux.HandleFunc("/api/reip", a.handleReIPRules)
 	mux.HandleFunc("/api/plans/dryrun", a.handleDryRun)
 	mux.HandleFunc("/api/servers", a.handleServers)
 	mux.HandleFunc("/api/customers", a.handleCustomers)

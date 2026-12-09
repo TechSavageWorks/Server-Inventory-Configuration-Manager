@@ -98,9 +98,21 @@ function cutoverList(){var out=[];PLANS.forEach(function(p){var a=p.settings.cut
   if(a.dns&&a.dns.enabled&&mine.address){steps.push({key:'dns',title:'DNS records on '+a.dns.server,state:'done',message:'Moved the A and PTR records to '+mine.address.split('/')[0]+'. The old records were saved first.'});}
   if(a.postScript){steps.push({key:'post',title:'After cutover: '+a.postScript.split('\\').pop(),state:'done'});}
   if(steps.length){out.push({vm:v.name,vmId:v.id,planId:p.id,plan:p.name,started:v.cutOver||iso(),steps:steps});}});});return out;}
+// Re-IP rules (rule 219): saved rule sets for this visit only.
+var REIP=[{id:'reip-demo1',name:'Datacenter B',savedAt:iso(),rules:[{from:'10.20.0.0/24',to:'172.16.40.0/24',gateway:'172.16.40.1',dnsServers:['172.16.0.10','172.16.0.11']},{from:'10.30.0.0/24',to:'172.16.50.0/23',gateway:'172.16.50.1'}]}];
+function demoReipMap(rules,addr){var ip=String(addr||'').split('/')[0].split('.').map(Number);if(ip.length!==4){return '';}var n=((ip[0]*16777216)+(ip[1]<<16)+(ip[2]<<8)+ip[3])>>>0;
+ for(var i=0;i<(rules||[]).length;i++){var f=String(rules[i].from).split('/'),t=String(rules[i].to).split('/'),fm=(0xffffffff<<(32-f[1]))>>>0,tm=(0xffffffff<<(32-t[1]))>>>0,fo=f[0].split('.').map(Number),to=t[0].split('.').map(Number),fn=((fo[0]*16777216)+(fo[1]<<16)+(fo[2]<<8)+fo[3])>>>0,tn=((to[0]*16777216)+(to[1]<<16)+(to[2]<<8)+to[3])>>>0;
+  if(((n&fm)>>>0)!==fn){continue;}var r=(tn|((n&~fm)>>>0))>>>0;return [r>>>24,(r>>>16)&255,(r>>>8)&255,r&255].join('.')+'/'+t[1];}return '';}
+on('/api/reip',function(q){var d=q.data||{};
+ if(q.method==='GET'){var used={};REIP.forEach(function(s){used[s.id]=PLANS.filter(function(p){var a=p.settings.cutoverActions;return a&&a.reip&&a.reip.setId===s.id;}).map(function(p){return p.name;});});return ok({sets:REIP,usedBy:used});}
+ if(d.action==='save'){var set=d.set||{};if(!set.name){return bad('Give the rule set a name of at most 80 characters.');}if(!(set.rules||[]).length){return bad('Add at least one rule.');}
+  if(!set.id){set.id='reip-demo'+(REIP.length+1)+Date.now();}set.savedAt=iso();var i=REIP.map(function(x){return x.id;}).indexOf(set.id);if(i>=0){REIP[i]=set;}else{REIP.push(set);}
+  var changed=[];PLANS.forEach(function(p){var a=p.settings.cutoverActions;if(a&&a.reip&&a.reip.setId===set.id){a.reip={setId:set.id,name:set.name,rules:set.rules};changed.push(p.name);}});return ok({set:set,plansChanged:changed});}
+ if(d.action==='delete'){REIP=REIP.filter(function(x){return x.id!==d.id;});return ok({plansKeepCopy:[]});}
+ return bad('Unknown re-IP action.');});
 on('/api/cutover',function(q){var d=q.data||{};
  if(q.method==='GET'){return ok({cutovers:cutoverList()});}
- if(d.action==='preview'){return ok({previews:(d.vms||[]).map(function(v){var m=invVM(v.vmId)||{},name=String(v.name).toLowerCase(),zone=(d.dns&&d.dns.zone)||'corp.example.com',old=(m.ipAddress||'10.20.0.50'),nw=String(v.address).split('/')[0],rev=function(ip){var o=ip.split('.');return {zone:o[2]+'.'+o[1]+'.'+o[0]+'.in-addr.arpa',name:o[3]};},ro=rev(old),rn=rev(nw);
+ if(d.action==='preview'){return ok({previews:(d.vms||[]).map(function(v){var m=invVM(v.vmId)||{},name=String(v.name).toLowerCase(),zone=(d.dns&&d.dns.zone)||'corp.example.com',old=(m.ipAddress||'10.20.0.50'),nw=String(v.address||demoReipMap(d.reip&&d.reip.rules,m.ipAddress)||'').split('/')[0],rev=function(ip){var o=ip.split('.');return {zone:o[2]+'.'+o[1]+'.'+o[0]+'.in-addr.arpa',name:o[3]};},ro=rev(old),rn=rev(nw);
    return {key:v.vmId,vm:v.name,fqdn:name+'.'+zone,old:old,new:nw,hash:'demo-'+v.vmId+'-'+nw,changes:[{op:'add',type:'A',zone:zone,name:name,data:nw},{op:'remove',type:'A',zone:zone,name:name,data:old},{op:'add',type:'PTR',zone:rn.zone,name:rn.name,data:name+'.'+zone},{op:'remove',type:'PTR',zone:ro.zone,name:ro.name,data:name+'.'+zone}],notes:[]};})});}
  if(d.action==='applyDNS'||d.action==='runPost'){return ok();}
  if(d.action==='previewVM'){return ok({preview:{key:d.vm,vm:d.vm,changes:[],notes:['The DNS server already holds the new records.']}});}
