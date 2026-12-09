@@ -174,14 +174,14 @@ func bhCopyProblem(c replCopyInfo, several bool) *userMsg {
 
 // bhJobCopy picks a copy of a job's newest round, for the job's Cut over.
 func bhJobCopy(copies []replCopyInfo, job string) (string, *userMsg) {
-	best, bestAt := "", time.Time{}
+	best, bestAt, bestComplete := "", time.Time{}, false
 	for _, c := range copies {
 		if c.Job != job || !strings.EqualFold(filepath.Ext(c.Name), ".vhdx") {
 			continue
 		}
 		_, at := replParseRound(c.Round)
-		if best == "" || at.After(bestAt) || (at.Equal(bestAt) && strings.ToLower(c.Name) < strings.ToLower(best)) {
-			best, bestAt = c.Name, at
+		if best == "" || (c.Complete && !bestComplete) || (c.Complete == bestComplete && (at.After(bestAt) || (at.Equal(bestAt) && strings.ToLower(c.Name) < strings.ToLower(best)))) {
+			best, bestAt, bestComplete = c.Name, at, c.Complete
 		}
 	}
 	if best == "" {
