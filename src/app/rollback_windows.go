@@ -130,6 +130,8 @@ func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapte
 	kind := "vmware"
 	if vm.Source == vmSourceHyperV {
 		kind = "hyperv"
+	} else if kvmPlatformSource(vm.Source) {
+		kind = vm.Source
 	}
 	method := rbMethodMove
 	if node != "" && !strings.EqualFold(node, a.computerName) {
@@ -458,6 +460,15 @@ func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(
 		return vmPowerOnSource(ctx, options, rec.Source.VMID, rec.Source.Name, log)
 	case "hyperv":
 		return o.a.hypervSourceHostNow(ctx, rec, log).run(ctx, "Start", rec.Source.VMID, []string{"-VMName", rec.Source.Name}, nil)
+	case vmSourceProxmox, vmSourceKVM:
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		log("Starting " + rec.Source.Name + " on " + rec.Source.Server + ".")
+		return host.Start(ctx, vmMachine{ID: rec.Source.VMID, Name: rec.Source.Name, Host: rec.Source.Host, Source: rec.Source.Kind})
 	}
 	return errors.New("this kind of old machine is not known")
 }

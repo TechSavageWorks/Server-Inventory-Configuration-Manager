@@ -181,7 +181,7 @@ func (a *application) vmwareBusyTextLocked() string {
 // computer, so it runs beside collections, restores, file migrations,
 // conversions and migration plan copies.
 func vmDiscoveryRead(action string) bool {
-	return action == "connect" || action == "hyperv" || action == "open"
+	return action == "connect" || action == "hyperv" || action == "open" || action == "kvmread"
 }
 
 // vmPlanSaveRefusalLocked says why the migration plan (network map, waves,
@@ -422,7 +422,7 @@ func (a *application) startVMwareActionWith(action string, check func() string) 
 // vmActionName names a running VMware step for people.
 func vmActionName(action string) string {
 	names := map[string]string{
-		"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "open": "opening a saved inventory",
+		"connect": "reading vCenter or ESXi", "hyperv": "reading a Hyper-V host", "kvmread": "reading a Proxmox, KVM, Nutanix or HyperCore source", "open": "opening a saved inventory",
 		"export": "writing the runbook", "compare": "comparing packages", "prepare": "Prepare on VMware",
 		"move": "Move VMs", "hvmove": "Move VMs to another Hyper-V host", "hvconnect": "connecting to a Hyper-V host",
 		"send": "sending disks", "target-connect": "connecting to the target platform", "media": "building receiver media",
@@ -1101,6 +1101,7 @@ func (a *application) handleVMwareReset(response http.ResponseWriter, request *h
 			return
 		}
 		a.vmware.inventorySerial++
+		a.kvm.Forget(target)
 		_ = a.discoveryLastStore().Close(target, !input.Tab)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "serial": a.vmware.inventorySerial})
 		return
@@ -1126,6 +1127,7 @@ func (a *application) handleVMwareReset(response http.ResponseWriter, request *h
 	// Forget also drops what the next start would open and the trust in
 	// this server's certificate. A remembered password is removed in
 	// Help > Settings, which lists it.
+	a.kvm.Forget(forgotten)
 	_ = a.discoveryLastStore().Close(forgotten, !input.Tab)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "serial": a.vmware.inventorySerial})
 }

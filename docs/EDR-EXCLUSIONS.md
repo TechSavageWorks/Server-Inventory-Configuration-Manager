@@ -523,6 +523,16 @@ installed in the new VM or on the DNS server.
 | `Msvm_ImageManagementService.GetVirtualDiskChanges` (read only) | Source Hyper-V host | Lists the blocks written since the last copy (Hyper-V resilient change tracking), so only those are read |
 | Reads of the source VM's virtual hard disks through the host's administrative shares | Computer running the move | The copy itself. The guest is shut down only at cutover, through its shutdown integration service, and the last reference point is removed after the cutover |
 
+### Proxmox VE and KVM hosts as sources (Discovery, Move VMs, Migration plans)
+
+| Where | What runs |
+| --- | --- |
+| This computer | SSH to the host with the account typed in Discovery (host key pinned by its fingerprint); HTTPS GET and list requests to Nutanix Prism Central and HyperCore. |
+| Proxmox VE node or KVM host | `pvesh` or `virsh` reads; for a copy of a running VM, the platform's own snapshot (`qm snapshot ... MigrationManagerCopy`, or `virsh snapshot-create-as ... --disk-only`), `qemu-nbd --read-only` on a socket in `/tmp/migration-manager-nbd.*` while the disk is read, then the snapshot removed (`qm delsnapshot`, `virsh blockcommit --pivot`); at cutover `qm shutdown` or `virsh shutdown` (never forced) and start with the host turned off for the old VM. Run through `sudo` when the account is not root. |
+| Nutanix AHV, HyperCore | Nothing changes; their VMs move with the replication agent. |
+
+Nothing is installed on the hosts or in the VMs. On Linux EDR, `qemu-nbd` started from `sshd` with a socket under `/tmp` is expected while a copy runs.
+
 ## Kerberos only, no shells in remote reads
 
 The application reaches every other server by its DNS name, so Windows signs in with Kerberos. An IP address is turned into the server's DNS name (only when that name points back to the same address); automatic role detection and the check before a cutover never fall back to an address, and on a domain-joined computer Other servers and the SQL Server and DC check refuse an address. SentinelOne reports NTLM network sign-ins as "Lateral movement: Pass-The-Hash". The collector that Other servers runs inside a server no longer starts `winrm.cmd` (cmd.exe and cscript.exe) and no longer compiles a helper DLL in the user's temp folder.

@@ -36,12 +36,12 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 <table>
   <tr>
-    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V, with live utilization.</td>
+    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V with live utilization, plus Proxmox VE, KVM, Nutanix AHV and Scale HyperCore.</td>
     <td width="33%" valign="top"><h3>📋 Collect and report</h3>Inventory and configuration exports in an offline HTML report that opens on an executive summary, plus Word and text.</td>
     <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
   </tr>
   <tr>
-    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware or Hyper-V to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE or KVM to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
     <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
     <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
   </tr>

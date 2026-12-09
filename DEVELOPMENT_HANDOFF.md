@@ -1,3 +1,7 @@
+## KVM-family sources (source work, not released yet)
+
+Rule 213: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; Proxmox VE and KVM VMs move agentless to Hyper-V through Move VMs and Migration plans (platform snapshot, `qemu-nbd` read only over SSH, guest shutdown at cutover), Nutanix and HyperCore VMs with the agent. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
+
 ## Release preparation for 3.5.40
 
 Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.

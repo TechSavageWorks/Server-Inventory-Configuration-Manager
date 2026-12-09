@@ -390,6 +390,7 @@ async function fixture(browser,old=false){
    const v=state.vmware;
    if(action==='inventory'){send(200,vm.inventory?{ok:true,serial:v.inventorySerial,inventory:vm.inventory,plan:vm.plan,sizing:vm.sizing,attention:vm.attention||[]}:{ok:true,inventory:null});return;}
    if(action==='hyperv'){Object.assign(v,{running:true,action:'hyperv',status:'connecting'});send(202,{ok:true});return;}
+   if(action==='kvmsource'){if((data.platform==='proxmox'||data.platform==='kvm')&&!data.hostKey){send(409,{ok:false,error:'The SSH host key of '+data.host+' (SHA256:demo) is not trusted yet',hostKey:'SHA256:demo',changed:false});return;}Object.assign(v,{running:true,action:'kvmread',status:'connecting'});send(202,{ok:true});return;}
    if(action==='sources'){send(200,{ok:true,sources:vm.sources||[]});return;}
    if(action==='open-inventory'){const saved=(vm.saved||{})[data.folder];if(!saved){send(400,{ok:false,error:'That saved inventory is no longer in the discovery folders. Choose the source again.'});return;}const cur=(v.connections||[]).find(c=>c.active);vm.others=vm.others||{};if(cur){vm.others[cur.server]={inventory:vm.inventory,plan:vm.plan,conn:cur};}vm.inventory=saved;vm.plan=null;v.inventorySerial++;v.server=saved.server;v.canPrepare=false;v.account='';v.connections=(v.connections||[]).map(c=>Object.assign({},c,{active:false})).concat([{server:saved.server,kind:'vsphere',serverType:saved.serverType,active:true,signedIn:false,vms:saved.vms.length,hosts:saved.hosts.length,collectedAt:saved.collectedAt}]);(vm.sources||[]).forEach(e=>{if(e.server===saved.server){e.open=true;}});send(200,{ok:true,selected:true});return;}
    if(action==='switch'){vm.others=vm.others||{};if(vm.other){vm.others[vm.other.inventory.server]=vm.other;vm.other=null;}const o=vm.others[data.server];if(!o){send(400,{ok:false,error:data.server+' is not open in Discovery.'});return;}const cur=(v.connections||[]).find(c=>c.active);delete vm.others[data.server];if(cur){vm.others[cur.server]={inventory:vm.inventory,plan:vm.plan,conn:cur};}vm.inventory=o.inventory;vm.plan=o.plan;v.inventorySerial++;v.server=o.inventory.server;v.connections=(v.connections||[]).map(c=>Object.assign({},c,{active:c.server===data.server}));send(200,{ok:true,serial:v.inventorySerial});return;}
@@ -1883,7 +1884,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   const tabs=f.page.locator('#vmConnTabs [data-conn-server]');
   await f.page.waitForFunction(()=>document.querySelectorAll('#vmConnTabs [data-conn-server]').length===4);
   const rows=await f.page.locator('#vmConnTabs .vm-conn-group').evaluateAll(l=>l.map(r=>[r.querySelector('.vm-conn-group-label span').textContent,[...r.querySelectorAll('[data-conn-server]')].map(t=>t.getAttribute('data-conn-server')),!!r.querySelector('[data-conn-add]')]));
-  assert.deepEqual(rows,[['VMware',['vc01.example.com','esx02.example.com'],true],['Hyper-V',['hv01.example.com','hv02.example.com'],true]],'VMware and Hyper-V tabs are separate, in the order they were opened, each row with an Add tab');
+  assert.deepEqual(rows,[['VMware',['vc01.example.com','esx02.example.com'],true],['Hyper-V',['hv01.example.com','hv02.example.com'],true],['KVM platforms',[],true]],'VMware, Hyper-V and KVM platform tabs are separate, in the order they were opened, each row with an Add tab');
   assert.deepEqual(await tabs.evaluateAll(l=>l.map(t=>[t.getAttribute('aria-selected'),t.querySelector('.vm-conn-kind').textContent])),[['false','vCenter'],['false','ESXi'],['false','Hyper-V'],['true','Hyper-V']]);
   assert(/3 hosts · 4 VMs/.test(await tabs.nth(0).locator('.vm-conn-sub').textContent()),'a waiting tab shows its own counts');
   assert(/not signed in/.test(await tabs.nth(1).locator('.vm-conn-sub').textContent()),'a waiting tab without a sign-in says so');
@@ -1922,6 +1923,27 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#vmConnTabs [data-conn-add="vsphere"]').click();
   assert(!(await f.page.locator('#vmConnect').isDisabled())||!(await f.page.locator('#vmServer').inputValue()),'a new vCenter can be read while the plan copies');
   assert.equal(await f.page.locator('#vmServer').inputValue(),'','the server field starts empty for a new tab');
+ }finally{await f.close();}});
+ await check('Discovery reads Proxmox VE, KVM, Nutanix and HyperCore in a tab of their own, trusting an SSH host key first',async()=>{const f=await fixture(browser);try{
+  await vmwareConnected(f);
+  await f.page.locator('#vmConnTabs [data-conn-add="kvm"]').click();
+  assert.equal(await f.page.locator('#vmReadPanels').getAttribute('data-kind'),'kvm');
+  assert(await f.page.locator('#vmKvmRead').isVisible()&&!(await f.page.locator('#vmConnect').isVisible())&&!(await f.page.locator('#vmHvRead').isVisible()),'only the KVM platforms read is shown');
+  assert(await f.page.locator('#vmKvmRead').isDisabled(),'Read waits for the host and account');
+  // Nutanix and HyperCore read over their APIs, so the fields say what to type.
+  await f.page.locator('#vmKvmPlatform').selectOption('nutanix');
+  assert(/Prism Central/.test(await f.page.locator('#vmKvmHost').getAttribute('placeholder')));
+  await f.page.locator('#vmKvmPlatform').selectOption('proxmox');
+  await f.page.locator('#vmKvmHost').fill('pve1.example.com');await f.page.locator('#vmKvmUser').fill('root');await f.page.locator('#vmKvmPassword').fill('secret');
+  await f.page.locator('#vmKvmRead').click();
+  await f.page.waitForSelector('#vmKvmTrust:not(.hidden)');
+  assert.equal(await f.page.locator('#vmKvmTrustPrint').textContent(),'SHA256:demo','the host key is shown to compare before anything is sent');
+  await f.page.locator('#vmKvmTrustButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#vmKvmTrust').classList.contains('hidden'));
+  const calls=vmwareCalls(f,'kvmsource');
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1].body,{platform:'proxmox',host:'pve1.example.com',user:'root',password:'secret',hostKey:'SHA256:demo'},'the second read sends the trusted key');
+  await f.page.waitForFunction(()=>document.querySelector('#vmKvmPassword').value==='');
  }finally{await f.close();}});
  await check('Each Discovery connection, tab and tool returns to its last place, also after a restart',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));

@@ -319,9 +319,12 @@ type application struct {
 	serverMove              smRuntime
 	migrate                 migrateRuntime
 	vmware                  vmwareRuntime
-	convert                 convertRuntime
-	convertSend             convertSendRuntime
-	hvRemote                hvRemoteRuntime
+	// kvm holds the accounts of Proxmox VE, KVM, Nutanix and HyperCore
+	// sources read in Discovery, in memory only (kvmsource.go).
+	kvm         kvmSessions
+	convert     convertRuntime
+	convertSend convertSendRuntime
+	hvRemote    hvRemoteRuntime
 	// hvAuto is what connecting plans' Hyper-V hosts again by themselves
 	// did, per host (lower case); hvRemoteLast keeps each host's last
 	// account name (hvremote_auto.go).
@@ -2632,6 +2635,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/open-inventory", a.handleVMwareOpenInventory)
 	mux.HandleFunc("/api/vmware/sources", a.handleVMwareSources)
 	mux.HandleFunc("/api/vmware/hyperv", a.handleVMwareHyperV)
+	mux.HandleFunc("/api/vmware/kvmsource", a.handleKVMSource)
 	mux.HandleFunc("/api/hvperf", a.handleHVPerf)
 	mux.HandleFunc("/api/backups", a.handleBackups)
 	mux.HandleFunc("/api/alerts", a.handleAlerts)
