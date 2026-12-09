@@ -834,3 +834,34 @@ func TestFileJobFailoverNeverClaimsAShareItDidNotMake(t *testing.T) {
 		t.Fatalf("a share that was already there must never be taken as this job's: %+v %+v", v.Items[0], v.Undo)
 	}
 }
+
+func TestFileJobFailedOverFoldersStayReservedAndUnfinishedChangesTheApproval(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	j := r.findLocked(saved.ID)
+	j.FailedOverAt = r.now()
+	r.mu.Unlock()
+	other := ffTestJob()
+	other.Name = "Second"
+	other.Items = other.Items[:1]
+	other.Items[0].DestPath = saved.Items[0].DestPath + `\New`
+	if _, err := r.Save(other, nil, "ADMIN01"); err == nil {
+		t.Fatal("a failed-over job's folders must stay reserved while Undo can resume its copies")
+	}
+	r.mu.Lock()
+	j.FailedOverAt = time.Time{}
+	for i := range j.Items {
+		j.Items[i].Synced, j.Items[i].Status = true, "succeeded"
+	}
+	before := ffFailoverHash(*j, true, nil)
+	j.Items[0].Unfinished = true
+	after := ffFailoverHash(*j, true, nil)
+	r.mu.Unlock()
+	if before == after {
+		t.Fatal("an unfinished copy must change the offline failover approval")
+	}
+}

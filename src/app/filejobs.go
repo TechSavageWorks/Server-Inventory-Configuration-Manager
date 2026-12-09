@@ -625,7 +625,7 @@ func ffFailoverHash(j ffJob, sourceDown bool, dns []cxDNSChange) string {
 		if sourceDown {
 			// With no final copy the preview names each folder whose last
 			// copy was incomplete; approving it approves that list.
-			fmt.Fprintf(h, "%v|%s|%v\n", it.Synced, it.Status, it.FailedFiles)
+			fmt.Fprintf(h, "%v|%s|%v|%v\n", it.Synced, it.Status, it.FailedFiles, it.Unfinished)
 		}
 	}
 	for _, c := range dns {
@@ -893,7 +893,9 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		if other.ID != in.ID && strings.EqualFold(other.Name, in.Name) {
 			return ffJob{}, fmt.Errorf("A job named %s already exists.", in.Name)
 		}
-		if other.ID == in.ID || !other.FailedOverAt.IsZero() || !strings.EqualFold(other.Target, in.Target) {
+		// A failed-over job keeps its folders reserved: Undo resumes its
+		// /MIR copies, which would delete another job's folder inside them.
+		if other.ID == in.ID || !strings.EqualFold(other.Target, in.Target) {
 			continue
 		}
 		for _, a := range other.Items {
