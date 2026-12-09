@@ -151,6 +151,14 @@ func vsVolumeInfo(root string) (label, fs string, cluster int64) {
 	return
 }
 
+// vsPairSpace is what a pair's destination holds of its copy: the volume's
+// data in use, less what this computer's own system drive held when the old
+// server's system drive began staging there (rule 215).
+func vsPairSpace(p vsPair) (used, total int64, ok bool) {
+	used, total, ok = vsSpace(p.Dest)
+	return vsLessBase(p, used), total, ok
+}
+
 func vsSpace(root string) (used, total int64, ok bool) {
 	p, err := windows.UTF16PtrFromString(root)
 	if err != nil {
@@ -164,10 +172,10 @@ func vsSpace(root string) (used, total int64, ok bool) {
 }
 
 // vsReadSource lists the old server's drives through its administrative
-// shares, leaving out its Windows drive (that one is the replicated copy).
+// shares; its Windows drive is the one pair marked System.
 func vsReadSource(host string) ([]vsPair, error) {
 	var out []vsPair
-	reached := false
+	reached, system := false, false
 	for c := 'C'; c <= 'Z'; c++ {
 		root := `\\` + host + `\` + string(c) + `$\`
 		used, total, ok := vsSpace(root)
@@ -175,7 +183,16 @@ func vsReadSource(host string) ([]vsPair, error) {
 			continue
 		}
 		reached = true
-		if _, err := os.Stat(root + `Windows\System32\config\SYSTEM`); err == nil || c == 'C' {
+		_, err := os.Stat(root + `Windows\System32\config\SYSTEM`)
+		if err == nil || c == 'C' {
+			// The old server's Windows drive: listed once, as the system
+			// drive, which goes as files or as a block copy (rule 215).
+			if system || err != nil {
+				continue
+			}
+			system = true
+			label, fs, cluster := vsVolumeInfo(root)
+			out = append(out, vsPair{Letter: string(c), Label: label, FileSystem: fs, Cluster: cluster, UsedBytes: used, TotalBytes: total, System: true})
 			continue
 		}
 		if total < vsGiB {
@@ -406,11 +423,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
 		q.StartedAt, q.Rate, q.SnapNow = time.Now().UTC(), 0, nil
-		if used, total, ok := vsSpace(p.Dest); ok {
+		if used, total, ok := vsPairSpace(p); ok {
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if !p.RootACL {
+	if !p.RootACL && !p.System {
 		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
 			a.vmwareLog("Data drives: %s: %v", p.Letter, err)
 		} else {
@@ -434,7 +451,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			case <-done:
 				return
 			case <-ticker.C:
-				if used, total, ok := vsSpace(p.Dest); ok {
+				if used, total, ok := vsPairSpace(p); ok {
 					a.vsSetPair(p.Letter, func(q *vsPair) { vsSample(q, used, total, time.Now().UTC()) })
 				}
 			}
@@ -522,7 +539,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	default:
 		close(done)
 	}
-	used, total, _ := vsSpace(p.Dest)
+	used, total, _ := vsPairSpace(p)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		q.LastPass, q.LastFinal = time.Now().UTC(), final
@@ -596,7 +613,7 @@ func (a *application) volSyncScheduler() {
 				if plan.Pairs[i].Dest == "" || a.vsActiveLocked(plan.Pairs[i].Letter) {
 					continue
 				}
-				if used, total, ok := vsSpace(plan.Pairs[i].Dest); ok {
+				if used, total, ok := vsPairSpace(plan.Pairs[i]); ok {
 					vsSample(&plan.Pairs[i], used, total, time.Now().UTC())
 				}
 			}
@@ -676,6 +693,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		Job      string   `json:"job"`
 		Shutdown *bool    `json:"shutdown"`
 		Restart  *bool    `json:"restart"`
+		Method   string   `json:"method"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -739,7 +757,11 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 				plan.Agent, plan.Job = old.Agent, old.Job
 			}
 		}
+		if old != nil && strings.EqualFold(old.Source, host) {
+			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+		}
 		a.volsync.mu.Unlock()
+		a.vsApplySystemMethod(plan, "")
 		plan.Pairs = vsSuggest(plan.Pairs, a.vsListDests())
 		a.volsync.mu.Lock()
 		a.volsync.plan, a.volsync.password = plan, input.Password
@@ -771,6 +793,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		if pair == nil {
 			fail(http.StatusBadRequest, &userMsg{Say: "That drive is not one of the old server's."})
+			return
+		}
+		if pair.System {
+			fail(http.StatusBadRequest, &userMsg{Say: pair.Letter + ": is the old server's Windows drive.", Do: "Choose how it comes over (as files or as a virtual disk) instead."})
 			return
 		}
 		if input.Dest != "" {
@@ -815,6 +841,50 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.vsSaveLocked()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
+	case "system":
+		// How the old server's Windows drive comes over: "files", "vhdx",
+		// or "" to let the application choose again (rule 215).
+		a.volsync.mu.Lock()
+		plan := a.vsLoadLocked()
+		var copy *vsPlan
+		if plan != nil {
+			if p := vsSystemPair(plan); p != nil && a.vsActiveLocked(p.Letter) {
+				a.volsync.mu.Unlock()
+				fail(http.StatusConflict, &userMsg{Say: p.Letter + ": is copying now.", Do: "Stop it or wait for it to finish, then choose again."})
+				return
+			}
+			c := *plan
+			c.Pairs = append([]vsPair(nil), plan.Pairs...)
+			copy = &c
+		}
+		a.volsync.mu.Unlock()
+		if copy == nil || vsSystemPair(copy) == nil {
+			fail(http.StatusBadRequest, &userMsg{Say: "Read the old server's drives first."})
+			return
+		}
+		if input.Method != "" && input.Method != "files" && input.Method != "vhdx" {
+			fail(http.StatusBadRequest, &userMsg{Say: "Choose files or a virtual disk."})
+			return
+		}
+		want := input.Method
+		if want == "" {
+			want = "auto"
+		}
+		if m := a.vsApplySystemMethod(copy, want); m != nil {
+			fail(http.StatusBadRequest, m)
+			return
+		}
+		a.volsync.mu.Lock()
+		if current := a.vsLoadLocked(); current != nil && strings.EqualFold(current.Source, copy.Source) {
+			current.SystemMethod, current.SystemWhy, current.SystemSet = copy.SystemMethod, copy.SystemWhy, copy.SystemSet
+			if p, q := vsSystemPair(current), vsSystemPair(copy); p != nil && q != nil {
+				*p = *q
+			}
+			a.vsSaveLocked()
+			copy = current
+		}
+		a.volsync.mu.Unlock()
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": copy})
 	case "every":
 		if err := vsCheckEvery(input.Every); err != nil {
 			fail(http.StatusBadRequest, &userMsg{Say: err.Error()})
