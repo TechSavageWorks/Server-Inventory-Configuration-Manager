@@ -24,74 +24,78 @@ import (
 )
 
 var (
-	user32  = syscall.NewLazyDLL("user32.dll")
-	gdi32   = syscall.NewLazyDLL("gdi32.dll")
-	kernel  = syscall.NewLazyDLL("kernel32.dll")
-	comctl  = syscall.NewLazyDLL("comctl32.dll")
-	dwmapi  = syscall.NewLazyDLL("dwmapi.dll")
-	pReg    = user32.NewProc("RegisterClassExW")
-	pCreate = user32.NewProc("CreateWindowExW")
-	pDef    = user32.NewProc("DefWindowProcW")
-	pShow   = user32.NewProc("ShowWindow")
-	pUpdate = user32.NewProc("UpdateWindow")
-	pGetMsg = user32.NewProc("GetMessageW")
-	pTrans  = user32.NewProc("TranslateMessage")
-	pDisp   = user32.NewProc("DispatchMessageW")
-	pIsDlg  = user32.NewProc("IsDialogMessageW")
-	pQuit   = user32.NewProc("PostQuitMessage")
-	pSend   = user32.NewProc("SendMessageW")
-	pSetTxt = user32.NewProc("SetWindowTextW")
-	pGetTxt = user32.NewProc("GetWindowTextW")
-	pGetLen = user32.NewProc("GetWindowTextLengthW")
-	pMove   = user32.NewProc("MoveWindow")
-	pIcon   = user32.NewProc("LoadIconW")
-	pCursor = user32.NewProc("LoadCursorW")
-	pSetCur = user32.NewProc("SetCursor")
-	pGetDC  = user32.NewProc("GetDC")
-	pRelDC  = user32.NewProc("ReleaseDC")
-	pAdjust = user32.NewProc("AdjustWindowRectEx")
-	pSysMet = user32.NewProc("GetSystemMetrics")
-	pFocus  = user32.NewProc("SetFocus")
-	pGetFoc = user32.NewProc("GetFocus")
-	pKeySt  = user32.NewProc("GetKeyState")
-	pDPIOn  = user32.NewProc("SetProcessDPIAware")
-	pBegin  = user32.NewProc("BeginPaint")
-	pEnd    = user32.NewProc("EndPaint")
-	pFill   = user32.NewProc("FillRect")
-	pDraw   = user32.NewProc("DrawTextW")
-	pInval  = user32.NewProc("InvalidateRect")
-	pRedraw = user32.NewProc("RedrawWindow")
-	pWinRc  = user32.NewProc("GetWindowRect")
-	pTimer  = user32.NewProc("SetTimer")
-	pKill   = user32.NewProc("KillTimer")
-	pOpenCb = user32.NewProc("OpenClipboard")
-	pEmptCb = user32.NewProc("EmptyClipboard")
-	pSetCb  = user32.NewProc("SetClipboardData")
-	pClosCb = user32.NewProc("CloseClipboard")
-	pCaps   = gdi32.NewProc("GetDeviceCaps")
-	pFont   = gdi32.NewProc("CreateFontW")
-	pStock  = gdi32.NewProc("GetStockObject")
-	pBkMode = gdi32.NewProc("SetBkMode")
-	pBkCol  = gdi32.NewProc("SetBkColor")
-	pTxtCol = gdi32.NewProc("SetTextColor")
-	pBrush  = gdi32.NewProc("CreateSolidBrush")
-	pPen    = gdi32.NewProc("CreatePen")
-	pSelect = gdi32.NewProc("SelectObject")
-	pDelete = gdi32.NewProc("DeleteObject")
-	pRound  = gdi32.NewProc("RoundRect")
-	pModule = kernel.NewProc("GetModuleHandleW")
-	pGAlloc = kernel.NewProc("GlobalAlloc")
-	pGLock  = kernel.NewProc("GlobalLock")
-	pGUnl   = kernel.NewProc("GlobalUnlock")
-	pGFree  = kernel.NewProc("GlobalFree")
-	pInitCC = comctl.NewProc("InitCommonControlsEx")
-	pDwmSet = dwmapi.NewProc("DwmSetWindowAttribute")
+	user32   = syscall.NewLazyDLL("user32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	kernel   = syscall.NewLazyDLL("kernel32.dll")
+	comctl   = syscall.NewLazyDLL("comctl32.dll")
+	dwmapi   = syscall.NewLazyDLL("dwmapi.dll")
+	pReg     = user32.NewProc("RegisterClassExW")
+	pCreate  = user32.NewProc("CreateWindowExW")
+	pDef     = user32.NewProc("DefWindowProcW")
+	pShow    = user32.NewProc("ShowWindow")
+	pUpdate  = user32.NewProc("UpdateWindow")
+	pGetMsg  = user32.NewProc("GetMessageW")
+	pTrans   = user32.NewProc("TranslateMessage")
+	pDisp    = user32.NewProc("DispatchMessageW")
+	pIsDlg   = user32.NewProc("IsDialogMessageW")
+	pQuit    = user32.NewProc("PostQuitMessage")
+	pSend    = user32.NewProc("SendMessageW")
+	pSetTxt  = user32.NewProc("SetWindowTextW")
+	pGetTxt  = user32.NewProc("GetWindowTextW")
+	pGetLen  = user32.NewProc("GetWindowTextLengthW")
+	pMove    = user32.NewProc("MoveWindow")
+	pIcon    = user32.NewProc("LoadIconW")
+	pCursor  = user32.NewProc("LoadCursorW")
+	pSetCur  = user32.NewProc("SetCursor")
+	pGetDC   = user32.NewProc("GetDC")
+	pRelDC   = user32.NewProc("ReleaseDC")
+	pAdjust  = user32.NewProc("AdjustWindowRectEx")
+	pSysMet  = user32.NewProc("GetSystemMetrics")
+	pFocus   = user32.NewProc("SetFocus")
+	pGetFoc  = user32.NewProc("GetFocus")
+	pKeySt   = user32.NewProc("GetKeyState")
+	pDPIOn   = user32.NewProc("SetProcessDPIAware")
+	pBegin   = user32.NewProc("BeginPaint")
+	pEnd     = user32.NewProc("EndPaint")
+	pFill    = user32.NewProc("FillRect")
+	pDraw    = user32.NewProc("DrawTextW")
+	pInval   = user32.NewProc("InvalidateRect")
+	pRedraw  = user32.NewProc("RedrawWindow")
+	pWinRc   = user32.NewProc("GetWindowRect")
+	pPlace   = user32.NewProc("GetWindowPlacement")
+	pCopyMem = kernel.NewProc("RtlMoveMemory")
+	pTimer   = user32.NewProc("SetTimer")
+	pKill    = user32.NewProc("KillTimer")
+	pOpenCb  = user32.NewProc("OpenClipboard")
+	pEmptCb  = user32.NewProc("EmptyClipboard")
+	pSetCb   = user32.NewProc("SetClipboardData")
+	pClosCb  = user32.NewProc("CloseClipboard")
+	pCaps    = gdi32.NewProc("GetDeviceCaps")
+	pFont    = gdi32.NewProc("CreateFontW")
+	pStock   = gdi32.NewProc("GetStockObject")
+	pBkMode  = gdi32.NewProc("SetBkMode")
+	pBkCol   = gdi32.NewProc("SetBkColor")
+	pTxtCol  = gdi32.NewProc("SetTextColor")
+	pBrush   = gdi32.NewProc("CreateSolidBrush")
+	pPen     = gdi32.NewProc("CreatePen")
+	pSelect  = gdi32.NewProc("SelectObject")
+	pDelete  = gdi32.NewProc("DeleteObject")
+	pRound   = gdi32.NewProc("RoundRect")
+	pModule  = kernel.NewProc("GetModuleHandleW")
+	pGAlloc  = kernel.NewProc("GlobalAlloc")
+	pGLock   = kernel.NewProc("GlobalLock")
+	pGUnl    = kernel.NewProc("GlobalUnlock")
+	pGFree   = kernel.NewProc("GlobalFree")
+	pInitCC  = comctl.NewProc("InitCommonControlsEx")
+	pDwmSet  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
 	wsChild, wsVisible, wsTabStop, wsGroup = 0x40000000, 0x10000000, 0x00010000, 0x00020000
 	wsCaption, wsSysMenu, wsMinimize       = 0x00C00000, 0x00080000, 0x00020000
 	wsClipChildren                         = 0x02000000
+	wsThickFrame, wsMaximizeBox            = 0x00040000, 0x00010000
+	wmSize, wmGetMinMaxInfo                = 0x0005, 0x0024
 	esAutoHScroll                          = 0x0080
 	bsOwnerDraw                            = 0x000B
 	ssLeft, ssRight, ssNotify, ssEndEll    = 0x0000, 0x0002, 0x0100, 0x4000
@@ -126,11 +130,11 @@ type msgT struct {
 }
 type rect struct{ L, T, R, B int32 }
 type paintStruct struct {
-	HDC              uintptr
-	Erase            int32
-	Paint            rect
-	Restore, IncUpd  int32
-	Reserved         [32]byte
+	HDC             uintptr
+	Erase           int32
+	Paint           rect
+	Restore, IncUpd int32
+	Reserved        [32]byte
 }
 type drawItem struct {
 	CtlType, CtlID, ItemID, ItemAction, ItemState uint32
@@ -149,9 +153,9 @@ type theme struct {
 func rgb(c uint32) uint32 { return (c>>16)&0xFF | (c>>8&0xFF)<<8 | (c&0xFF)<<16 }
 
 var (
-	light = theme{rgb(0xF4F5F7), rgb(0xFFFFFF), rgb(0xE1E4EA), rgb(0x1B1F24), rgb(0x5B6370), rgb(0xECEEF2), rgb(0xFFFFFF), rgb(0x1F5FD6), rgb(0xF8F9FB), rgb(0xEAF1FE), rgb(0x15803D)}
-	dark  = theme{rgb(0x0F1115), rgb(0x191C22), rgb(0x2C313A), rgb(0xE8EAED), rgb(0xA3AAB5), rgb(0x23272F), rgb(0x363C48), rgb(0x7DB0FF), rgb(0x12151A), rgb(0x1F2A3D), rgb(0x4ADE80)}
-	th    = light
+	light  = theme{rgb(0xF4F5F7), rgb(0xFFFFFF), rgb(0xE1E4EA), rgb(0x1B1F24), rgb(0x5B6370), rgb(0xECEEF2), rgb(0xFFFFFF), rgb(0x1F5FD6), rgb(0xF8F9FB), rgb(0xEAF1FE), rgb(0x15803D)}
+	dark   = theme{rgb(0x0F1115), rgb(0x191C22), rgb(0x2C313A), rgb(0xE8EAED), rgb(0xA3AAB5), rgb(0x23272F), rgb(0x363C48), rgb(0x7DB0FF), rgb(0x12151A), rgb(0x1F2A3D), rgb(0x4ADE80)}
+	th     = light
 	isDark bool
 	// brushes of the current theme
 	bgBr, cardBr, inputBr, softBr, segBr uintptr
@@ -165,32 +169,36 @@ type segment struct {
 }
 
 var (
-	dpi                                         = 96
-	font, small, semi, titleF, heroF, glyphF    uintptr
-	win, inst                                   uintptr
-	modes, disks, plats                         segment
-	themeBtn                                    uintptr
-	lValue, eValue, lDisk, lPlat                uintptr
-	lUsed, eUsed, lOS, eOS, lRAM, eRAM          uintptr
-	lHead, lHero, lStatus, lNote                uintptr
-	hdr                                         [3]uintptr
-	rows                                        [5][3]uintptr
-	editBox                                     = map[uintptr][4]int{}
-	focused                                     uintptr
-	saved                                       settings
+	dpi                                      = 96
+	font, small, semi, titleF, heroF, glyphF uintptr
+	win, inst                                uintptr
+	modes, disks, plats                      segment
+	themeBtn                                 uintptr
+	lValue, eValue, lDisk, lPlat             uintptr
+	lUsed, eUsed, lOS, eOS, lRAM, eRAM       uintptr
+	lHead, lHero, lStatus, lNote             uintptr
+	hdr                                      [3]uintptr
+	rows                                     [5][3]uintptr
+	editBox                                  = map[uintptr][4]int{}
+	focused                                  uintptr
+	saved                                    settings
 )
 
-// Layout constants (logical pixels).
+// Layout (logical pixels). The window can be resized and maximized; relayout
+// works every position out from the client size.
 const (
-	winW, winH = 640, 640
+	minW, minH = 720, 660
 	cardX      = 24
-	cardW      = winW - 48
 	cardAY     = 124
 	cardAH     = 164
 	cardBY     = 302
-	cardBH     = 318
 	rowTop     = cardBY + 132
 	rowH       = 26
+)
+
+var (
+	winW, winH    = 720, 700
+	cardW, cardBH = winW - 48, winH - cardBY - 20
 )
 
 func px(v int) int32 { return int32(v * dpi / 96) }
@@ -202,6 +210,16 @@ type settings struct {
 	Theme string `json:"theme,omitempty"` // "", "light" or "dark"
 	X     *int32 `json:"x,omitempty"`
 	Y     *int32 `json:"y,omitempty"`
+	W     int    `json:"w,omitempty"` // client size of the restored window, logical pixels
+	H     int    `json:"h,omitempty"`
+	Max   bool   `json:"max,omitempty"`
+}
+
+type windowPlacement struct {
+	Length, Flags, ShowCmd uint32
+	MinPos, MaxPos         [2]int32
+	Normal                 rect
+	Device                 rect
 }
 
 func settingsPath() string {
@@ -223,9 +241,20 @@ func saveSettings() {
 	if p == "" {
 		return
 	}
-	var r rect
-	pWinRc.Call(win, uintptr(unsafe.Pointer(&r)))
-	saved.X, saved.Y = &r.L, &r.T
+	wp := windowPlacement{}
+	wp.Length = uint32(unsafe.Sizeof(wp))
+	if ok, _, _ := pPlace.Call(win, uintptr(unsafe.Pointer(&wp))); ok != 0 {
+		x, y := wp.Normal.L, wp.Normal.T
+		saved.X, saved.Y = &x, &y
+		saved.Max = wp.ShowCmd == 3
+	} else {
+		var r rect
+		pWinRc.Call(win, uintptr(unsafe.Pointer(&r)))
+		saved.X, saved.Y = &r.L, &r.T
+	}
+	if !saved.Max {
+		saved.W, saved.H = winW, winH
+	}
 	b, _ := json.MarshalIndent(saved, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)
 	tmp := p + ".tmp"
@@ -279,7 +308,7 @@ func applyTheme() {
 				pDwmSet.Call(win, 19, uintptr(unsafe.Pointer(&on)), 4)
 			}
 		}
-		setText(themeBtn, map[bool]string{true: "Switch to light mode", false: "Switch to dark mode"}[isDark])
+		setText(themeBtn, map[bool]string{true: "Light theme", false: "Dark theme"}[isDark])
 		pRedraw.Call(win, 0, 0, 0x1|0x4|0x80) // invalidate, erase, all children
 	}
 }
@@ -373,18 +402,18 @@ func layout() {
 	switch m {
 	case 0, 1:
 		if m == 0 {
-			setText(lValue, "Windows should show (GB)")
-			setText(lPlat, "Platform to type it on")
+			setText(lValue, "Windows size (GB)")
+			setText(lPlat, "Target platform")
 		} else {
-			setText(lValue, "Size typed on the platform")
-			setText(lPlat, "Platform you typed it on")
+			setText(lValue, "Platform disk size")
+			setText(lPlat, "Source platform")
 		}
 		field(lValue, eValue, cardX+20, 240)
 		place(lDisk, cardX+280, y, inner-260, 18)
 		show(lDisk, true)
 		disks.place(cardX+280, y+22, inner-260, 36)
 	case 2:
-		setText(lPlat, "Platform to type it on")
+		setText(lPlat, "Target platform")
 		w := (inner - 32) / 3
 		field(lUsed, eUsed, cardX+20, w)
 		field(lOS, eOS, cardX+20+w+16, w)
@@ -398,14 +427,36 @@ func layout() {
 	compute()
 }
 
+// relayout places every control for the current client size, then the fields.
+func relayout() {
+	cardW, cardBH = winW-48, winH-cardBY-20
+	place(themeBtn, winW-24-38, 18, 38, 38)
+	modes.place(24, 74, winW-48, 42)
+	place(lHead, cardX+20, cardBY+16, cardW-40, 20)
+	place(lHero, cardX+20, cardBY+40, cardW-260, 50)
+	place(lStatus, cardX+cardW-20-220, cardBY+58, 220, 20)
+	inner := cardW - 48
+	widths := []int{inner * 40 / 100, inner * 30 / 100, inner - inner*40/100 - inner*30/100}
+	cols := []int{cardX + 24, cardX + 24 + widths[0], cardX + 24 + widths[0] + widths[1]}
+	for c := 0; c < 3; c++ {
+		place(hdr[c], cols[c], cardBY+110, widths[c]-8, 18)
+		for i := range rows {
+			place(rows[i][c], cols[c], rowTop+i*rowH+1, widths[c]-8, 20)
+		}
+	}
+	place(lNote, cardX+20, rowTop+5*rowH+10, cardW-40, cardBY+cardBH-(rowTop+5*rowH+10)-12)
+	layout()
+	pRedraw.Call(win, 0, 0, 0x1|0x4|0x80)
+}
+
 func compute() {
 	system := disks.sel != 1
 	pi := plats.sel
 	p := platforms[pi]
 	var head, hero string
-	diskWord := "a system disk"
+	diskWord := "system disk"
 	if !system {
-		diskWord = "a data disk"
+		diskWord = "data disk"
 	}
 	row := func(i int, q platform, n int, sys bool) {
 		setText(rows[i][1], fmt.Sprintf("%d %s", n, q.Unit))
@@ -414,7 +465,7 @@ func compute() {
 	switch modes.sel {
 	case 0:
 		w := num(getText(eValue))
-		head = fmt.Sprintf("For Windows to show %s GB on %s, type this on %s", trim(w), diskWord, p.Name)
+		head = fmt.Sprintf("Platform size required for %s GB in Windows (%s) on %s", trim(w), diskWord, p.Name)
 		for i, q := range platforms {
 			n := toType(w, system, q)
 			if w == 0 {
@@ -429,7 +480,7 @@ func compute() {
 		if n == 0 {
 			w = 0
 		}
-		head = fmt.Sprintf("%s %s on %s (%s) shows in Windows as", trim(n), p.Unit, p.Name, strings.TrimPrefix(diskWord, "a "))
+		head = fmt.Sprintf("Windows size of %s %s on %s (%s)", trim(n), p.Unit, p.Name, diskWord)
 		for i, q := range platforms {
 			t := toType(w, system, q)
 			if n == 0 {
@@ -444,7 +495,7 @@ func compute() {
 		if used == 0 {
 			need = 0
 		}
-		head = fmt.Sprintf("The new drive needs about %s GB in Windows (data plus 5%%, OS, growth, memory and page file). Type this on %s", trim(need), p.Name)
+		head = fmt.Sprintf("Required Windows size: %s GB (used + 5%%, OS, growth, memory, page file). Platform size on %s", trim(need), p.Name)
 		for i, q := range platforms {
 			t := toType(need, true, q)
 			if need == 0 {
@@ -496,7 +547,7 @@ func copyValue(h uintptr) {
 	if ok {
 		setText(lStatus, "✓ Copied "+text)
 	} else {
-		setText(lStatus, "The clipboard is busy. Try again.")
+		setText(lStatus, "Clipboard unavailable. Retry.")
 	}
 	pTimer.Call(win, 1, 1800, 0)
 }
@@ -558,10 +609,10 @@ func text(dc uintptr, s string, r rect, f uintptr, col uint32, flags uintptr) {
 }
 
 func paint(dc uintptr) {
-	full := dr(0, 0, winW+64, winH+64)
+	full := dr(0, 0, winW+2, winH+2)
 	pFill.Call(dc, uintptr(unsafe.Pointer(&full)), bgBr)
 	text(dc, "Disk Size Calculator", dr(24, 16, 480, 28), titleF, th.text, dtSingle)
-	text(dc, "The size to type on each platform so Windows shows the size you want.", dr(24, 46, 520, 18), small, th.muted, dtSingle|dtEndEllipsis)
+	text(dc, "Converts disk sizes between Windows and virtualization platforms.", dr(24, 46, winW-110, 18), small, th.muted, dtSingle|dtEndEllipsis)
 	for _, s := range []*segment{&modes, &disks, &plats} {
 		if s.box[2] > 0 {
 			rr(dc, dr(s.box[0], s.box[1], s.box[2], s.box[3]), px(10), th.seg, 0, 0)
@@ -622,7 +673,7 @@ func drawButton(d *drawItem) {
 	if d.ItemState&odsFocus != 0 {
 		rr(dc, r, px(8), 0xFFFFFFFF, th.accent, int(px(2)))
 	}
-	pad := rect{r.L + px(6), r.T, r.R - px(6), r.B}
+	pad := rect{r.L + px(4), r.T, r.R - px(4), r.B}
 	text(dc, getText(d.Hwnd), pad, f, col, dtCenter|dtVCenter|dtSingle|dtEndEllipsis)
 }
 
@@ -705,6 +756,21 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			pSetCur.Call(c)
 			return 1
 		}
+	case wmSize:
+		if lNote != 0 && w != 1 { // 1 is SIZE_MINIMIZED
+			cw, ch := int(l&0xFFFF), int((l>>16)&0xFFFF)
+			winW, winH = cw*96/dpi, ch*96/dpi
+			relayout()
+		}
+		return 0
+	case wmGetMinMaxInfo:
+		r := rect{0, 0, px(minW), px(minH)}
+		pAdjust.Call(uintptr(unsafe.Pointer(&r)), uintptr(winStyle), 0, 0)
+		mm := [10]int32{}
+		pCopyMem.Call(uintptr(unsafe.Pointer(&mm[0])), l, unsafe.Sizeof(mm))
+		mm[6], mm[7] = r.R-r.L, r.B-r.T // ptMinTrackSize
+		pCopyMem.Call(l, uintptr(unsafe.Pointer(&mm[0])), unsafe.Sizeof(mm))
+		return 0
 	case wmEraseBkgnd:
 		return 1
 	case wmPaint:
@@ -729,6 +795,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	r, _, _ := pDef.Call(h, m, w, l)
 	return r
 }
+
+const winStyle = wsCaption | wsSysMenu | wsMinimize | wsMaximizeBox | wsThickFrame | wsClipChildren
 
 func sysMetric(i uintptr) int32 { v, _, _ := pSysMet.Call(i); return int32(v) }
 
@@ -759,7 +827,10 @@ func main() {
 	wc := wndClassEx{WndProc: syscall.NewCallback(wndProc), Instance: inst, Icon: icon, IconSm: icon, Cursor: cur, ClassName: u("DiskSizeCalculator")}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	pReg.Call(uintptr(unsafe.Pointer(&wc)))
-	style := uint32(wsCaption | wsSysMenu | wsMinimize | wsClipChildren)
+	style := uint32(winStyle)
+	if saved.W >= minW && saved.H >= minH {
+		winW, winH = saved.W, saved.H
+	}
 	r := rect{0, 0, px(winW), px(winH)}
 	pAdjust.Call(uintptr(unsafe.Pointer(&r)), uintptr(style), 0, 0)
 	ww, wh := r.R-r.L, r.B-r.T
@@ -785,23 +856,21 @@ func main() {
 	win, _, _ = pCreate.Call(0, uintptr(unsafe.Pointer(wc.ClassName)), uintptr(unsafe.Pointer(u("Disk Size Calculator"))),
 		uintptr(style), uintptr(x), uintptr(y), uintptr(ww), uintptr(wh), 0, 0, inst, 0)
 
-	themeBtn = ctl("BUTTON", "Switch to dark mode", bsOwnerDraw|wsTabStop|wsGroup, 100, small)
-	place(themeBtn, winW-24-38, 18, 38, 38)
-	modes = newSegment([]string{"Windows should show", "I typed this on a platform", "Size for a live move"}, 101, true)
-	modes.place(24, 74, winW-48, 42)
+	themeBtn = ctl("BUTTON", "Dark theme", bsOwnerDraw|wsTabStop|wsGroup, 100, small)
+	modes = newSegment([]string{"Windows size → Platform", "Platform size → Windows", "Live move sizing"}, 101, true)
 
 	edit := func(id int, v string) uintptr {
 		return ctl("EDIT", v, wsTabStop|wsGroup|esAutoHScroll, id, font)
 	}
 	lValue = ctl("STATIC", "", ssLeft, 0, small)
 	eValue = edit(201, "600")
-	lDisk = ctl("STATIC", "Disk", ssLeft, 0, small)
+	lDisk = ctl("STATIC", "Disk type", ssLeft, 0, small)
 	disks = newSegment([]string{"System disk (C:)", "Data disk"}, 210, true)
-	lUsed = ctl("STATIC", "Old drive's used space (GB)", ssLeft, 0, small)
+	lUsed = ctl("STATIC", "Used space on source (GB)", ssLeft, 0, small)
 	eUsed = edit(204, "")
-	lOS = ctl("STATIC", "OS and apps (GB)", ssLeft, 0, small)
+	lOS = ctl("STATIC", "OS and applications (GB)", ssLeft, 0, small)
 	eOS = edit(205, "40")
-	lRAM = ctl("STATIC", "Server memory (GB)", ssLeft, 0, small)
+	lRAM = ctl("STATIC", "Memory (GB)", ssLeft, 0, small)
 	eRAM = edit(206, "16")
 	lPlat = ctl("STATIC", "Platform", ssLeft, 0, small)
 	names := make([]string, len(platforms))
@@ -811,17 +880,10 @@ func main() {
 	plats = newSegment(names, 220, true)
 
 	lHead = ctl("STATIC", "", ssLeft|ssEndEll, 0, small)
-	place(lHead, cardX+20, cardBY+16, cardW-40, 20)
 	lHero = ctl("STATIC", "", ssLeft|ssNotify, 300, heroF)
-	place(lHero, cardX+20, cardBY+40, 360, 50)
 	lStatus = ctl("STATIC", "", ssRight, 0, semi)
-	place(lStatus, cardX+cardW-20-200, cardBY+58, 200, 20)
-	for c, t := range []string{"Platform", "Type this", "Windows shows"} {
+	for c, t := range []string{"Platform", "Platform size", "Windows size"} {
 		hdr[c] = ctl("STATIC", t, ssLeft, 0, semi)
-	}
-	cols, widths := []int{cardX + 24, cardX + 250, cardX + 430}, []int{216, 170, 140}
-	for c := 0; c < 3; c++ {
-		place(hdr[c], cols[c], cardBY+110, widths[c], 18)
 	}
 	for i := range rows {
 		for c := 0; c < 3; c++ {
@@ -830,16 +892,18 @@ func main() {
 				f = semi
 			}
 			rows[i][c] = ctl("STATIC", "", ssLeft|ssNotify, 400+i*3+c, f)
-			place(rows[i][c], cols[c], rowTop+i*rowH+1, widths[c], 20)
 		}
 		setText(rows[i][0], platforms[i].Name)
 	}
-	lNote = ctl("STATIC", unitsNote+" Click a number to copy it.", ssLeft, 0, small)
-	place(lNote, cardX+20, rowTop+5*rowH+10, cardW-40, 44)
+	lNote = ctl("STATIC", unitsNote, ssLeft, 0, small)
 
-	layout()
+	relayout()
 	applyTheme()
-	pShow.Call(win, 5)
+	if saved.Max {
+		pShow.Call(win, 3)
+	} else {
+		pShow.Call(win, 5)
+	}
 	pUpdate.Call(win)
 	pFocus.Call(eValue)
 

@@ -46,7 +46,7 @@ func TestCalculatorWindowOpensAndShowsTheSums(t *testing.T) {
 	})
 	enum.Call(h, cb, 0)
 	all := strings.Join(texts, "|")
-	for _, want := range []string{"646 GB (decimal)", "602 GiB", "Windows should show"} {
+	for _, want := range []string{"646 GB (decimal)", "602 GiB", "Windows size → Platform"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("window does not show %q; it shows %s", want, all)
 		}

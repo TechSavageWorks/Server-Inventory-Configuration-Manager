@@ -3029,10 +3029,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog" id="dsDialog" aria-labelledby="dsDialogTitle">
   <div class="shortcuts-head"><h2 id="dsDialogTitle">Disk size calculator</h2><button class="secondary-button" id="dsClose" type="button">Close</button></div>
-  <div class="restore-dialog-body"><p>Scale HyperCore counts disk sizes in decimal GB. Windows, Hyper-V, VMware, Nutanix and Proxmox count binary GB, and Windows keeps part of a system disk for its boot and recovery partitions. This works out the number to type on each platform.</p>
+  <div class="restore-dialog-body"><p>Converts disk sizes between Windows and virtualization platforms. Scale HyperCore uses decimal GB (1,000,000,000 bytes); Windows, Hyper-V, VMware, Nutanix and Proxmox use binary GB (1,073,741,824 bytes). Windows reserves part of each disk for its partitions.</p>
   <div class="gd-choices" id="dsModes"></div>
   <div class="set-grid set-grid-3" id="dsFields"></div>
-  <table class="ds-table" data-nosort><thead><tr><th>Platform</th><th>Type this</th><th>Windows shows</th></tr></thead><tbody id="dsRows"></tbody></table>
+  <table class="ds-table" data-nosort><thead><tr><th>Platform</th><th>Platform size</th><th>Windows size</th></tr></thead><tbody id="dsRows"></tbody></table>
   <div class="migrate-inline-status" id="dsNote" role="status" aria-live="polite">&nbsp;</div></div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog rc-dialog" id="rcDialog" aria-labelledby="rcDialogTitle">
@@ -16353,23 +16353,23 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function dsMoveSize(used,os,ram){return Math.ceil(used*1.05+os+Math.max(10,used*0.1)+ram+2);}
   function dsNum(v){var r=Math.round(v*10)/10;return String(r).replace(/\B(?=(\d{3})+(?!\d))/g,",");}
   // dsAdvice: one line for a flow: what Windows needs and the number to type on platform p.
-  function dsAdvice(winGB,system,platformId){var p=dsPlatform(platformId)||dsPlatforms[0];return 'For Windows to show '+dsNum(winGB)+' GB, set the disk to '+dsToType(winGB,system,p)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+'.';}
+  function dsAdvice(winGB,system,platformId){var p=dsPlatform(platformId)||dsPlatforms[0];return 'Platform size required for '+dsNum(winGB)+' GB in Windows: '+dsToType(winGB,system,p)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+'.';}
   var ds={mode:'win',system:'1',value:'600',plat:'scale',used:'',os:'40',ram:'16'};
   function dsField(label,key,kind){var l=el('label','vm-field',label);var i;if(kind){i=document.createElement('select');kind.forEach(function(o){var op=el('option','',o[1]);op.value=o[0];i.appendChild(op);});}else{i=document.createElement('input');i.type='text';i.inputMode='decimal';}i.value=ds[key];i.setAttribute('data-ds',key);i.addEventListener('input',function(){ds[key]=i.value;dsDraw(false);});l.appendChild(i);return l;}
   function dsDraw(rebuild){
     var modes=byId('dsModes'),fields=byId('dsFields');
     if(rebuild!==false){
-      modes.textContent='';[['win','I know the size Windows should show','Get the number to type on each platform.'],['plat','I know the size on the platform','See what Windows will show.'],['move','Size it from the old drive','The C: a running target needs for a live move.']].forEach(function(m){var b=wzChoice('data-ds-mode',m[0],m[1],m[2],ds.mode===m[0]);b.addEventListener('click',function(){ds.mode=m[0];dsDraw();});modes.appendChild(b);});
-      fields.textContent='';var kind=[['1','Windows system disk (C:)'],['0','Data disk']];
-      if(ds.mode==='move'){fields.appendChild(dsField('Used on the old C: (GB in Windows)','used'));fields.appendChild(dsField('Its own Windows (GB)','os'));fields.appendChild(dsField('Its memory (GB)','ram'));}
-      else{fields.appendChild(dsField(ds.mode==='win'?'Windows should show (GB)':'Size on the platform','value'));fields.appendChild(dsField('Disk','system',kind));if(ds.mode==='plat'){fields.appendChild(dsField('Platform','plat',dsPlatforms.map(function(p){return [p.id,p.name];})));}}
+      modes.textContent='';[['win','Windows size \u2192 Platform','Platform size required for a target Windows size.'],['plat','Platform size \u2192 Windows','Windows size of an existing platform disk.'],['move','Live move sizing','System disk size required on a running target.']].forEach(function(m){var b=wzChoice('data-ds-mode',m[0],m[1],m[2],ds.mode===m[0]);b.addEventListener('click',function(){ds.mode=m[0];dsDraw();});modes.appendChild(b);});
+      fields.textContent='';var kind=[['1','System disk (C:)'],['0','Data disk']];
+      if(ds.mode==='move'){fields.appendChild(dsField('Used space on source (GB)','used'));fields.appendChild(dsField('OS and applications (GB)','os'));fields.appendChild(dsField('Memory (GB)','ram'));}
+      else{fields.appendChild(dsField(ds.mode==='win'?'Windows size (GB)':'Platform disk size','value'));fields.appendChild(dsField('Disk type','system',kind));if(ds.mode==='plat'){fields.appendChild(dsField('Source platform','plat',dsPlatforms.map(function(p){return [p.id,p.name];})));}}
     }
     var rows=byId('dsRows'),note=byId('dsNote');rows.textContent='';
     var system=ds.mode==='move'||ds.system==='1',win;
-    if(ds.mode==='move'){var used=parseFloat(ds.used);if(!(used>0)){note.textContent='Type how much the old C: uses, as Windows shows it.';return;}win=dsMoveSize(used,parseFloat(ds.os)||0,parseFloat(ds.ram)||0);note.textContent='C: should show at least '+dsNum(win)+' GB: the copy, its own Windows and room for the cutover.';}
-    else{var v=parseFloat(ds.value);if(!(v>0)){note.textContent='Type a size in GB.';return;}
-      if(ds.mode==='win'){win=v;note.textContent=system?'A system disk keeps about 1.1 GB for its boot and recovery partitions.':'A data disk keeps about 0.1 GB for its partition table.';}
-      else{var p=dsPlatform(ds.plat);win=dsWindowsShows(v,system,p);note.textContent=dsNum(v)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+' shows in Windows as about '+dsNum(win)+' GB.';}}
+    if(ds.mode==='move'){var used=parseFloat(ds.used);if(!(used>0)){note.textContent='Enter the used space on the source system disk.';return;}win=dsMoveSize(used,parseFloat(ds.os)||0,parseFloat(ds.ram)||0);note.textContent='Required Windows size: '+dsNum(win)+' GB (used + 5%, OS, growth, memory, page file).';}
+    else{var v=parseFloat(ds.value);if(!(v>0)){note.textContent='Enter a size in GB.';return;}
+      if(ds.mode==='win'){win=v;note.textContent=system?'System disk: about 1.1 GB reserved for boot and recovery partitions.':'Data disk: about 0.1 GB reserved for the partition table.';}
+      else{var p=dsPlatform(ds.plat);win=dsWindowsShows(v,system,p);note.textContent='Windows size of '+dsNum(v)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+': about '+dsNum(win)+' GB.';}}
     dsPlatforms.forEach(function(p){var tr=el('tr',ds.mode==='plat'&&p.id===ds.plat?'ds-pick':'');tr.appendChild(el('td','',p.name+' ('+p.unit+')'));var n=dsToType(win,system,p);var td=el('td','ds-n selectable',String(n));tr.appendChild(td);tr.appendChild(el('td','ds-n',dsNum(dsWindowsShows(n,system,p))+' GB'));rows.appendChild(tr);});
   }
   function dsOpen(o){var d=byId('dsDialog');if(o){for(var k in o){if(Object.prototype.hasOwnProperty.call(o,k)){ds[k]=String(o[k]);}}}dsDraw();if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}

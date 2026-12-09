@@ -60,5 +60,5 @@ func num(s string) float64 {
 	return n
 }
 
-const unitsNote = "Windows counts 1 GB as 1,073,741,824 bytes; Scale counts 1,000,000,000. " +
-	"A system disk also loses about 1.1 GB to its boot and recovery partitions, a data disk about 0.1 GB."
+const unitsNote = "1 GB in Windows = 1,073,741,824 bytes; Scale HyperCore = 1,000,000,000 bytes. " +
+	"Boot and recovery partitions use about 1.1 GB of a system disk, 0.1 GB of a data disk. Click a value to copy it."
