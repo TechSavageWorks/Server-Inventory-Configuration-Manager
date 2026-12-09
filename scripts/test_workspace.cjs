@@ -7068,6 +7068,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     await p.locator('[data-ff-pick]').first().check();
     await p.locator('#ffBack').click();await p.locator('#ffWzSource').fill(src);await p.locator('#ffNext').click();
     await p.waitForSelector('[data-ff-pick]');
+    // The new server's folders are read in the background, so give the list a moment to be replaced.
+    await p.waitForFunction(()=>!document.querySelector('[data-ff-pick]:checked'),null,{timeout:5000}).catch(()=>{});
     assert.equal(await p.locator('[data-ff-pick]:checked').count(),0,'a new old server keeps no ticks from '+src);
   }
   await p.locator('[data-ff-pick]').first().check();
