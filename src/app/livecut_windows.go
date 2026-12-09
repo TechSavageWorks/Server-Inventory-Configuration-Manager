@@ -217,8 +217,19 @@ func lcExt(name string) string {
 // lcBoundPlan is the data drives' plan when it belongs to this job.
 func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 	plan := a.vsPlanCopy()
-	if plan == nil || plan.Agent != agent || plan.Job != job {
+	if plan == nil || job == "" || plan.Job != job {
 		return nil
+	}
+	if plan.Agent != agent && agent != "" {
+		// The agent's record changed (updated or paired again): the drives
+		// belong to the job, so they follow it to the record that reports it.
+		a.volsync.mu.Lock()
+		if p := a.vsLoadLocked(); p != nil && p.Job == job {
+			p.Agent = agent
+			a.vsSaveLocked()
+		}
+		a.volsync.mu.Unlock()
+		plan.Agent = agent
 	}
 	return plan
 }
