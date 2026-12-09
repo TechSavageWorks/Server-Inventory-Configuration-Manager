@@ -447,6 +447,17 @@ func ffIncompleteItems(j ffJob) (never, partial []string) {
 // ffInterruptedStatus is true for a folder whose last copy failed or did not
 // end: stopped, or still waiting or copying when the application closed. Its
 // copy may mix the earlier one with part of the next until a copy succeeds.
+// ffFirstIPv4 returns the first IPv4 address of a name lookup that is not
+// the new server's, because the DNS change moves only the A record.
+func ffFirstIPv4(ips []string, newIP string) string {
+	for _, ip := range ips {
+		if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() != nil && ip != newIP {
+			return ip
+		}
+	}
+	return ""
+}
+
 func ffInterruptedStatus(status string) bool {
 	switch status {
 	case "failed", "canceled", "waiting", "copying", "verifying", "sharing":
@@ -1348,8 +1359,10 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: migrateShortHost(job.Source), Zone: ffDNSZone(job), New: newIP}
 			item.Old = job.SourceAddress
 			if item.Old == "" {
-				if ips, lerr := r.lookup(job.Source); lerr == nil && len(ips) > 0 && ips[0] != newIP {
-					item.Old = ips[0]
+				if ips, lerr := r.lookup(job.Source); lerr == nil {
+					item.Old = ffFirstIPv4(ips, newIP)
+				}
+				if item.Old != "" {
 					r.mu.Lock()
 					if jj := r.findLocked(id); jj != nil && jj.SourceAddress == "" {
 						jj.SourceAddress = item.Old
@@ -1364,7 +1377,7 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 			case item.Zone == "":
 				p.DNSNote = "No DNS zone is known for " + job.Source + ". Type the zone in the job's failover settings, or use the old server's full name."
 			case item.Old == "":
-				p.DNSNote = "The old server's address could not be found, so the DNS change cannot be shown. Check that its name still resolves."
+				p.DNSNote = "The old server's IPv4 address could not be found, so the DNS change cannot be shown. Check that its name still resolves to an IPv4 address."
 			case item.Old == item.New:
 				p.DNSNote = "The old server's name already points at the new server's address."
 			default:

@@ -569,3 +569,37 @@ func TestFileJobHeldSourcePasswordOnlyForTheSameServerAndUser(t *testing.T) {
 		t.Fatal("a held password must never go to another server or user")
 	}
 }
+
+func TestFileJobDNSFailoverUsesTheOldServersIPv4Address(t *testing.T) {
+	if got := ffFirstIPv4([]string{"fe80::1", "2001:db8::5", "10.0.20.12", "10.0.20.11"}, "10.0.20.12"); got != "10.0.20.11" {
+		t.Fatalf("first IPv4 not the new server's: %q", got)
+	}
+	if got := ffFirstIPv4([]string{"2001:db8::5"}, "10.0.20.12"); got != "" {
+		t.Fatalf("no IPv4: %q", got)
+	}
+	fake := &ffFake{}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Shutdown: true, Name: "dns", DNSServer: "dc01.example.com"}
+	r.lookup = func(string) ([]string, error) { return []string{"2001:db8::5"}, nil }
+	saved, err := r.Save(job, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.DNS) != 0 || !strings.Contains(p.DNSNote, "IPv4") {
+		t.Fatalf("an IPv6-only answer must not become the A record's old address: %+v %q", p.DNS, p.DNSNote)
+	}
+	if r.View()[0].SourceAddress != "" {
+		t.Fatal("no address saved")
+	}
+	r.lookup = func(string) ([]string, error) { return []string{"2001:db8::5", "10.0.20.11"}, nil }
+	p, err = r.Preview(saved.ID, true)
+	if err != nil || len(p.DNS) != 2 {
+		t.Fatalf("dns %+v %v", p.DNS, err)
+	}
+}
