@@ -10671,8 +10671,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function rpJobRole(a,j){
     var here=rpShort((latestState&&latestState.computerName)||''),r=vmReceiverState(),spec=j.spec||{},rc=spec.receiver||{},recvHost=String(rc.address||'').split(':')[0];
     var src=a.name||a.address||'the old server',addrs=vmArr(r.addresses).map(function(x){return String(x).split('/')[0];});
-    var sends=!!here&&(rpShort(a.name)===here||(!!r.agentInstalled&&addrs.indexOf(String(a.address||'').split(':')[0])>=0));
-    var receives=!!spec.local||(!!recvHost&&(rpShort(recvHost)===here||addrs.indexOf(recvHost)>=0));
+    var sends=!!here&&(rpShort(a.name)===here||(!!r.agentInstalled&&(addrs.indexOf(String(a.address||'').split(':')[0])>=0||rpIsLocalAddress(a.address))));
+    var receives=!!spec.local||(!!recvHost&&(rpShort(recvHost)===here||addrs.indexOf(recvHost)>=0||rpIsLocalAddress(recvHost)));
     if(sends){return {kind:'send',text:'This computer is the old server: it sends this job\'s disks'+(recvHost?' to '+recvHost:'')+'.'};}
     if(receives){return {kind:'receive',text:'This computer is the new server: it receives this job\'s disks from '+src+'.'};}
     return {kind:'',text:'This computer only manages this job: '+src+' sends'+(recvHost?' to '+recvHost:'')+'.'};
