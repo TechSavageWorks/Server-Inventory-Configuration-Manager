@@ -771,6 +771,12 @@ func (r *ffRunner) load() {
 				}
 			}
 		}
+		// A failover the application stopped between two steps (one saved
+		// done, the next not started) left changes Undo must be able to
+		// put back.
+		if j.StepsKind == "failover" && j.Undo != nil && j.FailedOverAt.IsZero() && j.FailoverError == "" {
+			j.FailoverError = "The failover stopped when the application closed."
+		}
 		for k := range j.Items {
 			if j.Items[k].Status == "copying" || j.Items[k].Status == "verifying" || j.Items[k].Status == "sharing" {
 				j.Items[k].Status = "waiting"

@@ -1213,3 +1213,20 @@ func TestFileJobDNSUndoIsSavedBeforeTheServerIsAsked(t *testing.T) {
 		t.Fatalf("the old record is put back first: %+v", u.DNS)
 	}
 }
+
+// A failover stopped between two steps (one done, the next not started)
+// keeps its Undo after a restart.
+func TestFileJobFailoverStoppedBetweenStepsCanBeUndone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	r := newFFRunner(path, &ffFake{})
+	r.jobs = []ffJob{{ID: "j1", Name: "Files", Source: "FS01", Target: "FS02",
+		StepsKind: "failover", Steps: []ffStep{{ID: "share", State: "done"}, {ID: "address", State: "pending"}},
+		Undo: &ffUndo{Shares: []string{"Data"}}}}
+	r.mu.Lock()
+	r.saveLocked()
+	r.mu.Unlock()
+	r2 := newFFRunner(path, &ffFake{})
+	if r2.jobs[0].FailoverError == "" {
+		t.Fatal("a failover stopped between steps must be marked stopped so Undo is offered")
+	}
+}
