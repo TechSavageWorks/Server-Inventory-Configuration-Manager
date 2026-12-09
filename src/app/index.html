@@ -10653,7 +10653,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var title={send:'This computer runs the replication agent: it is a server being moved, and it sends its disks to the new server\'s receiver.'+(r.agentRunning?'':' The agent service is not running.'),receive:'This computer runs a receiver: it is where copies arrive.',both:'This computer runs the replication agent (it sends its own disks) and a receiver (copies arrive here).'}[kind]||'';
     return {kind:kind,text:text,title:title,name:name};
   }
-  function renderRoleChip(){var c=byId('roleChip');if(!c){return;}var r=thisRole();c.setAttribute('data-role-kind',r.kind);byId('roleChipText').textContent=r.text;c.title=r.title+(r.text?' Opens Replicate servers.':'');c.classList.toggle('hidden',!r.kind);}
+  function renderRoleChip(){var c=byId('roleChip');if(!c){return;}var r=thisRole();c.setAttribute('data-role-kind',r.kind);byId('roleChipText').textContent=r.text;c.title=r.title+(r.text?' Opens Replicate servers.':'');c.classList.toggle('hidden',!r.kind);if(!vmDiskRoleSeen&&byId('vmReceiveTitle')){renderVmDiskRole();}}
   function rpJobRole(a,j){
     var here=rpShort((latestState&&latestState.computerName)||''),r=vmReceiverState(),spec=j.spec||{},rc=spec.receiver||{},recvHost=String(rc.address||'').split(':')[0];
     var src=a.name||a.address||'the old server',addrs=vmArr(r.addresses).map(function(x){return String(x).split('/')[0];});
@@ -16312,7 +16312,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(pl.agent===rpDetail.agent&&pl.job===rpDetail.id){return pl;}
     if(!vmArr(pl.pairs).length||(pl.agent&&pl.job&&rpJob(pl.agent,pl.job))){return null;}
     var a=rpAgent(rpDetail.agent);if(!a){return null;}
-    var src=rpShort(pl.source),names=[a.name,a.address,a.live&&a.live.computer].map(rpShort);if(!src||names.indexOf(src)<0){return null;}
+    var src=trimText(pl.source||'');if(!src||![a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})){return null;}
     var jobs=vmArr(a.live&&a.live.jobs);if(pl.job!==rpDetail.id&&jobs.length!==1){return null;}
     var k=rpDetail.agent+'|'+rpDetail.id;if(!rpRebound[k]){rpRebound[k]=true;vsPost({action:'bind',agent:rpDetail.agent,job:rpDetail.id});}
     return pl;}
