@@ -264,3 +264,37 @@ func TestARetryAfterAPartialDNSApplyKeepsTheEarlierChanges(t *testing.T) {
 		t.Fatal("changes already put back were carried")
 	}
 }
+
+func TestAnApplyCutShortIsReconciledFromWhatDNSHoldsNow(t *testing.T) {
+	a := cxDNSChange{Op: "add", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.2.5"}
+	b := cxDNSChange{Op: "remove", Type: "A", Zone: "example.com", Name: "app01", Data: "10.0.1.5"}
+	earlier := cxDNSChange{Op: "add", Type: "PTR", Zone: "2.0.10.in-addr.arpa", Name: "5", Data: "app01.example.com.", State: "done"}
+	record := cxDNSRecordFile{Server: "dns1", Changes: []cxDNSChange{earlier, a, b}}
+	// DNS now still needs b: a was made before the stop.
+	if marked := jdReconcile(&record, []cxDNSChange{b}); marked != 1 {
+		t.Fatalf("marked %d, want 1", marked)
+	}
+	if record.Changes[1].State != "done" || record.Changes[2].State != "skipped" || record.Changes[0].State != "done" {
+		t.Fatalf("states: %+v", record.Changes)
+	}
+	if undo := cxDNSUndo(record.Changes); len(undo) != 2 {
+		t.Fatalf("undo should cover the earlier and the reconciled change: %+v", undo)
+	}
+
+	// A restart marks a running apply that named its record as interrupted.
+	path := filepath.Join(t.TempDir(), "job-dns.json")
+	data, _ := json.Marshal([]jdEntry{{Agent: "ag", Job: "j1", Status: jdStatus{State: cxRunning, Record: "x.json"}}, {Agent: "ag", Job: "j2", Status: jdStatus{State: cxRunning}}})
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := newJDStore(path)
+	if e := store.Get("ag", "j1"); e == nil || !e.Status.Interrupted || e.Status.State != cxFailed {
+		t.Fatalf("j1 not interrupted: %+v", e)
+	}
+	if e := store.Get("ag", "j2"); e == nil || e.Status.Interrupted {
+		t.Fatalf("j2 had no record and must not be interrupted: %+v", e)
+	}
+	if jdSettingsKey(jdSettings{Server: "DNS1", Zone: "example.com"}) != jdSettingsKey(jdSettings{Server: "dns1", Zone: "Example.com"}) {
+		t.Fatal("settings key should ignore case")
+	}
+}

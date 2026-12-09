@@ -56,6 +56,49 @@ type jdStatus struct {
 	// address was left blank; a retry after a partial apply reuses it,
 	// because DNS may already answer with the new address.
 	OldResolved string `json:"oldResolved,omitempty"`
+	// Interrupted is set when the application stopped while records
+	// changed; ApplyKey names the settings that apply worked from. The next
+	// read of DNS with the same settings marks the planned changes DNS now
+	// holds as made (jdReconcile), so undo and Roll back cover them.
+	Interrupted bool   `json:"interrupted,omitempty"`
+	ApplyKey    string `json:"applyKey,omitempty"`
+}
+
+// jdSettingsKey names what a change list is worked out from.
+func jdSettingsKey(s jdSettings) string {
+	return strings.ToLower(strings.Join([]string{s.Server, s.Zone, s.HostName, s.OldAddress, s.NewAddress}, "|"))
+}
+
+// jdSameChange says whether two changes are the same record change.
+func jdSameChange(a, b cxDNSChange) bool {
+	return a.Op == b.Op && strings.EqualFold(a.Type, b.Type) && strings.EqualFold(a.Zone, b.Zone) && strings.EqualFold(a.Name, b.Name) && strings.EqualFold(a.Data, b.Data)
+}
+
+// jdReconcile marks the changes an interrupted apply planned (State empty)
+// as made when DNS no longer needs them: a fresh read of the same settings
+// no longer lists them. It returns how many it marked.
+func jdReconcile(record *cxDNSRecordFile, now []cxDNSChange) int {
+	marked := 0
+	for index := range record.Changes {
+		c := &record.Changes[index]
+		if c.State != "" {
+			continue
+		}
+		still := false
+		for _, n := range now {
+			if jdSameChange(*c, n) {
+				still = true
+				break
+			}
+		}
+		if still {
+			c.State, c.Message = "skipped", "Not made before the application stopped."
+		} else {
+			c.State, c.Message = "done", "Made before the application stopped (DNS holds it)."
+			marked++
+		}
+	}
+	return marked
 }
 
 // jdEntry is one job's DNS settings and status.
@@ -184,7 +227,8 @@ func newJDStore(path string) *jdStore {
 				if e.Status.State == cxRunning {
 					// The application stopped while records changed: the
 					// record file says which were made.
-					e.Status.State, e.Status.Message = cxFailed, "The application stopped while DNS changed. Read the changes again to see what DNS holds now."
+					e.Status.State, e.Status.Message = cxFailed, "The application stopped while DNS changed. DNS is read again to see which changes were made."
+					e.Status.Interrupted = e.Status.Record != ""
 				}
 				s.entries[jdKey(e.Agent, e.Job)] = &e
 			}

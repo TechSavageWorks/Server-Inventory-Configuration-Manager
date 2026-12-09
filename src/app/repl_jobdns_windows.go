@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -70,6 +71,10 @@ func (a *application) jdPreview(agent, job string) (*jdEntry, *cxDNSPreview, err
 	}
 	preview := previews[0]
 	store.Change(agent, job, func(s *jdStatus) { s.Preview = &preview })
+	if entry.Status.Interrupted {
+		a.jdReconcileInterrupted(agent, job, entry, preview)
+		entry = store.Get(agent, job)
+	}
 	return entry, &preview, nil
 }
 
@@ -112,19 +117,23 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		return err
 	}
+	// The record is named and Roll back points at it before anything
+	// changes, so an apply cut short is still undone once DNS is read again.
+	key := jdSettingsKey(entry.Settings)
 	store.Change(agent, job, func(s *jdStatus) {
 		s.State, s.Message, s.At = cxRunning, "Changing the DNS records on "+server+".", time.Now().UTC()
+		s.Record, s.Undone, s.Interrupted, s.ApplyKey = file, false, false, key
 	})
+	if hyperVID != "" {
+		a.cxAttachRollback(hyperVID, label, file)
+	} else {
+		a.jdAttachRollback(agent, job, file)
+	}
 	applied, err := a.cxApplyChanges(server, preview.Changes)
 	if len(applied) > 0 {
 		record.Changes = append(append([]cxDNSChange{}, earlier...), applied...)
 		data, _ = json.MarshalIndent(record, "", "  ")
 		os.WriteFile(file, data, 0600)
-		if hyperVID != "" {
-			a.cxAttachRollback(hyperVID, label, file)
-		} else {
-			a.jdAttachRollback(agent, job, file)
-		}
 	}
 	lines := []string{}
 	for _, c := range applied {
@@ -148,6 +157,38 @@ func (a *application) jdApply(agent, job, hash, hyperVID string) error {
 	}
 	a.vmwareLog("DNS of %s on %s: %s.", label, server, strings.Join(lines, "; "))
 	return nil
+}
+
+// jdReconcileInterrupted marks, in the record of an apply the application
+// stopped during, the changes DNS now holds as made, when the settings are
+// still the ones that apply worked from.
+func (a *application) jdReconcileInterrupted(agent, job string, entry *jdEntry, preview cxDNSPreview) {
+	store := a.jobDNS()
+	if entry.Status.ApplyKey != jdSettingsKey(entry.Settings) {
+		store.Change(agent, job, func(s *jdStatus) {
+			s.Interrupted = false
+			s.Message = "The application stopped while DNS changed and the settings changed since; check the records on " + entry.Settings.Server + " by hand before putting them back."
+		})
+		return
+	}
+	data, err := os.ReadFile(entry.Status.Record)
+	if err != nil {
+		return
+	}
+	var record cxDNSRecordFile
+	if json.Unmarshal(data, &record) != nil {
+		return
+	}
+	marked := jdReconcile(&record, preview.Changes)
+	data, _ = json.MarshalIndent(record, "", "  ")
+	if os.WriteFile(entry.Status.Record, data, 0600) != nil {
+		return
+	}
+	store.Change(agent, job, func(s *jdStatus) {
+		s.Interrupted = false
+		s.Message = fmt.Sprintf("The application stopped while DNS changed; %d of the changes had been made. Make the changes now finishes them, or Put the old records back undoes them.", marked)
+	})
+	a.vmwareLog("DNS of %s: %d changes were made before the application stopped.", vmNonEmpty(entry.JobName, job), marked)
 }
 
 // jdAtCutover runs at a job's cutover or failover: the approved changes are
@@ -197,6 +238,13 @@ func (a *application) jdUndo(agent, job string) error {
 	}
 	if entry.Status.Undone {
 		return errors.New("the old records were already put back")
+	}
+	if entry.Status.Interrupted {
+		// Read DNS first, so the changes made before the stop are undone.
+		if _, _, err := a.jdPreview(agent, job); err != nil {
+			return errors.New("DNS must be read again before the old records are put back: " + err.Error())
+		}
+		entry = store.Get(agent, job)
 	}
 	data, err := os.ReadFile(entry.Status.Record)
 	if err != nil {
@@ -458,6 +506,11 @@ func (a *application) startJobDNSWatch() {
 	for {
 		time.Sleep(time.Minute)
 		entries := a.jobDNS().List()
+		for _, e := range entries {
+			if e.Status.Interrupted && e.Settings.Enabled {
+				a.jdPreview(e.Agent, e.Job) // read only; finds what was made before a stop
+			}
+		}
 		if len(entries) == 0 {
 			continue
 		}
