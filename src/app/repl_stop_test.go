@@ -263,15 +263,21 @@ func TestReplicationJobSaveOfTheSameDisksAndReceiverKeepsTheRound(t *testing.T) 
 	resend := view.Spec
 	resend.Receiver.Code = ""
 	resend.Receiver.Alternates = append([]string{"192.0.2.9:44380"}, resend.Receiver.Alternates...)
-	resend.Disks = append([]replDiskMap(nil), view.Spec.Disks...)
+	resend.Disks = []replDiskMap{view.Spec.Disks[1], view.Spec.Disks[0]}
 	if _, err = agent.SaveJob(resend); err != nil {
 		t.Fatal(err)
 	}
 	agent.mu.Lock()
 	running, pending := agent.jobs[id].running, agent.jobs[id].pending
+	kept := append([]replDiskMap(nil), agent.jobs[id].spec.Disks...)
 	agent.mu.Unlock()
 	if !running || pending != nil {
 		t.Fatalf("the round should keep running: running=%v pending=%v", running, pending != nil)
+	}
+	// The running round writes each disk's status by its place, so the
+	// saved order stays until the round ends.
+	if len(kept) != 2 || kept[0].Source != view.Spec.Disks[0].Source || kept[1].Source != view.Spec.Disks[1].Source {
+		t.Fatalf("a reordered save must keep the running round's disk order: %+v", kept)
 	}
 	close(platform.gate)
 	replWaitIdle(t, agent, id)
