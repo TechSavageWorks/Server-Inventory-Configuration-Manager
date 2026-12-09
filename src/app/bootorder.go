@@ -250,7 +250,8 @@ type boRun struct {
 	Message  string       `json:"message,omitempty"`
 	Groups   []boRunGroup `json:"groups"`
 
-	stop func() bool // set while a step works on its own copy
+	stop  func() bool      // set while a step works on its own copy
+	clock func() time.Time // the time after a step's blocking asks, when set
 }
 
 // boOps is what a run needs from the plans, fix-ups and role checks.
@@ -458,6 +459,11 @@ func boStep(run *boRun, ops boOps, now time.Time) bool {
 		changed = true
 		boAsk(run, g, view, ops)
 		g.State = boWaiting
+		// Asking for tests can take many minutes: time the group's
+		// readiness and delay from when the asks returned.
+		if run.clock != nil {
+			now = run.clock()
+		}
 		// Judge what the plan says now, after the ask.
 		if plan = ops.Plan(run.PlanID); plan == nil {
 			run.State, run.Message = boHold, "The plan was deleted."
@@ -822,8 +828,9 @@ func (s *boStore) dispatch(ops boOps, now func() time.Time) *sync.WaitGroup {
 				current := s.runs[id]
 				return current != live || current.State != boRunning
 			}
+			work.clock = now
 			changed := boStep(&work, ops, now())
-			work.stop = nil
+			work.stop, work.clock = nil, nil
 			s.mu.Lock()
 			delete(s.busy, id)
 			if current := s.runs[id]; changed && current == live {

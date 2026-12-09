@@ -455,3 +455,28 @@ func TestBootOrderIgnoresChecksOfAnEarlierNewVM(t *testing.T) {
 		t.Fatalf("this VM's checks: %s", state)
 	}
 }
+
+func TestBootOrderTimesTheDelayFromWhenTheAsksReturned(t *testing.T) {
+	ops := &boFakeOps{plan: boTestPlan(), fixups: map[string]*guestFixStatus{}, roles: map[string]*rcStatus{}}
+	ops.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "Apps", VMs: []string{"app"}, Wait: boWaitStarted, DelayMinutes: 5}, {Name: "Web", VMs: []string{"web"}, Wait: boWaitStarted}}}
+	now := time.Now()
+	run, err := boNewRun(*ops.plan, boModeTest, "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Making the test VM took 20 minutes, longer than the delay.
+	later := now.Add(20 * time.Minute)
+	run.clock = func() time.Time { return later }
+	boStep(run, ops, now)
+	if g := run.Groups[0]; g.State != boDelay || !g.ReadyAt.Equal(later.UTC()) {
+		t.Fatalf("group 1: %s ready %v, want %v", g.State, g.ReadyAt, later.UTC())
+	}
+	boStep(run, ops, later.Add(time.Minute))
+	if strings.Join(ops.tests, ",") != "app" {
+		t.Fatalf("the next group started before its delay: %v", ops.tests)
+	}
+	boStep(run, ops, later.Add(5*time.Minute+time.Second))
+	if strings.Join(ops.tests, ",") != "app,web" {
+		t.Fatalf("after the delay: %v", ops.tests)
+	}
+}
