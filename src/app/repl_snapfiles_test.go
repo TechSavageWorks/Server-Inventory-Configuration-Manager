@@ -25,6 +25,9 @@ func (f *snapFake) SnapOpen(ctx context.Context, drive string) (string, error) {
 	return "s1", nil
 }
 func (f *snapFake) SnapClose(ctx context.Context, id string) error { return nil }
+func (f *snapFake) SnapLinks(ctx context.Context, id string) ([]replSnapLink, error) {
+	return replScanSnapLinks(ctx, f.root)
+}
 func (f *snapFake) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
 	file, err := os.Open(replSnapJoin(f.root, rel))
 	if err != nil {
