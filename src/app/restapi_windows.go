@@ -2,7 +2,7 @@
 
 package main
 
-// restapi_windows.go serves the REST API (rule 223): /api/v1 on the
+// restapi_windows.go serves the REST API (rule 227): /api/v1 on the
 // application's own local address (its token, the command line's token or
 // an API key) and, when turned on in Help > Settings > Automation, on a
 // fixed HTTPS port for scripts and monitoring on this or other computers

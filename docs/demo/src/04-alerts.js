@@ -44,7 +44,7 @@ on('/api/alerts/test',function(q){var c=settings.channels.filter(function(x){ret
 on('/api/alerts/oauth',function(q){oauth={channel:q.data.channel,state:'waiting',started:iso(),url:'https://login.example.com/'};X.later(3000,function(){secrets[q.data.channel]=secrets[q.data.channel]||{};secrets[q.data.channel].refreshToken='x';oauth={channel:q.data.channel,state:'done',message:'Signed in.',started:iso()};});return ok({oauth:oauth});});
 on('/api/alerts/oauth/cancel',function(){if(oauth){oauth.state='failed';oauth.message='The sign-in was stopped.';}return ok();});
 on('/api/alerts/mib',function(){X.demoToast('Demo: the MIB file would be saved where you choose.');return ok({path:'C:\\Reports\\SERVER-INVENTORY-MIGRATION-MIB.txt'});});
-/* Automation (rule 223): API keys, the HTTPS listener and the PowerShell module. */
+/* Automation (rule 227): API keys, the HTTPS listener and the PowerShell module. */
 var api={listen:false,port:47443,network:false,keys:[{id:'demokey000000001',name:'Monitoring',access:'read',prefix:'mm_3f2a7c',created:iso(now()-3*86400000),lastUsed:iso(now()-4*60000)}],module:''};
 function apiView(){var v={listen:api.listen,port:api.port,network:api.network,computer:X.COMPUTER,keys:api.keys,module:api.module};if(api.listen){v.listening=(api.network?'0.0.0.0':'127.0.0.1')+':'+api.port;v.thumbprint='5C:1E:00:DE:4D:0A:7B:21:9F:3E:44:12:AA:90:6B:3C:0D:58:E1:77:2F:64:93:B0:C8:15:7A:3E:49:D2:60:1F';v.localUrl='https://'+(api.network?X.COMPUTER:'localhost')+':'+api.port+'/api/v1';}return v;}
 on('/api/automation',function(q){var d=q.data;if(q.method==='GET'||!d){return ok({automation:apiView()});}
