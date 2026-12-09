@@ -6,8 +6,27 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
+
+// vmRecordLongPath turns a long absolute path into Windows' extended-length
+// form, as os functions do, so a record in a deep folder still opens where
+// the 260-character limit applies.
+func vmRecordLongPath(path string) string {
+	if len(path) < 248 || strings.HasPrefix(path, `\\?\`) {
+		return path
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	if strings.HasPrefix(abs, `\\`) {
+		return `\\?\UNC\` + abs[2:]
+	}
+	return `\\?\` + abs
+}
 
 // vmReadRecordFile reads a copy record while letting its writer replace it.
 // Go's os.ReadFile opens files without FILE_SHARE_DELETE, and on Windows a
@@ -16,7 +35,7 @@ import (
 // alerts) did that every few seconds beside a running round, so the
 // receiver could not save its record (PCRODBROCNEW, 2026-12-09).
 func vmReadRecordFile(path string) ([]byte, error) {
-	name, err := syscall.UTF16PtrFromString(path)
+	name, err := syscall.UTF16PtrFromString(vmRecordLongPath(path))
 	if err != nil {
 		return nil, err
 	}

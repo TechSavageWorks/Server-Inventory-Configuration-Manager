@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,5 +51,27 @@ func TestCopyRecordSaveSurvivesReadersAndShortHolds(t *testing.T) {
 	_ = os.Chmod(path, 0400)
 	if err := vmReplaceRecord(path, []byte("readonly")); err != nil {
 		t.Fatalf("save over a read-only record: %v", err)
+	}
+}
+
+func TestRecordReadOpensALongPath(t *testing.T) {
+	dir := t.TempDir()
+	deep := dir
+	for len(deep) < 300 {
+		deep = filepath.Join(deep, "a-folder-name-that-is-long")
+	}
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(deep, "disk.vhdx.copy.json")
+	if err := os.WriteFile(path, []byte(`{"ok":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := vmReadRecordFile(path)
+	if err != nil || string(b) != `{"ok":true}` {
+		t.Fatalf("read %q %v", b, err)
+	}
+	if got := vmRecordLongPath(`\\server\share\` + strings.Repeat("x", 260)); !strings.HasPrefix(got, `\\?\UNC\server\share\`) {
+		t.Fatalf("UNC long path %q", got)
 	}
 }
