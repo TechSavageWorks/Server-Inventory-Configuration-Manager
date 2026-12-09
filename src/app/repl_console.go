@@ -267,12 +267,29 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 		return nil, fmt.Errorf("the agent key could not be protected: %w", err)
 	}
 	record.SealedKey = base64.StdEncoding.EncodeToString(sealed)
+	// A record with the same computer name counts as this agent only when its
+	// address and the new one reach the same computer (looked up outside the
+	// lock), because customers' servers often share short names (DC01).
+	c.mu.Lock()
+	var named []*replAgentRecord
+	for _, existing := range c.agents {
+		if replSameAgentComputer(existing, record) {
+			named = append(named, existing)
+		}
+	}
+	c.mu.Unlock()
+	same := map[string]bool{}
+	for _, existing := range named {
+		if replSameAgentHost(ctx, existing.Address, address, replLookupHost) {
+			same[existing.ID] = true
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, existing := range c.agents {
 		// The same agent found again under another name (its DNS name after
 		// a short name, rule 202) keeps its record and jobs.
-		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || replSameAgentComputer(existing, record) {
+		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || same[existing.ID] {
 			record.ID = existing.ID
 			c.agents[i] = record
 			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
@@ -294,6 +311,46 @@ func replSameAgentComputer(existing, added *replAgentRecord) bool {
 		return false
 	}
 	return strings.EqualFold(a, b) && strings.EqualFold(existing.OS, added.OS)
+}
+
+// replLookupHost resolves a host name; tests replace it.
+var replLookupHost = func(ctx context.Context, host string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return net.DefaultResolver.LookupHost(ctx, host)
+}
+
+// replSameAgentHost is true when two agent addresses ("host:port") reach a
+// common IP address. A name alone never proves two records are one computer.
+func replSameAgentHost(ctx context.Context, a, b string, lookup func(context.Context, string) ([]string, error)) bool {
+	ips := func(addr string) map[string]bool {
+		host := addr
+		if h, _, err := net.SplitHostPort(addr); err == nil {
+			host = h
+		}
+		out := map[string]bool{}
+		if ip := net.ParseIP(host); ip != nil {
+			out[ip.String()] = true
+			return out
+		}
+		list, err := lookup(ctx, host)
+		if err != nil {
+			return out
+		}
+		for _, v := range list {
+			if ip := net.ParseIP(v); ip != nil {
+				out[ip.String()] = true
+			}
+		}
+		return out
+	}
+	left := ips(a)
+	for ip := range ips(b) {
+		if left[ip] {
+			return true
+		}
+	}
+	return false
 }
 
 // Forget removes an agent from the console only.

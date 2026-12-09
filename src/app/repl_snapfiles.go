@@ -422,6 +422,12 @@ func vsHashFile(file *os.File) ([]byte, error) {
 // vsSnapCopyFile brings one file here from the agent's shadow copy,
 // writing only the chunks that differ. It returns the bytes sent.
 func vsSnapCopyFile(ctx context.Context, reader replSnapReader, id, rel, dest, cacheDir string) (int64, error) {
+	return vsSnapCopyFileProgress(ctx, reader, id, rel, dest, cacheDir, nil)
+}
+
+// vsSnapCopyFileProgress is vsSnapCopyFile that reports each chunk it
+// writes (its length) to progress, so the drive's row can show it moving.
+func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel, dest, cacheDir string, progress func(int64)) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return 0, err
 	}
@@ -456,6 +462,9 @@ func vsSnapCopyFile(ctx context.Context, reader replSnapReader, id, rel, dest, c
 			return err
 		}
 		sent += int64(len(data))
+		if progress != nil {
+			progress(int64(len(data)))
+		}
 		at := int(offset/replSnapChunk) * sha256.Size
 		for len(updated) < at+sha256.Size {
 			updated = append(updated, make([]byte, sha256.Size)...)
@@ -529,6 +538,19 @@ type vsSnapResult struct {
 
 // vsSnapCopy copies files of one drive from a shadow copy on the old server.
 func vsSnapCopy(ctx context.Context, reader replSnapReader, letter, dest, cacheDir string, files []string, log func(string)) vsSnapResult {
+	return vsSnapCopyProgress(ctx, reader, letter, dest, cacheDir, files, log, nil)
+}
+
+// vsSnapProgress is how far a shadow copy of in-use files has come: the
+// file being copied (1-based) of all, and the bytes written so far.
+type vsSnapProgress struct {
+	File, Files int
+	Name        string
+	Sent        int64
+}
+
+// vsSnapCopyProgress is vsSnapCopy that reports its progress as it goes.
+func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
 	var result vsSnapResult
 	id, err := reader.SnapOpen(ctx, letter)
 	if err != nil {
@@ -536,12 +558,32 @@ func vsSnapCopy(ctx context.Context, reader replSnapReader, letter, dest, cacheD
 		return result
 	}
 	defer reader.SnapClose(context.Background(), id)
-	for _, rel := range files {
+	var total int64
+	for i, rel := range files {
 		if ctx.Err() != nil {
 			result.Failed = append(result.Failed, rel+": stopped")
 			continue
 		}
-		sent, err := vsSnapCopyFile(ctx, reader, id, rel, replSnapJoin(dest, rel), cacheDir)
+		at := vsSnapProgress{File: i + 1, Files: len(files), Name: rel, Sent: total}
+		if progress != nil {
+			progress(at)
+		}
+		var report func(int64)
+		if progress != nil {
+			var last time.Time
+			report = func(n int64) {
+				total += n
+				if now := time.Now(); now.Sub(last) >= time.Second {
+					last = now
+					at.Sent = total
+					progress(at)
+				}
+			}
+		}
+		sent, err := vsSnapCopyFileProgress(ctx, reader, id, rel, replSnapJoin(dest, rel), cacheDir, report)
+		if report == nil {
+			total += sent
+		}
 		result.Bytes += sent
 		switch {
 		case errors.Is(err, errReplSnapGone):

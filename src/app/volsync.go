@@ -57,12 +57,24 @@ type vsPair struct {
 	// from a shadow copy there; every later pass copies them again (rule 208).
 	SnapFiles []string  `json:"snapFiles,omitempty"`
 	SnapAt    time.Time `json:"snapAt,omitempty"`
+	// SnapNow is the shadow copy of in-use files running now: which file
+	// of how many, and the bytes written since it began.
+	SnapNow *vsSnapNow `json:"snapNow,omitempty"`
 	// StartedAt is when the running copy began; SampledAt and Rate follow
 	// how fast this computer's volume fills, so the row can show speed and
 	// time left from what is really being written.
 	StartedAt time.Time `json:"startedAt,omitempty"`
 	SampledAt time.Time `json:"sampledAt,omitempty"`
 	Rate      int64     `json:"rate,omitempty"` // bytes a second
+}
+
+// vsSnapNow is a running shadow copy of a drive's in-use files.
+type vsSnapNow struct {
+	File      int       `json:"file"`
+	Files     int       `json:"files"`
+	Name      string    `json:"name"`
+	Sent      int64     `json:"sent"`
+	StartedAt time.Time `json:"startedAt"`
 }
 
 // vsSample notes the destination's used space and how fast it grows. The
