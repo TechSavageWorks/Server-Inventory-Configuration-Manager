@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -21,6 +22,18 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	}
 	row, ok := replAgentUpdateNext(rows, appVersion, &a.repl.update, time.Now())
 	if !ok {
+		a.mu.Unlock()
+		return
+	}
+	if replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME")) {
+		a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
+		if a.repl.update.Errors[row.ID] != replLocalSignInText {
+			a.repl.update.Errors[row.ID] = replLocalSignInText
+			a.repl.serial++
+			a.mu.Unlock()
+			a.replLog(fmt.Sprintf("%s: its agent is %s and this console is %s; not updated by itself because %s.", replAgentHost(row.Address), row.Live.Version, appVersion, replLocalSignInText))
+			return
+		}
 		a.mu.Unlock()
 		return
 	}

@@ -160,7 +160,7 @@ type vmCopyResult struct {
 func vmCopyStatePath(target string) string { return target + ".copy.json" }
 
 func loadVMCopyState(target string) (*vmCopyState, error) {
-	raw, err := os.ReadFile(vmCopyStatePath(target))
+	raw, err := vmReadRecordFile(vmCopyStatePath(target))
 	if err != nil {
 		return nil, err
 	}
@@ -181,11 +181,8 @@ func saveVMCopyState(state *vmCopyState) error {
 		return err
 	}
 	name := vmCopyStatePath(state.Target)
-	temporary := name + ".tmp"
-	if err := os.WriteFile(temporary, raw, 0600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, name)
+	vmRemoveStaleRecordTemps(name)
+	return vmReplaceRecord(name, raw)
 }
 
 // vmCopySink is where copied chunks go: a VHDX on this computer, or one on
