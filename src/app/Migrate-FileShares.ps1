@@ -426,6 +426,43 @@ function Get-AccountWarnings {
     return $warnings
 }
 
+function Get-DestinationProblem {
+    # Says why a destination on this server must not receive a mirrored
+    # copy, or '' when it may. The plan's text is checked where it was made;
+    # here Windows resolves it, so an alias spelling (a trailing dot, a short
+    # 8.3 name) or a junction or symbolic link into a protected folder is
+    # refused before Robocopy /MIR runs.
+    param([string]$Path)
+    if ($Path -match '~') { return ('The new folder ' + $Path + ' uses a short name. Type its full folder names.') }
+    try { $full = [IO.Path]::GetFullPath($Path) } catch { return ('The new folder ' + $Path + ' is not a valid path: ' + $_.Exception.Message) }
+    if (-not [string]::Equals($full.TrimEnd('\'), $Path.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+        return ('The new folder ' + $Path + ' is not written in its plain form (Windows reads it as ' + $full + ').')
+    }
+    $roots = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)
+    if ($env:PUBLIC) { $roots += (Split-Path -Parent $env:PUBLIC) }
+    $mounts = @{}
+    try { foreach ($v in @(Get-WmiObject -Class Win32_Volume -ErrorAction Stop)) { if ($v.Name) { $mounts[([string]$v.Name).TrimEnd('\').ToUpperInvariant()] = $true } } } catch { }
+    $check = @()
+    $p = $full.TrimEnd('\')
+    while ($p) {
+        $check += $p
+        $parent = Split-Path -Parent $p
+        if (-not $parent -or $parent -eq $p) { break }
+        $p = $parent.TrimEnd('\')
+    }
+    foreach ($item in $check) {
+        foreach ($root in $roots) {
+            if ($root -and ($item + '\').StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return ('The new folder ' + $Path + ' is inside ' + $root + ', which Windows protects.') }
+        }
+        if ($item.Length -le 2 -or -not (Test-Path -LiteralPath $item)) { continue }
+        $entry = Get-Item -LiteralPath $item -Force -ErrorAction SilentlyContinue
+        if ($entry -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not $mounts.ContainsKey($item.ToUpperInvariant())) {
+            return ('The new folder ' + $Path + ' goes through ' + $item + ', a junction or link to another folder. Choose a plain folder.')
+        }
+    }
+    return ''
+}
+
 function Invoke-Precheck {
     if (-not (Test-Administrator)) { throw 'Moving file shares needs administrator rights. Run the application as administrator.' }
     $plan = Read-Plan
@@ -441,6 +478,8 @@ function Invoke-Precheck {
         try { $from = Get-ShareSource -Plan $plan -Share $share } catch { $item.problems += $_.Exception.Message }
         if ($from -and -not (Test-Path -LiteralPath $from)) { $item.problems += ('The old folder ' + $from + ' cannot be reached with ' + (Get-AccountLabel) + '. Check that the account is an administrator on the old server (choose it under Connect as and connect again) and that the old server''s administrative shares are enabled.') }
         $dest = [string]$share.destPath
+        $destProblem = Get-DestinationProblem -Path $dest
+        if ($destProblem) { $item.problems += $destProblem }
         $drive = $dest.Substring(0, 2).ToUpperInvariant()
         if (-not (Test-Path -LiteralPath ($drive + '\'))) { $item.problems += ('Drive ' + $drive + ' does not exist on this server.') }
         $known = [bool]$share.previouslySynced
@@ -573,6 +612,8 @@ function Invoke-SyncShares {
         try {
             $from = Get-ShareSource -Plan $Plan -Share $share
             $dest = [string]$share.destPath
+            $destProblem = Get-DestinationProblem -Path $dest
+            if ($destProblem) { throw $destProblem }
             # Mirror mode deletes files that are absent from the source. The
             # operator must explicitly allow this for pre-existing folders.
             if ((Test-Path -LiteralPath $dest) -and -not [bool]$share.previouslySynced -and -not [bool]$share.allowOverwrite -and @(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue | Select-Object -First 1).Count) {

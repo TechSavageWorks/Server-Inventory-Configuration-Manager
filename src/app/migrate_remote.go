@@ -103,6 +103,9 @@ func migrateRemoteFolderProblem(path string) string {
 		if part == ".." || part == "." {
 			return "a path with . or .."
 		}
+		if why := windowsAliasPart(part); why != "" {
+			return why
+		}
 	}
 	lower := strings.ToLower(path[3:]) + `\`
 	reasons := []struct{ prefix, reason string }{
@@ -116,6 +119,25 @@ func migrateRemoteFolderProblem(path string) string {
 		if strings.HasPrefix(lower, item.prefix) {
 			return item.reason
 		}
+	}
+	return ""
+}
+
+// windowsAliasPart says why one folder name of a path could stand for another
+// folder on Windows, or "" when it names only itself. Windows drops trailing
+// dots and spaces (C:\Windows. is C:\Windows), a ~ name can be a short 8.3
+// name (C:\PROGRA~1 is Program Files), a colon names a stream, and an empty
+// part or a wildcard is never a plain folder.
+func windowsAliasPart(part string) string {
+	switch {
+	case part == "":
+		return "a path with an empty folder name"
+	case strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || strings.HasPrefix(part, " "):
+		return "a folder name that starts with a space or ends with a dot or a space"
+	case strings.Contains(part, "~"):
+		return "a folder name with ~, which can be a short name of another folder"
+	case strings.ContainsAny(part, `:*?"<>|`):
+		return "a folder name with a character Windows does not allow"
 	}
 	return ""
 }

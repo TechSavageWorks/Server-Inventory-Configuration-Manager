@@ -1419,3 +1419,17 @@ func TestFileJobUndoFailureIsNotShownAsFailedOver(t *testing.T) {
 		t.Fatalf("state %q while Undo runs again, want undoing", got)
 	}
 }
+
+func TestFileJobFoldersRefuseWindowsAliasSpellings(t *testing.T) {
+	for _, bad := range []string{`C:\Windows.\System32`, `C:\PROGRA~1\App`, `D:\Data \x`, `D:\Data\a:stream`} {
+		if ffSourceFolderProblem(bad) == "" {
+			t.Fatalf("source %s was accepted", bad)
+		}
+		if ffDestProblem(bad) == "" {
+			t.Fatalf("destination %s was accepted", bad)
+		}
+	}
+	if why := ffSourceFolderProblem(`D:\Data\Finance`); why != "" {
+		t.Fatalf("a plain folder was refused: %s", why)
+	}
+}

@@ -223,6 +223,9 @@ func ffSourceFolderProblem(path string) string {
 			if part == ".." || part == "." {
 				return "a path with . or .."
 			}
+			if why := windowsAliasPart(part); why != "" {
+				return why
+			}
 		}
 		lower := strings.ToLower(trimmed[3:]) + `\`
 		for _, prefix := range []string{`windows\`, `program files\`, `program files (x86)\`, `programdata\`, `system volume information\`, `$recycle.bin\`} {
