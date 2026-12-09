@@ -236,6 +236,12 @@ func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, hav
 	w.Header().Set("X-Snap-Chunk", strconv.Itoa(replSnapChunk))
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
+	// Send the headers now: a file whose chunks all match is read to the
+	// end before anything else is written, and the console waited for the
+	// headers that long (MSSQL\LOG\P_ROD_log.ldf, 2026-12-09).
+	if flusher != nil {
+		flusher.Flush()
+	}
 	buffer := make([]byte, replSnapChunk)
 	var frame [12]byte
 	for index := 0; ; index++ {
@@ -285,7 +291,9 @@ func (c *replAgentClient) snapClient() *http.Client {
 		return &http.Client{Transport: c.client.Transport}
 	}
 	clone := transport.Clone()
-	clone.ResponseHeaderTimeout = 5 * time.Minute
+	// An agent older than 3.5.44 sends its headers only with the first
+	// changed chunk, after reading every unchanged one, so allow that.
+	clone.ResponseHeaderTimeout = 4 * time.Hour
 	return &http.Client{Transport: clone}
 }
 

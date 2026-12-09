@@ -118,7 +118,11 @@ func (a *application) vsSystemFacts(p *vsPair) vsSystemFacts {
 	f.BitLocker = sfBitLocker(system)
 	f.WinRE = sfHasWinRE()
 	if !a.vsRobocopyLinks() {
-		f.Block = "Robocopy on this computer cannot copy links as links, which the old server's Windows needs."
+		f.Block = "Robocopy on this computer cannot copy links as links, which the old server's Windows needs"
+		if why := a.vsRobocopyLinksWhy(); why != "" {
+			f.Block += " (" + why + ")"
+		}
+		f.Block += "."
 	}
 	return f
 }

@@ -12837,7 +12837,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var tcResizeTimer=null;window.addEventListener('resize',function(){if(tcResizeTimer){clearTimeout(tcResizeTimer);}tcResizeTimer=setTimeout(function(){Array.prototype.forEach.call(document.querySelectorAll('table.tc-sized'),tcApply);},200);});
   // Text cut off by its box shows in full when the pointer rests on it.
   function tcTitle(n){for(var i=0;n&&n.nodeType===1&&i<4;i++,n=n.parentElement){if(n.tagName==='BODY'||n.tagName==='TABLE'){return;}
-    if(n.scrollWidth>n.clientWidth+1&&n.clientWidth>0){var cs=getComputedStyle(n);if(cs.overflowX!=='visible'||cs.textOverflow==='ellipsis'){var t=(n.innerText||n.textContent||'').replace(/\s+/g,' ').trim();if(t&&(!n.title||n.hasAttribute('data-auto-title'))){n.title=t.slice(0,2000);n.setAttribute('data-auto-title','');}return;}}}}
+    if(n.scrollWidth>n.clientWidth+1&&n.clientWidth>0){var cs=getComputedStyle(n);if(cs.overflowX==='auto'||cs.overflowX==='scroll'){return;}if(cs.overflowX!=='visible'||cs.textOverflow==='ellipsis'){var t=(n.innerText||n.textContent||'').replace(/\s+/g,' ').trim();if(t.length>400||n.querySelector('input,select,textarea,button,table')){return;}if(t&&(!n.title||n.hasAttribute('data-auto-title'))){n.title=t.slice(0,2000);n.setAttribute('data-auto-title','');}return;}}}}
   document.addEventListener('mouseover',function(e){tcTitle(e.target);},true);
   byId('rbSort').addEventListener('change',function(){tsSet('own:rb',this.value,1);rbListSig='';renderRollback();});
   // Saved sorts are read: tables already drawn follow them, and the two
@@ -15226,7 +15226,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(rpEditing){renderRpJobDisks();}syncRpButtons();
   }
   function rpBrowseLocal(input,statusId){request('POST','/api/repl/local',{action:'browse'},function(err,data){if(err){vmSetStatus(statusId,err,true);return;}if(data&&data.selected){input.value=data.path;}});}
-  function openRpEditor(agentId,job){
+  function openRpEditor(agentId,job){byId('rpJobDisks').removeAttribute('data-touched');
     var a=rpAgent(agentId);if(!a){return;}
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpReceiver=null;
     byId('rpEditor').classList.remove('hidden');
@@ -15251,7 +15251,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function renderRpJobDisks(){
     var box=byId('rpJobDisks'),previous={};
-    Array.prototype.forEach.call(box.querySelectorAll('[data-rp-disk]'),function(i){var id=i.getAttribute('data-rp-disk'),how=box.querySelector('[data-rp-how="'+id+'"]');previous[id]={on:i.checked,target:(box.querySelector('[data-rp-target="'+id+'"]')||{}).value,how:how?how.value:''};});
+    if(box.hasAttribute('data-touched'))Array.prototype.forEach.call(box.querySelectorAll('[data-rp-disk]'),function(i){var id=i.getAttribute('data-rp-disk'),how=box.querySelector('[data-rp-how="'+id+'"]');previous[id]={on:i.checked,target:(box.querySelector('[data-rp-target="'+id+'"]')||{}).value,how:how?how.value:''};});
     box.textContent='';
     if(!rpDisks){box.appendChild(el('div','vm-note','Asking the server for its disks.'));vsShowBlock();return;}
     if(!rpDisks.length){box.appendChild(el('div','vm-empty','The server listed no disks.'));vsShowBlock();return;}
@@ -15292,7 +15292,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
           var why=el('div','vm-note rp-sys-why');why.setAttribute('data-rp-sys-why','');why.textContent=pl0&&pl0.systemWhy?pl0.systemWhy:'';wrap.appendChild(why);
         }else{
         var ov=el('option','','A copy of the disk (VHDX)');ov.value='vhdx';how.appendChild(ov);
-        var of=el('option','','Its files, into a volume of this computer (below)');of.value='files';how.appendChild(of);
+        var fp=rpFilesPair(d),of=el('option','',fp&&fp.dest?'Its files, copied into '+fp.dest+' of this computer':'Its files, into a volume of this computer (below)');of.value='files';how.appendChild(of);
         how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(asFiles?'files':'vhdx');
         wrap.appendChild(how);field.classList.toggle('hidden',how.value==='files');
         }
@@ -15305,9 +15305,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // A non-system disk goes as files by default when this computer is the
   // running target (not a Hyper-V host that makes VMs from copies), and when
   // an earlier save of this job copies it as files.
+  // The drive copy (rule 198) of one of this disk's volumes, by drive letter.
+  function rpFilesPair(d){var pl=vs&&vs.state&&vs.state.plan,letters={};if(!pl){return null;}
+    vmArr(d.volumes).forEach(function(x){vmArr(x.mounts).forEach(function(m){var l=String(m||'').replace(/[:\\].*$/,'').toUpperCase();if(/^[A-Z]$/.test(l)){letters[l]=1;}});});
+    return vmArr(pl.pairs).filter(function(p){return !p.system&&letters[String(p.letter||'').toUpperCase()];})[0]||null;}
   function rpFilesDefault(d,spec,chosen){
     if(d.system||!byId('rpTargetLocal').checked){return false;}
-    if(spec){var pl=vs&&vs.state&&vs.state.plan;return !chosen.hasOwnProperty(d.id)&&!!(pl&&pl.job&&pl.job===spec.id);}
+    // A drive the job already copies as files keeps that, even when the
+    // drive plan's binding to the job was lost (3.5.43 showed D: and E:
+    // unticked as VHDX copies, 2026-12-09).
+    if(spec){var pl=vs&&vs.state&&vs.state.plan;return !chosen.hasOwnProperty(d.id)&&(!!(pl&&pl.job&&pl.job===spec.id)||!!rpFilesPair(d));}
     var l=rpLocalInfo();return !(l&&l.hyperV);
   }
   function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&(h.value==='files'||h.value==='sysfiles'||h.value==='auto'));});}
@@ -15999,7 +16006,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',function(){rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';});
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
-  byId('rpJobDisks').addEventListener('change',function(e){var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
+  byId('rpJobDisks').addEventListener('change',function(e){this.setAttribute('data-touched','');var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
   ['rpRecvAddress','rpRecvThumbprint','rpRecvCode'].forEach(function(id){byId(id).addEventListener('input',function(){
     var had=!!rpReceiver&&id!=='rpRecvCode';if(had){rpReceiver=null;renderRpJobDisks();}
@@ -16156,7 +16163,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpDetail){renderRpLive();}});}
+  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpDetail){renderRpLive();}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
   function vsPost(body,after){var sid=vsStatusId();if(body.action!=='bind'&&body.action!=='options'){vmSetStatus(sid,'',false);}request('POST','/api/repl/volsync',body,function(err,data){if(err){vmSetStatus(sid,err,true);}byId('vsPassword').value='';if(after){after(err,data);}vsLoad();});}
   // vsFailedFold lists the files a drive copy could not copy, each with why.
   function vsFailedFold(p){

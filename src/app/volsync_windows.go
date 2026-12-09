@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -33,6 +34,8 @@ type vsState struct {
 	running  bool                          // any drive copies now
 	active   map[string]context.CancelFunc // drives copying now, by letter
 	links    int                           // 0 unknown, 1 robocopy copies links, 2 it does not
+	linksAt  time.Time
+	linksWhy string
 	lastErr  string
 }
 
@@ -297,24 +300,86 @@ func robocopyPath() string {
 	return filepath.Join(os.Getenv("SystemRoot"), "System32", "Robocopy.exe")
 }
 
-// vsRobocopyLinks asks robocopy once whether it can copy links as links.
+// vsRobocopyLinks says whether this computer's robocopy copies links as
+// links. It is worked out by copying a real symbolic link (and asking for
+// /SJ, which robocopy refuses when it does not know it), because reading
+// the help text said no on PCRODBROCNEW-TA's Windows Server 2025, whose
+// robocopy has both (2026-12-09). An answer of no is asked again after ten
+// minutes, so a passing fault never blocks the files method for good.
 func (a *application) vsRobocopyLinks() bool {
 	a.volsync.mu.Lock()
-	known := a.volsync.links
+	known, at := a.volsync.links, a.volsync.linksAt
 	a.volsync.mu.Unlock()
-	if known == 0 {
-		command := exec.Command(robocopyPath(), "/?")
-		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-		out, _ := command.Output()
-		known = 2
-		if bytes.Contains(bytes.ToUpper(out), []byte("/SJ")) {
-			known = 1
-		}
-		a.volsync.mu.Lock()
-		a.volsync.links = known
-		a.volsync.mu.Unlock()
+	if known == 1 || (known == 2 && time.Since(at) < 10*time.Minute) {
+		return known == 1
 	}
-	return known == 1
+	ok, why := vsProbeRobocopyLinks()
+	known = 2
+	if ok {
+		known = 1
+	} else {
+		log.Printf("Robocopy link test: %s", why)
+	}
+	a.volsync.mu.Lock()
+	a.volsync.links, a.volsync.linksAt, a.volsync.linksWhy = known, time.Now(), why
+	a.volsync.mu.Unlock()
+	return ok
+}
+
+// vsRobocopyLinksWhy is why the last link test said no.
+func (a *application) vsRobocopyLinksWhy() string {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	return a.volsync.linksWhy
+}
+
+func vsProbeRobocopyLinks() (bool, string) {
+	root, err := os.MkdirTemp("", "robocopy-links-")
+	if err != nil {
+		return vsRobocopyHelpLinks()
+	}
+	defer os.RemoveAll(root)
+	src, dst := filepath.Join(root, "from"), filepath.Join(root, "to")
+	if err := os.MkdirAll(src, 0o700); err != nil {
+		return vsRobocopyHelpLinks()
+	}
+	if err := os.WriteFile(filepath.Join(src, "file.txt"), []byte("x"), 0o600); err != nil {
+		return vsRobocopyHelpLinks()
+	}
+	if err := os.Symlink("file.txt", filepath.Join(src, "link.txt")); err != nil {
+		// No right to make a link here: the help text is all there is.
+		return vsRobocopyHelpLinks()
+	}
+	command := exec.Command(robocopyPath(), src, dst, "/E", "/SJ", "/SL", "/R:0", "/W:0", "/NP", "/NJH")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	out, runErr := command.CombinedOutput()
+	if info, err := os.Lstat(filepath.Join(dst, "link.txt")); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return true, ""
+	}
+	text := strings.TrimSpace(string(out))
+	if len(text) > 300 {
+		text = text[:300]
+	}
+	if runErr != nil && text == "" {
+		text = runErr.Error()
+	}
+	if ok, _ := vsRobocopyHelpLinks(); ok && runErr == nil {
+		return true, ""
+	}
+	return false, "robocopy copied the test link as a file, not as a link: " + text
+}
+
+// vsRobocopyHelpLinks reads robocopy's help for /SJ and /SL, the fallback
+// when no test link can be made.
+func vsRobocopyHelpLinks() (bool, string) {
+	command := exec.Command(robocopyPath(), "/?")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	out, _ := command.CombinedOutput()
+	up := bytes.ToUpper(out)
+	if bytes.Contains(up, []byte("/SJ")) && bytes.Contains(up, []byte("/SL")) {
+		return true, ""
+	}
+	return false, "robocopy's help lists no /SJ and /SL switches"
 }
 
 func (a *application) vsSetPair(letter string, change func(p *vsPair)) {
