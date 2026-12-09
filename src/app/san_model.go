@@ -804,6 +804,12 @@ func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, have
 		st.State, st.Text = "noinitiator", sanFCManualText(n.Label)
 		return st
 	}
+	foundByName := false
+	if len(n.Initiators) == 0 {
+		if id := sanInitiatorByName(snap, n.Node, n.Label); id != "" {
+			n.Initiators, foundByName = []string{id}, true
+		}
+	}
 	if len(n.Initiators) == 0 {
 		st.State, st.Text = "noinitiator", n.Label+": its initiator name is not known yet. "+vmNonEmpty(n.Why, "Read nodes in step 2 first.")
 		return st
@@ -811,6 +817,9 @@ func sanJudgeNodeLine(snap sanSnapshot, adapter sanAdapterDef, ref sanHost, have
 	id := n.Initiators[0]
 	st.Initiator = id
 	who := n.Label + "'s initiator " + id
+	if foundByName {
+		who += " (found on the array by its name)"
+	}
 	var init *sanInitiator
 	for i := range snap.Initiators {
 		if strings.EqualFold(snap.Initiators[i].ID, id) {
@@ -1082,4 +1091,65 @@ func sanJoinAnd(names []string) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// sanMicrosoftIQNPrefix starts every IQN Windows' iSCSI initiator makes up
+// for itself.
+const sanMicrosoftIQNPrefix = "iqn.1991-05.com.microsoft:"
+
+// sanInitiatorByName finds a node's Windows iSCSI initiator in the array's
+// read by the computer name in it, for a node whose own read gave none (read
+// before its iSCSI service started, or read under another name). Only an
+// IQN of Windows' own form whose host name is one of the names counts, and
+// only when exactly one does; anything else is left unknown.
+func sanInitiatorByName(snap sanSnapshot, names ...string) string {
+	want := map[string]bool{}
+	for _, name := range names {
+		short := strings.ToLower(strings.TrimSpace(strings.SplitN(strings.TrimSpace(name), ".", 2)[0]))
+		if short != "" && net.ParseIP(strings.TrimSpace(name)) == nil {
+			want[short] = true
+		}
+	}
+	if len(want) == 0 {
+		return ""
+	}
+	found := map[string]string{}
+	consider := func(id string) {
+		lower := strings.ToLower(strings.TrimSpace(id))
+		if !strings.HasPrefix(lower, sanMicrosoftIQNPrefix) {
+			return
+		}
+		host := strings.SplitN(strings.TrimPrefix(lower, sanMicrosoftIQNPrefix), ".", 2)[0]
+		if want[host] {
+			found[lower] = strings.TrimSpace(id)
+		}
+	}
+	for _, initiator := range snap.Initiators {
+		consider(initiator.ID)
+	}
+	for _, host := range snap.Hosts {
+		for _, id := range host.Initiators {
+			consider(id)
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	for _, id := range found {
+		return id
+	}
+	return ""
+}
+
+// sanFillJoinInitiator gives a join request with no initiator the one the
+// array lists under the node's name, or says plainly that none is known.
+func sanFillJoinInitiator(snap sanSnapshot, join sanJoinRequest) (sanJoinRequest, error) {
+	if len(join.Initiators) > 0 {
+		return join, nil
+	}
+	if id := sanInitiatorByName(snap, join.Node); id != "" {
+		join.Initiators = []string{id}
+		return join, nil
+	}
+	return join, errors.New("The node's iSCSI initiator name is not known yet, and the array lists none under its name. Read nodes first, or start its iSCSI service.")
 }
