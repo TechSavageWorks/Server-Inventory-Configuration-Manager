@@ -1,6 +1,11 @@
 ## Protect in reverse and fail back (gap item 6, not yet released)
 
 A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+
+## Several disks into a running target (unreleased)
+
+AGENTS rule 214: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.
+
 ## One to many and chained replication (rule 221, not yet released)
 
 A replication job sends each round to up to 4 more receivers from the same snapshot (`repl_fanout.go`); a target that missed a round compares every chunk next time. Any receiver can pass its finished copies on to the next one (A to B to C, `vmreceiver_forward.go`), sending only the chunks that round changed while the sender waits. The job editor's **More targets and chains** and the details' **Other targets** show them. Tests: `repl_fanout_test.go` and the workspace check "one job sends each round to more targets". Not field-validated: chains across a WAN and a pass on of a very large first copy.
