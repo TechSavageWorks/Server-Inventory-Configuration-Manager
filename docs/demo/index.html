@@ -1286,7 +1286,7 @@ tr.rck-passed td:nth-child(3){color:#1a7f37;font-weight:600}
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.43. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.44. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -2920,7 +2920,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.43</strong> · Collector <strong>v3.5.43</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.44</strong> · Collector <strong>v3.5.44</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
@@ -3331,8 +3331,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.43 · Collector v3.5.43</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.43.</div></div>
+    <div class="about-versions">Interface v3.5.44 · Collector v3.5.44</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.44.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -15110,6 +15110,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
+    if(os!=='linux'&&signInLocalNote()&&rpHeldFor(host)){vmSetStatus('rpPushStatus','Pairing '+host+' with '+rpHeldFor(host)+', the account its drive copies use.',false);rpStartPush(host,{held:true});return;}
     var localOnly=rpNeedsDomain(os);
     if(localOnly){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}}
     if(localOnly||os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus',localOnly?'This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.':'Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
@@ -15118,6 +15119,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // rpNeedsDomain: on a local sign-in a Windows push needs a typed domain
   // account; an empty different-account choice would fall back to the local
   // account, so it stops here too (rule 211).
+  // rpHeldFor: the domain account a live target move's drive copies hold
+  // for this server (name only). On a local sign-in the console pushes with
+  // it, so Pair again and Update agent ask for nothing (James, 2026-12-09).
+  function rpHeldFor(host){var h=rpState&&rpState.heldAccount;if(!h||!h.agent||!host){return '';}var n=String(host).replace(/:\d+$/,'').toLowerCase();return rpAgents().some(function(a){if(a.id!==h.agent){return false;}var ad=String(a.address||'').replace(/:\d+$/,'').toLowerCase();return ad===n||ad.split('.')[0]===n.split('.')[0]||rpSameName(a.name,n);})?h.user:'';}
   function rpNeedsDomain(os){if(os==='linux'||!rpSignIn||!signInLocalNote()){return false;}return rpSignIn.current()||!trimText(byId('rpUser').value)||!byId('rpPassword').value;}
   function rpSafeName(text){return String(text||'server').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,80)||'server';}
   function rpDefaultTarget(name,id){return rpSafeName(name)+'-disk'+rpSafeName(id).replace(/^dev-/,'')+'.vhdx';}
@@ -15779,13 +15784,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var rpSignIn=signInChoice({key:'rpPush',keep:true,remote:true,fields:[byId('rpAccountRow')],clear:function(){byId('rpUser').value='';byId('rpPassword').value='';},cant:function(){return rpLinux()?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},locked:function(){return byId('rpHosts').disabled;},focus:function(){return byId('rpUser');},note:function(){return rpLinux()?'':'Your account needs administrator rights on each server. Windows signs you in to it with Kerberos over WinRM.';}});
   byId('rpSignIn').appendChild(rpSignIn.el);
   byId('rpPlatform').addEventListener('change',syncRpPlatform);
-  function rpStartPush(hosts){
-    var port=trimText(byId('rpPort').value)||'44390',linux=rpLinux(),sshPort=trimText(byId('rpSshPort').value)||'22';
+  function rpStartPush(hosts,o){
+    o=o||{};var port=trimText(byId('rpPort').value)||'44390',linux=rpLinux(),sshPort=trimText(byId('rpSshPort').value)||'22';
     if(!/^[0-9]{4,5}$/.test(port)){vmSetStatus('rpPushStatus','Type the agent port as a number from 1024 to 65535.',true);return;}
     if(linux&&(!trimText(byId('rpUser').value)||!byId('rpPassword').value)){vmSetStatus('rpPushStatus','Type the Linux account and its password.',true);return;}
     if(linux&&!/^[0-9]{1,5}$/.test(sshPort)){vmSetStatus('rpPushStatus','Type the SSH port as a number.',true);return;}
-    if(!linux&&trimText(byId('rpUser').value)&&!byId('rpPassword').value){vmSetStatus('rpPushStatus','Type the account\'s password, or choose your current sign-in.',true);return;}
-    var body={hosts:hosts,user:trimText(byId('rpUser').value),password:byId('rpPassword').value,port:Number(port)};
+    if(!linux&&!o.held&&trimText(byId('rpUser').value)&&!byId('rpPassword').value){vmSetStatus('rpPushStatus','Type the account\'s password, or choose your current sign-in.',true);return;}
+    var body={hosts:hosts,user:o.held?'':trimText(byId('rpUser').value),password:o.held?'':byId('rpPassword').value,port:Number(port)};
     if(linux){body.platform='linux';body.sshPort=Number(sshPort);body.hostKeys=rpTrusted;}
     rpPost('/api/repl/push',body,'rpPushStatus',function(err,data){if(!err){byId('rpPassword').value='';var dl=(data&&data.deferred)||[];if(dl.length){vmSetStatus('rpPushStatus',dl.join(', ')+(dl.length>1?' are':' is')+' copying now, so the agent update waits until the round ends and then runs by itself.',false);}if(rpState&&dl.length<String(hosts).split(/[\s,;]+/).filter(Boolean).length){rpState.pushing=true;}renderRp();}});
   }
@@ -15870,6 +15875,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
+    if(os!=='linux'&&signInLocalNote()&&rpHeldFor(host)){rpStartPush(host,{held:true});return;}
     if(rpNeedsDomain(os)){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}vmSetStatus('rpPushStatus','This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
