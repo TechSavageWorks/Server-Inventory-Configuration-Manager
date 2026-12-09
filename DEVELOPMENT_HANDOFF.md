@@ -1,3 +1,7 @@
+## Release preparation for 3.5.45
+
+Two consoles holding one agent no longer take it from each other: pairing and updates keep up to three earlier consoles' keys (rule 202). Pair again on an agent that refuses the key only re-pairs and never restarts it, and its password also reaches the drive copies (rule 209, #761). Codex follow-ups to 3.5.44: skip frames only to consoles that ask, drive plans only of the same server, typed destinations kept, disk order kept during a round (#759). Tests: `TestPairingKeepsEarlierConsolesKeys`, `TestSnapStreamSendsSkipFramesOnlyWhenAsked`. Not field-validated on PCRODBROCNEW-TA.
+
 ## Release preparation for 3.5.44
 
 An agent that refuses the console's key (installed again) is paired again by itself with the domain account its drive copies hold, and Pair again, Update agent and Pair use that account without asking on a workgroup console (rule 209). Test: `TestAgentThatRefusesTheKeyIsPairedAgainByItself`. Not field-validated on PCRODBROCNEW-TA.
