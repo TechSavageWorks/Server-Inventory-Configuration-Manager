@@ -75,6 +75,10 @@ type vmTargetVMSpec struct {
 	NICs    []vmTargetNIC  `json:"nics"`
 	// ISO is the platform's reference to the uploaded receiver media.
 	ISO string `json:"iso"`
+	// PairingISO is the platform's reference to this VM's own pairing media
+	// (vmpairing_media.go): a second CD-ROM that carries the receiver's
+	// certificate and one-time code. It is emptied at cutover and removed.
+	PairingISO string `json:"pairingIso,omitempty"`
 	// MachineType overrides the HyperCore machine type.
 	MachineType string `json:"machineType,omitempty"`
 }

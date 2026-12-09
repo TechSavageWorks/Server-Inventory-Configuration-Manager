@@ -171,6 +171,14 @@ type vmTargetRecord struct {
 	ISO        string     `json:"iso"`
 	Created    time.Time  `json:"created"`
 	CutOver    time.Time  `json:"cutOver,omitempty"`
+	// The VM's own pairing media (rule 204). SealedCode is the receiver's
+	// one-time code sealed with DPAPI for the current Windows user, so a
+	// restart can reach the receiver again; never the code in plain text.
+	PairingISO     string    `json:"pairingIso,omitempty"`
+	PairingName    string    `json:"pairingName,omitempty"`
+	Thumbprint     string    `json:"thumbprint,omitempty"`
+	SealedCode     []byte    `json:"sealedCode,omitempty"`
+	PairingRemoved time.Time `json:"pairingRemoved,omitempty"`
 }
 
 func vmTargetRecordPath(folder, vmwareID string) string {

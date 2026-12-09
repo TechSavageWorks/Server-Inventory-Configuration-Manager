@@ -274,6 +274,20 @@ func vmProxmoxCreateValues(vmid string, spec vmTargetVMSpec) (url.Values, error)
 	if counts["ide"] > 3 || counts["sata"] > 6 || counts["virtio"] > 16 || counts["scsi"] > 16 {
 		return nil, errors.New("too many disks on one bus for Proxmox VE")
 	}
+	if spec.PairingISO != "" {
+		// The pairing media takes the first IDE slot no disk uses.
+		slot := ""
+		for _, candidate := range []string{"ide0", "ide1", "ide3"} {
+			if values.Get(candidate) == "" {
+				slot = candidate
+				break
+			}
+		}
+		if slot == "" {
+			return nil, errors.New("no IDE slot is free for the pairing media; give the disks another bus")
+		}
+		values.Set(slot, spec.PairingISO+",media=cdrom")
+	}
 	if spec.ISO != "" {
 		values.Set("ide2", spec.ISO+",media=cdrom")
 		values.Set("boot", "order=ide2;"+first)
@@ -367,7 +381,14 @@ func (p *vmProxmox) BootFromDisk(ctx context.Context, id string) error {
 	if len(disks) == 0 {
 		return errors.New("the VM has no boot disk in its boot order")
 	}
-	upid, err := p.form(ctx, http.MethodPost, "/nodes/"+url.PathEscape(p.node)+"/qemu/"+url.PathEscape(id)+"/config", url.Values{"ide2": {"none,media=cdrom"}, "boot": {"order=" + strings.Join(disks, ";")}})
+	change := url.Values{"ide2": {"none,media=cdrom"}, "boot": {"order=" + strings.Join(disks, ";")}}
+	// Empty every other CD-ROM too (the pairing media).
+	for _, slot := range []string{"ide0", "ide1", "ide3"} {
+		if value, _ := config[slot].(string); strings.Contains(value, "media=cdrom") && !strings.HasPrefix(value, "none") {
+			change.Set(slot, "none,media=cdrom")
+		}
+	}
+	upid, err := p.form(ctx, http.MethodPost, "/nodes/"+url.PathEscape(p.node)+"/qemu/"+url.PathEscape(id)+"/config", change)
 	if err != nil {
 		return err
 	}
