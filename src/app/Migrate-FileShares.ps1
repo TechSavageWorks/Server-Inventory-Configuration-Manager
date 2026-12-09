@@ -439,16 +439,18 @@ function Get-DestinationProblem {
         return ('The new folder ' + $Path + ' is not written in its plain form (Windows reads it as ' + $full + ').')
     }
     $roots = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)
-    if ($env:PUBLIC) { $roots += (Split-Path -Parent $env:PUBLIC) }
+    if ($env:PUBLIC) { $pub = $env:PUBLIC.TrimEnd('\'); $cut = $pub.LastIndexOf('\'); if ($cut -gt 2) { $roots += $pub.Substring(0, $cut) } }
     $mounts = @{}
     try { foreach ($v in @(Get-WmiObject -Class Win32_Volume -ErrorAction Stop)) { if ($v.Name) { $mounts[([string]$v.Name).TrimEnd('\').ToUpperInvariant()] = $true } } } catch { }
     $check = @()
     $p = $full.TrimEnd('\')
     while ($p) {
         $check += $p
-        $parent = Split-Path -Parent $p
-        if (-not $parent -or $parent -eq $p) { break }
-        $p = $parent.TrimEnd('\')
+        # String arithmetic, not Split-Path: Split-Path refuses a bare drive
+        # such as C: ("the value of argument path is not valid").
+        $cut = $p.LastIndexOf('\')
+        if ($cut -lt 2) { break }
+        $p = $p.Substring(0, $cut).TrimEnd('\')
     }
     foreach ($item in $check) {
         foreach ($root in $roots) {
