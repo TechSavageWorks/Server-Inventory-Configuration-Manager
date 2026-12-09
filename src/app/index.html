@@ -13927,10 +13927,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function rpHostOf(x){x=String(x||'').trim().toLowerCase();var m=/^\[([^\]]+)\]/.exec(x);if(m){return m[1];}return x.split(':').length===2?x.split(':')[0]:x;}
   function rpRecvFlow(a){
     var r=(vmwareState()||{}).receiver;if(!a||!r||!r.running){return null;}
-    var host=rpHostOf(a.address),name=rpHostOf(a.name),out=null;
+    var host=rpHostOf(a.address),name=rpHostOf(a.name),out=null,mine={};
+    // The receiver knows a sender only by its IP address, and agents found by
+    // name are kept by name, so a copy also counts as this agent's when its
+    // target is one of this agent's job disks.
+    vmArr(a.live&&a.live.jobs).forEach(function(j){vmArr(j.status&&j.status.disks).forEach(function(d){var tg=String(d.target||'').toLowerCase();if(tg){mine[tg]=true;mine[tg.replace(/^.*[\\\/]/,'')]=true;}});});
     vmArr(r.transfers).forEach(function(t){
-      if(t.state!=='running'){return;}var peer=rpHostOf(t.peer),when=Date.parse(t.updated||'');
-      if(!peer||(peer!==host&&peer!==name)){return;}if(!when||Date.now()-when>120000){return;}
+      if(t.state!=='running'){return;}var peer=rpHostOf(t.peer),when=Date.parse(t.updated||''),tgt=String(t.target||'').toLowerCase();
+      if(!(peer&&(peer===host||peer===name))&&!(tgt&&(mine[tgt]||mine[tgt.replace(/^.*[\\\/]/,'')]))){return;}if(!when||Date.now()-when>120000){return;}
       if(!out){out={count:0,bps:0,targets:[]};}out.count++;out.bps+=Number(t.bytesPerSecond)||0;out.targets.push(String(t.target||'').toLowerCase());
     });
     return out;
