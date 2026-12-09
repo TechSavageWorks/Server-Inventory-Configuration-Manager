@@ -100,3 +100,42 @@ func TestAgentIsNotUpdatedWhileAJobCopies(t *testing.T) {
 		t.Fatal("an agent whose job is copying was offered for update")
 	}
 }
+
+func TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound(t *testing.T) {
+	copying := replAgentRow{ID: "a1", Name: "PCRODBROCNEW", Address: "pcrodbrocnew.example.com:44390"}
+	copying.Live.Reachable, copying.Live.Version = true, "3.5.39"
+	copying.Live.Jobs = []replJobView{{}}
+	copying.Live.Jobs[0].Status.State = replStateSyncing
+	other := replAgentRow{ID: "a2", Address: "192.0.2.10:44390"}
+	other.Live.Reachable = true
+	rows := []replAgentRow{copying, other}
+	for _, host := range []string{"pcrodbrocnew.example.com", "PCRODBROCNEW", "pcrodbrocnew"} {
+		if row, ok := replAgentForHost(rows, host); !ok || row.ID != "a1" {
+			t.Fatalf("%s did not find its agent", host)
+		}
+	}
+	if row, ok := replAgentForHost(rows, "192.0.2.10"); !ok || row.ID != "a2" {
+		t.Fatal("an address did not find its agent")
+	}
+	if _, ok := replAgentForHost(rows, "192.0.2"); ok {
+		t.Fatal("part of an address matched an agent")
+	}
+	if !replAgentCopying(copying) || replAgentCopying(other) {
+		t.Fatal("copying was judged wrong")
+	}
+	waiting := map[string]replDeferredUpdate{"a1": {Host: "pcrodbrocnew"}, "gone": {Host: "old"}}
+	if _, ok := replDeferredReady(rows, waiting); ok {
+		t.Fatal("an update ran while its round copied")
+	}
+	if _, kept := waiting["gone"]; kept {
+		t.Fatal("an update for an agent no longer listed was kept")
+	}
+	rows[0].Live.Jobs[0].Status.State = replStateIdle
+	if id, ok := replDeferredReady(rows, waiting); !ok || id != "a1" {
+		t.Fatal("the update did not run once the round ended")
+	}
+	rows[0].Live.Reachable = false
+	if _, ok := replDeferredReady(rows, waiting); ok {
+		t.Fatal("an update ran for an agent that does not answer")
+	}
+}

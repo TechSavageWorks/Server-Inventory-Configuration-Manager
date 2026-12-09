@@ -345,7 +345,11 @@ type replOpenedDisks struct {
 	// disk's result, so change tracking can move its marker forward. It
 	// may be nil.
 	Commit func(results map[string]*vmCopyResult) error
-	Close  func()
+	// Reached, when set, is told how far from the start of a disk the
+	// receiver has saved this round's chunks, so an interrupted full
+	// pass resumes there next round (rule 213).
+	Reached func(disk string, offset int64)
+	Close   func()
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -1388,6 +1392,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
+				if opened.Reached != nil && p.SavedBytes > 0 {
+					opened.Reached(disk.Source, p.SavedBytes)
+				}
 			}}
 			if !rescan {
 				options.Work = opened.Used[disk.Source]
