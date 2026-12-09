@@ -50,6 +50,9 @@ type vsPair struct {
 	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
 	Resume      bool      `json:"resume,omitempty"`
+	// Slow: the last pass still hit error 1450 or 1130 after its retry, so
+	// the next copies fewer files at once.
+	Slow bool `json:"slow,omitempty"`
 	// SnapFiles are files a program held open on the old server, copied
 	// from a shadow copy there; every later pass copies them again (rule 208).
 	SnapFiles []string  `json:"snapFiles,omitempty"`
@@ -215,9 +218,48 @@ func vsIsOurRobocopy(args []string, source, dest string) bool {
 	return strings.EqualFold(trim(args[1]), trim(source)) && strings.EqualFold(trim(args[2]), trim(dest))
 }
 
-// vsThreads is how many files each drive copies at once. Two drives at 16
-// each used up the old server's file sharing resources (error 1450).
-const vsThreads = 8
+// vsThreads is how many files a drive copies at once. Drives copy one after
+// another, so a pass is the only copy to that server; 3.5.35's 1450 came
+// from a copy left running from before a restart beside a new one, which
+// is now ended first. A drive whose last pass still hit 1450 or 1130 copies
+// vsSlowThreads at a time (rule 210).
+const (
+	vsThreads     = 16
+	vsSlowThreads = 8
+)
+
+// vsThreadsFor is how many files this drive's next pass copies at once.
+func vsThreadsFor(p vsPair) int {
+	if p.Slow {
+		return vsSlowThreads
+	}
+	return vsThreads
+}
+
+// vsArgsThreads reads robocopy's /MT:n from a command line (8 when /MT has
+// no number, 1 when it is not there), so a copy left from an older version
+// is told apart by how many files it copies at once.
+func vsArgsThreads(args []string) int {
+	for _, a := range args {
+		u := strings.ToUpper(a)
+		if u == "/MT" {
+			return 8
+		}
+		if strings.HasPrefix(u, "/MT:") {
+			if n, err := strconv.Atoi(u[4:]); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 1
+}
+
+// vsUpgradeLeftover: a copy of this drive left running from before a
+// restart copies fewer files at once than this version would, so it is
+// ended and copied again (only what is missing is sent).
+func vsUpgradeLeftover(p vsPair, leftoverThreads int) bool {
+	return leftoverThreads > 0 && leftoverThreads < vsThreadsFor(p) && p.Dest != "" && !p.FinalOK
+}
 
 func vsRobocopyArgs(source, dest string, final, links bool, threads int) []string {
 	if threads < 1 || threads > 64 {
