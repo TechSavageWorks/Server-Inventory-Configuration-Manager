@@ -15184,6 +15184,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(os!=='linux'&&signInLocalNote()&&rpHeldFor(host)){vmSetStatus('rpPushStatus','Pairing '+host+' with '+rpHeldFor(host)+', the account its drive copies use.',false);rpStartPush(host,{held:true});return;}
     var localOnly=rpNeedsDomain(os);
     if(localOnly){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}}
+    var du=localOnly?rpDriveUserFor(host):'';
+    if(du){byId('rpUser').value=du;byId('rpPassword').value='';vmSetStatus('rpPushStatus','Type the password for '+du+', the account the drive copies of '+host+' use, then press Install. The agent is paired again without restarting, and the drive copies get the password too.',false);byId('rpPassword').focus();return;}
     if(localOnly||os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus',localOnly?'This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.':'Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
@@ -15194,6 +15196,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // for this server (name only). On a local sign-in the console pushes with
   // it, so Pair again and Update agent ask for nothing (James, 2026-12-09).
   function rpHeldFor(host){var h=rpState&&rpState.heldAccount;if(!h||!h.agent||!host){return '';}var n=String(host).replace(/:\d+$/,'').toLowerCase();return rpAgents().some(function(a){if(a.id!==h.agent){return false;}var ad=String(a.address||'').replace(/:\d+$/,'').toLowerCase();return ad===n||rpSameName(ad,n)||rpSameName(a.name,n);})?h.user:'';}
+  // rpDriveUserFor: the domain account a live target move's drive copies use
+  // for this server, offered when Pair again must ask for a password.
+  function rpDriveUserFor(host){var pl=vs&&vs.state&&vs.state.plan;if(!pl||!pl.user||!host){return '';}var h=String(host).replace(/:\d+$/,'');return ffSameServer(pl.source||'',h)?pl.user:'';}
   function rpNeedsDomain(os){if(os==='linux'||!rpSignIn||!signInLocalNote()){return false;}return rpSignIn.current()||!trimText(byId('rpUser').value)||!byId('rpPassword').value;}
   function rpSafeName(text){return String(text||'server').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,80)||'server';}
   function rpDefaultTarget(name,id){return rpSafeName(name)+'-disk'+rpSafeName(id).replace(/^dev-/,'')+'.vhdx';}

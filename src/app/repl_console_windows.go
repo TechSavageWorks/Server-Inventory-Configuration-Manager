@@ -530,6 +530,19 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		}
 		return user, password
 	}
+	// An agent that refuses this console's key is paired again without
+	// being installed or updated (Mode Pair), so its running round carries
+	// on (James, 2026-12-09: Pair again on a 3.5.43 agent would have
+	// updated it and ended C:'s round at 41%).
+	modes := map[string]string{}
+	if !linux {
+		rows, _ := console.Rows()
+		for _, host := range hosts {
+			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && replAgentKeyRefused(row) {
+				modes[host] = "Pair"
+			}
+		}
+	}
 	deferred := []string{}
 	if !linux && !input.Now {
 		rows, _ := console.Rows()
@@ -537,7 +550,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.mu.Lock()
 		for _, host := range hosts {
 			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
-			if !ok || !replAgentCopying(row) {
+			if !ok || !replAgentCopying(row) || modes[host] == "Pair" {
 				keep = append(keep, host)
 				continue
 			}
@@ -593,7 +606,15 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				if _, held := accounts[host]; held {
 					a.replLog(host + ": using " + hu + ", the account its drive copies use.")
 				}
-				err = a.replPushOne(ctx, host, hu, hp, port, a.replLog)
+				mode := "Install"
+				if modes[host] == "Pair" {
+					mode = "Pair"
+					a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
+				}
+				err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
+				if err == nil && hu == user && a.vsOfferPassword(host, hu, hp) {
+					a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+				}
 			}
 			result := replPushResult{Host: host, OK: err == nil}
 			if err != nil {

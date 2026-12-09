@@ -110,7 +110,9 @@ func replPairAgent(dir, console string) (key, thumbprint string, port int, err e
 		return "", "", 0, err
 	}
 	key = replNewAgentKey()
-	config.KeyHash = replKeyHash(key)
+	next := replKeyHash(key)
+	config.KeyHashes = replPairKeys(config.KeyHash, config.KeyHashes, next)
+	config.KeyHash = next
 	if console != "" {
 		config.Console = console
 	}
