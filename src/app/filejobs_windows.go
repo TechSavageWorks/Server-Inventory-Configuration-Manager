@@ -71,6 +71,12 @@ func (a *application) fileJobLog(job, text string) {
 func (a *application) startFileJobs() {
 	r := newFFRunner(filepath.Join(a.fileJobsRoot(), "file-jobs.json"), ffWinEngine{a: a})
 	r.log = a.fileJobLog
+	r.global = func() vmThrottleSchedule {
+		if a.prodGuard == nil {
+			return vmThrottleSchedule{}
+		}
+		return a.prodGuard.Settings().Bandwidth
+	}
 	if a.vcRemember != nil {
 		r.remember = func(key, user, password string) { _ = a.vcRemember.Remember(key, user, password, "", time.Now()) }
 		r.forget = func(key string) { _ = a.vcRemember.Forget(key, "") }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -356,5 +357,31 @@ func TestFileJobPartFailoverHoldsCopies(t *testing.T) {
 	j.FailoverError = "The address step failed."
 	if ffDue(j, now) {
 		t.Fatal("a failover stopped part way must hold copies until Undo")
+	}
+}
+
+func TestFileJobLimitsCopiesBandwidthAndServerChanges(t *testing.T) {
+	fake := &ffFake{syncFail: true}
+	r := newFFRunner("", fake)
+	r.global = func() vmThrottleSchedule { return vmThrottleSchedule{LimitMbps: 40} }
+	saved, _ := r.Save(ffTestJob(), nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	if got := fake.plans[len(fake.plans)-1]["bandwidthMbps"]; got != float64(40) {
+		t.Fatalf("the global limit was not applied: %v", got)
+	}
+	// A folder a failed copy began writing keeps the servers fixed.
+	j := r.View()[0].ffJob
+	j.Target = "fs03.example.com"
+	if _, err := r.Save(j, nil, "ADMIN01"); err == nil {
+		t.Fatal("the new server changed after a copy began writing")
+	}
+	// Copies started by hand keep to the limit of copies at once.
+	r.mu.Lock()
+	for i := 0; i < ffMaxAtOnce; i++ {
+		r.active[fmt.Sprintf("busy%d", i)] = &ffActivity{Kind: "sync"}
+	}
+	r.mu.Unlock()
+	if err := r.RunSync(saved.ID); err == nil {
+		t.Fatal("a copy started past the limit of copies at once")
 	}
 }

@@ -358,6 +358,11 @@ func ffCheckFailover(f *ffFailover) error {
 // ffEnginePlan builds the file share engine's plan for a job. skipCopy is
 // for a failover whose old server is down.
 func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
+	// The final copy at a failover is never paced (rule 67).
+	bandwidth := j.BandwidthMbps
+	if cutover {
+		bandwidth = 0
+	}
 	type share struct {
 		Name                  string     `json:"name"`
 		Path                  string     `json:"path"`
@@ -380,7 +385,7 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 		BandwidthMbps     int     `json:"bandwidthMbps"`
 		ContinueOnFailure bool    `json:"continueOnFailure"`
 		SkipCopy          bool    `json:"skipCopy"`
-	}{Source: j.Source, BandwidthMbps: j.BandwidthMbps, ContinueOnFailure: !cutover, SkipCopy: skipCopy}
+	}{Source: j.Source, BandwidthMbps: bandwidth, ContinueOnFailure: !cutover, SkipCopy: skipCopy}
 	for _, it := range j.Items {
 		dest := ""
 		if cutover {
@@ -411,6 +416,16 @@ func ffDue(j ffJob, now time.Time) bool {
 // way holds the job's copies: once the new shares may be in use, a copy
 // would mirror the old server over them. Only a successful Undo, which
 // clears Undo, lets copies run again.
+// ffAnyOwned says whether a copy began writing any folder of the job.
+func ffAnyOwned(j ffJob) bool {
+	for _, it := range j.Items {
+		if it.Owned || it.Synced {
+			return true
+		}
+	}
+	return false
+}
+
 func ffFailoverHolds(j ffJob) bool {
 	return !j.FailedOverAt.IsZero() || j.Undo != nil
 }
@@ -584,6 +599,7 @@ type ffRunner struct {
 	previews  map[string]*ffPreview
 	checks    map[string]map[string]any
 	engine    ffEngine
+	global    func() vmThrottleSchedule
 	now       func() time.Time
 	log       func(job, text string)
 	remember  func(key, user, password string)
@@ -791,7 +807,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 			return ffJob{}, errors.New("The job has failed over. Undo the failover before changing it.")
 		}
 		if !strings.EqualFold(old.Source, in.Source) || !strings.EqualFold(old.Target, in.Target) {
-			if !old.LastSync.IsZero() {
+			if !old.LastSync.IsZero() || ffAnyOwned(*old) {
 				return ffJob{}, errors.New("The old and new servers cannot change once the job has copied. Make a new job instead.")
 			}
 		}
@@ -1017,6 +1033,18 @@ func (r *ffRunner) begin(id, kind string) (ffJob, ffCreds, context.Context, erro
 	if r.needsPassLocked(*j) {
 		return ffJob{}, ffCreds{}, nil, errors.New("Type the job's passwords first.")
 	}
+	if kind == "sync" {
+		running := 0
+		for _, a := range r.active {
+			if a.Kind == "sync" {
+				running++
+			}
+		}
+		if running >= ffMaxAtOnce {
+			// The job stays due: the scheduler starts it when a copy ends.
+			return ffJob{}, ffCreds{}, nil, fmt.Errorf("%d copies run now. This one starts when one of them ends.", running)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.active[id] = &ffActivity{Kind: kind, Started: r.now(), cancel: cancel}
 	return *j, r.creds[id], ctx, nil
@@ -1113,6 +1141,16 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 	return failed
 }
 
+// bandwidthFor is the lower of the job's own limit and the global
+// production limit in force now (Help > Settings).
+func (r *ffRunner) bandwidthFor(j ffJob) int {
+	var global vmThrottleSchedule
+	if r.global != nil {
+		global = r.global()
+	}
+	return migrateBandwidthMbps(r.now(), vmThrottleSchedule{LimitMbps: j.BandwidthMbps}, global)
+}
+
 // RunSync copies a job once.
 func (r *ffRunner) RunSync(id string) error {
 	j, c, ctx, err := r.begin(id, "sync")
@@ -1132,7 +1170,9 @@ func (r *ffRunner) RunSync(id string) error {
 	}
 	r.mu.Unlock()
 	r.logf(j, "Copying %d folder(s) from %s.", len(j.Items), j.Source)
-	raw, code, runErr := r.engine.Engine(ctx, j, "Sync", ffEnginePlan(j, false, false), c, r.lineFor(j))
+	paced := j
+	paced.BandwidthMbps = r.bandwidthFor(j)
+	raw, code, runErr := r.engine.Engine(ctx, j, "Sync", ffEnginePlan(paced, false, false), c, r.lineFor(j))
 	var res ffEngineResult
 	if runErr == nil {
 		_ = json.Unmarshal(raw, &res)
