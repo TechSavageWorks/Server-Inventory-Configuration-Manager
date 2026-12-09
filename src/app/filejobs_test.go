@@ -14,15 +14,16 @@ import (
 )
 
 type ffFake struct {
-	mu         sync.Mutex
-	modes      []string
-	plans      []map[string]any
-	syncFail   bool
-	answers    int
-	calls      []string
-	dnsApply   [][]cxDNSChange
-	aliasFails int
-	hasAddress bool
+	mu            sync.Mutex
+	modes         []string
+	plans         []map[string]any
+	syncFail      bool
+	answers       int
+	calls         []string
+	dnsApply      [][]cxDNSChange
+	aliasFails    int
+	hasAddress    bool
+	dieAfterShare bool
 }
 
 func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
@@ -34,6 +35,13 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 	f.plans = append(f.plans, p)
 	if mode == "Sync" {
 		line(`@@MIGRATE@@{"event":"share","share":"` + j.Items[0].Name + `","status":"copying"}`)
+	}
+	if mode == "Cutover" && f.dieAfterShare {
+		// The engine shares the first folder, then dies before its result.
+		it := j.Items[0]
+		line(`@@MIGRATE@@{"event":"share","share":"` + it.Name + `","status":"sharing"}`)
+		line(`@@MIGRATE@@{"event":"created","share":"` + it.Name + `","destName":"` + it.DestName + `","destPath":"E:\\Data"}`)
+		return nil, -1, errors.New("the engine stopped")
 	}
 	line(`@@MIGRATE@@{"event":"progress","share":"` + j.Items[0].Name + `","percent":50}`)
 	res := ffEngineResult{}
@@ -760,5 +768,44 @@ func TestFileJobCheckNeverClearsAnUnfinishedCopy(t *testing.T) {
 	r.mu.Unlock()
 	if len(partial) != 1 {
 		t.Fatalf("partial %v", partial)
+	}
+}
+
+func TestFileJobFailoverKeepsAShareItMadeBeforeTheEngineStops(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	fake := &ffFake{dieAfterShare: true}
+	r := newFFRunner(path, fake)
+	saved, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	// What a restart reads back from disk.
+	again := newFFRunner(path, &ffFake{})
+	v := again.View()[0]
+	if v.Undo == nil || len(v.Undo.Shares) != 1 || v.Undo.Shares[0] != "Data" || v.Undo.SharePaths[0] != `E:\Data` {
+		t.Fatalf("the share made before the engine stopped must be kept for Undo: %+v", v.Undo)
+	}
+	if !v.Items[0].CreatedShare {
+		t.Fatal("a new failover must know the share is this job's")
+	}
+	again.mu.Lock()
+	job := *again.findLocked(saved.ID)
+	again.mu.Unlock()
+	var plan map[string]any
+	_ = json.Unmarshal(ffEnginePlan(job, true, false), &plan)
+	if sh := plan["shares"].([]any)[0].(map[string]any); sh["createdShare"] != true {
+		t.Fatalf("the retry's plan must pass the share as ours: %+v", sh)
 	}
 }

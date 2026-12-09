@@ -766,6 +766,7 @@ function Invoke-Cutover {
         if (-not $isFolder) { try {
             $notApplied = @(Set-ShareFromSource -Share $share)
             $result.created += @{ name = $name; destName = [string]$share.destName; destPath = [string]$share.destPath; notApplied = $notApplied }
+            Write-MigrateEvent @{ event = 'created'; share = $name; destName = [string]$share.destName; destPath = [string]$share.destPath }
             foreach ($text in $notApplied) { Write-Log 'WARN' ($share.destName + ': share permission not applied: ' + $text) }
         }
         catch {

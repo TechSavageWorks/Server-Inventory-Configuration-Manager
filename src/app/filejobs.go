@@ -643,6 +643,8 @@ type ffEvent struct {
 	Percent   float64 `json:"percent"`
 	Processed uint64  `json:"processed"`
 	Expected  uint64  `json:"expected"`
+	DestName  string  `json:"destName"`
+	DestPath  string  `json:"destPath"`
 }
 
 // ffShareResult is one share of the engine's Sync or Cutover result.
@@ -1222,6 +1224,11 @@ func (r *ffRunner) lineFor(j ffJob) func(string) {
 			if job == nil {
 				return
 			}
+			if job.noteShareOwnership(ev) {
+				// Kept at once, so a stop before the engine's result still
+				// leaves Undo and a new failover knowing the share is ours.
+				r.saveLocked()
+			}
 			for k := range job.Items {
 				it := &job.Items[k]
 				if !strings.EqualFold(it.Name, ev.Share) {
@@ -1638,6 +1645,66 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 	r.logf(j, "Failover finished.")
 }
 
+// recordCreatedShare keeps a share of the new server as this job's own: a
+// new failover may use it again and Undo removes it (only while it still
+// points at the copied folder).
+func (j *ffJob) recordCreatedShare(name, destName, destPath string) {
+	if destName == "" {
+		return
+	}
+	for k := range j.Items {
+		it := &j.Items[k]
+		if strings.EqualFold(it.DestName, destName) {
+			it.CreatedShare = true
+		}
+		for m := range it.AlsoShares {
+			if strings.EqualFold(it.AlsoShares[m].DestName, destName) {
+				it.AlsoShares[m].CreatedShare = true
+			}
+		}
+	}
+	if j.Undo == nil {
+		j.Undo = &ffUndo{}
+	}
+	for _, n := range j.Undo.Shares {
+		if strings.EqualFold(n, destName) {
+			return
+		}
+	}
+	j.Undo.Shares = append(j.Undo.Shares, destName)
+	j.Undo.SharePaths = append(j.Undo.SharePaths, destPath)
+}
+
+// noteShareOwnership records a share as the engine makes it, before its
+// result: "created" once it exists, and already at "sharing" for a share that
+// may not replace another, because the engine refuses a name it does not own
+// there, so any share of that name afterwards is this job's.
+func (j *ffJob) noteShareOwnership(ev ffEvent) bool {
+	switch {
+	case ev.Event == "created":
+		j.recordCreatedShare(ev.Share, ev.DestName, ev.DestPath)
+		return true
+	case ev.Event == "share" && ev.Status == "sharing":
+		for k := range j.Items {
+			it := &j.Items[k]
+			if it.AllowOverwrite || it.DestName == "" {
+				continue
+			}
+			if strings.EqualFold(it.Name, ev.Share) {
+				j.recordCreatedShare(it.Name, it.DestName, it.DestPath)
+				return true
+			}
+			for _, sd := range it.AlsoShares {
+				if strings.EqualFold(sd.Name, ev.Share) {
+					j.recordCreatedShare(sd.Name, sd.DestName, it.DestPath)
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceDown bool) (string, error) {
 	if !sourceDown {
 		// The final pass writes into the folders too: mark them first.
@@ -1662,29 +1729,7 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 	if job != nil {
 		failed = job.applyResult(res, r.now())
 		for _, cr := range res.Created {
-			for k := range job.Items {
-				if strings.EqualFold(job.Items[k].Name, cr.Name) {
-					job.Items[k].CreatedShare = true
-				}
-				for m := range job.Items[k].AlsoShares {
-					if strings.EqualFold(job.Items[k].AlsoShares[m].DestName, cr.DestName) {
-						job.Items[k].AlsoShares[m].CreatedShare = true
-					}
-				}
-			}
-		}
-		if job.Undo == nil {
-			job.Undo = &ffUndo{}
-		}
-		for _, cr := range res.Created {
-			known := false
-			for _, n := range job.Undo.Shares {
-				known = known || strings.EqualFold(n, cr.DestName)
-			}
-			if !known {
-				job.Undo.Shares = append(job.Undo.Shares, cr.DestName)
-				job.Undo.SharePaths = append(job.Undo.SharePaths, cr.DestPath)
-			}
+			job.recordCreatedShare(cr.Name, cr.DestName, cr.DestPath)
 		}
 		r.saveLocked()
 	}
