@@ -5549,8 +5549,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#riClose').click();await f.page.waitForSelector('#riDialog',{state:'hidden'});
   assert.equal(await f.page.locator('#nwCxReipSet').inputValue(),'reip-1','closing the window keeps the plan\'s set');
   // DNS follows the rule's address.
-  await f.page.locator('#nwCxDnsOn').check();await f.page.locator('#nwCxDnsServer').fill('dc01.example.com');await f.page.locator('#nwCxDnsPreview').click();await f.page.waitForSelector('[data-cx-approve]');
+  await f.page.locator('#nwCxDnsOn').check();await f.page.locator('#nwCxDnsServer').fill('dc01.example.com');await f.page.locator('#nwCxDnsAuto').selectOption('auto');await f.page.locator('#nwCxDnsPreview').click();await f.page.waitForSelector('[data-cx-approve]');
   const pv=f.cxCalls.filter(c=>c.path==='cutover'&&c.body.action==='preview').at(-1).body;assert.equal(pv.reip.rules[0].from,'192.0.2.0/24');assert.deepEqual(pv.vms.map(v=>v.vmId),['vm-app01'],'only VMs whose address changes are previewed');
+  await f.page.locator('[data-cx-approve="vm-app01"]').check();
   await layoutAt(f,'re-IP rules in cutover actions');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.locator('#nwConfirmTick').check();await f.page.locator('#nwNext').click();
@@ -5558,6 +5559,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const cx=f.planCalls.find(c=>c.body.action==='create').body.settings.cutoverActions;
   assert.equal(cx.reip.setId,'reip-1');assert.equal(cx.reip.name,'Datacenter B');assert.deepEqual(cx.reip.rules,[{from:'192.0.2.0/24',to:'198.51.100.0/24',gateway:'198.51.100.1',dnsServers:['198.51.100.53']}]);
   assert.equal(cx.vms.find(v=>v.vmId==='vm-lin01').keepAddress,true);assert(!cx.vms.some(v=>v.vmId==='vm-app01'&&v.address),'the rule\'s address is worked out at the cutover, not typed');
+  assert.equal(cx.dns.approved['vm-app01'],'h-vm-app01','an approval of a VM addressed only by a rule is kept');
  }finally{await f.close();}});
  await check('New migration: a VM with a physical-mode RDM can be ticked, and Review leaves the RDM out with a pass-through disk or sends the VM to the agent',async()=>{const f=await fixture(browser);try{
   f.state.ui={schema:1,confirmStyle:'tick'};f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();

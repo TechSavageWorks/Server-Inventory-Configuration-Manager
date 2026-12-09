@@ -398,19 +398,25 @@ reip_config() {
 	[ -f "$R$file" ] || { REIPNOTE="the file is gone"; return 1; }
 	omask=$(mask_of "$op") nmask=$(mask_of "$np")
 	b='(^|[^0-9.])' e='([^0-9.]|$)'
-	expr="s#${b}$(esc "$oip")/$op$e#\\1$nip/$np\\2#g"
+	# Every old value is first replaced by a placeholder, then each
+	# placeholder by its new value, so a new value that equals another old
+	# one (DNS servers swapped in order) is never rewritten twice.
+	n=0 pre="" post=""
+	sub() { pre="$pre;s#$1#\\1@@SIMMREIP$n@@\\2#g"; post="$post;s#@@SIMMREIP$n@@#$2#g"; n=$((n + 1)); }
+	sub "${b}$(esc "$oip")/$op$e" "$nip/$np"
 	if [ "$op" != "$np" ]; then
 		count=$(grep -cE "${b}$(esc "$omask")$e|^[[:space:]]*PREFIX[0-9]*=[\"']?$op[\"']?[[:space:]]*$" "$R$file")
 		if [ "$count" -gt 1 ]; then
 			REIPNOTE="the subnet mask $omask appears more than once there, so it is not changed for one adapter; change it by hand"
 			return 1
 		fi
-		expr="$expr;s#${b}$(esc "$omask")$e#\\1$nmask\\2#g;s#^([[:space:]]*PREFIX[0-9]*=[\"']?)$op([\"']?[[:space:]]*)\$#\\1$np\\2#"
+		sub "${b}$(esc "$omask")$e" "$nmask"
+		pre="$pre;s#^([[:space:]]*PREFIX[0-9]*=[\"']?)$op([\"']?[[:space:]]*)\$#\\1@@SIMMREIP$n@@\\2#"; post="$post;s#@@SIMMREIP$n@@#$np#g"; n=$((n + 1))
 	fi
-	expr="$expr;s#${b}$(esc "$oip")$e#\\1$nip\\2#g"
+	sub "${b}$(esc "$oip")$e" "$nip"
 	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
 		if [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
-			expr="$expr;s#${b}$(esc "$ogw")$e#\\1$ngw\\2#g"
+			sub "${b}$(esc "$ogw")$e" "$ngw"
 		else
 			REIPNOTE="$REIPNOTE; add the gateway $ngw by hand"
 		fi
@@ -418,22 +424,22 @@ reip_config() {
 	if [ -n "$ndns" ]; then
 		rest=$ndns rold=$odns
 		while [ -n "$rest" ]; do
-			n=${rest%%,*}; [ "$rest" = "$n" ] && rest="" || rest=${rest#*,}
+			d=${rest%%,*}; [ "$rest" = "$d" ] && rest="" || rest=${rest#*,}
 			o=""; if [ -n "$rold" ]; then o=${rold%%,*}; [ "$rold" = "$o" ] && rold="" || rold=${rold#*,}; fi
-			[ "$o" = "$n" ] && continue
+			[ "$o" = "$d" ] && continue
 			if [ -n "$o" ] && grep -qE "${b}$(esc "$o")$e" "$R$file"; then
-				expr="$expr;s#${b}$(esc "$o")$e#\\1$n\\2#g"
+				sub "${b}$(esc "$o")$e" "$d"
 			else
-				REIPNOTE="$REIPNOTE; add the DNS server $n by hand"
+				REIPNOTE="$REIPNOTE; add the DNS server $d by hand"
 			fi
 		done
 	fi
 	REIPNOTE=${REIPNOTE#; }
 	[ -n "$REIPNOTE" ] && REIPNOTE=" ($REIPNOTE)"
 	fmode=$(stat -c %a "$R$file" 2>/dev/null || echo 600)
-	rtext=$(sed -E "$expr" "$R$file") || { REIPNOTE="sed could not read it"; return 1; }
+	rtext=$(sed -E "${pre#;}" "$R$file" | sed -E "${post#;}") || { REIPNOTE="sed could not read it"; return 1; }
 	printf '%s\n' "$rtext" | write_file "$file" "$fmode" || { REIPNOTE="it could not be written"; return 1; }
-	if ! grep -qE "${b}$(esc "$nip")$e" "$R$file" || grep -qE "${b}$(esc "$oip")$e" "$R$file"; then
+	if ! grep -qE "${b}$(esc "$nip")$e" "$R$file" || grep -qE "${b}$(esc "$oip")$e" "$R$file" || grep -q '@@SIMMREIP' "$R$file"; then
 		cp -p "$R$BACKUP/files$file" "$R$file" 2>/dev/null
 		REIPNOTE="the rewritten file did not hold the new address alone, so it was put back"
 		return 1

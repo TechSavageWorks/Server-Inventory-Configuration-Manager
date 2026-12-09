@@ -344,3 +344,22 @@ func TestLinuxFixupLeavesASharedMaskAlone(t *testing.T) {
 		t.Fatal("the shared file was changed")
 	}
 }
+
+// DNS servers whose new list holds an old one in another place are each
+// changed once, never twice.
+func TestLinuxFixupSwapsDNSServersWithoutChangingOneTwice(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", "DEVICE=ens192\nIPADDR=10.0.0.15\nPREFIX=24\nGATEWAY=10.0.0.1\nDNS1=10.0.0.10\nDNS2=10.0.0.11\n")
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"10.0.0.16/24"}, Gateway: "10.0.0.1", DNS: []string{"10.0.0.11", "10.0.0.12"}, ReIPFrom: "10.0.0.15/24", OldGateway: "10.0.0.1", OldDNS: []string{"10.0.0.10", "10.0.0.11"}}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100002"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "done" {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192")
+	for _, want := range []string{"IPADDR=10.0.0.16\n", "DNS1=10.0.0.11\n", "DNS2=10.0.0.12\n", "GATEWAY=10.0.0.1\n"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("ifcfg lacks %q:\n%s", want, got)
+		}
+	}
+}

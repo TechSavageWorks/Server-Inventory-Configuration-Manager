@@ -17177,6 +17177,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(a&&trimText(e.gateway)){x.gateway=trimText(e.gateway);}var d=a?cxList(e.dns):[];if(d.length){x.dnsServers=d;}if(trimText(e.host)){x.hostName=trimText(e.host);}
       var s=lin?[]:cxList(e.services);if(s.length){x.services=s;}if(!lin&&trimText(e.command)){x.command=trimText(e.command);x.commandMinutes=Number(e.cmdMinutes)||0;}
       if(x.keepAddress||x.address||x.gateway||x.dnsServers||x.hostName||x.services||x.command){out.vms.push(x);var k=vm.id.toLowerCase();if(c.dns.approved[k]){out.dns.approved[k]=c.dns.approved[k];}}});
+    // Approvals belong to every VM whose address changes, including VMs that
+    // get it only from a re-IP rule and so carry no actions of their own.
+    vms.forEach(function(vm){var k=String(vm.id).toLowerCase(),r=c.dns.approved[k]?riResolve(c,vm):null;if(r&&r.addr){out.dns.approved[k]=c.dns.approved[k];}});
     if(c.dns.enabled&&!out.dns.server){errs.push('Name the Windows DNS server whose records change');}
     out.error=errs.join('. ');
     if(!out.dns.enabled&&!out.preScript&&!out.postScript&&!out.reip&&!out.vms.length){out.empty=true;}
