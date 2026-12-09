@@ -789,6 +789,10 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 			opened.Ranges[id] = replMergeRanges(append(changed, replOutside(source.Size(), handled)...))
 			pass.Rounds++
 			passes[id] = pass
+			if opened.Resumed == nil {
+				opened.Resumed = map[string]int64{}
+			}
+			opened.Resumed[id] = pass.Offset
 			if err := store.SavePass(pass); err != nil {
 				log(fmt.Sprintf("Disk %s: %v", id, err))
 			}

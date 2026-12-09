@@ -32,6 +32,34 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.replRunUpdate(id, wait.Host, wait.User, wait.Password, wait.Port, "the round ended, so the update you asked for runs now")
 		return
 	}
+	// An agent that refuses this console's key is paired again by itself
+	// (James, 2026-12-09: pairing must heal itself), with the account its
+	// drive copies hold on a local sign-in, else with this sign-in.
+	if row, ok := replAgentRepairNext(rows, heldAgent, &a.repl.update, time.Now()); ok {
+		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))
+		user, password := "", ""
+		if local && heldAgent == row.ID {
+			user, password = heldUser, heldPassword
+		}
+		a.repl.update.Tried[row.ID+"|repair"] = time.Now()
+		if local && user == "" {
+			a.mu.Unlock()
+		} else {
+			a.repl.serial++
+			a.mu.Unlock()
+			who := "your sign-in"
+			if user != "" {
+				who = user + ", the account its drive copies use"
+			}
+			a.replRunPush("Pair", row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent no longer takes this console's key; pairing it again with %s, without reinstalling or restarting it", who))
+			return
+		}
+		a.mu.Lock()
+		if a.repl.pushing || a.closing {
+			a.mu.Unlock()
+			return
+		}
+	}
 	row, ok := replAgentUpdateNext(rows, appVersion, &a.repl.update, time.Now())
 	if !ok {
 		a.mu.Unlock()
@@ -70,6 +98,14 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 // replRunUpdate pushes this console's version to one agent in the
 // background; its jobs carry on after.
 func (a *application) replRunUpdate(id, host, user, password string, port int, why string) {
+	a.replRunPush("Install", id, host, user, password, port, why)
+}
+
+// replRunPush runs one push in the background. Mode Pair is the key
+// repair: it never installs, so an agent busy with a round is not
+// restarted (rule 209); an older agent is updated later, once the
+// console can read that its jobs are idle.
+func (a *application) replRunPush(mode, id, host, user, password string, port int, why string) {
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -86,11 +122,15 @@ func (a *application) replRunUpdate(id, host, user, password string, port int, w
 	a.repl.pushing, a.repl.cancel = true, cancel
 	a.repl.update.Running = id
 	a.mu.Unlock()
-	a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
+	if mode == "Pair" {
+		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on.", host, why))
+	} else {
+		a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
+	}
 	go func() {
 		defer a.endCriticalOperation()
 		defer cancel()
-		err := a.replPushOne(ctx, host, user, password, port, a.replLog)
+		err := a.replPushOneMode(ctx, mode, host, user, password, port, a.replLog)
 		a.mu.Lock()
 		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
 		if err != nil {
@@ -100,8 +140,12 @@ func (a *application) replRunUpdate(id, host, user, password string, port int, w
 		}
 		a.repl.serial++
 		a.mu.Unlock()
-		if err != nil {
+		if err != nil && mode == "Pair" {
+			a.replLog(fmt.Sprintf("%s: the agent was not paired again: %v. Press Pair again in its row to use another account.", host, err))
+		} else if err != nil {
 			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v. Press Update agent in its row to use another account.", host, err))
+		} else if mode == "Pair" {
+			a.replLog(fmt.Sprintf("%s: the agent takes this console's key again.", host))
 		} else {
 			a.replLog(fmt.Sprintf("%s: the agent is updated to %s.", host, appVersion))
 		}

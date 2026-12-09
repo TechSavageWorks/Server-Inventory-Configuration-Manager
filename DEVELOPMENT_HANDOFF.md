@@ -1,3 +1,7 @@
+## Release preparation for 3.5.44
+
+An agent that refuses the console's key (installed again) is paired again by itself with the domain account its drive copies hold, and Pair again, Update agent and Pair use that account without asking on a workgroup console (rule 209). Test: `TestAgentThatRefusesTheKeyIsPairedAgainByItself`. Not field-validated on PCRODBROCNEW-TA.
+
 ## Release preparation for 3.5.43
 
 Ships the disk size calculator (#745, rule 228) in the app and as the signed standalone `Disk-Size-Calculator.exe` release asset. Not field-validated: the standalone EXE on Windows Server 2012 R2.
