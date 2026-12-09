@@ -380,6 +380,9 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		rows, summary = console.Rows()
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	if task := replSeedSnapshot(); task != nil {
+		state["seed"] = task
+	}
 	writeJSON(response, http.StatusOK, state)
 }
 
