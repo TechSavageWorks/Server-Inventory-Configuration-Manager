@@ -387,10 +387,13 @@ func (h *kvmSSHHost) State(ctx context.Context, vm vmMachine) (*kvmVMState, erro
 func proxmoxParseState(out string, disks []vmDisk) (*kvmVMState, error) {
 	state := &kvmVMState{}
 	paths := map[string]string{}
+	var attached map[string]string
 	for _, s := range kvmSections(out) {
 		switch s.Tag {
 		case "status":
 			state.Power = proxmoxPowerState(s.Text)
+		case "config":
+			attached = proxmoxConfigDisks(s.Text)
 		case "path":
 			if len(s.Args) == 1 {
 				paths[s.Args[0]] = strings.TrimSpace(s.Text)
@@ -405,6 +408,12 @@ func proxmoxParseState(out string, disks []vmDisk) (*kvmVMState, error) {
 	}
 	if state.Power == "" {
 		return nil, errors.New("the VM's status could not be read")
+	}
+	if attached == nil {
+		return nil, errors.New("the VM's disks could not be read")
+	}
+	if err := proxmoxSameDisks(attached, disks); err != nil {
+		return nil, err
 	}
 	for _, disk := range disks {
 		p := paths[disk.File]
@@ -759,21 +768,72 @@ func (h *kvmSSHHost) Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, n
 		stop()
 		return nil, fmt.Errorf("the disk export could not be opened through SSH (the SSH server must allow forwarding to a local socket, AllowStreamLocalForwarding): %w", err)
 	}
-	disk, err := nbdOpen(&kvmConn{Conn: conn}, name, spec.Format)
+	kc := kvmWatchConn(ctx, conn)
+	disk, err := nbdOpen(kc, name, spec.Format)
 	if err != nil {
+		kc.Close()
 		stop()
 		return nil, err
 	}
-	disk.onClose = stop
+	disk.onClose = func() { kc.Close(); stop() }
 	return disk, nil
 }
 
-// kvmConn lets deadlines be set on an SSH channel, which does not support
-// them: they are ignored (the round's context and the SSH keepalive end a
-// stuck read).
-type kvmConn struct{ net.Conn }
+// kvmConn gives an SSH channel, which has no deadlines of its own, the NBD
+// client's deadlines by closing the channel when one passes, and closes it
+// when the round's context ends, so a source that stops answering never
+// leaves Pause, Stop or an install waiting on a blocked read.
+type kvmConn struct {
+	net.Conn
+	mu     sync.Mutex
+	timer  *time.Timer
+	done   chan struct{}
+	closed bool
+}
 
-func (c *kvmConn) SetDeadline(time.Time) error { return nil }
+func kvmWatchConn(ctx context.Context, conn net.Conn) *kvmConn {
+	c := &kvmConn{Conn: conn, done: make(chan struct{})}
+	go func() {
+		select {
+		case <-ctx.Done():
+			c.Close()
+		case <-c.done:
+		}
+	}()
+	return c
+}
+
+func (c *kvmConn) SetDeadline(t time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	if c.closed || t.IsZero() {
+		return nil
+	}
+	c.timer = time.AfterFunc(time.Until(t), func() { c.Close() })
+	return nil
+}
+
+func (c *kvmConn) SetReadDeadline(t time.Time) error  { return c.SetDeadline(t) }
+func (c *kvmConn) SetWriteDeadline(t time.Time) error { return c.SetDeadline(t) }
+
+func (c *kvmConn) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	close(c.done)
+	c.mu.Unlock()
+	return c.Conn.Close()
+}
 
 // kvmAutostartCommand turns off starting with the host for a VM that has it
 // on, printing CHANGED when it did.
@@ -802,4 +862,25 @@ func (h *kvmSSHHost) DisableAutostart(ctx context.Context, vm vmMachine) (bool, 
 	}
 	out, err := shell.Run(ctx, command)
 	return strings.Contains(out, "CHANGED"), err
+}
+
+// proxmoxSameDisks refuses a round when the disks attached now differ from
+// the ones Discovery read: an added disk would be left out and a replaced one
+// copied from a volume the VM no longer uses.
+func proxmoxSameDisks(attached map[string]string, disks []vmDisk) error {
+	read := map[string]string{}
+	for _, disk := range disks {
+		read[disk.Label] = disk.File
+	}
+	for key, volume := range attached {
+		if read[key] != volume {
+			return errors.New("the VM's disks changed since it was read (" + key + " is " + volume + " now). Read the server again in Discovery, then copy again")
+		}
+	}
+	for key := range read {
+		if _, ok := attached[key]; !ok {
+			return errors.New("the VM's disks changed since it was read (" + key + " is no longer attached). Read the server again in Discovery, then copy again")
+		}
+	}
+	return nil
 }

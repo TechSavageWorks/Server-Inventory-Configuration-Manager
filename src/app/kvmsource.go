@@ -433,3 +433,33 @@ func kvmNeedsOffline(vm vmMachine) bool {
 	}
 	return false
 }
+
+// kvmInventory is true for an inventory read from Proxmox VE, a KVM host,
+// Nutanix AHV or Scale HyperCore.
+func kvmInventory(inventory *vmInventory) bool {
+	if inventory == nil {
+		return false
+	}
+	switch inventory.ServerType {
+	case kvmServerProxmox, kvmServerLibvirt, kvmServerNutanix, kvmServerHyperCore:
+		return true
+	}
+	return false
+}
+
+// kvmLiveSource is true when the inventory on screen can be copied now: a
+// Hyper-V read, a vSphere sign-in held for its server, or the account of a
+// Proxmox VE, KVM, Nutanix or HyperCore read held in memory (never put in
+// the vSphere password).
+func kvmLiveSource(inventory *vmInventory, kvm *kvmSessions, password, server string) bool {
+	if inventory == nil {
+		return false
+	}
+	if strings.EqualFold(inventory.ServerType, hypervServerType) {
+		return true
+	}
+	if kvmInventory(inventory) {
+		return kvm.Get(inventory.Server) != nil
+	}
+	return password != "" && strings.EqualFold(inventory.Server, server)
+}

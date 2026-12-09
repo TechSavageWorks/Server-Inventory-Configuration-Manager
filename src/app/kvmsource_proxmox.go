@@ -362,8 +362,10 @@ func proxmoxInventory(server string, read *proxmoxRead, now time.Time) *vmInvent
 					if storage.Shared != 1 {
 						disk.Datastore = storageName + " on " + r.Node
 					}
-					if _, why := proxmoxSnapshotRead(storage); why != "" {
+					if kind, why := proxmoxSnapshotRead(storage); why != "" {
 						disk.NoSnapshot = why
+					} else if kind == "qcow2" && disk.Format != "qcow2" {
+						disk.NoSnapshot = "a " + vmNonEmpty(disk.Format, "raw") + " file on " + storage.Type + " storage has no snapshots"
 					}
 				}
 				if strings.HasPrefix(volume, "/dev/") {
@@ -479,6 +481,7 @@ func proxmoxStateCommand(vmid string, volumes []string) (string, error) {
 		}
 		lines = append(lines, `echo "@@path `+volume+`"; pvesm path `+kvmQuote(volume))
 	}
+	lines = append(lines, `echo "@@config"; qm config `+vmid+` --current 1`)
 	lines = append(lines, `echo "@@snapshots"; qm listsnapshot `+vmid+` 2>/dev/null`)
 	return strings.Join(lines, "\n"), nil
 }
@@ -638,4 +641,23 @@ func proxmoxReadStorage(ctx context.Context, shell kvmShell) (map[string]proxmox
 		storage[item.Storage] = item
 	}
 	return storage, nil
+}
+
+// proxmoxConfigDisks lists the disks qm config shows attached now (CD/DVD
+// drives left out), by key, so a round never copies a disk list that changed
+// since Discovery read the VM.
+func proxmoxConfigDisks(text string) map[string]string {
+	disks := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok || !proxmoxDiskKey.MatchString(key) {
+			continue
+		}
+		volume, options := proxmoxOptions(strings.TrimSpace(value))
+		if options["media"] == "cdrom" || volume == "" || volume == "none" {
+			continue
+		}
+		disks[key] = volume
+	}
+	return disks
 }

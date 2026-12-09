@@ -7040,7 +7040,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function gdMoveCheck(c,src,tgt){
     if(!c.inv||c.invType!==src){return gdBlock('Read the '+(src==='hyperv'?'Hyper-V host':'vCenter or ESXi server')+' in this session first (step 1).');}
     if(tgt==='hyperv'){var host=gdHostCheck(c,src);if(host.s!=='ok'){return host;}}
-    if(src==='vmware'&&!c.v.canPrepare){var b=gdBlock('This application does not hold the vCenter password in this session (it keeps it in memory only), and copying needs the live connection.');b.fix={kind:'vcpass'};return b;}
+    if(src==='vmware'&&!c.v.canPrepare&&!c.v.canCopy){var b=gdBlock('This application does not hold the vCenter password in this session (it keeps it in memory only), and copying needs the live connection.');b.fix={kind:'vcpass'};return b;}
     var last=c.v.move;return last&&last.vm?gdOk('Last: '+last.vm+(last.hyperVId?', created on Hyper-V.':', disks copied.')):gdInfo('Select a VM in Move VMs and use its Move section.');
   }
   function gdTargetCheck(c,tgt){
@@ -16504,7 +16504,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');
       if(latestState&&latestState.isAdmin===false){add('warn','This application is not running as administrator. Creating VMs needs administrator rights.');}
     }
-    if(nwInvType()==='vmware'){add(v.canPrepare?'ok':'block',v.canPrepare?'Signed in to '+(v.server||'vCenter')+' in this session.':'Sign in to '+(v.server||'vCenter')+' again: the password is kept only while this application runs, and copying needs it.',v.canPrepare?'':'vcpass');}
+    if(nwInvType()==='vmware'){var nwLive=v.canPrepare||v.canCopy;add(nwLive?'ok':'block',nwLive?'Signed in to '+(v.server||'vCenter')+' in this session.':'Sign in to '+(v.server||'vCenter')+' again: the password is kept only while this application runs, and copying needs it.',nwLive?'':'vcpass');}
     var unmapped=nwNetworks().filter(function(n){return nwMap(n).sw===null;}),missing=nwMissingSwitches();
     if(unmapped.length){add('block','Choose a switch for '+unmapped.map(function(n){return n.name;}).join(', ')+' (in Where).','where');}
     if(missing.length){add('block',missing.map(function(n){return n.name+' maps to switch '+nwMap(n).sw;}).join('; ')+', which '+nwHostName()+' does not have. Choose one of its switches in Where.','where');}

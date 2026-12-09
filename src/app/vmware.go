@@ -112,6 +112,7 @@ type vmwareStateResponse struct {
 	PrepareError  string               `json:"prepareError"`
 	PrepareBatch  []vmPrepareBatchItem `json:"prepareBatch"`
 	CanPrepare    bool                 `json:"canPrepare"`
+	CanCopy       bool                 `json:"canCopy"`
 	// LastServer and LastUser are the server Discovery read last and its
 	// user name (kept across restarts, never a password); Remember is the
 	// remembered sign-ins as the page may see them (servers and users).
@@ -306,6 +307,7 @@ func (a *application) vmwareSnapshotLocked() vmwareStateResponse {
 		HVBuild:         a.hvBuildStateLocked(),
 		Transfers:       []vmTransfer{},
 		CanPrepare:      a.vmware.inventory != nil && a.vmware.password != "" && strings.EqualFold(a.vmware.inventory.Server, a.vmware.server),
+		CanCopy:         a.liveSourceLocked(),
 		CancelRequested: a.vmware.cancelRequested && a.vmware.action != "",
 		PlanCopy:        a.plans.copying,
 		Target:          a.vmTargetStateLocked(),

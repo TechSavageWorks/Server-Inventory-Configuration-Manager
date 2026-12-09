@@ -250,3 +250,9 @@ func (a *application) kvmMoveRoundFor(ctx context.Context, inventory *vmInventor
 	}
 	return result, err
 }
+
+// liveSourceLocked reports kvmLiveSource for the inventory on screen. Call
+// with a.mu held.
+func (a *application) liveSourceLocked() bool {
+	return kvmLiveSource(a.vmware.inventory, &a.kvm, a.vmware.password, a.vmware.server)
+}
