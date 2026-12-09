@@ -62,13 +62,22 @@ type lcOps interface {
 
 // lcSteps lists the steps for a plan.
 func lcSteps(plan *vsPlan) []lcStep {
-	drives := vsDriveNames(plan)
-	steps := []lcStep{{ID: "cutover", Title: "Stop the old server's services and copy the system disk a last time"}}
-	if drives != "" {
+	files := vsFilesSystem(plan)
+	first := "Stop the old server's services and copy the system disk a last time"
+	if files {
+		first = "Stop the old server's services and end its replication"
+	}
+	steps := []lcStep{{ID: "cutover", Title: first}}
+	if drives := vsDriveNames(plan); drives != "" {
 		steps = append(steps, lcStep{ID: "drives", Title: "Copy " + drives + " a last time"})
 	}
 	if plan != nil && plan.Shutdown {
 		steps = append(steps, lcStep{ID: "shutdown", Title: "Shut the old server down"})
+	}
+	if files {
+		steps = append(steps, lcStep{ID: "prepare", Title: "Prepare the old server's Windows to start here (drivers, IP settings, drive letters) and the swap at the restart"})
+		steps = append(steps, lcStep{ID: "restart", Title: "Restart: Windows Recovery swaps the files in, then the moved server starts"})
+		return steps
 	}
 	steps = append(steps, lcStep{ID: "prepare", Title: "Prepare this computer to start as the old server (drivers, IP settings, drive letters)"})
 	if plan != nil && plan.Restart {
