@@ -208,9 +208,12 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 	return file, info, nil
 }
 
-// serveSnap answers snapopen, snapfile and snapclose. It returns false for
-// any other action.
+// replServeSnap answers snapopen, snapfile, snaplinks and snapclose. It
+// returns false for any other action.
 func replServeSnap(w http.ResponseWriter, request *http.Request, action string) bool {
+	if action == "snaplinks" {
+		return replServeSnapLinks(w, request)
+	}
 	if action != "snapopen" && action != "snapfile" && action != "snapclose" {
 		return false
 	}
@@ -936,6 +939,12 @@ func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest
 		return result
 	}
 	defer reader.SnapClose(context.Background(), id)
+	return vsSnapCopyWithID(ctx, reader, id, dest, cacheDir, files, log, progress)
+}
+
+// vsSnapCopyWithID copies files from an already-opened shadow copy session.
+func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
+	var result vsSnapResult
 	var total int64
 	for i, rel := range files {
 		if ctx.Err() != nil {
