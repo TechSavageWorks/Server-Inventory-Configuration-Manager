@@ -1,3 +1,7 @@
+## Several disks into a running target (unreleased)
+
+AGENTS rule 213: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.
+
 ## Release preparation for 3.5.40
 
 Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.

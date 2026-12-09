@@ -955,7 +955,7 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 	if label == "" {
 		label = pair.Letter + " drive"
 	}
-	result, err := a.bhScript("NewVolume", "none", "", map[string]any{"disk": *disk, "label": label, "cluster": cluster, "path": path})
+	result, err := a.bhScript("NewVolume", "none", "", "", map[string]any{"disk": *disk, "label": label, "cluster": cluster, "path": path})
 	if err != nil {
 		fail(http.StatusInternalServerError, &userMsg{Say: "The volume was not made.", Details: err.Error()})
 		return

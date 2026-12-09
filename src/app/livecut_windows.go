@@ -156,17 +156,9 @@ func (o *lcWindowsOps) Prepare() error {
 	if err != nil {
 		return err
 	}
-	name := ""
-	for _, c := range copies {
-		if c.Job == o.job && strings.EqualFold(lcExt(c.Name), ".vhdx") {
-			if name != "" {
-				return errors.New("the job has more than one copy; a server with more than one system disk is not supported yet")
-			}
-			name = c.Name
-		}
-	}
-	if name == "" {
-		return errors.New("the job's copy is not in this computer's receive folder")
+	name, m := bhJobCopy(copies, o.job)
+	if m != nil {
+		return errors.New(m.Text())
 	}
 	if status, m := o.a.bhStartPrepare(name); m != nil {
 		_ = status
