@@ -414,7 +414,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.Stdout, command.Stderr = &output, &output
 	err := command.Run()
 	close(done)
-	code := 0
+	code := -1 // a robocopy that never started is a failure, never a pass
 	if command.ProcessState != nil {
 		code = command.ProcessState.ExitCode()
 	}
@@ -429,7 +429,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		var again bytes.Buffer
 		retry.Stdout, retry.Stderr = &again, &again
 		err = retry.Run()
-		code = 0
+		code = -1 // a retry that never started keeps the pass failed
 		if retry.ProcessState != nil {
 			code = retry.ProcessState.ExitCode()
 		}
