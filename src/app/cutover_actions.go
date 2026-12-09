@@ -347,6 +347,18 @@ func guestAutoFixPlanWith(vm vmMachine, options guestAutoFixOptions, extra cxGue
 // cxOldAddress is the VM's recorded IPv4 address on the chosen adapter
 // (with its prefix when the inventory has one).
 func cxOldAddress(vm vmMachine, nic int) string {
+	if address := cxAdapterAddress(vm, nic); address != "" {
+		return address
+	}
+	if ip := net.ParseIP(vm.IPAddress); ip != nil && ip.To4() != nil && nic <= 1 {
+		return vm.IPAddress
+	}
+	return ""
+}
+
+// cxAdapterAddress is the first IPv4 address recorded for one adapter only,
+// never the VM-wide address, which may belong to another adapter.
+func cxAdapterAddress(vm vmMachine, nic int) string {
 	index := nic - 1
 	if nic <= 0 {
 		index = 0
@@ -363,9 +375,6 @@ func cxOldAddress(vm vmMachine, nic int) string {
 				}
 			}
 		}
-	}
-	if ip := net.ParseIP(vm.IPAddress); ip != nil && ip.To4() != nil && nic <= 1 {
-		return vm.IPAddress
 	}
 	return ""
 }

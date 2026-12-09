@@ -231,7 +231,12 @@ func cxResolve(s *cxSettings, vm vmMachine) (cxVM, cxReIPResult) {
 	}
 	recorded := false
 	for nic := 1; nic <= count; nic++ {
+		// With the adapters recorded, each adapter is matched on its own
+		// addresses only: the VM-wide address may be another adapter's.
 		old := cxOldAddress(vm, nic)
+		if len(vm.NICs) > 0 {
+			old = cxAdapterAddress(vm, nic)
+		}
 		if old == "" {
 			continue
 		}

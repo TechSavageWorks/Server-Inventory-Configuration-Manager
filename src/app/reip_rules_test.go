@@ -127,3 +127,21 @@ func TestReIPRuleSetsAreSavedAndShared(t *testing.T) {
 		t.Fatal(store.path)
 	}
 }
+
+func TestReIPRulesNeverGiveTheVMWideAddressToAnotherAdapter(t *testing.T) {
+	s := &cxSettings{ReIP: &cxReIP{Name: "DR", Rules: []reipRule{{From: "10.1.20.0/24", To: "172.16.40.0/24", Gateway: "172.16.40.1"}}}}
+	// Adapter 1 has no IPv4 address; the VM-wide address belongs to adapter 2.
+	vm := vmMachine{ID: "vm-9", Name: "APP09", IPAddress: "10.1.20.15", NICs: []vmNIC{
+		{MAC: "00:50:56:00:00:01"},
+		{MAC: "00:50:56:00:00:02", IPAddresses: []string{"10.1.20.15"}},
+	}}
+	own, result := cxResolve(s, vm)
+	if own.NIC != 2 || result.NIC != 2 || own.Address != "172.16.40.15/24" {
+		t.Fatalf("the rule must go to adapter 2: %+v %+v", own, result)
+	}
+	// With no adapters recorded the VM-wide address still counts for adapter 1.
+	own, _ = cxResolve(s, vmMachine{ID: "vm-10", Name: "APP10", IPAddress: "10.1.20.16"})
+	if own.NIC != 1 || own.Address != "172.16.40.16/24" {
+		t.Fatalf("no adapters: %+v", own)
+	}
+}
