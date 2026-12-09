@@ -15051,7 +15051,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('rpAlertsBox').classList.toggle('hidden',!items.length);
     var fold=byId('rpSetupFold');if(!fold.getAttribute('data-touched')&&rpState){fold.open=!rpAgents().length;}
     if(!items.length){return;}
-    items.forEach(function(item){var li=el('li',item.alert.level==='error'?'danger':'warning');li.appendChild(el('strong','',item.agent.name+': '));li.appendChild(document.createTextNode(item.alert.text+' '));li.appendChild(el('span','vm-note',rpWhen(item.alert.time)));list.appendChild(li);});
+    items.slice(0,30).forEach(function(item){var li=el('li',item.alert.level==='error'?'danger':'warning');li.appendChild(el('strong','',item.agent.name+': '));li.appendChild(document.createTextNode(item.alert.text+' '));li.appendChild(el('span','vm-note',rpWhen(item.alert.time)));list.appendChild(li);});
   }
   function rpButton(text,attr,value,primary){var b=el('button',primary?'primary-button':'secondary-button',text);b.type='button';b.setAttribute(attr,value);return b;}
   // Replicate servers lists every job of every server as one line under a
