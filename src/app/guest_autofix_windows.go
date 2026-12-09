@@ -369,7 +369,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	notes := []string{}
 	adapterRecord, nameRecord := "", ""
 	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName) }()
-	if disconnect && vm.Source != vmSourceHyperV {
+	if disconnect && vmIsVMwareSource(vm) {
 		changed, record, err := vmDisconnectSourceAdaptersRecord(ctx, options, vm.ID, vm.Name, recordFolder, log)
 		adapterRecord = record
 		switch {
@@ -382,7 +382,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 		}
 	}
 	holdName := ""
-	if !keepName && vm.Source != vmSourceHyperV {
+	if !keepName && vmIsVMwareSource(vm) {
 		// A SQL Server or domain controller keeps its name until its role
 		// checks pass, and any VM until the plan's rollback window ends
 		// (rolecut_windows.go and movebatch_window.go rename it then).
@@ -390,7 +390,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 			notes = append(notes, holdName)
 		}
 	}
-	if !keepName && vm.Source != vmSourceHyperV && holdName == "" {
+	if !keepName && vmIsVMwareSource(vm) && holdName == "" {
 		target := host
 		if target == "" {
 			target = "Hyper-V host " + a.computerName
@@ -445,7 +445,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	}
 	// The fix-up's own status (a.fixups, saved) says how it went; a note
 	// here would stay on the plan row after it finished.
-	if vm.Source == vmSourceHyperV {
+	if !vmIsVMwareSource(vm) {
 		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, activation).")
 	} else {
 		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, VMware Tools, activation).")

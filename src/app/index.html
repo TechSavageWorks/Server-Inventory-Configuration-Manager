@@ -687,7 +687,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .vm-conn-sub b{font-weight:600}.vm-conn-sub .ok{color:#1e7b45}.vm-conn-sub .warn{color:#9a6200}.vm-conn-sub .bad{color:#b3261e}.vm-conn-sub .live{color:#2f5e9e;font-weight:600}
 .vm-conn-add{flex:0 0 auto;width:calc(168*var(--fz));margin-bottom:-1px;border-style:dashed;background:none;color:#2f5e9e}.vm-conn-add[aria-selected=true]{border-style:solid}
 .vm-conn-add .vm-conn-plus{grid-row:1 / span 2;font-size:max(12px,calc(18*var(--fz)));line-height:1;font-weight:600}
-#vmReadPanels[data-kind=vsphere] .vm-read-hv,#vmReadPanels[data-kind=hyperv] .vm-read-vc{display:none}
+#vmReadPanels[data-kind=vsphere] .vm-read-hv,#vmReadPanels[data-kind=hyperv] .vm-read-vc,#vmReadPanels[data-kind=vsphere] .vm-read-kvm,#vmReadPanels[data-kind=hyperv] .vm-read-kvm,#vmReadPanels[data-kind=kvm] .vm-read-vc,#vmReadPanels[data-kind=kvm] .vm-read-hv{display:none}
 #vmReadPanels[data-kind] .vm-read-pair{display:block}
 .vm-inv-count{margin-left:auto;padding-left:calc(6*var(--sp));font-size:max(10.5px,calc(11*var(--fz)));font-weight:400;color:#6b7c91}
 .vm-inv-dot{flex:none;width:8px;height:8px;border-radius:50%;margin-left:calc(6*var(--sp));background:#94a3b8}.vm-inv-count+.vm-inv-dot{margin-left:calc(4*var(--sp))}.vm-inv-label+.vm-inv-dot{margin-left:auto}
@@ -1763,6 +1763,14 @@ tr.rck-passed td:nth-child(3){color:#1a7f37;font-weight:600}
               <label class="mp-signin-remember vm-remember vm-hv-allnodes"><input type="checkbox" id="vmHvAllNodes" checked><span>Read every node of its cluster with this sign-in, when the host is a cluster member or the cluster's own name or address</span></label>
               <div class="migrate-row"><button class="primary-button" id="vmHvRead" type="button">Read Hyper-V host</button></div>
               <div class="migrate-inline-status" id="vmHvStatus" role="status" aria-live="polite"></div>
+            </section>
+            <section class="migrate-section vm-read-section vm-read-kvm" aria-labelledby="vmKvmTitle">
+              <h3 class="migrate-section-title" id="vmKvmTitle">Or read Proxmox VE, KVM, Nutanix or HyperCore</h3>
+              <p class="migrate-help" id="vmKvmHelp">Proxmox VE and KVM hosts are read over SSH with their own tools (pvesh, virsh), and their VMs are copied without an agent. Nutanix Prism Central and HyperCore are read over their APIs; their VMs move with the agent inside each VM. The account is kept in memory until you close the tab or the application, and never saved. Nothing is changed by reading.</p>
+              <div class="migrate-row"><select id="vmKvmPlatform" aria-label="Platform"><option value="proxmox">Proxmox VE</option><option value="kvm">KVM host (libvirt)</option><option value="nutanix">Nutanix AHV (Prism Central)</option><option value="hypercore">Scale Computing HyperCore</option></select><input type="text" id="vmKvmHost" aria-label="Host name or address" placeholder="Host, for example pve1.example.com" autocomplete="off" spellcheck="false" maxlength="253"></div>
+              <div class="migrate-row"><input type="text" id="vmKvmUser" aria-label="Account" placeholder="Account, for example root" autocomplete="off" spellcheck="false" maxlength="64"><input type="password" id="vmKvmPassword" aria-label="Password" placeholder="Password" autocomplete="new-password" maxlength="256"><button class="primary-button" id="vmKvmRead" type="button">Read</button></div>
+              <div class="restore-alert danger hidden" id="vmKvmTrust" role="alert"><strong id="vmKvmTrustTitle"></strong><div id="vmKvmTrustText"></div><div class="vm-mono selectable" id="vmKvmTrustPrint"></div><div class="migrate-row"><button class="secondary-button" id="vmKvmTrustButton" type="button">Trust it and read</button></div></div>
+              <div class="migrate-inline-status" id="vmKvmStatus" role="status" aria-live="polite"></div>
             </section>
             </div>
             <section class="migrate-section vm-read-section vm-save-to" aria-labelledby="vmSaveToTitle">
@@ -3583,8 +3591,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // flow is the guide flow whose steps the mode follows; card puts the mode
   // on its tool's card.
   var migrationModes=[
-    {id:'movevms',when:'you move VMware or Hyper-V VMs and want nothing installed in them: the hypervisor\'s own snapshot or checkpoint copies the disks while they run, and the IP settings come from vCenter.',tool:'movevms',card:true,name:'Move VMs',from:['vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agentless',live:'live',fromText:'VMware (vCenter or ESXi) or Hyper-V VMs',note:'Nothing installed in the VM. Copies while it runs; the guest shuts down only at cutover.'},
-    {id:'plans',when:'many VMware or Hyper-V VMs go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0) or a Hyper-V host',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
+    {id:'movevms',when:'you move VMware or Hyper-V VMs and want nothing installed in them: the hypervisor\'s own snapshot or checkpoint copies the disks while they run, and the IP settings come from vCenter.',tool:'movevms',card:true,name:'Move VMs',from:['vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agentless',live:'live',fromText:'VMware (vCenter or ESXi), Hyper-V, Proxmox VE or KVM (libvirt) VMs',note:'Nothing installed in the VM. Copies while it runs; the guest shuts down only at cutover.'},
+    {id:'plans',when:'many VMware or Hyper-V VMs go to this Hyper-V host or its cluster on a schedule: copies start when you choose, stay in sync on an interval and cut over together in your maintenance window.',tool:'plans',card:true,name:'Migration plans',from:['vmware','hyperv'],to:['hyperv'],agent:'agentless',live:'live',fromText:'Many VMs at once from VMware (vCenter or ESXi 6.5 to 8.0), a Hyper-V host, a Proxmox VE cluster or a KVM host',toText:'this Hyper-V host or its failover cluster, or (VMware VMs, from New migration) another Hyper-V host or cluster reached with PowerShell remoting',note:'Run on the Hyper-V host, or on an admin computer connected to it: seeds every VM from a start time, keeps them in sync on a schedule with a bandwidth limit, tests any VM on differencing disks, and cuts VMs over now or at a scheduled time in wave order.'},
     {id:'onevmhv',when:'you work from an admin computer and the VM goes to a Hyper-V host or failover cluster you reach with PowerShell remoting.',tool:'movevms',name:'Move VMs from one console',from:['vmware'],to:['hyperv'],agent:'agentless',live:'live',fromText:'VMware VMs on vCenter Server or ESXi 6.5 to 8.0',toText:'a remote Hyper-V host or failover cluster (Windows Server 2012 R2 to 2025, Hyper-V Server 2012 R2 to 2019)',note:'Run from your admin computer: it connects to vCenter and to the Hyper-V host over PowerShell remoting, writes the disks onto the node (a Cluster Shared Volume on a cluster) and creates the VM there, highly available if you ask. Nothing is installed on the host.'},
     {id:'replicate',when:'the source is a physical server, a VM on another hypervisor or a VM with encrypted disks, or the copy must stay minutes behind for days until a scheduled cutover.',tool:'replicate',card:true,name:'Replicate servers',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server or Linux server, physical or a VM on any hypervisor',note:'An agent on the source keeps the copy minutes behind until a cutover you schedule.'},
     {id:'livetarget',when:'the target is a Windows server already installed and running on any platform, and it should become the old server, as Double-Take does: replicate into a receiver on it, cut the job over, then restart it into the copy.',tool:'failover',name:'Make a running server the moved server',flow:'server',from:['server','vmware','hyperv'],to:['hyperv','scale','nutanix','proxmox','physical'],agent:'agent',live:'live',fromText:'Any running Windows Server 2012 or later, physical or virtual',toText:'a running Windows Server 2012 or later on any platform, with room on an NTFS volume for the copy',note:'Replicate the old server with Replicate servers into a receiver on the new one. After cutover, run Start VMs from copies on the new server: Make this computer the moved server adds its drivers to the copy, sets a one-time boot into it and puts the old server\'s IP settings on its adapter. Its own Windows stays in the boot menu as the way back.'},
@@ -3599,7 +3607,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   ];
   var toolSupport={
     wizard:{works:'VMware (vCenter or ESXi 6.5 to 8.0) or Hyper-V VMs to this Hyper-V host or its failover cluster, start to finish; every other source and target gets its steps in order, each with the computer it runs on, a live check and its tool',when:'you start any migration and want only the choices it needs, in order',tags:['agentless','live']},
-    environment:{works:'VMware vCenter or ESXi and Hyper-V hosts or clusters',tags:['readonly']},
+    environment:{works:'VMware vCenter or ESXi, Hyper-V hosts or clusters, Proxmox VE clusters and KVM (libvirt) hosts over SSH, and Nutanix Prism Central and Scale HyperCore over their APIs',tags:['readonly']},
     directory:{works:'Active Directory with domain controllers on Windows Server 2008 R2 and later; Exchange 2010, 2013, 2016, 2019 and Subscription Edition; Exchange Online and Microsoft 365. Runs from Windows Server 2012 and later',when:'you need to document or health-check a domain, an Exchange organization or a Microsoft 365 tenant before or after a move',tags:['readonly']},
     others:{works:'Windows Server 2012 and later with PowerShell remoting on; reached by name or address from this computer',when:'you need the inventory, reports or restore package of servers other than this one, without signing in to each',tags:['readonly']},
     hosts:{works:'Every vCenter, ESXi and Hyper-V host and cluster read on this computer; ESXi hosts can be drafted into Build Hyper-V hosts',when:'a host has been removed from vCenter or rebuilt and you still need what it had',tags:['readonly']},
@@ -7225,7 +7233,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function gdMoveCheck(c,src,tgt){
     if(!c.inv||c.invType!==src){return gdBlock('Read the '+(src==='hyperv'?'Hyper-V host':'vCenter or ESXi server')+' in this session first (step 1).');}
     if(tgt==='hyperv'){var host=gdHostCheck(c,src);if(host.s!=='ok'){return host;}}
-    if(src==='vmware'&&!c.v.canPrepare){var b=gdBlock('This application does not hold the vCenter password in this session (it keeps it in memory only), and copying needs the live connection.');b.fix={kind:'vcpass'};return b;}
+    if(src==='vmware'&&!c.v.canPrepare&&!c.v.canCopy){var b=gdBlock('This application does not hold the vCenter password in this session (it keeps it in memory only), and copying needs the live connection.');b.fix={kind:'vcpass'};return b;}
     var last=c.v.move;return last&&last.vm?gdOk('Last: '+last.vm+(last.hyperVId?', created on Hyper-V.':', disks copied.')):gdInfo('Select a VM in Move VMs and use its Move section.');
   }
   function gdTargetCheck(c,tgt){
@@ -10115,7 +10123,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // session or this computer still wait for it (the server checks the same).
   function vmwareIsRunning(){var v=vmwareState();return !!(v&&(v.running||v.planCopy));}
   function vmPlanCopy(){var v=vmwareState();return (v&&v.planCopy)||null;}
-  var vmReadActions={connect:1,hyperv:1,open:1};
+  var vmReadActions={connect:1,hyperv:1,open:1,kvmread:1};
   function vmwareBlocksCollection(){var v=vmwareState();return !!(v&&v.running&&!vmReadActions[v.action]);}
   var vmActionNames={connect:'reading vCenter or ESXi',hyperv:'reading a Hyper-V host',open:'opening a saved inventory',export:'writing the runbook',compare:'comparing packages',prepare:'Prepare on VMware',move:'Move VMs',hvmove:'Move VMs to another Hyper-V host',hvconnect:'connecting to a Hyper-V host',send:'sending disks','target-connect':'connecting to the target platform',media:'building receiver media',upload:'uploading receiver media','target-create':'creating the target VM',hvbuild:'Build Hyper-V hosts','guest-load':'loading a guest recording'};
   var vmActionTools={connect:'environment',hyperv:'environment',open:'environment',export:'plan',compare:'compare',prepare:'movevms',move:'movevms',hvmove:'movevms',hvconnect:'movevms',send:'diskcopy','target-connect':'movevms',media:'diskcopy',upload:'movevms','target-create':'movevms',hvbuild:'hvbuild'};
@@ -10463,12 +10471,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var kind=vmAddKind||(inv&&active?active.kind:'');
     if(v.certificate||v.status==='connectfailed'||v.running&&v.action==='connect'){kind=inv?'vsphere':'';}
     else if(v.running&&v.action==='hyperv'){kind=inv?'hyperv':'';}
+    else if(v.running&&v.action==='kvmread'){kind=inv?'kvm':'';}
     if(kind){panels.setAttribute('data-kind',kind);}else{panels.removeAttribute('data-kind');}
     byId('vmHvTitle').textContent=kind==='hyperv'?'Read a Hyper-V host':'Or read a Hyper-V host';
+    byId('vmKvmTitle').textContent=kind==='kvm'?'Read Proxmox VE, KVM, Nutanix or HyperCore':'Or read Proxmox VE, KVM, Nutanix or HyperCore';
     var cb=byId('vmCustomerButton'),cn=inv?custForServer(inv.server):'';cb.textContent=cn?'Customer: '+cn:'Customer or site\u2026';
     var t=byId('vmReadBarToggle');t.textContent=vmReadOpen?'Hide':'Change or read again';t.setAttribute('aria-expanded',open?'true':'false');
-    if(inv){var hv=inv.serverType==='Hyper-V host',when=vmReadAt(inv);
-      byId('vmReadBarText').textContent=(hv?'Hyper-V host ':'')+inv.server+(v.account&&!hv?' as '+v.account:'')+(when?', read '+when:'')+'. Reports are saved in '+(byId('vmOutputRoot').value||'the output folder')+'.';}
+    if(inv){var hv=inv.serverType==='Hyper-V host',when=vmReadAt(inv),kvmType=vmKvmTypes[inv.serverType]?inv.serverType+' ':'';
+      byId('vmReadBarText').textContent=(hv?'Hyper-V host ':kvmType)+inv.server+(v.account&&!hv?' as '+v.account:'')+(when?', read '+when:'')+'. Reports are saved in '+(byId('vmOutputRoot').value||'the output folder')+'.';}
     renderVmConnTabs(v,conns);
   }
   // Discovery's connection tabs (owner, 2026-11-29: "hyper-V and Vmware, or
@@ -10479,7 +10489,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // opened, a close button and its own counts, then an Add tab. The tab
   // shown owns the tree, the summary, the readiness counts and the reports
   // below. Switching reads nothing.
-  var vmConnGroups=[{kind:'vsphere',label:'VMware',add:'Add vCenter or ESXi',addWhy:'Read a vCenter Server or ESXi host'},{kind:'hyperv',label:'Hyper-V',add:'Add a Hyper-V host',addWhy:'Read a Hyper-V host or cluster'}];
+  var vmConnGroups=[{kind:'vsphere',label:'VMware',add:'Add vCenter or ESXi',addWhy:'Read a vCenter Server or ESXi host'},{kind:'hyperv',label:'Hyper-V',add:'Add a Hyper-V host',addWhy:'Read a Hyper-V host or cluster'},{kind:'kvm',label:'KVM platforms',add:'Add Proxmox, KVM, Nutanix or HyperCore',addWhy:'Read a Proxmox VE cluster, a KVM host, Nutanix Prism Central or a Scale HyperCore cluster'}];
   function vmConnList(v){
     var list=vmArr(v.connections).filter(function(c){return c&&c.server;});
     if(!list.length&&vmInventory){list=[{server:vmInventory.server,kind:vmInventory.serverType==='Hyper-V host'?'hyperv':'vsphere',serverType:vmInventory.serverType,active:true,vms:vmArr(vmInventory.vms).length,hosts:vmArr(vmInventory.hosts).length}];}
@@ -10492,7 +10502,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     // connection shown without offering to switch it.
     var show=conns.length&&vmView==='env';box.classList.toggle('hidden',!show);
     if(!show){box.textContent='';vmConnTabsSig='';return;}
-    var reading=v.running&&(v.action==='connect'||v.action==='hyperv')?(v.action==='hyperv'?'hyperv':'vsphere'):'';
+    var reading=v.running&&(v.action==='connect'||v.action==='hyperv'||v.action==='kvmread')?(v.action==='hyperv'?'hyperv':v.action==='kvmread'?'kvm':'vsphere'):'';
     var plan=v.planCopy?vmArr(v.planCopy.servers):[];
     var sig=tfSig()+JSON.stringify([conns,vmAddKind,busy,reading,plan,vmConnClosing,custTags().servers]);if(sig===vmConnTabsSig){return;}vmConnTabsSig=sig;
     var focused=box.contains(document.activeElement)?document.activeElement.getAttribute('data-conn-key'):'';
@@ -10558,9 +10568,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var open=function(f){var k=vmHostKey(f.value);return k&&conns.some(function(c){return c.kind===add&&vmHostKey(c.server)===k;});};
         if(add==='vsphere'&&open(byId('vmServer'))){byId('vmServer').value='';byId('vmPassword').value='';}
         if(add==='hyperv'&&open(byId('vmHvHost'))){byId('vmHvHost').value='';byId('vmHvPassword').value='';}
+        if(add==='kvm'&&open(byId('vmKvmHost'))){byId('vmKvmHost').value='';byId('vmKvmPassword').value='';}
       }
       syncVmReadPanels(v);
-      if(vmAddKind){var f=byId(add==='hyperv'?'vmHvHost':'vmServer');if(f&&!f.disabled){f.focus();}}return;}
+      if(vmAddKind){var f=byId(add==='hyperv'?'vmHvHost':add==='kvm'?'vmKvmHost':'vmServer');if(f&&!f.disabled){f.focus();}}return;}
     var wasAdding=!!vmAddKind;vmAddKind='';vmConnTabsSig='';
     var c=conns.filter(function(x){return x.server===server;})[0];
     if(c&&!c.active){vmSwitchConn(server);}
@@ -10584,8 +10595,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     // file migrations, conversions and migration plan copies; they wait only
     // for another VMware step, and a plan copy keeps the session it uses.
     var read=vmDiscoveryReadState(v);
-    ['vmServer','vmUser','vmPassword','vmHvHost','vmHvUser','vmHvPassword'].forEach(function(id){byId(id).disabled=running;});
-    byId('vmHvRead').disabled=read.busy||read.hv;
+    ['vmServer','vmUser','vmPassword','vmHvHost','vmHvUser','vmHvPassword','vmKvmPlatform','vmKvmHost','vmKvmUser','vmKvmPassword'].forEach(function(id){byId(id).disabled=running;});
+    byId('vmHvRead').disabled=read.busy||read.hv;byId('vmKvmRead').disabled=read.busy||!trimText(byId('vmKvmHost').value)||!trimText(byId('vmKvmUser').value);byId('vmKvmTrustButton').disabled=read.busy;
     byId('vmConnect').disabled=read.busy||read.vc||!trimText(byId('vmServer').value)||!trimText(byId('vmUser').value);
     byId('vmOpenInventory').disabled=read.busy||read.keep;byId('vmCertTrust').disabled=read.busy||read.vc;
     byId('vmReset').classList.toggle('hidden',!v.server&&!v.summary);byId('vmReset').disabled=read.busy||!!vmConnPlanBusy(v,v.server);byId('vmReset').title=vmConnPlanBusy(v,v.server)||'Close the connection shown and forget the trust in its certificate. Other tabs stay open.';
@@ -10708,7 +10719,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(elapsed>0){box.appendChild(el('div','vm-note',(s.state==='running'?'Running for ':'Took ')+(elapsed<60?elapsed+' s':xferDuration(elapsed).replace(/^about /,''))+'.'));}
     if(s.state!=='running'&&s.result){box.appendChild(el('div','migrate-detail'+(s.state==='done'?'':' warning'),s.result));}
     var vm=box.vmRef;
-    if(s.state==='failed'&&vm&&vm.source!=='hyperv'&&/Consolidate the disks/.test(s.result||'')){
+    if(s.state==='failed'&&vm&&vmIsVMwareVM(vm)&&/Consolidate the disks/.test(s.result||'')){
       var row=el('div','vm-move-actions'),b=el('button','secondary-button','Consolidate disks…');b.type='button';b.id='vmMoveConsolidate';b.disabled=vmLocked()||!v.canPrepare;
       b.addEventListener('click',function(){vmConsolidateDialog(vm);});row.appendChild(b);box.appendChild(row);
       if(!v.canPrepare){box.appendChild(el('div','migrate-help','Sign in to vCenter or ESXi in Discovery to consolidate from here, or use Snapshots > Consolidate in vSphere.'));}}
@@ -11071,7 +11082,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         if(vmObjCurrentTab!=='readiness'){box.appendChild(vmActionButton('Check readiness','Everything to fix before moving '+vm.name+' to '+vmTargetName(vmTarget()),function(){vmShowTab('readiness');}));}
         if(movable){var nwgo=vmActionButton('Migrate in New migration','Open New migration with '+vm.name+' ticked',function(){nwStartWithVMs([vm.id]);});nwgo.id='vmNwVmButton';box.appendChild(nwgo);}
       if(movable){var go=vmActionButton('Move this VM','Prepare, copy and cut over '+vm.name+' in Migration and replication, Move VMs',function(){showTool('movevms');vmObjTab['vm-move']='move';renderVmDrawer(true,false);});go.id='vmMoveLinkButton';go.className='primary-button';box.appendChild(go);}
-      }else if(vmToolId==='movevms'&&movable&&vm.source!=='hyperv'){
+      }else if(vmToolId==='movevms'&&movable&&vmIsVMwareVM(vm)){
         box.appendChild(vmActionButton('Prepare on VMware','Snapshots, virtual TPM and encryption for this VM',function(){vmGoPrepare(vm);}));
       }
       if(vmPlan&&vmArr(vmPlan.vms).some(function(p){return p.id===vm.id;})){box.appendChild(vmActionButton('Set its wave','Open this VM in Plan and runbook',function(){vmOpenPlanRow(vm);}));}
@@ -12027,7 +12038,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     placeInvSnapshot(false);
   }
   // What kind of connection it is, for the tree and the read bar.
-  function vmConnKindText(c){return c.kind==='hyperv'?'Hyper-V':(c.serverType||'').indexOf('ESX')>=0?'ESXi':c.kind==='vsphere'?'vCenter':'';}
+  function vmConnKindText(c){return c.kind==='kvm'?(c.serverType||'KVM'):c.kind==='hyperv'?'Hyper-V':(c.serverType||'').indexOf('ESX')>=0?'ESXi':c.kind==='vsphere'?'vCenter':'';}
   // Shows the other open connection. Nothing is read: both stay open.
   var vmSwitching=false;
   function vmSwitchConn(server){
@@ -13001,7 +13012,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function vmUpperFirst(t){t=String(t||'');return t?t.charAt(0).toUpperCase()+t.slice(1):t;}
   function vmMigratedName(name){var p='MIGRATED - DO NOT POWER ON - ';name=String(name||'');if(name.indexOf(p)===0){return name;}return Array.from(p+name).slice(0,80).join('');}
   function vmAfterCutover(box,vm,form){
-    form=form||vmAfterForm;var hv=vm.source==='hyperv',checks={};
+    form=form||vmAfterForm;var hv=!vmIsVMwareVM(vm),checks={};
     box.appendChild(el('div','vm-subhead','After the cutover'));
     var opts=[['start','Start the new Hyper-V VM',form.start],['identity','Give the new VM the old VM\'s BIOS UUID and serial number, so RMM, monitoring and remote access agents (ScreenConnect and the like) see the same machine instead of a new one (test VMs always get new ones)',form.identity!==false],['timeSync','For a domain controller, turn off Hyper-V\'s time synchronization on the new VM, so it keeps its time from the domain and not from the host (other VMs keep it on)',form.timeSync!==false]];
     if(!hv){opts.push(['disconnect','Set the old VMware VM\'s network adapters to not connect (recorded first), so its address is never used twice',form.disconnect]);
@@ -13080,7 +13091,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var section=el('div','vm-prepare');section.id='vmMove';section.appendChild(el('strong','','Move this VM to Hyper-V'));
     if(!v.move||v.move.vm!==vm.name){var tip=el('div','vm-move-plan migrate-help');tip.appendChild(el('strong','','Usually: '));tip.appendChild(document.createTextNode('move it with New migration. It makes a migration plan of this one VM that keeps the copy in sync on a schedule, lets you test it isolated and cuts over when you choose, here or on another Hyper-V host. Use the steps below only to copy and cut over by hand, one step at a time. '));
       var go=el('button','secondary-button','Move it with New migration');go.type='button';go.id='vmMovePlanButton';go.addEventListener('click',function(){nwStartWithVMs([vm.id]);});tip.appendChild(go);section.appendChild(tip);}
-    var last=v.move&&v.move.vm===vm.name?v.move:null,hv=vm.source==='hyperv';
+    var last=v.move&&v.move.vm===vm.name?v.move:null,hv=!vmIsVMwareVM(vm);
     vmMoveLastList=null;
     if(last){var ul=el('ul','vm-findings');
       if(last&&last.round){vmArr(last.round.disks).forEach(function(d){ul.appendChild(el('li','good',d.label+': '+(vmCopyModeLabels[d.mode]||d.mode)+', '+formatBytesShort(d.bytesWritten)+' written'+(d.verified?', verified':'')+'.'));});}
@@ -13347,8 +13358,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       vmPost('/api/vmware/target/receiver',{vmId:vm.id,address:trimText(vmTargetForm.address),code:trimText(vmTargetForm.code),thumbprint:vmThumbHex(vmTargetForm.thumbprint)},'vmTargetStatus',function(err){if(!err){vmTargetForm.code='';}});
     }));
     if(receiver){var ul=el('ul','vm-findings');vmArr(receiver.mapping).forEach(function(name,i){var d=vmArr(vm.disks)[i]||{},rd=vmArr(receiver.disks).filter(function(x){return x.name===name;})[0]||{};ul.appendChild(el('li','good',(d.label||'Disk '+(i+1))+' ('+formatBytesShort(d.capacityBytes)+') goes to '+name+(rd.label?', '+rd.label:'')+' ('+formatBytesShort(rd.size)+').'));});rc.appendChild(ul);}
-    var hv=vm.source==='hyperv';
-    var mv=vmTargetStep(section,(creatable?'5. ':'3. ')+'Copy and cut over',hv?'Each copy takes a checkpoint on the source Hyper-V host and sends the disks it froze; on Windows Server 2016 and later Hyper-V\'s change tracking (RCT) makes later copies read only what changed. The disks are read through the host\'s administrative shares with this computer\'s Windows account.':'',hv?'From this computer: the Hyper-V host to the receiver':'From this computer: vCenter to the receiver');
+    var hv=!vmIsVMwareVM(vm);
+    var mv=vmTargetStep(section,(creatable?'5. ':'3. ')+'Copy and cut over',vm.source==='proxmox'||vm.source==='kvm'?'Each copy takes a '+(vm.source==='proxmox'?'Proxmox VE':'libvirt')+' snapshot of the running VM, reads the frozen disks read only over SSH and removes the snapshot. The cutover shuts the guest down from inside and reads it once more.':hv?'Each copy takes a checkpoint on the source Hyper-V host and sends the disks it froze; on Windows Server 2016 and later Hyper-V\'s change tracking (RCT) makes later copies read only what changed. The disks are read through the host\'s administrative shares with this computer\'s Windows account.':'',vm.source==='proxmox'||vm.source==='kvm'?'From this computer: the KVM host to the receiver':hv?'From this computer: the Hyper-V host to the receiver':'From this computer: vCenter to the receiver');
     if(last){var lu=el('ul','vm-findings');if(last.round){vmArr(last.round.disks).forEach(function(d){lu.appendChild(el('li','good',d.label+': '+(vmCopyModeLabels[d.mode]||d.mode)+' to '+d.target+', '+formatBytesShort(d.bytesWritten)+' written'+(d.verified?', verified':'')+'.'));});}if(v.moveError){lu.appendChild(el('li','warning',v.moveError));}if(lu.childNodes.length){mv.appendChild(lu);}}
     if(!v.canPrepare&&!hv){mv.appendChild(el('div','migrate-help','To copy, sign in to vCenter or ESXi in Discovery.'));}
     if(!hv){mv.appendChild(vmTargetCheck('quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',!!vm.toolsRunning));}
@@ -13381,7 +13392,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // Prepare source: the only steps that change vSphere, opt-in for one VM.
   function renderVmPrepare(box,vm,r){
     var v=vmwareState()||{},windows=/windows/i.test((vm.guestOsRunning||'')+' '+(vm.guestOs||'')+' '+(vm.guestId||''));
-    if(r.status==='skip'||vm.template||vm.source==='hyperv'){return;}
+    if(r.status==='skip'||vm.template||!vmIsVMwareVM(vm)){return;}
     var section=el('div','vm-prepare');section.appendChild(el('strong','','Prepare this VM on VMware'));
     var last=v.prepare&&v.prepare.vm===vm.name?v.prepare:null;
     if(last){var ul=el('ul','vm-findings');vmArr(last.done).forEach(function(t){ul.appendChild(el('li','good',t));});vmArr(last.skipped).forEach(function(t){ul.appendChild(el('li','',t));});if(v.prepareError){ul.appendChild(el('li','warning',v.prepareError));}if(ul.childNodes.length){section.appendChild(ul);}}
@@ -13442,6 +13453,37 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(byId('vmRemember').checked&&!byId('vmRemember').disabled){body.remember=true;}
     vmPost('/api/vmware/connect',body,'vmConnectStatus',function(err){if(!err){byId('vmPassword').value='';vmMarkRunning('connect','connecting','Connecting to '+server+' as '+user+'.');}});
   }
+  // Proxmox VE, KVM, Nutanix and HyperCore as sources (rule 226). An SSH
+  // host key or a certificate seen for the first time is shown to trust
+  // first; nothing is sent to the host before.
+  // A VM read from vCenter or ESXi (Hyper-V and KVM-platform VMs have a
+  // source of their own).
+  function vmIsVMwareVM(vm){return !!vm&&!vm.source;}
+  var vmKvmTypes={'Proxmox VE':1,'KVM host':1,'Nutanix AHV':1,'Scale HyperCore':1};
+  var vmKvmPending=null;
+  function vmKvmSync(){
+    var p=byId('vmKvmPlatform').value,ssh=p==='proxmox'||p==='kvm';
+    byId('vmKvmHost').placeholder=p==='nutanix'?'Prism Central, for example pc.example.com':p==='hypercore'?'HyperCore cluster, for example hc3.example.com':p==='kvm'?'KVM host, for example kvm01.example.com':'Proxmox node, for example pve1.example.com';
+    byId('vmKvmUser').placeholder=ssh?'Account, for example root (or one with sudo)':'Account, for example admin';
+  }
+  function readKVM(trust){
+    var rs=vmDiscoveryReadState(vmwareState()||{});if(rs.busy){return;}
+    var body={platform:byId('vmKvmPlatform').value,host:trimText(byId('vmKvmHost').value),user:trimText(byId('vmKvmUser').value),password:byId('vmKvmPassword').value};
+    if(trust&&vmKvmPending&&vmKvmPending.host===body.host){if(vmKvmPending.hostKey){body.hostKey=vmKvmPending.hostKey;}if(vmKvmPending.thumbprint){body.thumbprint=vmKvmPending.thumbprint;}}
+    if(!body.host||!body.user){vmSetStatus('vmKvmStatus','Type the host and the account.',true);return;}
+    byId('vmKvmTrust').classList.add('hidden');
+    var label=byId('vmKvmPlatform').selectedOptions[0].textContent;
+    vmPost('/api/vmware/kvmsource',body,'vmKvmStatus',function(err,data){
+      if(err&&data&&(data.hostKey||data.certificate)){
+        vmKvmPending={host:body.host,hostKey:data.hostKey||'',thumbprint:data.certificate?data.certificate.thumbprint:''};
+        byId('vmKvmTrustTitle').textContent=data.hostKey?(data.changed?'The SSH host key of '+body.host+' changed':'Trust the SSH host key of '+body.host+'?'):'Trust the certificate of '+body.host+'?';
+        byId('vmKvmTrustText').textContent=(data.hostKey?'Compare this fingerprint with the one the host shows (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on its console) before trusting it.':'Compare this SHA-256 thumbprint with the certificate the platform shows before trusting it.')+(data.changed?' A changed key can mean the host was rebuilt, or that something is in the way.':'');
+        byId('vmKvmTrustPrint').textContent=data.hostKey||vmKvmThumb(data.certificate);
+        byId('vmKvmTrust').classList.remove('hidden');vmSetStatus('vmKvmStatus','',false);return;}
+      if(!err){byId('vmKvmPassword').value='';vmKvmPending=null;vmMarkRunning('kvmread','connecting','Reading '+label+' at '+body.host+'.');}
+    });
+  }
+  function vmKvmThumb(c){return c&&c.thumbprint||'';}
   function readHyperV(){
     var rs=vmDiscoveryReadState(vmwareState()||{});if(rs.busy||rs.hv){return;}
     var host=trimText(byId('vmHvHost').value),user=trimText(byId('vmHvUser').value),password=byId('vmHvPassword').value;
@@ -13720,7 +13762,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function vmBulkPrepareFor(vm){
     if(!vm){return {why:'Not found when its server was last read.'};}
     if(vm.template){return {why:'A template: not prepared.'};}
-    if(vm.source==='hyperv'){return {why:'A Hyper-V VM: Prepare on VMware is for VMware VMs.'};}
+    if(!vmIsVMwareVM(vm)){return {why:'A Hyper-V VM: Prepare on VMware is for VMware VMs.'};}
     if(vmReadiness(vm).status==='skip'){return {why:'A VMware system VM: never changed.'};}
     var steps={snapshots:vmBulkSteps.snapshots&&vmArr(vm.snapshots).length>0,shutdown:vmBulkSteps.shutdown&&vm.powerState==='poweredOn',removeTpm:vmBulkSteps.removeTpm&&!!vm.vtpm,decrypt:vmBulkSteps.decrypt&&vmDisksEncrypted(vm)},names=[];
     vmBulkStepList.forEach(function(s){if(steps[s.key]){names.push(s.label.toLowerCase());}});
@@ -14348,6 +14390,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   ['vmServer','vmUser','vmPassword'].forEach(function(id){byId(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();connectVmware();}});});
   byId('vmConnect').addEventListener('click',function(){connectVmware();});
   byId('vmHvRead').addEventListener('click',function(){readHyperV();});
+  byId('vmKvmRead').addEventListener('click',function(){readKVM(false);});
+  byId('vmKvmTrustButton').addEventListener('click',function(){readKVM(true);});
+  byId('vmKvmPlatform').addEventListener('change',function(){vmKvmPending=null;byId('vmKvmTrust').classList.add('hidden');vmKvmSync();});
+  ['vmKvmHost','vmKvmUser'].forEach(function(id){byId(id).addEventListener('input',syncVmButtons);});
+  byId('vmKvmPassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();readKVM(false);}});
+  vmKvmSync();
   pathBrowse(byId('vmOutputRoot'),{title:'Choose the folder for everything this application writes. Each server\'s discovery read gets a folder inside it.',start:function(){return vmOutputShown;}});
   byId('vmOutputRoot').addEventListener('change',saveVmOutputRoot);
   pathBrowse(byId('setOutputRoot'),{title:'Choose the folder for everything this application writes.',start:function(){return (latestState&&latestState.defaultOutputRoot)||'';}});
@@ -16276,7 +16324,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function spPoll(){request('GET','/api/support/bundle',null,function(err,data){if(err){vmSetStatus('spStatus',err,true);return;}spDraw(data);});}
 
-  // Disk size calculator (AGENTS.md rule 225). The same numbers as the
+  // Disk size calculator (AGENTS.md rule 226). The same numbers as the
   // standalone calculator (src/disksize/calculator.html) and disksize.go.
   var DS_GIB=1073741824,DS_SYS_MIB=1141,DS_DATA_MIB=129;
   var dsPlatforms=[{id:'scale',name:'Scale HyperCore',unit:'GB (decimal)',bytes:1e9},{id:'nutanix',name:'Nutanix AHV',unit:'GiB',bytes:DS_GIB},{id:'proxmox',name:'Proxmox VE',unit:'GiB (G)',bytes:DS_GIB},{id:'hyperv',name:'Hyper-V',unit:'GB (binary)',bytes:DS_GIB},{id:'vmware',name:'VMware vSphere',unit:'GB (binary)',bytes:DS_GIB}];
@@ -17148,7 +17196,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     srv:{picks:{},folder:'',interval:15,rpo:'30',services:'',compress:true,shutdown:true,fullRead:false,live:false,limit:'0',biz:'0',bizStart:0,bizEnd:0,confirm:'',agents:[],hosts:'',user:'',watch:false,instError:'',action:'sync',cutAt:''}};
   var nwSwitches=null,nwSwitchesAsked=false,nwLastPoll=0,nwSig='',nwStatusSig='',nwRowsChosen={};
   var nwSources=[
-    {id:'vms',name:'VMs on VMware or Hyper-V',detail:'vCenter, ESXi or a Hyper-V host. Pick many at once; nothing is installed in them.'},
+    {id:'vms',name:'VMs on VMware, Hyper-V, Proxmox VE or KVM',detail:'vCenter, ESXi, a Hyper-V host, a Proxmox VE cluster or a KVM host. Pick many at once; nothing is installed in them.'},
     {id:'servers',name:'Windows or Linux servers',detail:'Physical servers, or VMs on any other hypervisor, copied by an agent.'},
     {id:'shares',name:'File shares',detail:'Shares, files and permissions from an old file server.'},
     {id:'images',name:'Disk image files',detail:'VMDK, VHD(X), qcow2 or raw files of a VM that is shut down or exported.'},
@@ -17229,7 +17277,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // A VMware VM whose only blocker is encrypted disks (known from this
   // session's read) can be picked: Review decrypts it in place (nwDecrypt).
   function nwDecryptable(vm){
-    if(!vm||vm.source==='hyperv'||!vm.encryptionRead||!vmDisksEncrypted(vm)||vm.template){return false;}
+    if(!vm||!vmIsVMwareVM(vm)||!vm.encryptionRead||!vmDisksEncrypted(vm)||vm.template){return false;}
     var blockers=vmArr(nwHyperVReadiness(vm).findings).filter(function(x){return x.severity==='blocker';});
     return blockers.length>0&&blockers.every(function(x){return x.code==='encrypted';});
   }
@@ -17237,7 +17285,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // blocker is them can be picked; Review asks how each moves: left out of
   // the copy with the LUN passed through to the Hyper-V VM (mbVM.RDM and
   // PassThrough), or replicated with the agent instead.
-  function nwPhysicalRdms(vm){return vm&&vm.source!=='hyperv'?vmArr(vm.disks).filter(function(d){return d.rdm==='physical';}):[];}
+  function nwPhysicalRdms(vm){return vm&&vmIsVMwareVM(vm)?vmArr(vm.disks).filter(function(d){return d.rdm==='physical';}):[];}
   function nwRdmOnly(vm){
     if(!vm||vm.template||!nwPhysicalRdms(vm).length){return false;}
     var blockers=vmArr(nwHyperVReadiness(vm).findings).filter(function(x){return x.severity==='blocker';});
@@ -17248,7 +17296,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function nwRdmBody(){var out={};nwPickedVMs().forEach(function(vm){var c=nwRdmChoice(vm);if(!c||c.mode!=='leave'||!nwPhysicalRdms(vm).length){return;}var pt={};Object.keys(c.pt||{}).forEach(function(l){var n=parseInt(c.pt[l],10);if(!isNaN(n)&&String(c.pt[l]).trim()!==''){pt[l]=n;}});out[vm.id]={mode:'leave',passThrough:pt};});return out;}
   // A short encryption note for a VM row, or ''.
   function nwEncryptionNote(vm){
-    if(!vm||!vm.encrypted||vm.source==='hyperv'){return '';}
+    if(!vm||!vm.encrypted||!vmIsVMwareVM(vm)){return '';}
     if(nwDecryptable(vm)){return 'Encrypted disks: tick it and decrypt it in Review';}
     if(!vmDisksEncrypted(vm)){return nwNeedsOffline(vm)?'Virtual TPM: copied while it runs only with VDDK, otherwise at its cutover while shut down (Review)':'Only its own files are encrypted (virtual TPM): the disks copy as they are';}
     return '';
@@ -17260,7 +17308,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var nwVddk=null,nwVddkAsked=false;
   function nwVddkLoad(force){if(nwVddkAsked&&!force){return;}nwVddkAsked=true;request('GET','/api/vddk',null,function(err,data){nwVddk=err?{error:err}:((data&&data.vddk)||{});if(!nw.vddkFolder&&nwVddk.folder){nw.vddkFolder=nwVddk.folder;}});}
   function nwVddkReady(){return !!(nwVddk&&nwVddk.ready);}
-  function nwNeedsOffline(vm){return !!vm&&vm.source!=='hyperv'&&!!vm.encrypted&&!vmDisksEncrypted(vm)&&vm.powerState==='poweredOn';}
+  function nwNeedsOffline(vm){return !!vm&&vmIsVMwareVM(vm)&&!!vm.encrypted&&!vmDisksEncrypted(vm)&&vm.powerState==='poweredOn';}
   function nwOfflineVMs(){return nwPickedVMs().filter(function(vm){return nw.methods[vm.id]==='offline';});}
   function nwVddkSave(){
     var f=byId('nwVddkFolder'),folder=trimText(f?f.value:nw.vddkFolder);nw.vddkFolder=folder;if(!folder){nw.vddkMsg='Choose the folder you extracted the Windows VDDK download into.';renderNw();return;}
@@ -17322,7 +17370,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');
       if(latestState&&latestState.isAdmin===false){add('warn','This application is not running as administrator. Creating VMs needs administrator rights.');}
     }
-    if(nwInvType()==='vmware'){add(v.canPrepare?'ok':'block',v.canPrepare?'Signed in to '+(v.server||'vCenter')+' in this session.':'Sign in to '+(v.server||'vCenter')+' again: the password is kept only while this application runs, and copying needs it.',v.canPrepare?'':'vcpass');}
+    if(nwInvType()==='vmware'){var nwLive=v.canPrepare||v.canCopy;add(nwLive?'ok':'block',nwLive?'Signed in to '+(v.server||'vCenter')+' in this session.':'Sign in to '+(v.server||'vCenter')+' again: the password is kept only while this application runs, and copying needs it.',nwLive?'':'vcpass');}
     var unmapped=nwNetworks().filter(function(n){return nwMap(n).sw===null;}),missing=nwMissingSwitches();
     if(unmapped.length){add('block','Choose a switch for '+unmapped.map(function(n){return n.name;}).join(', ')+' (in Where).','where');}
     if(missing.length){add('block',missing.map(function(n){return n.name+' maps to switch '+nwMap(n).sw;}).join('; ')+', which '+nwHostName()+' does not have. Choose one of its switches in Where.','where');}
@@ -17332,9 +17380,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!vol){add('warn','Free space in '+(nw.copyRoot||'the host\'s default folder')+' is checked when each copy starts. The chosen VMs hold about '+formatBytesShort(nwUsedBytes())+'.');}
     else{add(vol.freeBytes<need?'block':'ok',(vol.freeBytes<need?'Not enough space: ':'Space: ')+'the chosen VMs hold about '+formatBytesShort(nwUsedBytes())+' and '+vol.path+' has '+formatBytesShort(vol.freeBytes)+' free.');}
     var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.');}
-    var snaps=picked.filter(function(vm){return vm.source!=='hyperv'&&vmArr(vm.snapshots).length>0;});
+    var snaps=picked.filter(function(vm){return vmIsVMwareVM(vm)&&vmArr(vm.snapshots).length>0;});
     if(snaps.length){add('block',vmPlural(snaps.length,'VM')+' '+(snaps.length===1?'has':'have')+' VMware snapshots, and copies refuse a VM with snapshots: '+snaps.map(function(vm){return vm.name;}).join(', ')+'.','snapshots');}
-    var enc=picked.filter(nwDecryptable),unknown=picked.filter(function(vm){return vmDisksEncrypted(vm)&&!nwDecryptable(vm);}),home=picked.filter(function(vm){return vm.encrypted&&vm.source!=='hyperv'&&!vmDisksEncrypted(vm);});
+    var enc=picked.filter(nwDecryptable),unknown=picked.filter(function(vm){return vmDisksEncrypted(vm)&&!nwDecryptable(vm);}),home=picked.filter(function(vm){return vm.encrypted&&vmIsVMwareVM(vm)&&!vmDisksEncrypted(vm);});
     if(enc.length){add('block',vmPlural(enc.length,'VM')+' '+(enc.length===1?'has':'have')+' disks encrypted with vSphere VM Encryption, which no other platform can read: '+enc.map(function(vm){return vm.name;}).join(', ')+'. Decrypt '+(enc.length===1?'it':'them')+' here; Start is ready as soon as the decryption finishes.','decrypt');}
     if(unknown.length){add('block','This inventory does not say whether the disks of '+unknown.map(function(vm){return vm.name;}).join(', ')+' or only '+(unknown.length===1?'its':'their')+' own files are encrypted. Read vCenter again in What.','reread');}
     var vt=home.filter(nwNeedsOffline),vtOff=vt.filter(function(vm){return nw.methods[vm.id]==='offline';}),vtLive=vt.filter(function(vm){return nw.methods[vm.id]!=='offline';}),homeOff=home.filter(function(vm){return !nwNeedsOffline(vm);}),names=function(l){return l.map(function(vm){return vm.name;}).join(', ');};
@@ -17464,7 +17512,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(o&&o.kinds){out=out.filter(function(e){return o.kinds.indexOf(e.kind)>=0;});}
     return out;
   }
-  function srcKindName(e){return e.kind==='hyperv'?'Hyper-V':(e.serverType||'').indexOf('ESX')>=0?'ESXi':'vCenter';}
+  function srcKindName(e){return e.kind==='kvm'?(e.serverType||'KVM'):e.kind==='hyperv'?'Hyper-V':(e.serverType||'').indexOf('ESX')>=0?'ESXi':'vCenter';}
   function srcWhen(t){return t?mpTime(t):'';}
   function srcLine(e){
     var bits=[];
@@ -17526,8 +17574,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var st=el('div','migrate-inline-status'+(srcState.error||v.status==='connectfailed'&&srcState.connectFrom===id?' error':''));st.id=id+'SourceStatus';st.setAttribute('role','status');
     st.textContent=srcState.connectFrom===id&&v.status==='connectfailed'?(v.message||''):(srcState.msg&&srcState.msgFor===id?srcState.msg:'');wrap.appendChild(st);
   }
+  var srcKvmPlatforms={'Proxmox VE':'proxmox','KVM host':'kvm','Nutanix AHV':'nutanix','Scale HyperCore':'hypercore'};
   function srcReadAgain(e,c,id){
     if(!e){return;}var v=vmwareState()||{};
+    // KVM platforms read again with the account Discovery holds; without
+    // one, Discovery's KVM read asks for it.
+    var kvmPlatform=srcKvmPlatforms[(c&&c.serverType)||e.serverType||''];
+    if(kvmPlatform){
+      if(c&&c.account&&c.signedIn){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/kvmsource',{platform:kvmPlatform,host:e.server,user:c.account,password:''},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('kvmread','connecting','Reading '+e.server+' again.');});return;}
+      srcSay(id,'Read '+e.server+' again in Discovery, KVM platforms: its account is kept only while this application runs.',true);return;}
     if(e.kind==='hyperv'){var acct=c&&c.account||'',me=String(latestState&&latestState.signedInAccount||'').toLowerCase();
       if(!acct||acct.toLowerCase()===me){srcSay(id,'Reading '+e.server+' again…',false);vmPost('/api/vmware/hyperv',{host:e.server,user:'',password:'',onlyThisHost:false},null,function(err){if(err){srcSay(id,err,true);return;}vmMarkRunning('hyperv','connecting','Reading Hyper-V host '+e.server+' again.');});return;}
       srcState.connect=id;srcState.kind='hyperv';srcState.host=e.server;srcSay(id,'Type the password for '+acct+' to read '+e.server+' again.',false);srcRefreshAll();return;}
@@ -18524,7 +18579,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     cfmBox(conf,{what:function(n){return 'I understand Start creates the migration '+(n||'')+' and schedules its timed cutovers';}});cfmOk(conf,nw.name);
   }
   function nwRemoveSnapshots(){
-    var items=[],lines=[];nwPickedVMs().forEach(function(vm){if(vm.source!=='hyperv'&&vmArr(vm.snapshots).length){items.push({vmId:vm.id,steps:{snapshots:true,shutdown:false,removeTpm:false,decrypt:false}});lines.push(vm.name+': '+vmPlural(vmArr(vm.snapshots).length,'snapshot'));}});
+    var items=[],lines=[];nwPickedVMs().forEach(function(vm){if(vmIsVMwareVM(vm)&&vmArr(vm.snapshots).length){items.push({vmId:vm.id,steps:{snapshots:true,shutdown:false,removeTpm:false,decrypt:false}});lines.push(vm.name+': '+vmPlural(vmArr(vm.snapshots).length,'snapshot'));}});
     if(!items.length){return;}var label=items.length===1?'1 VM':items.length+' VMs';
     openMigrateDialog({title:'Remove snapshots on '+label,understand:'I understand every snapshot of '+label+' is removed in vSphere',path:'/api/vmware/prepare',field:'confirm',body:{items:items},expected:label,label:'Type the number of VMs to confirm',button:'Remove snapshots on '+label,
       alert:'Removing snapshots merges them into the disks; the VMs keep running. You cannot go back to a removed snapshot.',paragraphs:['vSphere does this on one VM after another and saves each VM\'s settings first. When it finishes, the inventory is read again.'],list:lines,
@@ -20391,7 +20446,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function acMoveSlot(section,vm,last,list){
     if(!acMoveCut(vm,last)){vmFixupStatus(section,vm.name);section.appendChild(rbSlot(vm.name));section.appendChild(vmLogButton(vm.name));return;}
     var cr=last.hyperV&&last.hyperV.clusterResult;
-    section.appendChild(acPanel({name:vm.name,key:'mv:'+vm.id,hyperVId:last.hyperVId,host:last.node||'',cluster:!!cr,clusterResult:cr||undefined,disks:last.round?vmArr(last.round.disks):[],moveList:list,notes:[],vmware:vm.source!=='hyperv',
+    section.appendChild(acPanel({name:vm.name,key:'mv:'+vm.id,hyperVId:last.hyperVId,host:last.node||'',cluster:!!cr,clusterResult:cr||undefined,disks:last.round?vmArr(last.round.disks):[],moveList:list,notes:[],vmware:vmIsVMwareVM(vm),
       extra:function(row){row.appendChild(vmLogButton(vm.name));row.appendChild(rbOnlySlot(vm.name));}}));
   }
   // Consoles of a plan VM: the source while it runs, the new Hyper-V VM and a test VM.

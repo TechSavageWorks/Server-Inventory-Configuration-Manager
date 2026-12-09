@@ -158,7 +158,9 @@ func newVMTargetHTTP(connection vmTargetConnection, defaultPort, path string) (*
 		h.client = connection.client
 		return h, nil
 	}
-	host, _, _ := net.SplitHostPort(base.Host)
+	// Hostname works with or without a port in the address; the TLS
+	// check must always name the host asked for.
+	host := base.Hostname()
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		TLSClientConfig:       vmTLSConfig(strings.Trim(host, "[]"), vmNormalizeThumbprint(connection.Thumbprint), &h.certificate),

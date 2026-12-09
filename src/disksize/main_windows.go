@@ -2,7 +2,7 @@
 
 // Disk-Size-Calculator.exe is a small standalone Windows window with the same
 // disk size sums as the application's Tools > Disk size calculator
-// (AGENTS rule 225). It is plain Win32 controls only (no browser, no WebView),
+// (AGENTS rule 226). It is plain Win32 controls only (no browser, no WebView),
 // so it opens on any Windows from Server 2012; it reads and writes nothing,
 // needs no administrator rights and makes no network request.
 package main

@@ -1763,10 +1763,6 @@ const vmReceiverTrustSlack = 30 * time.Second
 // vmReceiverComparing marks a record whose compare has not finished.
 const vmReceiverComparing = "comparing"
 
-// vmReceiverRestartDelay is how long a failback receiver waits after
-// answering a restart request, so the answer reaches the console first.
-var vmReceiverRestartDelay = 3 * time.Second
-
 // restartRequest restarts failback media into the computer's own disks
 // (rule 224). Only a receiver started with a restart (failback media) takes
 // it, and never while a copy is open.
@@ -1783,13 +1779,16 @@ func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request
 		vmReceiverError(w, http.StatusConflict, "a copy is still open on this receiver")
 		return
 	}
-	restart := r.restart
+	// Start the restart before answering (Codex on PR 729): the console
+	// closes the failback record only on an ok, so a restart that cannot
+	// start answers an error and the record stays to try again.
+	// wpeutil reboot returns once Windows PE has begun to restart, so the
+	// answer still reaches the console.
+	if err := r.restart(); err != nil {
+		r.log("This computer could not restart: " + err.Error())
+		vmReceiverError(w, http.StatusInternalServerError, "this computer could not restart: "+err.Error())
+		return
+	}
 	r.log("The failback finished; this computer restarts into its own disks.")
 	vmReceiverJSON(w, map[string]bool{"ok": true})
-	go func() {
-		time.Sleep(vmReceiverRestartDelay)
-		if err := restart(); err != nil {
-			r.log("This computer could not restart: " + err.Error())
-		}
-	}()
 }

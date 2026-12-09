@@ -1,6 +1,10 @@
-## Disk size calculator (unreleased, rule 225)
+## Disk size calculator (unreleased, rule 226)
 
 Tools > Disk size calculator converts the size Windows should show into the number to type on Scale HyperCore (decimal GB), Nutanix, Proxmox, Hyper-V and VMware (GiB), and sizes a live move from used space. Platform moves and the running target's space check show both units. `Disk-Size-Calculator.exe` (`src/disksize`) is a standalone signed release asset, signed once per source hash. Not field-validated: the standalone EXE on Windows Server 2012 R2 without WebView2.
+
+## KVM-family sources (source work, not released yet)
+
+Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; Proxmox VE and KVM VMs move agentless to Hyper-V through Move VMs and Migration plans (platform snapshot, `qemu-nbd` read only over SSH, guest shutdown at cutover), Nutanix and HyperCore VMs with the agent. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
 
 ## Protect in reverse and fail back (gap item 6, not yet released)
 

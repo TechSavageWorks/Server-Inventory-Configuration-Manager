@@ -72,6 +72,9 @@ func (c vmConnection) kind() string {
 		if strings.EqualFold(c.inventory.ServerType, hypervServerType) {
 			return vmConnKindHyperV
 		}
+		if kvmSourceOfServerType(c.inventory.ServerType) != "" {
+			return vmConnKindKVM
+		}
 		return vmConnKindVSphere
 	}
 	if c.server != "" {

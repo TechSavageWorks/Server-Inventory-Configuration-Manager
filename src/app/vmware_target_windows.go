@@ -342,11 +342,10 @@ func (a *application) handleVMTargetUpload(response http.ResponseWriter, request
 // vmwareTargetVM finds the inventory VM and checks the typed name.
 func (a *application) vmwareTargetVM(response http.ResponseWriter, id, confirm string, needLive bool) (*vmMachine, string, bool) {
 	a.mu.Lock()
-	inventory, server, password := a.vmware.inventory, a.vmware.server, a.vmware.password
+	inventory, live := a.vmware.inventory, a.liveSourceLocked()
 	a.mu.Unlock()
-	hyperVSource := inventory != nil && strings.EqualFold(inventory.ServerType, hypervServerType)
-	if inventory == nil || (needLive && !hyperVSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
-		vmTargetFail(response, http.StatusBadRequest, "Sign in to vCenter or ESXi in Discovery first.")
+	if inventory == nil || (needLive && !live) {
+		vmTargetFail(response, http.StatusBadRequest, "Sign in to the server these VMs were read from in Discovery first.")
 		return nil, "", false
 	}
 	for index := range inventory.VMs {
@@ -571,11 +570,10 @@ func (a *application) targetMoveOne(ctx context.Context, vm vmMachine, action st
 	server, user, password, thumbprint := a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
 	created, haveCreated := a.vmware.target.created[vm.ID]
 	platform := a.vmware.target.platform
-	inventory := a.vmware.inventory
+	inventory, live := a.vmware.inventory, a.liveSourceLocked()
 	a.mu.Unlock()
-	hyperVSource := inventory != nil && strings.EqualFold(inventory.ServerType, hypervServerType)
-	if inventory == nil || (!hyperVSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
-		return "", errors.New("sign in to vCenter or ESXi in Discovery first")
+	if inventory == nil || !live {
+		return "", errors.New("sign in to the server these VMs were read from in Discovery first")
 	}
 	if !haveCreated {
 		if record, err := loadVMTargetRecord(a.vmTargetRecordsFolder(server), vm.ID); err == nil {

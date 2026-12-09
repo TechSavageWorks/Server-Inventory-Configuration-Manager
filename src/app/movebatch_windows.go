@@ -197,7 +197,14 @@ func (a *application) mbReady(plan *mbPlan) string {
 	if inventory == nil {
 		return "Read " + plan.Server + " in Discovery to let this plan copy." + a.vcRememberHint(plan.Server)
 	}
-	if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
+	if source := kvmSourceOfServerType(inventory.ServerType); source != "" {
+		if !kvmAgentless(source) {
+			return "VMs on " + kvmPlatformWords(source) + " move with the agent inside each VM: use Replicate servers for them."
+		}
+		if a.kvm.Get(plan.Server) == nil {
+			return "Read " + plan.Server + " in Discovery again to let this plan copy: its account is kept only while the application runs."
+		}
+	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
 		return "Sign in to " + plan.Server + " in Discovery again: the password is kept only while the application runs." + a.vcRememberHint(plan.Server)
 	}
 	if a.installing || a.closing {
@@ -643,7 +650,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		a.mu.Unlock()
 		if inventory == nil {
-			fail(http.StatusBadRequest, "Read vCenter, ESXi or a Hyper-V host in Discovery first.")
+			fail(http.StatusBadRequest, "Read vCenter, ESXi, a Hyper-V host, Proxmox VE or a KVM host in Discovery first.")
 			return
 		}
 		if why := a.mbReady(&mbPlan{Server: inventory.Server, Settings: input.Settings}); why != "" {
@@ -667,6 +674,11 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			}
 			choice := input.RDMs[m.ID]
 			vm := mbVM{ID: m.ID, Name: m.Name, Wave: wave, Method: input.Methods[m.ID], RDM: choice.Mode, PassThrough: choice.PassThrough}
+			if _, chosen := input.Methods[m.ID]; !chosen && kvmNeedsOffline(m) {
+				// A running Proxmox VE or KVM VM on storage without snapshots
+				// can be read only while it is shut down.
+				vm.Method = mbMethodOffline
+			}
 			if size, ok := input.Sizes[m.ID]; ok && !size.empty() {
 				checked, sizeErr := mbCheckSize(size)
 				if sizeErr != nil {

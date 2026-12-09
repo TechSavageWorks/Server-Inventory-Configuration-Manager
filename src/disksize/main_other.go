@@ -1,7 +1,7 @@
 //go:build !windows
 
 // The calculator window runs on Windows only; this keeps go build, go vet and
-// the tests working on other systems (AGENTS rule 225).
+// the tests working on other systems (AGENTS rule 226).
 package main
 
 import "fmt"
