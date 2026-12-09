@@ -1,3 +1,7 @@
+## Replica checks (unreleased, rule 216)
+
+Migration plans gets scheduled replica checks: each VM's copy starts as the plan's isolated test VM, is checked (heartbeat, services, pings, SQL Server, domain controller, an optional script) and removed, with a report as a web page, Word and PDF and the alert `replicacheck`. Tests: `go test -run Replica ./src/app`. Not field-validated on a real Hyper-V host.
+
 ## Release preparation for 3.5.40
 
 Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.

@@ -53,7 +53,10 @@ const (
 	// alCutoverBlocked: a scheduled cutover's time passed and something
 	// holds it (a paused plan or VM, a lost connection).
 	alCutoverBlocked = "cutoverblocked"
-	alTestSend       = "test"
+	// alReplicaCheck: a scheduled replica check failed or needs review
+	// (replicacheck.go).
+	alReplicaCheck = "replicacheck"
+	alTestSend     = "test"
 )
 
 // Channel kinds.
@@ -116,6 +119,7 @@ var alEventCatalog = []alEventInfo{
 	{alTestReady, "Test ready", "A test VM or test failover is running and can be checked.", "info"},
 	{alVerifyFailed, "Verification failed", "The checks that keep running after a Hyper-V build found a new failure.", "error"},
 	{alAgentOffline, "Agent offline", "A replication agent has not answered for the set number of minutes.", "error"},
+	{alReplicaCheck, "Replica check failed or needs review", "A replica check started a copy as an isolated test VM and a check failed or needs a look. Passed checks send nothing.", "error"},
 	{alCleared, "Problem cleared", "A row that was failed, behind or offline is back to normal (sent only after its problem was sent).", "success"},
 }
 

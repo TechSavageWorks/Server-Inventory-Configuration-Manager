@@ -51,6 +51,22 @@ on('/api/rolecheck',function(q){var n=q.method==='GET'?q.query.get('vm'):q.data.
  if(q.method==='GET'){return ok({check:rc?clone(rc):null});}
  var v=null;PLANS.forEach(function(p){p.vms.forEach(function(x){if(x.name===n&&x.state==='done'){v=x;}});});if(!v){return bad(n+' is not a cut-over VM of a migration plan.');}
  if(!demoRolesOf(v).length){return bad(n+' is not set as a SQL Server or domain controller.');}X.runRoleChecks(v,'');return ok({check:clone(V.roleChecks[V.roleChecks.length-1])});});
+// Replica checks (rule 216): a schedule per plan; a run starts the copy as
+// an isolated test VM, checks it, writes its report and removes it.
+var RCK={schedules:[],runs:[],active:null,queued:[],seq:0,
+ view:function(){return clone({schedules:this.schedules,active:this.active,queued:this.queued,runs:this.runs});},
+ next:function(s){var d=new Date(),hm=(s.at||'02:00').split(':');d.setHours(+hm[0],+hm[1],0,0);if(d<=new Date()){d.setDate(d.getDate()+1);}for(var i=0;i<8&&s.days&&s.days.length&&s.days.indexOf(d.getDay())<0;i++){d.setDate(d.getDate()+1);}return d.toISOString();}};
+tickers.push(function(){var a=RCK.active;if(!a){var q=RCK.queued.shift();if(!q){return;}a=RCK.active=q;a.state='running';a.started=iso();a.step='test';a.stepText='Starting the test VM';a._t=0;return;}
+ a._t++;var steps=[['test','Starting the test VM'],['boot','Waiting for Windows'],['check','Checking services and roles'],['report','Writing the report'],['cleanup','Removing the test VM']];if(a._t<steps.length){a.step=steps[a._t][0];a.stepText=steps[a._t][1];return;}
+ a.state='passed';a.finished=iso();a.bootSeconds=94;a.cleaned=true;a.report='Replica-Check-'+a.vm+'.html';a.message='Every check passed. The test VM was removed.';
+ a.checks=[{name:'Heartbeat',state:'pass',expected:'Windows answers',found:'OK after 94 s'},{name:'Services set to start automatically',state:'pass',expected:'Running',found:'All 41 running'},{name:'Network inside the test VM',state:'pass',expected:'An address on the test network',found:'192.0.2.50 / 255.255.255.0 (/24)'}];
+ delete a._t;delete a.step;delete a.stepText;RCK.runs.unshift(a);RCK.runs=RCK.runs.slice(0,50);RCK.active=null;});
+on('/api/replicachecks',function(q){var d=q.data||{};if(q.method==='GET'){return ok({replicaChecks:RCK.view()});}
+ var p=PLANS.filter(function(x){return x.id===d.plan;})[0];if(!p){return bad('That plan is not on this computer.');}
+ if(d.action==='save'){var s=d.schedule||{};s.planId=p.id;s.saved=iso();s.next=s.enabled?RCK.next(s):'';RCK.schedules=RCK.schedules.filter(function(x){return x.planId!==p.id;});RCK.schedules.push(s);return ok({schedule:clone(s),replicaChecks:RCK.view()});}
+ if(d.action==='stop'){RCK.queued=RCK.queued.filter(function(x){return x.planId!==p.id;});if(RCK.active&&RCK.active.planId===p.id){RCK.active.state='stopped';RCK.active.finished=iso();RCK.active.message='Stopped. The test VM was removed.';RCK.runs.unshift(RCK.active);RCK.active=null;}return ok({replicaChecks:RCK.view()});}
+ var want=d.vmIds&&d.vmIds.length?d.vmIds:null,queued=[],skipped={};p.vms.forEach(function(v){if(want&&want.indexOf(v.id)<0){return;}if(!v.seeded||v.state==='done'){skipped[v.name]=v.state==='done'?'already cut over':'not copied yet';return;}var r={id:'demo-'+(++RCK.seq),planId:p.id,plan:p.name,vmId:v.id,vm:v.name,testVm:v.name+'-TEST',trigger:'now',state:'queued'};RCK.queued.push(r);queued.push(clone(r));});
+ return ok({queued:queued,skipped:skipped,replicaChecks:RCK.view()});});
 function planView(p){
  var sum={total:p.vms.length,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},t=now();
  var vms=p.vms.map(function(v){var o={};for(var k in v){if(k[0]!=='_'){o[k]=v[k];}}
@@ -97,7 +113,7 @@ function demoPoints(p,v){
 function planById(id){return PLANS.filter(function(p){return p.id===id;})[0];}
 on('/api/plans',function(q){var d=q.data;
  if(q.method==='GET'){var waves={};(VM.plan&&VM.plan.vms||[]).forEach(function(p){waves[p.id]=p.wave;});
-  var out={ok:true,plans:PLANS.map(planView),sweeping:Object.keys(live).length>0,blocked:'',hyperVHere:true,inventory:{open:!!VM.inventory,server:VM.inventory&&VM.inventory.server,serverType:VM.inventory&&VM.inventory.serverType,live:true},waves:waves,testing:false,cutovers:cutoverList()};
+  var out={ok:true,plans:PLANS.map(planView),sweeping:Object.keys(live).length>0,blocked:'',hyperVHere:true,inventory:{open:!!VM.inventory,server:VM.inventory&&VM.inventory.server,serverType:VM.inventory&&VM.inventory.serverType,live:true},waves:waves,testing:false,cutovers:cutoverList(),replicaChecks:RCK.view()};
   if(q.query.get('switches')==='1'){out.switches=[{name:'SET-vSwitch0',type:'External'},{name:'Isolated test',type:'Private'}];}
   return J(200,out);}
  if(d.action==='importList'){var used={};PLANS.forEach(function(pl){pl.vms.forEach(function(v){used[v.id]=pl.name;});});var rows=[],line=2;
