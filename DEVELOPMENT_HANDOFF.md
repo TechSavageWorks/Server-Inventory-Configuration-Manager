@@ -1,3 +1,7 @@
+## Release preparation for 3.5.41
+
+Live Scale move: every manual agent update restarted C:'s full read from 0%. Rounds that read a disk in full now keep a pass record and resume from the offset the receiver confirmed (rule 213, `repl_resume.go`); a manual Update agent waits for the round; D:'s VSS 0x80042308 is retried by drive letter and with Microsoft's provider; Network now uses GetIfEntry2 where GetIfEntry2Ex is missing. Tests: `repl_resume_test.go` (a real receiver stopped part way, then resumed with only the rest read), `TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound`. Not field-validated on a real agent.
+
 ## Release preparation for 3.5.40
 
 Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.

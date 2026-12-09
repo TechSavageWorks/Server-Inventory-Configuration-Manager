@@ -437,6 +437,9 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		Platform string            `json:"platform"`
 		SSHPort  int               `json:"sshPort"`
 		HostKeys map[string]string `json:"hostKeys"`
+		// Now updates an agent even while one of its jobs copies; the
+		// round then resumes from where the receiver saved it.
+		Now bool `json:"now"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -484,8 +487,42 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.replFail(response, http.StatusBadRequest, "Type the account's password, or leave the account blank to use your own sign-in.")
 		return
 	}
-	if a.replConsoleFor(response) == nil {
+	console := a.replConsoleFor(response)
+	if console == nil {
 		return
+	}
+	// Restarting an agent ends the round it copies, so a Windows agent
+	// whose job copies now is updated once that round ends (James,
+	// 2026-12-09), unless the request asks for now.
+	deferred := []string{}
+	if !linux && !input.Now {
+		rows, _ := console.Rows()
+		keep := hosts[:0]
+		a.mu.Lock()
+		for _, host := range hosts {
+			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
+			if !ok || !replAgentCopying(row) {
+				keep = append(keep, host)
+				continue
+			}
+			if a.repl.update.Waiting == nil {
+				a.repl.update.Waiting = map[string]replDeferredUpdate{}
+			}
+			a.repl.update.Waiting[row.ID] = replDeferredUpdate{Host: host, User: user, Password: password, Port: port, At: time.Now().UTC()}
+			deferred = append(deferred, host)
+		}
+		if len(deferred) > 0 {
+			a.repl.serial++
+		}
+		a.mu.Unlock()
+		hosts = keep
+		for _, host := range deferred {
+			a.replLog(host + ": a job of this agent is copying now, so its update waits until that round ends and then runs by itself.")
+		}
+		if len(hosts) == 0 {
+			writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "deferred": deferred})
+			return
+		}
 	}
 	if !a.beginCriticalOperation() {
 		a.replFail(response, http.StatusConflict, "An update is being installed.")
@@ -534,7 +571,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		a.mu.Unlock()
 		a.replLog("Finished installing agents.")
 	}()
-	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "deferred": deferred})
 }
 
 func (a *application) handleReplAgent(response http.ResponseWriter, request *http.Request) {
