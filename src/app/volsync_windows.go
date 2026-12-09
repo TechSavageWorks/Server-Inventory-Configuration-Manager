@@ -72,6 +72,20 @@ func (a *application) vsHeldAccount() (agent, user, password string) {
 	return plan.Agent, plan.User, a.volsync.password
 }
 
+// vsDriveAccount is the domain account a live target move's drive copies
+// use, by name only, whether or not its password is held now: Pair again
+// fills it in after a restart dropped the password (3.5.46), never the
+// local account of this computer.
+func (a *application) vsDriveAccount() (agent, user, source string) {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	plan := a.vsLoadLocked()
+	if plan == nil || plan.User == "" || !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
+		return "", "", ""
+	}
+	return plan.Agent, plan.User, plan.Source
+}
+
 func (a *application) vsLoadLocked() *vsPlan {
 	if !a.volsync.loaded {
 		a.volsync.loaded = true
@@ -526,6 +540,23 @@ func (a *application) vsRebindToJob() {
 
 // vsSnapReader is the agent of the job this plan belongs to, when it can
 // read files from a shadow copy; why says what is missing otherwise.
+// vsAgentAnswers says whether the agent of the drives' job answered its
+// last poll. Call it without volsync.mu held.
+func (a *application) vsAgentAnswers() bool {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Agent == "" {
+		return false
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return false
+	}
+	live, ok := console.Live(plan.Agent)
+	return ok && live
+}
+
 func (a *application) vsSnapReader() (replSnapReader, string) {
 	plan := a.vsPlanCopy()
 	if plan == nil || plan.Agent == "" {
@@ -691,6 +722,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}
 	covered := snapTried && vsSnapCovered(inUse, snap)
+	missed := len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil) && ctx.Err() == nil
+	missDown := missed && !a.vsAgentAnswers()
 	select {
 	case <-done:
 	default:
@@ -707,6 +740,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if ctx.Err() == nil && code >= 0 {
 			q.Slow = vsHasTransient(judged)
 		}
+		q.SnapMissed, q.SnapMissDown = missed, missDown
 		if snapTried && snap.Err == nil {
 			q.SnapFiles, q.SnapAt = vsSnapList(q.SnapFiles, inUse, snap), time.Now().UTC()
 		}
@@ -761,6 +795,7 @@ func (a *application) volSyncScheduler() {
 	for {
 		time.Sleep(30 * time.Second)
 		a.vsRebindToJob()
+		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		due := []string{}
@@ -779,11 +814,20 @@ func (a *application) volSyncScheduler() {
 			a.vsSaveLocked()
 		}
 		if plan != nil && (plan.User == "" || a.volsync.password != "") {
-			for _, p := range plan.Pairs {
+			for i, p := range plan.Pairs {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
 				if vsDue(p, plan.Every, time.Now()) {
+					due = append(due, p.Letter)
+					continue
+				}
+				if vsSnapRetryDue(p, answers, time.Now()) {
+					// The old reason (the agent did not answer) is no longer true.
+					plan.Pairs[i].Note = "The agent answers again, so the files in use left out earlier are copied from a shadow copy now."
+					plan.Pairs[i].SnapMissDown = false
+					a.vsSaveLocked()
+					upgrades = append(upgrades, fmt.Sprintf("Drive %s: the agent answers again, so the files in use left out earlier are copied from a shadow copy now.", p.Letter+":"))
 					due = append(due, p.Letter)
 					continue
 				}
