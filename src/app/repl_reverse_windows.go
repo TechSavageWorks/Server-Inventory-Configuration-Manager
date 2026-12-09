@@ -78,9 +78,9 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		Target  string   `json:"target"`  // what the original server is: physical, hyperv, scale, nutanix, proxmox
 		Drivers []string `json:"drivers"` // driver folders for its Windows PE
 		Confirm string   `json:"confirm"` // finish: the new machine's name, confirming it is off
-	// StartedOwn is the operator's separate confirmation that the original
-	// already started from its own disks (Finish with its receiver gone).
-	StartedOwn bool `json:"startedOwn"`
+		// StartedOwn is the operator's separate confirmation that the original
+		// already started from its own disks (Finish with its receiver gone).
+		StartedOwn bool `json:"startedOwn"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
