@@ -536,9 +536,14 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			work[index] = selected[index] && inWork[index]
 		}
 	}
-	for index, w := range work {
-		if w {
-			progress.WorkTotal += vmChunkLength(state, index)
+	// Only a pass told what is in use reports it: without Work the total
+	// would be the whole disk, which the job row showed as "2.2 TB in use"
+	// for a disk with 250 GB of data (James, 2026-12-09).
+	if options.Work != nil {
+		for index, w := range work {
+			if w {
+				progress.WorkTotal += vmChunkLength(state, index)
+			}
 		}
 	}
 	lastSave := time.Now()
