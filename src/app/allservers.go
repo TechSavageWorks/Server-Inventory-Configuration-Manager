@@ -191,6 +191,11 @@ type asRow struct {
 	// can start from; EarlierPoints counts the older points kept beside it.
 	UsableAt      time.Time `json:"usableAt,omitempty"`
 	EarlierPoints int       `json:"earlierPoints,omitempty"`
+	// Group is the plan the row belongs to (a migration plan's VMs, or an
+	// agent job added to a migration or replication plan, plangroups.go);
+	// GroupName is its name. Empty for rows in no plan.
+	Group     string `json:"group,omitempty"`
+	GroupName string `json:"groupName,omitempty"`
 }
 
 type asSummary struct {
@@ -201,6 +206,9 @@ type asSummary struct {
 	// Customers is each customer's count and worst state (none when no row
 	// has a customer).
 	Customers []asCustomerSummary `json:"customers,omitempty"`
+	// Plans is every plan with its rows' count and worst state, in the
+	// order the Plans list groups them.
+	Plans []asPlanGroup `json:"plans"`
 }
 
 // asInput is everything the list is built from.
@@ -220,6 +228,8 @@ type asInput struct {
 	Tasks []asRow
 	// Customers are the customer and site labels (customers.go).
 	Customers customerTags
+	// Groups is which plan each agent job joined (plangroups.go).
+	Groups planGroupFile
 	Now       time.Time
 }
 
@@ -760,6 +770,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 	}
 	summary.Customers = asCustomerSummaries(rows)
+	summary.Plans = asApplyGroups(rows, in.Plans, in.Groups)
 	return rows, summary
 }
 
@@ -839,6 +850,10 @@ type asBulkRequest struct {
 	Template       asJobTemplate `json:"template"`
 	TestSwitch     string        `json:"testSwitch"`
 	Confirm        string        `json:"confirm"`
+	// Plan and Name are for the plan actions (joinplan, newplan,
+	// deleteplan): the plan's ID, and a new replication plan's name.
+	Plan string `json:"plan"`
+	Name string `json:"name"`
 }
 
 type asBulkResult struct {

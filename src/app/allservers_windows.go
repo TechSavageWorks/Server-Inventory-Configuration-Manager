@@ -15,7 +15,8 @@ import (
 )
 
 type asRuntime struct {
-	waves *asWaveStore
+	waves  *asWaveStore
+	groups *planGroupStore
 	// The running (or last) bulk action.
 	running bool
 	action  string
@@ -36,6 +37,13 @@ func (a *application) asWavesLocked() *asWaveStore {
 		a.servers.waves = newASWaveStore(filepath.Join(a.update.appDataRoot, "Replication", "waves.json"))
 	}
 	return a.servers.waves
+}
+
+func (a *application) planGroupsLocked() *planGroupStore {
+	if a.servers.groups == nil {
+		a.servers.groups = newPlanGroupStore(filepath.Join(a.update.appDataRoot, "Replication", "plan-groups.json"))
+	}
+	return a.servers.groups
 }
 
 // asTestingJobs lists replication job IDs that a test VM on this host runs
@@ -76,6 +84,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	a.mu.Lock()
 	console := a.replConsoleLocked()
 	waves := a.asWavesLocked()
+	groups := a.planGroupsLocked()
 	inventory := a.vmware.inventory
 	vmWaves := map[string]int{}
 	if a.vmware.plan != nil {
@@ -86,7 +95,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	board := a.transfers
 	tasks := a.asTasksLocked(time.Now())
 	a.mu.Unlock()
-	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Now: time.Now()}
+	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Groups: groups.Snapshot(), Now: time.Now()}
 	if console != nil {
 		in.Agents, _ = console.Rows()
 	}
@@ -162,6 +171,11 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		}
 		a.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	switch input.Action {
+	case "joinplan", "newplan", "deleteplan":
+		a.handlePlanGroupAction(response, input)
 		return
 	}
 	label, known := asActionLabels[input.Action]
@@ -448,4 +462,81 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 		}
 	}
 	return out
+}
+
+// handlePlanGroupAction adds agent jobs to a plan, makes a replication plan
+// or deletes one (rule 207). It changes only plan membership: no job,
+// receiver or migration plan is touched.
+func (a *application) handlePlanGroupAction(response http.ResponseWriter, input asBulkRequest) {
+	fail := func(status int, message string) {
+		writeJSON(response, status, map[string]any{"ok": false, "error": message})
+	}
+	rows, summary, _, _ := a.asRows()
+	a.mu.Lock()
+	store := a.planGroupsLocked()
+	a.mu.Unlock()
+	jobs := []string{}
+	for _, row := range asPick(rows, input.Keys) {
+		if row.Kind == asKindJob {
+			jobs = append(jobs, row.Key)
+		}
+	}
+	find := func(id string) (asPlanGroup, bool) {
+		for _, g := range summary.Plans {
+			if g.ID == id {
+				return g, true
+			}
+		}
+		return asPlanGroup{}, false
+	}
+	switch input.Action {
+	case "newplan":
+		names := []string{}
+		for _, g := range summary.Plans {
+			names = append(names, g.Name)
+		}
+		g, err := store.Create(input.Name, names)
+		if err != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+			return
+		}
+		n, err := store.Assign(jobs, g.ID)
+		if err != nil {
+			fail(http.StatusInternalServerError, "The plan was made, but its jobs could not be added: "+err.Error()+".")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": g, "added": n})
+	case "joinplan":
+		if input.Plan != "" {
+			if _, ok := find(input.Plan); !ok {
+				fail(http.StatusNotFound, "That plan is no longer listed. Refresh and choose it again.")
+				return
+			}
+		}
+		if len(jobs) == 0 {
+			fail(http.StatusBadRequest, "Only replication jobs join a plan here. VMs of a migration plan stay in their plan.")
+			return
+		}
+		n, err := store.Assign(jobs, input.Plan)
+		if err != nil {
+			fail(http.StatusInternalServerError, "The plan could not be saved: "+err.Error()+".")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "changed": n})
+	case "deleteplan":
+		g, ok := find(input.Plan)
+		if !ok || g.Kind != asGroupReplication {
+			fail(http.StatusBadRequest, "Only a replication plan is deleted here; a migration plan is deleted from its own settings.")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), g.Name) {
+			fail(http.StatusBadRequest, "Confirm with the plan's name, "+g.Name+".")
+			return
+		}
+		if _, err := store.Delete(g.ID); err != nil {
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	}
 }

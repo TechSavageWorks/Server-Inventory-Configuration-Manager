@@ -414,7 +414,13 @@ function rows(){var out=[],known={};
  out.forEach(function(x){if(!x.stateText){x.stateText=stateText[x.state]||x.state;}if(!x.actions){x.actions=[];}});
  out.sort(function(a,b){if(a.wave!==b.wave){if(!a.wave||!b.wave){return b.wave?1:-1;}return a.wave-b.wave;}return a.name.toLowerCase()<b.name.toLowerCase()?-1:1;});
  out.forEach(function(x){var t=x.kind==='plan'?'plan:'+x.plan:(x.kind==='job'||x.kind==='agent')?'agent:'+x.agent:(x.kind==='vm'||x.kind==='move')&&VM.inventory?'server:'+VM.inventory.server:'';if(t){x.customerTag=t;x.customer=custOf(t);}});
- var sum={total:out.length,states:{},scheduled:0,methods:{}};Object.keys(stateText).forEach(function(k){sum.states[k]=0;});out.forEach(function(x){sum.states[x.state]=(sum.states[x.state]||0)+1;sum.methods[x.kind]=(sum.methods[x.kind]||0)+1;if(x.cutoverAt&&x.state!=='cutover'){sum.scheduled++;}});sum.customers=custSummaries(out);return {rows:out,summary:sum};}
+ var sum={total:out.length,states:{},scheduled:0,methods:{}};Object.keys(stateText).forEach(function(k){sum.states[k]=0;});out.forEach(function(x){sum.states[x.state]=(sum.states[x.state]||0)+1;sum.methods[x.kind]=(sum.methods[x.kind]||0)+1;if(x.cutoverAt&&x.state!=='cutover'){sum.scheduled++;}});sum.customers=custSummaries(out);out.forEach(function(x){if(x.kind==='job'){var g=GROUPS.member['job:'+x.agent+'|'+x.job];var gp=g&&GROUPS.list.filter(function(o){return o.id===g;})[0];if(gp){x.group=gp.id;x.groupName=gp.name;}}});sum.plans=GROUPS.list.map(function(g){return {id:g.id,name:g.name,count:out.filter(function(x){return x.group===g.id;}).length};});return {rows:out,summary:sum};}
+/* Plans that hold replication jobs (plangroups.go, rule 207). */
+var GROUPS={list:[],member:{}};
+function groupAction(d){var keys=(d.keys||[]).filter(function(k){return /^job:/.test(k);});
+ if(d.action==='newplan'){var nm=String(d.name||'').trim();if(!nm){return bad('Type a name for the plan.');}if(GROUPS.list.some(function(g){return g.name.toLowerCase()===nm.toLowerCase();})){return bad('A plan named '+nm+' already exists.');}var g={id:'rp-'+uuid().replace(/-/g,'').slice(0,12),name:nm};GROUPS.list.push(g);keys.forEach(function(k){GROUPS.member[k]=g.id;});return J(200,{ok:true,plan:g,count:keys.length});}
+ if(d.action==='joinplan'){if(d.plan&&!GROUPS.list.some(function(g){return g.id===d.plan;})){return bad('That plan no longer exists.');}keys.forEach(function(k){if(d.plan){GROUPS.member[k]=d.plan;}else{delete GROUPS.member[k];}});return J(200,{ok:true,count:keys.length});}
+ if(d.action==='deleteplan'){GROUPS.list=GROUPS.list.filter(function(g){return g.id!==d.plan;});Object.keys(GROUPS.member).forEach(function(k){if(GROUPS.member[k]===d.plan){delete GROUPS.member[k];}});return ok();}}
 X.rows=rows;
 /* Customers and sites (customers.go): labels on plans, agents and Discovery servers. */
 var CUST={plans:{},agents:{},servers:{'vcenter.example.com':'Contoso'}};
@@ -457,6 +463,7 @@ on('/api/servers/report',function(q){var d=q.data||{},who=d.customer||'';var lis
 on('/api/servers',function(q){var d=q.data;
  if(q.method==='GET'){var r=rows();return J(200,{ok:true,local:{hyperV:true,computer:X.COMPUTER,running:V.receiver.running,folder:V.receiver.folder||'',defaultFolder:'C:\\ClusterStorage\\Volume2\\Replicas',port:44380,addresses:['192.0.2.40']},rows:r.rows,summary:r.summary,bulk:BULK,hyperVHere:true,isAdministrator:true,inventory:VM.inventory?VM.inventory.server:'',console:true,now:iso()});}
  if(d.action==='stop'){BULK.stop=true;return ok();}
+ if(d.action==='newplan'||d.action==='joinplan'||d.action==='deleteplan'){return groupAction(d);}
  var keys=d.keys||[];if(['cutover','test','endtest'].indexOf(d.action)>=0&&String(d.confirm)!==String(keys.length)){return bad('Confirm with the number of servers, '+keys.length+'.');}
  BULK={running:true,action:d.action,total:keys.length,results:[],started:iso()};var all=rows().rows;var i=0;
  var iv=setInterval(function(){if(i>=keys.length||BULK.stop){clearInterval(iv);BULK.running=false;BULK.ended=iso();delete BULK.stop;return;}var k=keys[i++],row=all.filter(function(r){return r.key===k;})[0]||{name:k,actions:[]};var res=bulkOne(d,row);BULK.results.push({key:k,name:row.name,ok:res.ok,text:res.text});},600);
