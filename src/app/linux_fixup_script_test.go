@@ -288,3 +288,59 @@ func TestLinuxFixupRefusesAnUnknownDistribution(t *testing.T) {
 		t.Fatalf("steps: %+v", steps)
 	}
 }
+
+// A re-IP rule (AGENTS.md rule 219) rewrites the configuration file that
+// holds the old address: address, mask, gateway and DNS in place, the file
+// saved first. Check and Prepare only say what will change.
+func TestLinuxFixupChangesTheAddressARuleGives(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	r.write("sys/class/dmi/id/sys_vendor", "Microsoft Corporation\n")
+	original := "DEVICE=ens192\nBOOTPROTO=none\nIPADDR=10.1.20.15\nPREFIX=24\nGATEWAY=10.1.20.1\nDNS1=10.1.0.10\nDNS2=10.1.0.11\n"
+	r.write("etc/sysconfig/network-scripts/ifcfg-ens192", original)
+	r.tool("rpm", "exit 1")
+	r.tool("dnf", "")
+	vm := vmMachine{ID: "vm-1", Name: "LIN01", NICs: []vmNIC{{MAC: "00:50:56:aa:bb:cc", StaticAddresses: []string{"10.1.20.15/24"}, Gateways: []string{"10.1.20.1"}, DNSServers: []string{"10.1.0.10", "10.1.0.11"}}}}
+	settings := &cxSettings{ReIP: &cxReIP{Rules: []reipRule{{From: "10.1.20.0/24", To: "172.16.40.0/23", Gateway: "172.16.40.1", DNSServers: []string{"172.16.0.10", "172.16.0.11"}}}}}
+	own, result := cxResolve(settings, vm)
+	if result.From != "rule" || own.Address != "172.16.40.15/23" {
+		t.Fatalf("resolve: %+v %+v", own, result)
+	}
+	nics := lxApplyReIP(lxNICsFor(vm, nil), vm, own)
+	if nics[0].ReIPFrom != "10.1.20.15/24" || nics[0].Addresses[0] != "172.16.40.15/23" || nics[0].OldGateway != "10.1.20.1" {
+		t.Fatalf("nics: %+v", nics)
+	}
+	steps := r.run(lxFixupOptions{Mode: lxModeCheck, NICs: nics})
+	if step := lxStep(steps, "IP settings"); !strings.Contains(step.Message, "becomes 172.16.40.15") || r.read("etc/sysconfig/network-scripts/ifcfg-ens192") != original {
+		t.Fatalf("check: %+v", steps)
+	}
+	steps = r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100000"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "done" || !strings.Contains(step.Message, "changed to 172.16.40.15") {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	got := r.read("etc/sysconfig/network-scripts/ifcfg-ens192")
+	for _, want := range []string{"IPADDR=172.16.40.15\n", "PREFIX=23\n", "GATEWAY=172.16.40.1\n", "DNS1=172.16.0.10\n", "DNS2=172.16.0.11\n"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("ifcfg lacks %q:\n%s", want, got)
+		}
+	}
+	if saved := r.read("var/lib/simm-fixup/20261209-100000/files/etc/sysconfig/network-scripts/ifcfg-ens192"); saved != original {
+		t.Fatalf("the old file was not saved first: %q", saved)
+	}
+}
+
+// A mask that two adapters share in one file is not changed for one of
+// them: the file is left as it was and the step says to change it by hand.
+func TestLinuxFixupLeavesASharedMaskAlone(t *testing.T) {
+	r := newLXTestRoot(t, lxRocky, "boot/initramfs-6.1.0-9.img")
+	original := "auto ens192\niface ens192 inet static\n  address 10.1.20.15\n  netmask 255.255.255.0\nauto ens224\niface ens224 inet static\n  address 10.9.9.9\n  netmask 255.255.255.0\n"
+	r.write("etc/network/interfaces", original)
+	r.tool("rpm", "exit 1")
+	nics := []lxNIC{{OldMAC: "00:50:56:aa:bb:cc", Addresses: []string{"172.16.40.15/23"}, ReIPFrom: "10.1.20.15/24"}}
+	steps := r.run(lxFixupOptions{Mode: lxModeFixup, NICs: nics, Stamp: "20261209-100001"}, "VIRT=microsoft")
+	if step := lxStep(steps, "IP settings"); step.Status != "failed" || !strings.Contains(step.Message, "by hand") {
+		t.Fatalf("fixup: %+v", steps)
+	}
+	if r.read("etc/network/interfaces") != original {
+		t.Fatal("the shared file was changed")
+	}
+}

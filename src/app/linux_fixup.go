@@ -68,6 +68,59 @@ type lxNIC struct {
 	Gateway   string   `json:"gateway,omitempty"`
 	DNS       []string `json:"dns,omitempty"`
 	Suffix    string   `json:"suffix,omitempty"`
+	// ReIPFrom is the recorded address (address/prefix) a re-IP replaces
+	// with Addresses[0]; OldGateway and OldDNS are the recorded gateway and
+	// DNS servers the new ones replace in the same configuration file.
+	ReIPFrom   string   `json:"reipFrom,omitempty"`
+	OldGateway string   `json:"oldGateway,omitempty"`
+	OldDNS     []string `json:"oldDns,omitempty"`
+}
+
+// lxApplyReIP puts a cutover's new address (cxVM.Address, from a re-IP rule
+// or typed by hand) on the matching adapter of the fix-up's list, keeping
+// the recorded settings beside it so the script can find and rewrite the
+// configuration file that holds them.
+func lxApplyReIP(nics []lxNIC, vm vmMachine, own cxVM) []lxNIC {
+	if own.Address == "" {
+		return nics
+	}
+	ip, prefix, err := parseIPv4WithMask(own.Address)
+	if err != nil {
+		return nics
+	}
+	index := own.NIC - 1
+	if index < 0 {
+		index = 0
+	}
+	if index >= len(vm.NICs) {
+		return nics
+	}
+	mac := lxNormalizeMAC(vm.NICs[index].MACInGuest)
+	if mac == "" {
+		mac = lxNormalizeMAC(vm.NICs[index].MAC)
+	}
+	for i := range nics {
+		if nics[i].OldMAC != mac {
+			continue
+		}
+		nic := &nics[i]
+		old := cxOldAddress(vm, own.NIC)
+		if oldIP, oldPrefix, err := parseIPv4WithMask(old); err == nil {
+			nic.ReIPFrom = fmt.Sprintf("%s/%d", oldIP, oldPrefix)
+		} else if bare := net.ParseIP(cxBareIP(old)).To4(); bare != nil {
+			nic.ReIPFrom = fmt.Sprintf("%s/%d", bare, prefix)
+		}
+		nic.OldGateway, nic.OldDNS = nic.Gateway, nic.DNS
+		nic.Addresses = []string{fmt.Sprintf("%s/%d", ip, prefix)}
+		if own.Gateway != "" {
+			nic.Gateway = own.Gateway
+		}
+		if len(own.DNSServers) > 0 {
+			nic.DNS = append([]string(nil), own.DNSServers...)
+		}
+		return nics
+	}
+	return nics
 }
 
 type lxFixupOptions struct {
@@ -180,13 +233,19 @@ func (o lxFixupOptions) validate() error {
 		if len(nic.Addresses) > 16 || len(nic.DNS) > 8 {
 			return errors.New("too many addresses on one adapter")
 		}
-		for _, address := range nic.Addresses {
+		for _, address := range append(append([]string(nil), nic.Addresses...), nic.ReIPFrom) {
+			if address == "" {
+				continue
+			}
 			ip, prefix, err := parseIPv4WithMask(address)
 			if err != nil || fmt.Sprintf("%s/%d", ip, prefix) != address {
 				return fmt.Errorf("%q is not an IPv4 address with its prefix", address)
 			}
 		}
-		for _, value := range append([]string{nic.Gateway}, nic.DNS...) {
+		if len(nic.OldDNS) > 8 {
+			return errors.New("too many addresses on one adapter")
+		}
+		for _, value := range append(append([]string{nic.Gateway, nic.OldGateway}, nic.DNS...), nic.OldDNS...) {
 			if value == "" {
 				continue
 			}
@@ -225,7 +284,7 @@ func lxFixupScript(o lxFixupOptions) (string, error) {
 	}
 	nics := []string{}
 	for _, nic := range o.NICs {
-		nics = append(nics, strings.Join([]string{nic.OldMAC, nic.NewMAC, strings.Join(nic.Addresses, ","), nic.Gateway, strings.Join(nic.DNS, ","), nic.Suffix}, "|"))
+		nics = append(nics, strings.Join([]string{nic.OldMAC, nic.NewMAC, strings.Join(nic.Addresses, ","), nic.Gateway, strings.Join(nic.DNS, ","), nic.Suffix, nic.ReIPFrom, nic.OldGateway, strings.Join(nic.OldDNS, ",")}, "|"))
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")

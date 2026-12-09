@@ -330,9 +330,31 @@ ip_settings() {
 		gw=$(nic_field "$nic" 4)
 		dns=$(nic_field "$nic" 5)
 		suffix=$(nic_field "$nic" 6)
+		reipfrom=$(nic_field "$nic" 7)
+		oldgw=$(nic_field "$nic" 8)
+		olddns=$(nic_field "$nic" 9)
 		[ -n "$addrs" ] || continue
 		first=${addrs%%,*}
 		first=${first%%/*}
+		if [ -n "$reipfrom" ]; then
+			fromip=${reipfrom%%/*}
+			file=$(config_with "$fromip")
+			if [ -n "$file" ]; then
+				if [ "$SIMM_MODE" = check ] || [ "$SIMM_MODE" = prepare ]; then
+					report="$report $fromip in $file becomes $first after the cutover;"
+					continue
+				fi
+				if reip_config "$file" "$reipfrom" "${addrs%%,*}" "$oldgw" "$gw" "$olddns" "$dns"; then
+					report="$report $fromip changed to $first in $file$REIPNOTE, used from the restart;"
+					[ -n "$REIPNOTE" ] && [ "$result" = done ] && result=warning
+					RESTART=1
+				else
+					report="$report $fromip could not be changed to $first in $file: $REIPNOTE;"
+					result=failed
+				fi
+				continue
+			fi
+		fi
 		file=$(config_with "$first")
 		if [ -n "$file" ]; then
 			report="$report $first is set in $file;"
@@ -360,6 +382,63 @@ $SIMM_NICS
 EOF
 	[ -n "$report" ] || { step "IP settings" skipped "No static IP settings were recorded for this VM."; return; }
 	step "IP settings" "$result" "${report# }"
+}
+
+# esc text: text with dots escaped for sed -E.
+esc() { printf '%s' "$1" | sed 's/\./\\./g'; }
+
+# reip_config file old/prefix new/prefix oldgw newgw olddns newdns: rewrites
+# the configuration file that holds the old address (address, prefix or
+# mask, gateway and DNS servers in the same file) and checks the result.
+# Sets REIPNOTE to what was left to do by hand, or why it failed.
+reip_config() {
+	file=$1 from=$2 to=$3 ogw=$4 ngw=$5 odns=$6 ndns=$7
+	REIPNOTE=""
+	oip=${from%%/*} op=${from##*/} nip=${to%%/*} np=${to##*/}
+	[ -f "$R$file" ] || { REIPNOTE="the file is gone"; return 1; }
+	omask=$(mask_of "$op") nmask=$(mask_of "$np")
+	b='(^|[^0-9.])' e='([^0-9.]|$)'
+	expr="s#${b}$(esc "$oip")/$op$e#\\1$nip/$np\\2#g"
+	if [ "$op" != "$np" ]; then
+		count=$(grep -cE "${b}$(esc "$omask")$e|^[[:space:]]*PREFIX[0-9]*=[\"']?$op[\"']?[[:space:]]*$" "$R$file")
+		if [ "$count" -gt 1 ]; then
+			REIPNOTE="the subnet mask $omask appears more than once there, so it is not changed for one adapter; change it by hand"
+			return 1
+		fi
+		expr="$expr;s#${b}$(esc "$omask")$e#\\1$nmask\\2#g;s#^([[:space:]]*PREFIX[0-9]*=[\"']?)$op([\"']?[[:space:]]*)\$#\\1$np\\2#"
+	fi
+	expr="$expr;s#${b}$(esc "$oip")$e#\\1$nip\\2#g"
+	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
+		if [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
+			expr="$expr;s#${b}$(esc "$ogw")$e#\\1$ngw\\2#g"
+		else
+			REIPNOTE="$REIPNOTE; add the gateway $ngw by hand"
+		fi
+	fi
+	if [ -n "$ndns" ]; then
+		rest=$ndns rold=$odns
+		while [ -n "$rest" ]; do
+			n=${rest%%,*}; [ "$rest" = "$n" ] && rest="" || rest=${rest#*,}
+			o=""; if [ -n "$rold" ]; then o=${rold%%,*}; [ "$rold" = "$o" ] && rold="" || rold=${rold#*,}; fi
+			[ "$o" = "$n" ] && continue
+			if [ -n "$o" ] && grep -qE "${b}$(esc "$o")$e" "$R$file"; then
+				expr="$expr;s#${b}$(esc "$o")$e#\\1$n\\2#g"
+			else
+				REIPNOTE="$REIPNOTE; add the DNS server $n by hand"
+			fi
+		done
+	fi
+	REIPNOTE=${REIPNOTE#; }
+	[ -n "$REIPNOTE" ] && REIPNOTE=" ($REIPNOTE)"
+	fmode=$(stat -c %a "$R$file" 2>/dev/null || echo 600)
+	rtext=$(sed -E "$expr" "$R$file") || { REIPNOTE="sed could not read it"; return 1; }
+	printf '%s\n' "$rtext" | write_file "$file" "$fmode" || { REIPNOTE="it could not be written"; return 1; }
+	if ! grep -qE "${b}$(esc "$nip")$e" "$R$file" || grep -qE "${b}$(esc "$oip")$e" "$R$file"; then
+		cp -p "$R$BACKUP/files$file" "$R$file" 2>/dev/null
+		REIPNOTE="the rewritten file did not hold the new address alone, so it was put back"
+		return 1
+	fi
+	return 0
 }
 
 mask_of() {
