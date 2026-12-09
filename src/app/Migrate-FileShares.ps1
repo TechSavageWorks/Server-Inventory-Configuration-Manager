@@ -88,8 +88,18 @@ function Get-SourceName {
 
 function Test-IsThisServer {
     param([string]$Name)
+    if ($Name -eq 'localhost' -or $Name -eq '127.0.0.1') { return $true }
     $short = $Name.Split('.')[0]
-    return $short -eq $script:ComputerName -or $Name -eq 'localhost' -or $Name -eq '127.0.0.1'
+    if ($short -ne $script:ComputerName) { return $false }
+    # A full name counts as this computer only in this computer's own domain:
+    # fs02.beta.example is another server even when this one is fs02.alpha.example.
+    if ($Name.Contains('.')) {
+        $domain = ''
+        try { $domain = [string][System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().DomainName } catch { }
+        if (-not $domain) { return $false }
+        return $Name.TrimEnd('.') -eq ($script:ComputerName + '.' + $domain)
+    }
+    return $true
 }
 
 $script:SourceCredential = $null
