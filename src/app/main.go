@@ -2692,6 +2692,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)
