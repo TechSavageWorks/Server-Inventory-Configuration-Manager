@@ -7892,7 +7892,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       add('edit','Change\u2026',busy||fo,busy?'A step runs for this job now.':'Undo the failover to change the job.');
       add('passwords','Type passwords\u2026',false);
       add('forget','Forget passwords',!(j.sourceHeld||j.targetHeld),'No password is kept for this job.');
-      add('delete','Delete\u2026',busy||j.state==='failedover','Undo the failover first, or wait for the step to end.');
+      add('delete','Delete\u2026',busy||j.state==='failedover'||!!j.undo,busy?'Wait for the step to end.':'Undo the failover first: deleting the job would lose what Undo puts back.');
       main.appendChild(acts);
       split.appendChild(main);
       var foText=[];if(j.failover){if(j.failover.shutdown){foText.push('shut the old server down');}if(j.failover.takeAddress){foText.push('take its address '+ipMaskText(j.failover.address)+(j.failover.adapter?' on '+j.failover.adapter:''));}if(j.failover.name==='alias'){foText.push('answer to its name');}if(j.failover.name==='dns'){foText.push('move its DNS record'+(j.failover.dnsServer?' on '+j.failover.dnsServer:''));}}
@@ -8024,6 +8024,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var add=el('div','migrate-row ff-add'),f=ffWzField('Add a folder by its path on the old server','',function(){},{id:'ffWzAddPath',placeholder:'D:\\Data\\Projects',max:260}),ab=el('button','secondary-button','Add folder');ab.type='button';
     function addIt(){var p=trimText(f.input.value).replace(/\\+$/,'');if(!/^[A-Za-z]:\\./.test(p)){wzWhy(byId('ffWhy'),'Type a full folder path on the old server, such as D:\\Data\\Projects.',true);return;}var k=ffKey(p);if(wz.list.some(function(c){return c.key===k;})){wz.picked[k]=true;ffWzRender();return;}var leaf=p.split('\\').pop(),name=leaf,n=2;while(wz.list.some(function(c){return c.item.name.toLowerCase()===name.toLowerCase();})){name=leaf+'-'+(n++);}wz.list.push({key:k,item:{name:name,path:p}});wz.picked[k]=true;ffWzRender();}
     ab.addEventListener('click',addIt);f.input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addIt();}});add.appendChild(f.label);add.appendChild(ab);step.appendChild(add);
+    pathBrowse(f.input,{remote:function(){return trimText(wz.source);},title:'Folder on the old server',noHost:'Type the old server first.'});
   }
   function ffWzWhere(step){
     var wz=ff.wz,grid=el('div','hb-grid field-row'),r=ffWzField('Put the folders under (on the new server)',wz.root,function(v){wz.root=v;ffWzWhereRows();},{id:'ffWzRoot',placeholder:'D:\\Shares',max:260});grid.appendChild(r.label);step.appendChild(grid);
@@ -8038,7 +8039,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     ffWzPicked().forEach(function(c){var row=tb.querySelector('tr[data-ff-where="'+c.key.replace(/["\\]/g,'\\$&')+'"]'),d=ffWzDest(c);
       if(!row){row=el('tr');row.setAttribute('data-ff-where',c.key);row.appendChild(el('td','selectable',c.item.path));
         ['path','name'].forEach(function(k){var td=el('td'),i=document.createElement('input');i.type='text';i.spellcheck=false;i.maxLength=k==='path'?260:80;i.setAttribute('data-ff-dest',k);i.setAttribute('aria-label',(k==='path'?'Folder on the new server for ':'Share name for ')+c.item.name);if(k==='name'){i.placeholder='Not shared';}
-          i.addEventListener('input',function(){var cur=ffWzDest(c);wz.dest[c.key]={path:cur.path,name:cur.name,edited:true};wz.dest[c.key][k]=i.value;ffWzNav();});td.appendChild(i);row.appendChild(td);});tb.appendChild(row);}
+          i.addEventListener('input',function(){var cur=ffWzDest(c);wz.dest[c.key]={path:cur.path,name:cur.name,edited:true};wz.dest[c.key][k]=i.value;ffWzNav();});td.appendChild(i);row.appendChild(td);if(k==='path'){pathBrowse(i,{remote:wz.here?'':function(){return trimText(wz.target);},title:'Folder for '+c.item.name,noHost:'Type the new server first.'});}});tb.appendChild(row);}
       var ins=row.querySelectorAll('input');if(document.activeElement!==ins[0]){ins[0].value=d.path;}if(document.activeElement!==ins[1]){ins[1].value=d.name;}
     });
   }

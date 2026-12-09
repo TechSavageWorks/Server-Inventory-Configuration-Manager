@@ -250,7 +250,7 @@ func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
 	if r.Due() != nil && len(r.Due()) != 0 {
 		t.Fatal("a failed-over job never copies")
 	}
-	if err := r.Delete(saved.ID); err == nil {
+	if err := r.Delete(saved.ID, saved.Name); err == nil {
 		t.Fatal("delete must refuse a failed-over job")
 	}
 	done = make(chan struct{})
@@ -424,6 +424,11 @@ func TestFileJobRetriedFailoverKeepsEarlierChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		<-done
+		if try == 0 {
+			if err := r.Delete(saved.ID, saved.Name); err == nil || !strings.Contains(err.Error(), "part way") {
+				t.Fatalf("delete must refuse a job whose failover stopped part way: %v", err)
+			}
+		}
 	}
 	v := r.View()[0]
 	if v.State != "failedover" || v.Undo == nil || v.Undo.Address != "10.0.20.11/24" || v.Undo.Alias != "FS01" {
@@ -478,5 +483,21 @@ func TestFileJobDNSRetryKeepsTheOldAddress(t *testing.T) {
 	_ = r2.RunSync(saved2.ID)
 	if p, err := r2.Preview(saved2.ID, true); p == nil || !strings.Contains(p.DNSNote, "zone") {
 		t.Fatalf("a short name with no zone must say so: %v %+v", err, p)
+	}
+}
+
+func TestFileJobDeleteNeedsTheJobsName(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"", "wrong", strings.ToUpper(saved.Name) + "x"} {
+		if err := r.Delete(saved.ID, c); err == nil {
+			t.Fatalf("delete accepted confirmation %q", c)
+		}
+	}
+	if err := r.Delete(saved.ID, saved.Name); err != nil || len(r.View()) != 0 {
+		t.Fatalf("delete with the name: %v", err)
 	}
 }

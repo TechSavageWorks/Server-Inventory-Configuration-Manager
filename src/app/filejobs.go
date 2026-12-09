@@ -979,7 +979,7 @@ func (r *ffRunner) Stop(id string) error {
 }
 
 // Delete removes a job. The copies stay where they are.
-func (r *ffRunner) Delete(id string) error {
+func (r *ffRunner) Delete(id, confirm string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.jobs {
@@ -989,8 +989,14 @@ func (r *ffRunner) Delete(id string) error {
 		if r.active[id] != nil {
 			return errors.New("The job is busy. Stop it first.")
 		}
-		if !r.jobs[i].FailedOverAt.IsZero() {
-			return errors.New("The job has failed over. Delete it once the new server runs as it should, or undo the failover first; Delete keeps the shares and the address.")
+		if strings.TrimSpace(confirm) != r.jobs[i].Name {
+			return fmt.Errorf("Confirm with the job's name, %s, to delete it.", r.jobs[i].Name)
+		}
+		if ffFailoverHolds(r.jobs[i]) {
+			if r.jobs[i].FailedOverAt.IsZero() {
+				return errors.New("A failover of this job stopped part way and changed things that Undo puts back. Undo it, or fail over again to finish, before you delete the job.")
+			}
+			return errors.New("The job has failed over. Undo the failover first; deleting the job would lose what Undo puts back.")
 		}
 		r.jobs = append(r.jobs[:i], r.jobs[i+1:]...)
 		delete(r.creds, id)

@@ -378,7 +378,7 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 	case "forget":
 		err = r.Forget(in.ID)
 	case "delete":
-		err = r.Delete(in.ID)
+		err = r.Delete(in.ID, in.Confirm)
 	case "failoverPreview":
 		var p *ffPreview
 		p, err = r.Preview(in.ID, in.SourceDown)
