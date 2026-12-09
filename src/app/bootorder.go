@@ -249,6 +249,8 @@ type boRun struct {
 	Group    int          `json:"group"`
 	Message  string       `json:"message,omitempty"`
 	Groups   []boRunGroup `json:"groups"`
+
+	stop func() bool // set while a step works on its own copy
 }
 
 // boOps is what a run needs from the plans, fix-ups and role checks.
@@ -411,7 +413,7 @@ func acFirstSentence(text string) string {
 // boStep moves a run on as far as it can go now. It returns true when the
 // run changed.
 func boStep(run *boRun, ops boOps, now time.Time) bool {
-	if run.State != boRunning || run.Group >= len(run.Groups) {
+	if run.State != boRunning || run.Group >= len(run.Groups) || run.stopped() {
 		return false
 	}
 	plan := ops.Plan(run.PlanID)
@@ -527,8 +529,18 @@ func boAsk(run *boRun, g *boRunGroup, view map[string]*mbVMView, ops boOps) {
 			vm.State, vm.Why = boFailed, "is no longer in the plan"
 			continue
 		}
+		if run.stopped() {
+			// Stop was given while an earlier VM's test VM was made: ask
+			// nothing more.
+			return
+		}
 		if run.Mode == boModeTest {
 			vm.Asked = true
+			if v.State == mbTesting {
+				// Its test VM is already there (a retry after its checks
+				// failed): judge it again without making another.
+				continue
+			}
 			if err := ops.StartTest(run.PlanID, vm.ID); err != nil {
 				vm.State, vm.Why = boFailed, "could not start its test VM: "+acFirstSentence(err.Error())
 			}
@@ -725,9 +737,25 @@ func (s *boStore) Change(planID string, fn func(*boRun) error) error {
 	return nil
 }
 
-// Tick moves every running run on. A step that asks for a test can take
-// minutes, so each plan's step runs by itself, never two at once.
+// stopped says whether a Stop (or anything else) took the run out of
+// running while this step worked on its own copy.
+func (run *boRun) stopped() bool {
+	return run.stop != nil && run.stop()
+}
+
+// Tick moves every running run on and waits for them.
 func (s *boStore) Tick(ops boOps, now func() time.Time) {
+	s.dispatch(ops, now).Wait()
+}
+
+// Dispatch moves every running run on without waiting: a step that asks for
+// a test can take many minutes, so each plan's step runs by itself and one
+// plan never holds up another. A plan never has two steps at once.
+func (s *boStore) Dispatch(ops boOps, now func() time.Time) {
+	s.dispatch(ops, now)
+}
+
+func (s *boStore) dispatch(ops boOps, now func() time.Time) *sync.WaitGroup {
 	s.mu.Lock()
 	ids := []string{}
 	for id, run := range s.runs {
@@ -737,20 +765,34 @@ func (s *boStore) Tick(ops boOps, now func() time.Time) {
 		}
 	}
 	s.mu.Unlock()
+	wg := &sync.WaitGroup{}
 	for _, id := range ids {
-		s.mu.Lock()
-		work := boCopyRun(s.runs[id])
-		s.mu.Unlock()
-		changed := boStep(&work, ops, now())
-		s.mu.Lock()
-		delete(s.busy, id)
-		if current := s.runs[id]; changed && current != nil && current.State == boRunning {
-			// A Stop given while the step ran wins.
-			*current = work
-			s.saveLocked()
-		}
-		s.mu.Unlock()
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			s.mu.Lock()
+			live := s.runs[id]
+			work := boCopyRun(live)
+			s.mu.Unlock()
+			work.stop = func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				current := s.runs[id]
+				return current != live || current.State != boRunning
+			}
+			changed := boStep(&work, ops, now())
+			work.stop = nil
+			s.mu.Lock()
+			delete(s.busy, id)
+			if current := s.runs[id]; changed && current == live && current.State == boRunning {
+				// A Stop given while the step ran wins.
+				*current = work
+				s.saveLocked()
+			}
+			s.mu.Unlock()
+		}(id)
 	}
+	return wg
 }
 
 // boSuggestFromView drafts a boot order from a plan view (its roles are

@@ -294,3 +294,123 @@ func TestBootOrderNeedsGroupsAndSomethingLeftToCutOver(t *testing.T) {
 		t.Fatal("an unknown mode ran")
 	}
 }
+
+type boHookOps struct {
+	*boFakeOps
+	onTest func(vmID string)
+}
+
+func (f *boHookOps) StartTest(planID, vmID string) error {
+	if f.onTest != nil {
+		f.onTest(vmID)
+	}
+	return f.boFakeOps.StartTest(planID, vmID)
+}
+
+func TestBootOrderRetryJudgesTheTestVMAlreadyThere(t *testing.T) {
+	ops := &boFakeOps{plan: boTestPlan(), fixups: map[string]*guestFixStatus{}, roles: map[string]*rcStatus{}}
+	ops.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "SQL", VMs: []string{"sql"}}, {Name: "Apps", VMs: []string{"app"}, Wait: boWaitStarted}}}
+	now := time.Now()
+	run, _ := boNewRun(*ops.plan, boModeTest, "", now)
+	boStep(run, ops, now)
+	ops.vm("sql").TestCheck = &rcTestCheck{State: rcFailed}
+	boStep(run, ops, now.Add(time.Minute))
+	if run.State != boHold {
+		t.Fatalf("failed checks: %s %q", run.State, run.Message)
+	}
+	if err := boRetry(run); err != nil {
+		t.Fatal(err)
+	}
+	ops.vm("sql").TestCheck = &rcTestCheck{State: rcPassed}
+	boStep(run, ops, now.Add(2*time.Minute))
+	boStep(run, ops, now.Add(2*time.Minute))
+	if strings.Join(ops.tests, ",") != "sql,app" || run.State != boDone {
+		t.Fatalf("tests %v, state %s %q", ops.tests, run.State, run.Message)
+	}
+}
+
+func TestBootOrderStopDuringATestStartsNothingMore(t *testing.T) {
+	store := newBoStore(filepath.Join(t.TempDir(), "runs.json"))
+	base := &boFakeOps{plan: boTestPlan(), fixups: map[string]*guestFixStatus{}, roles: map[string]*rcStatus{}}
+	base.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "One", VMs: []string{"app", "web"}, Wait: boWaitStarted}, {Name: "Two", VMs: []string{"misc"}, Wait: boWaitStarted}}}
+	ops := &boHookOps{boFakeOps: base}
+	ops.onTest = func(id string) {
+		if id == "app" {
+			if err := store.Change("p1", func(r *boRun) error { return boStop(r, time.Now()) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run, _ := boNewRun(*base.plan, boModeTest, "", time.Now())
+	if err := store.Start(run); err != nil {
+		t.Fatal(err)
+	}
+	store.Tick(ops, time.Now)
+	store.Tick(ops, time.Now)
+	if strings.Join(base.tests, ",") != "app" {
+		t.Fatalf("tests after Stop: %v", base.tests)
+	}
+	if runs := store.List(); len(runs) != 1 || runs[0].State != boStopped {
+		t.Fatalf("runs %+v", runs)
+	}
+}
+
+func TestBootOrderOneSlowPlanDoesNotHoldAnother(t *testing.T) {
+	store := newBoStore(filepath.Join(t.TempDir(), "runs.json"))
+	release := make(chan struct{})
+	slow := &boFakeOps{plan: boTestPlan()}
+	slow.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "One", VMs: []string{"app"}, Wait: boWaitStarted}}}
+	fast := &boFakeOps{plan: boTestPlan()}
+	fast.plan.ID = "p2"
+	fast.plan.Settings.BootOrder = &boOrder{Groups: []boGroup{{Name: "One", VMs: []string{"web"}, Wait: boWaitStarted}}}
+	ops := &boTwoPlans{slow: slow, fast: fast, release: release}
+	r1, _ := boNewRun(*slow.plan, boModeTest, "", time.Now())
+	r2, _ := boNewRun(*fast.plan, boModeTest, "", time.Now())
+	_ = store.Start(r1)
+	_ = store.Start(r2)
+	wg := store.dispatch(ops, time.Now)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		done := false
+		for _, r := range store.List() {
+			if r.PlanID == "p2" && r.State == boDone {
+				done = true
+			}
+		}
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(release)
+			wg.Wait()
+			t.Fatal("the fast plan waited for the slow one")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+}
+
+type boTwoPlans struct {
+	slow, fast *boFakeOps
+	release    chan struct{}
+}
+
+func (o *boTwoPlans) of(id string) *boFakeOps {
+	if id == "p2" {
+		return o.fast
+	}
+	return o.slow
+}
+func (o *boTwoPlans) Plan(id string) *mbPlanView { return o.of(id).Plan(id) }
+func (o *boTwoPlans) StartCutover(p string, ids []string) error {
+	return o.of(p).StartCutover(p, ids)
+}
+func (o *boTwoPlans) StartTest(p, id string) error {
+	if p == "p1" {
+		<-o.release
+	}
+	return o.of(p).StartTest(p, id)
+}
+func (o *boTwoPlans) Fixup(string) *guestFixStatus { return nil }
+func (o *boTwoPlans) RoleCheck(string) *rcStatus   { return nil }

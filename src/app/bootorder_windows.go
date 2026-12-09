@@ -30,7 +30,7 @@ func (a *application) startBootRunsLocked() {
 	go func() {
 		ops := &boHostOps{a: a}
 		for {
-			store.Tick(ops, time.Now)
+			store.Dispatch(ops, time.Now)
 			a.kicks.Wait(waitKickKey("bootorder", ""), boTickEvery)
 		}
 	}()
