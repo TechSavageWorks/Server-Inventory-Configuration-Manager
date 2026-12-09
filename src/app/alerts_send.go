@@ -298,6 +298,8 @@ func (s *alNetSender) Send(c alChannel, sec alSecrets, events []alEvent) (alSecr
 		return sec, s.post(ctx, c, sec, alSlackPayload(events, s.Computer))
 	case alKindWebhook:
 		return sec, s.post(ctx, c, sec, alWebhookPayload(events, s.Computer))
+	case alKindSNMP:
+		return sec, s.sendSNMP(ctx, c, sec, events)
 	}
 	return sec, errors.New("unknown channel kind")
 }

@@ -2,6 +2,10 @@
 
 A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
 
+## SNMP traps, REST API and PowerShell module (unreleased)
+
+Gap item 13 (AGENTS rule 223): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.
+
 ## Several disks into a running target (unreleased)
 
 AGENTS rule 214: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.

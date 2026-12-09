@@ -1260,6 +1260,7 @@ body{background:#f3f5f9;color:#1b2333}
  .tool-item.active .tool-name{color:#1d4ed8;font-weight:650}
  .tool-nav .tool-desc,.tool-nav .tool-item.active .tool-desc,.tool-nav .tool-runs,.tool-nav .tool-item:not(.active) .tool-runs{display:none}
 }
+.api-key-row{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s1) 0;border-bottom:1px solid var(--line,#e3e7ee)}.api-key-row strong{min-width:8em}.api-access{font-size:max(10.5px,calc(12*var(--fz)));padding:1px 8px;border-radius:10px;background:#e8eef9}.api-newkey{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s2) var(--s3);border:1px solid #c9a227;border-radius:6px;background:#fff8e1}.api-newkey code{word-break:break-all}
 </style>
 </head>
 <body>
@@ -2345,7 +2346,7 @@ body{background:#f3f5f9;color:#1b2333}
           </section>
           <h3 class="rb-heading">Where alerts go</h3>
           <div class="vm-table-wrap"><table class="vm-table dp-table al-rows" id="alChannelTable" data-sort-key="al-channels"><thead><tr><th scope="col">Channel</th><th scope="col">Kind</th><th scope="col">On</th><th scope="col">Status</th></tr></thead><tbody id="alChannels"></tbody></table></div>
-          <div class="vm-move-actions"><button class="secondary-button" type="button" data-al-add="smtp">Add e-mail</button><button class="secondary-button" type="button" data-al-add="teams">Add Microsoft Teams</button><button class="secondary-button" type="button" data-al-add="slack">Add Slack</button><button class="secondary-button" type="button" data-al-add="webhook">Add webhook (JSON)</button></div>
+          <div class="vm-move-actions"><button class="secondary-button" type="button" data-al-add="smtp">Add e-mail</button><button class="secondary-button" type="button" data-al-add="teams">Add Microsoft Teams</button><button class="secondary-button" type="button" data-al-add="slack">Add Slack</button><button class="secondary-button" type="button" data-al-add="webhook">Add webhook (JSON)</button><button class="secondary-button" type="button" data-al-add="snmp">Add SNMP traps</button></div>
           <h3 class="rb-heading">What is sent where</h3>
           <div class="vm-table-wrap"><table class="vm-table dp-table al-rows" id="alRuleTable" data-sort-key="al-rules"><thead><tr><th scope="col">Rule</th><th scope="col">Events</th><th scope="col">Send to</th><th scope="col">Only</th><th scope="col">On</th></tr></thead><tbody id="alRules"></tbody></table></div>
           <div class="vm-move-actions"><button class="secondary-button" type="button" id="alAddRule">Add rule</button></div>
@@ -3196,6 +3197,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       <label class="vm-field">VDDK folder (blank turns it off)<input id="vddkFolder" type="text" spellcheck="false" autocomplete="off" placeholder="C:\VDDK\VMware-vix-disklib-8.0.3" data-browse="folder" data-browse-title="Choose the folder you extracted the Windows VDDK download into (it holds bin\vixDiskLib.dll)."></label>
       <div class="about-actions"><button class="primary-button" id="vddkSave" type="button">Check and save</button><button class="secondary-button" id="vddkOff" type="button">Turn off</button></div>
       <div class="helper" id="vddkStatus" role="status" aria-live="polite"></div>
+    </fieldset>
+    <fieldset class="cfm-styles" id="apiSettings"><legend>Automation: REST API and PowerShell</legend>
+      <div class="helper">Scripts, schedulers and monitoring can read status and start syncs, tests and cutovers through the same checks as the buttons here. The MigrationManager PowerShell module (Windows PowerShell 3.0 or later) uses this computer's own connection; other computers need the HTTPS port and an API key.</div>
+      <div class="about-actions"><button class="primary-button" id="apiModuleInstall" type="button">Install the PowerShell module for me</button><button class="secondary-button" id="apiModuleSave" type="button">Save the module to a folder&hellip;</button></div>
+      <div class="set-grid set-grid-3">
+        <label class="vm-field">HTTPS port<input id="apiPort" type="text" inputmode="numeric" maxlength="5"></label>
+        <label class="vm-field">Listen<select id="apiListen"><option value="off">Off (this computer's scripts only)</option><option value="local">On this computer only</option><option value="network">On the network (domain and private)</option></select></label>
+        <div class="vm-field"><span>&nbsp;</span><button class="secondary-button" id="apiListenSave" type="button">Save</button></div>
+      </div>
+      <div class="helper" id="apiListenStatus" role="status" aria-live="polite"></div>
+      <div class="api-keys" id="apiKeys"></div>
+      <div class="set-grid set-grid-3">
+        <label class="vm-field">New key's name (who uses it)<input id="apiKeyName" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="Monitoring"></label>
+        <label class="vm-field">It may<select id="apiKeyAccess"><option value="read">Read status only</option><option value="operate">Read and start actions</option></select></label>
+        <div class="vm-field"><span>&nbsp;</span><button class="secondary-button" id="apiKeyCreate" type="button">Make a key</button></div>
+      </div>
+      <div class="api-newkey hidden" id="apiNewKey" role="status" aria-live="polite"><strong>Copy this key now. It is shown only once:</strong><code class="selectable" id="apiNewKeyText"></code></div>
+      <div class="helper" id="apiStatus" role="status" aria-live="polite"></div>
     </fieldset>
   </div>
 </dialog>
@@ -7611,7 +7630,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // The page keeps a draft of the settings; Save sends it whole, with any
   // secret typed (blank keeps the saved one). Secrets never come back.
   var al={state:null,draft:null,dirty:false,timer:null,busy:false,testing:{},chMsg:{}};
-  var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)'};
+  var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)',snmp:'SNMP traps'};
   var alProviders={m365:{host:'smtp.office365.com',port:587,security:'starttls',auth:'microsoft'},gmail:{host:'smtp.gmail.com',port:587,security:'starttls',auth:'password'}};
   var alDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   var alDefaultEvents=['jobfailed','rpo','cutoverdone','cutoverfailed','testready','verifyfailed','agentoffline'];
@@ -7725,6 +7744,31 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       g3.appendChild(alField('From',alInput('text',c.from,function(v){c.from=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
       g3.appendChild(alField('To (separate addresses with commas)',alInput('text',c.to.join(', '),function(v){c.to=String(v).split(/[,;]/).map(trimText).filter(function(x){return x;});},{max:2000,placeholder:'ops@example.com'}),'bk-path'));
       card.appendChild(g3);
+    }else if(c.kind==='snmp'){
+      var v3=(c.snmpVersion||'v2c')==='v3';
+      var n1=el('div','hb-grid field-row');
+      n1.appendChild(alField('Trap receiver (name or address)',alInput('text',c.host,function(v){c.host=trimText(v);},{max:253,placeholder:'nms.example.com'})));
+      n1.appendChild(alField('Port',alInput('number',c.port||162,function(v){c.port=parseInt(v,10)||0;},{min:1,maxNum:65535})));
+      n1.appendChild(alField('SNMP version',alSelect([['v2c','v2c (community string)'],['v3','v3 (signed and encrypted)']],c.snmpVersion||'v2c',function(v){c.snmpVersion=v;alRender();})));
+      card.appendChild(n1);
+      var n2=el('div','hb-grid field-row');
+      if(!v3){n2.appendChild(alSecret(c,'community','Community string'));}
+      else{
+        n2.appendChild(alField('User',alInput('text',c.user,function(v){c.user=trimText(v);},{max:64,placeholder:'alerts'})));
+        n2.appendChild(alField('Authentication',alSelect([['sha256','SHA-256'],['sha','SHA-1']],c.snmpAuth||'sha256',function(v){c.snmpAuth=v;})));
+        n2.appendChild(alSecret(c,'authKey','Authentication password'));
+        n2.appendChild(alField('Privacy',alSelect([['aes','AES-128'],['none','None (signed only)']],c.snmpPriv||'aes',function(v){c.snmpPriv=v;alRender();})));
+        if((c.snmpPriv||'aes')==='aes'){n2.appendChild(alSecret(c,'privKey','Privacy password'));}
+      }
+      card.appendChild(n2);
+      var n3=el('div','hb-grid field-row');
+      n3.appendChild(alField('Enterprise OID',alInput('text',c.enterprise||'1.3.6.1.4.1.32473.1',function(v){c.enterprise=trimText(v);},{max:200,placeholder:'1.3.6.1.4.1.32473.1'})));
+      card.appendChild(n3);
+      var na=el('div','vm-move-actions al-actions');
+      if(v3&&c.engineId){na.appendChild(el('span','vm-note','Engine ID'));na.appendChild(el('code','selectable',c.engineId));na.appendChild(copyButton(c.engineId,'engine ID'));}
+      var mib=el('button','secondary-button','Save the MIB file…');mib.type='button';mib.setAttribute('data-al-mib','1');mib.setAttribute('aria-haspopup','dialog');na.appendChild(mib);
+      var ms=el('span','al-why');ms.setAttribute('data-al-mib-status','1');na.appendChild(ms);
+      card.appendChild(na);
     }else{
       var g4=el('div','hb-grid field-row');
       var saved=alSaved(c.id);
@@ -7809,10 +7853,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var kind=t.getAttribute('data-al-add');
     if(kind){var c={id:alNewId(),name:'',kind:kind,enabled:true,secrets:{},clear:[],to:[],quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true}};
       if(kind==='smtp'){var p=alProviders.m365;c.host=p.host;c.port=p.port;c.security=p.security;c.auth=p.auth;c.tenant='organizations';}
-      c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
+      if(kind==='snmp'){c.port=162;c.snmpVersion='v2c';c.snmpAuth='sha256';c.snmpPriv='aes';c.enterprise='1.3.6.1.4.1.32473.1';}
+      c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook',snmp:'SNMP'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
       if(!d.rules.length){d.rules.push({id:alNewId(),name:'Failures, cutovers and tests',enabled:true,events:alDefaultEvents.slice(),channels:[c.id],plans:[],match:''});if(!d.enabled){d.enabled=true;}}
       else if(d.rules.length===1&&d.rules[0].channels.indexOf(c.id)<0){d.rules[0].channels.push(c.id);}
       al.dirty=true;alRender();return;}
+    if(t.hasAttribute('data-al-mib')){var mst=document.querySelector('[data-al-mib-status]');if(mst){mst.textContent='Choose where to save it…';}
+      request('POST','/api/alerts/mib',{},function(err,r){if(!mst){return;}if(err){mst.textContent=String(err);return;}mst.textContent=r&&r.cancelled?'':('Saved to '+(r&&r.path||''));});return;}
     var rmc=t.getAttribute('data-al-remove-ch');
     if(rmc){d.channels=d.channels.filter(function(c){return c.id!==rmc;});for(var i=0;i<d.rules.length;i++){d.rules[i].channels=d.rules[i].channels.filter(function(id){return id!==rmc;});}al.dirty=true;alRender();return;}
     var rmr=t.getAttribute('data-al-remove-rule');
@@ -8630,10 +8677,33 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}byId('settingsClose').focus();
     pgDirty=false;pgFill(pgSettings());pgShow('');renderPgHolds();
     byId('updateTestChannel').checked=!!(latestUpdateState&&latestUpdateState.channel==='test');byId('updateChannelStatus').textContent=channelText(latestUpdateState);byId('updateChannelStatus').className='helper';
-    vcRememberLoad();ptSetFill();
+    vcRememberLoad();ptSetFill();apiLoad();
     vddkShow(null,'Checking the VDDK folder\u2026');
     request('GET','/api/vddk',null,function(err,data){if(err){vddkShow(null,err,true);return;}byId('vddkFolder').value=(data.vddk&&data.vddk.folder)||'';vddkShow(data.vddk);});
   }
+  // Automation: REST API, API keys and the PowerShell module (restapi*.go, rule 223).
+  function apiShow(id,text,bad){var b=byId(id);b.textContent=text||'';b.className='helper'+(bad?' error':'');}
+  function apiFill(v){if(!v){return;}byId('apiPort').value=String(v.port||47443);byId('apiListen').value=!v.listen?'off':(v.network?'network':'local');
+    var st=v.error?v.error:(v.listening?('Listening at '+(v.localUrl||v.listening)+'. Certificate SHA-256 '+v.thumbprint+'.'+(v.firewall?' '+v.firewall:'')):'Not listening on a port. Scripts on this computer still reach it through the module.');
+    apiShow('apiListenStatus',st,!!v.error);
+    if(v.listening&&v.thumbprint){var ls=byId('apiListenStatus');ls.appendChild(document.createTextNode(' '));ls.appendChild(copyButton(v.thumbprint,'certificate thumbprint'));}
+    byId('apiModuleInstall').textContent=v.module?'Update the PowerShell module':'Install the PowerShell module for me';
+    var box=byId('apiKeys');box.textContent='';
+    if(!v.keys||!v.keys.length){box.appendChild(el('div','helper','No API keys yet. The module on this computer needs none.'));return;}
+    v.keys.forEach(function(k){var row=el('div','api-key-row');row.setAttribute('data-api-key',k.id);
+      row.appendChild(el('strong','',k.name));row.appendChild(el('span','api-access',k.access==='operate'?'Read and act':'Read only'));
+      row.appendChild(el('span','vm-mono',k.prefix+'\u2026'));
+      row.appendChild(el('span','helper',k.lastUsed?'Used '+fmtWhen(k.lastUsed):'Never used'));
+      var rm=el('button','secondary-button','Remove');rm.type='button';rm.addEventListener('click',function(){cfmAsk({title:'Remove the key '+k.name+'?',text:'Scripts that use it stop working at once.',button:'Remove',force:true},function(){apiPost({action:'removeKey',id:k.id},'apiStatus','Removed the key '+k.name+'.');});});
+      row.appendChild(rm);box.appendChild(row);});
+  }
+  function apiPost(body,statusId,done,after){apiShow(statusId,'Working\u2026');request('POST','/api/automation',body,function(err,data){if(err){apiShow(statusId,err,true);return;}if(data&&data.automation){apiFill(data.automation);}apiShow(statusId,data&&data.cancelled?'':(typeof done==='function'?done(data):done||'Saved.'));if(after){after(data);}});}
+  function apiLoad(){byId('apiNewKey').classList.add('hidden');apiShow('apiStatus','');request('GET','/api/automation',null,function(err,data){if(err){apiShow('apiListenStatus',err,true);return;}apiFill(data&&data.automation);});}
+  byId('apiListenSave').addEventListener('click',function(){var m=byId('apiListen').value;var port=parseInt(byId('apiPort').value,10)||0;apiPost({action:'listener',listen:m!=='off',network:m==='network',port:port},'apiListenStatus',function(d){var a=d&&d.automation;return a&&a.error?a.error:(a&&a.listening?'Listening at '+(a.localUrl||a.listening)+'.':'Not listening on a port.');});});
+  byId('apiKeyCreate').addEventListener('click',function(){var name=byId('apiKeyName').value.trim();if(!name){apiShow('apiStatus','Type who uses the key, for example Monitoring.',true);byId('apiKeyName').focus();return;}
+    apiPost({action:'createKey',name:name,access:byId('apiKeyAccess').value},'apiStatus','',function(d){if(!d||!d.key){return;}byId('apiKeyName').value='';var t=byId('apiNewKeyText');t.textContent=d.key;var box=byId('apiNewKey');box.classList.remove('hidden');var old=box.querySelector('.copy-btn');if(old){old.remove();}box.appendChild(copyButton(d.key,'API key'));});});
+  byId('apiModuleInstall').addEventListener('click',function(){apiPost({action:'installModule'},'apiStatus',function(d){return 'The module is in '+d.folder+'. In PowerShell: Import-Module MigrationManager; Connect-MigrationManager; Get-MigrationManagerStatus';});});
+  byId('apiModuleSave').addEventListener('click',function(){apiPost({action:'saveModule'},'apiStatus',function(d){return 'Saved the module in '+d.folder+'.';});});
   // Recovery points of copies (vmpoints.go, /api/recovery-points).
   var ptDefaults={keep:8,maxHours:48,minFreePercent:15,minFreeGB:20,maxPercent:100,noCheckpoint:false,checkpointHours:72,checkpointWarnHours:24};
   function ptSetFill(p){p=p||(latestState&&latestState.recoveryPoints)||ptDefaults;byId('ptKeep').value=String(p.keep);byId('ptHours').value=String(p.maxHours);byId('ptMaxPct').value=String(p.maxPercent);byId('ptFreePct').value=String(p.minFreePercent);byId('ptFreeGB').value=String(p.minFreeGB);byId('ptCpHours').value=String(p.checkpointWarnHours||24);byId('ptCheckpoint').checked=!p.noCheckpoint;byId('ptStatus').textContent='';byId('ptStatus').className='helper';}
