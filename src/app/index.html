@@ -2343,7 +2343,7 @@ body{background:#f3f5f9;color:#1b2333}
           </section>
           <h3 class="rb-heading">Where alerts go</h3>
           <div class="vm-table-wrap"><table class="vm-table dp-table al-rows" id="alChannelTable" data-sort-key="al-channels"><thead><tr><th scope="col">Channel</th><th scope="col">Kind</th><th scope="col">On</th><th scope="col">Status</th></tr></thead><tbody id="alChannels"></tbody></table></div>
-          <div class="vm-move-actions"><button class="secondary-button" type="button" data-al-add="smtp">Add e-mail</button><button class="secondary-button" type="button" data-al-add="teams">Add Microsoft Teams</button><button class="secondary-button" type="button" data-al-add="slack">Add Slack</button><button class="secondary-button" type="button" data-al-add="webhook">Add webhook (JSON)</button></div>
+          <div class="vm-move-actions"><button class="secondary-button" type="button" data-al-add="smtp">Add e-mail</button><button class="secondary-button" type="button" data-al-add="teams">Add Microsoft Teams</button><button class="secondary-button" type="button" data-al-add="slack">Add Slack</button><button class="secondary-button" type="button" data-al-add="webhook">Add webhook (JSON)</button><button class="secondary-button" type="button" data-al-add="snmp">Add SNMP traps</button></div>
           <h3 class="rb-heading">What is sent where</h3>
           <div class="vm-table-wrap"><table class="vm-table dp-table al-rows" id="alRuleTable" data-sort-key="al-rules"><thead><tr><th scope="col">Rule</th><th scope="col">Events</th><th scope="col">Send to</th><th scope="col">Only</th><th scope="col">On</th></tr></thead><tbody id="alRules"></tbody></table></div>
           <div class="vm-move-actions"><button class="secondary-button" type="button" id="alAddRule">Add rule</button></div>
@@ -7504,7 +7504,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // The page keeps a draft of the settings; Save sends it whole, with any
   // secret typed (blank keeps the saved one). Secrets never come back.
   var al={state:null,draft:null,dirty:false,timer:null,busy:false,testing:{},chMsg:{}};
-  var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)'};
+  var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)',snmp:'SNMP traps'};
   var alProviders={m365:{host:'smtp.office365.com',port:587,security:'starttls',auth:'microsoft'},gmail:{host:'smtp.gmail.com',port:587,security:'starttls',auth:'password'}};
   var alDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   var alDefaultEvents=['jobfailed','rpo','cutoverdone','cutoverfailed','testready','verifyfailed','agentoffline'];
@@ -7618,6 +7618,31 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       g3.appendChild(alField('From',alInput('text',c.from,function(v){c.from=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
       g3.appendChild(alField('To (separate addresses with commas)',alInput('text',c.to.join(', '),function(v){c.to=String(v).split(/[,;]/).map(trimText).filter(function(x){return x;});},{max:2000,placeholder:'ops@example.com'}),'bk-path'));
       card.appendChild(g3);
+    }else if(c.kind==='snmp'){
+      var v3=(c.snmpVersion||'v2c')==='v3';
+      var n1=el('div','hb-grid field-row');
+      n1.appendChild(alField('Trap receiver (name or address)',alInput('text',c.host,function(v){c.host=trimText(v);},{max:253,placeholder:'nms.example.com'})));
+      n1.appendChild(alField('Port',alInput('number',c.port||162,function(v){c.port=parseInt(v,10)||0;},{min:1,maxNum:65535})));
+      n1.appendChild(alField('SNMP version',alSelect([['v2c','v2c (community string)'],['v3','v3 (signed and encrypted)']],c.snmpVersion||'v2c',function(v){c.snmpVersion=v;alRender();})));
+      card.appendChild(n1);
+      var n2=el('div','hb-grid field-row');
+      if(!v3){n2.appendChild(alSecret(c,'community','Community string'));}
+      else{
+        n2.appendChild(alField('User',alInput('text',c.user,function(v){c.user=trimText(v);},{max:64,placeholder:'alerts'})));
+        n2.appendChild(alField('Authentication',alSelect([['sha256','SHA-256'],['sha','SHA-1']],c.snmpAuth||'sha256',function(v){c.snmpAuth=v;})));
+        n2.appendChild(alSecret(c,'authKey','Authentication password'));
+        n2.appendChild(alField('Privacy',alSelect([['aes','AES-128'],['none','None (signed only)']],c.snmpPriv||'aes',function(v){c.snmpPriv=v;alRender();})));
+        if((c.snmpPriv||'aes')==='aes'){n2.appendChild(alSecret(c,'privKey','Privacy password'));}
+      }
+      card.appendChild(n2);
+      var n3=el('div','hb-grid field-row');
+      n3.appendChild(alField('Enterprise OID',alInput('text',c.enterprise||'1.3.6.1.4.1.32473.1',function(v){c.enterprise=trimText(v);},{max:200,placeholder:'1.3.6.1.4.1.32473.1'})));
+      card.appendChild(n3);
+      var na=el('div','vm-move-actions al-actions');
+      if(v3&&c.engineId){na.appendChild(el('span','vm-note','Engine ID'));na.appendChild(el('code','selectable',c.engineId));na.appendChild(copyButton(c.engineId,'engine ID'));}
+      var mib=el('button','secondary-button','Save the MIB file…');mib.type='button';mib.setAttribute('data-al-mib','1');mib.setAttribute('aria-haspopup','dialog');na.appendChild(mib);
+      var ms=el('span','al-why');ms.setAttribute('data-al-mib-status','1');na.appendChild(ms);
+      card.appendChild(na);
     }else{
       var g4=el('div','hb-grid field-row');
       var saved=alSaved(c.id);
@@ -7702,10 +7727,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var kind=t.getAttribute('data-al-add');
     if(kind){var c={id:alNewId(),name:'',kind:kind,enabled:true,secrets:{},clear:[],to:[],quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true}};
       if(kind==='smtp'){var p=alProviders.m365;c.host=p.host;c.port=p.port;c.security=p.security;c.auth=p.auth;c.tenant='organizations';}
-      c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
+      if(kind==='snmp'){c.port=162;c.snmpVersion='v2c';c.snmpAuth='sha256';c.snmpPriv='aes';c.enterprise='1.3.6.1.4.1.32473.1';}
+      c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook',snmp:'SNMP'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
       if(!d.rules.length){d.rules.push({id:alNewId(),name:'Failures, cutovers and tests',enabled:true,events:alDefaultEvents.slice(),channels:[c.id],plans:[],match:''});if(!d.enabled){d.enabled=true;}}
       else if(d.rules.length===1&&d.rules[0].channels.indexOf(c.id)<0){d.rules[0].channels.push(c.id);}
       al.dirty=true;alRender();return;}
+    if(t.hasAttribute('data-al-mib')){var mst=document.querySelector('[data-al-mib-status]');if(mst){mst.textContent='Choose where to save it…';}
+      request('POST','/api/alerts/mib',{},function(err,r){if(!mst){return;}if(err){mst.textContent=String(err);return;}mst.textContent=r&&r.cancelled?'':('Saved to '+(r&&r.path||''));});return;}
     var rmc=t.getAttribute('data-al-remove-ch');
     if(rmc){d.channels=d.channels.filter(function(c){return c.id!==rmc;});for(var i=0;i<d.rules.length;i++){d.rules[i].channels=d.rules[i].channels.filter(function(id){return id!==rmc;});}al.dirty=true;alRender();return;}
     var rmr=t.getAttribute('data-al-remove-rule');
