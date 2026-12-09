@@ -28,6 +28,9 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 	var p map[string]any
 	_ = json.Unmarshal(plan, &p)
 	f.plans = append(f.plans, p)
+	if mode == "Sync" {
+		line(`@@MIGRATE@@{"event":"share","share":"` + j.Items[0].Name + `","status":"copying"}`)
+	}
 	line(`@@MIGRATE@@{"event":"progress","share":"` + j.Items[0].Name + `","percent":50}`)
 	res := ffEngineResult{}
 	for _, it := range j.Items {
@@ -306,6 +309,12 @@ func TestFileJobFailedSyncKeepsCopiedFolders(t *testing.T) {
 	v := r.View()[0]
 	if v.State != "failed" || v.Failures != 1 || v.NextSync.Sub(v.LastTry) > 6*time.Minute {
 		t.Fatalf("after failed sync: %+v", v)
+	}
+	// The folder the stopped copy began writing is the job's own: the next
+	// copy continues it instead of refusing a folder that is not empty.
+	_ = r.RunSync(saved.ID)
+	if last := fake.plans[len(fake.plans)-1]; last["shares"].([]any)[0].(map[string]any)["previouslySynced"] != true {
+		t.Fatalf("a part-copied folder was not kept as the job's own: %v", last)
 	}
 }
 

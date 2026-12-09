@@ -194,7 +194,7 @@ switch ($Mode) {
                 $removed += [string]$Names[$i]
             }
             return ,$removed
-        } @(,$names), @(,$paths)
+        } @($names, $paths)
         Write-Result @{ removed = @($done) }
     }
     'RemoveAlias' {

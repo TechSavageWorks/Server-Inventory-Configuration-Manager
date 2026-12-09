@@ -76,15 +76,18 @@ type ffItem struct {
 	Access                []ffAccess `json:"access,omitempty"`
 	AllowOverwrite        bool       `json:"allowOverwrite,omitempty"`
 	Synced                bool       `json:"synced,omitempty"`
-	CreatedShare          bool       `json:"createdShare,omitempty"`
-	Status                string     `json:"status,omitempty"`
-	Message               string     `json:"message,omitempty"`
-	Percent               float64    `json:"percent,omitempty"`
-	LastSync              time.Time  `json:"lastSync,omitempty"`
-	Files                 uint64     `json:"files,omitempty"`
-	Bytes                 uint64     `json:"bytes,omitempty"`
-	Copied                uint64     `json:"copied,omitempty"`
-	FailedFiles           uint64     `json:"failedFiles,omitempty"`
+	// Owned is set once the engine passed its empty-folder check and began
+	// writing, so a copy that stopped part way continues next time.
+	Owned        bool      `json:"owned,omitempty"`
+	CreatedShare bool      `json:"createdShare,omitempty"`
+	Status       string    `json:"status,omitempty"`
+	Message      string    `json:"message,omitempty"`
+	Percent      float64   `json:"percent,omitempty"`
+	LastSync     time.Time `json:"lastSync,omitempty"`
+	Files        uint64    `json:"files,omitempty"`
+	Bytes        uint64    `json:"bytes,omitempty"`
+	Copied       uint64    `json:"copied,omitempty"`
+	FailedFiles  uint64    `json:"failedFiles,omitempty"`
 }
 
 // ffFailover is what a failover does besides the final copy and the shares.
@@ -387,7 +390,7 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 		if access == nil {
 			access = []ffAccess{}
 		}
-		plan.Shares = append(plan.Shares, share{Name: it.Name, Path: it.Path, Description: it.Description, FolderEnumerationMode: it.FolderEnumerationMode, CachingMode: it.CachingMode, EncryptData: it.EncryptData, ConcurrentUserLimit: it.ConcurrentUserLimit, Access: access, DestName: dest, DestPath: it.DestPath, PreviouslySynced: it.Synced, CreatedShare: it.CreatedShare, AllowOverwrite: it.AllowOverwrite, ExpectedFiles: it.Files})
+		plan.Shares = append(plan.Shares, share{Name: it.Name, Path: it.Path, Description: it.Description, FolderEnumerationMode: it.FolderEnumerationMode, CachingMode: it.CachingMode, EncryptData: it.EncryptData, ConcurrentUserLimit: it.ConcurrentUserLimit, Access: access, DestName: dest, DestPath: it.DestPath, PreviouslySynced: it.Synced || it.Owned, CreatedShare: it.CreatedShare, AllowOverwrite: it.AllowOverwrite, ExpectedFiles: it.Files})
 	}
 	if plan.Shares == nil {
 		plan.Shares = []share{}
@@ -771,7 +774,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		in.ID = ffNewID()
 		in.CreatedAt = r.now()
 		for i := range in.Items {
-			in.Items[i].Synced, in.Items[i].CreatedShare = false, false
+			in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = false, false, false
 			in.Items[i].Status, in.Items[i].Message = "", ""
 		}
 		in.LastSync, in.NextSync, in.LastError, in.FailedOverAt, in.Steps, in.Undo = time.Time{}, time.Time{}, "", time.Time{}, nil, nil
@@ -800,12 +803,12 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		for i := range in.Items {
 			if k, ok := known[strings.ToLower(in.Items[i].Name)]; ok {
 				if !strings.EqualFold(k.DestPath, in.Items[i].DestPath) || !strings.EqualFold(k.Path, in.Items[i].Path) {
-					if k.Synced {
+					if k.Synced || k.Owned {
 						return ffJob{}, fmt.Errorf("%s was already copied; its folders cannot change. Remove it and add it again under another name.", k.Name)
 					}
 					continue
 				}
-				in.Items[i].Synced, in.Items[i].CreatedShare = k.Synced, k.CreatedShare
+				in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = k.Synced, k.Owned, k.CreatedShare
 				in.Items[i].Status, in.Items[i].Message, in.Items[i].LastSync = k.Status, k.Message, k.LastSync
 				in.Items[i].Files, in.Items[i].Bytes, in.Items[i].Copied, in.Items[i].FailedFiles = k.Files, k.Bytes, k.Copied, k.FailedFiles
 			}
@@ -1050,6 +1053,12 @@ func (r *ffRunner) lineFor(j ffJob) func(string) {
 				switch ev.Event {
 				case "share":
 					it.Status, it.Message = ev.Status, ev.Message
+					if ev.Status == "copying" && !it.Owned {
+						// The engine checked the folder was empty (or ours)
+						// before it starts writing: keep that before any file lands.
+						it.Owned = true
+						r.saveLocked()
+					}
 					if a := r.active[j.ID]; a != nil {
 						a.Item = it.Name
 					}
