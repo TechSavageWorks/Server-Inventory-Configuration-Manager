@@ -337,7 +337,7 @@ func proxmoxInventory(server string, read *proxmoxRead, now time.Time) *vmInvent
 		if agent, _ := proxmoxOptions(proxmoxString(config, "agent")); agent == "1" || strings.HasPrefix(proxmoxString(config, "agent"), "enabled=1") {
 			vm.ToolsStatus, vm.ToolsRunning = "qemu-guest-agent", vm.PowerState == "poweredOn"
 		}
-		boot := proxmoxBootOrder(proxmoxString(config, "boot"))
+		boot := proxmoxBootOrder(config)
 		keys := make([]string, 0, len(config))
 		for key := range config {
 			keys = append(keys, key)
@@ -419,14 +419,29 @@ func proxmoxSMBIOSUUID(line string) string {
 	return ""
 }
 
-// proxmoxBootOrder is the first disk of "order=scsi0;ide2;net0" (or the
-// older "cdn" form with bootdisk).
-func proxmoxBootOrder(boot string) string {
-	_, options := proxmoxOptions(boot)
+// proxmoxBootOrder is the first hard disk of "order=ide2;scsi0;net0" (or
+// the older "cdn" form with bootdisk). Optical drives and slots the
+// configuration does not hold are passed over: Proxmox boots CD-ROMs from
+// the same list.
+func proxmoxBootOrder(config map[string]any) string {
+	isDisk := func(device string) bool {
+		if !proxmoxDiskKey.MatchString(device) {
+			return false
+		}
+		if _, ok := config[device]; !ok {
+			return false
+		}
+		volume, options := proxmoxOptions(proxmoxString(config, device))
+		return options["media"] != "cdrom" && volume != "" && volume != "none"
+	}
+	_, options := proxmoxOptions(proxmoxString(config, "boot"))
 	for _, device := range strings.Split(options["order"], ";") {
-		if proxmoxDiskKey.MatchString(device) {
+		if device = strings.TrimSpace(device); isDisk(device) {
 			return device
 		}
+	}
+	if device := proxmoxString(config, "bootdisk"); isDisk(device) {
+		return device
 	}
 	return ""
 }

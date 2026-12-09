@@ -198,9 +198,6 @@ func (a *application) mbReady(plan *mbPlan) string {
 		return "Read " + plan.Server + " in Discovery to let this plan copy." + a.vcRememberHint(plan.Server)
 	}
 	if source := kvmSourceOfServerType(inventory.ServerType); source != "" {
-		if !kvmAgentless(source) {
-			return "VMs on " + kvmPlatformWords(source) + " move with the agent inside each VM: use Replicate servers for them."
-		}
 		if a.kvm.Get(plan.Server) == nil {
 			return "Read " + plan.Server + " in Discovery again to let this plan copy: its account is kept only while the application runs."
 		}
