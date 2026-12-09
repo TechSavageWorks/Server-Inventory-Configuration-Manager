@@ -50,6 +50,14 @@ type vsPair struct {
 	Note        string    `json:"note,omitempty"`
 	RootACL     bool      `json:"rootAcl,omitempty"`
 	Resume      bool      `json:"resume,omitempty"`
+	// System is the old server's system drive copied as files into a
+	// folder on this computer's own system drive (rule 212): Dest is that
+	// folder, and the restart at the cutover swaps it into place.
+	System bool `json:"system,omitempty"`
+	// Base is how much this computer's system drive held when staging
+	// began: a staging folder's volume is the whole system drive, so the
+	// copied amount is what the drive holds now less Base.
+	Base int64 `json:"base,omitempty"`
 	// Slow: the last pass still hit error 1450 or 1130 after its retry, so
 	// the next copies fewer files at once.
 	Slow bool `json:"slow,omitempty"`
@@ -104,13 +112,20 @@ type vsPlan struct {
 	Job   string `json:"job,omitempty"`
 	// Shutdown shuts the old server down once every drive's last copy is
 	// done; Restart restarts this computer into the copy at the end.
-	Shutdown bool      `json:"shutdown,omitempty"`
-	Restart  bool      `json:"restart,omitempty"`
-	User     string    `json:"user,omitempty"`
-	Pairs    []vsPair  `json:"pairs"`
-	Every    int       `json:"every"` // minutes between passes, 0 off
-	ReadAt   time.Time `json:"readAt,omitempty"`
-	Updated  time.Time `json:"updated,omitempty"`
+	Shutdown bool     `json:"shutdown,omitempty"`
+	Restart  bool     `json:"restart,omitempty"`
+	User     string   `json:"user,omitempty"`
+	Pairs    []vsPair `json:"pairs"`
+	Every    int      `json:"every"` // minutes between passes, 0 off
+	// SystemMethod is how the old server's system drive comes over:
+	// "files" (copied into a staging folder and swapped in at the restart)
+	// or "vhdx" (a block copy that starts as a virtual disk). SystemWhy
+	// says why; SystemSet is true when the person chose it.
+	SystemMethod string    `json:"systemMethod,omitempty"`
+	SystemWhy    string    `json:"systemWhy,omitempty"`
+	SystemSet    bool      `json:"systemSet,omitempty"`
+	ReadAt       time.Time `json:"readAt,omitempty"`
+	Updated      time.Time `json:"updated,omitempty"`
 }
 
 // vsDest is a volume of this computer a drive can go to.
@@ -158,7 +173,7 @@ func vsSuggest(pairs []vsPair, dests []vsDest) []vsPair {
 	free := append([]vsDest(nil), dests...)
 	sort.SliceStable(free, func(i, j int) bool { return free[i].TotalBytes < free[j].TotalBytes })
 	for _, i := range order {
-		if out[i].Dest != "" {
+		if out[i].Dest != "" || out[i].System {
 			continue
 		}
 		for _, d := range free {
@@ -526,7 +541,7 @@ func vsDriveLetters(plan *vsPlan) []map[string]string {
 		return out
 	}
 	for _, p := range plan.Pairs {
-		if p.Dest != "" && vsLetterPattern.MatchString(p.Letter) {
+		if p.Dest != "" && !p.System && vsLetterPattern.MatchString(p.Letter) {
 			out = append(out, map[string]string{"letter": strings.ToUpper(p.Letter), "path": p.Dest})
 		}
 	}
@@ -538,4 +553,128 @@ func vsMax64(a, b int64) int64 {
 		return a
 	}
 	return b
+}
+
+// The system drive as files (rule 212).
+
+// vsStageFolderName is the folder on this computer's system drive that
+// holds the old server's system drive until the restart swaps it in.
+const vsStageFolderName = "Moved server"
+
+// vsStageRoot is the staging root on a system drive ("C:").
+func vsStageRoot(systemDrive string) string {
+	return strings.TrimRight(systemDrive, `\`) + `\` + vsStageFolderName
+}
+
+// vsStagePath is where the old server's drive letter is staged.
+func vsStagePath(systemDrive, letter string) string {
+	return vsStageRoot(systemDrive) + `\` + strings.ToUpper(letter) + `\`
+}
+
+// vsSystemFacts is what choosing the system drive's method needs.
+type vsSystemFacts struct {
+	Used      int64 // the old system drive's data in use
+	Free      int64 // free space on this computer's system drive
+	WinRE     bool  // a recovery image this computer can start for the swap
+	BitLocker bool  // this computer's system drive is encrypted
+	FromVHD   bool  // this computer already runs from a virtual disk
+	Block     string
+}
+
+// vsSwapReserve is room left on the system drive beyond the staged copy:
+// the swap image, its boot files and this computer's own Windows while
+// both are on the drive.
+const vsSwapReserve = 4 * vsGiB
+
+// vsChooseSystemMethod picks how the system drive comes over: as files
+// whenever this computer can swap them in, because the target then needs
+// only the data in use and the moved server runs from a real volume; as a
+// virtual disk otherwise, with the reason.
+func vsChooseSystemMethod(f vsSystemFacts) (string, string) {
+	need := vsMinBytes(f.Used) + vsSwapReserve
+	switch {
+	case f.Block != "":
+		return "vhdx", f.Block
+	case f.FromVHD:
+		return "vhdx", "This computer already starts from a virtual disk, so its system drive cannot take the files."
+	case f.BitLocker:
+		return "vhdx", "This computer's system drive uses BitLocker, so the files cannot be swapped in at the restart."
+	case !f.WinRE:
+		return "vhdx", "This computer has no Windows Recovery image to start for the swap."
+	case f.Free < need:
+		return "vhdx", fmt.Sprintf("This computer's system drive has %s free; copying the files needs %s.", vsGB(f.Free), vsGB(need))
+	}
+	return "files", fmt.Sprintf("Copied as files into this computer's system drive (%s free, needs %s) and swapped in at the restart.", vsGB(f.Free), vsGB(need))
+}
+
+// vsSystemPair is the system drive's pair while it goes as files, or nil.
+func vsSystemPair(plan *vsPlan) *vsPair {
+	if plan == nil {
+		return nil
+	}
+	for i := range plan.Pairs {
+		if plan.Pairs[i].System {
+			return &plan.Pairs[i]
+		}
+	}
+	return nil
+}
+
+// vsFilesSystem: the plan copies the system drive as files.
+func vsFilesSystem(plan *vsPlan) bool {
+	p := vsSystemPair(plan)
+	return plan != nil && plan.SystemMethod == "files" && p != nil && p.Dest != ""
+}
+
+// vsLessBase takes away what the destination volume held before the old
+// system drive began staging into it, so a staged system drive counts only
+// its own copied data.
+func vsLessBase(p vsPair, used int64) int64 {
+	if !p.System || p.Base <= 0 {
+		return used
+	}
+	if used -= p.Base; used < 0 {
+		return 0
+	}
+	return used
+}
+
+// vsStagedFree is the free space for choosing the system drive's method:
+// once staging began, what the stage already holds still counts as free.
+func vsStagedFree(p *vsPair, free, used int64) int64 {
+	if p == nil || p.Base <= 0 || p.Dest == "" || used <= p.Base {
+		return free
+	}
+	return free + (used - p.Base)
+}
+
+// vsSystemDecision applies a method choice to a plan. want is "" (keep the
+// person's choice, else choose), "auto", "files" or "vhdx". It returns the
+// chosen method and a message only when the person's explicit choice cannot
+// be honoured.
+func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, string) {
+	auto, why := vsChooseSystemMethod(f)
+	switch want {
+	case "files":
+		if auto != "files" {
+			return "", why
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "files", "You chose to copy it as files. "+why, true
+	case "vhdx":
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "You chose a virtual disk.", true
+	case "":
+		if plan.SystemSet && (plan.SystemMethod == "vhdx" || (plan.SystemMethod == "files" && auto == "files")) {
+			if plan.SystemMethod == "files" {
+				plan.SystemWhy = "You chose to copy it as files. " + why
+			}
+			break
+		}
+		if plan.SystemSet && plan.SystemMethod == "files" {
+			why = "Your choice of files no longer fits: " + why
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = auto, why, false
+	default: // "auto"
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = auto, why, false
+	}
+	return plan.SystemMethod, ""
 }

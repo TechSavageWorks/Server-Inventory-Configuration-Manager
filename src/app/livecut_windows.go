@@ -147,11 +147,17 @@ func (o *lcWindowsOps) Shutdown() error {
 }
 
 func (o *lcWindowsOps) Prepared() bool {
+	if vsFilesSystem(o.plan) {
+		return sfReady(o.a.sfLoadRecord())
+	}
 	rec := o.a.bhLoadRecord()
 	return rec != nil && !rec.Removed
 }
 
 func (o *lcWindowsOps) Prepare() error {
+	if vsFilesSystem(o.plan) {
+		return o.a.sfPrepare(o.job)
+	}
 	_, copies, _, err := o.a.bhCopies()
 	if err != nil {
 		return err
@@ -192,6 +198,12 @@ func (o *lcWindowsOps) Prepare() error {
 }
 
 func (o *lcWindowsOps) Restart() error {
+	if vsFilesSystem(o.plan) {
+		if m := o.a.sfRestart(); m != nil {
+			return errors.New(m.Text())
+		}
+		return nil
+	}
 	if m := o.a.bhRestart(); m != nil {
 		return errors.New(m.Text())
 	}

@@ -17,10 +17,17 @@
 #   NewVolume makes one NTFS volume on an empty disk of this computer for an
 #            old drive, mounted in a folder with no drive letter.
 #   Undo     removes the boot entry this script added (never another entry).
+#   CheckFiles, PrepareFiles, UndoFiles (AGENTS.md rule 212): the old server's
+#            system drive was copied as files into a folder of this computer's
+#            own system drive (the stage). PrepareFiles prepares that staged
+#            Windows the same way (drivers, boot start, letters, fix-up) and
+#            adds a one-time start of Windows Recovery from this computer's own
+#            Winre.wim, which swaps the staged files into place: this
+#            computer's own files are kept in a "Before move" folder.
 # Nothing is installed or started on this computer, no service or task is
 # made and no shadow copy is touched. Windows PowerShell 3.0 compatible.
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo', 'NewVolume')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Check', 'Prepare', 'Undo', 'NewVolume', 'CheckFiles', 'PrepareFiles', 'UndoFiles')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$ImagePath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
     [Parameter(Mandatory = $true)][string]$WorkPath,
@@ -29,6 +36,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $script:Description = 'Moved server (copy)'
+$script:SwapDescription = 'Moved server (swap files)'
+$script:SwapOptions = 'Moved server (swap files) ramdisk'
 $script:OfflineFolder = 'ProgramData\Server Inventory and Migration Manager\Guest-Migration\Offline'
 $script:Bcd = Join-Path $env:SystemRoot 'System32\bcdedit.exe'
 $script:Reg = Join-Path $env:SystemRoot 'System32\reg.exe'
@@ -360,7 +369,7 @@ function Add-StartupScript([string]$Root, [hashtable]$Files) {
 # The storage drivers this computer starts with are given boot start in the
 # copy, so the copy finds its disk on this hardware. Every value is recorded
 # before it is changed.
-function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [object[]]$Letters) {
+function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [object[]]$Letters, [bool]$Vhd = $true) {
     $hiveName = 'SIMMCopy_' + [guid]::NewGuid().ToString('N')
     $hive = Join-Path $Root 'Windows\System32\config\SYSTEM'
     $r = Invoke-Native $script:Reg @('load', ('HKLM\' + $hiveName), $hive)
@@ -389,9 +398,11 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
         # Windows grows a dynamic VHDX to its full size when it boots from it unless
         # VirtualDiskExpandOnMount is 4 (Microsoft's native boot documentation).
         $fs = 'HKLM:\' + $hiveName + '\ControlSet' + $select.ToString('000') + '\Services\FsDepends\Parameters'
-        if (-not (Test-Path -LiteralPath $fs)) { New-Item -Path $fs -Force | Out-Null }
-        $expand = (Get-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -ErrorAction SilentlyContinue).VirtualDiskExpandOnMount
-        if ($null -eq $expand -or [int]$expand -ne 4) {
+        if ($Vhd -and -not (Test-Path -LiteralPath $fs)) { New-Item -Path $fs -Force | Out-Null }
+        $expand = $null
+        if ($Vhd) { $expand = (Get-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -ErrorAction SilentlyContinue).VirtualDiskExpandOnMount
+        }
+        if ($Vhd -and ($null -eq $expand -or [int]$expand -ne 4)) {
             Set-ItemProperty -LiteralPath $fs -Name VirtualDiskExpandOnMount -Value 4 -Type DWord
             $changed += [pscustomobject]@{ service = 'FsDepends\Parameters'; value = 'VirtualDiskExpandOnMount'; before = $expand }
         }
@@ -434,7 +445,7 @@ function Set-BootDrivers([string]$Root, [string[]]$Names, [string]$RecordPath, [
 
 # The mount manager names a volume by its GPT partition ID ("DMIO:ID:" and
 # the ID), or on an MBR disk by the disk signature and partition offset.
-function Get-VolumeId([string]$Path) {
+function Get-VolumeId([string]$Path, [bool]$AllowSystem = $false) {
     $part = $null
     if ($Path -match '^([A-Za-z]):\\?$') { $part = Get-Partition -DriveLetter $Matches[1] -ErrorAction SilentlyContinue }
     else {
@@ -443,7 +454,7 @@ function Get-VolumeId([string]$Path) {
     }
     if (-not $part) { throw ('No volume of this computer is at ' + $Path + '. Nothing was changed.') }
     $disk = Get-Disk -Number $part.DiskNumber
-    if ($disk.IsBoot -or $disk.IsSystem) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
+    if (-not $AllowSystem -and ($disk.IsBoot -or $disk.IsSystem)) { throw ($Path + ' is on this computer''s Windows disk, which the moved server does not keep. Nothing was changed.') }
     if ([string]$disk.PartitionStyle -eq 'GPT') {
         return [byte[]]([Text.Encoding]::ASCII.GetBytes('DMIO:ID:') + ([guid][string]$part.Guid).ToByteArray())
     }
@@ -589,6 +600,252 @@ function Invoke-Prepare {
     return $result
 }
 
+# The old server's system drive copied as files (AGENTS.md rule 212). The
+# stage is a folder of this computer's own system drive, ImagePath here.
+function Find-RecoveryImage([string]$Work) {
+    $own = Join-Path $env:SystemRoot 'System32\Recovery\Winre.wim'
+    if (Test-Path -LiteralPath $own) { return [pscustomobject]@{ Path = $own; Cleanup = $null } }
+    # Windows keeps Winre.wim in its recovery partition once recovery is set
+    # up: read it through a temporary folder, never a drive letter.
+    $info = Invoke-Native (Join-Path $env:SystemRoot 'System32\reagentc.exe') @('/info')
+    if ($info.Text -notmatch 'harddisk(\d+)\\partition(\d+)\\(\S+)') { return $null }
+    $diskNo = [int]$Matches[1]; $partNo = [int]$Matches[2]; $rel = $Matches[3]
+    $folder = Join-Path $Work ('Recovery-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    try { Add-PartitionAccessPath -DiskNumber $diskNo -PartitionNumber $partNo -AccessPath ($folder + '\') -ErrorAction Stop } catch { Remove-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue; return $null }
+    $wim = Join-Path (Join-Path $folder $rel) 'Winre.wim'
+    $cleanup = { param($f, $d, $p) try { Remove-PartitionAccessPath -DiskNumber $d -PartitionNumber $p -AccessPath ($f + '\') } catch { }; Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }.GetNewClosure()
+    if (-not (Test-Path -LiteralPath $wim)) { & $cleanup $folder $diskNo $partNo; return $null }
+    return [pscustomobject]@{ Path = $wim; Cleanup = { & $cleanup $folder $diskNo $partNo }.GetNewClosure() }
+}
+
+function Get-FilesFacts {
+    $facts = [ordered]@{ computer = [string]$env:COMPUTERNAME; windows = ''; build = 0; uefi = $false; stage = $ImagePath; volume = ''; freeBytes = [int64]0; needBytes = [int64]0; bitLocker = $false; runningFromVhd = $false; recovery = $false; stagedWindows = ''; guestDrivers = $null; blocks = @(); notes = @() }
+    $blocks = New-Object System.Collections.ArrayList
+    $notes = New-Object System.Collections.ArrayList
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $facts.windows = [string]$os.Caption
+    $facts.build = [int]$os.BuildNumber
+    $v = [Environment]::OSVersion.Version
+    if ($v.Major -lt 6 -or ($v.Major -eq 6 -and $v.Minor -lt 2)) { [void]$blocks.Add('This computer runs ' + $facts.windows + '. Swapping in the moved server needs Windows Server 2012 or later here.') }
+    $current = Get-CurrentEntry
+    $facts.uefi = ($current -match 'winload\.efi')
+    if ($current -match 'vhd=\[') { $facts.runningFromVhd = $true; [void]$blocks.Add('This computer runs from a virtual disk. Swap files from its own Windows.') }
+    $facts.volume = $env:SystemDrive
+    if (([IO.Path]::GetPathRoot($ImagePath)).TrimEnd('\') -ine $env:SystemDrive) { [void]$blocks.Add('The staged files must be on this computer''s Windows drive (' + $env:SystemDrive + ').') }
+    $vol = Get-Volume -DriveLetter $env:SystemDrive.Substring(0, 1)
+    $facts.freeBytes = [int64]$vol.SizeRemaining
+    if ([string]$vol.FileSystem -ne 'NTFS') { [void]$blocks.Add('This computer''s Windows drive is not NTFS.') }
+    try {
+        $bl = Get-CimInstance -Namespace 'root\cimv2\security\microsoftvolumeencryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $env:SystemDrive + "'") -ErrorAction Stop
+        if ($bl -and [int]$bl.ProtectionStatus -ne 0) { $facts.bitLocker = $true; [void]$blocks.Add('BitLocker protects ' + $env:SystemDrive + '. Windows Recovery could not swap the files without its recovery key: turn BitLocker off there first, or copy the system drive as a virtual disk.') }
+    } catch { }
+    $facts.guestDrivers = Get-GuestDriverFacts
+    foreach ($n in (Get-GuestDriverNotes $facts.guestDrivers)) { [void]$notes.Add($n) }
+    $rec = Find-RecoveryImage $WorkPath
+    if ($rec) { $facts.recovery = $true; if ($rec.Cleanup) { & $rec.Cleanup } } else { [void]$blocks.Add('This computer has no Windows Recovery image (Winre.wim), which swaps the files at the restart. Copy the system drive as a virtual disk instead.') }
+    $kernel = Join-Path $ImagePath 'Windows\System32\ntoskrnl.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $ImagePath 'Windows\System32\config\SYSTEM')) -or -not (Test-Path -LiteralPath $kernel)) { [void]$blocks.Add('The old server''s Windows is not in ' + $ImagePath + ' yet. Let the system drive''s copy finish first.') }
+    else {
+        $k = (Get-Item -LiteralPath $kernel).VersionInfo
+        $facts.stagedWindows = ('{0}.{1}.{2}' -f $k.FileMajorPart, $k.FileMinorPart, $k.FileBuildPart)
+        if ($k.FileMajorPart -lt 6 -or ($k.FileMajorPart -eq 6 -and $k.FileMinorPart -lt 2)) { [void]$blocks.Add('The old server runs a Windows older than Windows Server 2012, which this cannot move.') }
+    }
+    # The swap only renames on one volume: it needs room for the recovery
+    # image, the fix-up and what Windows writes on its first start.
+    $facts.needBytes = [int64]4GB
+    if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; the swap needs at least 4 GB.' -f $env:SystemDrive, ($facts.freeBytes / 1GB))) }
+    [void]$notes.Add('This computer''s own files are kept in a "Before move" folder of ' + $env:SystemDrive + ' and nothing is deleted.')
+    $facts.blocks = @($blocks)
+    $facts.notes = @($notes)
+    return $facts
+}
+
+function Get-BootSdi([bool]$Uefi) {
+    foreach ($kind in @($(if ($Uefi) { 'EFI' } else { 'PCAT' }), 'EFI', 'PCAT')) {
+        $p = Join-Path $env:SystemRoot ('Boot\DVD\' + $kind + '\boot.sdi')
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    throw 'This computer has no boot.sdi, which starting Windows Recovery from a file needs. Nothing was changed.'
+}
+
+# The swap: a copy of this computer's own Winre.wim that runs this
+# application's own signed executable in place of the recovery tools.
+function New-SwapImage([string]$Wim, [string]$Exe, [string]$SwapFolder, [string]$Marker) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $Exe
+    $mount = Join-Path $WorkPath ('SwapImage-' + [guid]::NewGuid().ToString('N'))
+    $target = Join-Path $SwapFolder 'swap.wim'
+    New-Item -ItemType Directory -Path $mount -Force | Out-Null
+    $copy = Join-Path $SwapFolder 'swap-new.wim'
+    Copy-Item -LiteralPath $Wim -Destination $copy -Force
+    Set-ItemProperty -LiteralPath $copy -Name IsReadOnly -Value $false
+    $saved = $false
+    try {
+        Mount-WindowsImage -ImagePath $copy -Index 1 -Path $mount -ErrorAction Stop | Out-Null
+        $dir = Join-Path $mount 'SIMM'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Copy-Item -LiteralPath $Exe -Destination (Join-Path $dir 'Swap.exe') -Force
+        $ini = "[LaunchApps]`r`n%SYSTEMDRIVE%\SIMM\Swap.exe, --swap-system " + $Marker + "`r`n"
+        [IO.File]::WriteAllText((Join-Path $mount 'Windows\System32\winpeshl.ini'), $ini, (New-Object Text.UTF8Encoding($false)))
+        Dismount-WindowsImage -Path $mount -Save -ErrorAction Stop | Out-Null
+        $saved = $true
+    } finally {
+        if (-not $saved) { try { Dismount-WindowsImage -Path $mount -Discard -ErrorAction SilentlyContinue | Out-Null } catch { } }
+        Remove-Item -LiteralPath $mount -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+    Move-Item -LiteralPath $copy -Destination $target
+    return [string]$sig.Status
+}
+
+function Remove-SwapEntries {
+    $r = Invoke-Native $script:Bcd @('/enum', 'all')
+    $removed = 0
+    foreach ($block in ($r.Text -split "(`r?`n){2,}")) {
+        if ($block -notmatch '(?m)^identifier\s+(\{[0-9A-Fa-f-]{36}\})') { continue }
+        $id = $Matches[1]
+        if ($block -match ('(?m)^description\s+' + [regex]::Escape($script:SwapDescription) + '( ramdisk)?\s*$')) {
+            $d = Invoke-Native $script:Bcd @('/delete', $id)
+            if ($d.Code -eq 0) { $removed++ }
+        }
+    }
+    return $removed
+}
+
+function Invoke-PrepareFiles {
+    $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; options = ''; signature = ''; error = ''; step = 'check' }
+    $facts = Get-FilesFacts
+    $result.facts = $facts
+    if (@($facts.blocks).Count -gt 0) { $result.error = (@($facts.blocks) -join ' '); return $result }
+    $in = Read-Input
+    if (-not $in -or -not $in.files) { throw 'The fix-up files were not given.' }
+    $exe = [string]$in.exe
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'This application''s program file was not found.' }
+    $marker = [string]$in.marker
+    if ($marker -notmatch '^[0-9a-f]{32}$') { throw 'The swap was not named.' }
+    $files = @{}
+    foreach ($p in $in.files.PSObject.Properties) { $files[$p.Name] = [string]$p.Value }
+    New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    $root = $ImagePath.TrimEnd('\')
+    $moved = Split-Path -Parent $root
+    $swapFolder = Join-Path $moved 'Swap'
+    New-Item -ItemType Directory -Path $swapFolder -Force | Out-Null
+    $letters = @()
+    $letters += [pscustomobject]@{ letter = 'C'; path = ($env:SystemDrive + '\'); id = (Get-VolumeId $env:SystemDrive $true) }
+    if ($in.letters) {
+        foreach ($l in @($in.letters)) {
+            if ([string]$l.letter -notmatch '^[D-Zd-z]$') { throw 'A drive letter was not valid.' }
+            $letters += [pscustomobject]@{ letter = ([string]$l.letter).ToUpper(); path = [string]$l.path; id = (Get-VolumeId ([string]$l.path)) }
+        }
+    }
+    $result.step = 'drivers'
+    Write-Log 'Copying this computer''s own drivers.'
+    $driverFolder = Join-Path $WorkPath ('Drivers-' + $stamp)
+    $result.drivers = Export-OwnDrivers $driverFolder
+    $boot = @(Get-CimInstance -ClassName Win32_SystemDriver -Filter "StartMode='Boot' AND State='Running'" | ForEach-Object { [string]$_.Name })
+    $isos = @(); $isoRoots = @(); $rec = $null
+    try {
+        foreach ($iso in @($in.driverIsos)) {
+            if (-not $iso) { continue }
+            $iso = [string]$iso
+            if ($iso -notmatch '(?i)\.iso$' -or -not (Test-Path -LiteralPath $iso -PathType Leaf)) { throw ('The driver disc image ' + $iso + ' was not found.') }
+            Mount-DiskImage -ImagePath $iso -StorageType ISO -Access ReadOnly -ErrorAction Stop | Out-Null
+            $isos += $iso
+            $letter = ''
+            for ($i = 0; $i -lt 20 -and -not $letter; $i++) { $letter = [string](Get-DiskImage -ImagePath $iso | Get-Volume).DriveLetter; if (-not $letter) { Start-Sleep -Milliseconds 500 } }
+            if (-not $letter) { throw ('Windows gave the driver disc image ' + $iso + ' no drive letter.') }
+            $isoRoots += ($letter + ':\')
+        }
+        $kernel = (Get-Item -LiteralPath (Join-Path $root 'Windows\System32\ntoskrnl.exe')).VersionInfo
+        $result.step = 'guestdrivers'
+        $guest = @(Get-MissingDevices | Where-Object { $_.virtio })
+        if ($guest.Count -gt 0) {
+            $server = $true
+            try { $server = ([string](Get-WindowsEdition -Path ($root + '\') -ErrorAction Stop).Edition -like 'Server*') } catch { }
+            $tag = Get-OsTag ([int]$kernel.FileBuildPart) $server
+            $found = Find-GuestDrivers (@(Get-DriverDiscs) + @($isoRoots)) $guest $tag $server
+            $needed = @(@($found.left) | Where-Object { $_.needed })
+            if ($needed.Count -gt 0) { throw ('No signed driver was found for ' + (@($needed | ForEach-Object { $_.name + ' (' + $_.kind + ')' }) -join ', ') + ', which the moved server needs on this computer. Attach the platform''s guest tools disc (or the virtio-win ISO) to this computer and prepare again. Nothing was changed.') }
+            foreach ($pkg in @($found.packages)) {
+                Write-Log ('Adding ' + $pkg.inf + ' for ' + (@($pkg.devices) -join ', ') + '.')
+                Add-WindowsDriver -Path ($root + '\') -Driver $pkg.inf -ErrorAction Stop | Out-Null
+                $result.guestDrivers += [ordered]@{ inf = $pkg.inf; signer = $pkg.signer; devices = @($pkg.devices) }
+            }
+        }
+        if ($result.drivers -gt 0) {
+            $result.step = 'adddrivers'
+            Write-Log ('Adding ' + $result.drivers + ' driver package(s) of this computer to the moved server.')
+            Add-WindowsDriver -Path ($root + '\') -Driver $driverFolder -Recurse -ErrorAction Stop | Out-Null
+        }
+        $result.step = 'bootdrivers'
+        $result.bootDrivers = @(Set-BootDrivers $root $boot (Join-Path $WorkPath ('Boot-Drivers-' + $stamp + '.json')) $letters $false)
+        $result.letters = @($letters | ForEach-Object { [ordered]@{ letter = $_.letter; path = $_.path } })
+        $result.step = 'stage'
+        Write-Log 'Writing the one-time fix-up into the moved server.'
+        Add-StartupScript $root $files
+        $result.step = 'recovery'
+        Write-Log 'Making the one-time swap from this computer''s Windows Recovery image.'
+        $rec = Find-RecoveryImage $WorkPath
+        if (-not $rec) { throw 'This computer has no Windows Recovery image. Nothing was changed in its boot settings.' }
+        $result.signature = New-SwapImage $rec.Path $exe $swapFolder $marker
+        Copy-Item -LiteralPath (Get-BootSdi ([bool]$facts.uefi)) -Destination (Join-Path $swapFolder 'boot.sdi') -Force
+        $swap = [ordered]@{ marker = $marker; stage = (Split-Path -Leaf $root); folder = (Split-Path -Leaf $moved); preparedAt = (Get-Date).ToUniversalTime().ToString('o'); computer = $env:COMPUTERNAME }
+        [IO.File]::WriteAllText((Join-Path $moved 'swap.json'), ($swap | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    } finally {
+        if ($rec -and $rec.Cleanup) { & $rec.Cleanup }
+        foreach ($iso in $isos) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
+        Remove-Item -LiteralPath $driverFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $result.step = 'boot'
+    Write-Log 'Adding a boot entry for the swap, used for the next start only.'
+    $backup = Join-Path $WorkPath ('BCD-before-' + $stamp)
+    $r = Invoke-Native $script:Bcd @('/export', $backup)
+    if ($r.Code -ne 0) { throw ('The boot settings could not be saved first, so nothing was changed there: ' + $r.Text) }
+    [void](Remove-SwapEntries)
+    $rel = $moved.Substring(2) + '\Swap'
+    $r = Invoke-Native $script:Bcd @('/create', '/d', $script:SwapOptions, '/device')
+    if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') { throw ('The swap''s boot settings could not be made: ' + $r.Text) }
+    $opts = $Matches[1]
+    $result.options = $opts
+    $r = Invoke-Native $script:Bcd @('/create', '/d', $script:SwapDescription, '/application', 'osloader')
+    if ($r.Code -ne 0 -or $r.Text -notmatch '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') { [void](Invoke-Native $script:Bcd @('/delete', $opts)); throw ('The swap''s boot entry could not be made: ' + $r.Text) }
+    $id = $Matches[1]
+    $result.entry = $id
+    $device = 'ramdisk=[' + $env:SystemDrive + ']' + $rel + '\swap.wim,' + $opts
+    $loader = $(if ($facts.uefi) { '\windows\system32\winload.efi' } else { '\windows\system32\winload.exe' })
+    $steps = @(
+        @('/set', $opts, 'ramdisksdidevice', ('partition=' + $env:SystemDrive)),
+        @('/set', $opts, 'ramdisksdipath', ($rel + '\boot.sdi')),
+        @('/set', $id, 'device', $device),
+        @('/set', $id, 'osdevice', $device),
+        @('/set', $id, 'path', $loader),
+        @('/set', $id, 'systemroot', '\windows'),
+        @('/set', $id, 'winpe', 'yes'),
+        @('/set', $id, 'detecthal', 'yes'),
+        @('/bootsequence', $id)
+    )
+    foreach ($bcdArgs in $steps) {
+        $r = Invoke-Native $script:Bcd $bcdArgs
+        if ($r.Code -ne 0) {
+            [void](Invoke-Native $script:Bcd @('/delete', $id)); [void](Invoke-Native $script:Bcd @('/delete', $opts))
+            throw ('The swap''s boot entry could not be set (' + ($bcdArgs -join ' ') + '): ' + $r.Text + '. It was removed again.')
+        }
+    }
+    $result.ok = $true
+    $result.step = 'done'
+    return $result
+}
+
+function Invoke-UndoFiles {
+    $result = [ordered]@{ ok = $true; removed = $false; error = '' }
+    $n = Remove-SwapEntries
+    $result.removed = ($n -gt 0)
+    $marker = Join-Path (Split-Path -Parent $ImagePath.TrimEnd('\')) 'swap.json'
+    if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    return $result
+}
+
 function Invoke-Undo {
     $result = [ordered]@{ ok = $false; removed = $false; error = '' }
     if ($EntryId -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'No boot entry was named.' }
@@ -609,6 +866,9 @@ try {
         'Prepare' { Write-Result (Invoke-Prepare) }
         'Undo' { Write-Result (Invoke-Undo) }
         'NewVolume' { Write-Result (Invoke-NewVolume) }
+        'CheckFiles' { $f = Get-FilesFacts; Write-Result ([ordered]@{ ok = $true; facts = $f }) }
+        'PrepareFiles' { Write-Result (Invoke-PrepareFiles) }
+        'UndoFiles' { Write-Result (Invoke-UndoFiles) }
     }
 } catch {
     Write-Result ([ordered]@{ ok = $false; error = $_.Exception.Message })
