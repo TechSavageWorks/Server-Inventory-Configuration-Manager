@@ -407,7 +407,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	// Source and destination are passed as robocopy arguments, never through a shell.
-	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreads)
+	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreadsFor(p))
 	command := exec.CommandContext(ctx, robocopyPath(), args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -473,6 +473,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
 		}
 		q.FailedFiles, q.Note = failed, ""
+		if ctx.Err() == nil && code >= 0 {
+			q.Slow = vsHasTransient(judged)
+		}
 		if snapTried && snap.Err == nil {
 			q.SnapFiles, q.SnapAt = vsSnapList(q.SnapFiles, inUse, snap), time.Now().UTC()
 		}
@@ -525,6 +528,7 @@ func (a *application) volSyncScheduler() {
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		due := []string{}
+		var upgrades []string
 		// Keep every drive's figures current, also between copies, so a row
 		// never shows a stale percentage while its volume fills.
 		if plan != nil && !a.volsync.running {
@@ -542,10 +546,23 @@ func (a *application) volSyncScheduler() {
 			for _, p := range plan.Pairs {
 				if vsDue(p, plan.Every, time.Now()) {
 					due = append(due, p.Letter)
+					continue
+				}
+				// A copy left from an older version still fills the volume
+				// but copies fewer files at once: end it and copy again.
+				if vsStillFilling(p, time.Now()) {
+					source := `\\` + plan.Source + `\` + p.Letter + `$`
+					if n := a.vsLeftoverThreads(source, p.Dest); vsUpgradeLeftover(p, n) {
+						upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: the copy left from before the restart copies %d files at a time; copying again at %d (only what is missing is sent).", p.Letter+":", n, vsThreadsFor(p)))
+						due = append(due, p.Letter)
+					}
 				}
 			}
 		}
 		a.volsync.mu.Unlock()
+		for _, line := range upgrades {
+			a.vmwareLog("%s", line)
+		}
 		if len(due) > 0 {
 			a.vsRunPasses(due, false)
 		}
@@ -882,15 +899,48 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 // the application did not start. Each is checked again by its command
 // line right before it is ended; nothing else is touched.
 func (a *application) vsEndLeftoverRobocopy(source, dest string) int {
+	ended := 0
+	a.vsLeftovers(source, dest, func(pid uint32, args []string) {
+		h, e := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+		if e != nil {
+			return
+		}
+		defer windows.CloseHandle(h)
+		src, dst := strings.TrimSuffix(source, `\`), strings.TrimSuffix(dest, `\`)
+		if again, e2 := processArguments(pid); e2 == nil && vsIsOurRobocopy(again, src, dst) {
+			if windows.TerminateProcess(h, 1) == nil {
+				_, _ = windows.WaitForSingleObject(h, 10000)
+				ended++
+			}
+		}
+	})
+	return ended
+}
+
+// vsLeftoverThreads is the fewest files at once any copy of this drive left
+// from before a restart copies (0 when there is none).
+func (a *application) vsLeftoverThreads(source, dest string) int {
+	fewest := 0
+	a.vsLeftovers(source, dest, func(_ uint32, args []string) {
+		if n := vsArgsThreads(args); fewest == 0 || n < fewest {
+			fewest = n
+		}
+	})
+	return fewest
+}
+
+// vsLeftovers calls found for each robocopy whose command line copies
+// exactly this source share into this destination and that this run of
+// the application did not start. It only reads.
+func (a *application) vsLeftovers(source, dest string, found func(pid uint32, args []string)) {
 	snapshot, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return 0
+		return
 	}
 	defer syscall.CloseHandle(snapshot)
 	self := uint32(os.Getpid())
 	src := strings.TrimSuffix(source, `\`)
 	dst := strings.TrimSuffix(dest, `\`)
-	ended := 0
 	entry := syscall.ProcessEntry32{Size: uint32(unsafe.Sizeof(syscall.ProcessEntry32{}))}
 	for err = syscall.Process32First(snapshot, &entry); err == nil; err = syscall.Process32Next(snapshot, &entry) {
 		if !strings.EqualFold(syscall.UTF16ToString(entry.ExeFile[:]), "robocopy.exe") || entry.ParentProcessID == self {
@@ -900,17 +950,6 @@ func (a *application) vsEndLeftoverRobocopy(source, dest string) int {
 		if e != nil || !vsIsOurRobocopy(args, src, dst) {
 			continue
 		}
-		h, e := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, entry.ProcessID)
-		if e != nil {
-			continue
-		}
-		if again, e2 := processArguments(entry.ProcessID); e2 == nil && vsIsOurRobocopy(again, src, dst) {
-			if windows.TerminateProcess(h, 1) == nil {
-				_, _ = windows.WaitForSingleObject(h, 10000)
-				ended++
-			}
-		}
-		windows.CloseHandle(h)
+		found(entry.ProcessID, args)
 	}
-	return ended
 }

@@ -769,6 +769,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .pg-banner{display:flex;align-items:center;gap:calc(10*var(--sp));flex-wrap:wrap;margin:0 0 calc(8*var(--sp));padding:calc(8*var(--sp)) calc(12*var(--sp));border:1px solid #e3c27a;border-left:4px solid #c98a12;border-radius:6px;background:#fff8e8;color:#5a4108;font-size:max(10.5px,calc(13*var(--fz)))}.pg-banner span{flex:1 1 320px;min-width:0}.pg-banner.hidden{display:none}.pg-holds{display:grid;gap:calc(4*var(--sp));margin-top:calc(6*var(--sp))}.pg-hold{padding:calc(6*var(--sp)) calc(8*var(--sp));border-radius:5px;background:#fff8e8;border:1px solid #ecd49b;font-size:max(10.5px,calc(12.5*var(--fz)))}.pg-hold.pg-stopped{background:#fdeeee;border-color:#e8b4b4}.pg-hold.pg-slot{background:#eef4fc;border-color:#c5d7ef}.mp-held{color:#7a5608}
 .rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
 #vmFailover{margin-top:calc(12*var(--sp))}
+.bw-host:empty{display:none}.bw-panel{margin:var(--s1) 0;border:1px solid #dbe3ed;border-radius:8px;background:#fff}.bw-panel>summary{cursor:pointer;display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;padding:var(--s1) var(--s2);list-style:none}.bw-panel>summary::-webkit-details-marker{display:none}.bw-title{font-weight:650}.bw-mini{width:90px;flex:none}.bw-link{color:#5b6b7f}.bw-body{padding:0 var(--s2) var(--s2)}.bw-spark{display:block;width:100%;max-width:520px;height:40px;border:1px solid #dbe3ed;border-radius:6px;background:#f7f9fc}.bw-spark .bw-in{stroke:#1f6fd1;stroke-width:1.5}.bw-spark .bw-out{stroke:#2a9d6f;stroke-width:1.5}.bw-keys{display:flex;gap:var(--s2);color:#5b6b7f;font-size:max(10.5px,calc(12*var(--fz)));margin:2px 0}.bw-keys .bw-ki::before,.bw-keys .bw-ko::before{content:"";display:inline-block;width:10px;height:2px;margin-right:4px;vertical-align:middle;background:#1f6fd1}.bw-keys .bw-ko::before{background:#2a9d6f}.bw-list{list-style:none;margin:var(--s1) 0 0;padding:0;max-width:520px}.bw-list li{display:flex;gap:var(--s2);padding:2px 0;border-top:1px solid #eef2f7}.bw-list li span:last-child{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rp-log{max-height:180px;overflow:auto;margin:calc(8*var(--sp)) 0 0;padding:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc;font:11px/1.45 Consolas,monospace;color:#23334b;white-space:pre-wrap;overflow-wrap:anywhere}
 .rp-find{margin:0 0 var(--s3);padding-bottom:var(--s2);border-bottom:1px solid #e3e8f0}.rp-find h5{margin:0 0 var(--s1);font-size:max(10.5px,calc(13*var(--fz)));color:#23334b}.rp-find .migrate-row{align-items:flex-end}.rp-find-host{flex:1 1 16em;min-width:0}.rp-find-table{margin-top:var(--s2)}
 .rp-manual{margin-top:calc(12*var(--sp));border-top:1px solid #e3e8f0;padding-top:calc(8*var(--sp))}.rp-manual summary{cursor:pointer;font-weight:650;color:#23334b}
@@ -1268,7 +1269,7 @@ body{background:#f3f5f9;color:#1b2333}
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.36. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.37. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -2287,6 +2288,7 @@ body{background:#f3f5f9;color:#1b2333}
             <div class="cp-banner hidden" data-cp-banner="mp" role="status"></div>
             <div class="dock-top" id="mpDock" aria-label="Plan summary and actions">
               <div class="mp-summary" id="mpSummary" aria-label="Plan summary"></div>
+              <div class="bw-host" id="mpBwBox" data-bw="mp"></div>
               <div class="dock-row"><button class="secondary-button" id="mpSyncAll" type="button">Sync all now</button><button class="secondary-button" id="mpPause" type="button">Pause</button><button class="secondary-button" id="mpEdit" type="button">Change settings</button><button class="secondary-button" id="mpCustomer" type="button" title="Label this plan with the customer or site it belongs to">Customer or site&hellip;</button><button class="secondary-button" id="mpDelete" type="button">Delete plan</button><button class="secondary-button mp-gobar hidden" id="mpGoBar" type="button" aria-haspopup="dialog" aria-label="Ready to cut over? Open each wave's checks"><span id="mpGoTitle">Ready to cut over?</span><span class="mp-gopills" id="mpGoPills"></span></button></div>
             </div>
             <div class="mp-filter-bar hidden" id="mpFilterBar"></div>
@@ -2537,6 +2539,7 @@ body{background:#f3f5f9;color:#1b2333}
           <div class="cp-banner hidden" data-cp-banner="as" role="status"></div>
           <div class="dock-top" id="asDock" aria-label="Summary and filters">
             <div class="as-summary" id="asSummary" aria-label="Server summary"></div>
+            <div class="bw-host" id="asBwBox" data-bw="as"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
             <div class="as-toolbar">
               <input id="asSearch" type="search" placeholder="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
@@ -2757,7 +2760,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <div class="restore-alert warning hidden" id="rpDetailsAdvice" role="status"></div>
             <dl class="vm-kv" id="rpDetailsFacts"></dl>
             <table class="vm-table rp-disk-table"><thead><tr><th scope="col">Disk</th><th scope="col">Goes to</th><th scope="col">Size</th><th scope="col">This round</th><th scope="col">Speed</th><th scope="col">Time left</th><th scope="col">Verified</th></tr></thead><tbody id="rpDetailsDisks"></tbody></table>
-            <div class="hidden" id="rpLiveBox"><div class="rp-subhead">Drives copied as files</div><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="rpLiveDrives"></tbody></table></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
+            <div class="bw-host" id="rpBwBox" data-bw="rp"></div><div class="hidden" id="rpLiveBox"><div class="rp-subhead">Drives copied as files</div><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="rpLiveDrives"></tbody></table></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpEdit" type="button">Change</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <p class="vm-note hidden" id="rpButtonsReason"></p>
             <div class="hidden" id="ttSection">
@@ -2811,7 +2814,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.36</strong> · Collector <strong>v3.5.36</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.37</strong> · Collector <strong>v3.5.37</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
@@ -3106,8 +3109,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.36 · Collector v3.5.36</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.36.</div></div>
+    <div class="about-versions">Interface v3.5.37 · Collector v3.5.37</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.37.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -14661,7 +14664,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     });
     var paused=st.state==='paused',done=st.state==='cut-over';
     byId('rpPause').textContent=paused?'Resume':'Pause';
-    renderTt();renderRpLive();
+    renderTt();renderRpLive();renderRpBw();
   }
   // Test failover on HyperCore, Nutanix and Proxmox (receiver media jobs).
   var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='';
@@ -14784,6 +14787,42 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       li.appendChild(el('span','',' '+st.title+(st.detail?': '+st.detail:'')));list.appendChild(li);});
       if(cv.error&&!cv.running){list.appendChild(el('li','vm-note xfer-error','Cut over stopped: '+cv.error+' Fix it and choose Cut over again: done steps are skipped.'));}}
   }
+  // Network now (rule 210), one shared panel for every list that moves data
+  // (Replicate servers' job details, All jobs and servers, Migration plans):
+  // Windows' adapter counters on the computer running the console, the total
+  // against the link with a short history, and what each transfer moves now.
+  var bw={poll:0,view:null,meters:{},missing:false,err:''};
+  function bwBits(n){n=Number(n)||0;var u=['bit/s','Kbit/s','Mbit/s','Gbit/s'],i=0;while(n>=1000&&i<u.length-1){n=n/1000;i++;}return (i===0?String(Math.round(n)):(n>=100?n.toFixed(0):n.toFixed(1)))+' '+u[i];}
+  function bwRate(key,bytes){var m=bw.meters[key],now=Date.now();bytes=Number(bytes)||0;if(!m||bytes<m.b){bw.meters[key]={t:now,b:bytes,rate:0};return 0;}if(now-m.t>=1500){var r=Math.max(0,(bytes-m.b)/((now-m.t)/1000));m.rate=m.rate?0.6*m.rate+0.4*r:r;m.t=now;m.b=bytes;}return m.rate;}
+  function bwLoad(){request('GET','/api/netuse',null,function(err,data){if(err){bw.missing=/404|not found/i.test(String(err));bw.err=String(err);}else{bw.missing=false;bw.err='';bw.view=data||{};}bwRenderAll();});}
+  // bwRows lists the transfers a panel shows: [name, bits a second].
+  function bwRows(kind){var rows=[];
+    if(kind==='rp'){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var st=j.status||{},spec=j.spec||{},running=st.state==='syncing'||st.state==='cutting-over';
+      vmArr(st.disks).forEach(function(d){rows.push([d.source+' to '+(d.target||'the receiver'),running?bwRate('rp|'+spec.id+'|'+d.source,d.sent)*8:0]);});
+      var pl=rpLivePlan();if(pl){vmArr(pl.pairs).forEach(function(p){rows.push([p.letter+': files to '+(p.dest||'this computer'),p.state==='running'?(Number(p.rate)||0)*8:0]);});}return rows;}
+    if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
+    if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&(Number(l.bytesPerSecond)||Number(l.verifyBytesPerSecond))||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
+    return null;}
+  function bwBuild(host){var d=document.createElement('details');d.className='bw-panel';keepOpen(d,'bw:'+host.getAttribute('data-bw'),host.getAttribute('data-bw')==='rp');
+    var sm=document.createElement('summary');sm.appendChild(el('span','bw-title','Network now'));sm.appendChild(el('span','bw-total','Reading\u2026'));var mini=el('div','dp-bar bw-mini');mini.appendChild(el('span',''));sm.appendChild(mini);sm.appendChild(el('span','bw-link',''));d.appendChild(sm);
+    var body=el('div','bw-body'),ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('class','bw-spark');svg.setAttribute('viewBox','0 0 300 40');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('role','img');svg.setAttribute('aria-label','Network use over the last few minutes');
+    ['bw-in','bw-out'].forEach(function(c){var pl=document.createElementNS(ns,'polyline');pl.setAttribute('class',c);pl.setAttribute('fill','none');svg.appendChild(pl);});body.appendChild(svg);
+    var keys=el('div','bw-keys');keys.appendChild(el('span','bw-ki','In'));keys.appendChild(el('span','bw-ko','Out'));keys.appendChild(el('span','','last few minutes'));body.appendChild(keys);
+    body.appendChild(el('ul','bw-list'));body.appendChild(el('div','vm-note bw-note',''));d.appendChild(body);host.appendChild(d);return d;}
+  function bwRender(host){var rows=bwRows(host.getAttribute('data-bw'));if(!rows||bw.missing){host.textContent='';return;}
+    var d=host.firstChild||bwBuild(host),v=bw.view||{},link=Number(v.linkBits)||0,inB=Number(v.inBits)||0,outB=Number(v.outBits)||0,pct=link?Math.min(100,Math.round(100*Math.max(inB,outB)/link)):0;
+    d.querySelector('.bw-total').textContent=bw.view?'In '+bwBits(inB)+' \u00b7 Out '+bwBits(outB):(bw.err?'Could not read the network':'Reading\u2026');
+    d.querySelector('.bw-link').textContent=link?pct+'% of '+bwBits(link):'';d.querySelector('.bw-mini span').style.width=pct+'%';
+    var h=vmArr(v.history),max=link||1;h.forEach(function(p){max=Math.max(max,p.inBits||0,p.outBits||0);});
+    var pts=function(k){return h.map(function(p,i){return (h.length<2?0:Math.round(300*i/(h.length-1)))+','+(39-Math.round(37*(Number(p[k])||0)/max));}).join(' ');};
+    d.querySelector('.bw-in').setAttribute('points',pts('inBits'));d.querySelector('.bw-out').setAttribute('points',pts('outBits'));
+    var list=d.querySelector('.bw-list');list.textContent='';
+    if(!rows.length){list.appendChild(el('li','bw-none','Nothing is moving data right now.'));}
+    rows.forEach(function(r){var li=el('li');li.setAttribute('data-bw-row','');li.appendChild(el('span','',r[0]));li.appendChild(el('span','',r[1]>0?bwBits(r[1])+(link?' ('+Math.min(100,Math.round(100*r[1]/link))+'%)':''):'Idle'));list.appendChild(li);});
+    var a=vmArr(v.adapters);d.querySelector('.bw-note').textContent=v.error?'The counters could not be read: '+v.error:(a.length>1?'Adding up '+a.length+' network adapters; the busiest is '+a[0].name+'.':'');}
+  function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){bwRender(hs[i]);}}}
+  function renderRpBw(){bwRender(byId('rpBwBox'));}
+  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
   function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
     var b=e.target.closest('button,a,input,select,textarea,summary,label');
