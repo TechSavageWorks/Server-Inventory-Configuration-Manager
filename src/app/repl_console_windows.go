@@ -496,7 +496,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		keep := hosts[:0]
 		a.mu.Lock()
 		for _, host := range hosts {
-			row, ok := replAgentForHost(rows, host)
+			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
 			if !ok || !replAgentCopying(row) {
 				keep = append(keep, host)
 				continue

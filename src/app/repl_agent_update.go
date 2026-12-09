@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"strings"
 	"time"
@@ -55,31 +56,66 @@ func replAgentCopying(row replAgentRow) bool {
 }
 
 // replAgentForHost finds the agent row a typed server name or address
-// names (full name, short name or address, any case).
-func replAgentForHost(rows []replAgentRow, host string) (replAgentRow, bool) {
+// names (address, full name or short name, any case). Customers' servers
+// share short names such as DC01, so a name match is taken only when the
+// domains do not differ and, when more than one agent has that name, the
+// typed name resolves to an address the agent's address resolves to too
+// (as pairing does, replSameAgentHost).
+func replAgentForHost(ctx context.Context, rows []replAgentRow, host string, lookup func(context.Context, string) ([]string, error)) (replAgentRow, bool) {
 	want := strings.ToLower(strings.TrimSpace(host))
 	if want == "" {
 		return replAgentRow{}, false
 	}
-	short := func(name string) string {
-		name = strings.ToLower(name)
+	split := func(name string) (string, string) {
+		name = strings.ToLower(strings.TrimSpace(name))
 		if net.ParseIP(name) != nil {
-			return name
+			return name, ""
 		}
 		if dot := strings.IndexByte(name, '.'); dot > 0 {
-			return name[:dot]
+			return name[:dot], name[dot+1:]
 		}
-		return name
+		return name, ""
 	}
 	for _, row := range rows {
-		if strings.EqualFold(replAgentHost(row.Address), want) || strings.EqualFold(row.Name, want) {
+		if strings.EqualFold(replAgentHost(row.Address), want) {
 			return row, true
 		}
 	}
+	if net.ParseIP(want) != nil {
+		return replAgentRow{}, false
+	}
+	wantShort, wantDomain := split(want)
+	var found []replAgentRow
 	for _, row := range rows {
-		if short(replAgentHost(row.Address)) == short(want) || short(row.Name) == short(want) {
-			return row, true
+		matched := false
+		for _, name := range []string{replAgentHost(row.Address), row.Name} {
+			short, domain := split(name)
+			if short != wantShort || net.ParseIP(short) != nil {
+				continue
+			}
+			if domain != "" && wantDomain != "" && domain != wantDomain {
+				continue
+			}
+			matched = true
 		}
+		if matched {
+			found = append(found, row)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], true
+	}
+	if lookup == nil {
+		return replAgentRow{}, false
+	}
+	var confirmed []replAgentRow
+	for _, row := range found {
+		if replSameAgentHost(ctx, row.Address, want, lookup) {
+			confirmed = append(confirmed, row)
+		}
+	}
+	if len(confirmed) == 1 {
+		return confirmed[0], true
 	}
 	return replAgentRow{}, false
 }

@@ -110,15 +110,35 @@ func TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound(t *testing.T) {
 	other.Live.Reachable = true
 	rows := []replAgentRow{copying, other}
 	for _, host := range []string{"pcrodbrocnew.example.com", "PCRODBROCNEW", "pcrodbrocnew"} {
-		if row, ok := replAgentForHost(rows, host); !ok || row.ID != "a1" {
+		if row, ok := replAgentForHost(context.Background(), rows, host, nil); !ok || row.ID != "a1" {
 			t.Fatalf("%s did not find its agent", host)
 		}
 	}
-	if row, ok := replAgentForHost(rows, "192.0.2.10"); !ok || row.ID != "a2" {
+	if row, ok := replAgentForHost(context.Background(), rows, "192.0.2.10", nil); !ok || row.ID != "a2" {
 		t.Fatal("an address did not find its agent")
 	}
-	if _, ok := replAgentForHost(rows, "192.0.2"); ok {
+	if _, ok := replAgentForHost(context.Background(), rows, "192.0.2", nil); ok {
 		t.Fatal("part of an address matched an agent")
+	}
+	// Two customers' DC01: a name alone never picks one of them.
+	a := replAgentRow{ID: "dcA", Name: "DC01", Address: "10.1.0.4:44390"}
+	b := replAgentRow{ID: "dcB", Name: "DC01", Address: "10.2.0.4:44390"}
+	two := []replAgentRow{a, b}
+	lookup := func(_ context.Context, host string) ([]string, error) {
+		if host == "dc01.customer-b.local" {
+			return []string{"10.2.0.4"}, nil
+		}
+		return nil, errors.New("not found")
+	}
+	if row, ok := replAgentForHost(context.Background(), two, "dc01.customer-b.local", lookup); !ok || row.ID != "dcB" {
+		t.Fatal("the typed name did not find the agent at its own address")
+	}
+	if _, ok := replAgentForHost(context.Background(), two, "DC01", lookup); ok {
+		t.Fatal("a short name shared by two agents picked one")
+	}
+	full := []replAgentRow{{ID: "x", Address: "dc01.customer-a.local:44390"}}
+	if _, ok := replAgentForHost(context.Background(), full, "dc01.customer-b.local", nil); ok {
+		t.Fatal("a name in another domain matched")
 	}
 	if !replAgentCopying(copying) || replAgentCopying(other) {
 		t.Fatal("copying was judged wrong")
