@@ -234,3 +234,34 @@ func replSignInIsLocal(domain, computer string) bool {
 	domain, computer = strings.TrimSpace(domain), strings.TrimSpace(computer)
 	return domain != "" && strings.EqualFold(domain, computer)
 }
+
+// replAgentKeyRefused reports an agent that answers its port but no longer
+// takes this console's key: it was paired from another console or
+// reinstalled (rule 202).
+func replAgentKeyRefused(row replAgentRow) bool {
+	return !row.Live.Reachable && strings.Contains(strings.ToLower(row.Live.Error), "agent key")
+}
+
+// replAgentRepairEvery is how often the console tries by itself to pair
+// again an agent that refuses its key.
+const replAgentRepairEvery = 30 * time.Minute
+
+// replAgentRepairNext picks an agent that refuses this console's key and
+// that this console may pair again by itself (James, 2026-12-09: pairing
+// must heal itself): the agent whose server the drive copies read, or an
+// agent this console has jobs with. A Linux agent needs its SSH account.
+func replAgentRepairNext(rows []replAgentRow, held string, state *replAgentUpdateState, now time.Time) (replAgentRow, bool) {
+	for _, row := range rows {
+		if !replAgentKeyRefused(row) || strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
+			continue
+		}
+		if row.ID != held && len(row.Live.Jobs) == 0 {
+			continue
+		}
+		if at, ok := state.Tried[row.ID+"|repair"]; ok && now.Sub(at) < replAgentRepairEvery {
+			continue
+		}
+		return row, true
+	}
+	return replAgentRow{}, false
+}

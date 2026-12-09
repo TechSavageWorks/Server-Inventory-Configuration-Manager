@@ -159,3 +159,26 @@ func TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound(t *testing.T) {
 		t.Fatal("an update ran for an agent that does not answer")
 	}
 }
+
+func TestAgentThatRefusesTheKeyIsPairedAgainByItself(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	refused := replAgentLive{Reachable: false, Error: "the agent key is wrong"}
+	rows := []replAgentRow{
+		{ID: "lin", OS: "Linux", Live: refused},
+		{ID: "idle", Live: refused},
+		{ID: "ok", Live: replAgentLive{Reachable: true}},
+		{ID: "held", Live: refused},
+	}
+	state := &replAgentUpdateState{Tried: map[string]time.Time{}}
+	got, ok := replAgentRepairNext(rows, "held", state, now)
+	if !ok || got.ID != "held" {
+		t.Fatalf("want held, got %q %v", got.ID, ok)
+	}
+	state.Tried["held|repair"] = now
+	if _, ok := replAgentRepairNext(rows, "held", state, now.Add(time.Minute)); ok {
+		t.Fatal("repaired again within the retry time")
+	}
+	if got, ok := replAgentRepairNext(rows, "held", state, now.Add(replAgentRepairEvery+time.Second)); !ok || got.ID != "held" {
+		t.Fatalf("want held after retry time, got %q %v", got.ID, ok)
+	}
+}

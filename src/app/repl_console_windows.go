@@ -371,11 +371,17 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if !a.requireAuthorization(response, request) {
 		return
 	}
+	// The account the drive copies hold, name only: Pair again and Update
+	// agent use it on a local sign-in without asking (never the password).
+	heldAgent, heldUser, _ := a.vsHeldAccount()
 	a.mu.Lock()
 	console := a.replConsoleLocked()
 	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked(), "agentUpdates": a.repl.update}
 	if !a.repl.refreshed.IsZero() {
 		state["refreshed"] = a.repl.refreshed.UTC()
+	}
+	if heldUser != "" {
+		state["heldAccount"] = map[string]string{"agent": heldAgent, "user": heldUser}
 	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
@@ -497,6 +503,27 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	// Restarting an agent ends the round it copies, so a Windows agent
 	// whose job copies now is updated once that round ends (James,
 	// 2026-12-09), unless the request asks for now.
+	// On a local sign-in (a workgroup target running the console), a
+	// server whose drive copies hold its domain account is reached with
+	// that account, so Pair again and Update agent ask for nothing
+	// (James, 2026-12-09).
+	accounts := map[string][2]string{}
+	if !linux && user == "" && replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME")) {
+		if heldAgent, heldUser, heldPassword := a.vsHeldAccount(); heldUser != "" {
+			rows, _ := console.Rows()
+			for _, host := range hosts {
+				if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && row.ID == heldAgent {
+					accounts[host] = [2]string{heldUser, heldPassword}
+				}
+			}
+		}
+	}
+	accountFor := func(host string) (string, string) {
+		if held, ok := accounts[host]; ok {
+			return held[0], held[1]
+		}
+		return user, password
+	}
 	deferred := []string{}
 	if !linux && !input.Now {
 		rows, _ := console.Rows()
@@ -511,7 +538,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			if a.repl.update.Waiting == nil {
 				a.repl.update.Waiting = map[string]replDeferredUpdate{}
 			}
-			a.repl.update.Waiting[row.ID] = replDeferredUpdate{Host: host, User: user, Password: password, Port: port, At: time.Now().UTC()}
+			hu, hp := accountFor(host)
+			a.repl.update.Waiting[row.ID] = replDeferredUpdate{Host: host, User: hu, Password: hp, Port: port, At: time.Now().UTC()}
 			deferred = append(deferred, host)
 		}
 		if len(deferred) > 0 {
@@ -555,7 +583,11 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			if linux {
 				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
 			} else {
-				err = a.replPushOne(ctx, host, user, password, port, a.replLog)
+				hu, hp := accountFor(host)
+				if _, held := accounts[host]; held {
+					a.replLog(host + ": using " + hu + ", the account its drive copies use.")
+				}
+				err = a.replPushOne(ctx, host, hu, hp, port, a.replLog)
 			}
 			result := replPushResult{Host: host, OK: err == nil}
 			if err != nil {

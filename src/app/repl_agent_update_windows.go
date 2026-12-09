@@ -32,6 +32,34 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.replRunUpdate(id, wait.Host, wait.User, wait.Password, wait.Port, "the round ended, so the update you asked for runs now")
 		return
 	}
+	// An agent that refuses this console's key is paired again by itself
+	// (James, 2026-12-09: pairing must heal itself), with the account its
+	// drive copies hold on a local sign-in, else with this sign-in.
+	if row, ok := replAgentRepairNext(rows, heldAgent, &a.repl.update, time.Now()); ok {
+		local := replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))
+		user, password := "", ""
+		if local && heldAgent == row.ID {
+			user, password = heldUser, heldPassword
+		}
+		a.repl.update.Tried[row.ID+"|repair"] = time.Now()
+		if local && user == "" {
+			a.mu.Unlock()
+		} else {
+			a.repl.serial++
+			a.mu.Unlock()
+			who := "your sign-in"
+			if user != "" {
+				who = user + ", the account its drive copies use"
+			}
+			a.replRunUpdate(row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent no longer takes this console's key; pairing it again with %s", who))
+			return
+		}
+		a.mu.Lock()
+		if a.repl.pushing || a.closing {
+			a.mu.Unlock()
+			return
+		}
+	}
 	row, ok := replAgentUpdateNext(rows, appVersion, &a.repl.update, time.Now())
 	if !ok {
 		a.mu.Unlock()
