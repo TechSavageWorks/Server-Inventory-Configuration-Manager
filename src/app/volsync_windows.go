@@ -405,7 +405,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note = "running", kind, "", nil, false, ""
-		q.StartedAt, q.Rate = time.Now().UTC(), 0
+		q.StartedAt, q.Rate, q.SnapNow = time.Now().UTC(), 0, nil
 		if used, total, ok := vsSpace(p.Dest); ok {
 			vsSample(q, used, total, time.Now().UTC())
 		}
@@ -447,7 +447,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
 	err := command.Run()
-	close(done)
+	// The sampler keeps running through the retry and the shadow copy of
+	// in-use files, so the row follows the drive filling until the pass ends.
+	defer func() {
+		select {
+		case <-done:
+		default:
+			close(done)
+		}
+	}()
 	code := -1 // a robocopy that never started is a failure, never a pass
 	if command.ProcessState != nil {
 		code = command.ProcessState.ExitCode()
@@ -489,10 +497,18 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		} else {
 			snapTried = true
-			a.vsSetPair(p.Letter, func(q *vsPair) { q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want)) })
+			started := time.Now().UTC()
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want))
+				q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
+			})
 			a.vmwareLog("Data drives: %s: copying %d file(s) in use from a shadow copy on the old server.", p.Letter+":", len(want))
-			snap = vsSnapCopy(ctx, reader, p.Letter, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
+			snap = vsSnapCopyProgress(ctx, reader, p.Letter, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
 				a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
+			}, func(at vsSnapProgress) {
+				a.vsSetPair(p.Letter, func(q *vsPair) {
+					q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, StartedAt: started}
+				})
 			})
 			if snap.Err != nil {
 				snapWhy = snap.Err.Error()
@@ -501,9 +517,14 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}
 	covered := snapTried && vsSnapCovered(inUse, snap)
+	select {
+	case <-done:
+	default:
+		close(done)
+	}
 	used, total, _ := vsSpace(p.Dest)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.DestUsed, q.DestTotal, q.Rate = used, total, 0
+		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		q.LastPass, q.LastFinal = time.Now().UTC(), final
 		if summary.Found {
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
