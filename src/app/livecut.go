@@ -119,6 +119,23 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	return nil
 }
 
+// BeginFailover starts a failover's record (rule 215): the old server
+// stopped answering, so there is no cutover round and no last drive copy;
+// this computer starts from the copy as it is.
+func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view != nil && r.view.Running {
+		return errors.New("the cutover is running now")
+	}
+	steps := []lcStep{{ID: "prepare", Title: "Prepare this computer to start as the old server from its last copy (drivers, IP settings, drive letters)"}}
+	if restart {
+		steps = append(steps, lcStep{ID: "restart", Title: "Restart this computer into it"})
+	}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: steps, Started: now}
+	return nil
+}
+
 func (r *lcRunner) set(id, state, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

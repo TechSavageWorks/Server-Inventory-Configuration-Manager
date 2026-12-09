@@ -280,8 +280,17 @@ function seedRepl(){var t=now();
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
 function stripJob(j){var o={};for(var k in j){if(k[0]!=='_'){o[k]=j[k];}}return o;}
-function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.summary=replSummary();return v;}
+function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.summary=replSummary();v.monitors=rmDemoViews();return v;}
 function agentById(id){return REPL.agents.filter(function(a){return a.id===id;})[0];}
+var RMSET={};
+function rmDemoView(a,j){var k=a.id+'|'+j.spec.id,s=RMSET[k]||{agent:a.id,job:j.spec.id,mode:'oneclick',beatSeconds:30,missed:10};var st=j.status||{},seeded=!!(st.initialCopyAt||st.recoveryPoint),cut=st.state==='cut-over';
+ var v={settings:s,status:{agent:a.id,job:j.spec.id,state:s.mode==='off'||cut?'off':'watching',lastBeat:iso(),lastCheck:iso(),detail:'The server answers.'},kind:'hyperv',ready:seeded&&!cut,why:cut?'The job is cut over; nothing is watched after a cutover.':(seeded?'':'The first copy has not finished yet, so there is nothing to fail over to.'),canFailNow:false,failNowWhy:'The server answers, so a failover now would give two servers one name and address.'};
+ v.short=v.status.state==='off'?'':(s.mode==='auto'?'Watched, fails over by itself':'Watched');v.summary=v.status.state==='off'?'Not watched.':'Checked every '+s.beatSeconds+' s; down after '+s.missed+' missed checks. The server answers.';return v;}
+function rmDemoViews(){var m={};REPL.agents.forEach(function(a){(a.live&&a.live.jobs||[]).forEach(function(j){m[a.id+'|'+j.spec.id]=rmDemoView(a,j);});});return m;}
+on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return ok({monitors:rmDemoViews()});}var a=agentById(d.agent),j=a&&(a.live.jobs||[]).filter(function(x){return x.spec.id===d.job;})[0];if(!j){return bad('That job is not in the console.');}
+ if(d.action==='failover'){return bad('The server answers, so a failover now would give two servers one name and address.');}
+ if(d.action==='save'){var s=d.settings||{};RMSET[a.id+'|'+j.spec.id]={agent:a.id,job:j.spec.id,mode:s.mode||'oneclick',beatSeconds:+s.beatSeconds||30,missed:+s.missed||10,witness:s.witness||'',vmName:s.vmName||'',switch:s.switch||'',vlan:+s.vlan||0,cluster:!!s.cluster,noStart:!!s.noStart,restart:!!s.restart};}
+ return ok({monitor:rmDemoView(a,j)});});
 on('/api/repl/state',function(){return J(200,replView());});
 on('/api/repl/local',function(){return ok({selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});});
 on('/api/repl/runbook',function(){return ok({path:'D:\\Reports\\Replication-Runbook.html',docx:'D:\\Reports\\Replication-Runbook.docx'});});

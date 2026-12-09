@@ -89,6 +89,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Now: time.Now()}
 	if console != nil {
 		in.Agents, _ = console.Rows()
+		in.Monitors = a.rmViews(in.Agents)
 	}
 	if runner != nil {
 		in.Plans, _, _ = runner.View()

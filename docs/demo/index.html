@@ -2784,6 +2784,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
               <div class="migrate-inline-status" id="ttStatus" role="status" aria-live="polite"></div>
               <pre class="rp-log hidden" id="ttLog"></pre>
             </div>
+            <div class="rp-subhead">Failover monitoring</div>
+            <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div>
             <div class="rp-subhead">Cut over</div>
             <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
@@ -2804,6 +2807,31 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <div class="fv-why" id="rpCutWhy"></div>
             <div class="migrate-inline-status" id="rpCutStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="rpCutover" type="button">Cut over now</button><button class="secondary-button" id="rpSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="rpFinishByHand" type="button" title="Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes.">Finish cutover by hand</button><button class="secondary-button" id="rpCutCancel" type="button">Cancel</button></div>
+          </div></dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="rmForm" aria-labelledby="rmFormTitle">
+            <div class="shortcuts-head"><h2 id="rmFormTitle">Failover monitoring</h2><button class="secondary-button" id="rmFormClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help">This computer checks the server on a steady beat while the application is open. When it stops answering for long enough, and this computer still reaches the rest of the network, the server counts as down.</p>
+            <label class="vm-field">When the server is down<select id="rmMode"><option value="off">Do nothing (not watched)</option><option value="alert">Alert me only</option><option value="oneclick">Alert me and offer Fail over now</option><option value="auto">Fail over by itself</option></select></label>
+            <div class="set-grid set-grid-3">
+              <label class="vm-field">Check every (seconds)<input id="rmBeat" type="text" inputmode="numeric" maxlength="3"></label>
+              <label class="vm-field">Down after this many missed checks<input id="rmMissed" type="text" inputmode="numeric" maxlength="3"></label>
+              <label class="vm-field">Second check (optional)<input id="rmWitness" type="text" spellcheck="false" autocomplete="off" placeholder="gateway or another server"></label>
+            </div>
+            <p class="vm-note" id="rmDownText"></p>
+            <div id="rmHvBox">
+              <div class="rp-subhead">The VM made from the copies</div>
+              <div class="set-grid set-grid-3">
+                <label class="vm-field">Name<input id="rmVMName" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="vm-field">Virtual switch (empty: the only external one)<input id="rmSwitch" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="vm-field">VLAN (0 for none)<input id="rmVLAN" type="text" inputmode="numeric" maxlength="4"></label>
+              </div>
+              <label class="vm-check"><input id="rmStart" type="checkbox" checked><span>Start it once it is made</span></label>
+              <label class="vm-check"><input id="rmCluster" type="checkbox"><span>Make it highly available in this host's cluster</span></label>
+            </div>
+            <div id="rmHereBox"><label class="vm-check"><input id="rmRestart" type="checkbox"><span>Restart this computer into the moved server once it is ready</span></label></div>
+            <p class="vm-note" id="rmKindText"></p>
+            <div class="migrate-inline-status" id="rmFormStatus" role="status" aria-live="polite"></div>
+            <div class="about-actions"><button class="primary-button" id="rmSave" type="button">Save</button><button class="secondary-button" id="rmFormCancel" type="button">Cancel</button></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="ttForm" aria-labelledby="ttFormTitle">
             <div class="shortcuts-head"><h2 id="ttFormTitle">Test failover on the target platform</h2><button class="secondary-button" id="ttFormClose" type="button">Close</button></div><div class="about-body" id="ttFormBody"></div>
@@ -14354,7 +14382,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(!jobs.length){var er=el('tr','rp-empty-row');var etd=el('td','vm-note','No replication jobs yet.');etd.colSpan=7;er.appendChild(etd);tbody.appendChild(er);return;}
       jobs.filter(rpJobMatches).forEach(function(j){
         var st=j.status||{},key=a.id+'|'+j.spec.id,tr=el('tr','rp-job-row');
-        tr.appendChild(el('td','',j.spec.name));
+        var ntd=el('td','',j.spec.name),rmv=rmViewOf(a.id,j.spec.id);if(rmv&&rmv.short){var rc=el('span','rp-chip '+rmChipClass(rmv),rmv.short);rc.title=rmv.summary||'';rc.setAttribute('data-rm-chip',key);ntd.appendChild(document.createTextNode(' '));ntd.appendChild(rc);}tr.appendChild(ntd);
         var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
         var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
         tr.appendChild(rpProgressCell(j,true));
@@ -14362,7 +14390,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         tr.appendChild(el('td','',st.rounds?formatBytesShort(st.lastSent)+' sent':'None yet'));
         tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
         var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
-        if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var tb=rpButton('Test failover','data-rp-test',key),cb=rpButton('Cut over','data-rp-goto-cutover',key,true);tb.classList.add('dp-fix');cb.classList.add('dp-fix');oc.appendChild(tb);oc.appendChild(cb);}
+        if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
+        else if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var tb=rpButton('Test failover','data-rp-test',key),cb=rpButton('Cut over','data-rp-goto-cutover',key,true);tb.classList.add('dp-fix');cb.classList.add('dp-fix');oc.appendChild(tb);oc.appendChild(cb);}
         open.appendChild(oc);tr.appendChild(open);
         tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
       });
@@ -14728,8 +14757,54 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     });
     var paused=st.state==='paused',done=st.state==='cut-over';
     byId('rpPause').textContent=paused?'Resume':'Pause';
-    renderTt();renderRpLive();renderRpBw();
+    renderTt();renderRpLive();renderRpBw();renderRm();
   }
+  // Failover monitoring (rule 215): each job's watch, its state and the
+  // one-click failover. The server checks; the page only shows and asks.
+  function rmViewOf(agent,job){var m=rpState&&rpState.monitors;return m?m[agent+'|'+job]||null:null;}
+  function rmChipClass(v){var s=(v.status&&v.status.state)||'';return /^(down|failfailed)$/.test(s)?'error':(/^(failedover|back|failing)$/.test(s)?'warning':'info');}
+  function renderRm(){
+    if(!rpDetail){return;}
+    var v=rmViewOf(rpDetail.agent,rpDetail.id)||{},st=v.status||{},s=v.settings||{};
+    var sum=byId('rmSummary');sum.textContent=v.summary||'Not watched.';
+    if(st.state==='failing'){var pb=document.createElement('progress');pb.className='rm-bar';pb.setAttribute('aria-label','Failing over');sum.appendChild(document.createElement('br'));sum.appendChild(pb);}
+    if(v.why&&s.mode&&s.mode!=='off'){sum.appendChild(el('span','',' '+v.why));}
+    var fn=byId('rmFailNow');fn.disabled=rpBusy||!v.canFailNow;offWhy(fn,v.canFailNow?'':(v.failNowWhy||'The server answers, so there is nothing to fail over.'));
+    byId('rmOpen').disabled=rpBusy;
+    var again=/^(failedover|back|failfailed)$/.test(st.state||'');byId('rmWatchAgain').classList.toggle('hidden',!again);byId('rmWatchAgain').disabled=rpBusy;
+  }
+  function rmSync(){
+    var mode=byId('rmMode').value,beat=parseInt(byId('rmBeat').value,10)||0,missed=parseInt(byId('rmMissed').value,10)||0;
+    var off=mode==='off';['rmBeat','rmMissed','rmWitness','rmVMName','rmSwitch','rmVLAN','rmStart','rmCluster','rmRestart'].forEach(function(id){byId(id).disabled=off;});
+    byId('rmDownText').textContent=off?'':(beat&&missed?'Counted as down after about '+rmDur(beat*missed)+' without an answer.':'');
+  }
+  function rmDur(sec){return sec<120?sec+' seconds':(sec<7200?Math.round(sec/60)+' minutes':Math.round(sec/3600)+' hours');}
+  function rmOpenForm(){
+    if(!rpDetail){return;}
+    var j=rpJob(rpDetail.agent,rpDetail.id),v=rmViewOf(rpDetail.agent,rpDetail.id)||{},s=v.settings||{};
+    byId('rmFormTitle').textContent='Failover monitoring of '+((j&&j.spec.name)||'');
+    byId('rmMode').value=s.mode||'oneclick';byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
+    byId('rmVMName').value=s.vmName||((j&&j.spec.name)||'');byId('rmSwitch').value=s.switch||'';byId('rmVLAN').value=s.vlan||0;byId('rmStart').checked=!s.noStart;byId('rmCluster').checked=!!s.cluster;byId('rmRestart').checked=!!s.restart;
+    byId('rmHvBox').classList.toggle('hidden',v.kind!=='hyperv');byId('rmHereBox').classList.toggle('hidden',v.kind!=='here');
+    byId('rmKindText').textContent=v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);
+  }
+  function rmPost(body,done){request('POST','/api/repl/monitor',body,function(err,data){if(err){done(err);return;}if(rpState&&data&&data.monitor){rpState.monitors=rpState.monitors||{};rpState.monitors[body.agent+'|'+body.job]=data.monitor;}done(null);renderRp();});}
+  function rmFailAsk(agent,jobId){
+    var j=rpJob(agent,jobId),v=rmViewOf(agent,jobId)||{};if(!j||!v.canFailNow){return;}
+    var where=v.kind==='hyperv'?'A VM is made from the newest whole copy on this Hyper-V host and started.':'This computer is prepared to start as the old server from its copy'+((v.settings&&v.settings.restart)?' and restarts into it.':'; restart it afterwards.');
+    openMigrateDialog({title:'Fail over '+j.spec.name,paragraphs:[v.summary||'',where,'The old server is not changed. If it answers again, its job is paused so nothing writes into the copies.'],understand:'I understand '+j.spec.name+' now runs from its copy',path:'/api/repl/monitor',field:'confirm',body:{action:'failover',agent:agent,job:jobId},expected:j.spec.name,label:'Type the job name',button:'Fail over now',after:function(){vmSetStatus('rpDetailsStatus','Failing over. Each step shows here.',false);rpRefresh();}});
+  }
+  byId('rmOpen').addEventListener('click',rmOpenForm);
+  byId('rmFormClose').addEventListener('click',function(){actShow(byId('rmForm'),false);});byId('rmFormCancel').addEventListener('click',function(){actShow(byId('rmForm'),false);});
+  ['rmMode','rmBeat','rmMissed'].forEach(function(id){byId(id).addEventListener(id==='rmMode'?'change':'input',rmSync);});
+  byId('rmSave').addEventListener('click',function(){
+    if(!rpDetail){return;}var b=byId('rmSave');b.disabled=true;vmSetStatus('rmFormStatus','Saving.',false);
+    var settings={mode:byId('rmMode').value,beatSeconds:parseInt(byId('rmBeat').value,10)||0,missed:parseInt(byId('rmMissed').value,10)||0,witness:trimText(byId('rmWitness').value),vmName:trimText(byId('rmVMName').value),switch:trimText(byId('rmSwitch').value),vlan:parseInt(byId('rmVLAN').value,10)||0,noStart:!byId('rmStart').checked,cluster:byId('rmCluster').checked,restart:byId('rmRestart').checked};
+    rmPost({action:'save',agent:rpDetail.agent,job:rpDetail.id,settings:settings},function(err){b.disabled=false;if(err){vmSetStatus('rmFormStatus',err,true);return;}actShow(byId('rmForm'),false);});
+  });
+  byId('rmFailNow').addEventListener('click',function(){if(rpDetail){rmFailAsk(rpDetail.agent,rpDetail.id);}});
+  byId('rmWatchAgain').addEventListener('click',function(){if(!rpDetail){return;}rmPost({action:'clear',agent:rpDetail.agent,job:rpDetail.id},function(err){if(err){vmSetStatus('rpDetailsStatus',err,true);}});});
+  document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-rm-fail]');if(!b||b.disabled){return;}e.stopPropagation();var k=b.getAttribute('data-rm-fail').split('|');rmFailAsk(k[0],k[1]);},true);
   // Test failover on HyperCore, Nutanix and Proxmox (receiver media jobs).
   var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='';
   function ttJob(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var disks=vmArr(j.spec&&j.spec.disks);return disks.length&&disks.every(function(d){return /^disk-/i.test(d.target||'');})?j:null;}
@@ -15447,7 +15522,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var c=el('td'),box=document.createElement('input');box.type='checkbox';box.setAttribute('data-as-row',r.key);box.checked=!!asChosen[r.key];box.setAttribute('aria-label','Select '+r.name);c.appendChild(box);tr.appendChild(c);
     // The same columns as Migration plans (VM, Wave, State, Last sync, Next,
     // Cutover), then how it is moved and the customer (Columns… hides them).
-    var name=el('td'),nl=el('div','dp-namecell'),nm=el('span','as-name dp-name',r.name);nm.title=r.name+(r.method?'\n'+r.method:'')+(r.detail?'\n'+r.detail:'');nl.appendChild(nm);roleAfter(nm,r);nl.appendChild(el('span','as-method',r.method));if(r.customer){var ct=el('span','as-cust-tag',r.customer);ct.title='Customer or site';nl.appendChild(ct);}name.appendChild(nl);tr.appendChild(name);
+    var name=el('td'),nl=el('div','dp-namecell'),nm=el('span','as-name dp-name',r.name);nm.title=r.name+(r.method?'\n'+r.method:'')+(r.detail?'\n'+r.detail:'');nl.appendChild(nm);roleAfter(nm,r);nl.appendChild(el('span','as-method',r.method));if(r.customer){var ct=el('span','as-cust-tag',r.customer);ct.title='Customer or site';nl.appendChild(ct);}if(r.failover){var fo=el('span','rp-chip '+(/down|failed$/i.test(r.failover)?'error':'warning'),r.failover);fo.title=r.failoverWhy||'';fo.setAttribute('data-as-failover',r.key);nl.appendChild(fo);}name.appendChild(nl);tr.appendChild(name);
     var wv=el('td','',r.wave?String(r.wave):'');wv.setAttribute('data-col','wave');tr.appendChild(wv);
     tr.appendChild(asRowState(r));
     var last=el('td');last.setAttribute('data-col','last');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else if(r.kind==='plan'||r.kind==='job'){last.appendChild(el('span','','Never'));}

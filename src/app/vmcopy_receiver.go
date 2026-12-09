@@ -213,6 +213,42 @@ func (r *vmReceiver) Busy(name string) bool {
 	return busy
 }
 
+// ReleaseIdle closes the sessions of the named disks whose sender has sent
+// nothing for idle (a failover of a server that stopped answering, rule
+// 215), so the copies can be held and started. A session still being
+// finished or compared, or one that sent something since, is left and
+// named in the error. The saved record keeps what was written.
+func (r *vmReceiver) ReleaseIdle(names []string, idle time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range names {
+		key := strings.ToLower(name)
+		id, busy := r.names[key]
+		if !busy {
+			continue
+		}
+		old := r.sessions[id]
+		if old == nil {
+			delete(r.names, key)
+			continue
+		}
+		if old.finishing.Load() || !old.mu.TryLock() {
+			return fmt.Errorf("%s is being finished right now; wait a minute and try again", name)
+		}
+		if old.rescanning || time.Since(old.seen) < idle {
+			old.mu.Unlock()
+			return fmt.Errorf("%s is still being received; the server is still sending", name)
+		}
+		old.sink.Close()
+		old.progress.Error = "the sender stopped answering; the copy was failed over"
+		r.retire(old, "stopped")
+		delete(r.sessions, id)
+		delete(r.names, key)
+		old.mu.Unlock()
+	}
+	return nil
+}
+
 type vmReceiverSession struct {
 	mu    sync.Mutex
 	name  string
