@@ -920,3 +920,49 @@ func TestFileJobEditIsRefusedWhileAPartialFailoverHoldsChanges(t *testing.T) {
 		t.Fatalf("after Undo the job can change again: %v", err)
 	}
 }
+
+func TestFileJobEditNeverTakesOwnershipFromTheRequest(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, err := r.Save(ffTestJob(), nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	j := r.findLocked(saved.ID)
+	j.Items[0].Synced, j.Items[0].Owned = true, true
+	r.mu.Unlock()
+	edit := saved
+	edit.Items = append([]ffItem(nil), saved.Items...)
+	// The share was renamed on the old server and the operator moved its copy:
+	// nothing matches, so the request's ownership flags must not survive.
+	edit.Items[0].Name = "Renamed"
+	edit.Items[0].DestPath = `E:\Elsewhere`
+	edit.Items[0].Synced, edit.Items[0].Owned = true, true
+	got, err := r.Save(edit, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range got.Items {
+		if strings.EqualFold(it.Name, "Renamed") && (it.Synced || it.Owned) {
+			t.Fatalf("ownership came from the request: %+v", it)
+		}
+	}
+}
+
+func TestFileJobTargetOfAnotherDomainIsNotThisComputer(t *testing.T) {
+	j := ffTestJob()
+	j.Target = "fs02.beta.example"
+	if err := ffCheckJob(&j, "FS02"); err != nil || j.Target != "fs02.beta.example" {
+		t.Fatalf("a full name must not turn into this computer: %v %q", err, j.Target)
+	}
+	j = ffTestJob()
+	j.Target = "fs02.beta.example"
+	if err := ffCheckJob(&j, "fs02.alpha.example"); err != nil || j.Target == "" {
+		t.Fatalf("another domain's server: %v %q", err, j.Target)
+	}
+	j = ffTestJob()
+	j.Target = "FS02"
+	if err := ffCheckJob(&j, "fs02"); err != nil || j.Target != "" {
+		t.Fatalf("short name of this computer: %v %q", err, j.Target)
+	}
+}

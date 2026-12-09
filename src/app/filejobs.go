@@ -262,13 +262,13 @@ func ffCheckJob(j *ffJob, thisComputer string) error {
 	if j.Target, err = ffCleanHost(j.Target, "new server"); err != nil {
 		return err
 	}
-	if j.Target != "" && (strings.EqualFold(j.Target, "localhost") || migrateShortHost(j.Target) == migrateShortHost(thisComputer)) {
+	if j.Target != "" && (strings.EqualFold(j.Target, "localhost") || ffIsThisComputer(j.Target, thisComputer)) {
 		j.Target = ""
 	}
-	if migrateShortHost(j.Source) == migrateShortHost(thisComputer) && j.Target == "" {
+	if ffIsThisComputer(j.Source, thisComputer) && j.Target == "" {
 		return errors.New("The old server is this computer. Choose another computer as the new server.")
 	}
-	if j.Target != "" && migrateShortHost(j.Target) == migrateShortHost(j.Source) {
+	if j.Target != "" && (strings.EqualFold(j.Target, j.Source) || ffSameServer(j.Target, j.Source) || (!strings.Contains(j.Target, ".") && !strings.Contains(j.Source, ".") && migrateShortHost(j.Target) == migrateShortHost(j.Source))) {
 		return errors.New("The new server must be a different server from the old one.")
 	}
 	for _, u := range []string{j.SourceUser, j.TargetUser} {
@@ -948,6 +948,13 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 			known[strings.ToLower(it.Name)] = it
 		}
 		for i := range in.Items {
+			// Ownership comes only from the saved job, never the request:
+			// clear it first and restore it only for an unchanged folder pair.
+			in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare, in.Items[i].Unfinished = false, false, false, false
+			for m := range in.Items[i].AlsoShares {
+				in.Items[i].AlsoShares[m].CreatedShare = false
+			}
+			in.Items[i].Status, in.Items[i].Message = "", ""
 			if k, ok := known[strings.ToLower(in.Items[i].Name)]; ok {
 				if !strings.EqualFold(k.DestPath, in.Items[i].DestPath) || !strings.EqualFold(k.Path, in.Items[i].Path) {
 					if k.Synced || k.Owned {
@@ -2017,6 +2024,25 @@ func ffOverviewRows(views []ffJobView) []asRow {
 // same name, or a short name and a full name whose first label it is. Two
 // full names in different domains are different computers. "" is this
 // computer.
+// ffIsThisComputer says whether name is this computer. A short name
+// matches this computer's short name; a full name matches only a full
+// name of this computer, never by its first label alone, because a
+// server of the same short name in another domain is another server.
+func ffIsThisComputer(name, thisComputer string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	this := strings.ToLower(strings.TrimSpace(thisComputer))
+	if name == "" || this == "" {
+		return false
+	}
+	if name == this {
+		return true
+	}
+	if strings.Contains(name, ".") {
+		return false
+	}
+	return name == asShortName(this)
+}
+
 func ffSameServer(a, b string) bool {
 	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
 	if a == b {
