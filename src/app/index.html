@@ -14425,11 +14425,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
-    var localOnly=os!=='linux'&&rpSignIn&&rpSignIn.current()&&signInLocalNote();
+    var localOnly=rpNeedsDomain(os);
     if(localOnly){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}}
     if(localOnly||os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus',localOnly?'This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.':'Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
+  // rpNeedsDomain: on a local sign-in a Windows push needs a typed domain
+  // account; an empty different-account choice would fall back to the local
+  // account, so it stops here too (rule 211).
+  function rpNeedsDomain(os){if(os==='linux'||!rpSignIn||!signInLocalNote()){return false;}return rpSignIn.current()||!trimText(byId('rpUser').value)||!byId('rpPassword').value;}
   function rpSafeName(text){return String(text||'server').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,80)||'server';}
   function rpDefaultTarget(name,id){return rpSafeName(name)+'-disk'+rpSafeName(id).replace(/^dev-/,'')+'.vhdx';}
   // "This computer" as the replication target: the console starts and pairs
@@ -14990,7 +14994,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
-    if(os!=='linux'&&rpSignIn&&rpSignIn.current()&&signInLocalNote()){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}vmSetStatus('rpPushStatus','This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
+    if(rpNeedsDomain(os)){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}vmSetStatus('rpPushStatus','This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
   byId('rpSetupFold').addEventListener('toggle',function(){if(byId('rpSetupFold').open&&Date.now()-rpFindAt>60000){rpFindAgents(true);}});
