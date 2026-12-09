@@ -141,6 +141,7 @@ type ffUndo struct {
 	AliasPending bool          `json:"aliasPending,omitempty"`
 	DNSServer    string        `json:"dnsServer,omitempty"`
 	DNS          []cxDNSChange `json:"dns,omitempty"`
+	DNSPending   bool          `json:"dnsPending,omitempty"`
 	ShutDown     bool          `json:"shutDown,omitempty"`
 	SourceWasOff bool          `json:"sourceWasOff,omitempty"`
 }
@@ -1862,9 +1863,10 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 	case "alias":
 		// Saved before netdom runs: an answer lost after the name was
 		// added must still be undone.
+		host, _ := os.Hostname()
 		r.undoChange(j.ID, func(u *ffUndo) {
 			if u.Alias == "" {
-				u.Alias, u.AliasOn, u.AliasPending = j.Source, j.Target, true
+				u.Alias, u.AliasOn, u.AliasPending = j.Source, ffTargetHost(j.Target, host), true
 			}
 		})
 		answer, err := r.engine.Failover(ctx, j, "AddAlias", map[string]any{}, c)
@@ -1878,11 +1880,28 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		}
 		return "The new server answers to " + alias + ". Restart it once users are off so the name is used everywhere.", nil
 	case "dns":
+		// Saved before the DNS server is asked: an answer lost after it
+		// changed records must still be undone. The inverse of a change
+		// never made is already met, which the DNS script skips.
+		planned := make([]cxDNSChange, 0, len(p.DNS))
+		for _, ch := range p.DNS {
+			if ch.State != "met" {
+				ch.State = "done"
+				planned = append(planned, ch)
+			}
+		}
+		var earlier []cxDNSChange
+		r.undoChange(j.ID, func(u *ffUndo) {
+			earlier = append([]cxDNSChange(nil), u.DNS...)
+			u.DNSServer, u.DNS, u.DNSPending = j.Failover.DNSServer, append(cxDNSUndo(planned), earlier...), true
+		})
 		applied, err := r.engine.DNSApply(j.Failover.DNSServer, p.DNS)
-		undo := cxDNSUndo(applied)
-		// A retry adds to what an earlier try changed: the newer changes
-		// are put back first.
-		r.undoChange(j.ID, func(u *ffUndo) { u.DNSServer, u.DNS = j.Failover.DNSServer, append(undo, u.DNS...) })
+		if err == nil || len(applied) > 0 {
+			// A retry adds to what an earlier try changed: the newer
+			// changes are put back first.
+			undo := cxDNSUndo(applied)
+			r.undoChange(j.ID, func(u *ffUndo) { u.DNS, u.DNSPending = append(undo, earlier...), false })
+		}
 		if err != nil {
 			return "", err
 		}
@@ -1939,13 +1958,13 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 		msg := ""
 		switch s.ID {
 		case "alias":
-			_, err = r.engine.Failover(ctx, j, "RemoveAlias", map[string]any{"alias": u.Alias, "on": u.AliasOn}, c)
-			if err != nil && u.AliasPending {
-				// netdom may never have added it: say so and carry on.
-				msg = "Not removed, probably because it was never added: " + err.Error()
-				err = nil
-			} else if err == nil {
+			var answer map[string]any
+			answer, err = r.engine.Failover(ctx, j, "RemoveAlias", map[string]any{"alias": u.Alias, "on": u.AliasOn}, c)
+			if err == nil {
 				msg = "Removed."
+				if absent, _ := answer["absent"].(bool); absent {
+					msg = "Not there: the new server does not answer to " + u.Alias + "."
+				}
 			}
 			if err == nil {
 				r.undoChange(j.ID, func(x *ffUndo) { x.Alias, x.AliasOn, x.AliasPending = "", "", false })
@@ -1953,7 +1972,7 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 		case "dns":
 			_, err = r.engine.DNSApply(u.DNSServer, u.DNS)
 			if err == nil {
-				r.undoChange(j.ID, func(x *ffUndo) { x.DNS = nil })
+				r.undoChange(j.ID, func(x *ffUndo) { x.DNS, x.DNSPending = nil, false })
 				msg = "The record points at the old server again."
 			}
 		case "address":

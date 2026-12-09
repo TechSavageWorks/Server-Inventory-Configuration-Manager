@@ -231,10 +231,25 @@ switch ($Mode) {
         if ($alias -notmatch $namePattern -or $on -notmatch $namePattern) { throw 'The names are not valid.' }
         $tool = Join-Path $env:SystemRoot 'System32\netdom.exe'
         if (-not (Test-Path -LiteralPath $tool)) { throw 'netdom.exe is not installed on this computer. Install it with: Install-WindowsFeature RSAT-AD-Tools' }
-        $output = & $tool computername $on ('/remove:' + $alias) 2>&1
-        foreach ($line in @($output)) { if ([string]$line) { Write-Log ('  ' + [string]$line) } }
-        if ($LASTEXITCODE -ne 0) { throw ('netdom could not remove the alternate name (exit code ' + $LASTEXITCODE + '). It needs Domain Admin rights.') }
-        Write-Result @{ removed = $alias }
+        # Read the names first: a name that is not there is reported, never
+        # taken as removed by a failed call.
+        $names = & $tool computername $on '/enumerate:altnames' 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ('netdom could not list the alternate names of ' + $on + ' (exit code ' + $LASTEXITCODE + ').') }
+        $short = ($alias -split '\.')[0]
+        $present = $false
+        foreach ($line in @($names)) {
+            $text = ([string]$line).Trim()
+            if ($text -ieq $alias -or $text -ieq $short -or $text -like ($short + '.*')) { $present = $true }
+        }
+        if (-not $present) {
+            Write-Result @{ absent = $true }
+        }
+        else {
+            $output = & $tool computername $on ('/remove:' + $alias) 2>&1
+            foreach ($line in @($output)) { if ([string]$line) { Write-Log ('  ' + [string]$line) } }
+            if ($LASTEXITCODE -ne 0) { throw ('netdom could not remove the alternate name (exit code ' + $LASTEXITCODE + '). It needs Domain Admin rights.') }
+            Write-Result @{ removed = $alias }
+        }
     }
 }
 }

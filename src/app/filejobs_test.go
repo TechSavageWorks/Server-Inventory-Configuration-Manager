@@ -27,6 +27,8 @@ type ffFake struct {
 	shareTaken    bool
 	notApplied    []string
 	removeFails   bool
+	aliasAbsent   bool
+	dnsLost       bool
 }
 
 func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
@@ -111,7 +113,10 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
 	case "RemoveAlias":
 		if f.removeFails {
-			return nil, errors.New("netdom: the name is not an alternate name")
+			return nil, errors.New("netdom could not reach the domain")
+		}
+		if f.aliasAbsent {
+			return map[string]any{"absent": true}, nil
 		}
 	case "ReadTarget":
 		list := []any{map[string]any{"address": "10.0.20.12", "adapter": "Ethernet"}}
@@ -130,7 +135,12 @@ func (f *ffFake) DNSRead(server string, items []cxDNSItem) ([]cxDNSPreview, erro
 func (f *ffFake) DNSApply(server string, changes []cxDNSChange) ([]cxDNSChange, error) {
 	f.mu.Lock()
 	f.dnsApply = append(f.dnsApply, changes)
+	lost := f.dnsLost
+	f.dnsLost = false
 	f.mu.Unlock()
+	if lost {
+		return nil, errors.New("the connection to the DNS server was lost")
+	}
 	out := append([]cxDNSChange(nil), changes...)
 	for i := range out {
 		out[i].State = "done"
@@ -1147,7 +1157,19 @@ func TestFileJobAliasClaimIsSavedBeforeItIsAdded(t *testing.T) {
 	if u == nil || u.Alias == "" || !u.AliasPending {
 		t.Fatalf("the alias claim must survive a lost answer: %+v", u)
 	}
-	// Undo tries to remove it and carries on when netdom never added it.
+	// A removal that fails keeps the claim.
+	done = make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if u := r.View()[0].Undo; u == nil || u.Alias == "" || !u.AliasPending {
+		t.Fatalf("a failed removal must keep the claim: %+v", u)
+	}
+	// Once netdom shows the name is not there, Undo clears it.
+	fake.mu.Lock()
+	fake.removeFails, fake.aliasAbsent = false, true
+	fake.mu.Unlock()
 	done = make(chan struct{})
 	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
 		t.Fatal(err)
@@ -1163,5 +1185,31 @@ func TestFileJobAliasClaimIsSavedBeforeItIsAdded(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Undo must try to remove the alias: %v", fake.calls)
+	}
+}
+
+func TestFileJobDNSUndoIsSavedBeforeTheServerIsAsked(t *testing.T) {
+	fake := &ffFake{dnsLost: true}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "dns", DNSServer: "dc01.example.com"}
+	r.lookup = func(string) ([]string, error) { return []string{"10.0.20.11"}, nil }
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	u := r.View()[0].Undo
+	if u == nil || len(u.DNS) != 2 || !u.DNSPending {
+		t.Fatalf("the DNS undo must be saved before the change: %+v", u)
+	}
+	if u.DNS[0].Op != "add" || u.DNS[0].Data != "10.0.20.11" {
+		t.Fatalf("the old record is put back first: %+v", u.DNS)
 	}
 }
