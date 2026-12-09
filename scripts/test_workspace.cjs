@@ -6050,7 +6050,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const before=await actY();
   await f.page.locator('#asRows input[data-as-row="vm:v9"]').check();
   const after=await actY();assert.equal(Math.round(before.y),Math.round(after.y),'ticking moves nothing');
-  await f.page.locator('#asLabel').click();await f.page.waitForSelector('#custDialog[open]');
+  await viaTask(f,'#asLabel');await f.page.waitForSelector('#custDialog[open]');
   assert((await f.page.locator('#custDialogText').textContent()).includes('the Discovery server vc01.example.com'),'the dialog says what is labelled');
   await f.page.locator('#custDialogName').fill('fabrikam');await f.page.locator('#custDialogSave').click();
   await f.page.waitForFunction(()=>!document.querySelector('#custDialog[open]'));
