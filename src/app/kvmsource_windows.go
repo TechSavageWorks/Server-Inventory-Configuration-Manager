@@ -62,7 +62,11 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 		if hostKey == "" && held != nil {
 			hostKey = held.SSH.HostKey
 		}
-		session.SSH = replSSHTarget{Host: host, Port: input.Port, User: user, Password: password, PrivateKey: []byte(key), HostKey: hostKey}
+		port := input.Port
+		if port == 0 && held != nil && held.Source == source {
+			port = held.SSH.Port
+		}
+		session.SSH = replSSHTarget{Host: host, Port: port, User: user, Password: password, PrivateKey: []byte(key), HostKey: hostKey}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		client, err := replSSHDial(ctx, session.SSH)
 		cancel()
