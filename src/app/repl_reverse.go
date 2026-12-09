@@ -67,11 +67,12 @@ type rvRecord struct {
 // rvView is what the page sees: no secret.
 type rvView struct {
 	rvRecord
-	Sealed bool `json:"sealed"`
+	Sealed      bool   `json:"sealed"`
+	ReverseName string `json:"reverseName"`
 }
 
 func (r rvRecord) view() rvView {
-	v := rvView{rvRecord: r, Sealed: len(r.Sealed) > 0}
+	v := rvView{rvRecord: r, Sealed: len(r.Sealed) > 0, ReverseName: rvReverseName(r.Name)}
 	v.rvRecord.Sealed = nil
 	return v
 }
@@ -225,6 +226,23 @@ func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView
 // new machine's agent or the console's own record of it.
 func rvReverseDone(live replJobView, seen replSeenJob) bool {
 	return !live.Status.CutoverAt.IsZero() || !seen.CutoverAt.IsZero()
+}
+
+// rvFinishRefusal says why Finish may not restart the original yet: the
+// reverse cutover must be done, the new machine must no longer answer (its
+// shutdown follows the cutover by 30 seconds and can fail), and the operator
+// must confirm it is off, so two copies of the server never run together.
+func rvFinishRefusal(done, newAnswers bool, confirm, server string) string {
+	if !done {
+		return "Fail back first: cut over the reverse job in its row."
+	}
+	if newAnswers {
+		return server + " still answers. It shuts down about 30 seconds after the reverse cutover; if it does not, shut it down, then choose Finish again."
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirm), strings.TrimSpace(server)) {
+		return "Confirm that " + server + " is shut down."
+	}
+	return ""
 }
 
 func rvEligibleWhy(platform string, view replJobView, seen replSeenJob) string {

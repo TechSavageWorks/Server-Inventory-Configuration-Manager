@@ -291,3 +291,21 @@ func TestFinishCountsTheConsolesRecordOfTheReverseCutover(t *testing.T) {
 		t.Fatal("the agent's own cutover was not trusted")
 	}
 }
+
+func TestFinishWaitsUntilTheNewMachineIsOffAndConfirmed(t *testing.T) {
+	// Codex on PR 729: the reverse cutover is recorded before the new
+	// machine's shutdown, so Finish must not start the original while the
+	// new machine still answers, nor without the operator's confirmation.
+	if rvFinishRefusal(false, false, "APP01", "APP01") == "" {
+		t.Fatal("finished before the reverse cutover")
+	}
+	if why := rvFinishRefusal(true, true, "APP01", "APP01"); !strings.Contains(why, "still answers") {
+		t.Fatalf("finished while the new machine answers: %q", why)
+	}
+	if rvFinishRefusal(true, false, "", "APP01") == "" {
+		t.Fatal("finished without the confirmation")
+	}
+	if why := rvFinishRefusal(true, false, " app01 ", "APP01"); why != "" {
+		t.Fatalf("confirmed finish refused: %q", why)
+	}
+}

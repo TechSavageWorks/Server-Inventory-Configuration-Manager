@@ -77,6 +77,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		Address string   `json:"address"`
 		Target  string   `json:"target"`  // what the original server is: physical, hyperv, scale, nutanix, proxmox
 		Drivers []string `json:"drivers"` // driver folders for its Windows PE
+		Confirm string   `json:"confirm"` // finish: the new machine's name, confirming it is off
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -245,17 +246,24 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			// original's copied jobs predate its end, so the console's own
 			// record of the cutover counts (rvReverseDone).
 			var live replJobView
-			if client, err := console.Client(record.Agent); err == nil && record.ReverseJob != "" {
-				if jobs, err := client.Jobs(ctx); err == nil {
-					for _, job := range jobs.Jobs {
-						if job.Spec.ID == record.ReverseJob {
-							live = job
+			answers := false
+			if client, err := console.Client(record.Agent); err == nil {
+				helloCtx, helloCancel := context.WithTimeout(ctx, 8*time.Second)
+				if _, err := client.Hello(helloCtx); err == nil {
+					answers = true
+					if jobs, err := client.Jobs(helloCtx); err == nil && record.ReverseJob != "" {
+						for _, job := range jobs.Jobs {
+							if job.Spec.ID == record.ReverseJob {
+								live = job
+							}
 						}
 					}
 				}
+				helloCancel()
 			}
-			if !rvReverseDone(live, console.Seen(record.Agent, record.ReverseJob)) {
-				a.replFail(response, http.StatusConflict, "Fail back first: Cut over "+rvReverseName(record.Name)+" in its row.")
+			done := rvReverseDone(live, console.Seen(record.Agent, record.ReverseJob))
+			if why := rvFinishRefusal(done, answers, input.Confirm, record.Server); why != "" {
+				a.replFail(response, http.StatusConflict, why)
 				return
 			}
 			if err := a.rvRestartOriginal(ctx, record); err != nil {

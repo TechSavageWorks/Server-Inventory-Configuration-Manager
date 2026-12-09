@@ -14943,7 +14943,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!!(lvMine&&lvCv.running);byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!st.rounds?'Cutover is off until the first round has finished.':'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+j.spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!j.spec.cutoverAt&&!busy);byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
-    byId('rpDelete').disabled=rpBusy||!j||busy;var rvDone=done||!!(j&&j.failedOverAt);byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReceiverLog').disabled=rpBusy;
+    byId('rpDelete').disabled=rpBusy||!j||busy;var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReceiverLog').disabled=rpBusy;
     byId('rpFinishByHand').disabled=rpBusy||!j||done||busy||!st.rounds||!typed||st.state==='syncing';
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
@@ -15207,8 +15207,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     clearTimeout(rv.timer);if(rv.open&&rv.building){rv.timer=setTimeout(function(){rvLoad();},2000);}});}
   function rvOpen(agent,job){rv.open=true;rv.agent=agent;rv.job=job;rv.plan=null;rv.record=null;rv.error='';rv.step=0;rv.logs=[];
     actShow(byId('rvDialog'),true,function(){rv.open=false;clearTimeout(rv.timer);});rvRender();
-    request('POST','/api/repl/reverse',{action:'plan',agent:agent,job:job},function(err,data){if(err){rv.error=err;rvRender();return;}rv.plan=data;rv.record=data.open||null;
-      rvLoad(function(){if(rv.record){rv.step=rv.record.state==='protecting'?3:(rv.record.media?2:1);}});});}
+    // A protection already under way opens from the console's own record, so
+    // Finish stays reachable while the new machine is shut down after failback.
+    rvLoad(function(){if(rv.record){rv.step=rv.record.state==='protecting'?3:(rv.record.media?2:1);if(rv.record.state==='protecting'){return;}}
+      request('POST','/api/repl/reverse',{action:'plan',agent:agent,job:job},function(err,data){if(err){if(!rv.record){rv.error=err;}rvRender();return;}rv.plan=data;if(data.open){rv.record=data.open;}rvRender();});});}
   function rvDiskText(d){return (d.label||d.source)+(d.system?' (Windows starts from it)':'')+', '+formatBytesShort(d.size||0)+(d.target?' → '+d.target:'');}
   function rvRender(){
     if(!rv.open){return;}
@@ -15238,11 +15240,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       next=rv.busy?'Connecting…':'Connect and protect';nextOff=rv.busy;why=r&&r.media?'':'Write the failback media first.';
     } else {
       if(r&&r.state==='protecting'){
-        box.appendChild(el('p','migrate-help',r.server+' replicates to the original at '+r.receiver+'. To fail back, cut over '+rv.plan.reverseName+' in its row: the new machine is shut down after the last changes. Then choose Finish: the original restarts from its own disks and the failback media is deleted.'));
+        box.appendChild(el('p','migrate-help',r.server+' replicates to the original at '+r.receiver+'. To fail back, cut over '+(r.reverseName||(rv.plan&&rv.plan.reverseName)||'the reverse job')+' in its row: the new machine is shut down after the last changes. Then choose Finish: the original restarts from its own disks and the failback media is deleted.'));
         if(r.message){box.appendChild(el('p','migrate-help',r.message));}
         var acts=el('div','migrate-row');var open=el('button','secondary-button','Open the reverse job');open.type='button';open.setAttribute('data-rv-openjob','');open.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);});
         var fb=el('button','primary-button','Fail back…');fb.type='button';fb.setAttribute('data-rv-failback','');fb.addEventListener('click',function(){actShow(byId('rvDialog'),false);rpOpenJob(r.agent+'|'+r.reverseJob);rpCutOpenForm();});
-        var fin=el('button','secondary-button','Finish');fin.type='button';fin.title='After failing back: restarts the original from its own disks, deletes the failback media and closes this reverse protection.';fin.addEventListener('click',function(){rvPost({action:'finish',id:r.id});});
+        var fin=el('button','secondary-button','Finish');fin.type='button';fin.title='After failing back and once '+r.server+' is shut down: restarts the original from its own disks, deletes the failback media and closes this reverse protection.';fin.setAttribute('data-rv-finish','');fin.addEventListener('click',function(){openMigrateDialog({title:'Finish failing back',paragraphs:['The original server restarts from its own disks and the failback media is deleted. '+r.server+' must be shut down first, so the two never run at once.'],understand:'I understand '+r.server+' is shut down and the original starts now',label:'Type the new server\'s name',expected:r.server,field:'confirm',button:'Finish',path:'/api/repl/reverse',body:{action:'finish',id:r.id},after:function(data){if(data&&data.record){rv.record=data.record;}rvLoad();rpRefresh();}});});
         var cn=el('button','secondary-button','Stop reverse protection');cn.type='button';cn.title='Deletes the failback media. The reverse job stays until you delete it.';cn.addEventListener('click',function(){cfmAsk({title:'Stop reverse protection?',text:'The failback media is deleted. The reverse job stays in the list until you delete it.',button:'Stop'},function(){rvPost({action:'cancel',id:r.id});});});
         [open,fb,fin,cn].forEach(function(b){acts.appendChild(b);});box.appendChild(acts);
       } else if(r&&r.state==='done'){box.appendChild(el('p','migrate-help','Failed back. The failback media was deleted.'));}
