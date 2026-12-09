@@ -133,6 +133,9 @@ type vmReceiver struct {
 	// recent keeps finished copies for the Receive panel (an hour, up to
 	// vmTransferMax).
 	recent []vmTransfer
+	// history is where recent is kept across restarts (an update, a
+	// reboot, the window handing over to the service): beside the copies.
+	history string
 
 	pairing   bool
 	pairs     map[string]*vmPairRequest
@@ -164,6 +167,15 @@ func (r *vmReceiver) pointOptions() *vmPointOptions {
 // errVMReceiverHeld is wrapped by the sender when the receiver refuses a disk
 // held for a VM started from the copy.
 var errVMReceiverHeld = errors.New("the target disk is in use by a VM started from the copy")
+
+// vmReceiverNotOpenText answers a request for a session the receiver does
+// not hold (it restarted, or the copy was closed). Older receivers answered
+// "bad request" for a chunk or rescan of such a session.
+const vmReceiverNotOpenText = "that copy is not open; open it again to resume"
+
+// errVMReceiverNotOpen is wrapped by the sender when the receiver no longer
+// holds its session; Write and Checkpoint open the copy again and go on.
+var errVMReceiverNotOpen = errors.New("the receiver no longer holds this copy open")
 
 // Hold refuses new copies into the named disks until Release. It fails when
 // any of them is being received now, so a held copy is never half written.
@@ -395,6 +407,14 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
 	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, version: config.Version, hostName: hostName}
+	dir := folder
+	if dir == "" {
+		dir = records
+	}
+	if dir != "" {
+		r.history = filepath.Join(dir, vmReceiverHistoryName)
+		r.recent = vmLoadReceiverHistory(r.history, time.Now())
+	}
 	r.server = &http.Server{
 		Handler:           r,
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12},
@@ -451,10 +471,24 @@ func (r *vmReceiver) Transfers() []vmTransfer {
 		sessions = append(sessions, session)
 	}
 	list := make([]vmTransfer, 0, len(sessions)+len(r.recent))
+	open := map[string]bool{}
+	for _, session := range sessions {
+		open[strings.ToLower(session.name)] = true
+	}
+	latest := map[string]time.Time{}
 	for _, t := range r.recent {
-		if now.Sub(t.Finished) <= vmTransferKeep {
-			list = append(list, t)
+		if key := strings.ToLower(t.Target); t.Finished.After(latest[key]) {
+			latest[key] = t.Finished
 		}
+	}
+	for _, t := range r.recent {
+		key := strings.ToLower(t.Target)
+		// A copy open again, or ended again later, is shown once: the
+		// older "stopped" rows of the same disk only repeat it.
+		if now.Sub(t.Finished) > vmReceiverRecentKeep || open[key] || t.Finished.Before(latest[key]) {
+			continue
+		}
+		list = append(list, t)
 	}
 	r.mu.Unlock()
 	for _, session := range sessions {
@@ -494,6 +528,49 @@ func (r *vmReceiver) retire(session *vmReceiverSession, state string) {
 	r.recent = append(r.recent, t)
 	if len(r.recent) > vmTransferMax {
 		r.recent = r.recent[len(r.recent)-vmTransferMax:]
+	}
+	if r.history != "" {
+		vmSaveReceiverHistory(r.history, r.recent)
+	}
+}
+
+// vmReceiverHistoryName holds the copies this receiver finished or stopped,
+// so the Receive panel still lists them after a restart.
+const vmReceiverHistoryName = "receiver-history.json"
+
+// vmReceiverRecentKeep is how long a finished or stopped copy stays listed.
+const vmReceiverRecentKeep = 24 * time.Hour
+
+func vmLoadReceiverHistory(path string, now time.Time) []vmTransfer {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var list []vmTransfer
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	kept := list[:0]
+	for _, t := range list {
+		if t.State == "running" || t.Finished.IsZero() || now.Sub(t.Finished) > vmReceiverRecentKeep {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	if len(kept) > vmTransferMax {
+		kept = kept[len(kept)-vmTransferMax:]
+	}
+	return kept
+}
+
+func vmSaveReceiverHistory(path string, list []vmTransfer) {
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	temp := path + ".tmp"
+	if os.WriteFile(temp, raw, 0600) == nil {
+		_ = os.Rename(temp, path)
 	}
 }
 
@@ -698,10 +775,16 @@ claim:
 		}
 	} else {
 		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions()}
+		// Read the file's time before opening it: opening for writing
+		// rewrites the VHDX headers, which moves the time past the record.
+		var before time.Time
+		if info, statErr := os.Stat(local.target); statErr == nil {
+			before = info.ModTime()
+		}
 		state, resumed, err = local.Open(body.Source, body.Size, body.ChunkSize)
 		sink = local
 		if err == nil {
-			if body.Rescan && state.Passes > 0 && vmReceiverTrustsRecord(local.target, state, body.Owner) {
+			if body.Rescan && state.Passes > 0 && vmReceiverTrustsRecord(before, state, body.Owner) {
 				// The same sender wrote every chunk since the record was
 				// saved and nothing has written the file after it: the
 				// record already matches, so a compare of a large disk would
@@ -808,8 +891,14 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 	session := r.session(query.Get("session"))
 	index, err := strconv.Atoi(query.Get("index"))
 	hash := query.Get("hash")
-	if request.Method != http.MethodPut || session == nil || err != nil {
+	if request.Method != http.MethodPut || err != nil {
 		vmReceiverError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if session == nil {
+		// The receiver restarted (an update, a reboot) or the session was
+		// closed: the sender opens the copy again and carries on.
+		vmReceiverError(w, http.StatusNotFound, vmReceiverNotOpenText)
 		return
 	}
 	session.mu.Lock()
@@ -878,8 +967,12 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 // rebuilt record once it is done.
 func (r *vmReceiver) rescan(w http.ResponseWriter, request *http.Request) {
 	session := r.session(request.URL.Query().Get("session"))
-	if request.Method != http.MethodGet || session == nil {
+	if request.Method != http.MethodGet {
 		vmReceiverError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if session == nil {
+		vmReceiverError(w, http.StatusNotFound, vmReceiverNotOpenText)
 		return
 	}
 	session.mu.Lock()
@@ -905,7 +998,7 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 	}
 	session := r.session(body.Session)
 	if session == nil {
-		vmReceiverError(w, http.StatusNotFound, "that copy is not open; open it again to resume")
+		vmReceiverError(w, http.StatusNotFound, vmReceiverNotOpenText)
 		return
 	}
 	session.mu.Lock()
@@ -998,6 +1091,12 @@ type vmRemoteSink struct {
 	Rescan bool
 	// RescanProgress reports a rescan's progress.
 	RescanProgress func(done, total int)
+	// Reopened is called when the copy was opened again in the round.
+	Reopened func()
+
+	openSource string
+	openChunk  int64
+	reopens    int
 
 	sentMu sync.Mutex
 	sent   int64
@@ -1201,6 +1300,11 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		if response.StatusCode == http.StatusLocked {
 			return fmt.Errorf("%w (%s)", errVMReceiverHeld, last.Error())
 		}
+		if s.session != "" && (action == "chunk" || action == "rescan" || action == "checkpoint" || action == "finish") &&
+			(response.StatusCode == http.StatusNotFound && problem.Error == vmReceiverNotOpenText ||
+				response.StatusCode == http.StatusBadRequest && problem.Error == "bad request" && action != "finish" && action != "checkpoint") {
+			return fmt.Errorf("%w (%s)", errVMReceiverNotOpen, last.Error())
+		}
 		if response.StatusCode < 500 {
 			return last
 		}
@@ -1227,6 +1331,7 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
+	s.openSource, s.openChunk = source, chunkSize
 	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner})
 	var opened vmReceiverOpened
 	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
@@ -1305,6 +1410,12 @@ func (s *vmRemoteSink) Write(index int, data []byte, hash string) (int64, error)
 		Written int64 `json:"written"`
 	}
 	err := s.call(http.MethodPut, "chunk", query, body, &answer)
+	if errors.Is(err, errVMReceiverNotOpen) {
+		if err = s.reopen(); err == nil {
+			query.Set("session", s.session)
+			err = s.call(http.MethodPut, "chunk", query, body, &answer)
+		}
+	}
 	if err == nil {
 		s.sentMu.Lock()
 		s.sent += int64(len(body))
@@ -1314,9 +1425,47 @@ func (s *vmRemoteSink) Write(index int, data []byte, hash string) (int64, error)
 }
 
 func (s *vmRemoteSink) Checkpoint(state *vmCopyState) error {
-	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: &vmCopyState{Passes: state.Passes}})
-	return s.call(http.MethodPost, "checkpoint", nil, raw, nil)
+	send := func() error {
+		raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: &vmCopyState{Passes: state.Passes}})
+		return s.call(http.MethodPost, "checkpoint", nil, raw, nil)
+	}
+	err := send()
+	if errors.Is(err, errVMReceiverNotOpen) {
+		if err = s.reopen(); err == nil {
+			err = send()
+		}
+	}
+	return err
 }
+
+// reopen opens the copy again after the receiver dropped its session (it
+// restarted for an update or a reboot). The sender's own record of what it
+// wrote stays the record of this round: chunks are written again only when
+// asked, and finish sends the sender's record, so nothing already sent is
+// lost and nothing is rescanned.
+func (s *vmRemoteSink) reopen() error {
+	if s.openSource == "" || s.reopens >= vmRemoteMaxReopens {
+		return errVMReceiverNotOpen
+	}
+	s.reopens++
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: s.openSource, Size: s.size, ChunkSize: s.openChunk, Owner: s.Owner})
+	var opened vmReceiverOpened
+	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
+		return err
+	}
+	if opened.State == nil || opened.State.Size != s.size {
+		return errors.New("the receiver returned a copy record that does not match this disk")
+	}
+	s.session = opened.Session
+	if s.Reopened != nil {
+		s.Reopened()
+	}
+	return nil
+}
+
+// vmRemoteMaxReopens bounds how often one disk's copy is opened again in a
+// round, so a receiver that keeps dropping it fails the round instead.
+const vmRemoteMaxReopens = 5
 
 func (s *vmRemoteSink) Finish(ctx context.Context, state *vmCopyState, verify bool) (*vmCopyState, error) {
 	raw, _ := json.Marshal(vmReceiverFinish{Session: s.session, State: state, Verify: verify})
@@ -1352,8 +1501,11 @@ func (s *vmRemoteSink) Close() error {
 // was saved (a VM started on the copy, or a receiver stopped mid-write,
 // changes the file later). A failback or a copy written by another job is
 // always compared.
-func vmReceiverTrustsRecord(target string, state *vmCopyState, owner string) bool {
-	if owner == "" || state == nil || state.Updated.IsZero() {
+//
+// modTime is the file's last-write time read before the receiver opened it
+// (zero when it could not be read).
+func vmReceiverTrustsRecord(modTime time.Time, state *vmCopyState, owner string) bool {
+	if owner == "" || state == nil || state.Updated.IsZero() || modTime.IsZero() {
 		return false
 	}
 	// A record saved before writers were recorded (3.5.33 and older) names
@@ -1362,16 +1514,12 @@ func vmReceiverTrustsRecord(target string, state *vmCopyState, owner string) boo
 	if state.Writer != owner && state.Writer != "" {
 		return false
 	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return false
-	}
-	return !info.ModTime().After(state.Updated.Add(vmReceiverTrustSlack))
+	return !modTime.After(state.Updated.Add(vmReceiverTrustSlack))
 }
 
 // vmReceiverTrustSlack allows for the file's time being set when the disk
 // closes, just after the record is saved.
-const vmReceiverTrustSlack = 2 * time.Minute
+const vmReceiverTrustSlack = 30 * time.Second
 
 // vmReceiverComparing marks a record whose compare has not finished.
 const vmReceiverComparing = "comparing"
