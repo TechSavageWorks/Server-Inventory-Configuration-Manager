@@ -11,6 +11,8 @@ import (
 // console, in the background (see repl_agent_update.go).
 func (a *application) replAutoUpdateAgents(console *replConsole) {
 	rows, _ := console.Rows()
+	// Read before a.mu: the drive copies keep their own lock.
+	heldAgent, heldUser, heldPassword := a.vsHeldAccount()
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
@@ -40,6 +42,15 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		return
 	}
 	if replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME")) {
+		// The drive copies of a live target move hold the old server's
+		// domain account in memory: it reaches that server, so the update
+		// uses it (a local account never pushes, rule 211).
+		if user, password := heldUser, heldPassword; user != "" && heldAgent == row.ID {
+			a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
+			a.mu.Unlock()
+			a.replRunUpdate(row.ID, replAgentHost(row.Address), user, password, replRegisterPortFrom(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it with %s, the account its drive copies use", row.Live.Version, appVersion, user))
+			return
+		}
 		a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
 		if a.repl.update.Errors[row.ID] != replLocalSignInText {
 			a.repl.update.Errors[row.ID] = replLocalSignInText

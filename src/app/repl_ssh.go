@@ -37,6 +37,13 @@ type replSSHTarget struct {
 	PrivateKey []byte
 	// HostKey is the SHA256 fingerprint the operator trusted.
 	HostKey string
+	// HostKeys are other fingerprints accepted for this host: a Proxmox
+	// node's keys from the cluster's own known_hosts, read through a node
+	// whose key the operator trusted (kvmsource_proxmox.go).
+	HostKeys []string
+	// HostKeyTypes are the key types of HostKeys; the connection asks
+	// only for those, so the server shows a key that can be checked.
+	HostKeyTypes []string
 }
 
 // replUntrustedHostKey is returned when the server's key is not the one
@@ -99,12 +106,25 @@ func replSSHDial(ctx context.Context, target replSSHTarget) (*ssh.Client, error)
 		Auth: methods,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			fingerprint := ssh.FingerprintSHA256(key)
+			for _, known := range target.HostKeys {
+				if known == fingerprint {
+					return nil
+				}
+			}
 			if target.HostKey != fingerprint {
 				return &replUntrustedHostKey{Host: target.Host, Fingerprint: fingerprint, Changed: target.HostKey != ""}
 			}
 			return nil
 		},
 		Timeout: 20 * time.Second,
+	}
+	if target.HostKey == "" && len(target.HostKeyTypes) > 0 {
+		for _, kind := range target.HostKeyTypes {
+			if kind == ssh.KeyAlgoRSA {
+				config.HostKeyAlgorithms = append(config.HostKeyAlgorithms, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
+			}
+			config.HostKeyAlgorithms = append(config.HostKeyAlgorithms, kind)
+		}
 	}
 	dialer := net.Dialer{Timeout: 20 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", address)

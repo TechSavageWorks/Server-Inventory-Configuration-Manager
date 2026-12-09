@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.41"
-	collectorVersion   = "3.5.41"
+	appVersion         = "3.5.42"
+	collectorVersion   = "3.5.42"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -287,7 +287,7 @@ type application struct {
 	token                string
 	// cliToken lets the command line (cli.go) reach only cliPaths.
 	cliToken string
-	// rest is the REST API (restapi_windows.go, rule 223).
+	// rest is the REST API (restapi_windows.go, rule 227).
 	rest                    *restRuntime
 	computerName            string
 	signedInAccount         string
@@ -321,9 +321,12 @@ type application struct {
 	serverMove              smRuntime
 	migrate                 migrateRuntime
 	vmware                  vmwareRuntime
-	convert                 convertRuntime
-	convertSend             convertSendRuntime
-	hvRemote                hvRemoteRuntime
+	// kvm holds the accounts of Proxmox VE, KVM, Nutanix and HyperCore
+	// sources read in Discovery, in memory only (kvmsource.go).
+	kvm         kvmSessions
+	convert     convertRuntime
+	convertSend convertSendRuntime
+	hvRemote    hvRemoteRuntime
 	// hvAuto is what connecting plans' Hyper-V hosts again by themselves
 	// did, per host (lower case); hvRemoteLast keeps each host's last
 	// account name (hvremote_auto.go).
@@ -370,6 +373,9 @@ type application struct {
 	// sqlmig is Move SQL databases (sqlmig_windows.go); its passwords stay
 	// in memory only.
 	sqlmig sqlRuntime
+	// fileJobs is files-and-folders replication (filejobs_windows.go); its
+	// passwords stay in memory unless remembered sign-ins are on.
+	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
 	dcmig     dcRuntime
@@ -378,6 +384,7 @@ type application struct {
 	transfers *vmTransferBoard
 	repl      replRuntime
 	boothere  bhState
+	reverse   rvRuntime
 	volsync   vsState
 	livecut   lcRunner
 	servers   asRuntime
@@ -1734,6 +1741,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1772,6 +1783,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	zipPath := filepath.Join(options.OutputRoot, packageName+".zip")
 	launcherLogPath := filepath.Join(options.OutputRoot, packageName+"_GUI-Launcher.log")
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -2145,8 +2160,14 @@ func (a *application) closeRefusal() string {
 	if a.sqlBusy() {
 		return "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."
 	}
+	if a.fileJobsBusy() {
+		return "The application cannot close while a file server failover or its undo runs. Wait for it to finish."
+	}
 	if a.directoryFixBusy() {
 		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
+	}
+	if a.rvMediaBusy() {
+		return "The application cannot close while it writes failback media. Wait a moment for it to finish."
 	}
 	if a.dcBusy() {
 		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
@@ -2638,6 +2659,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/open-inventory", a.handleVMwareOpenInventory)
 	mux.HandleFunc("/api/vmware/sources", a.handleVMwareSources)
 	mux.HandleFunc("/api/vmware/hyperv", a.handleVMwareHyperV)
+	mux.HandleFunc("/api/vmware/kvmsource", a.handleKVMSource)
 	mux.HandleFunc("/api/hvperf", a.handleHVPerf)
 	mux.HandleFunc("/api/backups", a.handleBackups)
 	mux.HandleFunc("/api/alerts", a.handleAlerts)
@@ -2669,6 +2691,8 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startJobDNSWatch()
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
+	go a.startFileJobs()
+	mux.HandleFunc("/api/filejobs", a.handleFileJobs)
 	mux.HandleFunc("/api/sql/", a.handleSQL)
 	go a.startDCMig()
 	mux.HandleFunc("/api/dc/", a.handleDC)
@@ -2703,6 +2727,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
 	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)
