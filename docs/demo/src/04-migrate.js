@@ -338,6 +338,10 @@ on('/api/repl/boothere',function(q){var d=q.data,cs=copies().filter(function(c){
  if(q.method==='GET'){return J(200,{ok:true,folder:'D:\\Migration\\Received',computer:'HV01',administrator:true,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:''});}
  if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:'HV01',windows:'Windows Server 2025 Datacenter',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,blocks:['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.'],notes:[]}};return J(200,{ok:true});}
  return J(400,{error:'This computer is a Hyper-V host. Start the moved server as a VM from the copies instead.'});});
+/* Network now: synthetic adapter use that moves a little each poll, with a short history. */
+var NU={hist:[]};
+on('/api/netuse',function(q){var t=Date.now()/1000,i=Math.round(620e6+180e6*Math.sin(t/23)),o=Math.round(8e6+3e6*Math.sin(t/7));NU.hist.push({at:iso(),inBits:i,outBits:o});if(NU.hist.length>150){NU.hist.shift();}
+ return J(200,{at:iso(),adapters:[{name:'Ethernet',linkBits:10000000000,inBits:i,outBits:o,percent:i/1e8}],inBits:i,outBits:o,linkBits:10000000000,history:NU.hist.slice()});});
 /* The old server's other drives copied as files: the demo reads a fictional server and pretends each copy pass. */
 var VS={plan:null,running:false,error:''};var G=1073741824;
 on('/api/repl/volsync',function(q){var d=q.data||{};
