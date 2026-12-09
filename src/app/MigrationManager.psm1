@@ -86,7 +86,8 @@ function Invoke-MigrationManagerApi {
     foreach ($part in ($Path.Trim('/') -split '/')) { if ($part) { $segments += [Uri]::EscapeDataString($part) } }
     $uri = $c.Base
     if ($segments.Count) { $uri = $uri + '/' + ($segments -join '/') }
-    $arguments = @{ Uri = $uri; Method = $Method; Headers = $c.Header; ContentType = 'application/json' }
+    # A new connection for each call, so the pinned certificate is checked every time.
+    $arguments = @{ Uri = $uri; Method = $Method; Headers = $c.Header; ContentType = 'application/json'; DisableKeepAlive = $true }
     if ($Method -eq 'POST') {
         if (-not $Body) { $Body = @{} }
         $arguments.Body = ($Body | ConvertTo-Json -Depth 6 -Compress)
@@ -108,6 +109,11 @@ function Invoke-MigrationManagerApi {
         return Invoke-RestMethod @arguments
     } catch {
         $message = $_.Exception.Message
+        $inner = $_.Exception.InnerException
+        while ($inner) {
+            if ($inner.Message -and $message.IndexOf($inner.Message) -lt 0) { $message = $message + ' ' + $inner.Message }
+            $inner = $inner.InnerException
+        }
         $text = ''
         if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $text = $_.ErrorDetails.Message }
         elseif ($_.Exception.Response) {

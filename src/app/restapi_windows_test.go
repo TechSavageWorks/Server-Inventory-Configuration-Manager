@@ -49,7 +49,6 @@ func TestMigrationManagerModuleDrivesTheRestAPI(t *testing.T) {
 	script := filepath.Join(folder, "run.ps1")
 	text := `$ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MigrationManager\MigrationManager.psd1')
-try { Connect-MigrationManager -ComputerName 127.0.0.1 -Port ` + port + ` -ApiKey '` + key + `' -Thumbprint ('0' * 64) | Out-Null; 'PIN=accepted' } catch { 'PIN=refused' }
 $c = Connect-MigrationManager -ComputerName 127.0.0.1 -Port ` + port + ` -ApiKey '` + key + `' -Thumbprint '` + pin + `'
 'ACCESS=' + $c.Access
 $plans = @(Get-MigrationManagerPlan)
@@ -59,6 +58,7 @@ $jobs = @(Get-MigrationManagerJob)
 Start-MigrationManagerCutover -Plan 'Wave one' -VM APP01 -Confirmation 'Wave one' -Confirm:$false | Out-Null
 'CUTOVER=ok'
 try { Start-MigrationManagerCutover -Plan 'Wave one' -VM APP01 -Confirmation 'Wrong' -Confirm:$false | Out-Null; 'WRONG=accepted' } catch { 'WRONG=refused' }
+try { Connect-MigrationManager -ComputerName 127.0.0.1 -Port ` + port + ` -ApiKey '` + key + `' -Thumbprint ('0' * 64) | Out-Null; 'PIN=accepted' } catch { 'PIN=refused: ' + $_ }
 `
 	if err := os.WriteFile(script, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
