@@ -1239,3 +1239,35 @@ func TestFileJobRefusesShuttingDownTheComputerItRunsOn(t *testing.T) {
 		t.Fatalf("want a refusal, got %v", err)
 	}
 }
+
+func TestFileJobChangedOutsideTheApplicationNeverRuns(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file-jobs.json")
+	r := newFFRunner(path, &ffFake{})
+	saved, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Point the copy at a Windows folder in the saved file, as code running
+	// as the same user could, and mark it copied before.
+	r.mu.Lock()
+	j := r.findLocked(saved.ID)
+	j.Items[0].DestPath = `C:\Windows\System32`
+	j.Items[0].Synced, j.Items[0].Owned = true, true
+	r.saveLocked()
+	r.mu.Unlock()
+	r2 := newFFRunner(path, &ffFake{})
+	v := r2.View()[0]
+	if !v.Paused || !strings.Contains(v.LastError, "no longer passes its checks") {
+		t.Fatalf("a changed job must load paused with why: %+v", v)
+	}
+	if due := r2.Due(); len(due) != 0 {
+		t.Fatalf("a changed job must not be due: %v", due)
+	}
+	if err := r2.SetPaused(saved.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r2.RunSync(saved.ID); err == nil || !strings.Contains(err.Error(), "no longer passes its checks") {
+		t.Fatalf("a changed job must not copy: %v", err)
+	}
+}

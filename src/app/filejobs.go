@@ -780,6 +780,10 @@ func (r *ffRunner) load() {
 		if j.StepsKind == "failover" && j.Undo != nil && j.FailedOverAt.IsZero() && j.FailoverError == "" {
 			j.FailoverError = "The failover stopped when the application closed."
 		}
+		if err := ffRecheck(*j); err != nil && !j.Paused {
+			j.Paused = true
+			j.LastError = err.Error()
+		}
 		for k := range j.Items {
 			if j.Items[k].Status == "copying" || j.Items[k].Status == "verifying" || j.Items[k].Status == "sharing" {
 				j.Items[k].Status = "waiting"
@@ -787,6 +791,18 @@ func (r *ffRunner) load() {
 			}
 		}
 	}
+}
+
+// ffRecheck runs a saved job through the checks Save made, on a copy, so a
+// job changed outside the application (a protected folder, a name, a
+// limit) never runs.
+func ffRecheck(j ffJob) error {
+	c := j
+	c.Items = append([]ffItem(nil), j.Items...)
+	if err := ffCheckJob(&c, ""); err != nil {
+		return errors.New("The saved job no longer passes its checks: " + err.Error() + " Open it, fix it and save it again.")
+	}
+	return nil
 }
 
 func (r *ffRunner) saveLocked() {
@@ -1214,6 +1230,11 @@ func (r *ffRunner) begin(id, kind string) (ffJob, ffCreds, context.Context, erro
 	}
 	if r.needsPassLocked(*j) {
 		return ffJob{}, ffCreds{}, nil, errors.New("Type the job's passwords first.")
+	}
+	// The saved file can be changed outside the application, so every
+	// copy, check, failover and undo checks the job again first.
+	if err := ffRecheck(*j); err != nil {
+		return ffJob{}, ffCreds{}, nil, err
 	}
 	if kind == "sync" {
 		running := 0
