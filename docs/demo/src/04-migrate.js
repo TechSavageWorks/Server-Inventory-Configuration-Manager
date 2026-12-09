@@ -311,12 +311,20 @@ on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
  if(d.action==='forget'||d.action==='uninstall'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
  if(d.action==='add'){REPL.agents.push({id:'ag'+(REPL.agents.length+1),name:d.name||d.address,address:d.address,thumbprint:d.thumbprint||'',os:'windows',pushed:false,live:{reachable:true,checked:iso(),version:'3.3.0',computer:d.name||'',platform:'Windows Server 2022',jobs:[],alerts:[]}});REPL.serial++;return ok();}
  return ok();});
+// One to many and chains (rule 221): the demo keeps the targets without their
+// codes and shows each as in sync, and a chained receiver as passed on.
+function demoFanout(j){var sp=j.spec,hide=function(r){if(!r||!r.address){return undefined;}var o=clone(r);delete o.code;if(o.then){o.then=hide(o.then);}return o;};
+ if(sp.receiver){sp.receiver=Object.assign({},sp.receiver);delete sp.receiver.code;sp.receiver.then=hide(sp.receiver.then);}
+ sp.also=(sp.also||[]).map(function(t,i){return {id:t.id||('f0f0f0f0f0f0f0f'+i),name:t.name||('Target '+(i+2)),receiver:hide(t.receiver)};});
+ var done=function(r){return r&&r.then?{to:r.then.address,state:'done',at:iso(now()-60000)}:undefined;};
+ (j.status.disks||[]).forEach(function(x){x.forward=done(sp.receiver);});
+ j.status.also=sp.also.map(function(t){return {id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:j.status.recoveryPoint||iso(),lastSent:52428800,disks:(sp.disks||[]).map(function(x){return {target:x.target,forward:done(t.receiver)};})};});}
 on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return bad('That agent is not in the console.');}
  var j=a.live.jobs.filter(function(x){return x.spec.id===d.id;})[0];
- if(d.action==='save'){var spec=d.spec||{};if(j){Object.assign(j.spec,spec);return ok({job:stripJob(j)});}
+ if(d.action==='save'){var spec=d.spec||{};if(j){Object.assign(j.spec,spec);demoFanout(j);return ok({job:stripJob(j)});}
   var sizes=(spec.disks||[{source:'0'}]).map(function(x,i){return i?GB(400):GB(80);});var nj=job('j-'+Math.random().toString(16).slice(2,10),spec.name||(a.name+' to HV01'),sizes,{});Object.assign(nj.spec,spec,{id:nj.spec.id});
   if(d.local){nj.spec.receiver={address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E'};}
-  nj.status.state='syncing';nj.status.lastStart=iso();nj._seedLeft=true;a.live.jobs.push(nj);REPL.serial++;return ok({job:stripJob(nj)});}
+  demoFanout(nj);nj.status.state='syncing';nj.status.lastStart=iso();nj._seedLeft=true;a.live.jobs.push(nj);REPL.serial++;return ok({job:stripJob(nj)});}
  if(!j){return bad('That job no longer exists.');}
  if(d.action==='log'){return ok({lines:[stamp(now()-2*86400000)+'  Round 1 (first full copy) finished in 41 minutes.',stamp(Date.parse(j.status.lastEnd)||now())+'  Round '+j.status.rounds+' finished in '+j.status.lastDurationSeconds+' seconds; recovery point '+stamp(Date.parse(j.status.recoveryPoint)||now())+'. Change tracking read 1.9 GB of NTFS changes.']});}
  if(['cutover','delete','finish-by-hand'].indexOf(d.action)>=0&&String(d.typed||'').toLowerCase()!==j.spec.name.toLowerCase()){return bad('Confirm with the job\'s name, '+j.spec.name+'.');}

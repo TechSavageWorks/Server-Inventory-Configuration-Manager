@@ -277,7 +277,26 @@ func vssTryCreate(volumes []string) (*vssSnapshotSet, error) {
 				continue
 			}
 			var id windows.GUID
-			if err := vssCall(components, "adding "+volume+" to the shadow copy", vssAddToSnapshotSet, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&provider)), uintptr(unsafe.Pointer(&id))); err != nil {
+			err = vssCall(components, "adding "+volume+" to the shadow copy", vssAddToSnapshotSet, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&provider)), uintptr(unsafe.Pointer(&id)))
+			// 0x80042308 (VSS object not found) came back for PCRODBROCNEW's
+			// D: when the system chose the provider by the volume GUID
+			// path (2026-12-09). Try again by its drive letter, then with
+			// Microsoft's own software provider named.
+			var verr vssError
+			if err != nil && errors.As(err, &verr) && verr.code == vssErrObjectNotFound {
+				for _, retry := range vssAddRetries(volume) {
+					retryName, nameErr := windows.UTF16PtrFromString(retry.path)
+					if nameErr != nil {
+						continue
+					}
+					retryProvider := retry.provider
+					if again := vssCall(components, "adding "+retry.path+" to the shadow copy", vssAddToSnapshotSet, uintptr(unsafe.Pointer(retryName)), uintptr(unsafe.Pointer(&retryProvider)), uintptr(unsafe.Pointer(&id))); again == nil {
+						err = nil
+						break
+					}
+				}
+			}
+			if err != nil {
 				set.Failed[volume] = err
 				continue
 			}
@@ -339,4 +358,54 @@ func firstVSSFailure(failed map[string]error) error {
 		parts = append(parts, failed[name].Error())
 	}
 	return errors.New(strings.Join(parts, "; "))
+}
+
+// vssErrObjectNotFound is VSS_E_OBJECT_NOT_FOUND.
+const vssErrObjectNotFound = 0x80042308
+
+// vssMicrosoftProvider is the Microsoft Software Shadow Copy provider 1.0,
+// {b5946137-7b9f-4925-af80-51abd60b20d5}.
+var vssMicrosoftProvider = windows.GUID{Data1: 0xb5946137, Data2: 0x7b9f, Data3: 0x4925, Data4: [8]byte{0xaf, 0x80, 0x51, 0xab, 0xd6, 0x0b, 0x20, 0xd5}}
+
+type vssAddRetry struct {
+	path     string
+	provider windows.GUID
+}
+
+// vssAddRetries lists the other ways to name a volume to VSS: its first
+// drive letter or mount folder with the system's provider and with
+// Microsoft's, then the volume path itself with Microsoft's provider.
+func vssAddRetries(volume string) []vssAddRetry {
+	out := []vssAddRetry{}
+	if letter := vssVolumeMountPath(volume); letter != "" && !strings.EqualFold(letter, volume) {
+		out = append(out, vssAddRetry{path: letter}, vssAddRetry{path: letter, provider: vssMicrosoftProvider})
+	}
+	return append(out, vssAddRetry{path: volume, provider: vssMicrosoftProvider})
+}
+
+// vssVolumeMountPath returns a volume's first drive letter or mount folder
+// (with its trailing backslash), or "".
+func vssVolumeMountPath(volume string) string {
+	name, err := windows.UTF16PtrFromString(volume)
+	if err != nil {
+		return ""
+	}
+	buffer := make([]uint16, 1024)
+	var length uint32
+	if err := windows.GetVolumePathNamesForVolumeName(name, &buffer[0], uint32(len(buffer)), &length); err != nil {
+		return ""
+	}
+	// The answer is a list of strings, each ending in a NUL.
+	for i := 0; i < len(buffer) && buffer[i] != 0; {
+		end := i
+		for end < len(buffer) && buffer[end] != 0 {
+			end++
+		}
+		path := windows.UTF16ToString(buffer[i:end])
+		if path != "" {
+			return path
+		}
+		i = end + 1
+	}
+	return ""
 }
