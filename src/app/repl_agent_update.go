@@ -101,3 +101,15 @@ func replRegisterPortFrom(address string) int {
 	}
 	return replAgentPort
 }
+
+// replLocalSignInText explains why the automatic update did not run when the
+// application is signed in with a local account of this computer: another
+// computer does not know that account, so a push with it always fails.
+const replLocalSignInText = "this computer is signed in with a local account, which the server does not know. Press Update agent and choose A different account with a domain administrator"
+
+// replSignInIsLocal is true when the Windows account running the application
+// belongs to this computer itself (USERDOMAIN is the computer's own name).
+func replSignInIsLocal(domain, computer string) bool {
+	domain, computer = strings.TrimSpace(domain), strings.TrimSpace(computer)
+	return domain != "" && strings.EqualFold(domain, computer)
+}

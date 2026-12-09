@@ -1,3 +1,7 @@
+## Release preparation for 3.5.38
+
+Hotfix for the live Scale move (rule 211): copy records are read with full sharing and saved by a rename retried for up to 30 seconds (`vmcopy_record.go`), fixing C:'s "rename …copy.json.tmp: Access is denied"; the automatic agent update never pushes with a local account and Update agent and Pair ask for a different account then; pairing the same computer again keeps its record and jobs; the console keeps each agent's last known jobs in `Replication\agents-live.json` (no key) so an update never shows 0 jobs; an agent whose copies still reach this computer's receiver shows Sending data, not Not answering; speeds come only from figures that moved. Drives copy side by side (`vsRunPasses`, one cancel per letter), so D:'s in-use files no longer wait behind E:'s first copy, and an in-use note says why no shadow copy was used. Not field-validated beyond the Scale move.
+
 ## Release preparation for 3.5.27
 
 Live target move as one job (#663, rules 197 and 198): Replicate servers' editor ticks every disk with a Goes to choice; the system disk is a VHDX copy, the other drives are copied as files by robocopy into volumes that need only their used space (or an empty disk formatted for them); the job's Cut over runs the final round, the final file passes, the old server's shutdown, Prepare and the optional restart (`livecut.go`). Not field-validated on Scale HyperCore.

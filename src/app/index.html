@@ -8381,7 +8381,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // account). Choices are kept per key for the session, so re-rendered panels
   // keep them; o.held() starts a key on A different account when an account
   // is already held for it.
-  var signInChoices={},signInStatic=[];
+  var signInChoices={},signInPicked={},signInStatic=[];
   // Fixed panels register with o.keep and are refreshed on every state.
   function signInRefreshAll(){signInStatic.forEach(function(c){c.refresh();});Array.prototype.forEach.call(document.querySelectorAll('[data-signin-name]'),function(n){n.textContent=signInLabel();});}
   function signInLabel(){var me=latestState&&latestState.signedInAccount;return me?'My current sign-in ('+me+')':'My current sign-in';}
@@ -8414,7 +8414,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     return acct&&dom&&here&&dom===here?'You are signed in with a local account of this computer ('+acct+'), which cannot sign in to other computers. Choose A different account and use a domain administrator.':'';}
   function signInChoice(o){
     // An account the server already holds is never shown as the sign-in.
-    if(o.held&&o.held()){signInChoices[o.key]='other';}else if(!signInChoices[o.key]){signInChoices[o.key]='current';}
+    if(o.held&&o.held()){signInChoices[o.key]='other';}else if(!signInChoices[o.key]){signInChoices[o.key]=o.remote&&signInLocalNote()?'other':'current';}
     var idp=o.idPrefix||o.key,wrap=el('div','sign-in-choice'),group=el('div','migrate-account'),lab=el('span','migrate-account-label',o.label||'Connect as');
     wrap.setAttribute('data-signin',o.key);lab.id=idp+'SignInLabel';group.setAttribute('role','radiogroup');group.setAttribute('aria-labelledby',lab.id);group.appendChild(lab);
     function radio(value,text){var l=document.createElement('label'),i=document.createElement('input'),t=el('span','',text);i.type='radio';i.name=idp+'SignIn';i.value=value;i.id=idp+(value==='current'?'SignInCurrent':'SignInOther');l.appendChild(i);l.appendChild(t);group.appendChild(l);return {label:l,input:i,text:t};}
@@ -8423,6 +8423,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     function reason(){return o.cant?(o.cant()||''):'';}
     function isCurrent(){return signInChoices[o.key]==='current'&&!reason();}
     function apply(){
+      // A local account of this computer cannot sign in to another computer,
+      // so a remote field starts at A different account until the person picks.
+      if(o.remote&&!signInPicked[o.key]&&signInChoices[o.key]==='current'&&signInLocalNote()){signInChoices[o.key]='other';}
       var r=reason(),c=isCurrent(),locked=!!(o.locked&&o.locked());
       cur.input.checked=c;oth.input.checked=!c;cur.input.disabled=locked||!!r;oth.input.disabled=locked;
       cur.label.classList.toggle('disabled',!!r);cur.text.textContent=signInLabel();
@@ -8432,8 +8435,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(c&&o.clear){o.clear();}
       if(!c&&!locked){var u=o.user?o.user():(o.focus&&o.focus());acctFill(u,o.key,!!o.quietFill,o.suggest?o.suggest():'');}
     }
-    cur.input.addEventListener('change',function(){if(!cur.input.checked){return;}signInChoices[o.key]='current';apply();if(o.onCurrent){o.onCurrent();}});
-    oth.input.addEventListener('change',function(){if(!oth.input.checked){return;}signInChoices[o.key]='other';apply();if(o.onOther){o.onOther();}var f=o.focus&&o.focus();if(f&&f.focus){f.focus();}});
+    cur.input.addEventListener('change',function(){if(!cur.input.checked){return;}signInPicked[o.key]=true;signInChoices[o.key]='current';apply();if(o.onCurrent){o.onCurrent();}});
+    oth.input.addEventListener('change',function(){if(!oth.input.checked){return;}signInPicked[o.key]=true;signInChoices[o.key]='other';apply();if(o.onOther){o.onOther();}var f=o.focus&&o.focus();if(f&&f.focus){f.focus();}});
     apply();
     var api={el:wrap,refresh:apply,current:isCurrent};if(o.keep){signInStatic.push(api);}
     return api;
@@ -9065,7 +9068,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // The new server's name for labels and confirmations.
   function migrateTargetName(){var m=migrateState();return (m&&m.targetName)||(latestState&&latestState.computerName)||'this server';}
   function migrateTargetLabel(){return migrateRemote()?migrateTargetName():'this server';}
-  function formatBytesShort(value){var n=Number(value)||0,units=['bytes','KB','MB','GB','TB','PB'],i=0;while(n>=1024&&i<units.length-1){n=n/1024;i++;}return (i===0?String(n):(n>=100?n.toFixed(0):n.toFixed(1)))+' '+units[i];}
+  function formatBytesShort(value){var n=Number(value)||0,units=['bytes','KB','MB','GB','TB','PB'],i=0;while(n>=1024&&i<units.length-1){n=n/1024;i++;}return (i===0?String(Math.round(n)):(n>=100?n.toFixed(0):n.toFixed(1)))+' '+units[i];}
   function formatCount(value){var n=Math.round(Number(value)||0),s=String(n);return s.replace(/\B(?=(\d{3})+(?!\d))/g,',');}
   function migrateDefaultDrive(discovery){
     var best=null;(discovery.volumes||[]).forEach(function(v){var drive=String(v.drive||'').toUpperCase();if(!/^[A-Z]:$/.test(drive)||drive==='C:'){return;}if(!best||Number(v.freeBytes)>Number(best.freeBytes)){best={drive:drive,freeBytes:v.freeBytes};}});
@@ -13915,6 +13918,28 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   var rpStateLabels={'new':'Waiting for the first round',idle:'Up to date',syncing:'Sending changes',paused:'Paused',error:'Failing, will retry',held:'Paused for a test failover','cutting-over':'Cutting over','cut-over':'Cut over'};
   function rpAgents(){return vmArr(rpState&&rpState.agents);}
   function rpAgent(id){var found=null;rpAgents().forEach(function(a){if(a.id===id){found=a;}});return found;}
+  // rpRecvFlow is what this computer's receiver sees arriving from an
+  // agent: running copies whose sender is the agent's address and whose
+  // last data came in the last two minutes. The agent's status page can
+  // fail to answer this console while its round keeps sending (3.5.37 on
+  // PCRODBROCNEW said Not answering while C: arrived at 22 MB/s), so the
+  // receiver's own figures win over a stale status.
+  function rpHostOf(x){x=String(x||'').trim().toLowerCase();var m=/^\[([^\]]+)\]/.exec(x);if(m){return m[1];}return x.split(':').length===2?x.split(':')[0]:x;}
+  function rpRecvFlow(a){
+    var r=(vmwareState()||{}).receiver;if(!a||!r||!r.running){return null;}
+    var host=rpHostOf(a.address),name=rpHostOf(a.name),out=null,mine={};
+    // The receiver knows a sender only by its IP address, and agents found by
+    // name are kept by name, so a copy also counts as this agent's when its
+    // target is one of this agent's job disks.
+    vmArr(a.live&&a.live.jobs).forEach(function(j){vmArr(j.status&&j.status.disks).forEach(function(d){var tg=String(d.target||'').toLowerCase();if(tg){mine[tg]=true;mine[tg.replace(/^.*[\\\/]/,'')]=true;}});});
+    vmArr(r.transfers).forEach(function(t){
+      if(t.state!=='running'){return;}var peer=rpHostOf(t.peer),when=Date.parse(t.updated||''),tgt=String(t.target||'').toLowerCase();
+      if(!(peer&&(peer===host||peer===name))&&!(tgt&&(mine[tgt]||mine[tgt.replace(/^.*[\\\/]/,'')]))){return;}if(!when||Date.now()-when>120000){return;}
+      if(!out){out={count:0,bps:0,targets:[]};}out.count++;out.bps+=Number(t.bytesPerSecond)||0;out.targets.push(String(t.target||'').toLowerCase());
+    });
+    return out;
+  }
+  function rpAgentOfJob(j){var found=null;rpAgents().forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(x){if(x===j){found=a;}});});return found;}
   function rpJob(agentId,jobId){var a=rpAgent(agentId),found=null;if(a){vmArr(a.live&&a.live.jobs).forEach(function(j){if(j.spec&&j.spec.id===jobId){found=j;}});}return found;}
   function rpAge(seconds){var s=Math.max(0,Number(seconds)||0);if(s<90){return Math.round(s)+' seconds';}if(s<7200){return Math.round(s/60)+' minutes';}if(s<172800){return (s/3600).toFixed(1)+' hours';}return (s/86400).toFixed(1)+' days';}
   var fvState=null,fvBusy=false;
@@ -14306,9 +14331,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var gr=el('tr','rp-group-row rp-agent');gr.setAttribute('data-dp-id','agent:'+a.id);gr.setAttribute('data-rp-agent',a.id);
       var gtd=el('td');gtd.colSpan=7;var title=el('div','rp-agent-title'),rpn=el('strong','',a.name||a.address);title.appendChild(rpn);roleAfter(rpn,a.name||'');
       title.appendChild(el('span','vm-note',a.address+(live.platform?', '+live.platform:'')+(rpSeenVer(a)?', agent '+rpSeenVer(a)+(live.version?'':' (found on the network)'):'')));
-      var chip=el('span','rp-chip '+(live.reachable?'good':'warning'),live.reachable?'Answering':'Not answering');if(!live.reachable&&live.error){chip.title=live.error;}title.appendChild(chip);
+      var flow=!live.reachable&&rpRecvFlow(a);
+      var chip=el('span','rp-chip '+(live.reachable||flow?'good':'warning'),live.reachable?'Answering':(flow?'Sending data':'Not answering'));if(!live.reachable&&live.error){chip.title=(flow?'Its data arrives at this receiver, but its status did not answer this console: ':'')+live.error;}chip.setAttribute('data-rp-flow',flow?'1':'0');title.appendChild(chip);
       if(!live.reachable&&/agent key/i.test(live.error||'')){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}title.appendChild(rpRepairButton(a));}
-      if(stale){title.appendChild(el('span','vm-note','last known state'));}
+      if(stale){title.appendChild(el('span','vm-note',flow?'status from this receiver; the agent\'s own status did not answer':'last known state'));}
+      if(rpNeedsUpdate(a)&&!(rpState&&rpState.agentUpdates&&rpState.agentUpdates.running===a.id)){var oc=el('span','rp-chip warning','Out of date');oc.title='Agent '+live.version+'; this console is '+((latestState&&latestState.appVersion)||'')+'.';title.appendChild(oc);title.appendChild(rpUpdateButton(a));}
       var nb=rpButton('New job','data-rp-new',a.id);nb.title='New replication job for '+(a.name||a.address);title.appendChild(nb);
       gtd.appendChild(title);gr.appendChild(gtd);tbody.appendChild(gr);
       if(!jobs.length){var er=el('tr','rp-empty-row');var etd=el('td','vm-note','No replication jobs yet.');etd.colSpan=7;er.appendChild(etd);tbody.appendChild(er);return;}
@@ -14356,7 +14383,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var facts=[['Address',a.address,'address'],['Platform',live.platform||''],['Agent version',rpSeenVer(a)],['Jobs',String(vmArr(live.jobs).length)]];
         var keyWrong=!live.reachable&&/agent key/i.test(live.error||'');if(keyWrong){facts.push(['Not answering','This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key.']);lead.appendChild(rpRepairButton(a));}
         else if(!live.reachable&&live.error){facts.push(['Not answering',live.error]);}if(!live.reachable&&live.hint){facts.push(['What to do',live.hint]);}
-        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if(upErr&&!keyWrong){facts.push(['Agent update','Not updated: '+upErr]);var ub=rpRepairButton(a);ub.textContent='Update agent';lead.appendChild(ub);}
+        var up=(rpState&&rpState.agentUpdates)||{},upErr=(up.errors||{})[a.id];if(up.running===a.id){facts.push(['Agent update','Updating it to this console\'s version now; its jobs carry on after.']);}else if(!keyWrong&&(upErr||rpNeedsUpdate(a))){facts.push(['Agent update',upErr?'Not updated: '+upErr:'Agent '+(live.version||'')+' is older than this console ('+((latestState&&latestState.appVersion)||'')+').']);lead.appendChild(rpUpdateButton(a));}
         if(live.reachable&&live.lastStop){facts.push(['Earlier',live.lastStop]);}
         f.appendChild(dpFacts(facts));
         var row=el('div','dp-actions');row.appendChild(rpButton('Refresh','data-rp-refresh',a.id));
@@ -14376,19 +14403,31 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // newer round moves data again it is shown as earlier, not as the state.
   function rpErrorEarlier(j){var st=(j&&j.status)||{};if(st.state!=='syncing'||!st.lastError){return false;}var idle=Number(j.idleSeconds||0);var moved=vmArr(st.disks).some(function(d){return (d.done||d.workDone||d.read||0)>0;});return moved&&idle<120;}
   function rpSeenVer(a){var live=a.live||{},f=rpFoundFor(a);return live.version||(f&&f.version)||'';}
+  // rpOlder: an agent version older than this console (rule 209). Test
+  // builds sort before their release; unknown versions are never older.
+  function rpVerParts(v){var m=String(v||'').match(/^(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?/);return m?[+m[1],+m[2],+m[3],m[4]?+m[4]:1e9]:null;}
+  function rpOlder(v){var a=rpVerParts(v),b=rpVerParts((latestState&&latestState.appVersion)||'');if(!a||!b){return false;}for(var i=0;i<4;i++){if(a[i]!==b[i]){return a[i]<b[i];}}return false;}
+  // rpUpdateButton updates an older Windows agent through the ordinary
+  // install (rule 123), which keeps its port, key and jobs.
+  function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
+  function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   function rpRepairButton(a){var live=a.live||{},found=rpFoundFor(a),addr=String(a.address||''),pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',addr.replace(/:\d+$/,''));pb.setAttribute('data-port',(addr.match(/:(\d+)$/)||[])[1]||'');pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));return pb;}
   function rpFoundFor(a){var h=String(a.address||'').replace(/:\d+$/,'').toLowerCase(),t=String(a.thumbprint||'').toLowerCase();return rpFound.filter(function(f){var fh=String(f.host||'').toLowerCase();return (t&&String(f.thumbprint||'').toLowerCase()===t)||(h&&(fh===h||fh.split('.')[0]===h.split('.')[0]));})[0]||null;}
   // Pair again re-keys an agent this console added (rule 202): the ordinary
   // install pairs a current agent without installing it, with the account
   // chosen in Add a server.
-  byId('rpAgents').addEventListener('click',function(e){
-    var b=e.target.closest('[data-rp-repair]');if(!b||b.disabled){return;}
+  // The button sits in the server row and in the details pane, so listen on
+  // the whole page.
+  document.addEventListener('click',function(e){
+    var b=e.target&&e.target.closest?e.target.closest('[data-rp-repair]'):null;if(!b||b.disabled){return;}
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
     var fold=byId('rpSetupFold');fold.open=true;
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
-    if(os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus','Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
+    var localOnly=os!=='linux'&&rpSignIn&&rpSignIn.current()&&signInLocalNote();
+    if(localOnly){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}}
+    if(localOnly||os==='linux'||(trimText(byId('rpUser').value)&&!byId('rpPassword').value)){vmSetStatus('rpPushStatus',localOnly?'This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.':'Type the account for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
     rpStartPush(host);
   });
   function rpSafeName(text){return String(text||'server').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,80)||'server';}
@@ -14545,8 +14584,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function rpMeasure(key,read,done,total){
     var m=rpMeters[key],now=Date.now();
     if(!m||done<m.done){m=rpMeters[key]={t:now,read:read,done:done,rate:0,crate:0,moved:0};}
-    else if(now-m.t>=1500){var sec=(now-m.t)/1000,r=Math.max(0,(read-m.read)/sec),c=Math.max(0,(done-m.done)/sec);if(read>m.read||done>m.done){m.moved=now;}m.rate=m.rate?0.7*m.rate+0.3*r:r;m.crate=m.crate?0.7*m.crate+0.3*c:c;m.t=now;m.read=read;m.done=done;}
-    return {speed:m.rate?formatBytesShort(m.rate)+'/s':'measuring speed',left:done>=total||!m.crate?'':xferDuration((total-done)/m.crate)};
+    else if(now-m.t>=1500&&(read>m.read||done>m.done)){var sec=(now-m.t)/1000,r=Math.max(0,(read-m.read)/sec),c=Math.max(0,(done-m.done)/sec);m.moved=now;m.rate=m.rate?0.7*m.rate+0.3*r:r;m.crate=m.crate?0.7*m.crate+0.3*c:c;m.t=now;m.read=read;m.done=done;}
+    // Figures that did not change are an old snapshot (the agent's status
+    // did not answer), not a speed of zero: never let the speed sink toward
+    // nothing and the time left climb into years (3.5.37 showed 20 bytes/s
+    // and 32 million hours left while the disk copied at 22 MB/s).
+    if(m.moved&&now-m.moved>60000){return {speed:'measuring speed',left:''};}
+    return {speed:m.rate>=1024?formatBytesShort(m.rate)+'/s':'measuring speed',left:done>=total||!m.crate||m.rate<1024?'':xferDuration((total-done)/m.crate)};
   }
   // rpMovedAgo is how many seconds ago this page last saw a running round's
   // data move (-1 when it has not watched it yet), so an older agent whose
@@ -14579,7 +14623,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
       var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held for a test':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
-      var keep=[];if(running){keep.push(pct+'%');var mm=meter();if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}if(mm.left){keep.push(mm.left+' left');}}
+      var keep=[];if(running){keep.push(pct+'%');var mm=meter(),fl=rpRecvFlow(rpAgentOfJob(j));if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}else if(fl&&fl.bps>=1024){keep.push(formatBytesShort(fl.bps)+'/s at the receiver');}if(mm.left){keep.push(mm.left+' left');}}
       var stl=rpStallText(j);if(stl){word+=st.phase==='finishing'?', verifying':(/^No progress/.test(stl)?', not moving':'');line+=' '+stl;}
       var tx=el('span','rp-progress-text',word);cell.appendChild(tx);cell.appendChild(dpPct(keep));td.appendChild(cell);td.title=line;return td;
     }
@@ -14592,6 +14636,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // verifying on the receiver, or no progress for a while.
   function rpStallText(j){
     var st=j.status||{};if(st.state!=='syncing'&&st.state!=='cutting-over'){return '';}
+    if(rpRecvFlow(rpAgentOfJob(j))){return '';}
     var attempt=st.cutoverAttempt>1?' (attempt '+st.cutoverAttempt+')':'';
     if(st.phase==='finishing'){return 'The receiver is verifying the copy'+attempt+': it reads the whole disk back, which can take a while for a large disk.';}
     var idle=j.idleSeconds||0,limit=st.stallAfterSeconds||300,seen=rpMovedAgo(j);
@@ -14787,8 +14832,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(kind==='rp'){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var st=j.status||{},spec=j.spec||{},running=st.state==='syncing'||st.state==='cutting-over';
       vmArr(st.disks).forEach(function(d){rows.push([d.source+' to '+(d.target||'the receiver'),running?bwRate('rp|'+spec.id+'|'+d.source,d.sent)*8:0]);});
       var pl=rpLivePlan();if(pl){vmArr(pl.pairs).forEach(function(p){rows.push([p.letter+': files to '+(p.dest||'this computer'),p.state==='running'?(Number(p.rate)||0)*8:0]);});}return rows;}
-    if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
-    if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&(Number(l.bytesPerSecond)||Number(l.verifyBytesPerSecond))||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
+    if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){if(r.phase==='verify'){return;}var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
+    if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&l.phase!=='verify'&&Number(l.bytesPerSecond)||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
     return null;}
   function bwBuild(host){var d=document.createElement('details');d.className='bw-panel';keepOpen(d,'bw:'+host.getAttribute('data-bw'),host.getAttribute('data-bw')==='rp');
     var sm=document.createElement('summary');sm.appendChild(el('span','bw-title','Network now'));sm.appendChild(el('span','bw-total','Reading\u2026'));var mini=el('div','dp-bar bw-mini');mini.appendChild(el('span',''));sm.appendChild(mini);sm.appendChild(el('span','bw-link',''));d.appendChild(sm);
@@ -14807,9 +14852,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!rows.length){list.appendChild(el('li','bw-none','Nothing is moving data right now.'));}
     rows.forEach(function(r){var li=el('li');li.setAttribute('data-bw-row','');li.appendChild(el('span','',r[0]));li.appendChild(el('span','',r[1]>0?bwBits(r[1])+(link?' ('+Math.min(100,Math.round(100*r[1]/link))+'%)':''):'Idle'));list.appendChild(li);});
     var a=vmArr(v.adapters);d.querySelector('.bw-note').textContent=v.error?'The counters could not be read: '+v.error:(a.length>1?'Adding up '+a.length+' network adapters; the busiest is '+a[0].name+'.':'');}
-  function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){bwRender(hs[i]);}}}
+  // bwShown: an empty host is display:none, so look at its parent.
+  function bwShown(h){var p=h.parentElement;return !!(h.offsetParent||(p&&p.offsetParent));}
+  function bwRenderAll(){var hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){bwRender(hs[i]);}}}
   function renderRpBw(){bwRender(byId('rpBwBox'));}
-  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(hs[i].offsetParent){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
+  // bwDrawSoon draws a list's panel with the list itself, so it never appears
+  // later and moves the rows below it (rule 51).
+  function bwDrawSoon(id){var h=byId(id);if(h&&!h.firstChild&&!bw.missing&&bwShown(h)){bwRender(h);}}
+  setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
   function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
     var b=e.target.closest('button,a,input,select,textarea,summary,label');
@@ -14895,10 +14945,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       tr.appendChild(el('td','',(a.os==='linux'?'Linux ':'Windows ')+(a.version||'')));
       tr.appendChild(el('td','',String(a.port||'')));
       var tc=el('td','vm-mono',thumb.slice(0,8)+'…');tc.title=thumb;tr.appendChild(tc);
-      tr.appendChild(el('td','',a.known?'Added as '+a.known:'Not added'));
-      var bc=el('td',''),b=el('button','secondary-button',a.known?'Pair again':'Pair');
+      var older=a.os!=='linux'&&rpOlder(a.version);
+      // The same computer answering with another certificate is still the
+      // server this console added; pairing it keeps that entry and its jobs.
+      var same=a.known?null:rpAgents().filter(function(g){return rpSameName(g.name,a.name||'')||rpSameName(g.name,a.host||'')||rpSameName(String(g.address||'').replace(/:[0-9]+$/,''),a.host||'');})[0];
+      tr.appendChild(el('td','',(a.known?'Added as '+a.known:same?'Added as '+(same.name||same.address)+', certificate changed':'Not added')+(older?', out of date (this console is '+((latestState&&latestState.appVersion)||'')+')':'')));
+      var bc=el('td',''),b=el('button','secondary-button',older?'Update agent':(a.known||same)?'Pair again':'Pair');
       b.type='button';b.setAttribute('data-rp-pair',a.host||'');b.setAttribute('data-port',String(a.port||''));b.setAttribute('data-os',a.os||'windows');
-      b.title='Signs in to '+(a.host||'the server')+' with the account chosen below and pairs its agent. A current agent is not installed again.';
+      b.title=older?'Signs in to '+(a.host||'the server')+' with the account chosen below and installs this console\'s version. Its port and jobs are kept.':'Signs in to '+(a.host||'the server')+' with the account chosen below and pairs its agent. A current agent is not installed again.';
+      if(older){b.setAttribute('data-rp-update','1');}
       bc.appendChild(b);tr.appendChild(bc);rows.appendChild(tr);
     });
   }
@@ -14934,7 +14989,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var os=b.getAttribute('data-os')==='linux'?'linux':'windows';
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
-    byId('rpHosts').value=host;rpStartPush(host);
+    byId('rpHosts').value=host;
+    if(os!=='linux'&&rpSignIn&&rpSignIn.current()&&signInLocalNote()){var o2=byId('rpPushSignInOther');if(o2&&!o2.checked){o2.checked=true;o2.dispatchEvent(new Event('change',{bubbles:true}));}vmSetStatus('rpPushStatus','This computer is signed in with a local account. Type a domain administrator for '+host+', then press Install.',false);(byId('rpUser').value?byId('rpPassword'):byId('rpUser')).focus();return;}
+    rpStartPush(host);
   });
   byId('rpSetupFold').addEventListener('toggle',function(){if(byId('rpSetupFold').open&&Date.now()-rpFindAt>60000){rpFindAgents(true);}});
   // rpOpenSetup opens Add a server: the remote install form, or with local
@@ -15302,7 +15359,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function asAge(sec){sec=Number(sec)||0;if(sec<60){return 'under a minute';}if(sec<3600){return Math.round(sec/60)+' min';}if(sec<172800){var m=Math.round(sec%3600/60);return Math.floor(sec/3600)+' h'+(m?' '+m+' min':'');}return Math.round(sec/86400)+' days';}
   function asSetFilter(name){asFilter=(asFilter===name||name==='all')?'':name;renderAs();}
   function asBadge(){var b=byId('serversBadge'),st=(asState&&asState.summary&&asState.summary.states)||{},busy=(st.seeding||0)+(st.cuttingover||0);b.classList.toggle('hidden',!st.failed&&!busy);b.textContent=st.failed?st.failed+' failed':busy+' copying';}
-  function renderAs(){
+  function renderAs(){bwDrawSoon('asBwBox');
     if(!asState){return;}
     var rows=asRows(),keys={},sum=asState.summary||{},states=sum.states||{};
     rows.forEach(function(r){keys[r.key]=true;});Object.keys(asChosen).forEach(function(k){if(!keys[k]){delete asChosen[k];}});
@@ -18005,7 +18062,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('vcRememberOn').addEventListener('change',function(){vcRememberPost({enabled:this.checked});});
   byId('vcRememberList').addEventListener('click',function(e){var b=e.target.closest('[data-vc-forget]');if(b){vcRememberPost({forget:b.getAttribute('data-vc-forget')});}});
   function mpBadge(){var b=byId('plansBadge'),list=mpState?vmArr(mpState.plans):[],copying=0,failed=0;list.forEach(function(p){copying+=p.summary.copying;failed+=p.summary.failed;});b.classList.toggle('hidden',!copying&&!failed);b.textContent=failed?failed+' failed':copying+' copying';}
-  function renderMp(){
+  function renderMp(){bwDrawSoon('mpBwBox');
     if(!mpState){return;}
     mpBadge();
     byId('mpError').textContent=mpState.error||'';byId('mpError').classList.toggle('hidden',!mpState.error);

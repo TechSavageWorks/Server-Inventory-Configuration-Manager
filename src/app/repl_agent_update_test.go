@@ -40,3 +40,28 @@ func TestOlderAgentsAreUpdatedByThemselvesOncePerRetry(t *testing.T) {
 		t.Fatal("address parts are wrong")
 	}
 }
+
+func TestALocalSignInIsNeverUsedToUpdateAnAgent(t *testing.T) {
+	if !replSignInIsLocal("PCRODBROCNEW-TA", "pcrodbrocnew-ta") {
+		t.Fatal("a sign-in whose domain is this computer is a local account")
+	}
+	if replSignInIsLocal("PCROD", "PCRODBROCNEW-TA") || replSignInIsLocal("", "X") {
+		t.Fatal("a domain sign-in is not local")
+	}
+}
+
+func TestPairingTheSameComputerAgainKeepsItsRecord(t *testing.T) {
+	old := &replAgentRecord{Name: "PCRODBROCNEW", OS: "windows", Address: "172.16.2.20:44390"}
+	again := &replAgentRecord{Name: "pcrodbrocnew", OS: "windows", Address: "pcrodbrocnew.pcrod.mass:44390"}
+	if !replSameAgentComputer(old, again) {
+		t.Fatal("the same computer paired by its DNS name must keep its record")
+	}
+	other := &replAgentRecord{Name: "PCRODOTHER", OS: "windows", Address: "x:1"}
+	if replSameAgentComputer(old, other) {
+		t.Fatal("another computer is a new record")
+	}
+	unnamed := &replAgentRecord{Name: "10.0.0.5:44390", OS: "windows", Address: "10.0.0.5:44390"}
+	if replSameAgentComputer(unnamed, &replAgentRecord{Name: "10.0.0.5:44390", OS: "windows", Address: "10.0.0.6:44390"}) {
+		t.Fatal("a record named by its address is matched by address only")
+	}
+}
