@@ -370,6 +370,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .metric-action{cursor:pointer;transition:border-color .15s,box-shadow .15s}.metric-action:hover{border-color:#9db8e6;box-shadow:0 1px 4px rgba(31,95,191,.12)}.metric-action:focus-visible{outline:2px solid #2d6fd6;outline-offset:2px}
 .log-view .log-focus{outline:2px solid #e0a12b;outline-offset:-1px;background:rgba(245,200,75,.18)}
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
+.bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
 .act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
     .dock-status{min-height:calc(20*var(--fz));align-items:center}.act-line{display:inline-flex;align-items:center;gap:var(--s2,8px);min-width:0;flex:0 1 auto}.act-line.hidden{display:none}.act-line .as-bar{width:120px;flex:0 0 120px}.act-line-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.act-line-button{flex:0 0 auto}
     .shortcuts-dialog{border:1px solid #d6dde8;border-radius:14px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;color:#172033;box-shadow:0 18px 50px rgba(15,23,42,.28)}.shortcuts-dialog::backdrop{background:rgba(15,23,42,.38)}
@@ -2282,7 +2283,8 @@ body{background:#f3f5f9;color:#1b2333}
             <div class="migrate-inline-status" id="mpNewStatus" role="status" aria-live="polite"></div>
           </section>
           <section class="hidden dock-list" id="mpDetail" aria-labelledby="mpDetailTitle">
-            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button></div>
+            <div class="mp-title-row"><h4 class="mp-heading" id="mpDetailTitle"></h4><button class="secondary-button" id="mpCutoverButton" type="button" aria-haspopup="dialog" title="New addresses, DNS records, services, a command and scripts at each VM's cutover">Cutover actions…</button><button class="secondary-button" id="mpBootButton" type="button" aria-haspopup="dialog" title="Cut over or test the plan's VMs in groups, one group after another, each waiting until the one before is ready">Boot order…</button></div>
+            <div class="bo-strip hidden" id="mpBootStrip" role="status" aria-live="polite"></div>
             <div class="vm-note clip-line" id="mpDetailSettings" data-clip-key="mpsettings" tabindex="0" role="button" aria-expanded="false" title="Show every setting"></div>
             <div class="mp-advice" id="mpAdvice" role="status"></div>
             <div class="cp-banner hidden" data-cp-banner="mp" role="status"></div>
@@ -3000,6 +3002,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="about-body">
     <p class="helper">Each wave still to cut over is checked: every VM copied and in sync, nothing failed or under test, tested once, and no SQL Server or domain controller problem found by the optional checks. Cut over wave selects that wave's VMs for the cutover in the plan's bottom bar.</p>
     <div class="mp-go-list" id="mpGoRows"></div>
+  </div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog bo-dialog hidden" id="boDialog" aria-labelledby="boTitle">
+  <div class="shortcuts-head"><h2 id="boTitle">Boot order</h2><button class="secondary-button" id="boClose" type="button">Close</button></div>
+  <div class="about-body">
+    <div class="bo-groups" id="boGroups" aria-label="Groups, first to start at the top"></div>
+    <div class="migrate-row"><button class="secondary-button" id="boAdd" type="button">Add group</button><button class="secondary-button" id="boSuggest" type="button" title="Domain controllers first, then SQL Server, then one group per wave. Replaces the groups shown; nothing is saved until Save.">Suggest from roles and waves</button><button class="primary-button" id="boSave" type="button">Save boot order</button><span class="as-why" id="boStatus" role="status"></span></div>
+    <h3 class="bo-run-head">Run it</h3>
+    <label class="vm-field"><span>Plan's name, to confirm</span><input type="text" id="boConfirm" autocomplete="off" spellcheck="false"></label>
+    <div class="migrate-row"><button class="secondary-button" id="boTest" type="button">Test in this order</button><button class="primary-button" id="boRun" type="button">Cut over in this order</button><span class="as-why" id="boWhy" role="status"></span></div>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog act-dialog" id="hbRbDialog" aria-labelledby="hbRbTitle">
@@ -16966,7 +16978,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function nwTyping(){var a=document.activeElement;return !!(a&&byId('nwStep').contains(a)&&(a.type==='text'||a.type==='password'||a.type==='search'||a.type==='datetime-local'||a.tagName==='SELECT'));}
   function nwLoadPlans(withSwitches){
     if(withSwitches){nwSwitchesAsked=true;}nwLastPoll=Date.now();
-    request('GET','/api/plans'+(withSwitches?'?switches=1':''),null,function(err,data){if(err){return;}mpState=data||{};if(withSwitches&&mpState.switches){nwSwitches=vmArr(mpState.switches);}if(activeTab==='wizard'){if(nw.step===5){renderNwStatusBody();renderNwNav();}else if(!nwTyping()&&nwSignature()!==nwSig){renderNw();}else{renderNwNav();}}});
+    request('GET','/api/plans'+(withSwitches?'?switches=1':''),null,function(err,data){if(err){return;}mpState=data||{};if(withSwitches&&mpState.switches){nwSwitches=vmArr(mpState.switches);}if(activeTab==='wizard'){if(nw.step===5){if(nw.statusKind==='servers'){renderNwSrvStatusBody();}else{renderNwStatusBody();}renderNwNav();}else if(!nwTyping()&&nwSignature()!==nwSig){renderNw();}else{renderNwNav();}}});
   }
   function nwOpen(){
     if(!vmInventory&&!vmInvLoading&&(vmwareState()||{}).inventorySerial){loadVmInventory(0);}
@@ -19690,7 +19702,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderMpDetail(p){
     var s=p.settings,all=!!p.all;
     byId('mpDetail').classList.toggle('mp-all',all);
-    ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
+    ['mpPause','mpEdit','mpCustomer','mpDelete','mpCutoverButton','mpBootButton'].forEach(function(id){byId(id).classList.toggle('hidden',all);});
     byId('mpDetailTitle').textContent=p.name+(p.paused?' (paused)':'');
     if(all){var np=vmArr(p.plans).length;byId('mpDetailSettings').textContent=vmPlural(np,'plan')+' · '+vmPlural(vmArr(p.vms).length,'VM')+'. Settings, pausing and deleting are per plan: choose a plan above.';}
     else byId('mpDetailSettings').textContent=p.server+(s.remoteHost?' to Hyper-V host '+(s.node||s.remoteHost)+(s.node&&s.node.toLowerCase()!==s.remoteHost.toLowerCase()?' in '+s.remoteHost:'')+', run from this computer':' to this Hyper-V host')+' · sync every '+mpDuration(s.syncMinutes*60)+' · '+s.concurrency+' at once · bandwidth '+p.throttle+(mpTime(s.startAt)?' · starts '+mpTime(s.startAt):'')+(s.cluster?' · highly available':'')+(s.disconnectSource?' · old VM disconnected after cutover':'')+(s.keepSourceName?'':' · old VM renamed MIGRATED '+(s.renameAfterHours?mpRenameWindowText(s.renameAfterHours)+' after cutover':'after cutover'))+(s.ejectMedia?' · CD/DVD images ejected before copying':'')+(s.fixUp?' · new VMs fixed up automatically':'')+(function(){var n=vmArr(p.vms).filter(function(v){return ovOwnKeys(v).length;}).length;return n?' · '+vmPlural(n,'VM')+' with settings of '+(n===1?'its':'their')+' own':'';})();
@@ -19698,6 +19710,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     mpTiles.forEach(function(t){var n=p.summary[t[0]]||0;var b=el('button','mp-stat'+(n&&t[2]?' '+t[2]:''));b.type='button';b.setAttribute('data-mp-filter',t[0]);b.setAttribute('aria-pressed',mpFilter===t[0]&&t[0]!=='total'?'true':'false');b.appendChild(el('strong','',formatCount(n)));b.appendChild(el('span','',t[1]));b.title='Show '+(t[0]==='total'?'every VM':t[1].toLowerCase()+' VMs');sum.appendChild(b);});
     var adv=all?'':mpAdvice(p);shortInto('mpAdvice',adv);byId('mpAdvice').classList.toggle('hidden',!adv);
     if(all){byId('mpGoBar').classList.add('hidden');}else{renderMpGoNoGo(p);mpRenderCutover(p);}
+    mpRenderBoot(all?null:p);
     var pzn=vmArr(p.vms).length,pzc=p.cutovers||0;byId('mpPause').textContent=p.paused?'Resume the whole plan':'Pause the whole plan ('+pzn+' VM'+(pzn===1?'':'s')+(pzc?', '+pzc+' scheduled cutover'+(pzc===1?'':'s'):'')+')';
     var bar=byId('mpFilterBar');bar.textContent='';bar.classList.toggle('hidden',!mpFilter||mpFilter==='total');
     if(mpFilter&&mpFilter!=='total'){bar.appendChild(document.createTextNode('Showing '+(mpTiles.filter(function(t){return t[0]===mpFilter;})[0]||['','',''])[1].toLowerCase()+' VMs. '));var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-mp-filter','total');bar.appendChild(clr);}
@@ -19943,6 +19956,99 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('mpPickWaveGo').addEventListener('click',mpPickWave);
   byId('mpGoBar').addEventListener('click',function(e){var pl=e.target.closest('[data-mp-gopill]')||byId('mpGoPills').querySelector('[data-mp-gopill]');if(!pl){return;}var d=byId('mpGoDialog');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}var c=d.querySelector('[data-mp-go="'+pl.getAttribute('data-mp-gopill')+'"]');if(c){c.scrollIntoView({block:'nearest'});var g=c.querySelector('[data-mp-gowave]');(g&&!g.disabled?g:byId('mpGoClose')).focus();}});
   byId('mpGoClose').addEventListener('click',function(){byId('mpGoDialog').close();});
+
+  // Boot order (rule 220): a plan's VMs cut over, or start as test VMs, in
+  // groups, one group after another. The window edits the groups; the strip
+  // under the plan's title shows a run and its Retry, Continue and Stop.
+  var bo={id:'',groups:[],dirty:false,sig:''};
+  var boWaits=[['checks','Fixed up and checked'],['fixedup','Fixed up'],['started','Started']];
+  var boStateText={pending:'Not started',starting:'Starting',waiting:'Waiting',delay:'Ready, waiting the delay',ready:'Ready',done:'Done',failed:'Failed',skipped:'Left as it was'};
+  function boRunOf(p){return p?vmArr(mpState&&mpState.bootRuns).filter(function(r){return r.planId===p.id;})[0]||null:null;}
+  function boVMName(p,id){var v=vmArr(p.vms).filter(function(x){return x.id===id;})[0];return v?v.name:id;}
+  function boCopy(order){return vmArr(order&&order.groups).map(function(g){return {name:g.name||'',vms:vmArr(g.vms).slice(),wait:g.wait||'checks',delayMinutes:g.delayMinutes||0,timeoutMinutes:g.timeoutMinutes||0};});}
+  function boLoad(p,force){var sig=JSON.stringify((p.settings||{}).bootOrder||null);if(!force&&bo.id===p.id&&(bo.dirty||bo.sig===sig)){return;}bo={id:p.id,groups:boCopy((p.settings||{}).bootOrder),dirty:false,sig:sig,note:bo.id===p.id?bo.note:''};}
+  function boOpen(){var p=mpPlan();if(!p){return;}bo.note='';boLoad(p,!byId('boDialog').open);boRender();actShow(byId('boDialog'),true);byId('boClose').focus();}
+  function boRender(){
+    var p=mpPlan();if(!p){return;}bo.drawn=boKey(p);var run=boRunOf(p),live=run&&(run.state==='running'||run.state==='hold')?run:null;
+    byId('boTitle').textContent='Boot order: '+p.name;
+    var box=byId('boGroups');box.textContent='';var used={};bo.groups.forEach(function(g){g.vms.forEach(function(id){used[id]=1;});});
+    var free=vmArr(p.vms).filter(function(v){return !used[v.id]&&v.state!=='done'&&!v.rolledBack;});
+    if(!bo.groups.length){box.appendChild(el('p','vm-note','No groups yet. Suggest from roles and waves, or add a group.'));}
+    bo.groups.forEach(function(g,i){
+      var card=el('div','bo-group');card.setAttribute('data-bo-group',String(i));
+      var head=el('div','bo-head');head.appendChild(el('span','bo-num',String(i+1)));
+      var name=document.createElement('input');name.type='text';name.value=g.name;name.maxLength=64;name.setAttribute('aria-label','Group '+(i+1)+' name');name.setAttribute('data-bo-name',String(i));
+      name.addEventListener('input',function(){g.name=name.value;boDirty();});var nl=el('label','vm-field bo-field bo-name');nl.appendChild(el('span','','Group'));nl.appendChild(name);head.appendChild(nl);
+      var wl=el('label','vm-field bo-field');wl.appendChild(el('span','','Next group waits until'));var ws=document.createElement('select');ws.setAttribute('data-bo-wait',String(i));
+      boWaits.forEach(function(w){var o=document.createElement('option');o.value=w[0];o.textContent=w[1];ws.appendChild(o);});ws.value=g.wait||'checks';
+      ws.title='Started: the new VM is made and on. Fixed up: its fix-up finished. Fixed up and checked: also its SQL Server or domain controller checks passed.';
+      ws.addEventListener('change',function(){g.wait=ws.value;boDirty();});wl.appendChild(ws);head.appendChild(wl);
+      var num=function(label,key,max,attr){var l=el('label','vm-field bo-field bo-num-field');l.appendChild(el('span','',label));var n=document.createElement('input');n.type='number';n.min='0';n.max=String(max);n.value=g[key]?String(g[key]):'';n.placeholder=key==='timeoutMinutes'?'60':'0';n.setAttribute(attr,String(i));
+        n.addEventListener('input',function(){g[key]=Math.max(0,parseInt(n.value,10)||0);boDirty();});l.appendChild(n);return l;};
+      head.appendChild(num('Then wait (min)','delayMinutes',120,'data-bo-delay'));head.appendChild(num('Time limit (min)','timeoutMinutes',1440,'data-bo-timeout'));
+      var rm=el('button','secondary-button','Remove');rm.type='button';rm.setAttribute('data-bo-remove',String(i));rm.title='Remove this group; its VMs are not started by the boot order';
+      rm.addEventListener('click',function(){bo.groups.splice(i,1);boDirty();boRender();});head.appendChild(rm);card.appendChild(head);
+      var rg=live&&vmArr(live.groups)[i]&&live.groups[i].name===g.name?live.groups[i]:null;
+      var vms=el('div','bo-vms');g.vms.forEach(function(id,j){var v=vmArr(p.vms).filter(function(x){return x.id===id;})[0]||{id:id,name:id};
+        var chip=el('span','bo-vm');chip.setAttribute('data-bo-vm',id);chip.appendChild(el('span','bo-vm-name',v.name));var rb=roleBadges(v);if(rb){chip.appendChild(rb);}
+        var st=rg&&vmArr(rg.vms).filter(function(x){return x.id===id;})[0];if(st){var c=el('span','chip bo-vm-state '+(st.state==='ready'?'good':st.state==='failed'?'danger':'muted'),boStateText[st.state]||st.state);c.title=st.why||'';chip.appendChild(c);}
+        var x=el('button','link-button bo-vm-out','Take out');x.type='button';x.setAttribute('aria-label','Take '+v.name+' out of '+(g.name||'this group'));x.addEventListener('click',function(){g.vms.splice(j,1);boDirty();boRender();});chip.appendChild(x);vms.appendChild(chip);});
+      if(free.length){var add=document.createElement('select');add.setAttribute('data-bo-add',String(i));add.setAttribute('aria-label','Add a VM to '+(g.name||'this group'));var o0=document.createElement('option');o0.value='';o0.textContent='Add a VM…';add.appendChild(o0);
+        free.forEach(function(v){var o=document.createElement('option');o.value=v.id;o.textContent=v.name;add.appendChild(o);});add.addEventListener('change',function(){if(add.value){g.vms.push(add.value);boDirty();boRender();}});vms.appendChild(add);}
+      else if(!g.vms.length){vms.appendChild(el('span','vm-note','Every VM is in a group.'));}
+      card.appendChild(vms);box.appendChild(card);});
+    if(bo.groups.length>1){reorderList(box,{item:'.bo-group[data-bo-group]',key:function(n){return 'bo'+n.getAttribute('data-bo-group');},name:function(n){var g=bo.groups[Number(n.getAttribute('data-bo-group'))];return g&&g.name?g.name:'group';},place:function(n){return n.querySelector('.bo-head');},
+      move:function(from,to){var g=bo.groups.splice(from,1)[0];bo.groups.splice(to,0,g);boDirty();boRender();return 'bo'+to;}});}
+    var left=free.length;byId('boStatus').textContent=bo.dirty?'Not saved yet.':bo.note?bo.note:left?vmPlural(left,'VM')+' in no group: the boot order does not start '+(left===1?'it':'them')+'.':'';
+    var conf=cfmBox(byId('boConfirm'),{what:function(n){return 'I understand the groups of '+n+' start one after another now';}});cfmOk(conf,p.name);
+    var why='';if(!vmArr((p.settings||{}).bootOrder&&p.settings.bootOrder.groups).length){why='Save a boot order first.';}else if(bo.dirty){why='Save your changes first.';}else if(live){why='A run of this boot order is already going; stop it first.';}else if(!cfmOk(conf,p.name)){why='Confirm with the plan\'s name.';}
+    byId('boWhy').textContent=why;['boTest','boRun'].forEach(function(id){var b=byId(id);b.disabled=!!why||mpBusy;offWhy(b,why);});
+  }
+  // boPollRender redraws the open dialog for a poll only when something it
+  // shows changed, and never while the person is in one of its group fields,
+  // which a redraw would take away (it redraws once they leave the groups).
+  function boKey(p){return JSON.stringify([bo.groups,boRunOf(p)||null,vmArr(p.vms).map(function(v){return [v.id,v.name,v.state,!!v.rolledBack];})]);}
+  function boPollRender(p){if(bo.drawn===boKey(p)){return;}var box=byId('boGroups'),a=document.activeElement;if(a&&box.contains(a)&&a!==box){bo.later=true;return;}boRender();}
+  byId('boGroups').addEventListener('focusout',function(e){if(!bo.later||(e.relatedTarget&&byId('boGroups').contains(e.relatedTarget))){return;}bo.later=false;var p=mpPlan();if(p&&byId('boDialog').open){boPollRender(p);}});
+  function boSave(){var p=mpPlan();if(!p){return;}var groups=bo.groups.filter(function(g){return g.vms.length;});
+    byId('boStatus').textContent='Saving…';mpPost({action:'bootOrder',id:p.id,bootOrder:{groups:groups}},null,function(err,data){if(err){vmSetStatus('boStatus',err,true,data);return;}bo.dirty=false;bo.sig='';bo.note='Saved.';byId('boStatus').textContent='Saved.';});}
+  // boDirty marks unsaved edits and turns the run buttons off at once, so a
+  // Start never runs the saved order while the editor shows another one.
+  function boDirty(){bo.dirty=true;var why='Save your changes first.';byId('boStatus').textContent='Not saved yet.';byId('boWhy').textContent=why;['boTest','boRun'].forEach(function(id){var b=byId(id);if(b){b.disabled=true;offWhy(b,why);}});}
+  function boStart(mode){var p=mpPlan();if(!p){return;}if(bo.dirty){byId('boWhy').textContent='Save your changes first.';return;}var conf=byId('boConfirm'),val=cfmVal(conf,p.name);
+    var text=mode==='test'?['Each group\'s test VMs start one group after another, isolated from the network as Test does for one VM. Your VMware VMs keep running.']:['Each group cuts over one group after another: its guests are shut down, their last changes copied and verified, and the Hyper-V VMs created. The next group waits until this one is ready. A failure holds the run until you choose Retry, Continue or Stop.'];
+    var names=[];bo.groups.forEach(function(g){g.vms.forEach(function(id){names.push(boVMName(p,id));});});
+    cfmAsk({title:(mode==='test'?'Test ':'Cut over ')+p.name+' in this order?',text:text,names:names,button:mode==='test'?'Test in this order':'Cut over in this order'},function(){
+      byId('boWhy').textContent='Starting…';mpPost({action:'bootRun',id:p.id,mode:mode,confirm:val},null,function(err,data){if(err){vmSetStatus('boWhy',err,true,data);return;}cfmClear(conf);actShow(byId('boDialog'),false);notice((mode==='test'?'Testing ':'Cutting over ')+p.name+' in its boot order.');});});}
+  function mpRenderBoot(p){
+    var strip=byId('mpBootStrip'),btn=byId('mpBootButton');if(!p){strip.classList.add('hidden');return;}
+    var n=vmArr((p.settings||{}).bootOrder&&p.settings.bootOrder.groups).length;btn.textContent=n?'Boot order ('+n+' group'+(n===1?'':'s')+')…':'Boot order…';
+    if(byId('boDialog').open){boLoad(p,false);boPollRender(p);}
+    var run=boRunOf(p),show=run&&(run.state==='running'||run.state==='hold'||run.mode==='test'||Date.now()-new Date(run.ended||run.started).getTime()<12*3600*1000);
+    var sig=show?JSON.stringify(run):'';if(strip.getAttribute('data-sig')===sig){return;}strip.setAttribute('data-sig',sig);strip.textContent='';strip.classList.toggle('hidden',!show);if(!show){return;}
+    var groups=vmArr(run.groups),done=groups.filter(function(g){return g.state==='done'||g.state==='skipped';}).length,cur=groups[run.group]||null;
+    strip.className='bo-strip '+(run.state==='hold'?'warn':run.state==='done'?'good':run.state==='stopped'?'muted':'');strip.setAttribute('data-bo-run',run.state);
+    var head=el('div','bo-strip-head');head.appendChild(el('strong','',(run.mode==='test'?'Boot order test':'Boot order cutover')));
+    head.appendChild(el('span','chip '+(run.state==='hold'?'danger':run.state==='done'?'good':'muted'),{running:'Running',hold:'On hold',done:'Finished',stopped:'Stopped'}[run.state]||run.state));
+    head.appendChild(el('span','bo-strip-step',cur&&(run.state==='running'||run.state==='hold')?'Group '+(run.group+1)+' of '+groups.length+': '+cur.name:done+' of '+groups.length+' groups done'));
+    var bar=el('span','bo-bar');var fill=el('span','bo-bar-fill');fill.style.width=(groups.length?Math.round(100*done/groups.length):0)+'%';bar.appendChild(fill);bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(done));bar.setAttribute('aria-valuemax',String(groups.length));bar.setAttribute('aria-label','Groups done');head.appendChild(bar);
+    strip.appendChild(head);if(run.message){var m=el('div','bo-strip-msg');shortInto(m,run.message,'bo:'+p.id);strip.appendChild(m);}
+    var acts=el('div','dp-actions bo-strip-actions'),add=function(label,attr,fn,primary){var b=el('button',primary?'primary-button':'secondary-button',label);b.type='button';b.setAttribute(attr,p.id);b.addEventListener('click',fn);acts.appendChild(b);};
+    var post=function(action,okText){mpPost({action:action,id:p.id},null,function(err,data){if(err){notice(data&&data.say?data:err,true);return;}if(okText){notice(okText);}});};
+    if(run.state==='hold'){add('Retry the group','data-bo-retry',function(){post('bootRetry','Trying '+(cur?cur.name:'the group')+' again.');},true);add('Continue with the next group','data-bo-continue',function(){cfmAsk({title:'Continue with the next group?',text:['The VMs of '+(cur?cur.name:'this group')+' that are not ready are left as they are, and the next group starts.'],button:'Continue'},function(){post('bootContinue');});});}
+    if(run.state==='running'){acts.appendChild(checkNowButton('bootorder',''));}
+    if(run.state==='running'||run.state==='hold'){add('Stop','data-bo-stop',function(){cfmAsk({force:true,title:'Stop the boot order?',text:['No further group starts. Cutovers and test VMs already started carry on; nothing is undone.'],button:'Stop'},function(){post('bootStop','The boot order was stopped.');});});}
+    if(run.mode==='test'&&run.state!=='running'&&run.state!=='hold'&&groups.some(function(g){return vmArr(g.vms).some(function(v){return v.asked;});})){add('End the test VMs','data-bo-endtests',function(){cfmAsk({force:true,title:'End the test VMs?',text:['The test VMs of this run are turned off and removed, last group first. Your VMware VMs and the copies are not touched.'],button:'End the test VMs'},function(){post('bootEndTests','Ending the test VMs, last group first.');});});}
+    add('Show the groups','data-bo-show',boOpen);strip.appendChild(acts);
+  }
+  byId('mpBootButton').addEventListener('click',boOpen);
+  byId('boClose').addEventListener('click',function(){actShow(byId('boDialog'),false);});
+  byId('boAdd').addEventListener('click',function(){bo.groups.push({name:'Group '+(bo.groups.length+1),vms:[],wait:'checks',delayMinutes:0,timeoutMinutes:0});boDirty();boRender();var ins=byId('boGroups').querySelectorAll('[data-bo-name]');if(ins.length){ins[ins.length-1].focus();}});
+  byId('boSuggest').addEventListener('click',function(){var p=mpPlan();if(!p){return;}byId('boStatus').textContent='Suggesting…';request('POST','/api/plans',{action:'bootSuggest',id:p.id},function(err,data){if(err){vmSetStatus('boStatus',err,true,data);return;}bo.groups=boCopy(data&&data.bootOrder);boDirty();boRender();byId('boStatus').textContent='Suggested. Change anything, then Save.';});});
+  byId('boSave').addEventListener('click',boSave);
+  byId('boConfirm').addEventListener('input',boRender);
+  byId('boTest').addEventListener('click',function(){boStart('test');});
+  byId('boRun').addEventListener('click',function(){boStart('cutover');});
   byId('mpCutoverButton').addEventListener('click',function(){var d=byId('mpCutover');if(!d.open){if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}byId('mpCutoverClose').focus();});
   byId('mpCutoverClose').addEventListener('click',function(){byId('mpCutover').close();});
   byId('mpGoRows').addEventListener('click',function(e){var mk=e.target.closest('[data-mp-marktested]');if(mk){var mp=mpPlan();if(mp){mpPost({action:'markTested',id:mp.id,vmIds:mk.getAttribute('data-mp-marktested').split(',')},'mpStatus');}return;}var b=e.target.closest('[data-mp-gowave]');if(!b||b.disabled){return;}var p=mpPlan();if(!p){return;}var w=Number(b.getAttribute('data-mp-gowave'));if(byId('mpGoDialog').open){byId('mpGoDialog').close();}
