@@ -6458,7 +6458,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await vmwareConnected(f);
   await goTool(f,'plans');await f.page.waitForSelector('#mpPane [data-usable]');
   const badge=f.page.locator('#mpPane [data-usable]');const hhmm=new Date(pts[0].at);const p2=n=>(n<10?'0':'')+n;
-  assert.equal(await badge.textContent(),'Usable copy from '+p2(hhmm.getHours())+':'+p2(hhmm.getMinutes())+'+2 earlier');
+  // Near midnight the point falls on yesterday and the badge adds its date.
+  const day=hhmm.toDateString()===new Date().toDateString()?'':hhmm.getFullYear()+'-'+p2(hhmm.getMonth()+1)+'-'+p2(hhmm.getDate())+' ';
+  assert.equal(await badge.textContent(),'Usable copy from '+day+p2(hhmm.getHours())+':'+p2(hhmm.getMinutes())+'+2 earlier');
   await badge.click();await f.page.waitForSelector('#ptDialog[open]');
   assert.equal(await f.page.locator('#ptList [data-pt-point]').count(),3);
   await f.page.locator('#ptList [data-pt-point]').nth(1).check();
