@@ -966,3 +966,37 @@ func TestFileJobTargetOfAnotherDomainIsNotThisComputer(t *testing.T) {
 		t.Fatalf("short name of this computer: %v %q", err, j.Target)
 	}
 }
+
+func TestFileJobDNSRecordNameIsRelativeToItsZone(t *testing.T) {
+	j := ffTestJob()
+	j.Source = "fs01.branch.example.com"
+	j.Failover = ffFailover{Name: "dns", DNSServer: "dc01", DNSZone: "example.com"}
+	if n, err := ffDNSRecordName(j); err != nil || n != "fs01.branch" {
+		t.Fatalf("got %q %v", n, err)
+	}
+	j.Failover.DNSZone = "other.example"
+	if _, err := ffDNSRecordName(j); err == nil {
+		t.Fatal("a zone that does not hold the old server must be refused")
+	}
+	j.Failover.DNSZone = ""
+	if n, err := ffDNSRecordName(j); err != nil || n != "fs01" {
+		t.Fatalf("own suffix: %q %v", n, err)
+	}
+}
+
+func TestFileJobThisComputerByFullNameReservesTheSameDisks(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	first := ffTestJob()
+	first.Target = ""
+	if _, err := r.Save(first, nil, "FS02"); err != nil {
+		t.Fatal(err)
+	}
+	second := ffTestJob()
+	second.Name = "Second"
+	second.Source = "fs03.example.com"
+	second.Target = "fs02.example.com"
+	second.Items = []ffItem{{Path: `D:\New`, DestPath: `E:\Data\New`}}
+	if _, err := r.Save(second, nil, "FS02"); err == nil {
+		t.Fatal("this computer named by its full name must reserve the same destination folders")
+	}
+}

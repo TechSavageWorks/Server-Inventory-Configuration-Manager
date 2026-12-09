@@ -887,6 +887,11 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 	if err := ffCheckJob(&in, thisComputer); err != nil {
 		return ffJob{}, err
 	}
+	if in.Failover.Name == "dns" {
+		if _, err := ffDNSRecordName(in); err != nil {
+			return ffJob{}, err
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, other := range r.jobs {
@@ -895,7 +900,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		}
 		// A failed-over job keeps its folders reserved: Undo resumes its
 		// /MIR copies, which would delete another job's folder inside them.
-		if other.ID == in.ID || !ffSameServer(other.Target, in.Target) {
+		if other.ID == in.ID || !ffSameServer(ffTargetHost(other.Target, thisComputer), ffTargetHost(in.Target, thisComputer)) {
 			continue
 		}
 		for _, a := range other.Items {
@@ -1468,7 +1473,11 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		if newIP == "" {
 			p.DNSNote = "The new server's address could not be read, so the DNS change cannot be shown yet."
 		} else {
-			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: migrateShortHost(job.Source), Zone: ffDNSZone(job), New: newIP}
+			recordName, nerr := ffDNSRecordName(job)
+			if nerr != nil {
+				return nil, nerr
+			}
+			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: recordName, Zone: ffDNSZone(job), New: newIP}
 			item.Old = job.SourceAddress
 			if item.Old == "" {
 				if ips, lerr := r.lookup(job.Source); lerr == nil {
@@ -1955,6 +1964,32 @@ func (r *ffRunner) Busy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.active) > 0
+}
+
+// ffDNSRecordName is the old server's record name inside its DNS zone:
+// its full name less the zone, so fs01.branch.example.com in example.com
+// is fs01.branch. A full name outside the zone is refused, because the
+// change would land on another record.
+func ffDNSRecordName(j ffJob) (string, error) {
+	name := strings.Trim(strings.ToLower(strings.TrimSpace(j.Source)), ".")
+	if !strings.Contains(name, ".") {
+		return name, nil
+	}
+	zone := ffDNSZone(j)
+	if zone == "" || !strings.HasSuffix(name, "."+zone) {
+		return "", fmt.Errorf("The old server %s is not in the DNS zone %s. Type the zone that holds its record.", j.Source, zone)
+	}
+	return strings.TrimSuffix(name, "."+zone), nil
+}
+
+// ffTargetHost is a job's new server, with this computer's name for a
+// job whose copies land here, so jobs reserve the same disks whichever
+// way they name this computer.
+func ffTargetHost(target, thisComputer string) string {
+	if strings.TrimSpace(target) == "" {
+		return thisComputer
+	}
+	return target
 }
 
 // ffDNSZone is the zone typed for the job, else the old server's DNS suffix.

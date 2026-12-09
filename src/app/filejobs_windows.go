@@ -434,8 +434,7 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 // computerNameForJobs is this computer's name, used when a job's new
 // server is this computer.
 func (a *application) computerNameForJobs() string {
-	name, _ := os.Hostname()
-	return strings.ToUpper(name)
+	return strings.ToUpper(replAgentDNSName())
 }
 
 // fileJobsDiscover lists an old server's shares with the share engine's
