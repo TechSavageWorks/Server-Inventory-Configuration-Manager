@@ -51,6 +51,22 @@ on('/api/rolecheck',function(q){var n=q.method==='GET'?q.query.get('vm'):q.data.
  if(q.method==='GET'){return ok({check:rc?clone(rc):null});}
  var v=null;PLANS.forEach(function(p){p.vms.forEach(function(x){if(x.name===n&&x.state==='done'){v=x;}});});if(!v){return bad(n+' is not a cut-over VM of a migration plan.');}
  if(!demoRolesOf(v).length){return bad(n+' is not set as a SQL Server or domain controller.');}X.runRoleChecks(v,'');return ok({check:clone(V.roleChecks[V.roleChecks.length-1])});});
+// Replica checks (rule 216): a schedule per plan; a run starts the copy as
+// an isolated test VM, checks it, writes its report and removes it.
+var RCK={schedules:[],runs:[],active:null,queued:[],seq:0,
+ view:function(){return clone({schedules:this.schedules,active:this.active,queued:this.queued,runs:this.runs});},
+ next:function(s){var d=new Date(),hm=(s.at||'02:00').split(':');d.setHours(+hm[0],+hm[1],0,0);if(d<=new Date()){d.setDate(d.getDate()+1);}for(var i=0;i<8&&s.days&&s.days.length&&s.days.indexOf(d.getDay())<0;i++){d.setDate(d.getDate()+1);}return d.toISOString();}};
+tickers.push(function(){var a=RCK.active;if(!a){var q=RCK.queued.shift();if(!q){return;}a=RCK.active=q;a.state='running';a.started=iso();a.step='test';a.stepText='Starting the test VM';a._t=0;return;}
+ a._t++;var steps=[['test','Starting the test VM'],['boot','Waiting for Windows'],['check','Checking services and roles'],['report','Writing the report'],['cleanup','Removing the test VM']];if(a._t<steps.length){a.step=steps[a._t][0];a.stepText=steps[a._t][1];return;}
+ a.state='passed';a.finished=iso();a.bootSeconds=94;a.cleaned=true;a.report='Replica-Check-'+a.vm+'.html';a.message='Every check passed. The test VM was removed.';
+ a.checks=[{name:'Heartbeat',state:'pass',expected:'Windows answers',found:'OK after 94 s'},{name:'Services set to start automatically',state:'pass',expected:'Running',found:'All 41 running'},{name:'Network inside the test VM',state:'pass',expected:'An address on the test network',found:'192.0.2.50 / 255.255.255.0 (/24)'}];
+ delete a._t;delete a.step;delete a.stepText;RCK.runs.unshift(a);RCK.runs=RCK.runs.slice(0,50);RCK.active=null;});
+on('/api/replicachecks',function(q){var d=q.data||{};if(q.method==='GET'){return ok({replicaChecks:RCK.view()});}
+ var p=PLANS.filter(function(x){return x.id===d.plan;})[0];if(!p){return bad('That plan is not on this computer.');}
+ if(d.action==='save'){var s=d.schedule||{};s.planId=p.id;s.saved=iso();s.next=s.enabled?RCK.next(s):'';RCK.schedules=RCK.schedules.filter(function(x){return x.planId!==p.id;});RCK.schedules.push(s);return ok({schedule:clone(s),replicaChecks:RCK.view()});}
+ if(d.action==='stop'){RCK.queued=RCK.queued.filter(function(x){return x.planId!==p.id;});if(RCK.active&&RCK.active.planId===p.id){RCK.active.state='stopped';RCK.active.finished=iso();RCK.active.message='Stopped. The test VM was removed.';RCK.runs.unshift(RCK.active);RCK.active=null;}return ok({replicaChecks:RCK.view()});}
+ var want=d.vmIds&&d.vmIds.length?d.vmIds:null,queued=[],skipped={};p.vms.forEach(function(v){if(want&&want.indexOf(v.id)<0){return;}if(!v.seeded||v.state==='done'){skipped[v.name]=v.state==='done'?'already cut over':'not copied yet';return;}var r={id:'demo-'+(++RCK.seq),planId:p.id,plan:p.name,vmId:v.id,vm:v.name,testVm:v.name+'-TEST',trigger:'now',state:'queued'};RCK.queued.push(r);queued.push(clone(r));});
+ return ok({queued:queued,skipped:skipped,replicaChecks:RCK.view()});});
 function planView(p){
  var sum={total:p.vms.length,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},t=now();
  var vms=p.vms.map(function(v){var o={};for(var k in v){if(k[0]!=='_'){o[k]=v[k];}}
@@ -82,9 +98,21 @@ function cutoverList(){var out=[];PLANS.forEach(function(p){var a=p.settings.cut
   if(a.dns&&a.dns.enabled&&mine.address){steps.push({key:'dns',title:'DNS records on '+a.dns.server,state:'done',message:'Moved the A and PTR records to '+mine.address.split('/')[0]+'. The old records were saved first.'});}
   if(a.postScript){steps.push({key:'post',title:'After cutover: '+a.postScript.split('\\').pop(),state:'done'});}
   if(steps.length){out.push({vm:v.name,vmId:v.id,planId:p.id,plan:p.name,started:v.cutOver||iso(),steps:steps});}});});return out;}
+// Re-IP rules (rule 219): saved rule sets for this visit only.
+var REIP=[{id:'reip-demo1',name:'Datacenter B',savedAt:iso(),rules:[{from:'10.20.0.0/24',to:'172.16.40.0/24',gateway:'172.16.40.1',dnsServers:['172.16.0.10','172.16.0.11']},{from:'10.30.0.0/24',to:'172.16.50.0/23',gateway:'172.16.50.1'}]}];
+function demoReipMap(rules,addr){var ip=String(addr||'').split('/')[0].split('.').map(Number);if(ip.length!==4){return '';}var n=((ip[0]*16777216)+(ip[1]<<16)+(ip[2]<<8)+ip[3])>>>0;
+ for(var i=0;i<(rules||[]).length;i++){var f=String(rules[i].from).split('/'),t=String(rules[i].to).split('/'),fm=(0xffffffff<<(32-f[1]))>>>0,tm=(0xffffffff<<(32-t[1]))>>>0,fo=f[0].split('.').map(Number),to=t[0].split('.').map(Number),fn=((fo[0]*16777216)+(fo[1]<<16)+(fo[2]<<8)+fo[3])>>>0,tn=((to[0]*16777216)+(to[1]<<16)+(to[2]<<8)+to[3])>>>0;
+  if(((n&fm)>>>0)!==fn){continue;}var r=(tn|((n&~fm)>>>0))>>>0;return [r>>>24,(r>>>16)&255,(r>>>8)&255,r&255].join('.')+'/'+t[1];}return '';}
+on('/api/reip',function(q){var d=q.data||{};
+ if(q.method==='GET'){var used={};REIP.forEach(function(s){used[s.id]=PLANS.filter(function(p){var a=p.settings.cutoverActions;return a&&a.reip&&a.reip.setId===s.id;}).map(function(p){return p.name;});});return ok({sets:REIP,usedBy:used});}
+ if(d.action==='save'){var set=d.set||{};if(!set.name){return bad('Give the rule set a name of at most 80 characters.');}if(!(set.rules||[]).length){return bad('Add at least one rule.');}
+  if(!set.id){set.id='reip-demo'+(REIP.length+1)+Date.now();}set.savedAt=iso();var i=REIP.map(function(x){return x.id;}).indexOf(set.id);if(i>=0){REIP[i]=set;}else{REIP.push(set);}
+  var changed=[];PLANS.forEach(function(p){var a=p.settings.cutoverActions;if(a&&a.reip&&a.reip.setId===set.id){a.reip={setId:set.id,name:set.name,rules:set.rules};changed.push(p.name);}});return ok({set:set,plansChanged:changed});}
+ if(d.action==='delete'){REIP=REIP.filter(function(x){return x.id!==d.id;});return ok({plansKeepCopy:[]});}
+ return bad('Unknown re-IP action.');});
 on('/api/cutover',function(q){var d=q.data||{};
  if(q.method==='GET'){return ok({cutovers:cutoverList()});}
- if(d.action==='preview'){return ok({previews:(d.vms||[]).map(function(v){var m=invVM(v.vmId)||{},name=String(v.name).toLowerCase(),zone=(d.dns&&d.dns.zone)||'corp.example.com',old=(m.ipAddress||'10.20.0.50'),nw=String(v.address).split('/')[0],rev=function(ip){var o=ip.split('.');return {zone:o[2]+'.'+o[1]+'.'+o[0]+'.in-addr.arpa',name:o[3]};},ro=rev(old),rn=rev(nw);
+ if(d.action==='preview'){return ok({previews:(d.vms||[]).map(function(v){var m=invVM(v.vmId)||{},name=String(v.name).toLowerCase(),zone=(d.dns&&d.dns.zone)||'corp.example.com',old=(m.ipAddress||'10.20.0.50'),nw=String(v.address||demoReipMap(d.reip&&d.reip.rules,m.ipAddress)||'').split('/')[0],rev=function(ip){var o=ip.split('.');return {zone:o[2]+'.'+o[1]+'.'+o[0]+'.in-addr.arpa',name:o[3]};},ro=rev(old),rn=rev(nw);
    return {key:v.vmId,vm:v.name,fqdn:name+'.'+zone,old:old,new:nw,hash:'demo-'+v.vmId+'-'+nw,changes:[{op:'add',type:'A',zone:zone,name:name,data:nw},{op:'remove',type:'A',zone:zone,name:name,data:old},{op:'add',type:'PTR',zone:rn.zone,name:rn.name,data:name+'.'+zone},{op:'remove',type:'PTR',zone:ro.zone,name:ro.name,data:name+'.'+zone}],notes:[]};})});}
  if(d.action==='applyDNS'||d.action==='runPost'){return ok();}
  if(d.action==='previewVM'){return ok({preview:{key:d.vm,vm:d.vm,changes:[],notes:['The DNS server already holds the new records.']}});}
@@ -107,7 +135,7 @@ function demoPoints(p,v){
 function planById(id){return PLANS.filter(function(p){return p.id===id;})[0];}
 on('/api/plans',function(q){var d=q.data;
  if(q.method==='GET'){var waves={};(VM.plan&&VM.plan.vms||[]).forEach(function(p){waves[p.id]=p.wave;});
-  var out={ok:true,plans:PLANS.map(planView),sweeping:Object.keys(live).length>0,blocked:'',hyperVHere:true,inventory:{open:!!VM.inventory,server:VM.inventory&&VM.inventory.server,serverType:VM.inventory&&VM.inventory.serverType,live:true},waves:waves,testing:false,cutovers:cutoverList(),bootRuns:bootTick()};
+  var out={ok:true,plans:PLANS.map(planView),sweeping:Object.keys(live).length>0,blocked:'',hyperVHere:true,inventory:{open:!!VM.inventory,server:VM.inventory&&VM.inventory.server,serverType:VM.inventory&&VM.inventory.serverType,live:true},waves:waves,testing:false,cutovers:cutoverList(),bootRuns:bootTick(),replicaChecks:RCK.view()};
   if(q.query.get('switches')==='1'){out.switches=[{name:'SET-vSwitch0',type:'External'},{name:'Isolated test',type:'Private'}];}
   return J(200,out);}
  if(d.action==='importList'){var used={};PLANS.forEach(function(pl){pl.vms.forEach(function(v){used[v.id]=pl.name;});});var rows=[],line=2;
