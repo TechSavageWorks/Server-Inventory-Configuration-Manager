@@ -55,7 +55,7 @@ func (h rckWindowsHost) StartTest(ctx context.Context, planID, vmID string) erro
 	}
 	// Through the plans' own guarded test step, so an update install and
 	// closing wait for it and other test steps take turns with it.
-	return h.a.withPlanTestStep(func(c context.Context) error { return runner.StartTest(c, planID, vmID) })
+	return h.a.withPlanTestStepCtx(ctx, func(c context.Context) error { return runner.StartTest(c, planID, vmID) })
 }
 
 func (h rckWindowsHost) TestOf(planID, vmID string) (*mbTest, *rcTestCheck, error) {
