@@ -206,6 +206,22 @@ func TestReceiverPassesFinishedCopiesOnToTheNextReceiver(t *testing.T) {
 	if !found {
 		t.Fatal("the receiver's panel does not list the pass on")
 	}
+	// The last round's close starts another pass on; let it end before the
+	// next receiver stops, so no copy is left open when the test cleans up.
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		b.mu.Lock()
+		busy := false
+		for _, f := range b.forwards {
+			busy = busy || f.running || f.again
+		}
+		b.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("a pass on did not end")
 }
 
 func TestOtherTargetsAndHopsAreChecked(t *testing.T) {
