@@ -113,6 +113,12 @@ func (o *boHostOps) RoleCheck(name string) *rcStatus   { return o.a.roleChecks.G
 // withPlanTestStep runs one test step once no other runs, as the plan's own
 // Test and End test buttons do.
 func (a *application) withPlanTestStep(fn func(ctx context.Context) error) error {
+	return a.withPlanTestStepCtx(context.Background(), fn)
+}
+
+// withPlanTestStepCtx is withPlanTestStep that stops waiting, and cancels
+// the step, when parent ends (a replica check's Stop).
+func (a *application) withPlanTestStepCtx(parent context.Context, fn func(ctx context.Context) error) error {
 	deadline := time.Now().Add(15 * time.Minute)
 	for {
 		if !a.beginCriticalOperation() {
@@ -134,9 +140,20 @@ func (a *application) withPlanTestStep(fn func(ctx context.Context) error) error
 		if time.Now().After(deadline) {
 			return errors.New("another test step kept running for 15 minutes")
 		}
-		time.Sleep(2 * time.Second)
+		select {
+		case <-parent.Done():
+			return parent.Err()
+		case <-time.After(2 * time.Second):
+		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	if err := parent.Err(); err != nil {
+		a.mu.Lock()
+		a.plans.testing = false
+		a.mu.Unlock()
+		a.endCriticalOperation()
+		return err
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	err := fn(ctx)
 	cancel()
 	a.mu.Lock()
