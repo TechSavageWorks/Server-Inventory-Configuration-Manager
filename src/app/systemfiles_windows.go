@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The system drive copied as files and swapped in at the restart (rule 212).
+// The system drive copied as files and swapped in at the restart (rule 215).
 
 func (a *application) sfRecordPath() string {
 	return filepath.Join(a.update.appDataRoot, "Replication", "systemfiles.json")
