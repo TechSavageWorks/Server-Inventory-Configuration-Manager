@@ -192,6 +192,29 @@ func vsCheckEvery(m int) error {
 // files. A live pass tries a locked file once (the final pass, with the old
 // server's applications stopped, tries harder). Links are copied as links
 // when this robocopy can (/SJ /SL), else junctions are skipped.
+// vsIsOurRobocopy says a robocopy's command line copies exactly this
+// drive pair (source share and destination volume as this application
+// passes them), so a copy left from before a restart is told apart from
+// any other robocopy on the computer.
+func vsIsOurRobocopy(args []string, source, dest string) bool {
+	if len(args) < 3 {
+		return false
+	}
+	exe := strings.ToLower(args[0])
+	if i := strings.LastIndexAny(exe, `\/`); i >= 0 {
+		exe = exe[i+1:]
+	}
+	if exe != "robocopy.exe" && exe != "robocopy" {
+		return false
+	}
+	trim := func(v string) string { return strings.TrimRight(strings.TrimSpace(v), `\`) }
+	return strings.EqualFold(trim(args[1]), trim(source)) && strings.EqualFold(trim(args[2]), trim(dest))
+}
+
+// vsThreads is how many files each drive copies at once. Two drives at 16
+// each used up the old server's file sharing resources (error 1450).
+const vsThreads = 8
+
 func vsRobocopyArgs(source, dest string, final, links bool, threads int) []string {
 	if threads < 1 || threads > 64 {
 		threads = 16
@@ -260,6 +283,32 @@ var vsErrorMeanings = map[string]string{
 	"53":   "the old server could not be reached",
 	"112":  "the drive it goes to is full",
 	"1920": "Windows could not open it (often a file held by security or backup software)",
+	"1450": "Windows ran short of system resources for a moment while copying it over the network; it is copied again by itself",
+	"1130": "the old server ran short of memory for file sharing for a moment; it is copied again by itself",
+}
+
+// vsTransientCodes are errors that pass when the file is tried again with
+// fewer files at once and unbuffered copying (robocopy /J): 1450 and 1130
+// come from the network file system running short of memory while many
+// large files copy at once (field, PCRODBROCNEW D: and E:, 2026-12-08).
+var vsTransientCodes = map[string]bool{"1450": true, "1130": true}
+
+// vsHasTransient: robocopy reported at least one error that a slower,
+// unbuffered pass usually gets past.
+func vsHasTransient(text string) bool {
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		if m := vsErrorLine.FindStringSubmatch(line); m != nil && vsTransientCodes[m[1]] {
+			return true
+		}
+	}
+	return false
+}
+
+// vsRetryArgs is the pass that follows one with transient errors: the same
+// copy (it sends only what is still missing) with 4 files at once and
+// unbuffered copying, which avoids the memory shortage behind 1450.
+func vsRetryArgs(source, dest string, final, links bool) []string {
+	return append(vsRobocopyArgs(source, dest, final, links, 4), "/J")
 }
 
 // vsFailedFiles lists the files robocopy could not copy, each with why.
@@ -318,7 +367,9 @@ func vsOnlyRootFailed(text, dest string, s vsRobocopySummary) bool {
 }
 
 // vsOnlyInUse: every file robocopy could not copy was held open by a program
-// on the old server (errors 32 and 33). During live copies that is expected:
+// on the old server (errors 32 and 33), or failed for a moment for lack of
+// system resources even after the slower retry (vsTransientCodes), which the
+// next pass tries again. During live copies that is expected:
 // the final copy, run with the old server's applications stopped, takes them.
 func vsOnlyInUse(text string) bool {
 	seen := false
@@ -327,7 +378,7 @@ func vsOnlyInUse(text string) bool {
 		if m == nil {
 			continue
 		}
-		if m[1] != "32" && m[1] != "33" {
+		if m[1] != "32" && m[1] != "33" && !vsTransientCodes[m[1]] {
 			return false
 		}
 		seen = true
@@ -336,7 +387,10 @@ func vsOnlyInUse(text string) bool {
 }
 
 // vsInUseNote explains a live pass whose only failures were files in use.
-func vsInUseNote(n int64) string {
+func vsInUseNote(n int64, transient bool) string {
+	if transient {
+		return fmt.Sprintf("Copied, except %d file(s) Windows could not copy for a moment (in use, or short of system resources). The next copy tries them again, and the final copy at Cut over takes any left.", n)
+	}
 	return fmt.Sprintf("Copied, except %d file(s) a program on the old server holds open (often SQL Server databases). The final copy at Cut over takes them once the old server's applications are stopped: list those services in the job.", n)
 }
 

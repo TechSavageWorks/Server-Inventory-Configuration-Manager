@@ -1268,7 +1268,7 @@ body{background:#f3f5f9;color:#1b2333}
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.34. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.35. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -2811,7 +2811,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.34</strong> · Collector <strong>v3.5.34</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.35</strong> · Collector <strong>v3.5.35</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><span class="theme-toggle" role="group" aria-label="Appearance"><button class="theme-pick" id="statusLight" type="button" data-theme-pick="light" aria-pressed="false" title="Light mode" aria-label="Light mode"></button><button class="theme-pick" id="statusDark" type="button" data-theme-pick="dark" aria-pressed="false" title="Dark mode" aria-label="Dark mode"></button></span><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
@@ -3106,8 +3106,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.34 · Collector v3.5.34</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.34.</div></div>
+    <div class="about-versions">Interface v3.5.35 · Collector v3.5.35</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.35.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -10053,11 +10053,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var disk=el('td');disk.appendChild(el('strong','',t.source||t.label||''));disk.appendChild(el('div','vm-note','to '+(t.target||'')+(t.pass>1?' (pass '+t.pass+', only changes)':'')));tr.appendChild(disk);
       if(o.peer){tr.appendChild(el('td','vm-mono xfer-nowrap',t.peer||''));}
       var pc=el('td','xfer-nowrap'),bar=document.createElement('progress');bar.max=100;bar.value=Math.max(0,Math.min(100,Number(t.percent)||0));bar.setAttribute('aria-label',(t.target||'Disk')+(xferVerifying(t)?' verification':' progress'));if(xferVerifying(t)){bar.className='verify';}pc.appendChild(bar);pc.appendChild(el('span','xfer-pct',Math.floor(Number(t.percent)||0)+'%'));tr.appendChild(pc);
-      var data=xferData(t);
-      if(!xferVerifying(t)&&t.bytesWritten){data+=', '+formatBytesShort(t.bytesWritten)+' written';}if(!xferVerifying(t)&&t.bytesSent){data+=', '+formatBytesShort(t.bytesSent)+' on the network';}
+      // A receiver on a later pass is sent only what changed: it counts
+      // that, and the sender alone knows how much data in use is left, so
+      // it says changed and sent and leaves the time left to the sender.
+      var changesOnly=!!o.peer&&t.pass>1&&!xferVerifying(t),data;
+      if(changesOnly){data=formatBytesShort(t.bytesWritten||t.bytesRead||0)+' changed and written'+(t.bytesSent?', '+formatBytesShort(t.bytesSent)+' sent':'');}
+      else{data=xferData(t);if(!xferVerifying(t)&&t.bytesWritten){data+=', '+formatBytesShort(t.bytesWritten)+' written';}if(!xferVerifying(t)&&t.bytesSent){data+=', '+formatBytesShort(t.bytesSent)+' on the network';}}
       tr.appendChild(el('td','',data));
       tr.appendChild(el('td','xfer-nowrap',t.state==='running'?(t.bytesPerSecond?formatBytesShort(t.bytesPerSecond)+'/s':'Waiting'):''));
-      tr.appendChild(el('td','xfer-nowrap',t.state==='running'?(xferDuration(t.etaSeconds)||'Working it out'):''));
+      tr.appendChild(el('td','xfer-nowrap',t.state==='running'?(changesOnly?'Shown by the sender':(xferDuration(t.etaSeconds)||'Working it out')):''));
       var st=el('td');st.appendChild(el('span','rp-chip '+({done:'good',failed:'danger',stopped:'warning'}[t.state]||''),xferStateName(t)));
       var when=t.state==='running'?'Last data '+xferAgo(t.updated):(t.finished?xferAgo(t.finished):'');
       if(t.state==='done'){when=(t.verified?'Verified, ':'')+when;}
@@ -14639,9 +14643,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var syncing=st.state==='syncing'||st.state==='cutting-over';
     vmArr(st.disks).forEach(function(d){
       var tr=el('tr'),key=spec.id+'|'+d.source,speed='',left='';
-      if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
+      // Agents from 3.5.32 report the data in use (workTotal): speed and
+      // time left follow it, not the disk's size (a 2.2 TB disk with 250 GB
+      // in use is about 250 GB of work).
+      var byData=syncing&&d.workTotal>0;
+      if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
+      else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
       tr.appendChild(el('td','',d.source));tr.appendChild(el('td','',d.target));tr.appendChild(el('td','',d.size?formatBytesShort(d.size):''));
-      var prog=el('td');if(d.chunks){var bar=document.createElement('progress');bar.max=100;bar.value=Math.floor((d.done||0)*100/d.chunks);prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',Math.floor((d.done||0)*100/d.chunks)+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked, '+formatBytesShort(d.sent||0)+' sent'));}else{prog.textContent=d.error?'':'Not started';}
+      var prog=el('td');if(d.chunks){var dp=byData?Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal)):Math.floor((d.done||0)*100/d.chunks);var bar=document.createElement('progress');bar.max=100;bar.value=dp;prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',dp+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked'+(byData?' of '+formatBytesShort(d.workTotal)+' in use':'')+', '+(d.written!=null?formatBytesShort(d.written)+' changed, ':'')+formatBytesShort(d.sent||0)+' sent'));}else{prog.textContent=d.error?'':'Not started';}
       if(d.error){prog.appendChild(el('div','vm-note xfer-error',d.error));}
       var rx=rpReceiverSide(d.target);if(rx){prog.appendChild(rx);}
       tr.appendChild(prog);tr.appendChild(el('td','',speed));tr.appendChild(el('td','',left));tr.appendChild(el('td','',d.verified?'Yes':'No'));body.appendChild(tr);

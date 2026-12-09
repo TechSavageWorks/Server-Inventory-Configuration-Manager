@@ -358,6 +358,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			a.vsSetPair(p.Letter, func(q *vsPair) { q.RootACL = true })
 		}
 	}
+	// A robocopy of this same drive left running from before a restart
+	// (an update) still holds the old server's file sharing resources and
+	// makes every new pass fail with error 1450: end exactly that copy.
+	// /MIR carries on from what is already there.
+	if n := a.vsEndLeftoverRobocopy(source, p.Dest); n > 0 {
+		a.vmwareLog("Data drives: %s: ended %d copy(ies) of this drive left running from before the application restarted; this pass carries on from what is already copied.", p.Letter+":", n)
+	}
 	// Show how much of the drive is there while robocopy runs.
 	done := make(chan struct{})
 	go func() {
@@ -375,7 +382,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	// Source and destination are passed as robocopy arguments, never through a shell.
-	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, 16)
+	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreads)
 	command := exec.CommandContext(ctx, robocopyPath(), args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -387,11 +394,28 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		code = command.ProcessState.ExitCode()
 	}
 	text := output.String()
+	judged := text // the pass whose result counts: the retry when one ran
+	if !vsPassOK(code) && ctx.Err() == nil && vsHasTransient(text) {
+		// Windows ran short of resources for some files: copy again, slower
+		// and unbuffered, which sends only what is still missing.
+		a.vmwareLog("Data drives: %s: some files failed for lack of system resources (error 1450); copying them again more slowly.", p.Letter+":")
+		retry := exec.CommandContext(ctx, robocopyPath(), vsRetryArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links)...)
+		retry.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+		var again bytes.Buffer
+		retry.Stdout, retry.Stderr = &again, &again
+		err = retry.Run()
+		code = 0
+		if retry.ProcessState != nil {
+			code = retry.ProcessState.ExitCode()
+		}
+		judged = again.String()
+		text = text + "\r\n--- Copied again with fewer files at once and unbuffered (/J) ---\r\n" + judged
+	}
 	logDir := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives")
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
-	summary := vsParseSummary(text)
-	failed := vsFailedFiles(text, 20)
+	summary := vsParseSummary(judged)
+	failed := vsFailedFiles(judged, 20)
 	used, total, _ := vsSpace(p.Dest)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.DestUsed, q.DestTotal, q.Rate = used, total, 0
@@ -405,12 +429,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
 		case err != nil && code < 0:
 			q.State, q.Error = "failed", "Robocopy did not run: "+err.Error()
-		case !vsPassOK(code) && vsOnlyRootFailed(text, p.Dest, summary):
+		case !vsPassOK(code) && vsOnlyRootFailed(judged, p.Dest, summary):
 			q.State, q.Error, q.FailedFiles = "done", "", nil
 			q.Note = vsRootNote
-		case !vsPassOK(code) && !final && vsOnlyInUse(text):
+		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
 			q.State, q.Error = "done", ""
-			q.Note = vsInUseNote(q.Failed)
+			q.Note = vsInUseNote(q.Failed, vsHasTransient(judged))
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
@@ -790,4 +814,42 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 	dest := strings.TrimRight(result.Path, `\`) + `\`
 	a.vsSetPair(pair.Letter, func(q *vsPair) { q.Dest, q.State, q.FinalOK, q.RootACL, q.Error = dest, "", false, false, "" })
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": dest})
+}
+
+// vsEndLeftoverRobocopy ends robocopy processes whose command line copies
+// exactly this source share into this destination and that this run of
+// the application did not start. Each is checked again by its command
+// line right before it is ended; nothing else is touched.
+func (a *application) vsEndLeftoverRobocopy(source, dest string) int {
+	snapshot, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0
+	}
+	defer syscall.CloseHandle(snapshot)
+	self := uint32(os.Getpid())
+	src := strings.TrimSuffix(source, `\`)
+	dst := strings.TrimSuffix(dest, `\`)
+	ended := 0
+	entry := syscall.ProcessEntry32{Size: uint32(unsafe.Sizeof(syscall.ProcessEntry32{}))}
+	for err = syscall.Process32First(snapshot, &entry); err == nil; err = syscall.Process32Next(snapshot, &entry) {
+		if !strings.EqualFold(syscall.UTF16ToString(entry.ExeFile[:]), "robocopy.exe") || entry.ParentProcessID == self {
+			continue
+		}
+		args, e := processArguments(entry.ProcessID)
+		if e != nil || !vsIsOurRobocopy(args, src, dst) {
+			continue
+		}
+		h, e := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, entry.ProcessID)
+		if e != nil {
+			continue
+		}
+		if again, e2 := processArguments(entry.ProcessID); e2 == nil && vsIsOurRobocopy(again, src, dst) {
+			if windows.TerminateProcess(h, 1) == nil {
+				_, _ = windows.WaitForSingleObject(h, 10000)
+				ended++
+			}
+		}
+		windows.CloseHandle(h)
+	}
+	return ended
 }
