@@ -2944,6 +2944,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await goTool(f,'plans');await f.page.locator('#mpEmptyWizard').click();assert.equal(await f.page.locator('[data-tool="wizard"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('[data-nw-source="vms"]').getAttribute('aria-pressed'),'true','it opens with VMs chosen');
   await goTool(f,'replicate');await f.page.waitForSelector('#rpEmptyWizard');assert(await f.page.locator('#rpSummary').isHidden(),'no row of zero tiles');
   await f.page.locator('#rpEmptyNewJob').click();assert(await f.page.locator('#rpHosts').isVisible(),'New job asks for the old server first');assert(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id==='rpHosts'));
+  assert(await f.page.locator('#rpSetupFold').evaluate(d=>d.open),'Add a server opens in its own window');await f.page.locator('#rpSetupClose').click();
   await f.page.locator('#rpEmptyWizard').click();assert.equal(await f.page.locator('[data-nw-source="servers"]').getAttribute('aria-pressed'),'true','Replicate servers starts New migration with servers chosen');
   // The VM table sorts, ticks every VM shown and folds the VMs that cannot move.
   await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
@@ -5796,6 +5797,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvSetup').click();await f.page.waitForFunction(()=>document.querySelector('[data-tool="replicate"]').getAttribute('aria-pressed')==='true');
   assert(await f.page.locator('#rpSetup').getAttribute('open')!==null);assert(await f.page.locator('#rpManual').getAttribute('open')!==null);
   assert.equal(f.replCalls.filter(c=>c.action==='push').length,1,'local setup posts no install');
+  assert(await f.page.locator('#rpSetupFold').evaluate(d=>d.open),'local setup opens in the Add a server window');await f.page.locator('#rpSetupClose').click();
   await goTool(f,'wizard');await f.page.waitForSelector('#nwSrvList [data-nw-srv]');
   assert.equal(await f.page.locator('[data-nw-source="servers"]').getAttribute('aria-pressed'),'true','the source choice survives local setup');
   await f.page.locator('[data-nw-srv="agent:a1"]').check();assert.equal(await f.page.locator('#nwWhy').textContent(),'');await f.page.locator('#nwNext').click();
