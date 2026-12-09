@@ -370,6 +370,9 @@ type application struct {
 	// sqlmig is Move SQL databases (sqlmig_windows.go); its passwords stay
 	// in memory only.
 	sqlmig sqlRuntime
+	// fileJobs is files-and-folders replication (filejobs_windows.go); its
+	// passwords stay in memory unless remembered sign-ins are on.
+	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
 	dcmig     dcRuntime
@@ -1734,6 +1737,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1772,6 +1779,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	zipPath := filepath.Join(options.OutputRoot, packageName+".zip")
 	launcherLogPath := filepath.Join(options.OutputRoot, packageName+"_GUI-Launcher.log")
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -2144,6 +2155,9 @@ func (a *application) closeRefusal() string {
 	a.mu.Unlock()
 	if a.sqlBusy() {
 		return "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."
+	}
+	if a.fileJobsBusy() {
+		return "The application cannot close while a file server failover or its undo runs. Wait for it to finish."
 	}
 	if a.directoryFixBusy() {
 		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
@@ -2669,6 +2683,8 @@ func (a *application) serve(listener net.Listener) error {
 	go a.startJobDNSWatch()
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
+	go a.startFileJobs()
+	mux.HandleFunc("/api/filejobs", a.handleFileJobs)
 	mux.HandleFunc("/api/sql/", a.handleSQL)
 	go a.startDCMig()
 	mux.HandleFunc("/api/dc/", a.handleDC)

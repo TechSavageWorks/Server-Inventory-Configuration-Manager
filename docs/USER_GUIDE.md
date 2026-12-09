@@ -342,6 +342,15 @@ Choose **New server: Another server** in step 1 and type the new server's name. 
 
 Run one move at a time per application window; start the next pair of servers after the cutover, or run the application on another admin computer.
 
+### Keep folders replicated and fail over (Replicate folders)
+
+**Migration and replication › Replicate folders** keeps chosen folders of a running Windows server copied to another server, again every few minutes, until you fail over. Several jobs can run side by side.
+
+- **New job** walks through Servers, Folders, Where, Failover and Review. Nothing is ticked for you; system shares are listed but left out.
+- **Fail over…** shows every step first: a final copy (skipped when the old server is down), the folders shared again under their old names and permissions, the old server shut down if you ticked it, its IP address moved to the new server, and its name moved (an alternate computer name, or the DNS record). You approve the list, then it runs in order.
+- **Undo…** reverses the recorded steps in reverse order. The copied folders are never deleted.
+- Everything runs from this computer through PowerShell remoting; nothing is installed on either server, and passwords stay in memory unless **Remember sign-ins** is on.
+
 ## Move VMs off VMware
 
 **Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → VMware and Hyper-V**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**; every check, the sizing and the runbook follow it:
