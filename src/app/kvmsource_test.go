@@ -732,3 +732,557 @@ func TestProxmoxBootDiskSkipsOpticalDrives(t *testing.T) {
 		t.Fatalf("CD-only boot order = %q, want none", got)
 	}
 }
+
+type kvmRecordedCommand struct {
+	Node    string
+	Command string
+}
+
+type kvmFakeMarkShell struct {
+	host *kvmFakeMarkHost
+	node string
+}
+
+func (s *kvmFakeMarkShell) Run(ctx context.Context, command string) (string, error) {
+	return s.host.run(s.node, command)
+}
+
+type kvmFakeMarkHost struct {
+	source string
+	calls  []kvmRecordedCommand
+
+	// Proxmox state
+	pveID      string
+	pveNode    string
+	pveName    string
+	pvePower   string
+	pveDesc    string
+	pveNets    map[string]string
+	pveMissing bool
+
+	// Libvirt state
+	kvmUUID  string
+	kvmName  string
+	kvmPower string
+	kvmDesc  string
+	kvmNICs  []struct {
+		mac  string
+		down bool
+	}
+	kvmMissing bool
+
+	failOn   string
+	onModify func(node, command string)
+}
+
+func (f *kvmFakeMarkHost) ShellForNode(ctx context.Context, node string) (kvmShell, error) {
+	return &kvmFakeMarkShell{host: f, node: node}, nil
+}
+
+func (f *kvmFakeMarkHost) modifyingCalls() []kvmRecordedCommand {
+	out := []kvmRecordedCommand{}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c.Command, "qm set ") ||
+			strings.Contains(c.Command, "domif-setlink") ||
+			strings.Contains(c.Command, "domrename") ||
+			strings.Contains(c.Command, " desc ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *kvmFakeMarkHost) run(node, command string) (string, error) {
+	f.calls = append(f.calls, kvmRecordedCommand{Node: node, Command: command})
+	if f.failOn != "" && strings.Contains(command, f.failOn) {
+		return "", errors.New("simulated host error")
+	}
+	tokens, ok := kvmSplitCommandTokens(command)
+	if !ok {
+		return "", errors.New("bad test command syntax: " + command)
+	}
+	if f.source == vmSourceProxmox {
+		switch {
+		case command == "pvesh get /cluster/resources --type vm --output-format json":
+			if f.pveMissing {
+				return "[]", nil
+			}
+			vmid, _ := strconv.Atoi(f.pveID)
+			status := "stopped"
+			if f.pvePower == "poweredOn" {
+				status = "running"
+			}
+			raw, _ := json.Marshal([]proxmoxResource{{ID: "qemu/" + f.pveID, Type: "qemu", VMID: vmid, Node: f.pveNode, Name: f.pveName, Status: status}})
+			return string(raw), nil
+		case strings.HasPrefix(command, "qm status "):
+			if f.pveMissing || (node != "" && node != f.pveNode) {
+				return "", errors.New("Configuration file 'nodes/" + node + "/qemu-server/" + f.pveID + ".conf' does not exist")
+			}
+			if f.pvePower == "poweredOn" {
+				return "status: running\n", nil
+			}
+			return "status: stopped\n", nil
+		case len(tokens) == 5 && tokens[0].Text == "pvesh" && tokens[1].Text == "get":
+			if f.pveMissing {
+				return "", errors.New("Configuration file does not exist")
+			}
+			cfg := map[string]any{"name": f.pveName}
+			if f.pveDesc != "" {
+				cfg["description"] = f.pveDesc
+			}
+			for k, v := range f.pveNets {
+				cfg[k] = v
+			}
+			raw, _ := json.Marshal(cfg)
+			return string(raw), nil
+		case len(tokens) >= 4 && tokens[0].Text == "qm" && tokens[1].Text == "set":
+			if f.pveMissing || (node != "" && node != f.pveNode) {
+				return "", errors.New("wrong node or missing VM")
+			}
+			if f.onModify != nil {
+				f.onModify(node, command)
+			}
+			for i := 3; i < len(tokens); i++ {
+				flag := tokens[i].Text
+				switch {
+				case flag == "--name" && i+1 < len(tokens):
+					f.pveName = tokens[i+1].Text
+					i++
+				case flag == "--description" && i+1 < len(tokens):
+					f.pveDesc = tokens[i+1].Text
+					i++
+				case flag == "--delete" && i+1 < len(tokens) && tokens[i+1].Text == "description":
+					f.pveDesc = ""
+					i++
+				case strings.HasPrefix(flag, "--net") && i+1 < len(tokens):
+					if f.pveNets == nil {
+						f.pveNets = map[string]string{}
+					}
+					f.pveNets[strings.TrimPrefix(flag, "--")] = tokens[i+1].Text
+					i++
+				}
+			}
+			return "", nil
+		}
+		return "", errors.New("unexpected proxmox command: " + command)
+	}
+	// libvirt
+	switch {
+	case command == kvmVirsh+" list --all --uuid":
+		if f.kvmMissing {
+			return "", nil
+		}
+		return f.kvmUUID + "\n", nil
+	case strings.HasPrefix(command, kvmVirsh+" domstate "):
+		if f.kvmMissing {
+			return "", errors.New("error: failed to get domain")
+		}
+		if f.kvmPower == "poweredOn" {
+			return "running\n", nil
+		}
+		return "shut off\n", nil
+	case strings.HasPrefix(command, kvmVirsh+" dumpxml "):
+		if f.kvmMissing {
+			return "", errors.New("error: failed to get domain")
+		}
+		var b strings.Builder
+		b.WriteString("<domain type='kvm'><name>" + xmlEscapeText(f.kvmName) + "</name><uuid>" + f.kvmUUID + "</uuid>")
+		if f.kvmDesc != "" {
+			b.WriteString("<description>" + xmlEscapeText(f.kvmDesc) + "</description>")
+		}
+		b.WriteString("<devices>")
+		for _, nic := range f.kvmNICs {
+			link := ""
+			if nic.down {
+				link = "<link state='down'/>"
+			}
+			b.WriteString("<interface type='bridge'><mac address='" + nic.mac + "'/><source bridge='br0'/>" + link + "<model type='virtio'/></interface>")
+		}
+		b.WriteString("</devices></domain>")
+		return b.String(), nil
+	case len(tokens) == 8 && tokens[3].Text == "domif-setlink":
+		if f.onModify != nil {
+			f.onModify(node, command)
+		}
+		mac := tokens[5].Text
+		down := tokens[6].Text == "down"
+		for i := range f.kvmNICs {
+			if strings.EqualFold(f.kvmNICs[i].mac, mac) {
+				f.kvmNICs[i].down = down
+			}
+		}
+		return "", nil
+	case len(tokens) == 6 && tokens[3].Text == "domrename":
+		if f.onModify != nil {
+			f.onModify(node, command)
+		}
+		f.kvmName = tokens[5].Text
+		return "", nil
+	case len(tokens) == 8 && tokens[3].Text == "desc":
+		if f.onModify != nil {
+			f.onModify(node, command)
+		}
+		f.kvmDesc = tokens[7].Text
+		return "", nil
+	}
+	return "", errors.New("unexpected libvirt command: " + command)
+}
+
+func xmlEscapeText(s string) string {
+	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "'", "&apos;", `"`, "&quot;")
+	return r.Replace(s)
+}
+
+type kvmFakeRollbackOps struct {
+	calls     []string
+	source    string
+	host      kvmShellOpener
+	saveDir   string
+	state     string
+	stateErr  error
+	stopErr   error
+	startHits int
+}
+
+func (o *kvmFakeRollbackOps) StopNew(ctx context.Context, rec *rbRecord, turnOff bool, log func(string)) ([]rbAdapter, error) {
+	o.calls = append(o.calls, "stop")
+	if o.stopErr != nil {
+		return nil, o.stopErr
+	}
+	return []rbAdapter{{Name: "Network Adapter", Switch: "LAN"}}, nil
+}
+func (o *kvmFakeRollbackOps) NewState(ctx context.Context, rec *rbRecord) (string, error) {
+	o.calls = append(o.calls, "state")
+	return o.state, o.stateErr
+}
+func (o *kvmFakeRollbackOps) RenameSource(ctx context.Context, rec *rbRecord, log func(string)) (bool, error) {
+	if rec.Source.NameRecord == "" {
+		return false, nil
+	}
+	o.calls = append(o.calls, "rename")
+	return kvmUnmarkSource(ctx, o.host, o.source, rec.Source.VMID, rec.Source.NameRecord, log)
+}
+func (o *kvmFakeRollbackOps) ReconnectSource(ctx context.Context, rec *rbRecord, log func(string)) (int, error) {
+	if rec.Source.AdapterRecord == "" {
+		return 0, nil
+	}
+	o.calls = append(o.calls, "reconnect")
+	return kvmReconnectSourceAdapters(ctx, o.host, o.source, rec.Source.VMID, rec.Source.Name, rec.Source.AdapterRecord, o.saveDir, log)
+}
+func (o *kvmFakeRollbackOps) StartSource(ctx context.Context, rec *rbRecord, log func(string)) error {
+	o.calls = append(o.calls, "start")
+	o.startHits++
+	live, _, err := kvmReadSourceVM(ctx, o.host, o.source, rec.Source.VMID)
+	if err != nil {
+		return err
+	}
+	if live.Name != rec.Source.Name {
+		return &vmRenamedError{Now: live.Name, Want: rec.Source.Name}
+	}
+	return nil
+}
+func (o *kvmFakeRollbackOps) RollbackAgent(ctx context.Context, rec *rbRecord, log func(string)) error {
+	return nil
+}
+
+func TestKVMOldVMDisconnectAndRenameAfterCutover(t *testing.T) {
+	// Proxmox VE names must stay DNS-valid and within 63 characters; libvirt
+	// keeps MIGRATED - DO NOT POWER ON - <name> within 80 runes without slashes.
+	if got := proxmoxMigratedName("APP01"); got != "MIGRATED-DO-NOT-POWER-ON-APP01" || !proxmoxValidVMName(got) {
+		t.Fatalf("proxmox short name: %q", got)
+	}
+	longPVE := proxmoxMigratedName("Very_Long_App_Name." + strings.Repeat("a", 60) + ".corp.local")
+	if len(longPVE) > proxmoxNameLimit || !strings.HasPrefix(longPVE, proxmoxMigratedPrefix) || !proxmoxValidVMName(longPVE) {
+		t.Fatalf("proxmox long name invalid: %q (%d)", longPVE, len(longPVE))
+	}
+	if idem := proxmoxMigratedName("MIGRATED-DO-NOT-POWER-ON-APP01"); idem != "MIGRATED-DO-NOT-POWER-ON-APP01" {
+		t.Fatalf("proxmox name must be idempotent: %q", idem)
+	}
+	if got := libvirtMigratedName("DB01/prod"); got != "MIGRATED - DO NOT POWER ON - DB01-prod" || !libvirtValidVMName(got) {
+		t.Fatalf("libvirt name: %q", got)
+	}
+	if longKVM := libvirtMigratedName(strings.Repeat("x", 100)); len([]rune(longKVM)) > vmNameLimit || !libvirtValidVMName(longKVM) {
+		t.Fatalf("libvirt long name: %q", longKVM)
+	}
+
+	// Only allowed host commands may run.
+	uuid := "0d4ce7b0-5a59-4c1a-9a43-8d7b3f0f1a22"
+	for _, tc := range []struct {
+		source string
+		cmd    string
+	}{
+		{vmSourceProxmox, "qm stop 100"},
+		{vmSourceProxmox, "qm destroy 100"},
+		{vmSourceProxmox, "qm set 100 --name 'APP01'; rm -rf /"},
+		{vmSourceProxmox, "qm set 100 --name 'bad_name'"},
+		{vmSourceProxmox, "qm set 100 --bootdisk scsi0"},
+		{vmSourceKVM, kvmVirsh + " destroy " + uuid},
+		{vmSourceKVM, kvmVirsh + " undefine " + uuid},
+		{vmSourceKVM, kvmVirsh + " domif-setlink " + uuid + " 'not-a-mac' down --config"},
+		{vmSourceKVM, kvmVirsh + " domrename " + uuid + " 'bad/name'"},
+	} {
+		if err := kvmCheckSourceCommand(tc.source, tc.cmd); err == nil {
+			t.Fatalf("command must be refused (%s): %s", tc.source, tc.cmd)
+		}
+	}
+
+	// Proxmox VE cluster cutover: routes changes to the VM's node (pve2),
+	// writes both JSON records before executing qm set, disconnects active
+	// net0 only, and renames + sets description.
+	pveFolder := t.TempDir()
+	sawAdapterRecordBeforeModify := false
+	sawNameRecordBeforeModify := false
+	pve := &kvmFakeMarkHost{
+		source:   vmSourceProxmox,
+		pveID:    "100",
+		pveNode:  "pve2",
+		pveName:  "APP01",
+		pvePower: "poweredOff",
+		pveDesc:  "Owner: billing",
+		pveNets: map[string]string{
+			"net0": "virtio=BC:24:11:AA:BB:01,bridge=vmbr0,tag=20",
+			"net1": "e1000=BC:24:11:AA:BB:02,bridge=vmbr1,link_down=1",
+		},
+		onModify: func(node, cmd string) {
+			if strings.Contains(cmd, "--net") {
+				if files, _ := filepath.Glob(filepath.Join(pveFolder, "*-adapters.json")); len(files) == 1 {
+					sawAdapterRecordBeforeModify = true
+				}
+			}
+			if strings.Contains(cmd, "--name") {
+				if files, _ := filepath.Glob(filepath.Join(pveFolder, "*-name.json")); len(files) == 1 {
+					sawNameRecordBeforeModify = true
+				}
+			}
+		},
+	}
+	changed, adapterRec, err := kvmDisconnectSourceAdaptersRecord(context.Background(), pve, vmSourceProxmox, "100", "APP01", pveFolder, nil)
+	if err != nil || changed != 1 || adapterRec == "" || !sawAdapterRecordBeforeModify {
+		t.Fatalf("proxmox disconnect: changed=%d rec=%q before=%v err=%v", changed, adapterRec, sawAdapterRecordBeforeModify, err)
+	}
+	if pve.pveNets["net0"] != "virtio=BC:24:11:AA:BB:01,bridge=vmbr0,tag=20,link_down=1" || pve.pveNets["net1"] != "e1000=BC:24:11:AA:BB:02,bridge=vmbr1,link_down=1" {
+		t.Fatalf("proxmox nets after disconnect: %+v", pve.pveNets)
+	}
+	mods := pve.modifyingCalls()
+	if len(mods) != 1 || mods[0].Node != "pve2" || mods[0].Command != "qm set 100 --net0 'virtio=BC:24:11:AA:BB:01,bridge=vmbr0,tag=20,link_down=1'" {
+		t.Fatalf("proxmox disconnect commands: %+v", mods)
+	}
+	if again, rec2, err := kvmDisconnectSourceAdaptersRecord(context.Background(), pve, vmSourceProxmox, "100", "APP01", pveFolder, nil); err != nil || again != 0 || rec2 != "" {
+		t.Fatalf("second disconnect must do nothing: %d %q %v", again, rec2, err)
+	}
+	newName, nameRec, err := kvmMarkSourceMigrated(context.Background(), pve, vmSourceProxmox, "100", "APP01", "HV01", pveFolder, nil)
+	if err != nil || newName != "MIGRATED-DO-NOT-POWER-ON-APP01" || nameRec == "" || !sawNameRecordBeforeModify {
+		t.Fatalf("proxmox mark: name=%q rec=%q before=%v err=%v", newName, nameRec, sawNameRecordBeforeModify, err)
+	}
+	if pve.pveName != newName || !strings.HasPrefix(pve.pveDesc, "MIGRATED ") || !strings.Contains(pve.pveDesc, "HV01") || !strings.HasSuffix(pve.pveDesc, "Owner: billing") {
+		t.Fatalf("proxmox marked state: name=%q desc=%q", pve.pveName, pve.pveDesc)
+	}
+
+	// Libvirt cutover: writes records before changing, links down only the up
+	// interface by MAC, renames and adds description.
+	kvmFolder := t.TempDir()
+	kvmSawAdapter, kvmSawName := false, false
+	kvm := &kvmFakeMarkHost{
+		source:   vmSourceKVM,
+		kvmUUID:  uuid,
+		kvmName:  "DB01",
+		kvmPower: "poweredOff",
+		kvmDesc:  "SQL DB",
+		kvmNICs: []struct {
+			mac  string
+			down bool
+		}{
+			{mac: "52:54:00:12:34:56", down: false},
+			{mac: "52:54:00:12:34:99", down: true},
+		},
+		onModify: func(node, cmd string) {
+			if strings.Contains(cmd, "domif-setlink") {
+				if files, _ := filepath.Glob(filepath.Join(kvmFolder, "*-adapters.json")); len(files) == 1 {
+					kvmSawAdapter = true
+				}
+			}
+			if strings.Contains(cmd, "domrename") {
+				if files, _ := filepath.Glob(filepath.Join(kvmFolder, "*-name.json")); len(files) == 1 {
+					kvmSawName = true
+				}
+			}
+		},
+	}
+	changed, kvmAdapterRec, err := kvmDisconnectSourceAdaptersRecord(context.Background(), kvm, vmSourceKVM, uuid, "DB01", kvmFolder, nil)
+	if err != nil || changed != 1 || kvmAdapterRec == "" || !kvmSawAdapter || !kvm.kvmNICs[0].down || !kvm.kvmNICs[1].down {
+		t.Fatalf("libvirt disconnect: changed=%d rec=%q before=%v nics=%+v err=%v", changed, kvmAdapterRec, kvmSawAdapter, kvm.kvmNICs, err)
+	}
+	kvmNewName, kvmNameRec, err := kvmMarkSourceMigrated(context.Background(), kvm, vmSourceKVM, uuid, "DB01", "HV02", kvmFolder, nil)
+	if err != nil || kvmNewName != "MIGRATED - DO NOT POWER ON - DB01" || kvmNameRec == "" || !kvmSawName {
+		t.Fatalf("libvirt mark: name=%q rec=%q before=%v err=%v", kvmNewName, kvmNameRec, kvmSawName, err)
+	}
+	if kvm.kvmName != kvmNewName || !strings.HasPrefix(kvm.kvmDesc, "MIGRATED ") || !strings.HasSuffix(kvm.kvmDesc, "SQL DB") {
+		t.Fatalf("libvirt marked state: name=%q desc=%q", kvm.kvmName, kvm.kvmDesc)
+	}
+
+	// Refusals when powered on or renamed: zero modifying commands, zero records.
+	onPVE := &kvmFakeMarkHost{source: vmSourceProxmox, pveID: "100", pveNode: "pve1", pveName: "APP01", pvePower: "poweredOn", pveNets: map[string]string{"net0": "virtio=BC:24:11:AA:BB:01,bridge=vmbr0"}}
+	onDir := t.TempDir()
+	if _, _, err := kvmDisconnectSourceAdaptersRecord(context.Background(), onPVE, vmSourceProxmox, "100", "APP01", onDir, nil); err == nil || !strings.Contains(err.Error(), "not powered off") {
+		t.Fatalf("powered-on proxmox disconnect must fail: %v", err)
+	}
+	if _, _, err := kvmMarkSourceMigrated(context.Background(), onPVE, vmSourceProxmox, "100", "APP01", "HV01", onDir, nil); err == nil || !strings.Contains(err.Error(), "not powered off") {
+		t.Fatalf("powered-on proxmox mark must fail: %v", err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(onDir, "*.json")); len(files) != 0 || len(onPVE.modifyingCalls()) != 0 {
+		t.Fatalf("powered-on refusal must write no records or commands: files=%v mods=%+v", files, onPVE.modifyingCalls())
+	}
+	renamedKVM := &kvmFakeMarkHost{source: vmSourceKVM, kvmUUID: uuid, kvmName: "DB01-other", kvmPower: "poweredOff", kvmNICs: []struct {
+		mac  string
+		down bool
+	}{{mac: "52:54:00:12:34:56"}}}
+	renDir := t.TempDir()
+	var renamedErr *vmRenamedError
+	if _, _, err := kvmDisconnectSourceAdaptersRecord(context.Background(), renamedKVM, vmSourceKVM, uuid, "DB01", renDir, nil); !errors.As(err, &renamedErr) {
+		t.Fatalf("renamed libvirt disconnect must return *vmRenamedError: %v", err)
+	}
+	if _, _, err := kvmMarkSourceMigrated(context.Background(), renamedKVM, vmSourceKVM, uuid, "DB01", "HV02", renDir, nil); !errors.As(err, &renamedErr) {
+		t.Fatalf("renamed libvirt mark must return *vmRenamedError: %v", err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(renDir, "*.json")); len(files) != 0 || len(renamedKVM.modifyingCalls()) != 0 {
+		t.Fatalf("renamed refusal must write no records or commands: files=%v mods=%+v", files, renamedKVM.modifyingCalls())
+	}
+}
+
+func TestKVMOldVMReadingAndRollbackOrder(t *testing.T) {
+	uuid := "0d4ce7b0-5a59-4c1a-9a43-8d7b3f0f1a22"
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+
+	// Cut over Proxmox VM (including an empty original description, so
+	// rollback uses --delete description) and verify live old-VM reading,
+	// per-VM settings overrides and rollback ordering.
+	pveDir := t.TempDir()
+	pve := &kvmFakeMarkHost{
+		source:   vmSourceProxmox,
+		pveID:    "100",
+		pveNode:  "pve2",
+		pveName:  "APP01",
+		pvePower: "poweredOff",
+		pveNets: map[string]string{
+			"net0": "virtio=BC:24:11:AA:BB:01,bridge=vmbr0,tag=20",
+			"net1": "e1000=BC:24:11:AA:BB:02,bridge=vmbr1,link_down=1",
+		},
+	}
+	if _, err := kvmReadOldVMs(context.Background(), pve, vmSourceProxmox, []string{"100", "999"}); err != nil {
+		t.Fatal(err)
+	}
+	beforeReads, err := kvmReadOldVMs(context.Background(), pve, vmSourceProxmox, []string{"100", "999"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := beforeReads["100"]; r.Name != "APP01" || r.PowerState != "poweredOff" || r.Adapters != 2 || r.Connecting != 1 || r.Source != vmSourceProxmox {
+		t.Fatalf("unexpected pre-cutover Proxmox read: %+v", r)
+	}
+	if !beforeReads["999"].Missing {
+		t.Fatalf("missing Proxmox VMID must read Missing: %+v", beforeReads["999"])
+	}
+	pendingRep := mbOldVMReport("APP01", mbSettings{DisconnectSource: true}, beforeReads["100"], now)
+	if !pendingRep.Pending || pendingRep.Fix != "Disconnect and rename the old VM now" || !strings.Contains(mbOldVMLinesText(pendingRep.Lines), "MIGRATED-DO-NOT-POWER-ON") {
+		t.Fatalf("pending Proxmox old-VM report: %+v", pendingRep)
+	}
+	overrideSettings := mbSettingsFor(mbSettings{DisconnectSource: true, KeepSourceName: false}, &mbVM{ID: "100", Overrides: &mbOverrides{KeepSourceName: boolPtr(true), DisconnectSource: boolPtr(false)}})
+	if settled := mbOldVMReport("APP01", overrideSettings, beforeReads["100"], now); settled.Pending || settled.Fix != "" {
+		t.Fatalf("per-VM KeepSourceName/DisconnectSource override must settle report: %+v", settled)
+	}
+
+	_, adapterRec, err := kvmDisconnectSourceAdaptersRecord(context.Background(), pve, vmSourceProxmox, "100", "APP01", pveDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newName, nameRec, err := kvmMarkSourceMigrated(context.Background(), pve, vmSourceProxmox, "100", "APP01", "HV01", pveDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterReads, err := kvmReadOldVMs(context.Background(), pve, vmSourceProxmox, []string{"100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := afterReads["100"]; r.Name != newName || r.Connecting != 0 || !vmOldVMRenamed(r.Name) {
+		t.Fatalf("post-cutover Proxmox read: %+v", r)
+	}
+	if rep := mbOldVMReport("APP01", mbSettings{DisconnectSource: true}, afterReads["100"], now); rep.Pending || rep.Fix != "" {
+		t.Fatalf("settled Proxmox report expected: %+v", rep)
+	}
+
+	// Roll back Proxmox through rbRun: stop -> check -> name -> network -> start.
+	rec := rbNewRecord(rbMethodMove, rbSource{Kind: vmSourceProxmox, Server: "pve1.example.com", VMID: "100", Name: "APP01", Host: "pve2", AdapterRecord: adapterRec, NameRecord: nameRec},
+		rbNew{Kind: "hyperv", ID: "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e5f", Name: "APP01"}, &vmMachine{Name: "APP01", ID: "100", Source: vmSourceProxmox})
+	opts := rbOptions{TurnOff: true, Reconnect: true, Start: true}
+	if steps := rbPlanSteps(rec, opts); len(steps) != 5 || steps[2].Key != "name" || steps[3].Key != "network" || steps[4].Key != "start" {
+		t.Fatalf("unexpected rollback steps: %+v", steps)
+	}
+	ops := &kvmFakeRollbackOps{source: vmSourceProxmox, host: pve, saveDir: pveDir, state: "off"}
+	ended := rbRun(context.Background(), rec, opts, ops, nil)
+	if ended.State != rbStateDone || strings.Join(ops.calls, ",") != "stop,state,rename,reconnect,start" || ops.startHits != 1 {
+		t.Fatalf("proxmox rollback failed: state=%s calls=%v msg=%q", ended.State, ops.calls, ended.Message)
+	}
+	if pve.pveName != "APP01" || pve.pveDesc != "" || pve.pveNets["net0"] != "virtio=BC:24:11:AA:BB:01,bridge=vmbr0,tag=20" || pve.pveNets["net1"] != "e1000=BC:24:11:AA:BB:02,bridge=vmbr1,link_down=1" {
+		t.Fatalf("proxmox state not restored cleanly: name=%q desc=%q nets=%+v", pve.pveName, pve.pveDesc, pve.pveNets)
+	}
+	if rbFiles, _ := filepath.Glob(filepath.Join(pveDir, "*-rollback-adapters.json")); len(rbFiles) != 1 {
+		t.Fatalf("rollback adapter record missing: %v", rbFiles)
+	}
+
+	// Failure in RenameSource or ReconnectSource must stop rbRun before StartSource.
+	brokenRenameHost := &kvmFakeMarkHost{source: vmSourceProxmox, pveID: "100", pveNode: "pve2", pveName: "RENAMED-BY-HAND", pvePower: "poweredOff"}
+	badRenameOps := &kvmFakeRollbackOps{source: vmSourceProxmox, host: brokenRenameHost, saveDir: pveDir, state: "off"}
+	if partial := rbRun(context.Background(), rec, opts, badRenameOps, nil); partial.State != rbStatePartial || badRenameOps.startHits != 0 || !strings.Contains(partial.Message, "Proxmox VE") {
+		t.Fatalf("failed proxmox rename must stop partial before start: %+v", partial)
+	}
+
+	// Cut over and roll back libvirt, including failing reconnect before start.
+	kvmDir := t.TempDir()
+	kvm := &kvmFakeMarkHost{
+		source:   vmSourceKVM,
+		kvmUUID:  uuid,
+		kvmName:  "DB01",
+		kvmPower: "poweredOff",
+		kvmDesc:  "Original note",
+		kvmNICs: []struct {
+			mac  string
+			down bool
+		}{
+			{mac: "52:54:00:12:34:56", down: false},
+			{mac: "52:54:00:12:34:99", down: true},
+		},
+	}
+	_, kAdapterRec, err := kvmDisconnectSourceAdaptersRecord(context.Background(), kvm, vmSourceKVM, uuid, "DB01", kvmDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, kNameRec, err := kvmMarkSourceMigrated(context.Background(), kvm, vmSourceKVM, uuid, "DB01", "HV02", kvmDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kRec := rbNewRecord(rbMethodMove, rbSource{Kind: vmSourceKVM, Server: "kvm01.example.com", VMID: uuid, Name: "DB01", AdapterRecord: kAdapterRec, NameRecord: kNameRec},
+		rbNew{Kind: "hyperv", ID: "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e5f", Name: "DB01"}, &vmMachine{Name: "DB01", ID: uuid, Source: vmSourceKVM})
+	kvm.failOn = "domif-setlink"
+	failNetOps := &kvmFakeRollbackOps{source: vmSourceKVM, host: kvm, saveDir: kvmDir, state: "off"}
+	if partial := rbRun(context.Background(), kRec, opts, failNetOps, nil); partial.State != rbStatePartial || failNetOps.startHits != 0 || !strings.Contains(partial.Message, "virsh") {
+		t.Fatalf("failed libvirt reconnect must stop partial before start: %+v", partial)
+	}
+	// Reset name back to migrated state (since rename succeeded before net failed) and retry full rollback.
+	kvm.failOn = ""
+	_, freshRec, err := kvmMarkSourceMigrated(context.Background(), kvm, vmSourceKVM, uuid, "DB01", "HV02", kvmDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kvm.kvmDesc = "Edited by admin later"
+	okKvmOps := &kvmFakeRollbackOps{source: vmSourceKVM, host: kvm, saveDir: kvmDir, state: "off"}
+	kRec.Source.NameRecord = freshRec
+	endedKVM := rbRun(context.Background(), kRec, opts, okKvmOps, nil)
+	if endedKVM.State != rbStateDone || okKvmOps.startHits != 1 || kvm.kvmName != "DB01" || kvm.kvmNICs[0].down || !kvm.kvmNICs[1].down || kvm.kvmDesc != "Edited by admin later" {
+		t.Fatalf("libvirt rollback state invalid: ended=%+v name=%q desc=%q nics=%+v", endedKVM, kvm.kvmName, kvm.kvmDesc, kvm.kvmNICs)
+	}
+	kvmReads, err := kvmReadOldVMs(context.Background(), kvm, vmSourceKVM, []string{uuid, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"})
+	if err != nil || kvmReads[uuid].Name != "DB01" || kvmReads[uuid].Connecting != 1 || !kvmReads["aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"].Missing {
+		t.Fatalf("libvirt old-VM reads: %+v %v", kvmReads, err)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }

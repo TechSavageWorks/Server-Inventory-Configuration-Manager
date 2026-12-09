@@ -36,11 +36,12 @@ func libvirtReadScript() string {
 }
 
 type libvirtDomain struct {
-	Type   string `xml:"type,attr"`
-	Name   string `xml:"name"`
-	UUID   string `xml:"uuid"`
-	Title  string `xml:"title"`
-	Memory struct {
+	Type        string `xml:"type,attr"`
+	Name        string `xml:"name"`
+	UUID        string `xml:"uuid"`
+	Title       string `xml:"title"`
+	Description string `xml:"description"`
+	Memory      struct {
 		Unit  string `xml:"unit,attr"`
 		Value int64  `xml:",chardata"`
 	} `xml:"memory"`
