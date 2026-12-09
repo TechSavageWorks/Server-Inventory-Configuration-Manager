@@ -281,7 +281,12 @@ func TestFileJobFailoverWithTheOldServerDownAndDNS(t *testing.T) {
 	fake := &ffFake{}
 	r := newFFRunner("", fake)
 	job := ffTestJob()
-	job.Failover = ffFailover{Shutdown: true, Name: "dns", DNSServer: "dc01.example.com", DNSZone: "example.com"}
+	job.Failover = ffFailover{Shutdown: true, Name: "dns", DNSServer: "dc01.example.com"}
+	lookups := 0
+	r.lookup = func(string) ([]string, error) { lookups++; return []string{"10.0.20.11"}, nil }
+	if ffDNSZone(job) != "example.com" {
+		t.Fatalf("zone from the old server's name: %q", ffDNSZone(job))
+	}
 	saved, err := r.Save(job, nil, "ADMIN01")
 	if err != nil {
 		t.Fatal(err)
@@ -423,5 +428,44 @@ func TestFileJobRetriedFailoverKeepsEarlierChanges(t *testing.T) {
 	v := r.View()[0]
 	if v.State != "failedover" || v.Undo == nil || v.Undo.Address != "10.0.20.11/24" || v.Undo.Alias != "FS01" {
 		t.Fatalf("a retry must keep the address the first try took: %+v %+v", v.State, v.Undo)
+	}
+}
+
+func TestFileJobDNSRetryKeepsTheOldAddress(t *testing.T) {
+	fake := &ffFake{}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "dns", DNSServer: "dc01.example.com"}
+	answer := "10.0.20.11"
+	r.lookup = func(string) ([]string, error) { return []string{answer}, nil }
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	if p, err := r.Preview(saved.ID, true); err != nil || len(p.DNS) != 2 {
+		t.Fatalf("first preview %v %+v", err, p)
+	}
+	// The A record already moved: the name now gives the new address.
+	answer = "10.0.20.12"
+	r.mu.Lock()
+	r.findLocked(saved.ID).FailoverError = "A PTR change failed."
+	r.mu.Unlock()
+	if got := r.View()[0].SourceAddress; got != "10.0.20.11" {
+		t.Fatalf("kept address %q", got)
+	}
+	p, err := r.Preview(saved.ID, true)
+	if err != nil || p.DNSNote != "" || len(p.DNS) != 2 {
+		t.Fatalf("retry preview %v %+v", err, p)
+	}
+	fresh := ffTestJob()
+	fresh.Source = "fs01"
+	fresh.Failover = ffFailover{Name: "dns", DNSServer: "dc01"}
+	r2 := newFFRunner("", &ffFake{})
+	r2.lookup = r.lookup
+	saved2, err := r2.Save(fresh, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r2.RunSync(saved2.ID)
+	if p, err := r2.Preview(saved2.ID, true); p == nil || !strings.Contains(p.DNSNote, "zone") {
+		t.Fatalf("a short name with no zone must say so: %v %+v", err, p)
 	}
 }

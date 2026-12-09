@@ -150,6 +150,10 @@ type ffJob struct {
 	StepsKind     string     `json:"stepsKind,omitempty"` // failover or undo
 	Undo          *ffUndo    `json:"undo,omitempty"`
 	UndoneAt      time.Time  `json:"undoneAt,omitempty"`
+	// SourceAddress is the old server's address as DNS gave it at the first
+	// DNS preview, kept so a retried failover (whose name already points at
+	// the new server) still knows which record to move.
+	SourceAddress string `json:"sourceAddress,omitempty"`
 }
 
 // ffCreds are a job's accounts, held only in memory. Empty users mean the
@@ -600,6 +604,7 @@ type ffRunner struct {
 	checks    map[string]map[string]any
 	engine    ffEngine
 	global    func() vmThrottleSchedule
+	lookup    func(string) ([]string, error)
 	now       func() time.Time
 	log       func(job, text string)
 	remember  func(key, user, password string)
@@ -608,7 +613,7 @@ type ffRunner struct {
 }
 
 func newFFRunner(path string, engine ffEngine) *ffRunner {
-	r := &ffRunner{path: path, creds: map[string]ffCreds{}, active: map[string]*ffActivity{}, previews: map[string]*ffPreview{}, checks: map[string]map[string]any{}, engine: engine, now: time.Now}
+	r := &ffRunner{path: path, creds: map[string]ffCreds{}, active: map[string]*ffActivity{}, previews: map[string]*ffPreview{}, checks: map[string]map[string]any{}, engine: engine, now: time.Now, lookup: net.LookupHost}
 	r.load()
 	return r
 }
@@ -831,7 +836,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		}
 		in.CreatedAt, in.LastSync, in.LastTry, in.Failures = old.CreatedAt, old.LastSync, old.LastTry, old.Failures
 		in.NextSync, in.LastError, in.Paused = time.Time{}, old.LastError, old.Paused
-		in.FailoverError, in.Steps, in.StepsKind, in.Undo, in.UndoneAt = old.FailoverError, old.Steps, old.StepsKind, old.Undo, old.UndoneAt
+		in.FailoverError, in.Steps, in.StepsKind, in.Undo, in.UndoneAt, in.SourceAddress = old.FailoverError, old.Steps, old.StepsKind, old.Undo, old.UndoneAt, old.SourceAddress
 		*old = in
 	}
 	if c != nil {
@@ -1284,12 +1289,33 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 		if newIP == "" {
 			p.DNSNote = "The new server's address could not be read, so the DNS change cannot be shown yet."
 		} else {
-			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: migrateShortHost(job.Source), Zone: job.Failover.DNSZone, New: newIP}
-			if ips, lerr := net.LookupHost(job.Source); lerr == nil && len(ips) > 0 {
-				item.Old = ips[0]
+			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: migrateShortHost(job.Source), Zone: ffDNSZone(job), New: newIP}
+			item.Old = job.SourceAddress
+			if item.Old == "" {
+				if ips, lerr := r.lookup(job.Source); lerr == nil && len(ips) > 0 && ips[0] != newIP {
+					item.Old = ips[0]
+					r.mu.Lock()
+					if jj := r.findLocked(id); jj != nil && jj.SourceAddress == "" {
+						jj.SourceAddress = item.Old
+						r.saveLocked()
+					}
+					r.mu.Unlock()
+				}
 			}
-			previews, derr := r.engine.DNSRead(job.Failover.DNSServer, []cxDNSItem{item})
-			if derr != nil {
+			var previews []cxDNSPreview
+			var derr error
+			switch {
+			case item.Zone == "":
+				p.DNSNote = "No DNS zone is known for " + job.Source + ". Type the zone in the job's failover settings, or use the old server's full name."
+			case item.Old == "":
+				p.DNSNote = "The old server's address could not be found, so the DNS change cannot be shown. Check that its name still resolves."
+			case item.Old == item.New:
+				p.DNSNote = "The old server's name already points at the new server's address."
+			default:
+				previews, derr = r.engine.DNSRead(job.Failover.DNSServer, []cxDNSItem{item})
+			}
+			if p.DNSNote != "" {
+			} else if derr != nil {
 				p.DNSNote = "The DNS server could not be read: " + derr.Error()
 			} else if len(previews) > 0 {
 				p.DNS = previews[0].Changes
@@ -1689,4 +1715,19 @@ func (r *ffRunner) Busy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.active) > 0
+}
+
+// ffDNSZone is the zone typed for the job, else the old server's DNS suffix.
+func ffDNSZone(j ffJob) string {
+	if z := strings.Trim(strings.ToLower(strings.TrimSpace(j.Failover.DNSZone)), "."); z != "" {
+		return z
+	}
+	name := strings.Trim(strings.ToLower(strings.TrimSpace(j.Source)), ".")
+	if net.ParseIP(name) != nil {
+		return ""
+	}
+	if dot := strings.Index(name, "."); dot > 0 {
+		return name[dot+1:]
+	}
+	return ""
 }
