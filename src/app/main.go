@@ -2144,6 +2144,9 @@ func (a *application) closeRefusal() string {
 	if a.directoryFixBusy() {
 		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
 	}
+	if a.rvMediaBusy() {
+		return "The application cannot close while it writes failback media. Wait a moment for it to finish."
+	}
 	if a.dcBusy() {
 		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
 	}

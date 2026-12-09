@@ -296,6 +296,14 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 		a.replFail(response, http.StatusConflict, "Its media is being written now.")
 		return
 	}
+	// The build is a critical operation from before the identity file is
+	// written until it is removed, so closing and an update install wait
+	// for it and never leave the plain identity or a partial ISO behind.
+	if !a.beginCriticalOperation() {
+		a.reverse.mu.Unlock()
+		a.replFail(response, http.StatusConflict, "An update is being installed. Write the failback media after the application starts again.")
+		return
+	}
 	a.reverse.building[record.ID] = true
 	a.reverse.logs[record.ID] = nil
 	a.reverse.mu.Unlock()
@@ -321,6 +329,7 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 		a.reverse.mu.Lock()
 		delete(a.reverse.building, record.ID)
 		a.reverse.mu.Unlock()
+		a.endCriticalOperation()
 		a.replFail(response, http.StatusInternalServerError, "The failback identity could not be made: "+err.Error())
 		return
 	}
@@ -334,6 +343,7 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 			a.reverse.mu.Lock()
 			delete(a.reverse.building, record.ID)
 			a.reverse.mu.Unlock()
+			a.endCriticalOperation()
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 		defer cancel()
@@ -362,6 +372,14 @@ func (a *application) rvStartMedia(record rvRecord, target string, drivers []str
 		}
 		a.rvMediaDone(record, output, err)
 	}()
+}
+
+// rvMediaBusy says whether failback media is being written; closing waits
+// for it.
+func (a *application) rvMediaBusy() bool {
+	a.reverse.mu.Lock()
+	defer a.reverse.mu.Unlock()
+	return len(a.reverse.building) > 0
 }
 
 func (a *application) rvMediaDone(record rvRecord, output string, err error) {

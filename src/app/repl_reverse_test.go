@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -307,5 +308,36 @@ func TestFinishWaitsUntilTheNewMachineIsOffAndConfirmed(t *testing.T) {
 	}
 	if why := rvFinishRefusal(true, false, " app01 ", "APP01"); why != "" {
 		t.Fatalf("confirmed finish refused: %q", why)
+	}
+}
+
+// TestFailbackMediaBuildHoldsClosingAndUpdates checks the build takes a
+// critical operation before the plain identity is written and releases it
+// only after its clean-up, and that closing waits for it.
+func TestFailbackMediaBuildHoldsClosingAndUpdates(t *testing.T) {
+	source, err := os.ReadFile("repl_reverse_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	start := strings.Index(text, "func (a *application) rvStartMedia(")
+	if start < 0 {
+		t.Fatal("rvStartMedia not found")
+	}
+	body := text[start:]
+	begin, save := strings.Index(body, "beginCriticalOperation()"), strings.Index(body, "vmSaveReceiverIdentity(")
+	if begin < 0 || save < 0 || begin > save {
+		t.Fatal("the build must begin a critical operation before the identity file is written")
+	}
+	cleanup := strings.Index(body, "defer func() {\n\t\t\tos.Remove(plainFile)")
+	if cleanup < 0 || !strings.Contains(body[cleanup:cleanup+300], "a.endCriticalOperation()") {
+		t.Fatal("the build's clean-up must end the critical operation")
+	}
+	main, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(main), "a.rvMediaBusy()") {
+		t.Fatal("closing must wait for failback media")
 	}
 }
