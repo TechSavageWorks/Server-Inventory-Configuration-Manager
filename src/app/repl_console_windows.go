@@ -61,6 +61,8 @@ type replRuntime struct {
 	refreshed time.Time
 	// update is what automatic agent updates did this run.
 	update replAgentUpdateState
+	// monitor is failover monitoring of the jobs (repl_monitor.go).
+	monitor *rmStore
 }
 
 type replPushResult struct {
@@ -127,6 +129,7 @@ func (a *application) replPoll() {
 		cancel()
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
+		a.rmTick(console)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
 		a.mu.Unlock()
@@ -380,6 +383,10 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		rows, summary = console.Rows()
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	state["monitors"] = a.rmViews(rows)
+	if task := replSeedSnapshot(); task != nil {
+		state["seed"] = task
+	}
 	writeJSON(response, http.StatusOK, state)
 }
 
@@ -736,12 +743,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 				return
 			}
+			link.Then = input.Spec.Receiver.Then // a hop from this computer's receiver
 			input.Spec.Receiver = link
 		}
 		view, err := client.SaveJob(ctx, *input.Spec)
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 			return
+		}
+		if input.Spec.FilesOnly {
+			// Every drive now goes as files: the virtual disk copy of the
+			// system drive is no longer needed (rule 226).
+			go a.vsReclaimSystemCopy(input.Spec.ID)
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": view})
 	case "log":

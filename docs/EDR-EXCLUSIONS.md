@@ -70,6 +70,13 @@ keeps its certificate and pairing code sealed with machine DPAPI and adds its
 two fixed-name firewall rules. The pairing code comes back only on the
 `@@AGENT@@` line and is never logged.
 
+**Chained receivers** (a receiver that passes its copies on to the next,
+A to B to C): the receiver on B opens an outgoing HTTPS connection to the
+next receiver's port (44380 by default) after each finished round and reads
+its own VHDX files to send the changed chunks. It starts no process and
+touches no shadow copy. Allow that outgoing connection between the two
+receivers.
+
 Local setup still works:
 copy the EXE, run `--agent-install` as administrator, then **Add an
 existing agent**.
@@ -143,6 +150,7 @@ installs nothing on either server:
 | Behaviour | Where | Why |
 | --- | --- | --- |
 | `powershell.exe -ExecutionPolicy RemoteSigned -File Invoke-ShareMigrationRemote.ps1 -CredentialFromInput` (signed script, never Bypass, no hidden-window or encoded-command flags; accounts arrive as one JSON line on standard input) | Admin computer | Opens two PowerShell remoting sessions to the new server: one runs the file share engine's text as a script block, the other reads its log every 2 seconds and passes Stop |
+| `powershell.exe -ExecutionPolicy RemoteSigned -File Invoke-FileFailover.ps1 -CredentialFromInput` (signed script, never Bypass, no hidden-window or encoded-command flags; accounts arrive as one JSON line on standard input) | Admin computer | Replicate folders' failover and Undo: through PowerShell remoting only, reads the new server's adapters, checks the old server answers, asks it to shut down (`shutdown.exe /s`), moves its IP address to the new server, removes the old shares the job recreated, and removes an alternate computer name. Each step is previewed and approved, and recorded so Undo reverses it |
 | `Invoke-Command -ComputerName <new server>` over WinRM (TCP 5985, Kerberos), running in `wsmprovhost.exe` | New file server | The engine reads the old server with CIM and copies with `robocopy.exe` started from `wsmprovhost.exe`; at cutover it creates SMB shares |
 | `WNetAddConnection2` to `\\<old server>\IPC$` with the typed account, removed when the run ends | New file server | Lets Robocopy read the old server's shares, because the admin computer's sign-in cannot be passed on (no CredSSP) |
 | Data files only in `%ProgramData%\Server Inventory and Migration Manager\File-Share-Migration\<old server>` (protected to SYSTEM and Administrators) and a per-run `Runs\<id>` folder that is removed | New file server | Copy logs, the saved old share permissions for Undo, and the run's engine text and result |
@@ -523,6 +531,16 @@ installed in the new VM or on the DNS server.
 | `Msvm_ImageManagementService.GetVirtualDiskChanges` (read only) | Source Hyper-V host | Lists the blocks written since the last copy (Hyper-V resilient change tracking), so only those are read |
 | Reads of the source VM's virtual hard disks through the host's administrative shares | Computer running the move | The copy itself. The guest is shut down only at cutover, through its shutdown integration service, and the last reference point is removed after the cutover |
 
+### Proxmox VE and KVM hosts as sources (Discovery, Move VMs, Migration plans)
+
+| Where | What runs |
+| --- | --- |
+| This computer | SSH to the host with the account typed in Discovery (host key pinned by its fingerprint); HTTPS GET and list requests to Nutanix Prism Central and HyperCore. |
+| Proxmox VE node or KVM host | `pvesh` or `virsh` reads; for a copy of a running VM, the platform's own snapshot (`qm snapshot ... MigrationManagerCopy`, or `virsh snapshot-create-as ... --disk-only`), `qemu-nbd --read-only` on a socket in `/tmp/migration-manager-nbd.*` while the disk is read, then the snapshot removed (`qm delsnapshot`, `virsh blockcommit --pivot`); at cutover `qm shutdown` or `virsh shutdown` (never forced) and start with the host turned off for the old VM. Run through `sudo` when the account is not root. |
+| Nutanix AHV, HyperCore | Nothing changes; their VMs move with the replication agent. |
+
+Nothing is installed on the hosts or in the VMs. On Linux EDR, `qemu-nbd` started from `sshd` with a socket under `/tmp` is expected while a copy runs.
+
 ## Kerberos only, no shells in remote reads
 
 The application reaches every other server by its DNS name, so Windows signs in with Kerberos. An IP address is turned into the server's DNS name (only when that name points back to the same address); automatic role detection and the check before a cutover never fall back to an address, and on a domain-joined computer Other servers and the SQL Server and DC check refuse an address. SentinelOne reports NTLM network sign-ins as "Lateral movement: Pass-The-Hash". The collector that Other servers runs inside a server no longer starts `winrm.cmd` (cmd.exe and cscript.exe) and no longer compiles a helper DLL in the user's temp folder.
@@ -540,6 +558,12 @@ During a live target move, files that robocopy reports as in use (errors 32 and 
 ## Automatic agent updates
 
 When the replication console sees a Windows agent older than itself that answers and has no cutover running, it updates that agent with the same push as Install agents (PowerShell remoting by DNS name with Kerberos, the program sent inside the session, its hash and signature checked, the agent's own `--agent-install`), using the Windows account the console runs as. It tries each agent version once every 30 minutes. No administrative share, remote service manager, WMI process start, task or CredSSP is used.
+
+## REST API, SNMP traps and the PowerShell module
+
+- SNMP traps are UDP datagrams the application sends to the monitoring servers you configured; nothing listens for SNMP.
+- The REST API answers on the application's loopback port. Its optional HTTPS listener (TCP 47443 unless changed) listens only when turned on, needs an API key on every request, and adds one firewall rule, `Server Inventory and Migration Manager REST API`, only while it listens on the network.
+- The `MigrationManager` PowerShell module is signed and uses only `Invoke-RestMethod` and, for a pinned certificate, a TLS connection of its own (`SslStream`): it compiles no code, starts no process or shell, uses no encoded commands, remoting or Bypass.
 
 ## Exclusions
 

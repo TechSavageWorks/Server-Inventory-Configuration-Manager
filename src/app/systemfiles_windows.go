@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,6 +113,7 @@ func (a *application) vsSystemFacts(p *vsPair) vsSystemFacts {
 	if used, total, ok := vsSpace(system + `\`); ok {
 		f.Free = vsStagedFree(p, total-used, used)
 	}
+	f.Reclaim = a.vsReclaimable(system)
 	f.FromVHD = sfNativeVHDBoot()
 	f.BitLocker = sfBitLocker(system)
 	f.WinRE = sfHasWinRE()
@@ -248,7 +250,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		}
 	}
 	input := map[string]any{"exe": exe, "marker": marker, "files": files, "letters": letters}
-	check, checkErr := a.bhScript("CheckFiles", stage, "", nil)
+	check, checkErr := a.bhScript("CheckFiles", stage, "", "", nil)
 	if checkErr != nil {
 		return check, checkErr
 	}
@@ -262,7 +264,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		}
 		input["driverIsos"] = []string{iso}
 	}
-	result, err := a.bhScript("PrepareFiles", stage, "", input)
+	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err
 	}
@@ -280,7 +282,7 @@ func (a *application) sfUndo() *userMsg {
 	if rec == nil || rec.Removed {
 		return nil
 	}
-	if _, err := a.bhScript("UndoFiles", rec.Stage, rec.Entry, nil); err != nil {
+	if _, err := a.bhScript("UndoFiles", rec.Stage, rec.Entry, "", nil); err != nil {
 		return &userMsg{Say: "The swap's boot entry could not be removed.", Details: err.Error()}
 	}
 	rec.Removed = true
@@ -303,4 +305,57 @@ func (a *application) sfRestart() *userMsg {
 	rec.RestartAt = time.Now().UTC()
 	_ = a.sfSaveRecord(*rec)
 	return nil
+}
+
+// vsReclaimable is the space the bound job's own virtual disk copies take on
+// this computer's system drive: once its system drive comes as files they
+// are removed, so the files method may count it (rule 226).
+func (a *application) vsReclaimable(system string) int64 {
+	job := ""
+	a.volsync.mu.Lock()
+	if plan := a.vsLoadLocked(); plan != nil {
+		job = plan.Job
+	}
+	a.volsync.mu.Unlock()
+	if job == "" {
+		return 0
+	}
+	folder, copies, _, err := a.bhCopies()
+	if err != nil || !strings.EqualFold(filepath.VolumeName(folder), system) {
+		return 0
+	}
+	var total int64
+	for _, c := range vsReclaimCopies(copies, job) {
+		if st, err := os.Stat(filepath.Join(folder, c.Name)); err == nil {
+			total += st.Size()
+		}
+	}
+	return total
+}
+
+// vsReclaimSystemCopy removes the job's virtual disk copies from this
+// computer's receive folder once every drive goes as files: only copies the
+// job made, never one being written, held, or that a boot entry uses.
+func (a *application) vsReclaimSystemCopy(job string) {
+	a.volsync.mu.Lock()
+	plan := a.vsLoadLocked()
+	files := plan != nil && plan.Job == job && plan.SystemMethod == "files"
+	a.volsync.mu.Unlock()
+	if !files {
+		return
+	}
+	folder, copies, _, err := a.bhCopies()
+	if err != nil {
+		return
+	}
+	for _, c := range vsReclaimCopies(copies, job) {
+		path := filepath.Join(folder, c.Name)
+		if err := os.Remove(path); err != nil {
+			a.replLog(fmt.Sprintf("The virtual disk copy %s was kept: %v. Its drive now comes as files; delete it once nothing uses it.", path, err))
+			continue
+		}
+		os.Remove(path + ".copy.json")
+		os.RemoveAll(path + ".points")
+		a.replLog(fmt.Sprintf("Removed the virtual disk copy %s (%s): the system drive now comes as files.", path, vmFormatBytes(c.Size)))
+	}
 }

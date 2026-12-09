@@ -72,7 +72,10 @@ type vmReceiverDisk struct {
 	Size       int64  `json:"size"`
 	SectorSize int64  `json:"sectorSize"`
 	Overwrite  bool   `json:"overwrite"`
-	open       func() (vmBlockDevice, error)
+	// Identity is the disk's partition table identity when the receiver
+	// read one, so failback can match its disks (rule 215).
+	Identity string `json:"identity,omitempty"`
+	open     func() (vmBlockDevice, error)
 }
 
 // vmReceiverConfig says where a receiver writes: VHDX files in Folder,
@@ -91,10 +94,18 @@ type vmReceiverConfig struct {
 	// FreeBytes reports the free space where copies are written, for the
 	// find answer. Optional.
 	FreeBytes func() uint64
-	Version   string
+	// Space reports free and total bytes of the folder's volume; chunks
+	// into the folder are refused while it is almost full (rule 226).
+	// Optional.
+	Space   func() (free, total uint64, ok bool)
+	Version string
 	// Identity is the certificate and code to use, kept across restarts
 	// (vmreceiver_identity.go); nil makes new ones for this run only.
 	Identity *vmReceiverIdentity
+	// Restart, set only for failback media (rule 224), lets the console
+	// restart this computer into its own disks once the failback finished:
+	// POST /v1/restart with the code, refused while a copy is open.
+	Restart func() error
 }
 
 // vmReceiverRawTarget closes its device with the session.
@@ -113,8 +124,11 @@ func (t vmReceiverRawTarget) Close() error {
 type vmReceiver struct {
 	// stopping ends work that outlives a request (a verification) when the
 	// receiver stops.
-	stopping   context.Context
-	stopAll    context.CancelFunc
+	stopping context.Context
+	stopAll  context.CancelFunc
+	// passing counts passes on to the next receiver that still run; Stop
+	// waits for them so no copy stays open after it returns.
+	passing    sync.WaitGroup
 	folder     string
 	records    string
 	disks      map[string]vmReceiverDisk
@@ -126,6 +140,7 @@ type vmReceiver struct {
 
 	mu       sync.Mutex
 	sessions map[string]*vmReceiverSession
+	restart  func() error
 	names    map[string]string
 	// holds are disk names a VM was started from (a test failover or the
 	// production VM); they are refused until released.
@@ -141,11 +156,19 @@ type vmReceiver struct {
 	pairs     map[string]*vmPairRequest
 	discovery *vmDiscoveryResponder
 	freeBytes func() uint64
+	// space and the last reading of it (rule 226).
+	space     func() (free, total uint64, ok bool)
+	spaceMu   sync.Mutex
+	spaceAt   time.Time
+	spaceFull string
 	version   string
 	hostName  string
 	// points is how many recovery points received copies keep
 	// (vmpoints.go); nil keeps the defaults.
 	points *vmPointOptions
+	// forwards are copies passed on to another receiver (cascading,
+	// vmreceiver_forward.go), by lower-case name.
+	forwards map[string]*vmForwardState
 }
 
 // SetPoints changes the recovery points kept for copies opened from now on.
@@ -162,6 +185,37 @@ func (r *vmReceiver) pointOptions() *vmPointOptions {
 		return r.points
 	}
 	return &vmPointOptions{Policy: vmDefaultPointPolicy(), Log: r.log}
+}
+
+// errVMReceiverFull is wrapped by the sender when the receiver's folder
+// volume is almost full (rule 226): the round waits, it does not fail.
+var errVMReceiverFull = errors.New("the receiving computer's drive is almost full")
+
+// folderFull reads the folder volume's free space at most every 5 seconds
+// and says why chunks wait, or "".
+func (r *vmReceiver) folderFull() string {
+	if r.space == nil {
+		return ""
+	}
+	r.spaceMu.Lock()
+	defer r.spaceMu.Unlock()
+	if time.Since(r.spaceAt) < 5*time.Second {
+		return r.spaceFull
+	}
+	r.spaceAt = time.Now()
+	was := r.spaceFull
+	r.spaceFull = ""
+	if free, total, ok := r.space(); ok && spaceLow(free, total) {
+		r.spaceFull = spaceLowText("The drive that holds "+r.folder, free, total)
+	}
+	if r.spaceFull != was && r.log != nil {
+		if r.spaceFull != "" {
+			r.log(r.spaceFull)
+		} else {
+			r.log("The drive that holds " + r.folder + " has room again; copies go on.")
+		}
+	}
+	return r.spaceFull
 }
 
 // errVMReceiverHeld is wrapped by the sender when the receiver refuses a disk
@@ -213,12 +267,50 @@ func (r *vmReceiver) Busy(name string) bool {
 	return busy
 }
 
+// ReleaseIdle closes the sessions of the named disks whose sender has sent
+// nothing for idle (a failover of a server that stopped answering, rule
+// 215), so the copies can be held and started. A session still being
+// finished or compared, or one that sent something since, is left and
+// named in the error. The saved record keeps what was written.
+func (r *vmReceiver) ReleaseIdle(names []string, idle time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range names {
+		key := strings.ToLower(name)
+		id, busy := r.names[key]
+		if !busy {
+			continue
+		}
+		old := r.sessions[id]
+		if old == nil {
+			delete(r.names, key)
+			continue
+		}
+		if old.finishing.Load() || !old.mu.TryLock() {
+			return fmt.Errorf("%s is being finished right now; wait a minute and try again", name)
+		}
+		if old.rescanning || time.Since(old.seen) < idle {
+			old.mu.Unlock()
+			return fmt.Errorf("%s is still being received; the server is still sending", name)
+		}
+		old.sink.Close()
+		old.progress.Error = "the sender stopped answering; the copy was failed over"
+		r.retire(old, "stopped")
+		delete(r.sessions, id)
+		delete(r.names, key)
+		old.mu.Unlock()
+	}
+	return nil
+}
+
 type vmReceiverSession struct {
-	mu    sync.Mutex
-	name  string
-	owner string
-	sink  vmReceiverTarget
-	seen  time.Time
+	mu   sync.Mutex
+	name string
+	// forward: the sender asked for this copy to be passed on.
+	forward bool
+	owner   string
+	sink    vmReceiverTarget
+	seen    time.Time
 
 	// finishing is set while a finish (with its verification, which reads
 	// the whole disk back) runs; it is read without the session lock.
@@ -344,12 +436,19 @@ type vmReceiverOpen struct {
 	// take over its own idle session at once, after a round it abandoned
 	// because a read hung, instead of waiting two minutes.
 	Owner string `json:"owner,omitempty"`
+	// Forward passes the finished copy on to another receiver (cascading,
+	// rule 221). Older receivers ignore it, so the sender checks Forward in
+	// the answer.
+	Forward *vmReceiverForward `json:"forward,omitempty"`
 }
 
 type vmReceiverOpened struct {
 	Session string       `json:"session"`
 	Resumed bool         `json:"resumed"`
 	State   *vmCopyState `json:"state"`
+	// Forward says how the last pass on to the next receiver went; nil when
+	// the copy is not passed on (or the receiver is older).
+	Forward *vmForwardStatus `json:"forward,omitempty"`
 }
 
 type vmReceiverFinish struct {
@@ -458,7 +557,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, version: config.Version, hostName: hostName}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -559,6 +658,7 @@ func (r *vmReceiver) Transfers() []vmTransfer {
 		}
 		list = append(list, t)
 	}
+	list = append(list, r.forwardTransfers()...)
 	vmSortTransfers(list)
 	return list
 }
@@ -635,6 +735,16 @@ func (r *vmReceiver) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r.stopAll()
+	// A pass on started before stopAll counted itself under r.mu; taking
+	// the lock once means none can start after this point.
+	r.mu.Lock()
+	r.mu.Unlock()
+	passed := make(chan struct{})
+	go func() { r.passing.Wait(); close(passed) }()
+	select {
+	case <-passed:
+	case <-time.After(vmReceiverStopWait):
+	}
 	if r.discovery != nil {
 		r.discovery.Close()
 	}
@@ -722,6 +832,8 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		r.rescan(w, request)
 	case "checkpoint", "finish", "close":
 		r.lifecycle(w, request, strings.TrimPrefix(request.URL.Path, vmReceiverAPI))
+	case "restart":
+		r.restartRequest(w, request)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
@@ -734,6 +846,16 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	disk, raw := r.disks[body.Name]
+	if body.Forward != nil {
+		if raw {
+			vmReceiverError(w, http.StatusBadRequest, errVMForwardRaw.Error())
+			return
+		}
+		if err := vmCleanForward(body.Forward); err != nil {
+			vmReceiverError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if !raw && (r.folder == "" || !vmReceiverName.MatchString(body.Name) || strings.Contains(body.Name, "..")) {
 		if r.folder == "" {
 			vmReceiverError(w, http.StatusBadRequest, "this receiver writes only its listed disks; "+body.Name+" is not one of them")
@@ -945,13 +1067,21 @@ claim:
 			}
 		}()
 	}
+	var forward *vmForwardStatus
 	r.mu.Lock()
 	r.sessions[id] = session
 	r.names[key] = id
+	if body.Forward != nil {
+		session.forward = true
+		r.forwardForLocked(key, *body.Forward)
+		forward = r.forwardStatusLocked(key)
+	} else if r.forwards != nil {
+		delete(r.forwards, key) // no longer passed on
+	}
 	r.mu.Unlock()
 	r.log(fmt.Sprintf("Receiving %s (%s, resumed: %t, rescan: %t).", body.Name, vmFormatBytes(body.Size), resumed, body.Rescan))
 	state.Target = body.Name
-	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state})
+	vmReceiverJSON(w, vmReceiverOpened{Session: id, Resumed: resumed, State: state, Forward: forward})
 }
 
 func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
@@ -1008,12 +1138,22 @@ func (r *vmReceiver) chunk(w http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
+	if _, raw := session.sink.(vmReceiverRawTarget); !raw && hash != vmCopyZeroHash {
+		if full := r.folderFull(); full != "" {
+			session.progress.Error = full
+			vmReceiverError(w, http.StatusInsufficientStorage, full)
+			return
+		}
+	}
 	session.finishedKey, session.finishedState = "", nil
 	written, err := session.sink.Write(index, data, hash)
 	if err != nil {
 		session.progress.Error = err.Error()
 		vmReceiverError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if session.forward {
+		r.noteForwardWrite(session.name, index)
 	}
 	now := time.Now()
 	p := &session.progress
@@ -1125,6 +1265,10 @@ func (r *vmReceiver) lifecycle(w http.ResponseWriter, request *http.Request, act
 		delete(r.sessions, body.Session)
 		delete(r.names, session.name)
 		r.mu.Unlock()
+		if err == nil && session.forward && session.finishedState != nil {
+			// A whole recovery point: pass it on to the next receiver.
+			r.startForward(session.name, filepath.Base(session.finishedState.Target))
+		}
 	}
 	if err != nil {
 		vmReceiverError(w, http.StatusConflict, err.Error())
@@ -1161,6 +1305,17 @@ type vmRemoteSink struct {
 	RescanProgress func(done, total int)
 	// Reopened is called when the copy was opened again in the round.
 	Reopened func()
+	// Forward asks the receiver to pass the finished copy on to another
+	// receiver (cascading). ForwardStatus is the receiver's answer about its
+	// last pass on; ForwardIgnored is set when the receiver is too old to
+	// pass copies on.
+	Forward        *vmReceiverForward
+	ForwardStatus  *vmForwardStatus
+	ForwardIgnored bool
+	// Waiting is told when the receiver holds the copy while it passes the
+	// last one on; Open waits for it to end (the round's watchdog sees the
+	// waiting as activity).
+	Waiting func(reason string)
 
 	openSource string
 	openChunk  int64
@@ -1241,6 +1396,16 @@ func vmReceiverDescribe(ctx context.Context, address, thumbprint, code string) (
 		answer.Disks = []vmReceiverDisk{}
 	}
 	return answer.Folder, answer.Disks, nil
+}
+
+// vmReceiverRestart asks failback media to restart into the computer's
+// own disks (rule 224).
+func vmReceiverRestart(ctx context.Context, address, thumbprint, code string) error {
+	client, err := newVMReceiverClient(ctx, address, thumbprint, code)
+	if err != nil {
+		return err
+	}
+	return client.call(http.MethodPost, "restart", nil, []byte("{}"), nil)
 }
 
 // vmReceiverTransport connects only to a receiver whose certificate has
@@ -1374,6 +1539,9 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		if response.StatusCode == http.StatusLocked {
 			return fmt.Errorf("%w (%s)", errVMReceiverHeld, last.Error())
 		}
+		if response.StatusCode == http.StatusInsufficientStorage {
+			return fmt.Errorf("%w: %s", errVMReceiverFull, problem.Error)
+		}
 		if s.session != "" && (action == "chunk" || action == "rescan" || action == "checkpoint" || action == "finish") &&
 			(response.StatusCode == http.StatusNotFound && problem.Error == vmReceiverNotOpenText ||
 				response.StatusCode == http.StatusBadRequest && problem.Error == "bad request" && action != "finish" && action != "checkpoint") {
@@ -1406,11 +1574,28 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward})
 	var opened vmReceiverOpened
-	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
-		return nil, false, err
+	for {
+		err := s.call(http.MethodPost, "open", nil, raw, &opened)
+		if err == nil {
+			break
+		}
+		if !vmIsForwardHold(err) {
+			return nil, false, err
+		}
+		// The receiver is passing the last copy on to the next one: wait,
+		// so the next receiver gets one whole recovery point.
+		if s.Waiting != nil {
+			s.Waiting(err.Error())
+		}
+		select {
+		case <-s.ctx.Done():
+			return nil, false, s.ctx.Err()
+		case <-time.After(vmForwardPoll):
+		}
 	}
+	s.ForwardStatus, s.ForwardIgnored = opened.Forward, s.Forward != nil && opened.Forward == nil
 	if opened.State == nil || opened.State.Size != size || int64(len(opened.State.Hashes)) != (size+chunkSize-1)/chunkSize {
 		return nil, false, errors.New("the receiver returned a copy record that does not match this disk")
 	}
@@ -1551,7 +1736,7 @@ func (s *vmRemoteSink) reopen() error {
 		return errVMReceiverNotOpen
 	}
 	s.reopens++
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: s.openSource, Size: s.size, ChunkSize: s.openChunk, Owner: s.Owner})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: s.openSource, Size: s.size, ChunkSize: s.openChunk, Owner: s.Owner, Forward: s.Forward})
 	var opened vmReceiverOpened
 	if err := s.call(http.MethodPost, "open", nil, raw, &opened); err != nil {
 		return err
@@ -1627,3 +1812,33 @@ const vmReceiverTrustSlack = 30 * time.Second
 
 // vmReceiverComparing marks a record whose compare has not finished.
 const vmReceiverComparing = "comparing"
+
+// restartRequest restarts failback media into the computer's own disks
+// (rule 224). Only a receiver started with a restart (failback media) takes
+// it, and never while a copy is open.
+func (r *vmReceiver) restartRequest(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if r.restart == nil {
+		vmReceiverError(w, http.StatusNotFound, "this receiver does not restart the computer")
+		return
+	}
+	if r.ActiveSessions() > 0 {
+		vmReceiverError(w, http.StatusConflict, "a copy is still open on this receiver")
+		return
+	}
+	// Start the restart before answering (Codex on PR 729): the console
+	// closes the failback record only on an ok, so a restart that cannot
+	// start answers an error and the record stays to try again.
+	// wpeutil reboot returns once Windows PE has begun to restart, so the
+	// answer still reaches the console.
+	if err := r.restart(); err != nil {
+		r.log("This computer could not restart: " + err.Error())
+		vmReceiverError(w, http.StatusInternalServerError, "this computer could not restart: "+err.Error())
+		return
+	}
+	r.log("The failback finished; this computer restarts into its own disks.")
+	vmReceiverJSON(w, map[string]bool{"ok": true})
+}

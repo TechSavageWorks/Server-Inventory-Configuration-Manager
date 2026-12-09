@@ -60,6 +60,12 @@ type lcOps interface {
 	Restart() error
 }
 
+// lcDNSOps changes the job's DNS records (rule 223); a failure or a list
+// waiting for approval never stops the cutover.
+type lcDNSOps interface {
+	DNS() (state, detail string)
+}
+
 // lcSteps lists the steps for a plan.
 func lcSteps(plan *vsPlan) []lcStep {
 	files := vsFilesSystem(plan)
@@ -74,12 +80,19 @@ func lcSteps(plan *vsPlan) []lcStep {
 	if plan != nil && plan.Shutdown {
 		steps = append(steps, lcStep{ID: "shutdown", Title: "Shut the old server down"})
 	}
+	dns := lcStep{ID: "dns", Title: "Point the server's DNS records at its new address"}
 	if files {
 		steps = append(steps, lcStep{ID: "prepare", Title: "Prepare the old server's Windows to start here (drivers, IP settings, drive letters) and the swap at the restart"})
+		if plan.DNS {
+			steps = append(steps, dns)
+		}
 		steps = append(steps, lcStep{ID: "restart", Title: "Restart: Windows Recovery swaps the files in, then the moved server starts"})
 		return steps
 	}
 	steps = append(steps, lcStep{ID: "prepare", Title: "Prepare this computer to start as the old server (drivers, IP settings, drive letters)"})
+	if plan != nil && plan.DNS {
+		steps = append(steps, dns)
+	}
 	if plan != nil && plan.Restart {
 		steps = append(steps, lcStep{ID: "restart", Title: "Restart this computer into it"})
 	}
@@ -128,6 +141,23 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	return nil
 }
 
+// BeginFailover starts a failover's record (rule 215): the old server
+// stopped answering, so there is no cutover round and no last drive copy;
+// this computer starts from the copy as it is.
+func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view != nil && r.view.Running {
+		return errors.New("the cutover is running now")
+	}
+	steps := []lcStep{{ID: "prepare", Title: "Prepare this computer to start as the old server from its last copy (drivers, IP settings, drive letters)"}}
+	if restart {
+		steps = append(steps, lcStep{ID: "restart", Title: "Restart this computer into it"})
+	}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: steps, Started: now}
+	return nil
+}
+
 func (r *lcRunner) set(id, state, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -171,6 +201,25 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			skip, run = ops.Prepared(), ops.Prepare
 		case "restart":
 			run = ops.Restart
+		case "dns":
+			d, ok := ops.(lcDNSOps)
+			if !ok {
+				r.set(step.ID, "skipped", "")
+				continue
+			}
+			r.set(step.ID, "running", "")
+			log(step.Title + ".")
+			state, detail := d.DNS()
+			if state == cxWaiting || state == cxFailed {
+				log(step.Title + ": " + detail)
+			}
+			shown := map[string]string{cxDone: "done", cxFailed: "failed"}[state]
+			if shown == "" {
+				// Off, or waiting for approval in the job's DNS panel.
+				shown = "skipped"
+			}
+			r.set(step.ID, shown, detail)
+			continue
 		}
 		if skip {
 			r.set(step.ID, "done", "Already done.")

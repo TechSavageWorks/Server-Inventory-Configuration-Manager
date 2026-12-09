@@ -304,7 +304,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
@@ -423,10 +423,11 @@ func (a *application) resumeVMReceiver() {
 
 // vmAgentDiskInfo describes one disk of this computer for the Disk copy view.
 type vmAgentDiskInfo struct {
-	Number  int             `json:"number"`
-	Size    int64           `json:"size"`
-	System  bool            `json:"system"`
-	Volumes []vmAgentVolume `json:"volumes"`
+	Number   int             `json:"number"`
+	Size     int64           `json:"size"`
+	System   bool            `json:"system"`
+	Volumes  []vmAgentVolume `json:"volumes"`
+	Identity string          `json:"identity,omitempty"`
 }
 
 // vmListAgentDisks lists the disks of this computer.
@@ -444,11 +445,15 @@ func vmListAgentDisks() ([]vmAgentDiskInfo, error) {
 			continue
 		}
 		size, err := vmDeviceLength(device)
+		identity := ""
+		if err == nil && size > 0 {
+			identity = vmReadDiskIdentity(device)
+		}
 		device.Close()
 		if err != nil || size <= 0 {
 			continue
 		}
-		info := vmAgentDiskInfo{Number: number, Size: size}
+		info := vmAgentDiskInfo{Number: number, Size: size, Identity: identity}
 		volumes, err := vmDiskVolumes(number)
 		if err != nil {
 			return nil, err

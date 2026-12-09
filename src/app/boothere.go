@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -51,6 +52,7 @@ type bhFacts struct {
 	RunningFromVHD bool            `json:"runningFromVhd"`
 	Attached       bool            `json:"attached"`
 	GuestDrivers   *bhGuestDrivers `json:"guestDrivers"`
+	Disks          []bhDisk        `json:"disks,omitempty"`
 	Blocks         []string        `json:"blocks"`
 	Notes          []string        `json:"notes"`
 }
@@ -68,6 +70,7 @@ type bhResult struct {
 	Removed      bool            `json:"removed"`
 	Path         string          `json:"path"`
 	Letters      json.RawMessage `json:"letters"`
+	Attached     json.RawMessage `json:"attached"`
 }
 
 // bhRecord is kept in LocalAppData Replication\boothere.json: the boot
@@ -83,11 +86,36 @@ type bhRecord struct {
 	PreparedBy string    `json:"preparedBy,omitempty"`
 	RestartAt  time.Time `json:"restartAt,omitempty"`
 	Removed    bool      `json:"removed,omitempty"`
+	// Data are the server's other disks, attached at every start of the
+	// moved server (AGENTS.md rule 214).
+	Data []string `json:"data,omitempty"`
 }
 
-// bhPickCopy finds the copy a switch starts from. Only a finished copy of a
-// one-disk server that nothing writes or holds can be started from.
-func bhPickCopy(copies []replCopyInfo, name string) (replCopyInfo, *userMsg) {
+// Copies are every copy the record holds on the receiver.
+func (r *bhRecord) Copies() []string {
+	if r == nil || r.Copy == "" {
+		return nil
+	}
+	return append([]string{r.Copy}, r.Data...)
+}
+
+// bhDisk is one copy Check looked at.
+type bhDisk struct {
+	Image        string `json:"image"`
+	Windows      bool   `json:"windows"`
+	ImageBytes   int64  `json:"imageBytes"`
+	VirtualBytes int64  `json:"virtualBytes"`
+	Volume       string `json:"volume"`
+	Style        string `json:"style,omitempty"`
+	Letters      string `json:"letters,omitempty"`
+}
+
+// bhPickCopies finds the copies a switch starts from: the copy picked and
+// every other copy of the same round, so a server with several disks moves
+// whole (AGENTS.md rule 214). Switch-ToCopy.ps1 finds which one holds
+// Windows; the others are attached at every start. Only finished copies
+// that nothing writes or holds are taken, and the copy picked comes first.
+func bhPickCopies(copies []replCopyInfo, name string) ([]replCopyInfo, *userMsg) {
 	name = strings.TrimSpace(name)
 	var picked *replCopyInfo
 	for i := range copies {
@@ -96,32 +124,98 @@ func bhPickCopy(copies []replCopyInfo, name string) (replCopyInfo, *userMsg) {
 			break
 		}
 	}
-	switch {
-	case name == "":
-		return replCopyInfo{}, &userMsg{Say: "No copy was chosen.", Do: "Pick the copy of the server this computer should become."}
-	case picked == nil:
-		return replCopyInfo{}, &userMsg{Say: "The copy " + name + " is not in this computer's receive folder.", Do: "Check the folder, or replicate the server to this computer first."}
-	case !strings.EqualFold(filepath.Ext(picked.Name), ".vhdx"):
-		return replCopyInfo{}, &userMsg{Say: picked.Name + " is not a VHDX copy.", Do: "Replicate the server to this computer's receiver, which writes VHDX copies."}
-	case picked.Busy:
-		return replCopyInfo{}, &userMsg{Say: picked.Name + " is being written now.", Do: "Wait for the round to finish, or cut the job over first so the last round is a verified final one."}
-	case picked.Held != "":
-		return replCopyInfo{}, &userMsg{Say: picked.Name + " is held: " + picked.Held + ".", Do: "End that step first."}
-	case !picked.Complete:
-		return replCopyInfo{}, &userMsg{Say: picked.Name + " is not a whole copy yet.", Do: "Let the next round finish, then try again."}
+	if name == "" {
+		return nil, &userMsg{Say: "No copy was chosen.", Do: "Pick the copy of the server this computer should become."}
 	}
+	if picked == nil {
+		return nil, &userMsg{Say: "The copy " + name + " is not in this computer's receive folder.", Do: "Check the folder, or replicate the server to this computer first."}
+	}
+	picks := []replCopyInfo{*picked}
 	if picked.Round != "" {
-		others := []string{}
+		others := []replCopyInfo{}
 		for _, c := range copies {
 			if c.Round == picked.Round && !strings.EqualFold(c.Name, picked.Name) {
-				others = append(others, c.Name)
+				others = append(others, c)
 			}
 		}
-		if len(others) > 0 {
-			return replCopyInfo{}, &userMsg{Say: "This server has " + fmt.Sprint(len(others)+1) + " disks. Starting this computer from a copy works for a server with one disk for now.", Do: "Use Start VMs from copies or a migration plan for this server.", Details: "Other disks of the same round: " + strings.Join(others, ", ")}
+		sort.Slice(others, func(i, j int) bool { return strings.ToLower(others[i].Name) < strings.ToLower(others[j].Name) })
+		picks = append(picks, others...)
+	}
+	for _, c := range picks {
+		if m := bhCopyProblem(c, len(picks) > 1); m != nil {
+			return nil, m
 		}
 	}
-	return *picked, nil
+	return picks, nil
+}
+
+// bhCopyProblem says why one copy cannot be started from or attached.
+func bhCopyProblem(c replCopyInfo, several bool) *userMsg {
+	of := ""
+	if several {
+		of = " (one disk of this server)"
+	}
+	switch {
+	case !strings.EqualFold(filepath.Ext(c.Name), ".vhdx"):
+		return &userMsg{Say: c.Name + of + " is not a VHDX copy.", Do: "Replicate the server to this computer's receiver, which writes VHDX copies."}
+	case c.Busy:
+		return &userMsg{Say: c.Name + of + " is being written now.", Do: "Wait for the round to finish, or cut the job over first so the last round is a verified final one."}
+	case c.Held != "" && c.Held != bhHoldReason:
+		return &userMsg{Say: c.Name + of + " is held: " + c.Held + ".", Do: "End that step first."}
+	case !c.Complete:
+		return &userMsg{Say: c.Name + of + " is not a whole copy yet.", Do: "Let the next round finish, then try again."}
+	}
+	return nil
+}
+
+// bhJobCopy picks a copy of a job's newest round, for the job's Cut over.
+func bhJobCopy(copies []replCopyInfo, job string) (string, *userMsg) {
+	best, bestAt := "", time.Time{}
+	for _, c := range copies {
+		if c.Job != job || !strings.EqualFold(filepath.Ext(c.Name), ".vhdx") {
+			continue
+		}
+		_, at := replParseRound(c.Round)
+		if best == "" || at.After(bestAt) || (at.Equal(bestAt) && strings.ToLower(c.Name) < strings.ToLower(best)) {
+			best, bestAt = c.Name, at
+		}
+	}
+	if best == "" {
+		return "", &userMsg{Say: "The job's copy is not in this computer's receive folder.", Do: "Let the job's round finish here first."}
+	}
+	return best, nil
+}
+
+// bhImageList joins the copies' paths for -ImageList ('|' cannot be in a
+// Windows path).
+func bhImageList(folder string, picks []replCopyInfo) string {
+	paths := make([]string, 0, len(picks))
+	for _, c := range picks {
+		paths = append(paths, filepath.Join(folder, c.Name))
+	}
+	return strings.Join(paths, "|")
+}
+
+// bhSplitRecord turns the copy Prepare found holding Windows into the
+// record's boot copy and its other disks.
+func bhSplitRecord(picks []replCopyInfo, windowsImage string) (replCopyInfo, []string, error) {
+	base := windowsImage
+	if i := strings.LastIndexAny(base, `\/`); i >= 0 {
+		base = base[i+1:]
+	}
+	var boot *replCopyInfo
+	data := []string{}
+	for i := range picks {
+		if strings.EqualFold(picks[i].Name, base) {
+			boot = &picks[i]
+		} else {
+			data = append(data, picks[i].Name)
+		}
+	}
+	if boot == nil {
+		return replCopyInfo{}, nil, fmt.Errorf("the disk found holding Windows (%s) is not one of the copies", base)
+	}
+	return *boot, data, nil
 }
 
 // bhJudge turns the facts into blocks the page shows, adding the ones only
@@ -175,3 +269,134 @@ func bhUndoAllowed(r *bhRecord) *userMsg {
 }
 
 func bhB64(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
+
+// bhHoldReason holds a prepared copy on the receiver, so no later round
+// writes into a copy that has this computer's drivers and the fix-up in it.
+const bhHoldReason = "this computer starts from it as the moved server"
+
+// bhAttachFolder is where Prepare puts the attach files inside the copy
+// that holds Windows, under ProgramData.
+const bhAttachFolder = `Server Inventory and Migration Manager\Attach-Disks`
+
+// bhAttachCmd is the permanent local Group Policy startup line of a moved
+// server with more than one disk. It runs the attach script with
+// RemoteSigned, never Bypass, and never fails the start.
+const bhAttachCmd = "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \"%ProgramData%\\Server Inventory and Migration Manager\\Attach-Disks\\Attach-CopyDisks.ps1\"\r\nexit /b 0\r\n"
+
+// bhAttachScript runs at every start of a moved server whose data disks are
+// copies (VHDX files) on this computer's own volumes. It attaches each copy
+// listed in Disks.json, checks it is the same disk Prepare recorded, brings
+// it online and writable, then starts the services that could not start
+// while their drive was missing. It changes nothing else, creates no service
+// or task and starts no other program. Windows PowerShell 3.0 compatible.
+const bhAttachScript = `# Attach the data disks of a moved server (Server Inventory and Migration Manager).
+$ErrorActionPreference = 'Stop'
+$folder = Join-Path $env:ProgramData 'Server Inventory and Migration Manager\Attach-Disks'
+$log = Join-Path $folder 'Attach.log'
+function Write-AttachLog([string]$text) {
+    try {
+        if ((Test-Path -LiteralPath $log) -and ((Get-Item -LiteralPath $log).Length -gt 1MB)) {
+            Move-Item -LiteralPath $log -Destination ($log + '.1') -Force
+        }
+        Add-Content -LiteralPath $log -Value ((Get-Date).ToString('yyyy-MM-dd hh:mm:ss tt') + '  ' + $text) -Encoding UTF8
+    } catch { }
+}
+function Find-Image([string]$relative) {
+    $volumes = @(Get-WmiObject -Class Win32_Volume -Filter 'DriveType=3' | Where-Object { $_.Name })
+    foreach ($v in $volumes) {
+        $path = Join-Path $v.Name $relative
+        if (Test-Path -LiteralPath $path) { return $path }
+    }
+    return $null
+}
+function Get-DiskOf([string]$path) {
+    $image = Get-DiskImage -ImagePath $path
+    if (-not $image.Attached) { return $null }
+    return Get-Disk | Where-Object { $_.Path -eq $image.DevicePath -or $_.Number -eq $image.Number } | Select-Object -First 1
+}
+function Test-Identity($disk, $want) {
+    if ($want.style -eq 'GPT') { return ([string]$disk.Guid).Trim('{}') -eq ([string]$want.id).Trim('{}') }
+    return ([string]$disk.Signature) -eq ([string]$want.id)
+}
+$attached = @()
+try {
+    $list = @(Get-Content -LiteralPath (Join-Path $folder 'Disks.json') -Raw | ConvertFrom-Json)
+} catch {
+    Write-AttachLog ('Could not read Disks.json: ' + $_.Exception.Message)
+    exit 0
+}
+foreach ($want in $list) {
+    try {
+        $path = Find-Image ([string]$want.relative)
+        if (-not $path) { Write-AttachLog ('Not found on any volume: ' + $want.relative); continue }
+        $disk = Get-DiskOf $path
+        if (-not $disk) {
+            Mount-DiskImage -ImagePath $path -StorageType VHDX -Access ReadWrite | Out-Null
+            Start-Sleep -Seconds 2
+            $disk = Get-DiskOf $path
+        }
+        if (-not $disk) { Write-AttachLog ('Attached but no disk appeared: ' + $path); continue }
+        if (-not (Test-Identity $disk $want)) {
+            Write-AttachLog ('Not the disk Prepare recorded, detached: ' + $path)
+            Dismount-DiskImage -ImagePath $path | Out-Null
+            continue
+        }
+        if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
+        if ($disk.IsReadOnly) { Set-Disk -Number $disk.Number -IsReadOnly $false }
+        $letters = @(Get-Partition -DiskNumber $disk.Number | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter + ':' })
+        $attached += $letters
+        Write-AttachLog ('Attached ' + $path + ' as disk ' + $disk.Number + ' (' + ($letters -join ', ') + ')')
+    } catch {
+        Write-AttachLog ('Could not attach ' + $want.relative + ': ' + $_.Exception.Message)
+    }
+}
+if ($attached.Count -eq 0) { exit 0 }
+function Test-OnAttached([string]$text) {
+    if (-not $text) { return $false }
+    foreach ($l in $attached) { if ($text -match ('(?i)(^|[\s"=;])' + [regex]::Escape($l))) { return $true } }
+    return $false
+}
+# SQL Server instances whose data or log folders are on an attached drive.
+$sqlKeys = @()
+try {
+    $names = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -ErrorAction Stop
+    foreach ($p in $names.PSObject.Properties) {
+        if ($p.Name -like 'PS*') { continue }
+        $root = 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\' + $p.Value + '\MSSQLServer'
+        $text = ''
+        try { $text += ' ' + ((Get-ItemProperty -LiteralPath ($root + '\Parameters')).PSObject.Properties | Where-Object { $_.Name -like 'SQLArg*' } | ForEach-Object { ([string]$_.Value).Substring(2) }) -join ' ' } catch { }
+        try { $s = Get-ItemProperty -LiteralPath $root; $text += ' ' + [string]$s.DefaultData + ' ' + [string]$s.DefaultLog } catch { }
+        $service = if ($p.Name -eq 'MSSQLSERVER') { 'MSSQLSERVER' } else { 'MSSQL$' + $p.Name }
+        if (Test-OnAttached $text) { $sqlKeys += @{ service = $service; agent = $(if ($p.Name -eq 'MSSQLSERVER') { 'SQLSERVERAGENT' } else { 'SQLAgent$' + $p.Name }) } }
+    }
+} catch { }
+foreach ($s in $sqlKeys) {
+    try {
+        $svc = Get-Service -Name $s.service -ErrorAction Stop
+        if ($svc.Status -eq 'Running') { Restart-Service -Name $s.service -Force; Write-AttachLog ('Restarted ' + $s.service + ' so it opens its databases on the attached drive') }
+        else { Start-Service -Name $s.service; Write-AttachLog ('Started ' + $s.service) }
+        $agent = Get-WmiObject -Class Win32_Service -Filter ("Name='" + $s.agent.Replace("'", "''") + "'")
+        if ($agent -and $agent.StartMode -eq 'Auto' -and $agent.State -ne 'Running') { Start-Service -Name $s.agent; Write-AttachLog ('Started ' + $s.agent) }
+    } catch { Write-AttachLog ('Could not start ' + $s.service + ': ' + $_.Exception.Message) }
+}
+# Other automatic services whose program is on an attached drive.
+foreach ($svc in @(Get-WmiObject -Class Win32_Service -Filter "StartMode='Auto' AND State='Stopped'")) {
+    if (-not (Test-OnAttached ([string]$svc.PathName))) { continue }
+    try {
+        $delayed = (Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $svc.Name) -ErrorAction SilentlyContinue).DelayedAutostart
+        if ($delayed -eq 1) { continue }
+        Start-Service -Name $svc.Name
+        Write-AttachLog ('Started ' + $svc.Name)
+    } catch { Write-AttachLog ('Could not start ' + $svc.Name + ': ' + $_.Exception.Message) }
+}
+exit 0
+`
+
+// bhAttachFiles is what Prepare writes into the copy that holds Windows for
+// a server with data disks, as base64 for the script's input.
+func bhAttachFiles() map[string]string {
+	return map[string]string{
+		"Attach-CopyDisks.ps1": base64.StdEncoding.EncodeToString([]byte("\ufeff" + bhAttachScript)),
+		"Attach-CopyDisks.cmd": base64.StdEncoding.EncodeToString([]byte(bhAttachCmd)),
+	}
+}

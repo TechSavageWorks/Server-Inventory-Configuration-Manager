@@ -32,6 +32,8 @@ type vmReceiverMediaOptions struct {
 	// DriverIso is a virtio-win ISO the application downloaded for a KVM
 	// target with no driver folders (rule 203).
 	DriverIso string `json:"driverIso,omitempty"`
+	// IdentityFile is failback media's preset receiver identity (rule 215).
+	IdentityFile string `json:"-"`
 	// Plan checks the inputs and reports what would be built.
 	Plan bool `json:"plan"`
 }
@@ -90,6 +92,9 @@ func vmBuildReceiverMedia(ctx context.Context, powershell, receiverExe string, o
 	}
 	if options.DriverIso != "" {
 		arguments = append(arguments, "-DriverIso", options.DriverIso)
+	}
+	if options.IdentityFile != "" {
+		arguments = append(arguments, "-IdentityFile", options.IdentityFile)
 	}
 	if options.AdkRoot != "" {
 		arguments = append(arguments, "-AdkRoot", options.AdkRoot)

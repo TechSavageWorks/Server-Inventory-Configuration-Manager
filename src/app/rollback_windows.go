@@ -130,6 +130,8 @@ func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapte
 	kind := "vmware"
 	if vm.Source == vmSourceHyperV {
 		kind = "hyperv"
+	} else if kvmPlatformSource(vm.Source) {
+		kind = vm.Source
 	}
 	method := rbMethodMove
 	if node != "" && !strings.EqualFold(node, a.computerName) {
@@ -297,6 +299,16 @@ func (a *application) rbReady(rec rbRecord, options rbOptions) string {
 			return "On " + vmTargetLabel(rec.New.Platform) + " the new VM is turned off, not shut down from inside: tick Turn it off, or shut it down from inside first."
 		}
 	}
+	// The old KVM-platform VM is started with the account Discovery
+	// holds; without it nothing may change, or both machines end up off.
+	if kvmPlatformSource(rec.Source.Kind) && options.Start {
+		if !kvmAgentless(rec.Source.Kind) {
+			return "Start " + rec.Source.Name + " again on " + kvmPlatformWords(rec.Source.Kind) + " yourself, or untick Start the old VM: this application does not start VMs there."
+		}
+		if a.kvm.Get(rec.Source.Server) == nil {
+			return "Read " + rec.Source.Server + " in Discovery again first (its account is kept only while this application runs), so the old VM can be started."
+		}
+	}
 	if rec.Source.Kind == "vmware" && (options.Reconnect && rec.Source.AdapterRecord != "" || options.Start || rec.Source.NameRecord != "" && (options.Reconnect || options.Start)) {
 		if _, signedIn := a.vmware.vsphereSignIn(rec.Source.Server); !signedIn {
 			return "Sign in to " + rec.Source.Server + " again (the password is kept only while this application runs), so the old VM can be started."
@@ -458,6 +470,15 @@ func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(
 		return vmPowerOnSource(ctx, options, rec.Source.VMID, rec.Source.Name, log)
 	case "hyperv":
 		return o.a.hypervSourceHostNow(ctx, rec, log).run(ctx, "Start", rec.Source.VMID, []string{"-VMName", rec.Source.Name}, nil)
+	case vmSourceProxmox, vmSourceKVM:
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		log("Starting " + rec.Source.Name + " on " + rec.Source.Server + ".")
+		return host.Start(ctx, vmMachine{ID: rec.Source.VMID, Name: rec.Source.Name, Host: rec.Source.Host, Source: rec.Source.Kind})
 	}
 	return errors.New("this kind of old machine is not known")
 }
@@ -532,6 +553,11 @@ func (a *application) recordCopiesCutover(failover replFailover, job string) {
 	}
 	rec := rbNewRecord(rbMethodCopies, source, rbNew{Kind: "hyperv", ID: failover.VMID, Name: failover.Name}, nil)
 	a.recordCutover(rec, func(text string) { a.vmwareLog("%s", text) })
+	if source.Agent != "" && job != "" {
+		// The job's DNS changes (rule 222), after the rollback record
+		// exists so Roll back puts the records back too.
+		go a.jdAtCutover(source.Agent, job, failover.VMID)
+	}
 }
 
 // recordPlatformCutover records a cutover to HyperCore, Nutanix AHV or
@@ -550,6 +576,8 @@ func (a *application) recordPlatformCutover(vm vmMachine, created vmTargetRecord
 	kind := "vmware"
 	if vm.Source == vmSourceHyperV {
 		kind = "hyperv"
+	} else if kvmPlatformSource(vm.Source) {
+		kind = vm.Source
 	}
 	rec := rbNewRecord(rbMethodPlatform, rbSource{Kind: kind, Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host, Datacenter: vm.Datacenter}, rbNew{Kind: "platform", ID: created.VM.ID, Name: vmNonEmpty(created.VM.Name, vm.Name), Platform: created.Platform, PlatformHost: vmNonEmpty(created.Server, host)}, &vm)
 	rec.RollingHost = rolling

@@ -125,6 +125,9 @@ type mbSettings struct {
 	// (cutover_actions.go): a new address, DNS records, services, a command
 	// and scripts before and after.
 	CutoverActions *cxSettings `json:"cutoverActions,omitempty"`
+	// BootOrder is the groups the plan's VMs cut over or test in, one
+	// group after another (bootorder.go, rule 220); nil has none.
+	BootOrder *boOrder `json:"bootOrder,omitempty"`
 	// Points is how many recovery points this plan's copies keep
 	// (vmpoints.go); nil uses this computer's setting (Help > Settings).
 	Points *vmPointPolicy `json:"points,omitempty"`
@@ -208,7 +211,9 @@ type mbVM struct {
 	// status track and the go/no-go check can say it was tested.
 	TestedAt time.Time `json:"testedAt,omitempty"`
 	// Verify is the last on-demand verification of the copies (movebatch_verify.go).
-	Verify   *mbVerify `json:"verify,omitempty"`
+	Verify *mbVerify `json:"verify,omitempty"`
+	// Seed is the last start from restored copies (movebatch_seed.go).
+	Seed     *mbSeed   `json:"seed,omitempty"`
 	HyperVID string    `json:"hyperVId,omitempty"`
 	CutOver  time.Time `json:"cutOver,omitempty"`
 	// Notes are results worth keeping (cluster role, source adapters).
@@ -615,8 +620,9 @@ func mbDue(plans []*mbPlan, now time.Time, limit int, gate func(mbWork) string) 
 				// Paused by itself: nothing starts, cutover included.
 				continue
 			}
-			if mbVerifyRunning(vm) {
-				// Its copies are being read back; it syncs once that ends.
+			if mbVerifyRunning(vm) || mbSeedRunning(vm) {
+				// Its copies are being read back or started from restored
+				// copies; it syncs once that ends.
 				continue
 			}
 			if mbBootTestHolds(vm) || mbDiagBusy(vm) {
@@ -1001,6 +1007,9 @@ func (r *mbRunner) Load() error {
 	}
 	for _, plan := range plans {
 		for _, vm := range plan.VMs {
+			if mbSeedRunning(vm) {
+				vm.Seed = mbSeedInterrupted(vm.Seed)
+			}
 			if mbVerifyRunning(vm) {
 				vm.Verify = &mbVerify{Started: vm.Verify.Started, Ended: vm.Verify.Started, Summary: "The application stopped while the copy was being verified; verify it again."}
 			}
@@ -1156,6 +1165,10 @@ func (r *mbRunner) Update(id string, settings mbSettings) error {
 		// SetCutoverActions.
 		settings.CutoverActions = plan.Settings.CutoverActions
 	}
+	if settings.BootOrder == nil {
+		// Changed only through SetBootOrder.
+		settings.BootOrder = plan.Settings.BootOrder
+	}
 	if !strings.EqualFold(settings.RemoteHost, plan.Settings.RemoteHost) {
 		return errors.New("the Hyper-V host a plan runs against cannot change; make a new plan for another host")
 	}
@@ -1284,6 +1297,9 @@ func mbSyncSkipReason(vm *mbVM) string {
 	if mbBootTestHolds(vm) || mbDiagBusy(vm) {
 		return vm.Name + " is being checked (Diagnose start problem); it syncs when that ends"
 	}
+	if mbSeedRunning(vm) {
+		return vm.Name + " is starting from a restored copy; it syncs when that ends"
+	}
 	if vm.Leftover != nil {
 		return vm.Name + " does not sync while a VM named " + vm.Name + " is on the Hyper-V host, because it may run on the copies"
 	}
@@ -1395,6 +1411,31 @@ func (r *mbRunner) SetCutoverActions(id string, actions *cxSettings) error {
 	}
 	plan.Settings.CutoverActions = actions
 	r.log(fmt.Sprintf("%s: the cutover actions were changed.", plan.Name))
+	r.saveLocked()
+	return nil
+}
+
+// SetBootOrder replaces a plan's boot order; nil or no groups removes it.
+func (r *mbRunner) SetBootOrder(id string, order *boOrder) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	plan, err := r.planLocked(id)
+	if err != nil {
+		return err
+	}
+	if order != nil {
+		copied := *order
+		copied.Groups = append([]boGroup(nil), order.Groups...)
+		order = &copied
+	}
+	if err := boCheck(order, plan); err != nil {
+		return err
+	}
+	if order != nil && len(order.Groups) == 0 {
+		order = nil
+	}
+	plan.Settings.BootOrder = order
+	r.log(fmt.Sprintf("%s: the boot order was changed.", plan.Name))
 	r.saveLocked()
 	return nil
 }
@@ -2319,6 +2360,9 @@ func (r *mbRunner) StartTestAt(ctx context.Context, id, vmID string, point time.
 	case mbVerifyRunning(vm):
 		r.mu.Unlock()
 		return errors.New(vm.Name + "'s copy is being verified; test it once that ends")
+	case mbSeedRunning(vm):
+		r.mu.Unlock()
+		return errors.New(vm.Name + " is starting from a restored copy; test it once its first copy is done")
 	case mbBootTestHolds(vm) || mbDiagBusy(vm):
 		r.mu.Unlock()
 		return errors.New(vm.Name + " has a boot test VM on its copies; remove it first")
