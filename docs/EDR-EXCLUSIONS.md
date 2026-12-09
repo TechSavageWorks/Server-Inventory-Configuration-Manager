@@ -541,6 +541,12 @@ During a live target move, files that robocopy reports as in use (errors 32 and 
 
 When the replication console sees a Windows agent older than itself that answers and has no cutover running, it updates that agent with the same push as Install agents (PowerShell remoting by DNS name with Kerberos, the program sent inside the session, its hash and signature checked, the agent's own `--agent-install`), using the Windows account the console runs as. It tries each agent version once every 30 minutes. No administrative share, remote service manager, WMI process start, task or CredSSP is used.
 
+## REST API, SNMP traps and the PowerShell module
+
+- SNMP traps are UDP datagrams the application sends to the monitoring servers you configured; nothing listens for SNMP.
+- The REST API answers on the application's loopback port. Its optional HTTPS listener (TCP 47443 unless changed) listens only when turned on, needs an API key on every request, and adds one firewall rule, `Server Inventory and Migration Manager REST API`, only while it listens on the network.
+- The `MigrationManager` PowerShell module is signed and uses only `Invoke-RestMethod`: it compiles no code, starts no process or shell, uses no encoded commands, remoting or Bypass.
+
 ## Exclusions
 
 Use the narrowest form your product allows. Prefer the signer (certificate)

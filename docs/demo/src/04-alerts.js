@@ -43,5 +43,15 @@ on('/api/alerts/test',function(q){var c=settings.channels.filter(function(x){ret
  history.unshift({time:iso(),channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:'sent',test:true});X.demoToast('Demo: a test alert to '+c.name+' would be sent now. Nothing leaves this page.');return view();});
 on('/api/alerts/oauth',function(q){oauth={channel:q.data.channel,state:'waiting',started:iso(),url:'https://login.example.com/'};X.later(3000,function(){secrets[q.data.channel]=secrets[q.data.channel]||{};secrets[q.data.channel].refreshToken='x';oauth={channel:q.data.channel,state:'done',message:'Signed in.',started:iso()};});return ok({oauth:oauth});});
 on('/api/alerts/oauth/cancel',function(){if(oauth){oauth.state='failed';oauth.message='The sign-in was stopped.';}return ok();});
+on('/api/alerts/mib',function(){X.demoToast('Demo: the MIB file would be saved where you choose.');return ok({path:'C:\\Reports\\SERVER-INVENTORY-MIGRATION-MIB.txt'});});
+/* Automation (rule 223): API keys, the HTTPS listener and the PowerShell module. */
+var api={listen:false,port:47443,network:false,keys:[{id:'demokey000000001',name:'Monitoring',access:'read',prefix:'mm_3f2a7c',created:iso(now()-3*86400000),lastUsed:iso(now()-4*60000)}],module:''};
+function apiView(){var v={listen:api.listen,port:api.port,network:api.network,computer:X.COMPUTER,keys:api.keys,module:api.module};if(api.listen){v.listening=(api.network?'0.0.0.0':'127.0.0.1')+':'+api.port;v.thumbprint='5C:1E:00:DE:4D:0A:7B:21:9F:3E:44:12:AA:90:6B:3C:0D:58:E1:77:2F:64:93:B0:C8:15:7A:3E:49:D2:60:1F';v.localUrl='https://'+(api.network?X.COMPUTER:'localhost')+':'+api.port+'/api/v1';}return v;}
+on('/api/automation',function(q){var d=q.data;if(q.method==='GET'||!d){return ok({automation:apiView()});}
+ if(d.action==='createKey'){var k={id:'demokey'+Date.now(),name:d.name,access:d.access==='operate'?'operate':'read',prefix:'mm_'+Math.random().toString(16).slice(2,8),created:iso()};api.keys.push(k);return ok({key:k.prefix+'0000000000000000000000000000000000000000demo',made:k,automation:apiView()});}
+ if(d.action==='removeKey'){api.keys=api.keys.filter(function(k){return k.id!==d.id;});return ok({automation:apiView()});}
+ if(d.action==='listener'){if(d.listen&&(d.port<1024||d.port>65535)){return bad('The listener was not changed: choose a port from 1024 to 65535.');}api.listen=!!d.listen;api.network=!!d.network&&api.listen;if(d.port){api.port=d.port;}return ok({automation:apiView()});}
+ if(d.action==='installModule'||d.action==='saveModule'){api.module='C:\\Users\\admin\\Documents\\WindowsPowerShell\\Modules\\MigrationManager';X.demoToast('Demo: the PowerShell module would be written now.');return ok({folder:api.module,automation:apiView()});}
+ return bad('That action is not known.');});
 on('/api/alerts/history/clear',function(){history=[];return view();});
 })();

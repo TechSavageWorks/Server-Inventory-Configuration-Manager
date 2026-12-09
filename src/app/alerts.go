@@ -187,8 +187,8 @@ type alChannel struct {
 	OAuthAt   time.Time `json:"oauthAt,omitempty"`
 	// Webhooks: the URL is a secret (it carries the token); URLHint is its
 	// scheme and host for the page.
-	URLHint    string  `json:"urlHint,omitempty"`
-	HeaderName string  `json:"headerName,omitempty"`
+	URLHint    string `json:"urlHint,omitempty"`
+	HeaderName string `json:"headerName,omitempty"`
 	// SNMP traps (rule 223): Host and Port are the monitoring system, User
 	// the SNMPv3 user; EngineID is this application's engine ID for the
 	// channel, made once and shown so the receiver can be told it.
