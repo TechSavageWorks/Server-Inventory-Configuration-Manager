@@ -270,7 +270,7 @@ func rbWindow(rec rbRecord) string {
 		return text
 	case "hyperv":
 		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
-	case vmSourceProxmox, vmSourceKVM:
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
 		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
 	case "agent":
 		return "Roll back works as long as the source server is kept: it was only stopped (or shut down) at the cutover. It ends when the server is rebuilt, wiped or retired."
@@ -301,7 +301,7 @@ func rbPlanSteps(rec rbRecord, options rbOptions) []rbStep {
 	}
 	steps = append(steps, rbStep{Key: "stop", Title: stop}, rbStep{Key: "check", Title: "Check the new VM is off before anything else happens, so its addresses are never used twice"})
 	switch rec.Source.Kind {
-	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM:
+	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
 		if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv") && rec.Source.NameRecord != "" && (options.Reconnect || options.Start) {
 			steps = append(steps, rbStep{Key: "name", Title: "Rename the old VM back to " + rec.Source.Name + " and take out the note saying it was migrated"})
 		}
@@ -347,7 +347,7 @@ func rbCheck(rec rbRecord, options rbOptions) string {
 	if rec.New.Kind == "hyperv" && !rbGUIDPattern.MatchString(rec.New.ID) {
 		return "The new VM's ID is not a Hyper-V VM ID."
 	}
-	if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || rec.Source.Kind == vmSourceProxmox || rec.Source.Kind == vmSourceKVM) && rec.Source.VMID == "" {
+	if (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv" || kvmPlatformSource(rec.Source.Kind)) && rec.Source.VMID == "" {
 		return "The old VM's ID was not recorded. Follow the steps to roll back by hand."
 	}
 	return ""
@@ -416,7 +416,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 	}
 	dnsFailed := ""
 	switch rec.Source.Kind {
-	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM:
+	case "vmware", "hyperv", vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
 		if index("name") >= 0 {
 			renamed, err := ops.RenameSource(ctx, &rec, log)
 			if err != nil {
@@ -480,7 +480,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			mark("agent", rbStepOK, rec.Source.Name+" runs its services again; its job is paused.")
 		}
 	}
-	if rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && rec.Source.Kind != vmSourceProxmox && rec.Source.Kind != vmSourceKVM && rec.Source.Kind != "agent" {
+	if rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmPlatformSource(rec.Source.Kind) && rec.Source.Kind != "agent" {
 		rec.Manual = []string{
 			"Make sure the new VM stays off (it is disconnected and does not start with the host).",
 			"Turn the original server " + rec.Source.Name + " on where it was (its hypervisor, its iLO/iDRAC or its power button) and check it answers on its usual address.",
@@ -517,11 +517,8 @@ func rbStartHelp(rec rbRecord) []string {
 			steps = append([]string{"If " + rec.RollingHost + " was already rebuilt, the old VM no longer exists: see Roll back after a rolling conversion host was rebuilt."}, steps...)
 		}
 		return steps
-	case vmSourceProxmox, vmSourceKVM:
-		tool := "the Proxmox VE web interface"
-		if rec.Source.Kind == vmSourceKVM {
-			tool = "virsh or Virtual Machine Manager"
-		}
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
+		tool := map[string]string{vmSourceProxmox: "the Proxmox VE web interface", vmSourceKVM: "virsh or Virtual Machine Manager", vmSourceNutanix: "Prism", vmSourceHyperCore: "the HyperCore web interface"}[rec.Source.Kind]
 		return []string{
 			"Open " + tool + " for " + vmNonEmpty(rec.Source.Server, "the source host") + " and find " + rec.Source.Name + " (ID " + rec.Source.VMID + ").",
 			"Check its network adapters are on the same bridge and VLAN as before.",

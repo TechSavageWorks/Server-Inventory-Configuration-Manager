@@ -65,20 +65,32 @@ type nbdDisk struct {
 	structured  bool
 	metaContext uint32
 	hasMeta     bool
-	handle      uint64
-	name        string
-	format      string
-	allocated   []vmCopyRange
-	allocRead   bool
-	closeOnce   sync.Once
-	onClose     func()
+	// export is the export's name ("" is the server's default); contexts
+	// are the meta contexts the server agreed to, by name.
+	export    string
+	wanted    []string
+	contexts  map[string]uint32
+	handle    uint64
+	name      string
+	format    string
+	allocated []vmCopyRange
+	allocRead bool
+	closeOnce sync.Once
+	onClose   func()
 }
 
 // nbdOpen negotiates with a server on conn and opens its default export.
 // name describes the disk in copy records; format is the image format it
 // was exported from (qcow2, raw), shown only in its information.
 func nbdOpen(conn net.Conn, name, format string) (*nbdDisk, error) {
-	disk := &nbdDisk{conn: conn, name: name, format: format}
+	return nbdOpenExport(conn, "", name, format, nil)
+}
+
+// nbdOpenExport opens a named export and asks for more meta contexts
+// beside base:allocation, such as a dirty bitmap
+// ("qemu:dirty-bitmap:<name>"), read with Status.
+func nbdOpenExport(conn net.Conn, export, name, format string, contexts []string) (*nbdDisk, error) {
+	disk := &nbdDisk{conn: conn, name: name, format: format, export: export, wanted: contexts, contexts: map[string]uint32{}}
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
 	if err := disk.handshake(); err != nil {
 		conn.Close()
@@ -118,10 +130,14 @@ func (d *nbdDisk) handshake() error {
 	}
 	if d.structured {
 		var data bytes.Buffer
-		binary.Write(&data, binary.BigEndian, uint32(0)) // default export ""
-		binary.Write(&data, binary.BigEndian, uint32(1))
-		binary.Write(&data, binary.BigEndian, uint32(len(nbdMetaName)))
-		data.WriteString(nbdMetaName)
+		names := append([]string{nbdMetaName}, d.wanted...)
+		binary.Write(&data, binary.BigEndian, uint32(len(d.export)))
+		data.WriteString(d.export)
+		binary.Write(&data, binary.BigEndian, uint32(len(names)))
+		for _, n := range names {
+			binary.Write(&data, binary.BigEndian, uint32(len(n)))
+			data.WriteString(n)
+		}
 		if err := d.sendOption(nbdOptSetMeta, data.Bytes()); err != nil {
 			return err
 		}
@@ -130,13 +146,18 @@ func (d *nbdDisk) handshake() error {
 			return err
 		}
 		for _, r := range replies {
-			if r.kind == nbdRepMetaContext && len(r.data) >= 4 && string(r.data[4:]) == nbdMetaName {
-				d.metaContext, d.hasMeta = binary.BigEndian.Uint32(r.data), true
+			if r.kind == nbdRepMetaContext && len(r.data) >= 4 {
+				id, n := binary.BigEndian.Uint32(r.data), string(r.data[4:])
+				d.contexts[n] = id
+				if n == nbdMetaName {
+					d.metaContext, d.hasMeta = id, true
+				}
 			}
 		}
 	}
 	var data bytes.Buffer
-	binary.Write(&data, binary.BigEndian, uint32(0))
+	binary.Write(&data, binary.BigEndian, uint32(len(d.export)))
+	data.WriteString(d.export)
 	binary.Write(&data, binary.BigEndian, uint16(0))
 	if err := d.sendOption(nbdOptGo, data.Bytes()); err != nil {
 		return err
@@ -414,7 +435,7 @@ func (d *nbdDisk) Allocated() []vmCopyRange {
 	if !d.hasMeta {
 		return nil
 	}
-	ranges, err := d.blockStatusLocked()
+	ranges, err := d.blockStatusLocked(d.metaContext, false)
 	if err != nil {
 		return nil
 	}
@@ -422,7 +443,22 @@ func (d *nbdDisk) Allocated() []vmCopyRange {
 	return ranges
 }
 
-func (d *nbdDisk) blockStatusLocked() ([]vmCopyRange, error) {
+// Dirty lists the areas a dirty bitmap context marks as written. An error
+// means the bitmap could not be read, so the caller reads in full.
+func (d *nbdDisk) Dirty(context string) ([]vmCopyRange, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	id, ok := d.contexts[context]
+	if !ok {
+		return nil, errors.New("the server did not offer " + context)
+	}
+	return d.blockStatusLocked(id, true)
+}
+
+// blockStatusLocked reads one meta context over the whole disk. For
+// base:allocation the areas without the hole flag are kept; for a dirty
+// bitmap (dirty true) the areas with flag 1 (dirty) are kept.
+func (d *nbdDisk) blockStatusLocked(context uint32, dirty bool) ([]vmCopyRange, error) {
 	d.conn.SetDeadline(time.Now().Add(10 * time.Minute))
 	defer d.conn.SetDeadline(time.Time{})
 	ranges := []vmCopyRange{}
@@ -446,7 +482,7 @@ func (d *nbdDisk) blockStatusLocked() ([]vmCopyRange, error) {
 				if len(payload) < 4 || (len(payload)-4)%8 != 0 {
 					return nil, errors.New("a block status reply had the wrong length")
 				}
-				if binary.BigEndian.Uint32(payload) == d.metaContext {
+				if binary.BigEndian.Uint32(payload) == context {
 					at := offset
 					for i := 4; i < len(payload); i += 8 {
 						length := int64(binary.BigEndian.Uint32(payload[i:]))
@@ -457,7 +493,7 @@ func (d *nbdDisk) blockStatusLocked() ([]vmCopyRange, error) {
 						if at+length > d.size {
 							length = d.size - at
 						}
-						if state&nbdStateHole == 0 {
+						if keep := state&nbdStateHole == 0; dirty && state&1 != 0 || !dirty && keep {
 							if n := len(ranges); n > 0 && ranges[n-1].Start+ranges[n-1].Length == at {
 								ranges[n-1].Length += length
 							} else {

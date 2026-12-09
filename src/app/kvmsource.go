@@ -70,8 +70,25 @@ func kvmPlatformSource(source string) bool {
 	return false
 }
 
-// kvmAgentless is true where a running VM is copied without an agent.
+// kvmAgentless is true where every running VM is copied without an agent
+// over SSH (Proxmox VE and libvirt hosts).
 func kvmAgentless(source string) bool { return source == vmSourceProxmox || source == vmSourceKVM }
+
+// kvmAgentlessVM is true when this VM can be copied without an agent:
+// always on Proxmox VE, KVM and Nutanix AHV, and on HyperCore when the
+// cluster was read with an export share (vmMachine.CopyPath).
+func kvmAgentlessVM(vm vmMachine) bool {
+	switch vm.Source {
+	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix:
+		return true
+	case vmSourceHyperCore:
+		return vm.CopyPath == kvmCopyPathExport
+	}
+	return false
+}
+
+// kvmCopyPathExport marks a HyperCore VM read with an export share.
+const kvmCopyPathExport = "export"
 
 func kvmServerTypeOf(source string) string {
 	switch source {
@@ -173,6 +190,8 @@ type kvmSession struct {
 	NodeKeys    map[string][]string
 	// API is the REST account of Nutanix or HyperCore.
 	API vmTargetConnection
+	// Share is where HyperCore exports VMs for agentless copies.
+	Share kvmExportShare
 }
 
 // kvmSessions holds the sessions of every platform open in Discovery,
@@ -205,7 +224,7 @@ func (s *kvmSessions) Forget(server string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if session := s.list[strings.ToLower(strings.TrimSpace(server))]; session != nil {
-		session.SSH.Password, session.API.Password = "", ""
+		session.SSH.Password, session.API.Password, session.Share.Password = "", "", ""
 	}
 	delete(s.list, strings.ToLower(strings.TrimSpace(server)))
 }
@@ -392,8 +411,19 @@ func kvmFindings(vm vmMachine, target string, windows bool) []vmFinding {
 	}
 	platform := kvmPlatformWords(vm.Source)
 	powered := strings.EqualFold(vm.PowerState, "poweredOn")
+	switch {
+	case vm.Source == vmSourceNutanix:
+		add(vmSeverityInfo, "copy-method", "Copied without an agent: each copy makes a point-in-time image of every disk in Prism Central, streams it and deletes the image again.", "No changed-block tracking can be read from Nutanix AHV, so each copy reads the disks' data and writes only the chunks that changed. Prism Central needs room for the images while a copy runs.")
+	case vm.Source == vmSourceHyperCore && vm.CopyPath == kvmCopyPathExport:
+		add(vmSeverityWarning, "copy-method", "Copied without an agent through HyperCore's export: each copy exports the whole VM to the share you gave, reads it and removes it, so the share needs room for one compressed copy of the VM's used data while a copy runs.", "The agent inside the VM (Replicate servers) needs no share and no extra space, and copies only what changed: use it for large VMs. Acknowledge this to keep the export.")
+	case vm.Source == vmSourceHyperCore:
+		add(vmSeverityBlocker, "export-share", "HyperCore lets its VMs be read only through its export to an SMB share, so this VM moves with the agent inside it, which needs no extra space.", "Install the agent with Replicate servers (Pick servers finds the VM by name). To copy without an agent instead, read the cluster again in Discovery with Export share filled in; the share then needs room for one compressed copy of the VM's used data while a copy runs.")
+		return findings
+	}
 	if !kvmAgentless(vm.Source) {
-		add(vmSeverityBlocker, "agent-needed", strings.ToUpper(platform[:1])+platform[1:]+"'s API cannot read a running VM's disks without making images or exports on the platform, so this VM moves with the agent inside it.", "Install the agent with Replicate servers (Pick servers finds the VM by name) and replicate it to the new platform; its cutover shuts the old VM down and starts the copy.")
+		if windows && target == vmTargetHyperV {
+			add(vmSeverityInfo, "static-ip", "After the cutover the fix-up reads the old adapters' static IP settings from Windows itself and puts them on the new Hyper-V adapters.", "Enter the guest administrator account once in the migration plan, or let the fix-up run from the Hyper-V host without one.")
+		}
 		return findings
 	}
 	noSnapshot := []string{}

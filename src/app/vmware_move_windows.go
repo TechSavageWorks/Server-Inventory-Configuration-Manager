@@ -124,9 +124,9 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 	hyperVSource := target != nil && target.Source == vmSourceHyperV && strings.EqualFold(inventory.ServerType, hypervServerType)
 	// A Proxmox VE or KVM VM is copied over SSH with the account Discovery
 	// holds for its host (kvmsource.go).
-	kvmSource := target != nil && kvmAgentless(target.Source) && a.kvm.Get(inventory.Server) != nil
-	if target != nil && kvmPlatformSource(target.Source) && !kvmAgentless(target.Source) {
-		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": target.Name + " is on " + kvmPlatformWords(target.Source) + ", whose VMs move with the agent inside the VM: use Replicate servers for it."})
+	kvmSource := target != nil && kvmPlatformSource(target.Source) && a.kvm.Get(inventory.Server) != nil
+	if target != nil && kvmPlatformSource(target.Source) && !kvmAgentlessVM(*target) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": target.Name + " is on HyperCore read without an export share: read the cluster again in Discovery with Export share filled in, or move it with the agent inside the VM (Replicate servers)."})
 		return
 	}
 	if inventory == nil || (!hyperVSource && !kvmSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
