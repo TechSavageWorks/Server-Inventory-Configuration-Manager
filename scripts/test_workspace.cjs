@@ -5670,6 +5670,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwCxAddr0').fill('');
   // A new rule set in its own window.
   await f.page.locator('#nwCxReipManage').click();await f.page.waitForSelector('#riDialog[open]');
+  await f.page.waitForFunction(()=>document.querySelector('#riName').value!=='',null,{timeout:5000}).catch(()=>{});
   assert.equal(await f.page.locator('#riName').inputValue(),'Datacenter B','the set in use opens');
   await f.page.locator('#riNew').click();await f.page.locator('#riName').fill('Site C');await f.page.locator('#rifrom0').fill('10.9.0.0 255.255.0.0');await f.page.locator('#rito0').fill('10.10.0.0/16');
   await f.page.locator('#riAdd').click();await f.page.locator('#rifrom1').fill('10.11.0.0');await f.page.locator('#riSave').click();
