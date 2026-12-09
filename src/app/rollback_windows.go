@@ -532,6 +532,11 @@ func (a *application) recordCopiesCutover(failover replFailover, job string) {
 	}
 	rec := rbNewRecord(rbMethodCopies, source, rbNew{Kind: "hyperv", ID: failover.VMID, Name: failover.Name}, nil)
 	a.recordCutover(rec, func(text string) { a.vmwareLog("%s", text) })
+	if source.Agent != "" && job != "" {
+		// The job's DNS changes (rule 222), after the rollback record
+		// exists so Roll back puts the records back too.
+		go a.jdAtCutover(source.Agent, job, failover.VMID)
+	}
 }
 
 // recordPlatformCutover records a cutover to HyperCore, Nutanix AHV or

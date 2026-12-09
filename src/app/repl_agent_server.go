@@ -240,6 +240,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		replNoteUsed(disks, s.agent.spaceFree)
 		vmReceiverJSON(w, map[string]interface{}{"disks": disks})
 	case "receiver":
 		// Check receiver from this agent: which of the receiver's addresses
