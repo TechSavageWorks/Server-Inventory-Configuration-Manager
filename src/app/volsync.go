@@ -51,7 +51,7 @@ type vsPair struct {
 	RootACL     bool      `json:"rootAcl,omitempty"`
 	Resume      bool      `json:"resume,omitempty"`
 	// System is the old server's system drive copied as files into a
-	// folder on this computer's own system drive (rule 212): Dest is that
+	// folder on this computer's own system drive (rule 215): Dest is that
 	// folder, and the restart at the cutover swaps it into place.
 	System bool `json:"system,omitempty"`
 	// Base is how much this computer's system drive held when staging
@@ -555,7 +555,7 @@ func vsMax64(a, b int64) int64 {
 	return b
 }
 
-// The system drive as files (rule 212).
+// The system drive as files (rule 215).
 
 // vsStageFolderName is the folder on this computer's system drive that
 // holds the old server's system drive until the restart swaps it in.

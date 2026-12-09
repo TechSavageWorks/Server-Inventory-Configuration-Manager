@@ -7,7 +7,7 @@ import (
 
 // sfRecord is kept in LocalAppData Replication\systemfiles.json while the
 // old server's system drive waits as files to be swapped in at the restart
-// (rule 212): the swap's boot entry, so Undo removes only that one, and the
+// (rule 215): the swap's boot entry, so Undo removes only that one, and the
 // marker the swap must find before it moves anything.
 type sfRecord struct {
 	Stage      string    `json:"stage"`
