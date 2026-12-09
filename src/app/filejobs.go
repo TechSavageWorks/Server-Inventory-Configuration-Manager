@@ -811,6 +811,12 @@ func (r *ffRunner) load() {
 		if j.StepsKind == "failover" && j.Undo != nil && j.FailedOverAt.IsZero() && j.FailoverError == "" {
 			j.FailoverError = "The failover stopped when the application closed."
 		}
+		// An Undo the application stopped (in a step or between two) may
+		// already have removed shares, the name or the address, while
+		// FailedOverAt is still set: never show that as a working failover.
+		if j.StepsKind == "undo" && !j.FailedOverAt.IsZero() && j.FailoverError == "" {
+			j.FailoverError = "Undo stopped when the application closed, so some of the failover may already be put back. Run Undo again."
+		}
 		if err := ffRecheck(*j); err != nil && !j.Paused {
 			j.Paused = true
 			j.LastError = err.Error()

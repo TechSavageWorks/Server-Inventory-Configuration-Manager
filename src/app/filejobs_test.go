@@ -1433,3 +1433,27 @@ func TestFileJobFoldersRefuseWindowsAliasSpellings(t *testing.T) {
 		t.Fatalf("a plain folder was refused: %s", why)
 	}
 }
+
+// An Undo the application stopped, in a step or between two, is shown as
+// Undo failed after a restart, never as a working failover.
+func TestFileJobUndoInterruptedByARestartIsUndoFailed(t *testing.T) {
+	for name, steps := range map[string]string{
+		"in a step":     `[{"id":"alias","state":"done"},{"id":"address","state":"running"}]`,
+		"between steps": `[{"id":"alias","state":"done"},{"id":"address","state":"waiting"}]`,
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "file-jobs.json")
+		data := `{"jobs":[{"id":"x","failedOverAt":"2026-12-09T10:00:00Z","stepsKind":"undo","steps":` + steps + `}]}`
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := newFFRunner(path, &ffFake{})
+		j := r.findLocked("x")
+		if j == nil {
+			t.Fatalf("%s: job not loaded", name)
+		}
+		if got := ffStateOf(*j, nil, false); got != "undofailed" {
+			t.Fatalf("%s: state %q, want undofailed", name, got)
+		}
+	}
+}
