@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// DNS for agent replication jobs (rule 222). A server replicated by an agent
+// DNS for agent replication jobs (rule 223). A server replicated by an agent
 // job may come up at its cutover or failover under another address (a
 // disaster recovery site, a new subnet). The job's DNS settings move only
 // the A record of its name and the PTR records of its old and new address

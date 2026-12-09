@@ -404,7 +404,7 @@ type replVolumeInfo struct {
 	Length     int64    `json:"length"`
 	Kind       string   `json:"kind,omitempty"` // simple, spanned, striped, mirrored, lvm
 	// Used is the data the mounted volume holds (its size less its free
-	// space), for the job's estimate (rule 222); 0 when not known.
+	// space), for the job's estimate (rule 223); 0 when not known.
 	Used int64 `json:"used,omitempty"`
 }
 

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// The console's side of a replication job's DNS changes (rule 222) and its
+// The console's side of a replication job's DNS changes (rule 223) and its
 // estimate before it starts.
 
 var (

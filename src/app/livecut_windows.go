@@ -29,7 +29,7 @@ type lcWindowsOps struct {
 	plan   *vsPlan
 }
 
-// DNS changes the job's DNS records at the cutover (rule 222).
+// DNS changes the job's DNS records at the cutover (rule 223).
 func (o *lcWindowsOps) DNS() (string, string) {
 	return o.a.jdAtCutover(o.agent, o.job, "")
 }

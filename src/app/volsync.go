@@ -74,6 +74,10 @@ type vsPair struct {
 	StartedAt time.Time `json:"startedAt,omitempty"`
 	SampledAt time.Time `json:"sampledAt,omitempty"`
 	Rate      int64     `json:"rate,omitempty"` // bytes a second
+	// Restored: Dest already held a restored copy of this drive when it was
+	// chosen (rule 222), and Compare is what a list-only robocopy found there.
+	Restored bool           `json:"restored,omitempty"`
+	Compare  *vsSeedCompare `json:"compare,omitempty"`
 }
 
 // vsSnapNow is a running shadow copy of a drive's in-use files.
@@ -138,6 +142,9 @@ type vsDest struct {
 	UsedBytes  int64  `json:"usedBytes"`
 	TotalBytes int64  `json:"totalBytes"`
 	Why        string `json:"why,omitempty"` // why it cannot take a drive
+	// HasFiles: the volume already holds files (rule 222), so it is never
+	// chosen by itself and is taken only as a drive's restored copy.
+	HasFiles bool `json:"hasFiles,omitempty"`
 }
 
 var vsLetterPattern = regexp.MustCompile(`^[D-Zd-z]$`)
@@ -179,7 +186,7 @@ func vsSuggest(pairs []vsPair, dests []vsDest) []vsPair {
 			continue
 		}
 		for _, d := range free {
-			if d.Why != "" || taken[strings.ToLower(d.Path)] || d.TotalBytes < vsMinBytes(out[i].UsedBytes) {
+			if d.Why != "" || d.HasFiles || taken[strings.ToLower(d.Path)] || d.TotalBytes < vsMinBytes(out[i].UsedBytes) {
 				continue
 			}
 			out[i].Dest = d.Path

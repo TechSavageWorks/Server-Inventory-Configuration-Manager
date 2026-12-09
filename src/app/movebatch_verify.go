@@ -55,6 +55,8 @@ func (r *mbRunner) BeginVerify(id, vmID string) (mbVerifyJob, error) {
 		return mbVerifyJob{}, errors.New("that VM is no longer in the plan")
 	case mbVerifyRunning(vm):
 		return mbVerifyJob{}, errors.New(vm.Name + "'s copy is already being verified")
+	case mbSeedRunning(vm):
+		return mbVerifyJob{}, errors.New(vm.Name + " is starting from a restored copy; verify it after its first copy")
 	case vm.State == mbCopying || vm.State == mbCutting || r.active[plan.ID+"|"+vm.ID].VM != nil:
 		return mbVerifyJob{}, errors.New(vm.Name + " is being copied now; verify it once the round ends")
 	case vm.State == mbDone:

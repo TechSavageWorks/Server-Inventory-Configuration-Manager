@@ -60,7 +60,7 @@ type lcOps interface {
 	Restart() error
 }
 
-// lcDNSOps changes the job's DNS records (rule 222); a failure or a list
+// lcDNSOps changes the job's DNS records (rule 223); a failure or a list
 // waiting for approval never stops the cutover.
 type lcDNSOps interface {
 	DNS() (state, detail string)
