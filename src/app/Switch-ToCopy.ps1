@@ -17,7 +17,7 @@
 #   NewVolume makes one NTFS volume on an empty disk of this computer for an
 #            old drive, mounted in a folder with no drive letter.
 #   Undo     removes the boot entry this script added (never another entry).
-#   CheckFiles, PrepareFiles, UndoFiles (AGENTS.md rule 212): the old server's
+#   CheckFiles, PrepareFiles, UndoFiles (AGENTS.md rule 215): the old server's
 #            system drive was copied as files into a folder of this computer's
 #            own system drive (the stage). PrepareFiles prepares that staged
 #            Windows the same way (drivers, boot start, letters, fix-up) and
@@ -600,7 +600,7 @@ function Invoke-Prepare {
     return $result
 }
 
-# The old server's system drive copied as files (AGENTS.md rule 212). The
+# The old server's system drive copied as files (AGENTS.md rule 215). The
 # stage is a folder of this computer's own system drive, ImagePath here.
 function Find-RecoveryImage([string]$Work) {
     $own = Join-Path $env:SystemRoot 'System32\Recovery\Winre.wim'

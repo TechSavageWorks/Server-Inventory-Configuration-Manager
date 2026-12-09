@@ -12,7 +12,7 @@ import (
 )
 
 // The one-time swap that makes the moved server's staged files this
-// computer's own (rule 212). Windows Recovery starts this program as
+// computer's own (rule 215). Windows Recovery starts this program as
 // `--swap-system <marker>` from a copy of its own image; it finds the volume
 // whose `Moved server\swap.json` names that marker, moves everything at the
 // volume's root (but the boot files and the stage) into `Before move <time>`,

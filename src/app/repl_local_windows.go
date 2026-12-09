@@ -186,7 +186,7 @@ func (a *application) replKeepLocalReceiver(console *replConsole) {
 		}
 		record, _ := console.Record(item.Agent)
 		spec := item.Spec
-		spec.Receiver = replReceiverLink{Address: net.JoinHostPort(replLocalAddress(record.Address), strconv.Itoa(r.Port())), Thumbprint: r.Thumbprint(), Code: r.Code()}
+		spec.Receiver = replReceiverLink{Address: net.JoinHostPort(replLocalAddress(record.Address), strconv.Itoa(r.Port())), Thumbprint: r.Thumbprint(), Code: r.Code(), Then: spec.Receiver.Then}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if _, err := client.SaveJob(ctx, spec); err != nil {
 			a.vmwareLog("%s: could not be pointed at this computer's receiver again: %v", spec.Name, err)
