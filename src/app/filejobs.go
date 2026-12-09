@@ -78,7 +78,11 @@ type ffItem struct {
 	Synced                bool       `json:"synced,omitempty"`
 	// Owned is set once the engine passed its empty-folder check and began
 	// writing, so a copy that stopped part way continues next time.
-	Owned        bool `json:"owned,omitempty"`
+	Owned bool `json:"owned,omitempty"`
+	// Unfinished is set (and saved) before a copy pass may write into the
+	// folder and cleared only when a pass of that folder succeeds; a check,
+	// a stop or a restart never clears it.
+	Unfinished   bool `json:"unfinished,omitempty"`
 	CreatedShare bool `json:"createdShare,omitempty"`
 	// AlsoShares are the other shares of the old server on this same
 	// folder: the folder is copied once and each is shared again at failover.
@@ -503,16 +507,13 @@ func ffIncompleteItems(j ffJob) (never, partial []string) {
 		switch {
 		case !it.Synced:
 			never = append(never, it.Name)
-		case it.FailedFiles > 0 || ffInterruptedStatus(it.Status):
+		case it.Unfinished || it.FailedFiles > 0 || ffInterruptedStatus(it.Status):
 			partial = append(partial, it.Name)
 		}
 	}
 	return never, partial
 }
 
-// ffInterruptedStatus is true for a folder whose last copy failed or did not
-// end: stopped, or still waiting or copying when the application closed. Its
-// copy may mix the earlier one with part of the next until a copy succeeds.
 // ffFirstIPv4 returns the first IPv4 address of a name lookup that is not
 // the new server's, because the DNS change moves only the A record.
 func ffFirstIPv4(ips []string, newIP string) string {
@@ -524,6 +525,9 @@ func ffFirstIPv4(ips []string, newIP string) string {
 	return ""
 }
 
+// ffInterruptedStatus is true for a folder whose last copy failed or did not
+// end: stopped, or still waiting or copying when the application closed. Its
+// copy may mix the earlier one with part of the next until a copy succeeds.
 func ffInterruptedStatus(status string) bool {
 	switch status {
 	case "failed", "canceled", "waiting", "copying", "verifying", "sharing":
@@ -905,7 +909,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		in.ID = ffNewID()
 		in.CreatedAt = r.now()
 		for i := range in.Items {
-			in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = false, false, false
+			in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare, in.Items[i].Unfinished = false, false, false, false
 			for m := range in.Items[i].AlsoShares {
 				in.Items[i].AlsoShares[m].CreatedShare = false
 			}
@@ -942,7 +946,7 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 					}
 					continue
 				}
-				in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare = k.Synced, k.Owned, k.CreatedShare
+				in.Items[i].Synced, in.Items[i].Owned, in.Items[i].CreatedShare, in.Items[i].Unfinished = k.Synced, k.Owned, k.CreatedShare, k.Unfinished
 				for m := range in.Items[i].AlsoShares {
 					in.Items[i].AlsoShares[m].CreatedShare = false
 					for _, ks := range k.AlsoShares {
@@ -1278,6 +1282,7 @@ func (j *ffJob) applyResult(res ffEngineResult, now time.Time) (failed []string)
 			}
 			if s.Status == "succeeded" || s.Status == "done" || s.Status == "copied" || s.Status == "attention" {
 				it.Synced = true
+				it.Unfinished = false
 				it.LastSync = now
 			}
 			if s.Status == "failed" {
@@ -1313,6 +1318,7 @@ func (r *ffRunner) RunSync(id string) error {
 		job.LastTry = r.now()
 		for k := range job.Items {
 			job.Items[k].Status, job.Items[k].Message = "waiting", "Waiting for its turn in this copy."
+			job.Items[k].Unfinished = true
 		}
 		// Saved before the engine starts, so a restart part way through
 		// shows these folders as unfinished.
@@ -1633,6 +1639,17 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 }
 
 func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceDown bool) (string, error) {
+	if !sourceDown {
+		// The final pass writes into the folders too: mark them first.
+		r.mu.Lock()
+		if job := r.findLocked(j.ID); job != nil {
+			for k := range job.Items {
+				job.Items[k].Unfinished = true
+			}
+			r.saveLocked()
+		}
+		r.mu.Unlock()
+	}
 	raw, code, err := r.engine.Engine(ctx, j, "Cutover", ffEnginePlan(j, true, sourceDown), c, r.lineFor(j))
 	if err != nil {
 		return "", err

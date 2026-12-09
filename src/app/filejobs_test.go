@@ -738,3 +738,27 @@ func TestFileJobRepeatCopySavesItsUnfinishedStateFirst(t *testing.T) {
 		t.Fatalf("saved during the repeat copy: %s", fake.during[1])
 	}
 }
+
+func TestFileJobCheckNeverClearsAnUnfinishedCopy(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	job := r.findLocked(saved.ID)
+	if job.Items[0].Unfinished {
+		t.Fatal("a copy that succeeded is finished")
+	}
+	// A repeat copy stopped part way, then a check reports "ready".
+	job.Items[0].Unfinished = true
+	job.Items[0].Status = "ready"
+	_, partial := ffIncompleteItems(*job)
+	r.mu.Unlock()
+	if len(partial) != 1 {
+		t.Fatalf("partial %v", partial)
+	}
+}
