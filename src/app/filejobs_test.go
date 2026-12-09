@@ -1338,6 +1338,27 @@ func TestUnreadableFileJobsAreKeptAsideNotOverwritten(t *testing.T) {
 	}
 }
 
+// A jobs file that exists but cannot be read now never starts an empty
+// list that the next save would write over.
+func TestFileJobsThatCannotBeReadNowAreNeverOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file-jobs.json")
+	// A folder at the file's path reads with an error that is not "not found".
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := newFFRunner(path, &ffFake{})
+	if e := r.LoadError(); e == "" {
+		t.Fatal("a read error must be reported")
+	}
+	if _, err := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01"); err == nil {
+		t.Fatal("no job may be saved while the jobs file cannot be read")
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Fatal("the unreadable path must be left as it is")
+	}
+}
+
 // A failover never starts, and never takes the old server's address, when
 // the record Undo needs cannot be saved.
 func TestFileJobFailoverStopsWhenItsUndoRecordCannotBeSaved(t *testing.T) {

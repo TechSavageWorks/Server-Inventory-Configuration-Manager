@@ -774,6 +774,14 @@ func (r *ffRunner) load() {
 	}
 	data, err := os.ReadFile(r.path)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return
+		}
+		// A file that exists but cannot be read now (another program holds
+		// it, access denied) still holds jobs and their Undo records: never
+		// start empty and let the next save write over it.
+		r.loadError = "The saved folder replication jobs could not be read, so no job can be saved until the file can be read. Check that no other program holds it, then close and open the application again: " + r.path + " (" + err.Error() + ")"
+		r.readOnly = true
 		return
 	}
 	var file struct {

@@ -231,7 +231,7 @@ switch ($Mode) {
         $adapter = [string](Get-Field $request 'adapter')
         Invoke-On $Target $targetCredential {
             param($Address, $Adapter)
-            $ip = Get-NetIPAddress -IPAddress $Address -ErrorAction SilentlyContinue | Where-Object { -not $Adapter -or $_.InterfaceAlias -eq $Adapter }
+            $ip = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop) | Where-Object { $_.IPAddress -eq $Address -and (-not $Adapter -or $_.InterfaceAlias -eq $Adapter) }
             foreach ($item in @($ip)) { Remove-NetIPAddress -InputObject $item -Confirm:$false -ErrorAction Stop }
         } @($address, $adapter) | Out-Null
         Write-Result @{ removed = $true }
@@ -243,8 +243,12 @@ switch ($Mode) {
         $done = Invoke-On $Target $targetCredential {
             param($Names, $Paths)
             $removed = @()
+            # Read every share once and stop on any error: a failed query is
+            # never taken as a share that is gone.
+            $all = @(Get-SmbShare -ErrorAction Stop)
             for ($i = 0; $i -lt $Names.Count; $i++) {
-                $share = Get-SmbShare -Name ([string]$Names[$i]) -ErrorAction SilentlyContinue
+                $want = [string]$Names[$i]
+                $share = $all | Where-Object { $_.Name -eq $want } | Select-Object -First 1
                 if (-not $share) { continue }
                 if ([string]$share.Path.TrimEnd('\') -ne ([string]$Paths[$i]).TrimEnd('\')) { throw ('The share ' + $Names[$i] + ' now points at ' + $share.Path + ', not the folder this job copied. It was left as it is.') }
                 Remove-SmbShare -Name ([string]$Names[$i]) -Force -ErrorAction Stop
