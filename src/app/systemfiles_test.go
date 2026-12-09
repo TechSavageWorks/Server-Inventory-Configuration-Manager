@@ -1,8 +1,15 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -259,5 +266,307 @@ func TestOnlyTheJobsIdleCopiesAreReclaimed(t *testing.T) {
 	got := vsReclaimCopies(copies, "j1")
 	if len(got) != 1 || got[0].Name != "C.vhdx" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestNTFSReparseBufferParsesAndBuildsJunctionsAndSymlinks(t *testing.T) {
+	jbuf, err := buildNTFSJunctionBuffer(`C:\Users`, `C:\Users`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jlink, keep, err := parseNTFSReparseBuffer(jbuf, true)
+	if err != nil || !keep {
+		t.Fatalf("junction parse failed: keep=%v err=%v", keep, err)
+	}
+	if jlink.Kind != "junction" || !jlink.Dir || jlink.Target != `\??\C:\Users` || jlink.Print != `C:\Users` {
+		t.Fatalf("unexpected junction parsed: %+v", jlink)
+	}
+
+	vbuf, err := buildNTFSJunctionBuffer(`\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, keep, err := parseNTFSReparseBuffer(vbuf, true); err != nil || keep {
+		t.Fatalf("volume mount point must be skipped: keep=%v err=%v", keep, err)
+	}
+
+	makeSymlinkBuf := func(sub, prt string, flags uint32) []byte {
+		subB := ntfsEncodeUTF16(sub)
+		prtB := ntfsEncodeUTF16(prt)
+		dataLen := 12 + len(subB) + 2 + len(prtB) + 2
+		buf := make([]byte, 8+dataLen)
+		binary.LittleEndian.PutUint32(buf[0:4], ntfsReparseTagSymlink)
+		binary.LittleEndian.PutUint16(buf[4:6], uint16(dataLen))
+		binary.LittleEndian.PutUint16(buf[10:12], uint16(len(subB)))
+		binary.LittleEndian.PutUint16(buf[12:14], uint16(len(subB)+2))
+		binary.LittleEndian.PutUint16(buf[14:16], uint16(len(prtB)))
+		binary.LittleEndian.PutUint32(buf[16:20], flags)
+		copy(buf[20:], subB)
+		copy(buf[20+len(subB)+2:], prtB)
+		return buf
+	}
+
+	relLink, keep, err := parseNTFSReparseBuffer(makeSymlinkBuf(`..\WinSxS\x.dll`, `..\WinSxS\x.dll`, ntfsSymlinkFlagRelative), false)
+	if err != nil || !keep || relLink.Kind != "symlink" || relLink.Dir || !relLink.Relative || relLink.Target != `..\WinSxS\x.dll` {
+		t.Fatalf("relative symlink parse: keep=%v err=%v link=%+v", keep, err, relLink)
+	}
+	absLink, keep, err := parseNTFSReparseBuffer(makeSymlinkBuf(`\??\C:\Windows\System32\cmd.exe`, `C:\Windows\System32\cmd.exe`, 0), false)
+	if err != nil || !keep || absLink.Kind != "symlink" || absLink.Relative || absLink.Target != `C:\Windows\System32\cmd.exe` {
+		t.Fatalf("absolute symlink parse: keep=%v err=%v link=%+v", keep, err, absLink)
+	}
+
+	wof := make([]byte, 16)
+	binary.LittleEndian.PutUint32(wof[0:4], 0x80000017) // IO_REPARSE_TAG_WOF
+	binary.LittleEndian.PutUint16(wof[4:6], 8)
+	if _, keep, err := parseNTFSReparseBuffer(wof, false); err != nil || keep {
+		t.Fatalf("WOF reparse tag must not be treated as link: keep=%v err=%v", keep, err)
+	}
+}
+
+func TestSystemDriveStageCopiesLinksFromShadowCopyAndSwaps(t *testing.T) {
+	source := t.TempDir()
+	mustMkdir := func(p string) {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite := func(p, body string) {
+		mustMkdir(filepath.Dir(p))
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustMkdir(filepath.Join(source, "ProgramData"))
+	mustMkdir(filepath.Join(source, "Users"))
+	mustWrite(filepath.Join(source, "Windows", "WinSxS", "rel.dll"), "real dll")
+	mustMkdir(filepath.Join(source, "Windows", "System32", "config"))
+	mustWrite(filepath.Join(source, "Windows", "System32", "config", "SYSTEM"), "source-hive")
+	mustWrite(filepath.Join(source, "Data", "real.txt"), "real data")
+	// System Volume Information and $RECYCLE.BIN links must never be scanned.
+	mustMkdir(filepath.Join(source, "System Volume Information"))
+	if err := os.Symlink("ignored", filepath.Join(source, "System Volume Information", "skip.lnk")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating Windows symbolic links requires administrator rights: %v", err)
+		}
+		t.Fatal(err)
+	}
+	// Directory symlink (pointing to a real folder so POSIX stat detects Dir=true),
+	// relative file symlink, and absolute file symlink preserving source targets.
+	if err := os.Symlink(filepath.FromSlash("../ProgramData"), filepath.Join(source, "Users", "All Users")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.FromSlash("../WinSxS/rel.dll"), filepath.Join(source, "Windows", "System32", "rel.dll")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(`C:\Data\real.txt`, filepath.Join(source, "Data", "abs.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	prevOpener := replSnapOpener
+	replSnapOpener = func(drive string) (string, func(), error) {
+		return source, func() {}, nil
+	}
+	t.Cleanup(func() { replSnapOpener = prevOpener })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.TrimPrefix(r.URL.Path, replAgentPath)
+		if !replServeSnap(w, r, action) {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	client := &replAgentClient{address: u.Host, key: "test-key", client: srv.Client()}
+
+	ctx := context.Background()
+	snapID, err := client.SnapOpen(ctx, "C")
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := client.SnapLinks(ctx, snapID)
+	_ = client.SnapClose(ctx, snapID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 3 {
+		t.Fatalf("got %d links, want 3: %+v", len(links), links)
+	}
+	// Also stage a top-level Windows junction keeping its original C:\ target.
+	links = append(links, replSnapLink{
+		Path:   "Documents and Settings",
+		Kind:   "junction",
+		Target: `\??\C:\Users`,
+		Print:  `C:\Users`,
+		Dir:    true,
+	})
+
+	// Build a swap volume, place a regular placeholder file where rel.dll goes
+	// (as robocopy without /SL would), apply links, test pre-robocopy cleanup,
+	// verify ancestor traversal safety, then swapSystem into root.
+	vol := t.TempDir()
+	mustWrite(filepath.Join(vol, "Windows", "System32", "config", "SYSTEM"), "old")
+	mustWrite(filepath.Join(vol, "Users", "old.txt"), "old")
+	stage := filepath.Join(vol, vsStageFolderName, "C")
+	mustWrite(filepath.Join(stage, "Windows", "System32", "config", "SYSTEM"), "moved")
+	mustWrite(filepath.Join(stage, "Windows", "WinSxS", "rel.dll"), "real dll")
+	mustWrite(filepath.Join(stage, "Windows", "System32", "rel.dll"), "placeholder copied by robocopy")
+	cacheFile := filepath.Join(vol, "cache", "links.json")
+
+	applied, err := vsApplySnapLinks(stage, links, cacheFile)
+	if err != nil || applied != 4 {
+		t.Fatalf("vsApplySnapLinks applied=%d err=%v", applied, err)
+	}
+	checkLink := func(path, wantTarget string) {
+		t.Helper()
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("%s is not a symlink (info=%v err=%v)", path, info, err)
+		}
+		got, err := os.Readlink(path)
+		if err != nil || got != wantTarget {
+			t.Fatalf("%s target = %q, want %q (err=%v)", path, got, wantTarget, err)
+		}
+	}
+	checkLink(filepath.Join(stage, "Documents and Settings"), `C:\Users`)
+	checkLink(filepath.Join(stage, "Users", "All Users"), filepath.FromSlash("../ProgramData"))
+	checkLink(filepath.Join(stage, "Windows", "System32", "rel.dll"), filepath.FromSlash("../WinSxS/rel.dll"))
+	checkLink(filepath.Join(stage, "Data", "abs.txt"), `C:\Data\real.txt`)
+
+	// Pre-robocopy preparation removes file symlinks so robocopy without /SL
+	// cannot follow an existing target onto C:\, while keeping dir links.
+	vsPrepareStageLinksForRobocopy(stage, cacheFile)
+	if _, err := os.Lstat(filepath.Join(stage, "Data", "abs.txt")); !os.IsNotExist(err) {
+		t.Fatalf("file symlink should be removed before robocopy without /SL, err=%v", err)
+	}
+	checkLink(filepath.Join(stage, "Users", "All Users"), filepath.FromSlash("../ProgramData"))
+	checkLink(filepath.Join(stage, "Documents and Settings"), `C:\Users`)
+	if _, err := vsApplySnapLinks(stage, links, cacheFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse any nested link whose ancestor inside the stage is itself a link.
+	escapeDir := filepath.Join(t.TempDir(), "outside")
+	mustMkdir(escapeDir)
+	if err := os.Remove(filepath.Join(stage, "Documents and Settings")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(escapeDir, filepath.Join(stage, "Documents and Settings")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vsApplySnapLinks(stage, append(append([]replSnapLink(nil), links...), replSnapLink{
+		Path:   `Documents and Settings\evil.txt`,
+		Kind:   "symlink",
+		Target: "bad",
+	}), ""); err == nil {
+		t.Fatal("expected traversal through staged link ancestor to be refused")
+	}
+	// Restore Documents and Settings link before swapSystem.
+	if _, err := vsApplySnapLinks(stage, links, cacheFile); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := swapWriteJSON(filepath.Join(vol, vsStageFolderName, "swap.json"), swapPlan{Marker: sfTestMarker, Stage: "C", Folder: vsStageFolderName}); err != nil {
+		t.Fatal(err)
+	}
+	res := swapSystem(vol, sfTestMarker, time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local), nil)
+	if !res.OK || res.Error != "" {
+		t.Fatalf("swapSystem with links failed: %+v", res)
+	}
+	checkLink(filepath.Join(vol, "Documents and Settings"), `C:\Users`)
+	checkLink(filepath.Join(vol, "Users", "All Users"), filepath.FromSlash("../ProgramData"))
+	checkLink(filepath.Join(vol, "Windows", "System32", "rel.dll"), filepath.FromSlash("../WinSxS/rel.dll"))
+	checkLink(filepath.Join(vol, "Data", "abs.txt"), `C:\Data\real.txt`)
+}
+
+func TestChoosingFilesMethodNeverTouchesRunningDataDrivePairs(t *testing.T) {
+	dOrig := vsPair{
+		Letter:     "D",
+		Label:      "Data",
+		FileSystem: "NTFS",
+		UsedBytes:  400 * vsGiB,
+		TotalBytes: 1000 * vsGiB,
+		Dest:       `E:\`,
+		DestUsed:   200 * vsGiB,
+		DestTotal:  1200 * vsGiB,
+		State:      "running",
+		Step:       "copying",
+		Copied:     1200,
+		Bytes:      200 * vsGiB,
+		SnapFiles:  []string{`MSSQL\DATA\P_ROD.mdf`, `MSSQL\LOG\P_ROD_log.ldf`},
+		SnapNow:    &vsSnapNow{File: 1, Files: 2, Name: `MSSQL\LOG\P_ROD_log.ldf`, Sent: 4 << 20},
+		RootACL:    true,
+		StartedAt:  time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
+		SampledAt:  time.Date(2026, 12, 9, 11, 59, 0, 0, time.UTC),
+		Rate:       80 << 20,
+	}
+	eOrig := vsPair{
+		Letter:     "E",
+		Label:      "Archive",
+		FileSystem: "NTFS",
+		UsedBytes:  1500 * vsGiB,
+		TotalBytes: 3000 * vsGiB,
+		Dest:       `F:\`,
+		DestUsed:   900 * vsGiB,
+		DestTotal:  4000 * vsGiB,
+		State:      "running",
+		Step:       "copying",
+		Copied:     8500,
+		Bytes:      900 * vsGiB,
+		RootACL:    true,
+	}
+	plan := &vsPlan{
+		Source: "PCRODBROCNEW.corp.local",
+		User:   `CORP\svc`,
+		Agent:  "agent-1",
+		Job:    "job-1",
+		Every:  60,
+		Pairs: []vsPair{
+			{Letter: "C", System: true, FileSystem: "NTFS", UsedBytes: 396 * vsGiB, TotalBytes: 2200 * vsGiB},
+			dOrig,
+			eOrig,
+		},
+	}
+
+	// Simulate choosing vhdx, then files, without depending on Robocopy link support.
+	f := vsSystemFacts{Used: 396 * vsGiB, Free: 46 * vsGiB, Reclaim: 414 * vsGiB, WinRE: true}
+	copyPlan := *plan
+	copyPlan.Pairs = append([]vsPair(nil), plan.Pairs...)
+	if m, msg := vsSystemDecision(&copyPlan, f, "vhdx"); m != "vhdx" || msg != "" {
+		t.Fatalf("vhdx decision: %q %q", m, msg)
+	}
+	vsApplySystemChoiceToPlan(plan, &copyPlan)
+	if !reflect.DeepEqual(plan.Pairs[1], dOrig) || !reflect.DeepEqual(plan.Pairs[2], eOrig) {
+		t.Fatal("choosing vhdx modified running D: or E: pair")
+	}
+
+	if m, msg := vsSystemDecision(&copyPlan, f, "files"); m != "files" || msg != "" {
+		t.Fatalf("files decision: %q %q", m, msg)
+	}
+	vsSystemPair(&copyPlan).Dest = `C:\Moved server\C\`
+	vsSystemPair(&copyPlan).Base = 30 * vsGiB
+	vsApplySystemChoiceToPlan(plan, &copyPlan)
+	if !reflect.DeepEqual(plan.Pairs[1], dOrig) || !reflect.DeepEqual(plan.Pairs[2], eOrig) {
+		t.Fatal("choosing files modified running D: or E: pair")
+	}
+
+	// Simulate reading drives again on the same server while D: and E: stay running.
+	fresh := []vsPair{
+		{Letter: "C", System: true, FileSystem: "NTFS", UsedBytes: 397 * vsGiB, TotalBytes: 2200 * vsGiB},
+		{Letter: "D", FileSystem: "NTFS", UsedBytes: 400 * vsGiB, TotalBytes: 1000 * vsGiB},
+		{Letter: "E", FileSystem: "NTFS", UsedBytes: 1500 * vsGiB, TotalBytes: 3000 * vsGiB},
+	}
+	merged := vsMergeReadPlan(plan, "PCRODBROCNEW", `CORP\svc`, "", "", fresh, time.Now().UTC())
+	// Advance live D: while read was unlocked to confirm vsFinalizeReadPlan keeps live updates.
+	plan.Pairs[1].Bytes += 10 << 20
+	plan.Pairs[1].Copied += 5
+	dLatest := plan.Pairs[1]
+	finalized := vsFinalizeReadPlan(plan, merged, func(letter string) bool {
+		return strings.EqualFold(letter, "D") || strings.EqualFold(letter, "E")
+	})
+	if !reflect.DeepEqual(finalized.Pairs[1], dLatest) || !reflect.DeepEqual(finalized.Pairs[2], eOrig) {
+		t.Fatalf("drive re-read modified running D:/E: pairs: D=%+v E=%+v", finalized.Pairs[1], finalized.Pairs[2])
+	}
+	if finalized.Pairs[0].UsedBytes != 397*vsGiB || finalized.Job != "job-1" || finalized.Every != 60 {
+		t.Fatalf("expected C: size refresh and job preservation, got %+v", finalized)
 	}
 }

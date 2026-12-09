@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,5 +61,84 @@ func TestFilesInUseAreCopiedAgainOnceTheAgentAnswers(t *testing.T) {
 	p.State = "running"
 	if vsSnapRetryDue(p, true, now.Add(vsSnapRetryEvery)) {
 		t.Fatal("retried a drive that is copying")
+	}
+}
+
+func TestVolSyncMatchesIPAgentsAndResealsHeldPassword(t *testing.T) {
+	plan := &vsPlan{
+		Source: "OLDSRV",
+		Agent:  "ag1",
+		User:   `CORP\driveadmin`,
+		Pairs:  []vsPair{{Letter: "D", Dest: `X:\`, Resume: true, Note: vsPasswordNote(`CORP\driveadmin`)}},
+	}
+	// IP-addressed agent matches via agent ID or reported computer name even when ffSameServer(Source, host) is false.
+	if !vsPlanMatchesTarget(plan, "10.20.30.40", "ag1", "", ` corp\DriveAdmin `) {
+		t.Fatal("IP-addressed agent did not match via agent ID")
+	}
+	if !vsPlanMatchesTarget(plan, "10.20.30.40", "", "oldsrv.corp.example.com", `CORP\driveadmin`) {
+		t.Fatal("IP-addressed agent did not match via computer name")
+	}
+	if vsPlanMatchesTarget(plan, "10.20.30.40", "", "", `CORP\driveadmin`) {
+		t.Fatal("unrelated IP matched without agent ID or computer name")
+	}
+	if vsPlanMatchesTarget(plan, "oldsrv.corp.example.com", "ag1", "OLDSRV", `CORP\other`) {
+		t.Fatal("wrong user matched plan")
+	}
+
+	// Unremembered password already in memory is sealed once Remember is turned on after auth succeeds.
+	store := newVCRemember(filepath.Join(t.TempDir(), "signins.json"), vcTestSeal, vcTestUnseal)
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	held := "Unremembered-1"
+	if !vsOfferPlanPassword(plan, &held, store, "10.20.30.40", "ag1", "OLDSRV", `CORP\driveadmin`, "Unremembered-1", now) {
+		t.Fatal("offer did not match IP-addressed agent while Remember was off")
+	}
+	if store.Has(vsRememberKey(plan.Source)) {
+		t.Fatal("password was sealed while Remember was disabled")
+	}
+	if err := store.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if !vsOfferPlanPassword(plan, &held, store, "10.20.30.40", "ag1", "OLDSRV", `CORP\driveadmin`, "Unremembered-1", now) {
+		t.Fatal("re-sealing same already-held password was skipped")
+	}
+	u, pw, _, ok := store.Get(vsRememberKey(plan.Source))
+	if !ok || u != `CORP\driveadmin` || pw != "Unremembered-1" {
+		t.Fatalf("sealed = %q %q %v", u, pw, ok)
+	}
+	if plan.Pairs[0].Note != vsInterruptedNote {
+		t.Fatalf("waiting password note was not cleared: %q", plan.Pairs[0].Note)
+	}
+	// Replacing an older password updates both memory and sealed store.
+	if !vsOfferPlanPassword(plan, &held, store, "10.20.30.40", "ag1", "OLDSRV", `CORP\driveadmin`, "Updated-2", now) {
+		t.Fatal("updating older held password failed")
+	}
+	_, pw, _, ok = store.Get(vsRememberKey(plan.Source))
+	if !ok || held != "Updated-2" || pw != "Updated-2" {
+		t.Fatalf("updated held/sealed = %q / %q (%v)", held, pw, ok)
+	}
+}
+
+func TestVolSyncHeldAccountMatchesByAgentSourceOrComputer(t *testing.T) {
+	if !vsHeldMatch("ag1", `CORP\admin`, "OLDSRV", "10.20.30.40", "ag1", "") {
+		t.Fatal("bound held account did not match IP target by agent ID")
+	}
+	// Unbound drive plan (heldAgent == "") still matches by host name or reported computer name.
+	if !vsHeldMatch("", `CORP\admin`, "OLDSRV", "oldsrv.corp.example.com", "ag1", "") {
+		t.Fatal("unbound held account did not match by server name")
+	}
+	if !vsHeldMatch("", `CORP\admin`, "OLDSRV", "10.20.30.40", "ag1", "OLDSRV") {
+		t.Fatal("unbound held account did not match IP target by computer name")
+	}
+	if vsHeldMatch("", `CORP\admin`, "OLDSRV", "other.corp.example.com", "ag2", "OTHER") {
+		t.Fatal("unrelated server matched held account")
+	}
+	if vsHeldMatch("ag1", "", "OLDSRV", "oldsrv.corp.example.com", "ag1", "OLDSRV") {
+		t.Fatal("empty held user matched")
+	}
+	if got := replAgentComputer(replAgentRow{Name: "10.20.30.40", Address: "10.20.30.40:44390"}); got != "" {
+		t.Fatalf("IP name treated as computer name: %q", got)
+	}
+	if got := replAgentComputer(replAgentRow{Name: "OLDSRV", Address: "10.20.30.40:44390", Live: replAgentLive{Computer: "OLDSRV"}}); got != "OLDSRV" {
+		t.Fatalf("computer name = %q", got)
 	}
 }

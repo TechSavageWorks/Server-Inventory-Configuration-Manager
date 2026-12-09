@@ -801,3 +801,175 @@ func vsReclaimCopies(copies []replCopyInfo, job string) []replCopyInfo {
 	}
 	return out
 }
+
+// vsPlanMatchesTarget reports whether a drive-copy plan uses user on the
+// pushed target server, matching by server name, paired agent ID, or the
+// agent's reported computer name so IP-addressed agents still match.
+func vsPlanMatchesTarget(plan *vsPlan, host, agentID, agentComputer, user string) bool {
+	if plan == nil {
+		return false
+	}
+	planUser := strings.TrimSpace(plan.User)
+	wantUser := strings.TrimSpace(user)
+	if planUser == "" || wantUser == "" || !strings.EqualFold(planUser, wantUser) {
+		return false
+	}
+	host = replAgentHost(host)
+	if ffSameServer(plan.Source, host) {
+		return true
+	}
+	if agentID != "" && plan.Agent != "" && plan.Agent == agentID {
+		return true
+	}
+	if agentComputer != "" && ffSameServer(plan.Source, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsHeldMatch reports whether a drive-copy held account belongs to an agent
+// target, matching by agent ID, server name, or the agent's computer name
+// even when heldAgent is empty on an unbound plan.
+func vsHeldMatch(heldAgent, heldUser, heldSource, host, agentID, agentComputer string) bool {
+	if strings.TrimSpace(heldUser) == "" {
+		return false
+	}
+	if agentID != "" && heldAgent != "" && agentID == heldAgent {
+		return true
+	}
+	host = replAgentHost(host)
+	if heldSource != "" && ffSameServer(heldSource, host) {
+		return true
+	}
+	if agentComputer != "" && heldSource != "" && ffSameServer(heldSource, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsKeepPlanPassword updates the in-memory password, clears any waiting
+// password note on resuming drives, and seals the password into store when
+// Remember sign-ins is on.
+func vsKeepPlanPassword(plan *vsPlan, held *string, store *vcRemember, password string, now time.Time) {
+	if password == "" || plan == nil || plan.User == "" {
+		return
+	}
+	if held != nil {
+		*held = password
+	}
+	if store != nil {
+		_ = store.Remember(vsRememberKey(plan.Source), plan.User, password, "", now)
+	}
+	for i := range plan.Pairs {
+		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
+			plan.Pairs[i].Note = vsInterruptedNote
+		}
+	}
+}
+
+// vsOfferPlanPassword gives a matching drive-copy plan a verified push
+// password and seals it when Remember sign-ins is on, even when an older or
+// unremembered password was already in memory.
+func vsOfferPlanPassword(plan *vsPlan, held *string, store *vcRemember, host, agentID, agentComputer, user, password string, now time.Time) bool {
+	if (strings.TrimSpace(host) == "" && agentID == "" && strings.TrimSpace(agentComputer) == "") || strings.TrimSpace(user) == "" || password == "" {
+		return false
+	}
+	if !vsPlanMatchesTarget(plan, host, agentID, agentComputer, user) {
+		return false
+	}
+	vsKeepPlanPassword(plan, held, store, password, now)
+	return true
+}
+
+// vsApplySystemChoiceToPlan copies only the system-drive decision and the
+// system pair onto current, leaving D:/E: data-drive pairs untouched.
+func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
+	if current == nil || updated == nil {
+		return
+	}
+	current.SystemMethod = updated.SystemMethod
+	current.SystemWhy = updated.SystemWhy
+	current.SystemSet = updated.SystemSet
+	if p, q := vsSystemPair(current), vsSystemPair(updated); p != nil && q != nil {
+		*p = *q
+	}
+}
+
+// vsMergeReadPlan builds an updated plan after reading the source server's
+// drives, preserving every matching drive's live copy state and options.
+func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair, readAt time.Time) *vsPlan {
+	pairs := append([]vsPair(nil), fresh...)
+	same := old != nil && ffSameServer(old.Source, host)
+	if same {
+		seen := map[string]bool{}
+		for i := range pairs {
+			seen[strings.ToLower(pairs[i].Letter)] = true
+			for _, o := range old.Pairs {
+				if strings.EqualFold(o.Letter, pairs[i].Letter) {
+					u, t := pairs[i].UsedBytes, pairs[i].TotalBytes
+					pairs[i] = o
+					pairs[i].UsedBytes, pairs[i].TotalBytes = u, t
+					break
+				}
+			}
+		}
+		for _, o := range old.Pairs {
+			if !seen[strings.ToLower(o.Letter)] && o.Dest != "" {
+				pairs = append(pairs, o)
+			}
+		}
+	}
+	plan := &vsPlan{
+		Source:   host,
+		User:     strings.TrimSpace(user),
+		Pairs:    pairs,
+		ReadAt:   readAt,
+		Agent:    agent,
+		Job:      job,
+		Shutdown: true,
+	}
+	if same {
+		plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
+		if plan.Agent == "" || (plan.Job == "" && strings.EqualFold(plan.Agent, old.Agent)) {
+			plan.Agent, plan.Job = old.Agent, old.Job
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+	}
+	return plan
+}
+
+// vsFinalizeReadPlan reconciles a newly read plan against the live locked plan
+// so any drive currently copying keeps its live pair state untouched.
+func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vsPlan {
+	if live == nil || next == nil || !ffSameServer(live.Source, next.Source) {
+		return next
+	}
+	liveByLetter := map[string]vsPair{}
+	for _, p := range live.Pairs {
+		liveByLetter[strings.ToLower(p.Letter)] = p
+	}
+	for i := range next.Pairs {
+		key := strings.ToLower(next.Pairs[i].Letter)
+		lp, ok := liveByLetter[key]
+		if !ok {
+			continue
+		}
+		if lp.System && next.Pairs[i].System && (active == nil || !active(lp.Letter)) {
+			continue
+		}
+		u, t := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes
+		suggestDest := next.Pairs[i].Dest
+		next.Pairs[i] = lp
+		if u > 0 || t > 0 {
+			next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes = u, t
+		}
+		if next.Pairs[i].Dest == "" && suggestDest != "" && (active == nil || !active(lp.Letter)) {
+			next.Pairs[i].Dest = suggestDest
+		}
+	}
+	next.Every, next.Shutdown, next.Restart = live.Every, live.Shutdown, live.Restart
+	if live.Agent != "" && (next.Agent == "" || (next.Job == "" && strings.EqualFold(next.Agent, live.Agent))) {
+		next.Agent, next.Job = live.Agent, live.Job
+	}
+	return next
+}

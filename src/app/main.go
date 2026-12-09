@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.46"
-	collectorVersion   = "3.5.46"
+	appVersion         = "3.5.47"
+	collectorVersion   = "3.5.47"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2193,6 +2193,9 @@ func (a *application) closeRefusal() string {
 	if failing {
 		return "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."
 	}
+	if a.bhBusy() {
+		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
+	}
 	return ""
 }
 
@@ -2791,6 +2794,9 @@ func (a *application) serve(listener net.Listener) error {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
 		os.Exit(runSwapSystem(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--permanent-system" {
+		os.Exit(runPermanentSystem(os.Args[2:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--update-helper" {
 		os.Exit(runUpdateHelper(os.Args[2:]))

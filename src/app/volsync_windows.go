@@ -56,20 +56,27 @@ func (a *application) vsVolumesRoot() string {
 }
 
 // vsLoadLocked reads the saved plan once.
+// vsHeldInfo returns the agent ID, user name, password and old server name
+// the drive copies hold in memory when the account is a domain account.
+func (a *application) vsHeldInfo() (agent, user, password, source string) {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	plan := a.vsLoadLocked()
+	if plan == nil || plan.User == "" || a.volsync.password == "" {
+		return "", "", "", ""
+	}
+	if !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
+		return "", "", "", ""
+	}
+	return plan.Agent, plan.User, a.volsync.password, plan.Source
+}
+
 // vsHeldAccount is the agent whose server the drive copies of a live
 // target move read, with the domain account and password they hold for it,
 // or "" when none is held or the account is local to either computer.
 func (a *application) vsHeldAccount() (agent, user, password string) {
-	a.volsync.mu.Lock()
-	defer a.volsync.mu.Unlock()
-	plan := a.vsLoadLocked()
-	if plan == nil || plan.Agent == "" || plan.User == "" || a.volsync.password == "" {
-		return "", "", ""
-	}
-	if !vsDomainAccount(plan.User, plan.Source, os.Getenv("COMPUTERNAME")) {
-		return "", "", ""
-	}
-	return plan.Agent, plan.User, a.volsync.password
+	agent, user, password, _ = a.vsHeldInfo()
+	return agent, user, password
 }
 
 // vsDriveAccount is the domain account a live target move's drive copies
@@ -103,7 +110,7 @@ func (a *application) vsLoadLocked() *vsPlan {
 				// was kept sealed for this Windows user: an update or a
 				// restart then carries the copies on by itself.
 				if plan.User != "" && a.volsync.password == "" {
-					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(u, plan.User) {
+					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(plan.User)) {
 						a.volsync.password = pw
 					}
 				}
@@ -122,20 +129,24 @@ func (a *application) vsLoadLocked() *vsPlan {
 
 // vsOfferPassword gives the drive copies the password of an account typed
 // elsewhere (Pair again, Update agent) when it is the account they use for
-// that server and they hold none, so one typed password serves both
-// (James, 2026-12-09: Pair again asked for a password after 3.5.44's
-// restart while the drive copies waited for the same one).
+// that server, so one typed password serves both and Remember seals it even
+// when an unremembered or older password was already in memory.
 func (a *application) vsOfferPassword(host, user, password string) bool {
-	if host == "" || user == "" || password == "" {
+	return a.vsOfferAgentPassword(host, "", "", user, password)
+}
+
+// vsOfferAgentPassword is vsOfferPassword with the paired agent's ID and
+// computer name so IP-addressed agents still match the drive-copy plan.
+func (a *application) vsOfferAgentPassword(host, agentID, agentComputer, user, password string) bool {
+	if (strings.TrimSpace(host) == "" && agentID == "" && strings.TrimSpace(agentComputer) == "") || strings.TrimSpace(user) == "" || password == "" {
 		return false
 	}
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	plan := a.vsLoadLocked()
-	if plan == nil || plan.User == "" || a.volsync.password != "" || !strings.EqualFold(strings.TrimSpace(plan.User), strings.TrimSpace(user)) || !ffSameServer(plan.Source, host) {
+	if !vsOfferPlanPassword(plan, &a.volsync.password, a.vcRememberStore(), host, agentID, agentComputer, user, password, time.Now()) {
 		return false
 	}
-	a.vsKeepPasswordLocked(password)
 	a.vsSaveLocked()
 	return true
 }
@@ -143,17 +154,7 @@ func (a *application) vsOfferPassword(host, user, password string) bool {
 // vsKeepPasswordLocked keeps a typed password in memory and, with Remember
 // sign-ins on, sealed for next time; a waiting copy's note goes back.
 func (a *application) vsKeepPasswordLocked(password string) {
-	plan := a.volsync.plan
-	if password == "" || plan == nil || plan.User == "" {
-		return
-	}
-	a.volsync.password = password
-	_ = a.vcRememberStore().Remember(vsRememberKey(plan.Source), plan.User, password, "", time.Now())
-	for i := range plan.Pairs {
-		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
-			plan.Pairs[i].Note = vsInterruptedNote
-		}
-	}
+	vsKeepPlanPassword(a.volsync.plan, &a.volsync.password, a.vcRememberStore(), password, time.Now())
 }
 
 func (a *application) vsSaveLocked() {
@@ -645,6 +646,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}()
+	linksCachePath := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter, "links.json")
+	if p.System && !links {
+		vsPrepareStageLinksForRobocopy(p.Dest, linksCachePath)
+	}
 	// Source and destination are passed as robocopy arguments, never through a shell.
 	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreadsFor(p))
 	command := exec.CommandContext(ctx, robocopyPath(), args...)
@@ -688,41 +693,81 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
 	failed := vsFailedFiles(judged, 20)
-	// Files a program holds open (SQL Server databases) come from a shadow
-	// copy the old server's agent takes (rule 208), with the files earlier
-	// passes needed it for.
+	// Files a program holds open (SQL Server databases) and, when robocopy
+	// cannot copy them, the system drive's junctions and symbolic links come
+	// from a shadow copy the old server's agent takes (rules 208, 236).
 	inUse := vsInUsePaths(judged, source)
+	want := vsSnapList(p.SnapFiles, inUse, vsSnapResult{})
+	linksNeed := p.System && !links
 	var snap vsSnapResult
 	snapTried, snapWhy := false, ""
-	if want := vsSnapList(p.SnapFiles, inUse, vsSnapResult{}); len(want) > 0 && ctx.Err() == nil {
+	linksOK, linksErr := !linksNeed, ""
+	if (len(want) > 0 || linksNeed) && ctx.Err() == nil {
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
 				a.vmwareLog("Data drives: %s: %d file(s) in use cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
 			}
+			if linksNeed {
+				linksErr = why
+				a.vmwareLog("Data drives: %s: Windows links cannot come from a shadow copy: %s", p.Letter+":", why)
+			}
 		} else {
-			snapTried = true
-			started := time.Now().UTC()
-			a.vsSetPair(p.Letter, func(q *vsPair) {
-				q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want))
-				q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
-			})
-			a.vmwareLog("Data drives: %s: copying %d file(s) in use from a shadow copy on the old server.", p.Letter+":", len(want))
-			snap = vsSnapCopyProgress(ctx, reader, p.Letter, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
-				a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
-			}, func(at vsSnapProgress) {
-				a.vsSetPair(p.Letter, func(q *vsPair) {
-					q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, StartedAt: started}
-				})
-			})
-			if snap.Err != nil {
-				snapWhy = snap.Err.Error()
-				a.vmwareLog("Data drives: %s: the shadow copy could not be used: %v", p.Letter+":", snap.Err)
+			id, openErr := reader.SnapOpen(ctx, p.Letter)
+			if openErr != nil {
+				snapWhy = openErr.Error()
+				if len(want) > 0 {
+					snapTried = true
+					snap.Err = openErr
+					a.vmwareLog("Data drives: %s: the shadow copy could not be used: %v", p.Letter+":", openErr)
+				}
+				if linksNeed {
+					linksErr = openErr.Error()
+					a.vmwareLog("Data drives: %s: the shadow copy for Windows links could not be used: %v", p.Letter+":", openErr)
+				}
+			} else {
+				if len(want) > 0 {
+					snapTried = true
+					started := time.Now().UTC()
+					a.vsSetPair(p.Letter, func(q *vsPair) {
+						q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want))
+						q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
+					})
+					a.vmwareLog("Data drives: %s: copying %d file(s) in use from a shadow copy on the old server.", p.Letter+":", len(want))
+					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
+						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
+					}, func(at vsSnapProgress) {
+						a.vsSetPair(p.Letter, func(q *vsPair) {
+							q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, StartedAt: started}
+						})
+					})
+				}
+				if linksNeed && ctx.Err() == nil {
+					started := time.Now().UTC()
+					a.vsSetPair(p.Letter, func(q *vsPair) {
+						q.Step = "copying Windows links from a shadow copy"
+						q.SnapNow = &vsSnapNow{Name: "Windows links", StartedAt: started}
+					})
+					linker, ok := reader.(replSnapLinker)
+					if !ok {
+						linksErr = "the agent connection cannot read links"
+					} else if snapLinks, lerr := linker.SnapLinks(ctx, id); lerr != nil {
+						linksErr = lerr.Error()
+						a.vmwareLog("Data drives: %s: Windows links could not be read from the shadow copy: %v", p.Letter+":", lerr)
+					} else if applied, aerr := vsApplySnapLinks(p.Dest, snapLinks, linksCachePath); aerr != nil {
+						linksErr = aerr.Error()
+						a.vmwareLog("Data drives: %s: Windows links could not be written on the stage: %v", p.Letter+":", aerr)
+					} else {
+						linksOK = true
+						a.vmwareLog("Data drives: %s: copied %d Windows link(s) from the shadow copy.", p.Letter+":", applied)
+					}
+				}
+				_ = reader.SnapClose(context.Background(), id)
 			}
 		}
 	}
 	covered := snapTried && vsSnapCovered(inUse, snap)
-	missed := len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil) && ctx.Err() == nil
+	missed := ((len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil)) || (linksNeed && !linksOK)) && ctx.Err() == nil
 	missDown := missed && !a.vsAgentAnswers()
 	select {
 	case <-done:
@@ -780,6 +825,16 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.State, q.Error = "done", ""
 			if len(snap.Copied) > 0 {
 				q.Note = vsSnapNote(snap)
+			}
+		}
+		if linksNeed && !linksOK && ctx.Err() == nil {
+			if q.State == "done" {
+				if final {
+					q.State = "failed"
+					q.Error = fmt.Sprintf("Windows links on %s could not be copied from the shadow copy: %s.", p.Letter+":", strings.TrimSuffix(linksErr, "."))
+				} else {
+					q.Note = strings.TrimSpace(q.Note + " Windows links were not copied from the shadow copy yet (" + strings.TrimSuffix(linksErr, ".") + "); they copy once the old server's agent answers.")
+				}
 			}
 		}
 		if final {
@@ -938,41 +993,25 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		a.volsync.mu.Lock()
-		if a.volsync.running {
+		old := a.vsLoadLocked()
+		sameServer := old != nil && ffSameServer(old.Source, host)
+		if a.volsync.running && !sameServer {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "A copy is running now.", Do: "Stop it or wait for it to finish."})
 			return
 		}
-		old := a.vsLoadLocked()
-		if old != nil && ffSameServer(old.Source, host) {
-			for i := range pairs {
-				for _, o := range old.Pairs {
-					if strings.EqualFold(o.Letter, pairs[i].Letter) {
-						u, t := pairs[i].UsedBytes, pairs[i].TotalBytes
-						pairs[i] = o
-						pairs[i].UsedBytes, pairs[i].TotalBytes = u, t
-					}
-				}
-			}
-		}
-		plan := &vsPlan{Source: host, User: strings.TrimSpace(input.User), Pairs: pairs, ReadAt: time.Now().UTC(), Agent: input.Agent, Job: input.Job, Shutdown: true}
-		if old != nil && ffSameServer(old.Source, host) {
-			plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
-			// Reading the drives again never loses the job they belong to:
-			// a read sent without a job (the editor before Save) keeps it.
-			if plan.Agent == "" || (plan.Job == "" && strings.EqualFold(plan.Agent, old.Agent)) {
-				plan.Agent, plan.Job = old.Agent, old.Job
-			}
-		}
-		if old != nil && ffSameServer(old.Source, host) {
-			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
-		}
+		plan := vsMergeReadPlan(old, host, input.User, input.Agent, input.Job, pairs, time.Now().UTC())
 		a.volsync.mu.Unlock()
 		a.vsApplySystemMethod(plan, "")
 		plan.Pairs = vsSuggest(plan.Pairs, a.vsListDests())
 		a.volsync.mu.Lock()
-		a.volsync.plan, a.volsync.password = plan, input.Password
-		a.vsKeepPasswordLocked(input.Password)
+		live := a.vsLoadLocked()
+		plan = vsFinalizeReadPlan(live, plan, a.vsActiveLocked)
+		a.volsync.plan = plan
+		if !sameServer || input.Password != "" {
+			a.volsync.password = input.Password
+			a.vsKeepPasswordLocked(input.Password)
+		}
 		a.vsSaveLocked()
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
@@ -1093,10 +1132,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.volsync.mu.Lock()
 		if current := a.vsLoadLocked(); current != nil && strings.EqualFold(current.Source, copy.Source) {
-			current.SystemMethod, current.SystemWhy, current.SystemSet = copy.SystemMethod, copy.SystemWhy, copy.SystemSet
-			if p, q := vsSystemPair(current), vsSystemPair(copy); p != nil && q != nil {
-				*p = *q
-			}
+			vsApplySystemChoiceToPlan(current, copy)
 			a.vsSaveLocked()
 			copy = current
 		}

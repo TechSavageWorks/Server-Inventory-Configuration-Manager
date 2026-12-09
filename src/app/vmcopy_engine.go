@@ -407,7 +407,7 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return nil, false, err
 	}
-	disk, err := createVHDX(target, size)
+	disk, err := createVHDXWithBlockSize(target, size, vhdxBlockSizeForChunk(chunkSize), false)
 	if err != nil {
 		return nil, false, err
 	}
