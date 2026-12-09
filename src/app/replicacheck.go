@@ -256,6 +256,9 @@ type rckJob struct {
 type rckFile struct {
 	Schedules map[string]*rckSchedule `json:"schedules"`
 	Runs      []rckRun                `json:"runs"`
+	// Running is the check under way, saved as soon as its test VM is
+	// made, so a restart can find the test VM and remove it.
+	Running *rckRun `json:"running,omitempty"`
 }
 
 type rckRunner struct {
@@ -307,6 +310,10 @@ func (r *rckRunner) Open() error {
 	if f.Schedules == nil {
 		f.Schedules = map[string]*rckSchedule{}
 	}
+	if f.Running != nil {
+		f.Runs = append(f.Runs, *f.Running)
+		f.Running = nil
+	}
 	for i := range f.Runs {
 		run := &f.Runs[i]
 		if run.State == rckRunning || run.State == rckQueued {
@@ -330,6 +337,12 @@ func (r *rckRunner) saveLocked() error {
 	}
 	if len(r.data.Runs) > rckMaxRuns {
 		r.data.Runs = r.data.Runs[len(r.data.Runs)-rckMaxRuns:]
+	}
+	r.data.Running = nil
+	if r.active != nil && r.active.TestVM != "" && !r.active.Cleaned {
+		cur := *r.active
+		cur.Checks = append([]rckCheck(nil), cur.Checks...)
+		r.data.Running = &cur
 	}
 	raw, err := json.MarshalIndent(r.data, "", "  ")
 	if err != nil {
@@ -823,11 +836,18 @@ func (r *rckRunner) add(run *rckRun, c rckCheck) {
 // check runs every check of one VM; cleanup is the caller's.
 func (r *rckRunner) check(ctx context.Context, run *rckRun, plan *rckPlanInfo, vm *rckVMInfo, sched rckSchedule) {
 	start := r.now()
+	// A test VM someone else started is never this check's: skip the VM
+	// and leave that test alone.
+	if prior, _, perr := r.host.TestOf(plan.ID, vm.ID); perr == nil && prior != nil {
+		r.add(run, rckCheck{Name: "Start the test VM", State: rckSkip, Expected: "No other test of this VM running", Found: "The test VM " + prior.Name + " was started outside this check; it is left as it is"})
+		return
+	}
 	err := r.host.StartTest(ctx, plan.ID, vm.ID)
 	test, _, _ := r.host.TestOf(plan.ID, vm.ID)
 	if test != nil {
 		r.mu.Lock()
 		run.TestVM = test.Name
+		r.saveLocked()
 		r.mu.Unlock()
 	}
 	if err != nil {

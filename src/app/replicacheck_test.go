@@ -372,3 +372,38 @@ func TestReplicaCheckReportIsAWebPageWordAndPDF(t *testing.T) {
 		t.Fatalf("second report %s %v", again, err)
 	}
 }
+
+// A test VM the operator started is never taken over, and the running
+// check is saved with its test VM so a restart can remove it.
+func TestReplicaCheckLeavesAnotherTestAloneAndSavesItsOwnWhileRunning(t *testing.T) {
+	f := &rckFake{plans: rckOnePlan(rckVMInfo{ID: "vm1", Name: "APP01", State: mbReady, Seeded: true}), test: &mbTest{Name: "APP01-TEST"}}
+	r := rckTestRunner(t, f)
+	if _, _, err := r.RunNow("p1", nil); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	run := r.View().Runs[0]
+	if f.ends != 0 || f.test == nil || run.TestVM != "" {
+		t.Fatalf("an operator's test was ended: ends %d run %+v", f.ends, run)
+	}
+	if c := rckFind(run, "Start the test VM"); c == nil || c.State != rckSkip {
+		t.Fatalf("start check %+v", c)
+	}
+
+	path := filepath.Join(t.TempDir(), "replica-checks.json")
+	f2 := &rckFake{}
+	r2 := newRCKRunner(path, f2)
+	r2.mu.Lock()
+	r2.active = &rckRun{ID: "z", PlanID: "p1", VMID: "vm1", VM: "APP01", TestVM: "APP01-TEST", State: rckRunning, Started: time.Now()}
+	r2.saveLocked()
+	r2.mu.Unlock()
+	f2.test = &mbTest{Name: "APP01-TEST"}
+	r3 := newRCKRunner(path, f2)
+	if err := r3.Open(); err != nil {
+		t.Fatal(err)
+	}
+	r3.CleanUpInterrupted(context.Background())
+	if got, _ := r3.Run("z"); got.State != rckStopped || !got.Cleaned || f2.ends != 1 {
+		t.Fatalf("running check not found after a restart: %+v ends %d", got, f2.ends)
+	}
+}
