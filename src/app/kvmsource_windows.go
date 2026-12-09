@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -18,14 +19,19 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 		return
 	}
 	var input struct {
-		Platform   string `json:"platform"`
-		Host       string `json:"host"`
-		Port       int    `json:"port"`
-		User       string `json:"user"`
-		Password   string `json:"password"`
-		PrivateKey string `json:"privateKey"`
-		HostKey    string `json:"hostKey"`
-		Thumbprint string `json:"thumbprint"`
+		Platform string `json:"platform"`
+		// HyperCore copies through an export to this SMB share (UNC as this
+		// computer reads it, and the account HyperCore writes with).
+		ExportShare    string `json:"exportShare"`
+		ExportUser     string `json:"exportUser"`
+		ExportPassword string `json:"exportPassword"`
+		Host           string `json:"host"`
+		Port           int    `json:"port"`
+		User           string `json:"user"`
+		Password       string `json:"password"`
+		PrivateKey     string `json:"privateKey"`
+		HostKey        string `json:"hostKey"`
+		Thumbprint     string `json:"thumbprint"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -34,7 +40,8 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 	host := strings.TrimSpace(input.Host)
 	user := strings.TrimSpace(input.User)
 	password, key := input.Password, input.PrivateKey
-	input.Password, input.PrivateKey = "", ""
+	sharePassword := input.ExportPassword
+	input.Password, input.PrivateKey, input.ExportPassword = "", "", ""
 	fail := func(status int, message string, extra map[string]any) {
 		body := map[string]any{"ok": false, "error": message}
 		for k, v := range extra {
@@ -123,6 +130,17 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 			platform = vmTargetScale
 		}
 		session.API = vmTargetConnection{Platform: platform, Server: host, User: user, Password: password, Thumbprint: thumbprint}
+		if source == vmSourceHyperCore && strings.TrimSpace(input.ExportShare) != "" {
+			share := kvmExportShare{UNC: strings.TrimSpace(input.ExportShare), User: strings.TrimSpace(input.ExportUser), Password: sharePassword}
+			if share.Password == "" && held != nil && held.Share.UNC == share.UNC && held.Share.User == share.User {
+				share.Password = held.Share.Password
+			}
+			if _, err := kvmShareURI(share, kvmExportPrefix+"check"); err != nil {
+				fail(http.StatusBadRequest, err.Error(), nil)
+				return
+			}
+			session.Share = share
+		}
 		if source == vmSourceNutanix {
 			client, err := newVMNutanix(session.API)
 			if err != nil {
@@ -190,6 +208,12 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 			return
 		}
 		inventory.AppVersion = appVersion
+		if source == vmSourceHyperCore && session.Share.UNC != "" {
+			for i := range inventory.VMs {
+				inventory.VMs[i].CopyPath = kvmCopyPathExport
+			}
+			assessInventory(inventory, inventory.CollectedAt)
+		}
 		inventory.CollectedBy = user
 		a.applySavedPreflight(inventory)
 		a.kvm.Set(session)
@@ -215,8 +239,8 @@ func (a *application) handleKVMSource(response http.ResponseWriter, request *htt
 		}
 		a.mu.Unlock()
 		message := fmt.Sprintf("Read %d VM(s) from %s at %s.", len(inventory.VMs), words, inventory.Server)
-		if !kvmAgentless(source) {
-			message += " Its VMs move with the agent inside each VM (Replicate servers)."
+		if source == vmSourceHyperCore && session.Share.UNC == "" {
+			message += " Without an export share its VMs move with the agent inside each VM (Replicate servers)."
 		}
 		if writeErr != nil {
 			message += " The report files could not be written: " + writeErr.Error()
@@ -237,16 +261,19 @@ func (a *application) kvmMoveRoundFor(ctx context.Context, inventory *vmInventor
 	if session == nil {
 		return nil, errors.New("read " + inventory.Server + " in Discovery again: its account is kept only while the application runs")
 	}
-	host := newKVMSSHHost(session)
-	defer host.Close()
+	host, closeHost, err := a.kvmHostFor(session, request.CopyFolder)
+	if err != nil {
+		return nil, err
+	}
+	defer closeHost()
 	result, err := kvmMoveRound(ctx, host, kvmMoveRequest{
 		VM: vm, CopyFolder: request.CopyFolder, Cutover: request.Cutover, NewSink: request.NewSink, Progress: request.Progress, Throttle: request.Throttle,
 		Points: request.Points, Space: request.Space, SpaceOwner: request.SpaceOwner, TargetVolume: request.TargetVolume, Stage: request.Stage,
 	}, log)
-	if err == nil && request.Cutover && result != nil {
+	if ssh, ok := host.(*kvmSSHHost); ok && err == nil && request.Cutover && result != nil {
 		// The old VM is off: keep it from starting with its host, so its
 		// addresses are never used twice after a host restart.
-		if changed, err := host.DisableAutostart(ctx, vm); err != nil {
+		if changed, err := ssh.DisableAutostart(ctx, vm); err != nil {
 			result.Notes = append(result.Notes, "The old VM may still start with its host: "+err.Error()+".")
 		} else if changed {
 			result.Notes = append(result.Notes, "The old VM was set to not start with its host.")
@@ -259,4 +286,40 @@ func (a *application) kvmMoveRoundFor(ctx context.Context, inventory *vmInventor
 // with a.mu held.
 func (a *application) liveSourceLocked() bool {
 	return kvmLiveSource(a.vmware.inventory, &a.kvm, a.vmware.password, a.vmware.server)
+}
+
+// kvmHostFor is the host a round of session's platform runs through: SSH
+// for Proxmox VE and libvirt, the REST API for Nutanix and HyperCore.
+func (a *application) kvmHostFor(session *kvmSession, copyFolder string) (kvmHost, func(), error) {
+	switch session.Source {
+	case vmSourceProxmox, vmSourceKVM:
+		host := newKVMSSHHost(session)
+		return host, host.Close, nil
+	case vmSourceNutanix:
+		client, err := newVMNutanix(session.API)
+		if err != nil {
+			return nil, nil, err
+		}
+		staging := filepath.Join(a.update.appDataRoot, "Runtime", "Nutanix-Staging")
+		if copyFolder != "" {
+			staging = filepath.Join(copyFolder, ".staging")
+		}
+		return &kvmRESTHost{source: vmSourceNutanix, nutanix: client, staging: staging}, func() {}, nil
+	case vmSourceHyperCore:
+		client, err := newVMHyperCore(session.API)
+		if err != nil {
+			return nil, nil, err
+		}
+		release := func() {}
+		if session.Share.UNC != "" && session.Share.User != "" {
+			server := strings.SplitN(strings.TrimLeft(strings.ReplaceAll(session.Share.UNC, "/", `\`), `\`), `\`, 2)[0]
+			done, err := replConnectIPC(server, session.Share.User, session.Share.Password)
+			if err != nil {
+				return nil, nil, fmt.Errorf("this computer could not open the export share %s: %w", session.Share.UNC, err)
+			}
+			release = done
+		}
+		return &kvmRESTHost{source: vmSourceHyperCore, hypercore: client, share: session.Share}, release, nil
+	}
+	return nil, nil, errors.New("this platform is not copied from here")
 }

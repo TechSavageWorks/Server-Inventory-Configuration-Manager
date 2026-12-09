@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,6 +23,10 @@ type nbdFakeServer struct {
 	structured bool
 	reads      int
 	sent       int64
+	// dirty is reported for a "qemu:dirty-bitmap:" context.
+	dirty    []vmCopyRange
+	contexts []string
+	export   string
 }
 
 func (s *nbdFakeServer) inHole(at int64) (vmCopyRange, bool) {
@@ -68,10 +73,27 @@ func (s *nbdFakeServer) serve(t *testing.T, conn net.Conn) {
 			structured = true
 			reply(option, nbdRepAck, nil)
 		case nbdOptSetMeta:
-			var m bytes.Buffer
-			binary.Write(&m, binary.BigEndian, uint32(7))
-			m.WriteString(nbdMetaName)
-			reply(option, nbdRepMetaContext, m.Bytes())
+			at := 0
+			n := int(binary.BigEndian.Uint32(body[at:]))
+			at += 4
+			s.export = string(body[at : at+n])
+			at += n
+			count := int(binary.BigEndian.Uint32(body[at:]))
+			at += 4
+			for i := 0; i < count; i++ {
+				l := int(binary.BigEndian.Uint32(body[at:]))
+				at += 4
+				name := string(body[at : at+l])
+				at += l
+				if name != nbdMetaName && !strings.HasPrefix(name, "qemu:dirty-bitmap:") {
+					continue
+				}
+				s.contexts = append(s.contexts, name)
+				var m bytes.Buffer
+				binary.Write(&m, binary.BigEndian, uint32(7+len(s.contexts)-1))
+				m.WriteString(name)
+				reply(option, nbdRepMetaContext, m.Bytes())
+			}
 			reply(option, nbdRepAck, nil)
 		case nbdOptGo:
 			var info bytes.Buffer
@@ -149,6 +171,27 @@ func (s *nbdFakeServer) transmit(t *testing.T, conn net.Conn, structured bool) {
 			}
 			chunk(nbdReplyDone, nbdChunkNone, handle, nil)
 		case nbdCmdBlockStatus:
+			if len(s.contexts) > 1 {
+				// The dirty bitmap's chunk first: the client keeps only the
+				// context it asked for.
+				var d bytes.Buffer
+				binary.Write(&d, binary.BigEndian, uint32(8))
+				at, end := offset, offset+length
+				for _, r := range s.dirty {
+					if r.Start > at {
+						binary.Write(&d, binary.BigEndian, uint32(r.Start-at))
+						binary.Write(&d, binary.BigEndian, uint32(0))
+					}
+					binary.Write(&d, binary.BigEndian, uint32(r.Length))
+					binary.Write(&d, binary.BigEndian, uint32(1))
+					at = r.Start + r.Length
+				}
+				if at < end {
+					binary.Write(&d, binary.BigEndian, uint32(end-at))
+					binary.Write(&d, binary.BigEndian, uint32(0))
+				}
+				chunk(0, nbdChunkStatus, handle, d.Bytes())
+			}
 			var p bytes.Buffer
 			binary.Write(&p, binary.BigEndian, uint32(7))
 			at, end := offset, offset+length
@@ -324,5 +367,30 @@ func TestNBDReadsARealQemuNBDExport(t *testing.T) {
 	}
 	if total == 0 || total >= int64(len(data)) {
 		t.Fatalf("allocated %d of %d", total, len(data))
+	}
+}
+
+func TestNBDReadsADirtyBitmapOfANamedExport(t *testing.T) {
+	data := nbdTestData(8 << 20)
+	server := &nbdFakeServer{data: data, structured: true, dirty: []vmCopyRange{{Start: 1 << 20, Length: 65536}, {Start: 5 << 20, Length: 1 << 20}}}
+	client, host := net.Pipe()
+	go server.serve(t, host)
+	disk, err := nbdOpenExport(client, "vda", "kvm:test/vda", "qcow2", []string{"qemu:dirty-bitmap:backup-vda"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	if server.export != "vda" {
+		t.Fatalf("export %q", server.export)
+	}
+	dirty, err := disk.Dirty("qemu:dirty-bitmap:backup-vda")
+	if err != nil || len(dirty) != 2 || dirty[0] != server.dirty[0] || dirty[1] != server.dirty[1] {
+		t.Fatalf("dirty %+v %v", dirty, err)
+	}
+	if _, err := disk.Dirty("qemu:dirty-bitmap:other"); err == nil {
+		t.Fatal("a context the server did not agree to must be refused")
+	}
+	if got := disk.Allocated(); len(got) != 1 || got[0].Length != int64(len(data)) {
+		t.Fatalf("allocated %+v", got)
 	}
 }

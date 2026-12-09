@@ -41,7 +41,7 @@ Server Inventory and Migration Manager is for administrators who document Window
     <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
   </tr>
   <tr>
-    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE or KVM to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE, KVM, Nutanix AHV or HyperCore to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
     <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
     <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
   </tr>

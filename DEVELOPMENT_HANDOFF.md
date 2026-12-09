@@ -1,10 +1,18 @@
+## Release preparation for 3.5.43
+
+Ships the disk size calculator (#745, rule 228) in the app and as the signed standalone `Disk-Size-Calculator.exe` release asset. Not field-validated: the standalone EXE on Windows Server 2012 R2.
+
+## Disk size calculator (rule 228)
+
+Tools > Disk size calculator converts the size Windows should show into the number to type on Scale HyperCore (decimal GB), Nutanix, Proxmox, Hyper-V and VMware (GiB), and sizes a live move from used space. Platform moves and the running target's space check show both units. `Disk-Size-Calculator.exe` (`src/disksize`) is a standalone signed release asset, signed once per source hash. Not field-validated: the standalone EXE on Windows Server 2012 R2 without WebView2.
+
 ## Release preparation for 3.5.42
 
 Live Scale move (PCRODBROCNEW-TA, a workgroup VM): its C: filled while the VHDX copy of a 396 GB C: grew, and D:'s open files stayed uncopied because the agent on the old server was never updated (the console's sign-in is local). AGENTS rule 226: receivers keep `spaceReserve` free and answer 507, the job and drive copies wait and retry; dynamic VHDX reuses blocks that went back to zero; the files method counts and removes the job's own idle VHDX copy; the D: note names why the shadow copy was not used; the automatic agent update uses the drive copy's held domain account. Duplicate rule 223 (SNMP, REST, PowerShell) is now rule 227. The release also carries #724, #728, #729 (+#744), #730, #732 (+#743), #733 to #740. Tests: `go test .` on Linux passed; GOOS=windows vet clean. Not field-validated on the Scale VM.
 
 ## KVM-family sources (source work, not released yet)
 
-Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; Proxmox VE and KVM VMs move agentless to Hyper-V through Move VMs and Migration plans (platform snapshot, `qemu-nbd` read only over SSH, guest shutdown at cutover), Nutanix and HyperCore VMs with the agent. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
+Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; VMs of all four move agentless to Hyper-V through Move VMs and Migration plans: libvirt checkpoints with pull-mode backups and Proxmox QEMU dirty bitmaps read only changed blocks; Nutanix rounds stream per-disk images; HyperCore rounds read an export to an SMB share; guest shutdown at cutover. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
 
 ## Protect in reverse and fail back (gap item 6, not yet released)
 

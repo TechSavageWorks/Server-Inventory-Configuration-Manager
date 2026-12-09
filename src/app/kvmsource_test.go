@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,15 +272,32 @@ func (m *kvmMemImage) Close() error             { *m.closed++; return nil }
 func (m *kvmMemImage) Info() vmDiskInfo         { return vmDiskInfo{} }
 func (m *kvmMemImage) Allocated() []vmCopyRange { return nil }
 
+type kvmMemDirty struct {
+	*kvmMemImage
+	dirty []vmCopyRange
+}
+
+func (m *kvmMemDirty) Dirty(context string) ([]vmCopyRange, error) {
+	if !strings.HasPrefix(context, "qemu:dirty-bitmap:") {
+		return nil, errors.New("wrong context " + context)
+	}
+	return m.dirty, nil
+}
+
 type kvmFakeHost struct {
-	power     string
-	disks     [][]byte
-	frozen    int
-	thawed    int
-	shutdowns int
-	openFails bool
-	noSnap    bool
-	closed    int
+	// checkpoint turns on change tracking: each round reports the chunks
+	// written since the last one (dirty), Base the last round's tag.
+	checkpoint int
+	dirty      []vmCopyRange
+	dones      []bool
+	power      string
+	disks      [][]byte
+	frozen     int
+	thawed     int
+	shutdowns  int
+	openFails  bool
+	noSnap     bool
+	closed     int
 }
 
 func (f *kvmFakeHost) State(ctx context.Context, vm vmMachine) (*kvmVMState, error) {
@@ -289,16 +307,35 @@ func (f *kvmFakeHost) State(ctx context.Context, vm vmMachine) (*kvmVMState, err
 	}
 	return state, nil
 }
-func (f *kvmFakeHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) ([]kvmReadSpec, func(context.Context) error, error) {
+func (f *kvmFakeHost) Freeze(ctx context.Context, vm vmMachine, state *kvmVMState, log func(string)) (*kvmFreeze, error) {
 	if f.noSnap {
-		return nil, nil, &kvmNoSnapshotError{Why: "thick LVM storage has no snapshots"}
+		return nil, &kvmNoSnapshotError{Why: "thick LVM storage has no snapshots"}
 	}
 	f.frozen++
-	specs := []kvmReadSpec{}
-	for _, d := range state.Disks {
-		specs = append(specs, kvmReadSpec{Path: d.Path + "@snap", Format: "raw"})
+	freeze := &kvmFreeze{Thaw: func(context.Context) error { f.thawed++; return nil }}
+	if f.checkpoint > 0 {
+		f.checkpoint++
+		freeze.Tag = "test:" + strconv.Itoa(f.checkpoint)
+		if f.checkpoint > 2 {
+			freeze.Base = "test:" + strconv.Itoa(f.checkpoint-1)
+		}
+		freeze.Done = func(_ context.Context, ok bool) error { f.dones = append(f.dones, ok); return nil }
 	}
-	return specs, func(context.Context) error { f.thawed++; return nil }, nil
+	for _, d := range state.Disks {
+		spec := kvmReadSpec{Path: d.Path + "@snap", Format: "raw"}
+		if freeze.Base != "" {
+			spec.Bitmap = "qemu:dirty-bitmap:backup-" + d.Key
+		}
+		freeze.Specs = append(freeze.Specs, spec)
+	}
+	return freeze, nil
+}
+func (f *kvmFakeHost) Off(ctx context.Context, vm vmMachine, state *kvmVMState, cutover bool, log func(string)) (*kvmFreeze, error) {
+	freeze := &kvmFreeze{}
+	for _, d := range state.Disks {
+		freeze.Specs = append(freeze.Specs, kvmReadSpec{Path: d.Path, Format: d.Format})
+	}
+	return freeze, nil
 }
 func (f *kvmFakeHost) Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, name string) (vmDiskImage, error) {
 	if f.openFails {
@@ -306,7 +343,11 @@ func (f *kvmFakeHost) Open(ctx context.Context, vm vmMachine, spec kvmReadSpec, 
 	}
 	for i, d := range vm.Disks {
 		if strings.HasPrefix(spec.Path, "/dev/pve/"+d.Label) {
-			return &kvmMemImage{data: f.disks[i], name: name, closed: &f.closed}, nil
+			image := &kvmMemImage{data: f.disks[i], name: name, closed: &f.closed}
+			if spec.Bitmap != "" {
+				return &kvmMemDirty{kvmMemImage: image, dirty: f.dirty}, nil
+			}
+			return image, nil
 		}
 	}
 	return nil, errors.New("no such disk")
@@ -378,9 +419,9 @@ func TestKVMRoundRemovesTheSnapshotWhenTheCopyFailsAndExplainsStorageWithoutSnap
 	if !errors.As(err, &noSnap) || !strings.Contains(err.Error(), "Copy at cutover") {
 		t.Fatalf("err %v", err)
 	}
-	nutanix := vmMachine{Name: "N1", Source: vmSourceNutanix, Disks: []vmDisk{{Label: "scsi.0"}}}
-	if _, err := kvmMoveRound(context.Background(), host, kvmMoveRequest{VM: nutanix}, nil); err == nil || !strings.Contains(err.Error(), "Replicate servers") {
-		t.Fatalf("nutanix %v", err)
+	hypercore := vmMachine{Name: "H1", Source: vmSourceHyperCore, Disks: []vmDisk{{Label: "virtio 0"}}}
+	if _, err := kvmMoveRound(context.Background(), host, kvmMoveRequest{VM: hypercore}, nil); err == nil || !strings.Contains(err.Error(), "export share") {
+		t.Fatalf("hypercore %v", err)
 	}
 }
 
@@ -432,16 +473,16 @@ func TestNutanixAndHyperCoreAreReadIntoTheInventory(t *testing.T) {
 	if fs.CPUs != 4 || fs.Firmware != "efi" || fs.Disks[0].CapacityBytes != 50<<30 || fs.NICs[0].Network != "VLAN10" || fs.NICs[0].IPAddresses[0] != "192.0.2.50" {
 		t.Fatalf("FS01 %+v", fs)
 	}
-	blocked := false
+	agentless := false
 	for _, r := range fs.Readiness {
-		if r.Target == vmTargetHyperV && r.Status == vmStatusBlocked {
+		if r.Target == vmTargetHyperV && r.Status != vmStatusBlocked {
 			for _, f := range r.Findings {
-				blocked = blocked || f.Code == "agent-needed"
+				agentless = agentless || f.Code == "copy-method"
 			}
 		}
 	}
-	if !blocked {
-		t.Fatal("a Nutanix VM must say it moves with the agent")
+	if !agentless {
+		t.Fatal("a Nutanix VM is copied without an agent")
 	}
 	hypercore, err := newVMHyperCore(connection)
 	if err != nil {
@@ -471,5 +512,223 @@ func TestGuestFixUpOfAKVMVMReadsTheOldAdaptersFromWindows(t *testing.T) {
 	}
 	if vmIsVMwareSource(vmMachine{Source: vmSourceKVM}) || !vmIsVMwareSource(vmMachine{}) {
 		t.Fatal("only VMware VMs are VMware sources")
+	}
+}
+
+func TestKVMRoundsReadOnlyWhatTheDirtyBitmapMarks(t *testing.T) {
+	dir := t.TempDir()
+	disk := nbdTestData(8 << 20)
+	vm := vmMachine{Name: "DB01", ID: "0d4ce7b0-5a59-4c1a-9a43-8d7b3f0f1a22", Source: vmSourceKVM, Disks: []vmDisk{{Label: "vda", File: "/var/lib/libvirt/images/db01.qcow2"}}}
+	host := &kvmFakeHost{power: "poweredOn", disks: [][]byte{disk}, checkpoint: 1}
+	run := func() *vmReplicaDiskResult {
+		t.Helper()
+		result, err := kvmMoveRound(context.Background(), host, kvmMoveRequest{VM: vm, CopyFolder: dir, chunkSize: 1 << 20}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &result.Round.Disks[0]
+	}
+	// The first round has no base: it reads everything and starts the tag.
+	if d := run(); d.Read != "nbd" || d.Mode != "full" {
+		t.Fatalf("seed %+v", d)
+	}
+	// Two chunks change; the bitmap marks only the first. Only it is read.
+	disk[1<<20] ^= 0xff
+	disk[6<<20] ^= 0xff
+	host.dirty = []vmCopyRange{{Start: 1 << 20, Length: 65536}}
+	d := run()
+	if d.Read != "nbd-changed" || d.Mode != "changed" || d.Changed != 1 || d.BytesRead != 1<<20 || d.Tracked != 65536 {
+		t.Fatalf("changed round %+v", d)
+	}
+	if len(host.dones) != 2 || !host.dones[0] || !host.dones[1] {
+		t.Fatalf("done %v", host.dones)
+	}
+	// A copy whose record does not carry the base is read in full once.
+	host.checkpoint = 10
+	if d := run(); d.Read != "nbd" || !strings.Contains(d.Why, "does not match the last checkpoint") {
+		t.Fatalf("mismatch %+v", d)
+	}
+	// A full read is forced when change tracking is not trusted (rolecut).
+	ctx := vmWithFullRead(context.Background(), "a SQL Server cutover")
+	result, err := kvmMoveRound(ctx, host, kvmMoveRequest{VM: vm, CopyFolder: dir, chunkSize: 1 << 20}, nil)
+	if err != nil || !result.Round.Disks[0].FullRead {
+		t.Fatalf("forced %+v %v", result.Round.Disks[0], err)
+	}
+}
+
+func TestLibvirtCheckpointsAndProxmoxBitmapsAreDescribedSafely(t *testing.T) {
+	uuid := "0d4ce7b0-5a59-4c1a-9a43-8d7b3f0f1a22"
+	command, err := libvirtBackupBeginCommand(uuid, "MigrationManager-1765260000", "MigrationManager-1765263600", 40123, []string{"vda", "vdb"}, []string{"sda"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<incremental>MigrationManager-1765260000</incremental>", `transport="tcp" name="127.0.0.1" port="40123"`, `<disk name="vda" backup="yes"/>`, `<disk name="sda" backup="no"/>`, "<name>MigrationManager-1765263600</name>", `checkpoint="bitmap"`, "backup-begin " + uuid, `rm -rf "$d"`} {
+		if !strings.Contains(command, want) {
+			t.Fatalf("missing %q in %s", want, command)
+		}
+	}
+	if _, err := libvirtBackupBeginCommand(uuid, "other", "MigrationManager-1765263600", 40123, []string{"vda"}, nil); err == nil {
+		t.Fatal("only this application's checkpoints are a base")
+	}
+	if _, err := libvirtCheckpointDeleteCommand(uuid, []string{"nightly-backup"}); err == nil {
+		t.Fatal("another checkpoint must never be deleted")
+	}
+	if got := kvmOurs([]string{"MigrationManager-1765263600", "nightly", "MigrationManager-1765260000", ""}, kvmCheckpointPattern); len(got) != 2 || got[1] != "MigrationManager-1765263600" {
+		t.Fatalf("ours %v", got)
+	}
+	if name := kvmNewName("MigrationManager-", time.Unix(1765260000, 0), []string{"MigrationManager-1765260000"}); name != "MigrationManager-1765260001" {
+		t.Fatalf("new name %s", name)
+	}
+	if why := libvirtCheckpointsReady(&kvmVMState{Disks: []kvmDiskRef{{Key: "vda", Path: "/dev/vg0/data", Format: "raw"}}}); !strings.Contains(why, "qcow2") {
+		t.Fatalf("why %q", why)
+	}
+	// Proxmox: the drives and the newest bitmap every drive has.
+	drives, err := proxmoxDrives(`[{"device":"drive-scsi0","inserted":{"node-name":"#block123"},"dirty-bitmaps":[{"name":"mm-1765260000"},{"name":"mm-1765263600"},{"name":"pbs-incremental"}]},{"device":"drive-scsi1","inserted":{"node-name":"#block456"},"dirty-bitmaps":[{"name":"mm-1765260000"}]},{"device":"drive-ide2"}]`)
+	if err != nil || len(drives) != 2 || drives["scsi0"].Inserted.NodeName != "#block123" {
+		t.Fatalf("drives %+v %v", drives, err)
+	}
+	base, ours := proxmoxBitmapBase(drives, []string{"scsi0", "scsi1"})
+	if base != "mm-1765260000" || len(ours) != 2 {
+		t.Fatalf("base %s ours %v", base, ours)
+	}
+	line, err := proxmoxQMPCommand("100", "block-export-add", map[string]any{"id": "x", "writable": false})
+	if err != nil || !strings.Contains(line, "PVE::QemuServer::Monitor") || !strings.Contains(line, `'{"id":"x","writable":false}'`) {
+		t.Fatalf("qmp %s %v", line, err)
+	}
+	for _, refused := range []string{"system_reset", "quit", "block-commit", "human-monitor-command"} {
+		if _, err := proxmoxQMPCommand("100", refused, nil); err == nil {
+			t.Fatalf("%s must be refused", refused)
+		}
+	}
+	script, err := kvmExportScript(kvmReadSpec{Path: "/var/lib/libvirt/images/db01.qcow2", Format: "qcow2", Bitmap: "MigrationManager-1765263600"})
+	if err != nil || !strings.Contains(script, "-B 'MigrationManager-1765263600'") {
+		t.Fatalf("export %s %v", script, err)
+	}
+}
+
+func TestNutanixRoundsCopyFromImagesAndDeleteThem(t *testing.T) {
+	disk := nbdTestData(6 << 20)
+	created, deleted, downloads := []string{}, []string{}, 0
+	power := "ON"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/nutanix/v3/vms/vm-1":
+			json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"uuid": "vm-1"}, "spec": map[string]any{"resources": map[string]any{"power_state": power}},
+				"status": map[string]any{"resources": map[string]any{"power_state": power, "disk_list": []any{map[string]any{"uuid": "disk-1", "device_properties": map[string]any{"device_type": "DISK"}}, map[string]any{"uuid": "cd", "device_properties": map[string]any{"device_type": "CDROM"}}}}}})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/nutanix/v3/vms/vm-1":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			if vmAnyString(body, "spec", "resources", "power_state_mechanism", "mechanism") != "ACPI" {
+				t.Errorf("the guest must be shut down through ACPI, never forced")
+			}
+			power = "OFF"
+			json.NewEncoder(w).Encode(map[string]any{"status": map[string]any{"execution_context": map[string]any{"task_uuid": "t-power"}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/nutanix/v3/images":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			if vmAnyString(body, "spec", "resources", "data_source_reference", "uuid") != "disk-1" || !kvmImageNamePattern.MatchString(vmAnyString(body, "spec", "name")) {
+				t.Errorf("image %v", body)
+			}
+			created = append(created, "img-"+strconv.Itoa(len(created)))
+			json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"uuid": created[len(created)-1]}, "status": map[string]any{"execution_context": map[string]any{"task_uuid": "t-1"}}})
+		case strings.HasPrefix(r.URL.Path, "/api/nutanix/v3/tasks/"):
+			json.NewEncoder(w).Encode(map[string]any{"status": "SUCCEEDED"})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/file"):
+			downloads++
+			w.Header().Set("Content-Length", strconv.Itoa(len(disk)))
+			w.Write(disk)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/nutanix/v3/images/"):
+			deleted = append(deleted, strings.TrimPrefix(r.URL.Path, "/api/nutanix/v3/images/"))
+			json.NewEncoder(w).Encode(map[string]any{})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := newVMNutanix(vmTargetConnection{Server: strings.TrimPrefix(server.URL, "https://"), User: "admin", Password: "secret", client: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.http.pollDelay = time.Millisecond
+	host := &kvmRESTHost{source: vmSourceNutanix, nutanix: client, staging: t.TempDir()}
+	vm := vmMachine{Name: "FS01", ID: "vm-1", Source: vmSourceNutanix, Disks: []vmDisk{{Label: "scsi.0", File: "disk-1", CapacityBytes: int64(len(disk))}}}
+	dir := t.TempDir()
+	if _, err := kvmMoveRound(context.Background(), host, kvmMoveRequest{VM: vm, CopyFolder: dir, chunkSize: 1 << 20}, nil); err != nil {
+		t.Fatal(err)
+	}
+	disk[3<<20] ^= 0xff
+	result, err := kvmMoveRound(context.Background(), host, kvmMoveRequest{VM: vm, CopyFolder: dir, Cutover: true, chunkSize: 1 << 20}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.ShutDown || result.Round.Disks[0].Changed != 1 || !result.Round.Disks[0].Verified {
+		t.Fatalf("cutover %+v", result.Round.Disks[0])
+	}
+	if len(created) != 2 || len(deleted) != 2 || deleted[0] != created[0] || deleted[1] != created[1] {
+		t.Fatalf("images made %v deleted %v", created, deleted)
+	}
+	image, err := openDiskImage(result.Disks[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer image.Close()
+	got := make([]byte, len(disk))
+	image.ReadAt(got, 0)
+	if !bytes.Equal(got, disk) {
+		t.Fatal("the copy differs from the source")
+	}
+}
+
+func TestHyperCoreExportShareAndFileMatching(t *testing.T) {
+	uri, err := kvmShareURI(kvmExportShare{UNC: `\\nas01.example.com\exports\hc3`, User: `EXAMPLE\svc-export`, Password: "p@ss word"}, "MigrationManager-DC01-20261209-120000")
+	if err != nil || uri != "smb://EXAMPLE;svc-export:p%40ss%20word@nas01.example.com/exports/hc3/MigrationManager-DC01-20261209-120000" {
+		t.Fatalf("uri %s %v", uri, err)
+	}
+	for _, bad := range []kvmExportShare{{UNC: `C:\exports`, User: "u", Password: "p"}, {UNC: `\\nas01\exports\..`, User: "u", Password: "p"}, {UNC: `\\nas01\exports`, User: "u"}} {
+		if _, err := kvmShareURI(bad, "MigrationManager-x"); err == nil {
+			t.Fatalf("%+v must be refused", bad)
+		}
+	}
+	if _, err := kvmShareURI(kvmExportShare{UNC: `\\nas01\exports`, User: "u", Password: "p"}, "Users"); err == nil {
+		t.Fatal("only this application's export folders")
+	}
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.raw"), filepath.Join(dir, "b.raw")
+	os.WriteFile(a, make([]byte, 2<<20), 0600)
+	os.WriteFile(b, make([]byte, 3<<20), 0600)
+	order, err := kvmMatchFilesBySize([]string{a, b}, []int64{3 << 20, 2 << 20}, openDiskImage)
+	if err != nil || order[0] != b || order[1] != a {
+		t.Fatalf("order %v %v", order, err)
+	}
+	if _, err := kvmMatchFilesBySize([]string{a, b}, []int64{2 << 20, 2 << 20}, openDiskImage); err == nil {
+		t.Fatal("two disks of one size must not be guessed")
+	}
+	findings := kvmFindings(vmMachine{Source: vmSourceHyperCore, PowerState: "poweredOn"}, vmTargetHyperV, true)
+	if len(findings) == 0 || findings[0].Code != "export-share" || findings[0].Severity != vmSeverityBlocker {
+		t.Fatalf("without a share %+v", findings)
+	}
+	findings = kvmFindings(vmMachine{Source: vmSourceHyperCore, CopyPath: kvmCopyPathExport, PowerState: "poweredOn"}, vmTargetHyperV, true)
+	if findings[0].Code != "copy-method" || findings[0].Severity != vmSeverityWarning || !strings.Contains(findings[0].Action, "Replicate servers") {
+		t.Fatalf("with a share %+v", findings)
+	}
+}
+
+func TestProxmoxBootDiskSkipsOpticalDrives(t *testing.T) {
+	config := map[string]any{
+		"boot":    "order=ide2;sata1;scsi0;virtio0;net0",
+		"ide2":    "local:iso/win.iso,media=cdrom",
+		"scsi0":   "local-lvm:vm-100-disk-0,size=60G",
+		"virtio0": "local-lvm:vm-100-disk-1,size=200G",
+	}
+	if got := proxmoxBootOrder(config); got != "scsi0" {
+		t.Fatalf("boot disk = %q, want scsi0", got)
+	}
+	legacy := map[string]any{"boot": "cdn", "bootdisk": "virtio0", "virtio0": "local:100/a.qcow2,size=1G"}
+	if got := proxmoxBootOrder(legacy); got != "virtio0" {
+		t.Fatalf("legacy boot disk = %q, want virtio0", got)
+	}
+	if got := proxmoxBootOrder(map[string]any{"boot": "order=ide2", "ide2": "none,media=cdrom"}); got != "" {
+		t.Fatalf("CD-only boot order = %q, want none", got)
 	}
 }

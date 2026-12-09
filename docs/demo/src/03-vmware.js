@@ -100,8 +100,8 @@ on('/api/vmware/hyperv',function(q){
 /* Proxmox VE, KVM, Nutanix and HyperCore as sources (rule 225). The first
    SSH read shows the host key to trust, as the application does. */
 var kvmTypes={proxmox:'Proxmox VE',kvm:'KVM host',nutanix:'Nutanix AHV',hypercore:'Scale HyperCore'},kvmTrusted={};
-function kvmInventory(host,platform){
- var inv=hypervInventory(host),type=kvmTypes[platform],agentless=platform==='proxmox'||platform==='kvm';
+function kvmInventory(host,platform,share){
+ var inv=hypervInventory(host),type=kvmTypes[platform],agentless=platform!=='hypercore'||!!share;
  inv.serverType=type;inv.product=platform==='proxmox'?'Proxmox Virtual Environment 8.2.4':platform==='kvm'?'KVM with libvirt 10.0.0':platform==='nutanix'?'Nutanix Prism Central (v3 API)':'Scale Computing HyperCore 9.4.30';
  inv.clusters[0].name=platform==='proxmox'?'pve-cluster':host;inv.hosts[0].version=inv.product;inv.hosts[0].details=undefined;
  inv.datastores=[{name:platform==='proxmox'?'local-lvm on pve1':'default',datacenter:host,type:platform==='proxmox'?'lvmthin':'libvirt pool',capacityBytes:GB(2048),freeBytes:GB(1200),accessible:true,shared:false,vmCount:5,hosts:[host]}];
@@ -110,9 +110,9 @@ function kvmInventory(host,platform){
   m.disks.forEach(function(d,j){d.controller='scsi';d.file=platform==='proxmox'?'local-lvm:vm-'+m.id+'-disk-'+j:'/var/lib/libvirt/images/'+m.name.toLowerCase()+(j?'-'+j:'')+'.qcow2';d.localPath='';d.datastore=inv.datastores[0].name;});
   m.nics.forEach(function(n,j){n.adapterType='virtio';n.network='vmbr0 VLAN 20';n.mac='bc:24:11:aa:0'+i+':0'+j;});
   var win=/Windows/.test(m.guestOs),f=[];
-  if(agentless){f.push({severity:'info',code:'copy-method',message:'Copied without an agent: each copy takes a '+type+' snapshot of the running VM, reads the frozen disks read only over SSH and removes the snapshot.',action:'No changed-block tracking can be read from '+type+', so each copy reads the disks\' used data and writes only the chunks that changed.'});
+  if(agentless){f.push({severity:'info',code:'copy-method',message:platform==='nutanix'?'Copied without an agent: each copy makes a point-in-time image of every disk in Prism Central, streams it and deletes the image again.':platform==='hypercore'?'Copied without an agent: each copy asks HyperCore to export the VM to the share you gave, reads the exported disks and removes the export again.':'Copied without an agent: each copy reads the running VM\'s disks frozen by '+type+' (a backup job or snapshot) over SSH, and only the blocks written since the last copy.',action:''});
    if(win){f.push({severity:'info',code:'static-ip',message:'After the cutover the fix-up reads the old adapters\' static IP settings from Windows itself and puts them on the new Hyper-V adapters.',action:'Enter the guest administrator account once in the migration plan, or let the fix-up run from the Hyper-V host without one.'});}}
-  else{f.push({severity:'blocker',code:'agent-needed',message:type+'\'s API cannot read a running VM\'s disks without making images or exports on the platform, so this VM moves with the agent inside it.',action:'Install the agent with Replicate servers (Pick servers finds the VM by name) and replicate it to the new platform.'});}
+  else{f.push({severity:'blocker',code:'export-share',message:'HyperCore copies its VMs out only by exporting them to an SMB share, and no export share was given when the cluster was read.',action:'Read the cluster again with Export share filled in, or move the VM with the agent inside it (Replicate servers).'});}
   m.readiness=[{target:'hyperv',status:agentless?'ready':'blocked',generation:2,findings:f}];
  });
  return inv;
@@ -129,9 +129,9 @@ on('/api/vmware/kvmsource',function(q){
  begin('kvmread','connecting','Reading '+type+' at '+host+'.',[
   {at:1,log:ssh?'Connected to '+host+' over SSH with the host key you trusted. Reading with '+(platform==='proxmox'?'pvesh':'virsh')+'; nothing is changed.':'Signed in to '+host+' over HTTPS. Reading with GET and list requests only.'},
   {at:2,log:'Read 5 virtual machines with their disks, adapters, bridges and snapshots.'}],
-  function(){forward(host,'kvm');VM.inventory=kvmInventory(host,platform);V.server=host;V.account=d.user;V.summary=summarize(VM.inventory);V.inventorySerial++;
+  function(){forward(host,'kvm');VM.inventory=kvmInventory(host,platform,d.exportShare);V.server=host;V.account=d.user;V.summary=summarize(VM.inventory);V.inventorySerial++;
    VM.plan={schema:1,server:host,target:'hyperv',networks:[{source:'vmbr0 VLAN 20',sourceVlan:'20',targetName:'SET-vSwitch0',targetVlan:'20'}],storage:[],capacity:clone(D.plan.capacity),vms:VM.inventory.vms.map(function(v){return {id:v.id,name:v.name,wave:0,hold:false,exclude:false,notes:''};}),waves:[]};
-   conns();end('connected','Read '+VM.inventory.vms.length+' VM(s) from '+type+' at '+host+'.'+(ssh?'':' Its VMs move with the agent inside each VM (Replicate servers).'));});
+   conns();end('connected','Read '+VM.inventory.vms.length+' VM(s) from '+type+' at '+host+'.'+(platform==='hypercore'&&!d.exportShare?' Without an export share its VMs move with the agent inside each VM (Replicate servers).':''));});
  return J(202,{ok:true});
 });
 /* Any number of connections at once (rule 102): vCenters, ESXi hosts and
