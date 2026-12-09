@@ -2187,31 +2187,31 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await f.page.locator('#tabButtonDiscovery').getAttribute('aria-selected'),'true','View > Discovery opens the tab');
   // The icon toolbar: All jobs and servers comes before Migration plans, each button names itself in its tooltip and shows which tool is open.
   const tbIds=()=>f.page.locator('#tbTools [data-tb-tool]').evaluateAll(l=>l.map(b=>b.getAttribute('data-tb-tool')));
-  assert.deepEqual(await tbIds(),['servers','plans','wizard','replicate','environment','rollback'],'the usual toolbar starts with All jobs and servers');
+  assert.deepEqual(await tbIds(),['servers','wizard','replicate','environment','rollback'],'the usual toolbar starts with All jobs and servers');
   for(const sel of ['#tbTools [data-tb-tool]','#tbRefresh','#tbConsoles','#tbCustomize','#tbSettings']){for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('title'))&&(await b.getAttribute('aria-label')),sel+' has a tooltip and a name');assert.equal(await b.locator('svg').count(),1,sel+' shows its icon');}}
   assert.equal(await f.page.locator('#tbSettings svg path').count(),2,'Settings is a gear: its outline and its hub');
-  await f.page.locator('[data-tb-tool="plans"]').click();
+  await f.page.locator('[data-tb-tool="servers"]').click();await f.page.locator('.tool-pane.active [data-plans-mode="plans"]').click();
   assert(await f.page.locator('#tbContext [data-tb-for="mpNewButton"]').count(),'Migration plans puts its own actions on the toolbar');
-  await f.page.locator('[data-tb-tool="servers"]').click();assert.equal(await f.page.locator('[data-tb-tool="servers"]').getAttribute('aria-pressed'),'true');
+  await f.page.locator('.tool-pane.active [data-plans-mode="servers"]').click();assert.equal(await f.page.locator('[data-tb-tool="servers"]').getAttribute('aria-pressed'),'true');
   await f.page.waitForFunction(()=>!document.querySelector('#tbContext [data-tb-for="mpNewButton"]')&&!!document.querySelector('#tbContext [data-tb-for="asColumns"]'),null,{timeout:4000});
   await f.page.locator('#tbContext [data-tb-for="asColumns"]').click();await f.page.waitForSelector('#colsDialog[open]');await f.page.locator('#colsClose').click();
   // Customize: hide a tool, add another, move one, and the choice is remembered.
   await f.page.locator('#tbCustomize').click();await f.page.waitForSelector('#tbDialog[open]');
   await f.page.locator('[data-tb-choice="rollback"]').uncheck();await f.page.locator('[data-tb-choice="alerts"]').check();
   assert.equal(await f.page.locator('#tbList .tb-move, #tbList [data-tb-move]').count(),0,'no up and down arrows: tools are dragged by their grip');
-  await f.page.locator('[data-ro-handle="plans"]').focus();await f.page.keyboard.press('ArrowUp');
-  assert.deepEqual(await tbIds(),['plans','servers','wizard','replicate','environment','alerts'],'the toolbar follows the choices; the grip moves a tool with the arrow keys');
-  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.getAttribute('data-ro-handle')),'plans','the moved tool keeps the focus');
+  await f.page.locator('[data-ro-handle="wizard"]').focus();await f.page.keyboard.press('ArrowUp');
+  assert.deepEqual(await tbIds(),['wizard','servers','replicate','environment','alerts'],'the toolbar follows the choices; the grip moves a tool with the arrow keys');
+  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.getAttribute('data-ro-handle')),'wizard','the moved tool keeps the focus');
   // Drag a tool by its grip with the mouse: a line shows where it lands.
-  {const g=await f.page.locator('[data-ro-handle="wizard"]').boundingBox(),t=await f.page.locator('li[data-tb-item="plans"]').boundingBox();
+  {const g=await f.page.locator('[data-ro-handle="replicate"]').boundingBox(),t=await f.page.locator('li[data-tb-item="servers"]').boundingBox();
    await f.page.mouse.move(g.x+g.width/2,g.y+g.height/2);await f.page.mouse.down();await f.page.mouse.move(g.x+20,g.y+10,{steps:4});await f.page.mouse.move(t.x+40,t.y+4,{steps:10});for(const d of [1,2,3]){await f.page.mouse.move(t.x+40+d,t.y+4);await f.page.waitForTimeout(60);}
-   assert.equal(await f.page.locator('li[data-tb-item="plans"].ro-before').count(),1,'a drop line shows above the tool it lands before');
+   assert.equal(await f.page.locator('li[data-tb-item="servers"].ro-before').count(),1,'a drop line shows above the tool it lands before');
    await f.page.mouse.up();}
-  assert.deepEqual(await tbIds(),['wizard','plans','servers','replicate','environment','alerts'],'dragging a grip puts the tool where it was dropped');
+  assert.deepEqual(await tbIds(),['wizard','replicate','servers','environment','alerts'],'dragging a grip puts the tool where it was dropped');
   await f.page.locator('#tbShowContext').uncheck();await f.page.waitForFunction(()=>!document.querySelector('#tbContext button'),null,{timeout:3000});
   await f.page.locator('#tbClose').click();
   await f.page.locator('#tbCustomize').click();await f.page.locator('#tbReset').click();await f.page.locator('#tbClose').click();
-  assert.deepEqual(await tbIds(),['servers','plans','wizard','replicate','environment','rollback'],'Put back the usual toolbar');
+  assert.deepEqual(await tbIds(),['servers','wizard','replicate','environment','rollback'],'Put back the usual toolbar');
   await f.page.locator('[data-tb-tool="servers"]').click();
   assert.equal(await f.page.locator('.tool-item[data-tool="servers"]').getAttribute('aria-pressed'),'true','the toolbar opens All jobs and servers');
   assert.equal(await f.page.locator('#tbRefresh').isDisabled(),false,'Refresh works on a list that can load again');
