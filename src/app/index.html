@@ -7913,7 +7913,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     ff.fo={id:j.id,preview:null};var f=j.failover||{},more=[];
     if(f.shutdown){more.push('shuts '+ffShort(j.source)+' down');}if(f.takeAddress){more.push('gives this address to '+ffShort(ffTargetName(j))+': '+ipMaskText(f.address));}if(f.name==='alias'){more.push('makes '+ffShort(ffTargetName(j))+' answer to the old name');}if(f.name==='dns'){more.push('points the old name\'s DNS record at the new server');}
     byId('ffFoTitle').textContent='Fail over '+j.name;
-    byId('ffFoSay').textContent='A last copy is made from '+ffShort(j.source)+' while its shares are closed to users, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions'+(more.length?', and '+more.join(', '):'')+'. Undo puts everything back.';
+    byId('ffFoSay').textContent='Disconnect users from '+ffShort(j.source)+' and stop them writing to it first: the application does not close its shares, and changes made after the last copy stay there. A last copy is made, then '+ffShort(ffTargetName(j))+' shares the folders with the old names and permissions'+(more.length?', and '+more.join(', '):'')+'. Undo puts everything back.';
     byId('ffFoDown').checked=false;byId('ffFoPlan').textContent='';byId('ffFoConfirmBox').classList.add('hidden');byId('ffFoError').classList.add('hidden');byId('ffFoWhy').textContent='';byId('ffFoConfirm').value='';
     var tick=byId('ffFoConfirmTick');if(tick){tick.checked=false;}
     ffFoSync();actShow(byId('ffFoForm'),true);

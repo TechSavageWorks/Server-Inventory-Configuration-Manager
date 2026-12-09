@@ -11,7 +11,7 @@ var jobs=[{id:'fj-demo1',name:'FS01 to FS02 folders',customer:'',source:'FS01.co
 function view(j){var v=JSON.parse(JSON.stringify(j));v.state=j.failedOverAt?'failedover':(j.paused?'paused':'insync');v.sourceHeld=true;v.targetHeld=false;v.totalBytes=0;v.totalFiles=0;v.items.forEach(function(i){v.totalBytes+=i.bytes;v.totalFiles+=i.files;});return v;}
 function all(){return jobs.map(view);}
 function find(id){return jobs.filter(function(j){return j.id===id;})[0];}
-var steps=[['final','Last copy from FS01 with its shares closed to users'],['shares','Share the folders on FS02 with the old names and permissions'],['shutdown','Shut FS01 down'],['address','Give FS01\'s address 10.20.0.15 / 255.255.255.0 (/24) to FS02']];
+var steps=[['final','Last copy from FS01 (users disconnected first)'],['shares','Share the folders on FS02 with the old names and permissions'],['shutdown','Shut FS01 down'],['address','Give FS01\'s address 10.20.0.15 / 255.255.255.0 (/24) to FS02']];
 on('/api/filejobs',function(q){
  if(q.method==='GET'){return ok({jobs:all(),thisComputer:'ADMIN01'});}
  var d=q.data,j=find(d.id);
