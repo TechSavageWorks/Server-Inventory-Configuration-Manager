@@ -14677,14 +14677,29 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   // The receiving side of a disk, when this computer receives it (the
   // job and its receiver on one screen, rule 197).
-  function rpReceiverSide(target){
+  function rpReceiverSide(target,inUse){
     var r=(vmwareState()||{}).receiver,name=String(target||'').toLowerCase();
     if(!r||!r.running||!name){return null;}
-    var t=vmArr(r.transfers).filter(function(x){return x.state==='running'&&String(x.target||x.label||'').toLowerCase()===name;})[0];
+    var mine=vmArr(r.transfers).filter(function(x){return String(x.target||x.label||'').toLowerCase()===name;});
+    var t=mine.filter(function(x){return x.state==='running';})[0]||mine[0];
     if(!t){return null;}
-    var pct=t.chunks?Math.floor((t.done||0)*100/t.chunks):0,cmp=/^Rescanning/.test(t.label||'');
-    var line=el('div','vm-note rp-recv-side',(cmp?'Receiver here: comparing its copy, ':'Receiver here: writing pass '+(t.pass||1)+', ')+pct+'%'+(cmp?' ('+formatCount(t.done||0)+' of '+formatCount(t.chunks||0)+' chunks)':''));
-    line.setAttribute('data-rp-recv',name);return line;
+    var box=el('div','vm-note rp-recv-side');box.setAttribute('data-rp-recv',name);
+    if(t.state==='running'){
+      var pct=t.chunks?Math.floor((t.done||0)*100/t.chunks):0,cmp=/^Rescanning/.test(t.label||'');
+      box.appendChild(el('div','',(cmp?'Receiver here: comparing its copy, ':'Receiver here: writing pass '+(t.pass||1)+', ')+pct+'%'+(cmp?' ('+formatCount(t.done||0)+' of '+formatCount(t.chunks||0)+' chunks)':'')));
+    }
+    // What the copy really holds (rule 212), so nobody opens Properties
+    // to find out: the file's size here and the data its record holds,
+    // against what the old server has in use on that disk.
+    if(t.held!=null||t.fileSize){
+      var held=t.held||0,line='In the copy: '+formatBytesShort(held)+' of data';
+      if(inUse>0){line+=' of about '+formatBytesShort(inUse)+' in use on the old server ('+Math.min(100,Math.floor(held*100/inUse))+'%)';}
+      if(t.fileSize){line+='; copy file '+formatBytesShort(t.fileSize)+' on this computer';}
+      var h=el('div','',line);h.setAttribute('data-rp-held',name);
+      h.title='Data: chunks of the old disk the receiver has written that are not empty. Empty space is never written, so the copy file stays near the data in use, not the disk size.';
+      box.appendChild(h);
+    }
+    return box;
   }
   function renderRpDetails(){
     var j=rpJob(rpDetail.agent,rpDetail.id),a=rpAgent(rpDetail.agent);
@@ -14719,7 +14734,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       tr.appendChild(el('td','',d.source));tr.appendChild(el('td','',d.target));tr.appendChild(el('td','',d.size?formatBytesShort(d.size):''));
       var prog=el('td');if(d.chunks){var dp=byData?Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal)):Math.floor((d.done||0)*100/d.chunks);var bar=document.createElement('progress');bar.max=100;bar.value=dp;prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',dp+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked'+(byData?' of '+formatBytesShort(d.workTotal)+' in use':'')+', '+(d.written!=null?formatBytesShort(d.written)+' changed, ':'')+formatBytesShort(d.sent||0)+' sent'));}else{prog.textContent=d.error?'':'Not started';}
       if(d.error){prog.appendChild(el('div','vm-note xfer-error',d.error));}
-      var rx=rpReceiverSide(d.target);if(rx){prog.appendChild(rx);}
+      var rx=rpReceiverSide(d.target,d.workTotal||0);if(rx){prog.appendChild(rx);}
       tr.appendChild(prog);tr.appendChild(el('td','',speed));tr.appendChild(el('td','',left));tr.appendChild(el('td','',d.verified?'Yes':'No'));body.appendChild(tr);
     });
     var paused=st.state==='paused',done=st.state==='cut-over';

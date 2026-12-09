@@ -52,6 +52,12 @@ func replAgentUpdateWhy(row replAgentRow, console string) string {
 		if job.Status.State == replStateCutover {
 			return "a job is cutting over"
 		}
+		// Restarting the agent ends its running round and any shadow copy
+		// a drive copy reads through it, so the round starts again and the
+		// drive copy waits (James, 2026-12-09): update between rounds.
+		if job.Status.State == replStateSyncing {
+			return "a job is copying; it updates once the round ends"
+		}
 	}
 	return ""
 }
