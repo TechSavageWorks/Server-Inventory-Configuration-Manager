@@ -738,9 +738,12 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						tracked = append(replVolumeToDisk(info.Start, clusterSize, runs), vmCopyRange{Start: info.Start + info.Length - replTrackTail, Length: replTrackTail})
 						volume.track.LastCheck = state.Volumes[key].LastCheck
 						if resume {
-							// The pass's own check: it reads everything
-							// from where it stopped, so its check counts.
-							volume.check = true
+							// A resumed pass reads everything from where it
+							// stopped, a fresh starting point, but it cannot
+							// compare tracking with the part read before the
+							// stop. A tracking check that is due stays due,
+							// so the next whole pass checks (never drop it).
+							volume.check = now.Sub(volume.track.LastCheck) < replTrackCheckEvery
 							changed = append(changed, replResumeRanges(info.Start, info.Length, pass.Offset, tracked)...)
 						} else if now.Sub(volume.track.LastCheck) >= replTrackCheckEvery {
 							volume.check, volume.tracked = true, tracked
