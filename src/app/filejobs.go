@@ -1478,19 +1478,24 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 				return nil, nerr
 			}
 			item := cxDNSItem{Key: job.ID, VM: job.Source, Name: recordName, Zone: ffDNSZone(job), New: newIP}
-			item.Old = job.SourceAddress
+			// The address kept from the first try is used only while that
+			// failover attempt still holds changes or stopped part way: the
+			// A record may already point at the new server then. A new
+			// attempt reads the old server's address again.
+			held := ffFailoverHolds(job) || job.FailoverError != ""
+			if held {
+				item.Old = job.SourceAddress
+			}
 			if item.Old == "" {
 				if ips, lerr := r.lookup(job.Source); lerr == nil {
 					item.Old = ffFirstIPv4(ips, newIP)
 				}
-				if item.Old != "" {
-					r.mu.Lock()
-					if jj := r.findLocked(id); jj != nil && jj.SourceAddress == "" {
-						jj.SourceAddress = item.Old
-						r.saveLocked()
-					}
-					r.mu.Unlock()
+				r.mu.Lock()
+				if jj := r.findLocked(id); jj != nil && jj.SourceAddress != item.Old && (item.Old != "" || !held) {
+					jj.SourceAddress = item.Old
+					r.saveLocked()
 				}
+				r.mu.Unlock()
 			}
 			var previews []cxDNSPreview
 			var derr error
@@ -1789,16 +1794,56 @@ func (r *ffRunner) failoverShutdown(ctx context.Context, j ffJob, c ffCreds) (st
 }
 
 func (r *ffRunner) failoverAddress(ctx context.Context, j ffJob, c ffCreds) (string, error) {
-	answer, err := r.engine.Failover(ctx, j, "TakeAddress", map[string]any{"address": j.Failover.Address, "adapter": j.Failover.Adapter}, c)
+	addr := j.Failover.Address
+	claimed := false
+	r.mu.Lock()
+	if jj := r.findLocked(j.ID); jj != nil && jj.Undo != nil && jj.Undo.Address == addr {
+		claimed = true
+	}
+	r.mu.Unlock()
+	if !claimed {
+		// The claim is saved before the address is added, so an application
+		// or PowerShell that stops part way still leaves Undo a record of
+		// it. An address the new server had before is never claimed.
+		cur, err := r.engine.Failover(ctx, j, "ReadTarget", map[string]any{}, c)
+		if err != nil {
+			return "", fmt.Errorf("The new server's addresses could not be read: %v", err)
+		}
+		if ffHasAddress(cur, ffAddressHost(addr)) {
+			return "The new server already had it.", nil
+		}
+		r.undoChange(j.ID, func(u *ffUndo) { u.Address, u.Adapter = addr, j.Failover.Adapter })
+	}
+	answer, err := r.engine.Failover(ctx, j, "TakeAddress", map[string]any{"address": addr, "adapter": j.Failover.Adapter}, c)
 	if err != nil {
 		return "", err
 	}
 	adapter, _ := answer["adapter"].(string)
-	if added, _ := answer["added"].(bool); added {
-		r.undoChange(j.ID, func(u *ffUndo) { u.Address, u.Adapter = j.Failover.Address, adapter })
-		return "Added to " + adapter + ".", nil
+	if adapter != "" {
+		r.undoChange(j.ID, func(u *ffUndo) { u.Adapter = adapter })
 	}
-	return "The new server already had it.", nil
+	return "Added to " + adapter + ".", nil
+}
+
+// ffAddressHost is the address part of address/prefix.
+func ffAddressHost(addr string) string {
+	if i := strings.IndexByte(addr, '/'); i >= 0 {
+		return addr[:i]
+	}
+	return addr
+}
+
+// ffHasAddress reports whether a ReadTarget answer lists the address.
+func ffHasAddress(answer map[string]any, host string) bool {
+	list, _ := answer["addresses"].([]any)
+	for _, x := range list {
+		if m, ok := x.(map[string]any); ok {
+			if a, _ := m["address"].(string); a == host {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPreview) (string, error) {
@@ -1923,7 +1968,7 @@ func (r *ffRunner) runUndo(ctx context.Context, j ffJob, c ffCreds, u ffUndo, st
 		r.saveLocked()
 		return
 	}
-	job.FailedOverAt, job.FailoverError, job.Undo, job.UndoneAt = time.Time{}, "", nil, r.now()
+	job.FailedOverAt, job.FailoverError, job.Undo, job.UndoneAt, job.SourceAddress = time.Time{}, "", nil, r.now(), ""
 	for k := range job.Items {
 		job.Items[k].CreatedShare = false
 		for m := range job.Items[k].AlsoShares {

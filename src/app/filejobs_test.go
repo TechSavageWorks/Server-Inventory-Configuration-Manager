@@ -106,7 +106,11 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 		}
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
 	case "ReadTarget":
-		return map[string]any{"address": "10.0.20.12"}, nil
+		list := []any{map[string]any{"address": "10.0.20.12", "adapter": "Ethernet"}}
+		if f.hasAddress {
+			list = append(list, map[string]any{"address": "10.0.20.11", "adapter": "Ethernet"})
+		}
+		return map[string]any{"address": "10.0.20.12", "addresses": list}, nil
 	}
 	return map[string]any{}, nil
 }
@@ -286,7 +290,7 @@ func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
 	if v.State == "failedover" || v.Undo != nil || v.UndoneAt.IsZero() {
 		t.Fatalf("after undo: %+v", v)
 	}
-	want := []string{"Shutdown", "Probe", "TakeAddress", "AddAlias", "RemoveAlias", "ReleaseAddress", "Unshare"}
+	want := []string{"Shutdown", "Probe", "ReadTarget", "TakeAddress", "AddAlias", "RemoveAlias", "ReleaseAddress", "Unshare"}
 	if strings.Join(fake.calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("calls %v", fake.calls)
 	}
@@ -998,5 +1002,77 @@ func TestFileJobThisComputerByFullNameReservesTheSameDisks(t *testing.T) {
 	second.Items = []ffItem{{Path: `D:\New`, DestPath: `E:\Data\New`}}
 	if _, err := r.Save(second, nil, "FS02"); err == nil {
 		t.Fatal("this computer named by its full name must reserve the same destination folders")
+	}
+}
+
+// ffLostTake adds the address but loses TakeAddress's answer, as when the
+// application or PowerShell stops part way.
+type ffLostTake struct{ *ffFake }
+
+func (f ffLostTake) Failover(ctx context.Context, j ffJob, mode string, req map[string]any, c ffCreds) (map[string]any, error) {
+	if mode == "TakeAddress" {
+		f.mu.Lock()
+		f.calls = append(f.calls, mode)
+		f.hasAddress = true
+		f.mu.Unlock()
+		return nil, errors.New("the connection to the new server was lost")
+	}
+	return f.ffFake.Failover(ctx, j, mode, req, c)
+}
+
+func TestFileJobAddressClaimIsSavedBeforeItIsAdded(t *testing.T) {
+	fake := &ffFake{}
+	r := newFFRunner("", ffLostTake{fake})
+	job := ffTestJob()
+	job.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11/24", Name: "alias"}
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if u := r.View()[0].Undo; u == nil || u.Address != "10.0.20.11/24" {
+		t.Fatalf("the claim must survive a lost answer: %+v", u)
+	}
+	// An address the new server had before is never claimed.
+	fake2 := &ffFake{hasAddress: true}
+	r2 := newFFRunner("", fake2)
+	saved2, _ := r2.Save(job, nil, "ADMIN01")
+	_ = r2.RunSync(saved2.ID)
+	p2, _ := r2.Preview(saved2.ID, false)
+	done = make(chan struct{})
+	if err := r2.StartFailover(saved2.ID, p2.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if u := r2.View()[0].Undo; u != nil && u.Address != "" {
+		t.Fatalf("an address the new server already had must not be claimed: %+v", u)
+	}
+}
+
+func TestFileJobDNSReadsTheOldAddressAgainForANewAttempt(t *testing.T) {
+	fake := &ffFake{}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "dns", DNSServer: "dc01.example.com"}
+	answer := "10.0.20.11"
+	r.lookup = func(string) ([]string, error) { return []string{answer}, nil }
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	if _, err := r.Preview(saved.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	// Cancelled; the old server changed its address before the next try.
+	answer = "10.0.20.21"
+	if _, err := r.Preview(saved.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.View()[0].SourceAddress; got != "10.0.20.21" {
+		t.Fatalf("a new attempt must read the address again: %q", got)
 	}
 }
