@@ -90,3 +90,13 @@ func TestPairingANamesakeOnAnotherComputerAddsANewRecord(t *testing.T) {
 		t.Fatal("a name that does not resolve proves nothing")
 	}
 }
+
+func TestAgentIsNotUpdatedWhileAJobCopies(t *testing.T) {
+	row := replAgentRow{}
+	row.Live.Reachable, row.Live.Version = true, "3.5.30"
+	row.Live.Jobs = []replJobView{{}}
+	row.Live.Jobs[0].Status.State = replStateSyncing
+	if why := replAgentUpdateWhy(row, "3.5.40"); why == "" {
+		t.Fatal("an agent whose job is copying was offered for update")
+	}
+}

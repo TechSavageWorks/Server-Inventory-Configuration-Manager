@@ -244,6 +244,11 @@ type vmReceiverSession struct {
 	// operator can see who is connected; nothing secret is kept.
 	progress vmTransfer
 	meter    vmRateMeter
+	// Counted every vmReceiverHeldEvery by fillHeld.
+	heldAt   time.Time
+	heldFile int64
+	held     int64
+	covered  int
 	position vmRateMeter
 
 	// shown is the last snapshot, for Transfers while a long request (a
@@ -277,7 +282,54 @@ func (s *vmReceiverSession) snapshot(now time.Time) vmTransfer {
 		}
 	}
 	vmTransferFill(&t, s.meter.Rate(now), s.position.Rate(now))
+	s.fillHeld(&t, now)
 	return t
+}
+
+// vmReceiverHeldEvery is how often a session counts what its copy holds:
+// a 2 TB disk has half a million chunks, too many to count on every poll.
+const vmReceiverHeldEvery = 5 * time.Second
+
+// fillHeld adds the copy file's size and the data its record holds.
+// Caller holds s.mu.
+func (s *vmReceiverSession) fillHeld(t *vmTransfer, now time.Time) {
+	if now.Sub(s.heldAt) >= vmReceiverHeldEvery {
+		s.heldAt = now
+		s.heldFile, s.held, s.covered = 0, 0, 0
+		if st := s.sink.State(); st != nil {
+			s.held, s.covered = vmCopyHeld(st)
+			if st.Target != "" {
+				if info, err := os.Stat(st.Target); err == nil && info.Mode().IsRegular() {
+					s.heldFile = info.Size()
+				}
+			}
+		}
+	}
+	t.FileSize, t.Held, t.Covered = s.heldFile, s.held, s.covered
+}
+
+// vmCopyHeld returns the bytes of data a copy record holds (chunks with a
+// hash that are not empty) and how many chunks have any value at all.
+func vmCopyHeld(st *vmCopyState) (int64, int) {
+	var held int64
+	covered := 0
+	for i, h := range st.Hashes {
+		if h == "" {
+			continue
+		}
+		covered++
+		if h == vmCopyZeroHash {
+			continue
+		}
+		size := st.ChunkSize
+		if end := int64(i+1) * st.ChunkSize; end > st.Size && st.Size > 0 {
+			size -= end - st.Size
+		}
+		if size > 0 {
+			held += size
+		}
+	}
+	return held, covered
 }
 
 type vmReceiverOpen struct {
