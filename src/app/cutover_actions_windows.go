@@ -294,7 +294,15 @@ func (a *application) cxAttachRollback(hyperVID, name, file string) {
 }
 
 // RestoreDNS puts back what a cutover's DNS changes did (rollback.go).
-func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(string)) (int, error) {
+func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(string)) (count int, err error) {
+	// A replication job's DNS change the application stopped during leaves
+	// its record without results; settle it against the DNS server first,
+	// or nothing would be put back.
+	release, err := o.a.jdSettleRecord(rec.DNSRecord)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { release(err == nil) }()
 	data, err := os.ReadFile(rec.DNSRecord)
 	if err != nil {
 		return 0, err
@@ -308,7 +316,6 @@ func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(s
 		return 0, nil
 	}
 	applied, err := o.a.cxApplyChanges(record.Server, undo)
-	count := 0
 	for _, c := range applied {
 		if c.State == "done" {
 			count++
