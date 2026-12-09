@@ -15,6 +15,7 @@ package main
 // the log file.
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -196,6 +197,16 @@ func runVMReceiverCommand(args []string) int {
 			return fail(err)
 		}
 	}
+	// Media a migration plan made for this VM carries its identity and the
+	// plan computer's addresses on a second CD: the plan pins that
+	// certificate and already knows the code, so nothing is typed.
+	pairing := (*vmPairingFile)(nil)
+	if identity, file, path, err := vmLoadPairingFrom(vmCDDriveRoots(), os.ReadFile); identity != nil {
+		config.Identity, pairing = identity, file
+		fmt.Fprintf(out, "Paired with a migration plan by %s.\n", path)
+	} else if err != nil {
+		fmt.Fprintf(out, "A pairing disc was found but could not be read (%v); showing a new code instead.\n", err)
+	}
 	logFile := (*os.File)(nil)
 	if *records != "" {
 		if err := os.MkdirAll(*records, 0700); err == nil {
@@ -216,6 +227,27 @@ func runVMReceiverCommand(args []string) int {
 	for number := range overwrite {
 		log(fmt.Sprintf("Disk %d may be overwritten: anything on it is destroyed by the first copy.", number))
 	}
+	if pairing != nil {
+		helloCtx, stopHello := context.WithCancel(context.Background())
+		defer stopHello()
+		go vmSayHello(helloCtx, pairing.Consoles, receiver.Thumbprint(), receiver.Port())
+		fmt.Fprintln(out)
+		fmt.Fprintf(out, "This receiver belongs to the migration plan that made this VM (%s). The plan connects by itself; nothing needs typing here.\n", vmCleanLabel(pairing.Name, 64))
+		for _, address := range vmLocalAddresses() {
+			fmt.Fprintf(out, "  Receiver address:  %s:%d\n", address, receiver.Port())
+		}
+		fmt.Fprintf(out, "  Thumbprint:        %s\n", receiver.Thumbprint())
+		fmt.Fprintf(out, "Allow TCP port %d through this computer's firewall. Press Ctrl+C to stop; copy records are kept so the next receiver resumes.\n", receiver.Port())
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+		<-stop
+		log("Stopping the receiver.")
+		receiver.Stop()
+		if logFile != nil {
+			logFile.Close()
+		}
+		return 0
+	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Enter these in the sender:")
 	for _, address := range vmLocalAddresses() {
@@ -234,4 +266,24 @@ func runVMReceiverCommand(args []string) int {
 		logFile.Close()
 	}
 	return 0
+}
+
+// vmCDDriveRoots lists this computer's CD and DVD drives ("D:\\").
+func vmCDDriveRoots() []string {
+	roots := []string{}
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return roots
+	}
+	for i := 0; i < 26; i++ {
+		if mask&(1<<uint(i)) == 0 {
+			continue
+		}
+		root := string(rune('A'+i)) + `:\`
+		path, err := windows.UTF16PtrFromString(root)
+		if err == nil && windows.GetDriveType(path) == windows.DRIVE_CDROM {
+			roots = append(roots, root)
+		}
+	}
+	return roots
 }

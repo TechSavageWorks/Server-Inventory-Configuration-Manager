@@ -2,7 +2,7 @@
 
 package main
 
-// /api/repl/reverse: Protect in reverse and fail back (AGENTS.md rule 215).
+// /api/repl/reverse: Protect in reverse and fail back (AGENTS.md rule 224).
 // Rules live in repl_reverse.go; this file runs them through the console's
 // agent client, the receiver media builder and receiver discovery.
 

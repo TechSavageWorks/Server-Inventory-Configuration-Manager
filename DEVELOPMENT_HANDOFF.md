@@ -1,6 +1,13 @@
 ## Protect in reverse and fail back (gap item 6, not yet released)
 
-A cut-over Replicate servers job offers Protect in reverse (rule 215): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+## One to many and chained replication (rule 221, not yet released)
+
+A replication job sends each round to up to 4 more receivers from the same snapshot (`repl_fanout.go`); a target that missed a round compares every chunk next time. Any receiver can pass its finished copies on to the next one (A to B to C, `vmreceiver_forward.go`), sending only the chunks that round changed while the sender waits. The job editor's **More targets and chains** and the details' **Other targets** show them. Tests: `repl_fanout_test.go` and the workspace check "one job sends each round to more targets". Not field-validated: chains across a WAN and a pass on of a very large first copy.
+
+## Release preparation for 3.5.41
+
+Live Scale move: every manual agent update restarted C:'s full read from 0%. Rounds that read a disk in full now keep a pass record and resume from the offset the receiver confirmed (rule 213, `repl_resume.go`); a manual Update agent waits for the round; D:'s VSS 0x80042308 is retried by drive letter and with Microsoft's provider; Network now uses GetIfEntry2 where GetIfEntry2Ex is missing. Tests: `repl_resume_test.go` (a real receiver stopped part way, then resumed with only the rest read), `TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound`. Not field-validated on a real agent.
 
 ## Release preparation for 3.5.40
 

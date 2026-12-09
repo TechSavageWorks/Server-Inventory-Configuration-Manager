@@ -418,6 +418,7 @@ async function fixture(browser,old=false){
    if(action==='target/upload'){Object.assign(v,{running:true,action:'upload',status:'uploading'});send(202,{ok:true});return;}
    if(action==='target/create'){Object.assign(v,{running:true,action:'target-create',status:'creating'});send(202,{ok:true});return;}
    if(action==='target/receiver'){v.target.receivers={[data.vmId]:{link:{address:data.address,thumbprint:data.thumbprint},disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400}],mapping:['disk-0']}};v.target.serial++;send(200,{ok:true});return;}
+   if(action==='target/batch'){v.target.batch={action:data.action,running:true,items:(data.vmIds||[]).map((id,i)=>({vmId:id,vm:id,state:i===0?'running':'waiting',step:i===0?'Creating the VM':''}))};v.target.serial++;Object.assign(v,{running:true,action:'target-batch',status:'moving'});send(202,{ok:true});return;}
    if(action==='target/move'){Object.assign(v,{running:true,action:'move',status:'moving'});send(202,{ok:true});return;}
    if(action==='receiver/pair'){(v.receiver.pairRequests||[]).splice(0);send(200,{ok:true});return;}
    if(action==='receiver'&&data.action==='close-other'){if(data.pid!==4321){send(409,{ok:false,error:'wrong process'});return;}v.receiverHeld=false;send(200,{ok:true});return;}
@@ -455,8 +456,9 @@ async function fixture(browser,old=false){
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
    if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
-    if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,pairs:[{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
-    if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs[1].dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
+    if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='system'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.method==='files'&&V.sysAuto!=='files'){send(400,{error:'This computer has no Windows Recovery image to start for the swap.'});return;}const m=data.method||V.sysAuto||'vhdx';V.plan.systemMethod=m;V.plan.systemSet=!!data.method;V.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':'Copied as files and swapped in at the restart.';V.plan.pairs[0].dest=m==='files'?'C:\\Moved server\\C\\':'';send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs.find(p=>p.letter==="E").dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
     if(data.action==='bind'||data.action==='options'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.action==='bind'){V.plan.agent=data.agent;V.plan.job=data.job;}if(data.shutdown!==undefined){V.plan.shutdown=data.shutdown;}if(data.restart!==undefined){V.plan.restart=data.restart;}send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='final'){if(data.confirm!=='OLDSRV'){send(400,{error:'Type OLDSRV.'});return;}V.plan.pairs.forEach(x=>{x.state='done';x.finalOk=true;x.lastPass='2026-12-08T16:00:00Z';x.lastFinal=true;});send(200,{ok:true});return;}
     send(200,{ok:true});return;}
@@ -470,7 +472,7 @@ async function fixture(browser,old=false){
    if(action==='push'){Object.assign(repl,{pushing:true,pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
    if(action==='agent'&&data.action==='disks'){send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
-   if(action==='job'&&data.action==='save'){const now=new Date();const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint}}),status:{state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
+   if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
    send(200,{ok:true});return;
   }
@@ -5343,7 +5345,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpInterval').selectOption('5');await f.page.locator('#rpLimit').fill('100');await f.page.locator('#rpBusinessLimit').fill('20');await f.page.locator('#rpBusinessStart').fill('8');await f.page.locator('#rpBusinessEnd').fill('18');
   await f.page.locator('#rpServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#rpJobSave').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails')&&document.querySelector('#rpEditor').classList.contains('hidden'));
-  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').map(c=>c.body),[{agent:'ag1',action:'save',spec:{id:'',name:'APP01',disks:[{source:'0',target:'disk-0'},{source:'1',target:'disk-1'}],receiver:{address:'198.51.100.9:44380',alternates:['10.10.100.11:44380'],thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',code:'K7QMZ-2RT4X-9WBNP-H3VDA'},intervalMinutes:5,rpoMinutes:15,compress:true,compressLevel:'',throttle:{limitMbps:100,businessMbps:20,businessStart:8,businessEnd:18},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,fullReadAtCutover:false,rescanFirst:false,allowLive:false,space:{reservePercent:10,reserveGB:20}}}]);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').map(c=>c.body),[{agent:'ag1',action:'save',spec:{id:'',name:'APP01',disks:[{source:'0',target:'disk-0'},{source:'1',target:'disk-1'}],receiver:{address:'198.51.100.9:44380',alternates:['10.10.100.11:44380'],thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',code:'K7QMZ-2RT4X-9WBNP-H3VDA'},intervalMinutes:5,rpoMinutes:15,compress:true,compressLevel:'',throttle:{limitMbps:100,businessMbps:20,businessStart:8,businessEnd:18},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,fullReadAtCutover:false,rescanFirst:false,allowLive:false,space:{reservePercent:10,reserveGB:20},also:[]}}]);
   assert(await f.page.locator('#rpEditor').isHidden());assert.equal(await f.page.locator('#rpRecvCode').inputValue(),'','the pairing code is cleared');
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Every 5 minutes'));
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
@@ -5739,10 +5741,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('#nwStepper .wz-stepper-item').count(),3,'a hand-off ends at How');
   assert.equal(await f.page.locator('.nw-queue tbody tr').count(),1,'each chosen VM is listed with where it stands');assert((await f.page.locator('.nw-queue').textContent()).includes('Not created yet'));
-  assert.equal(await f.page.locator('.nw-steps li').count(),5,'the steps of this way are listed');
+  assert.equal(await f.page.locator('.nw-steps li').count(),4,'the steps of this way are listed');
+  assert(!(await f.page.locator('.nw-steps').textContent()).includes('Type the address'),'nothing is typed from the new VM\'s console');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Move VMs');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-tool="movevms"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('#vmTargetSelect').inputValue(),'proxmox','the target comes along');
   assert(await f.page.locator('#vmDetail').isVisible(),'the VM opens in Move VMs');
+ }finally{await f.close();}});
+ await check('New migration: many VMs to Proxmox are created and paired by themselves in one batch, then copied and cut over together',async()=>{const f=await fixture(browser);try{
+  f.state.ui={schema:1,confirmStyle:'tick'};f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  f.vm.inventory.vms.push(vmFixtureVM('APP02',{}));
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,
+   target:{platform:'proxmox',server:'pve1.example.com',user:'migrate@pve!move',node:'pve1',connected:true,iso:'local:iso/receiver.iso',inventory:{platform:'proxmox',nodes:[{id:'pve1',name:'pve1'}],storages:[{id:'local-lvm',name:'local-lvm'}],networks:[{id:'vmbr0',name:'vmbr0'},{id:'vmbr1',name:'vmbr1'}]},created:{},receivers:{},serial:1}});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
+  await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-app02"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="proxmox"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwTbCreate').waitFor();
+  assert.equal(await f.page.locator('#nwTbCreate').textContent(),'Create and pair (2)\u2026');assert(!(await f.page.locator('#nwTbCreate').isDisabled()));
+  assert(await f.page.locator('#nwTbCopy').isDisabled(),'nothing to copy before the VMs exist');
+  await f.page.locator('#nwTbSettings summary').click();await f.page.locator('#nwTbStorage').selectOption('local-lvm');
+  await f.page.locator('[data-nw-tb-net]').first().selectOption('vmbr1');
+  await f.page.locator('#nwTbCreate').click();await f.page.locator('#migrateConfirmTick').check();await f.page.locator('#migrateConfirmButton').click();
+  await f.page.locator('#migrateDialog').waitFor({state:'hidden'});
+  const call=vmwareCalls(f,'target/batch').pop();assert(call,'the batch was posted');
+  assert.deepEqual(call.body.vmIds.sort(),['vm-app01','vm-app02']);assert.equal(call.body.action,'create');assert.equal(call.body.confirm,'2');
+  assert.equal(call.body.template.storage,'local-lvm');assert.equal(Object.values(call.body.networkMap)[0].network,'vmbr1','each VMware network goes where it was chosen');
+  await f.page.waitForSelector('#nwTbRows [data-dp-work]',{timeout:15000});
+  assert((await f.page.locator('#nwTbRows').textContent()).includes('Creating the VM'),'the running VM shows its step in its row');
+  assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
  await check('New migration: from an admin computer, connect to a remote Hyper-V cluster inside Where, pick a node and Cluster Shared Volume, and start a migration plan that runs against it',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.plan.networks[0].targetName='VM-Servers';f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
@@ -6459,6 +6484,40 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#mpProfileExport').click();await f.page.waitForFunction(()=>/Saved Branch office as/.test(document.querySelector('#mpProfileStatus').textContent),null,{timeout:15000});
   const exp=f.profileCalls.find(c=>c.body.action==='export');assert.equal(exp.body.name,'Branch office');assert(!JSON.stringify(f.profileCalls).toLowerCase().includes('password'));
  }finally{await f.close();}});
+ await check('Replicate servers: one job sends each round to more targets, and a receiver passes its copies on (one to many and chains)',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'replicate');
+  Object.assign(f.repl,{pushing:false,serial:1,agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:true,version:'3.5.41',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await f.page.waitForFunction(()=>document.querySelector('#rpAgents').textContent.includes('APP01'));
+  await f.page.locator('[data-rp-new="ag1"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  assert.equal(await f.page.locator('#rpFanout').getAttribute('open'),null,'the options start folded');
+  await f.page.locator('#rpRecvAddress').fill('192.0.2.50');await f.page.locator('#rpRecvThumbprint').fill('3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E');await f.page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
+  await f.page.locator('#rpFanout > summary').click();
+  const then=f.page.locator('#rpThenBox');
+  await then.locator('[data-rl="address"]').fill('198.51.100.30:44380');await then.locator('[data-rl="thumbprint"]').fill('A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90');await then.locator('[data-rl="code"]').fill('ABCDE-FGHJK-LMNPQ-RSTUV');
+  await f.page.locator('#rpAlsoAdd').click();
+  const card=f.page.locator('[data-rp-also]').first();
+  await card.locator('[data-rp-also-name]').fill('DR site');
+  await card.locator('[data-rl="address"]').first().fill('203.0.113.20:44380');await card.locator('[data-rl="thumbprint"]').first().fill('0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0');await card.locator('[data-rl="code"]').first().fill('WXYZ2-34567-89ABC-DEFGH');
+  assert.equal(await f.page.locator('#rpFanoutCount').textContent(),'(1 more target, 1 passed on)');
+  await f.page.locator('#rpJobSave').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails')&&document.querySelector('#rpEditor').classList.contains('hidden'));
+  const body=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;
+  assert.deepEqual(body.spec.receiver.then,{address:'198.51.100.30:44380',alternates:[],thumbprint:'A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90',code:'ABCDE-FGHJK-LMNPQ-RSTUV'});
+  assert.deepEqual(body.spec.also,[{id:'',name:'DR site',receiver:{address:'203.0.113.20:44380',alternates:[],thumbprint:'0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0',code:'WXYZ2-34567-89ABC-DEFGH'}}]);
+  await f.page.waitForFunction(()=>!document.querySelector('#rpAlsoBox').classList.contains('hidden'));
+  const rows=await f.page.locator('#rpAlsoRows').textContent();assert(rows.includes('DR site')&&rows.includes('In sync')&&rows.includes('Keeps them'),rows);
+  assert((await f.page.locator('#rpDetailsDisks').textContent()).includes('Next receiver: Passed on'),'the job shows that the main receiver passed its copy on');
+  assert(!(await f.page.locator('#rpDetailsStatus').textContent()).includes('older'),'a current agent keeps every target');
+  // Change: the targets come back without their codes; a fifth target is refused with why.
+  await viaTask(f,'#rpEdit');await f.page.waitForFunction(()=>!document.querySelector('#rpEditor').classList.contains('hidden'));
+  assert.notEqual(await f.page.locator('#rpFanout').getAttribute('open'),null,'a job with more targets opens them');
+  assert.equal(await f.page.locator('[data-rp-also-name]').first().inputValue(),'DR site');assert.equal(await f.page.locator('[data-rp-also] [data-rl="code"]').first().inputValue(),'','codes are never shown');
+  assert.equal(await f.page.locator('#rpThenBox [data-rl="address"]').inputValue(),'198.51.100.30:44380');
+  for(let i=0;i<3;i++){await f.page.locator('#rpAlsoAdd').click();}
+  assert(await f.page.locator('#rpAlsoAdd').isDisabled());assert((await f.page.locator('#rpAlsoWhy').textContent()).includes('at most 4'));
+  await f.page.locator('[data-rp-also-remove]').last().click();assert(await f.page.locator('#rpAlsoAdd').isEnabled());
+  await f.page.locator('#rpJobCancel').click();
+}finally{await f.close();}});
  await check('Compression levels: Replicate servers, Send and New migration offer Fast, Normal and Best, off when compression is off',async()=>{const f=await fixture(browser);try{
   await goTool(f,'replicate');
   const levels=await f.page.locator('#rpCompressLevel option').evaluateAll(n=>n.map(o=>o.value));assert.deepEqual(levels,['','normal','best']);
@@ -7651,14 +7710,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'replicate');await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
   assert(await f.page.locator('[data-rp-disk="0"]').isChecked());assert(await f.page.locator('[data-rp-disk="1"]').isChecked(),'every disk is ticked');
-  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'vhdx');assert.equal(await f.page.locator('[data-rp-how="1"]').inputValue(),'files','data disks go as files to a running target');
-  assert(await f.page.evaluate(()=>document.querySelector('[data-rp-how="0"] option[value="files"]').disabled),'the disk Windows starts from is always a copy');
+  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'auto','the application chooses how the system disk comes over');assert.equal(await f.page.locator('[data-rp-how="1"]').inputValue(),'files','data disks go as files to a running target');
+  assert.deepEqual(await f.page.locator('[data-rp-how="0"] option').evaluateAll(n=>n.map(o=>o.value)),['auto','vhdx','sysfiles'],'the system disk offers Choose for me, a copy or its files');
   assert(await f.page.locator('#rpLocalFolder').isHidden(),'a computer that is not a Hyper-V host picks its own receive folder');assert((await f.page.locator('#rpLocalNote').textContent()).startsWith('The copies are kept in D:\\Received'));
   assert(await f.page.locator('#vsBlock').isVisible());assert.equal(await f.page.locator('#vsSource').inputValue(),'OLDSRV');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Read the old server'));
   await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop().body.agent,'ag1');
   assert(await f.page.locator('[data-vs-dest="D"] option[value="C:\\\\"]').isDisabled(),'the volume holding Windows is never offered');
+  await f.page.waitForFunction(()=>/Choose for me: a copy of the disk/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent)&&/no Windows Recovery image/.test(document.querySelector('[data-rp-sys-why]').textContent),null,{timeout:10000});
+  assert.match(await f.page.locator('[data-vs-system="C"]').textContent(),/A copy of the disk/);assert.equal(await f.page.locator('[data-vs-dest="C"]').count(),0,'the system drive has no volume to pick');
   await f.page.locator('[data-vs-dest="E"]').selectOption('disk:3');await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);await f.page.locator('#migrateConfirmInput').fill('Disk 3');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>/Volumes/.test(document.querySelector('[data-vs-dest="E"]').value),null,{timeout:10000});
   const cr=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='create').pop().body;assert.equal(cr.disk,3);assert.equal(cr.letter,'E');
@@ -7668,10 +7729,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const bind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop().body;assert.equal(bind.agent,'ag1');assert.equal(bind.job,'a1b2c3d4e5f60718');
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveBox').classList.contains('hidden')&&document.querySelector('#rpLiveDrives').textContent.includes('Archive'),null,{timeout:15000});
   // A drive being copied shows what is there of its used data, the speed and the time left, read from this computer's volume.
-  Object.assign(f.volsync.plan.pairs[1],{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
+  Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
   await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');return n&&/176 GB of 3\.0 TB copied, 100 MB\/s, about \d+ h/.test(n.textContent);},null,{timeout:15000});
   assert(!(await f.page.locator('#rpLiveDrives').textContent()).includes('starts again by itself'),'a copy that is running hides the restart note');
-  Object.assign(f.volsync.plan.pairs[1],{state:'',rate:0,note:''});
+  Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'',rate:0,note:''});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutLive').isVisible());assert(await f.page.locator('#rpCutShutdown').isChecked());assert(await f.page.locator('#rpSchedule').isHidden(),'a live move cuts over from here, not on a schedule');
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
@@ -7680,6 +7741,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>window.__x||true);await f.page.waitForTimeout(800);
   const opts=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();assert(opts,'options are saved before the cutover');assert.equal(opts.body.shutdown,true);assert.equal(opts.body.restart,true);
   const cut=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover');assert.equal(cut.length,1);assert(f.replCalls.indexOf(opts)<f.replCalls.indexOf(cut[0]));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('The system drive can come over as files swapped in at the restart: Choose for me picks it when this computer can, and the job then sends no block copy',async()=>{const f=await fixture(browser);try{
+  f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'C:\\Received',defaultFolder:'C:\\Received',port:44380,addresses:['192.0.2.41']};f.volsync.sysAuto='files';
+  f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  await goTool(f,'replicate');await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page.locator('[data-rp-new="ag1"]').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  await f.page.locator('#vsRead').click();await f.page.waitForFunction(()=>/Choose for me: its files/.test(document.querySelector('[data-rp-how="0"] option[value="auto"]').textContent),null,{timeout:10000});
+  assert(await f.page.locator('[data-rp-target="0"]').isHidden(),'files need no copy name');assert.match(await f.page.locator('[data-vs-system="C"]').textContent(),/Staged in C:\\Moved server\\C\\, swapped in at the restart/);
+  await f.page.locator('[data-rp-how="0"]').selectOption('vhdx');await f.page.waitForFunction(()=>!document.querySelector('[data-rp-target="0"]').classList.contains('hidden'));
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='system').pop().body.method,'vhdx');
+  await f.page.locator('[data-rp-how="0"]').selectOption('sysfiles');await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="0"]').classList.contains('hidden'));
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='system').pop().body.method,'files');
+  await f.page.locator('[data-vs-dest="E"]').selectOption('X:\\').catch(()=>{});
+  await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
+  const saved=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;assert.deepEqual(saved.spec.disks,[],'every drive goes as files');assert.equal(saved.spec.filesOnly,true);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replication summary tiles are buttons: each filters the servers and jobs it counts, shows the reason and next step, and the same tile or Show all clears it',async()=>{const f=await fixture(browser);try{

@@ -1,6 +1,6 @@
 package main
 
-// Protect in reverse and fail back (AGENTS.md rule 215). After an agent job
+// Protect in reverse and fail back (AGENTS.md rule 224). After an agent job
 // is cut over, the new machine runs the same agent (it travelled on the
 // copied disks). Protecting in reverse replicates the new machine back onto
 // the original server's own disks, sending only what differs, and failing
