@@ -113,6 +113,7 @@ async function fixture(browser,old=false){
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
  const hvperf={view:null,calls:[],account:''};
  const backups={view:null,calls:[],reject:{}};
+ const filejobs={jobs:[],calls:[],reject:{}};
  const hostArchive={records:[],full:{},calls:[]};
  const dx={view:{sources:[],serial:1},calls:[],results:{},offers:{},changes:{},preview:null};
  const rd={view:{servers:[],atOnce:2,account:'',serial:1},calls:[],directory:{domain:'example.com',computers:[{name:'FS01',dns:'fs01.example.com',os:'Windows Server 2022 Standard',lastLogon:'2026-11-30T10:00:00Z'},{name:'APP02',dns:'app02.example.com',os:'Windows Server 2019 Standard',lastLogon:'2026-11-29T10:00:00Z'}]}};
@@ -362,6 +363,16 @@ async function fixture(browser,old=false){
    if(data.action==='delete'){const r=hostArchive.records.find(x=>x.key===data.key);if(!r||String(data.confirm).toLowerCase()!==r.name.toLowerCase()){send(400,{ok:false,error:'Confirm deleting the record first.'});return;}hostArchive.records=hostArchive.records.filter(x=>x.key!==data.key);}
    send(200,{ok:true,records:hostArchive.records,serial:2});return;
   }
+  if(url.pathname==='/api/filejobs'){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};filejobs.calls.push({method:req.method,body:data});
+   if(req.method==='GET'){send(200,{ok:true,jobs:filejobs.jobs,thisComputer:'ADMIN01'});return;}
+   if(filejobs.reject[data.action]){send(400,{ok:false,error:filejobs.reject[data.action]});return;}
+   const j=filejobs.jobs.find(x=>x.id===data.id);
+   if(data.action==='discover'){send(200,{ok:true,shares:[{name:'Projects',path:'D:\\Shares\\Projects',description:'Project files'},{name:'NETLOGON',path:'C:\\Windows\\SYSVOL\\scripts',system:true}]});return;}
+   if(data.action==='save'){const job=Object.assign({},data.job,{id:data.job.id||'fj-new',state:'new',items:data.job.items,steps:[]});filejobs.jobs=filejobs.jobs.filter(x=>x.id!==job.id).concat([job]);send(200,{ok:true,id:job.id,jobs:filejobs.jobs});return;}
+   if(data.action==='failoverPreview'){send(200,{ok:true,jobs:filejobs.jobs,preview:{sourceDown:!!data.sourceDown,steps:[{id:'final',title:'Last copy from FS01',state:'todo'},{id:'shares',title:'Share the folders on FS02',state:'todo'}],dns:[{op:'Replace',type:'A',zone:'corp.example.com',name:'fs01',state:'10.0.0.15',data:'10.0.0.16'}],hash:'h-fo',confirm:'FS01',notes:['Last copied 4 minutes ago.']}});return;}
+   if(data.action==='failover'&&j){j.state='failedover';j.failedOverAt='2026-12-09T10:00:00Z';j.undo=true;j.stepsKind='failover';j.steps=[{id:'final',title:'Last copy from FS01',state:'done'},{id:'shares',title:'Share the folders on FS02',state:'done'}];}
+   if(data.action==='undo'&&j){j.state='insync';j.failedOverAt='';j.undo=false;}
+   send(200,{ok:true,jobs:filejobs.jobs});return;}
   if(url.pathname.startsWith('/api/backups')){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};backups.calls.push({method:req.method,path:url.pathname,body:data});
    if(req.method==='POST'&&backups.reject[url.pathname]){send(400,{ok:false,error:backups.reject[url.pathname]});return;}
    if(url.pathname==='/api/backups/fix'&&!data.hash){const v=backups.view;const row=v&&v.coverage.find(r=>r.vm.key===data.key);const x=row&&row.fixes.find(z=>z.planId===data.planId);if(!x){send(409,{ok:false,error:'That fix is no longer offered.'});return;}send(200,{ok:true,preview:{title:'Add '+x.resourceName+' to '+x.planName,steps:['Apply the Acronis plan '+x.planName+' to the resource '+x.resourceName+'.'],hash:'h-'+data.key,expected:x.resourceName,key:data.key,planId:x.planId,resourceId:x.resourceId}});return;}
@@ -623,7 +634,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
- return {volsync,startPane,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+ return {filejobs,volsync,startPane,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -6979,6 +6990,56 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#bkRmmPath').fill('C:\\Exports\\devices.csv');await f.page.locator('#bkRmmImport').click();
   for(let i=0;i<50&&!f.backups.calls.find(c=>c.path==='/api/backups/rmm');i++){await f.page.waitForTimeout(50);}assert.equal(f.backups.calls.find(c=>c.path==='/api/backups/rmm').body.path,'C:\\Exports\\devices.csv');
   await layoutAt(f,'Backups and identity');
+ }finally{await f.close();}});
+
+ await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  await goTool(f,'files');
+  await p.waitForSelector('#ffEmpty .empty-state, #ffEmpty button');
+  // New job: the old server, this computer as the new one, then the shares read from it.
+  await p.locator('#ffNew').click();await p.waitForSelector('#ffWizard[open]');
+  assert(await p.locator('#ffNext').isDisabled(),'Next waits for the old server');
+  await p.locator('#ffWzSource').fill('FS01.corp.example.com');
+  await p.locator('#ffNext').click();
+  await p.waitForSelector('[data-ff-pick]');
+  assert.equal(await p.locator('[data-ff-pick]:checked').count(),0,'nothing is ticked for the operator');
+  assert(await p.locator('#ffNext').isDisabled());
+  await p.locator('[data-ff-pick]').first().check();
+  await p.locator('#ffNext').click();
+  await p.locator('#ffWzRoot').fill('E:\\Shares');
+  await p.waitForFunction(()=>{const i=document.querySelector('[data-ff-dest="path"]');return i&&i.value==='E:\\Shares\\Projects';});
+  assert.equal(await p.locator('[data-ff-dest="name"]').inputValue(),'Projects','the share keeps its name');
+  await p.locator('#ffNext').click();
+  await p.locator('#ffWzTake').check();
+  await p.locator('#ffWzAddress').fill('10.0.0.15 255.255.255.0');
+  await p.locator('#ffNext').click();
+  assert(/E:\\Shares\\Projects/.test(await p.locator('#ffStep').textContent()));
+  await p.locator('#ffNext').click();
+  await p.waitForFunction(()=>!document.querySelector('#ffWizard').open);
+  const save=f.filejobs.calls.find(c=>c.body&&c.body.action==='save').body;
+  assert.equal(save.job.source,'FS01.corp.example.com');assert.equal(save.job.target,'');assert.equal(save.job.items.length,1);
+  assert.equal(save.job.items[0].destPath,'E:\\Shares\\Projects');assert.equal(save.job.failover.address,'10.0.0.15/24','the mask is saved as a prefix');
+  assert(f.filejobs.calls.some(c=>c.body&&c.body.action==='sync'),'a new job starts copying');
+  // One line per job, details in the pane.
+  const j=f.filejobs.jobs[0];Object.assign(j,{name:'FS01 to here',state:'insync',lastSync:'2026-12-09T09:56:00Z',nextSync:'2026-12-09T10:11:00Z',minutes:15,totalBytes:4294967296,totalFiles:1200,sourceUser:'',items:[Object.assign(j.items[0],{synced:true,status:'done',files:1200,bytes:4294967296})]});
+  await p.locator('#ffRefresh').click();
+  await p.waitForSelector('tr[data-ff-job="fj-new"][data-ff-state="insync"]');
+  assert((await p.locator('tr[data-ff-job="fj-new"]').boundingBox()).height<=44,'a job is one line');
+  assert(/E:\\Shares\\Projects/.test(await p.locator('#ffPane').textContent()));
+  // Fail over: preview first, then the confirmation, then the hash goes back.
+  await viaTask(f,'#ffPane [data-ff-act="failover"]');
+  await p.waitForSelector('#ffFoForm[open]');
+  assert(await p.locator('#ffFoGo').isDisabled(),'nothing runs before the preview');
+  await p.locator('#ffFoPreview').click();
+  await p.waitForSelector('[data-ff-pstep="shares"]');
+  assert(/10\.0\.0\.16/.test(await p.locator('#ffFoPlan').textContent()),'the DNS change is shown');
+  await p.locator('#ffFoConfirm').fill('FS01');
+  await p.locator('#ffFoGo').click();
+  await p.waitForFunction(()=>!document.querySelector('#ffFoForm').open);
+  const fo=f.filejobs.calls.find(c=>c.body&&c.body.action==='failover').body;assert.equal(fo.hash,'h-fo');assert.equal(fo.confirm,'FS01');
+  await p.waitForSelector('tr[data-ff-job="fj-new"][data-ff-state="failedover"]');
+  assert(await p.locator('[data-ff-step="shares"]').count(),'the failover steps are listed');
+  await layoutAt(f,'Replicate folders');
  }finally{await f.close();}});
  await check('Directory and Exchange: reads a domain, Exchange and a Microsoft 365 tenant, one line each, with findings and live progress',async()=>{const f=await fixture(browser);try{
   const p=f.page;

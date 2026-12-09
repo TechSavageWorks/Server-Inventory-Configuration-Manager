@@ -304,6 +304,9 @@ function Read-Plan {
     $plan.source = Get-SourceName ([string]$plan.source)
     foreach ($share in @($plan.shares)) {
         if ([string]$share.destPath -notmatch '^[A-Za-z]:\\[^<>"|?*]+$') { throw ('The new folder for ' + $share.name + ' must be a full local path such as D:\Shares\' + $share.name + '.') }
+        # A plain folder (a files-and-folders replication job) has no share
+        # name: it is copied and verified, and no share is created for it.
+        if (-not [string]$share.destName) { continue }
         if ([string]$share.destName -notmatch '^[^\\/:*?"<>|\[\]+=;,]{1,80}$') { throw ('The share name ' + $share.destName + ' is not valid.') }
         if ([string]$share.destName -match '^(?i:ADMIN\$|IPC\$|[A-Z]\$)$') { throw ('The share name ' + $share.destName + ' is reserved for Windows administration and cannot be replaced.') }
     }
@@ -437,7 +440,8 @@ function Invoke-Precheck {
             }
         }
         if ($from -and ($dest.TrimEnd('\') -eq $from.TrimEnd('\'))) { $item.problems += 'The new folder is the old folder.' }
-        $existing = $localShares[([string]$share.destName).ToUpperInvariant()]
+        $existing = $null
+        if ([string]$share.destName) { $existing = $localShares[([string]$share.destName).ToUpperInvariant()] }
         if ($existing -and $existing.TrimEnd('\') -ne $dest.TrimEnd('\')) {
             if (-not $overwrite) { $item.problems += ('A share named ' + $share.destName + ' already exists on this server for ' + $existing + '. Select Allow overwrite to replace its mapping at cutover.') }
             else { $item.warnings += ('Overwrite selected: existing share ' + $share.destName + ' points to ' + $existing + '. Cutover will disconnect users, save its current settings and permissions, and recreate it for ' + $dest + '.') }
@@ -446,7 +450,7 @@ function Invoke-Precheck {
             if (-not $overwrite) { $item.problems += ('The share ' + $share.destName + ' already exists for ' + $existing + '. Select Allow overwrite to change its settings and permissions.') }
             else { $item.warnings += ('Overwrite selected: existing share ' + $share.destName + ' will have its settings and permissions updated at cutover; a backup will be saved.') }
         }
-        if ($overwrite -and ($script:SystemShares -contains ([string]$share.destName).ToUpperInvariant())) {
+        if ([string]$share.destName -and $overwrite -and ($script:SystemShares -contains ([string]$share.destName).ToUpperInvariant())) {
             $item.warnings += ('CAUTION: ' + $share.destName + ' is a system or role-managed share. Replacing it may interrupt domain services, Group Policy or other Windows roles. Only proceed with a verified recovery plan.')
         }
         if ($from -and -not $item.problems.Count) {
@@ -549,7 +553,7 @@ function Invoke-SyncShares {
     foreach ($share in @($Plan.shares)) {
         $name = [string]$share.name
         if (Test-CancelRequested) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'canceled'; message = 'Not run because the copy was stopped.' }; continue }
-        if ($failed) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'skipped'; message = 'Not run because an earlier share failed.' }; continue }
+        if ($failed -and -not ($Plan.PSObject.Properties['continueOnFailure'] -and $Plan.continueOnFailure)) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'skipped'; message = 'Not run because an earlier share failed.' }; continue }
         $item = @{ name = $name; status = 'failed'; exitCode = -1; files = @(); bytes = @(); dirs = @(); log = ''; message = '' }
         try {
             $from = Get-ShareSource -Plan $Plan -Share $share
@@ -561,7 +565,8 @@ function Invoke-SyncShares {
             }
             # Recheck the live share at execution time. A plan that was safe
             # during Precheck must not silently replace another share later.
-            $existingShare = Get-SmbShare -Name ([string]$share.destName) -ErrorAction SilentlyContinue
+            $existingShare = $null
+            if ([string]$share.destName) { $existingShare = Get-SmbShare -Name ([string]$share.destName) -ErrorAction SilentlyContinue }
             if ($existingShare -and -not [bool]$share.allowOverwrite) {
                 if (([string]$existingShare.Path).TrimEnd('\') -ne $dest.TrimEnd('\') -or -not [bool]$share.createdShare) {
                     throw ('The share ' + $share.destName + ' already exists on this server. Check the plan again and explicitly allow overwrite to replace it.')
@@ -735,14 +740,24 @@ function Set-ShareFromSource {
 function Invoke-Cutover {
     if (-not (Test-Administrator)) { throw 'Moving file shares needs administrator rights. Run the application as administrator.' }
     $plan = Read-Plan
-    Write-Log 'INFO' 'Final copy before creating the shares.'
-    $sync = Invoke-SyncShares -Plan $plan -Label 'Final'
+    # A files-and-folders job fails over without a final copy when its old
+    # server is down: the new folders keep the last copy and are shared.
+    $skipCopy = [bool]($plan.PSObject.Properties['skipCopy'] -and $plan.skipCopy)
+    if ($skipCopy) {
+        Write-Log 'WARN' 'The old server is down: no final copy. The folders keep the last copy.'
+        $sync = @{ shares = @(); failed = $false; canceled = $false }
+    }
+    else {
+        Write-Log 'INFO' 'Final copy before creating the shares.'
+        $sync = Invoke-SyncShares -Plan $plan -Label 'Final'
+    }
     $result = @{ shares = $sync.shares; failed = $sync.failed; canceled = $sync.canceled; created = @(); verification = @() }
     if ($sync.failed -or $sync.canceled) { Write-Result $result; if ($sync.failed) { $script:ExitCode = 1 } else { $script:ExitCode = 2 }; return }
     foreach ($share in @($plan.shares)) {
         $name = [string]$share.name
-        Write-MigrateEvent @{ event = 'share'; share = $name; status = 'sharing'; message = 'Creating the share and its permissions.' }
-        try {
+        $isFolder = -not [string]$share.destName
+        if (-not $isFolder) { Write-MigrateEvent @{ event = 'share'; share = $name; status = 'sharing'; message = 'Creating the share and its permissions.' } }
+        if (-not $isFolder) { try {
             $notApplied = @(Set-ShareFromSource -Share $share)
             $result.created += @{ name = $name; destName = [string]$share.destName; destPath = [string]$share.destPath; notApplied = $notApplied }
             foreach ($text in $notApplied) { Write-Log 'WARN' ($share.destName + ': share permission not applied: ' + $text) }
@@ -754,24 +769,32 @@ function Invoke-Cutover {
             Write-Result $result
             $script:ExitCode = 1
             return
-        }
+        } }
         # Verify: a listing pass must find nothing left to copy or remove.
-        Write-MigrateEvent @{ event = 'share'; share = $name; status = 'verifying'; message = 'Comparing the old and new folders.' }
-        $log = Join-Path $WorkPath ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-Verify-' + ($name -replace '[^A-Za-z0-9_-]', '_') + '.log')
-        $from = Get-ShareSource -Plan $plan -Share $share
-        $code = Invoke-RobocopyRun -From $from -To ([string]$share.destPath) -Options (@('/L', '/MIR', '/NJH') + (Get-CommonRobocopyArguments)) -LogPath $log -ShareName $name -ExpectedFiles 0
-        $summary = Get-RobocopySummary $log
-        $different = 0; $extra = 0; $total = 0
-        if ($summary.files.Count) { $total = $summary.files[0]; $different = $summary.files[1] + $summary.files[3] + $summary.files[4]; $extra = $summary.files[5] }
-        $verified = ($code -lt 8 -and $code -ge 0 -and $different -eq 0 -and $extra -eq 0)
+        $different = 0; $extra = 0; $total = 0; $log = ''; $verified = $true
+        if (-not $skipCopy) {
+            Write-MigrateEvent @{ event = 'share'; share = $name; status = 'verifying'; message = 'Comparing the old and new folders.' }
+            $log = Join-Path $WorkPath ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-Verify-' + ($name -replace '[^A-Za-z0-9_-]', '_') + '.log')
+            $from = Get-ShareSource -Plan $plan -Share $share
+            $code = Invoke-RobocopyRun -From $from -To ([string]$share.destPath) -Options (@('/L', '/MIR', '/NJH') + (Get-CommonRobocopyArguments)) -LogPath $log -ShareName $name -ExpectedFiles 0
+            $summary = Get-RobocopySummary $log
+            if ($summary.files.Count) { $total = $summary.files[0]; $different = $summary.files[1] + $summary.files[3] + $summary.files[4]; $extra = $summary.files[5] }
+            $verified = ($code -lt 8 -and $code -ge 0 -and $different -eq 0 -and $extra -eq 0)
+        }
         # The share must answer through its new network path.
-        $sharePath = '\\' + $script:ComputerName + '\' + [string]$share.destName
-        $reachable = $false
-        try { $reachable = Test-Path -LiteralPath $sharePath } catch { }
+        $sharePath = ''
+        $reachable = $true
+        if (-not $isFolder) {
+            $sharePath = '\\' + $script:ComputerName + '\' + [string]$share.destName
+            $reachable = $false
+            try { $reachable = Test-Path -LiteralPath $sharePath } catch { }
+        }
         $message = ('{0} file(s) match. {1} is ready.' -f $total, $sharePath)
+        if ($isFolder) { $message = ('{0} file(s) match in {1}.' -f $total, [string]$share.destPath) }
+        if ($skipCopy) { $message = ('Kept the last copy in ' + [string]$share.destPath + ' (the old server is down). ' + $sharePath) }
         if (-not $verified) { $message = ('{0} file(s) differ and {1} extra file(s) exist, usually because users changed files during cutover. Run the final copy again.' -f $different, $extra) }
         if (-not $reachable) { $verified = $false; $message = ($sharePath + ' did not open from this server. Check that the Server service is running and File and Printer Sharing is allowed. ' + $message) }
-        else { Write-Log 'INFO' ($sharePath + ' opens.') }
+        elseif ($sharePath) { Write-Log 'INFO' ($sharePath + ' opens.') }
         $result.verification += @{ name = $name; verified = $verified; files = $total; different = $different; extra = $extra; log = $log; sharePath = $sharePath; reachable = $reachable }
         Write-MigrateEvent @{ event = 'share'; share = $name; status = $(if ($verified) { 'done' } else { 'attention' }); message = $message }
     }
@@ -909,7 +932,7 @@ function Invoke-Alias {
     foreach ($line in @($output)) { if ([string]$line) { Write-Log 'INFO' ('  ' + [string]$line) } }
     if ($LASTEXITCODE -ne 0) { throw ('netdom could not add the alternate name (exit code ' + $LASTEXITCODE + '). Adding a computer name needs Domain Admin rights.') }
     Write-Utf8File -Path (Join-Path $WorkPath 'Alias-UNDO.txt') -Text ("netdom computername " + $status.thisFqdn + " /remove:" + $fqdn + "`r`n")
-    Write-Result @{ added = $fqdn; restartRequired = $true }
+    Write-Result @{ added = $fqdn; on = $status.thisFqdn; restartRequired = $true }
 }
 
 # ------------------------------------------------------------------ main -------
@@ -931,7 +954,7 @@ try {
         'Discover' { Invoke-Discover }
         'Precheck' { Connect-SourceFiles (Read-Plan).source; Invoke-Precheck }
         'Sync' { Connect-SourceFiles (Read-Plan).source; Invoke-Sync }
-        'Cutover' { Connect-SourceFiles (Read-Plan).source; Invoke-Cutover }
+        'Cutover' { $cutPlan = Read-Plan; if (-not ($cutPlan.PSObject.Properties['skipCopy'] -and $cutPlan.skipCopy)) { Connect-SourceFiles $cutPlan.source }; Invoke-Cutover }
         'SourceReadOnly' { Invoke-SourceReadOnly }
         'SourceRestore' { Invoke-SourceRestore }
         'DfsReport' { Invoke-DfsReport }

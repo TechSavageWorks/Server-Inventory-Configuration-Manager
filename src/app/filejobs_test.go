@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type ffFake struct {
+	mu       sync.Mutex
+	modes    []string
+	plans    []map[string]any
+	syncFail bool
+	answers  int
+	calls    []string
+	dnsApply [][]cxDNSChange
+}
+
+func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modes = append(f.modes, mode)
+	var p map[string]any
+	_ = json.Unmarshal(plan, &p)
+	f.plans = append(f.plans, p)
+	line(`@@MIGRATE@@{"event":"progress","share":"` + j.Items[0].Name + `","percent":50}`)
+	res := ffEngineResult{}
+	for _, it := range j.Items {
+		st := "done"
+		if f.syncFail && mode == "Sync" {
+			st = "failed"
+		}
+		res.Shares = append(res.Shares, ffShareResult{Name: it.Name, Status: st, Files: []uint64{10, 2, 0, 0, 0, 0}, Bytes: []uint64{1000, 0, 0, 0, 0, 0}, Message: st})
+	}
+	if mode == "Cutover" {
+		for _, it := range j.Items {
+			if it.DestName != "" {
+				res.Created = append(res.Created, struct {
+					Name     string `json:"name"`
+					DestName string `json:"destName"`
+					DestPath string `json:"destPath"`
+				}{it.Name, it.DestName, it.DestPath})
+			}
+		}
+	}
+	data, _ := json.Marshal(res)
+	return data, 0, nil
+}
+
+func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[string]any, c ffCreds) (map[string]any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, mode)
+	switch mode {
+	case "Probe":
+		return map[string]any{"answers": false}, nil
+	case "TakeAddress":
+		return map[string]any{"added": true, "adapter": "Ethernet"}, nil
+	case "AddAlias":
+		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
+	case "ReadTarget":
+		return map[string]any{"address": "10.0.20.12"}, nil
+	}
+	return map[string]any{}, nil
+}
+
+func (f *ffFake) DNSRead(server string, items []cxDNSItem) ([]cxDNSPreview, error) {
+	return []cxDNSPreview{{Key: items[0].Key, Changes: []cxDNSChange{{Op: "remove", Type: "A", Zone: "example.com", Name: "fs01", Data: "10.0.20.11"}, {Op: "add", Type: "A", Zone: "example.com", Name: "fs01", Data: "10.0.20.12"}}}}, nil
+}
+
+func (f *ffFake) DNSApply(server string, changes []cxDNSChange) ([]cxDNSChange, error) {
+	f.mu.Lock()
+	f.dnsApply = append(f.dnsApply, changes)
+	f.mu.Unlock()
+	out := append([]cxDNSChange(nil), changes...)
+	for i := range out {
+		out[i].State = "done"
+	}
+	return out, nil
+}
+
+func ffTestJob() ffJob {
+	return ffJob{Name: "File server", Source: "fs01.example.com", Target: "fs02.example.com", Minutes: 10,
+		Items: []ffItem{{Share: "Data", Path: `D:\Data`, DestPath: `E:\Data`, DestName: "Data", Access: []ffAccess{{Account: "Everyone", Type: "Allow", Right: "Read"}}},
+			{Path: `D:\Archive`, DestPath: `E:\Archive`}}}
+}
+
+func TestFileJobChecksRefuseUnsafeJobs(t *testing.T) {
+	cases := map[string]func(j *ffJob){
+		"address":     func(j *ffJob) { j.Source = "10.0.0.5" },
+		"same":        func(j *ffJob) { j.Target = "FS01" },
+		"system":      func(j *ffJob) { j.Items[0].Path = `C:\Windows\Temp` },
+		"overlap":     func(j *ffJob) { j.Items[1].DestPath = `E:\Data\Old` },
+		"dest root":   func(j *ffJob) { j.Items[0].DestPath = `E:\` },
+		"admin share": func(j *ffJob) { j.Items[0].DestName = "ADMIN$" },
+		"no folders":  func(j *ffJob) { j.Items = nil },
+		"minutes":     func(j *ffJob) { j.Minutes = 5000 },
+		"dns + address": func(j *ffJob) {
+			j.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11/24", Name: "dns", DNSServer: "dc01"}
+		},
+		"bad mask": func(j *ffJob) { j.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11/255.0.255.0"} },
+	}
+	for name, change := range cases {
+		j := ffTestJob()
+		change(&j)
+		if err := ffCheckJob(&j, "ADMIN01"); err == nil {
+			t.Errorf("%s: expected a refusal", name)
+		}
+	}
+	j := ffTestJob()
+	j.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11 255.255.255.0", Name: "alias"}
+	if err := ffCheckJob(&j, "ADMIN01"); err != nil {
+		t.Fatal(err)
+	}
+	if j.Failover.Address != "10.0.20.11/24" || j.Items[1].Name != "Archive" {
+		t.Fatalf("address %q name %q", j.Failover.Address, j.Items[1].Name)
+	}
+	j = ffTestJob()
+	j.Target = "admin01"
+	if err := ffCheckJob(&j, "ADMIN01"); err != nil || j.Target != "" {
+		t.Fatalf("this computer as target: %v %q", err, j.Target)
+	}
+}
+
+func TestFileJobPlanSharesOnlyAtFailover(t *testing.T) {
+	j := ffTestJob()
+	_ = ffCheckJob(&j, "ADMIN01")
+	var p struct {
+		Shares []struct {
+			DestName string `json:"destName"`
+		} `json:"shares"`
+		ContinueOnFailure bool `json:"continueOnFailure"`
+		SkipCopy          bool `json:"skipCopy"`
+	}
+	_ = json.Unmarshal(ffEnginePlan(j, false, false), &p)
+	if p.Shares[0].DestName != "" || !p.ContinueOnFailure {
+		t.Fatalf("a sync must not share and must keep going: %+v", p)
+	}
+	_ = json.Unmarshal(ffEnginePlan(j, true, true), &p)
+	if p.Shares[0].DestName != "Data" || p.Shares[1].DestName != "" || p.ContinueOnFailure || !p.SkipCopy {
+		t.Fatalf("failover plan: %+v", p)
+	}
+}
+
+func TestFileJobSchedulesAndBacksOff(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	j := ffJob{Minutes: 15}
+	if !ffDue(j, now) {
+		t.Fatal("a new job is due")
+	}
+	if got := ffNextAfter(j, now, true); got.Sub(now) != 15*time.Minute {
+		t.Fatal(got)
+	}
+	j.Failures = 1
+	if got := ffNextAfter(j, now, false); got.Sub(now) != 5*time.Minute {
+		t.Fatal(got)
+	}
+	j.Failures = 3
+	if got := ffNextAfter(j, now, false); got.Sub(now) != 15*time.Minute {
+		t.Fatalf("never later than the interval: %v", got.Sub(now))
+	}
+	j.Paused = true
+	if ffDue(j, now) {
+		t.Fatal("paused")
+	}
+}
+
+func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
+	dir := t.TempDir()
+	fake := &ffFake{}
+	r := newFFRunner(filepath.Join(dir, "file-jobs.json"), fake)
+	job := ffTestJob()
+	job.SourceUser = `EXAMPLE\admin`
+	job.Failover = ffFailover{Shutdown: true, TakeAddress: true, Address: "10.0.20.11/24", Name: "alias"}
+	saved, err := r.Save(job, &ffCreds{SourcePassword: "secret-pass"}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Preview(saved.ID, false); err == nil {
+		t.Fatal("no failover before the first copy")
+	}
+	if due := r.Due(); len(due) != 1 {
+		t.Fatalf("due %v", due)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	v := r.View()[0]
+	if v.State != "insync" || !v.Items[0].Synced || v.TotalFiles != 20 {
+		t.Fatalf("after sync: %+v", v)
+	}
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Steps) != 4 || p.Confirm != "FS01" {
+		t.Fatalf("steps %+v", p.Steps)
+	}
+	if err := r.StartFailover(saved.ID, "wrong", "FS01", nil); err == nil {
+		t.Fatal("a changed hash must be refused")
+	}
+	if err := r.StartFailover(saved.ID, p.Hash, "FS09", nil); err == nil {
+		t.Fatal("a wrong confirmation must be refused")
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "fs01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v = r.View()[0]
+	if v.State != "failedover" || v.Undo == nil || v.Undo.Address != "10.0.20.11/24" || v.Undo.Alias != "FS01" || len(v.Undo.Shares) != 1 {
+		t.Fatalf("after failover: %+v undo %+v", v.State, v.Undo)
+	}
+	if r.Due() != nil && len(r.Due()) != 0 {
+		t.Fatal("a failed-over job never copies")
+	}
+	if err := r.Delete(saved.ID); err == nil {
+		t.Fatal("delete must refuse a failed-over job")
+	}
+	done = make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v = r.View()[0]
+	if v.State == "failedover" || v.Undo != nil || v.UndoneAt.IsZero() {
+		t.Fatalf("after undo: %+v", v)
+	}
+	want := []string{"Shutdown", "Probe", "TakeAddress", "AddAlias", "RemoveAlias", "ReleaseAddress", "Unshare"}
+	if strings.Join(fake.calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls %v", fake.calls)
+	}
+	// No password on disk.
+	r2 := newFFRunner(filepath.Join(dir, "file-jobs.json"), fake)
+	if len(r2.jobs) != 1 || !r2.View()[0].NeedsPass {
+		t.Fatal("a reloaded job needs its password again")
+	}
+	data, _ := json.Marshal(r2.jobs)
+	if strings.Contains(string(data), "secret-pass") {
+		t.Fatal("password saved")
+	}
+}
+
+func TestFileJobFailoverWithTheOldServerDownAndDNS(t *testing.T) {
+	fake := &ffFake{}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Shutdown: true, Name: "dns", DNSServer: "dc01.example.com", DNSZone: "example.com"}
+	saved, err := r.Save(job, nil, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Steps {
+		if s.ID == "shutdown" {
+			t.Fatal("no shutdown when the old server is down")
+		}
+	}
+	if len(p.DNS) != 2 {
+		t.Fatalf("dns %+v", p.DNS)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if fake.plans[len(fake.plans)-1]["skipCopy"] != true {
+		t.Fatal("the old server is down: no final copy")
+	}
+	v := r.View()[0]
+	if v.State != "failedover" || len(v.Undo.DNS) != 2 || v.Undo.DNS[1].Op != "remove" || v.Undo.DNS[1].Data != "10.0.20.12" {
+		t.Fatalf("undo %+v", v.Undo)
+	}
+}
+
+func TestFileJobFailedSyncKeepsCopiedFolders(t *testing.T) {
+	fake := &ffFake{syncFail: true}
+	r := newFFRunner("", fake)
+	saved, _ := r.Save(ffTestJob(), nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	v := r.View()[0]
+	if v.State != "failed" || v.Failures != 1 || v.NextSync.Sub(v.LastTry) > 6*time.Minute {
+		t.Fatalf("after failed sync: %+v", v)
+	}
+}
+
+// TestFileFailoverScriptUsesOnlyRemoting keeps Invoke-FileFailover.ps1 to
+// PowerShell remoting and built-in tools: no shells, encoded commands,
+// delegation, services, tasks, WMI process starts or TrustedHosts changes,
+// and it never removes files.
+func TestFileFailoverScriptUsesOnlyRemoting(t *testing.T) {
+	body, err := os.ReadFile("Invoke-FileFailover.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := []string{}
+	for _, line := range strings.Split(string(body), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			code = append(code, strings.ToLower(line))
+		}
+	}
+	text := strings.Join(code, "\n")
+	for _, bad := range []string{"cmd.exe", "cscript", "wscript", "-encodedcommand", "credssp", "new-service", "sc.exe", "register-scheduledtask", "schtasks", "win32_process", "invoke-wmimethod", "trustedhosts", "remove-item", "copy-item", "add-type", "-executionpolicy bypass"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("Invoke-FileFailover.ps1 contains %q", bad)
+		}
+	}
+	for _, need := range []string{"invoke-command", "get-kerberosremoting", "skipassource", "remove-smbshare"} {
+		if !strings.Contains(text, need) {
+			t.Errorf("Invoke-FileFailover.ps1 lacks %q", need)
+		}
+	}
+}
