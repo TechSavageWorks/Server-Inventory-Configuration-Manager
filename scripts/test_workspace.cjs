@@ -7029,6 +7029,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForSelector('[data-ff-pick]');
   assert.equal(await p.locator('[data-ff-pick]:checked').count(),0,'nothing is ticked for the operator');
   assert(await p.locator('#ffNext').isDisabled());
+  // Folders belong to the server they were read from: another old server starts with nothing ticked.
+  for(const src of ['FS02.corp.example.com','FS01.corp.example.com']){
+    await p.locator('[data-ff-pick]').first().check();
+    await p.locator('#ffBack').click();await p.locator('#ffWzSource').fill(src);await p.locator('#ffNext').click();
+    await p.waitForSelector('[data-ff-pick]');
+    assert.equal(await p.locator('[data-ff-pick]:checked').count(),0,'a new old server keeps no ticks from '+src);
+  }
   await p.locator('[data-ff-pick]').first().check();
   await p.locator('#ffNext').click();
   await p.locator('#ffWzRoot').fill('E:\\Shares');

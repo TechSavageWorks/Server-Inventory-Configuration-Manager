@@ -7957,7 +7957,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function ffKey(path){return String(path||'').toLowerCase();}
   function ffWizardOpen(j){
     var wz={step:0,id:'',source:'',sourceUser:'',sourcePass:'',here:true,target:'',targetUser:'',targetPass:'',list:[],picked:{},discovered:'',discovering:false,discoverErr:'',root:'',dest:{},minutes:15,bw:0,fo:{shutdown:false,takeAddress:false,address:'',adapter:'',name:'',dnsServer:'',dnsZone:''},name:'',nameEdited:false,saving:false,err:'',held:{}};
-    if(j){wz.id=j.id;wz.source=j.source;wz.sourceUser=j.sourceUser||'';wz.here=!j.target;wz.target=j.target||'';wz.targetUser=j.targetUser||'';wz.minutes=j.minutes||15;wz.bw=j.bandwidthMbps||0;var f=j.failover||{};wz.fo={shutdown:!!f.shutdown,takeAddress:!!f.takeAddress,address:f.address?ipMaskText(f.address):'',adapter:f.adapter||'',name:f.name||'',dnsServer:f.dnsServer||'',dnsZone:f.dnsZone||''};wz.name=j.name;wz.nameEdited=true;wz.held={source:!!j.sourceHeld,target:!!j.targetHeld,sourceUser:j.sourceUser||'',targetUser:j.targetUser||''};
+    if(j){wz.id=j.id;wz.source=j.source;wz.sourceUser=j.sourceUser||'';wz.here=!j.target;wz.target=j.target||'';wz.targetUser=j.targetUser||'';wz.minutes=j.minutes||15;wz.bw=j.bandwidthMbps||0;var f=j.failover||{};wz.fo={shutdown:!!f.shutdown,takeAddress:!!f.takeAddress,address:f.address?ipMaskText(f.address):'',adapter:f.adapter||'',name:f.name||'',dnsServer:f.dnsServer||'',dnsZone:f.dnsZone||''};wz.name=j.name;wz.nameEdited=true;wz.listSrc=ffKey(j.source||'');wz.held={source:!!j.sourceHeld,target:!!j.targetHeld,sourceUser:j.sourceUser||'',targetUser:j.targetUser||''};
       vmArr(j.items).forEach(function(i){var k=ffKey(i.path);wz.list.push({key:k,item:i});wz.picked[k]=true;wz.dest[k]={path:i.destPath,name:i.destName||'',edited:true};});}
     ff.wz=wz;byId('ffWizardTitle').textContent=j?'Change '+j.name:'New folder replication job';byId('ffNext').textContent='Next';
     ffWzRender();actShow(byId('ffWizard'),true);
@@ -7998,16 +7998,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       step.appendChild(tc.el);var tg2=el('div','hb-grid field-row');tg2.appendChild(tu.label);tg2.appendChild(tp.label);step.appendChild(tg2);if(!tc.current()){wz.targetUser=tu.input.value;}}
   }
   function ffWzDiscover(){
-    var wz=ff.wz;wz.discovering=true;wz.discoverErr='';wz.discovered=ffKey(wz.source)+'|'+wz.sourceUser;ffWzRender();
+    var wz=ff.wz,src=ffKey(trimText(wz.source));
+    // Folders, ticks and destinations belong to the server they were read from.
+    if(wz.listSrc&&wz.listSrc!==src){wz.list=[];wz.picked={};wz.dest={};}
+    wz.listSrc=src;wz.discovering=true;wz.discoverErr='';wz.discovered=ffKey(wz.source)+'|'+wz.sourceUser;ffWzRender();
     request('POST','/api/filejobs',{action:'discover',id:wz.id||'',source:trimText(wz.source),sourceUser:trimText(wz.sourceUser),sourcePassword:wz.sourcePass},function(err,data){
       if(ff.wz!==wz){return;}wz.discovering=false;
       if(err){wz.discoverErr=err;wz.discovered='';ffWzRender();return;}
-      vmArr(data.shares).forEach(function(s){var k=ffKey(s.path),hit=wz.list.filter(function(c){return c.key===k;})[0];
-        if(hit){var nm=String(s.name||'').toLowerCase(),also=vmArr(hit.item.alsoShares);
-          // Another share of the same folder: the folder is copied once and this name is shared again at failover.
-          if(hit.item.share&&nm&&String(hit.item.share).toLowerCase()!==nm&&!also.some(function(a){return String(a.name).toLowerCase()===nm;})){hit.item.alsoShares=also.concat([{name:s.name,destName:s.name,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}]);if(!s.system){hit.system=false;}}
-          return;}
-        wz.list.push({key:k,system:!!s.system,warnings:vmArr(s.warnings),item:{name:s.name,share:s.name,path:s.path,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}});});
+      // Share details always come from this read: a folder keeps its tick and destination, but its name, permissions
+      // and other shares are replaced, so a failover never recreates a share as an earlier read had it.
+      var meta=function(x){return {description:x.description||'',folderEnumerationMode:x.folderEnumerationMode||'',cachingMode:x.cachingMode||'',encryptData:!!x.encryptData,concurrentUserLimit:x.concurrentUserLimit||0,access:vmArr(x.access)};},groups={},order=[];
+      vmArr(data.shares).forEach(function(x){var k=ffKey(x.path);if(!groups[k]){groups[k]=[];order.push(k);}groups[k].push(x);});
+      wz.list=wz.list.filter(function(c){if(!c.item.share||groups[c.key]){return true;}if(wz.picked[c.key]){c.warnings=['The old server no longer shares this folder; it is copied but not shared at failover.'];c.item.share='';c.item.alsoShares=[];c.item.access=[];return true;}delete wz.dest[c.key];return false;});
+      order.forEach(function(k){var g=groups[k],hit=wz.list.filter(function(c){return c.key===k;})[0],keep=hit&&hit.item.share?String(hit.item.share).toLowerCase():'',main=g.filter(function(x){return String(x.name||'').toLowerCase()===keep;})[0]||g[0],rest=g.filter(function(x){return x!==main;});
+        var item=Object.assign(hit?hit.item:{},meta(main),{name:hit&&!hit.item.share?hit.item.name:main.name,share:main.name,path:main.path});
+        // Other shares of the same folder: the folder is copied once and each of these names is shared again at failover.
+        item.alsoShares=rest.map(function(x){return Object.assign({name:x.name,destName:x.name},meta(x));});
+        var sys=g.every(function(x){return !!x.system;}),warn=[];g.forEach(function(x){warn=warn.concat(vmArr(x.warnings));});
+        if(hit){hit.item=item;hit.system=sys;hit.warnings=warn;}else{wz.list.push({key:k,system:sys,warnings:warn,item:item});}});
       ffWzRender();
     });
   }
