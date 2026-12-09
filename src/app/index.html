@@ -770,7 +770,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .rp-views{margin:0}.rp-hero{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3);border:1px solid #dfe5ec;border-radius:10px;background:#fbfcfe;margin-bottom:var(--s2)}.rp-hero-head{display:flex;align-items:center;gap:var(--s2);min-width:0}.rp-hero-msg{color:#4a5563;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-hero-next{color:#7a4b00;font-weight:600}
 .rp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--s2)}.rp-tile{padding:var(--s2) var(--s3);border-radius:8px;background:#fff;border:1px solid #e3e8ef;min-width:0}.rp-tile-value{font-size:max(12px,calc(17*var(--fz)));font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-tile-label{font-size:max(10.5px,calc(12*var(--fz)));color:#5d6878}.rp-tile.good .rp-tile-value{color:#1d7a3e}.rp-tile.warning .rp-tile-value{color:#9a5b00}.rp-tile.danger .rp-tile-value{color:#a3261b}.rp-tile.active .rp-tile-value{color:#1b5fb0}.rp-tiles-small .rp-tile-value{font-size:max(11px,calc(14*var(--fz)))}
 .rp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--s2);margin-bottom:var(--s2)}.rp-card{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s3);border:1px solid #dfe5ec;border-radius:10px;background:#fff;min-width:0}.rp-card.bad{border-color:#e7b4ae}.rp-card-head{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap;min-width:0}.rp-card-name{font-weight:650}.rp-card-to,.rp-card-size{color:#5d6878}.rp-card-state{margin-left:auto}.rp-card-bar{height:12px}.rp-card-line{display:flex;flex-wrap:wrap;gap:4px var(--s3);color:#4a5563}.rp-card-pct{font-weight:650;color:#1b2430}.rp-card-note{color:#5d6878}.rp-card .iv-open{align-self:flex-start}.iv-lines{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}.iv-content{max-height:60vh;overflow:auto}.iv-dialog{width:min(900px,calc(100vw - 40px))}
-.rp-setup-dialog,.rp-editor-dialog{width:min(960px,calc(100vw - 40px))}.rp-editor-dialog .rp-editor{margin-top:0}.rp-server-cell .dp-cell{gap:var(--s1);flex-wrap:nowrap;min-width:0}.rp-server-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-agent-badge{flex:0 0 auto}.rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
+.dp-sel-src{display:none!important}.rp-setup-dialog,.rp-editor-dialog{width:min(960px,calc(100vw - 40px))}.rp-editor-dialog .rp-editor{margin-top:0}.rp-server-cell .dp-cell{gap:var(--s1);flex-wrap:nowrap;min-width:0}.rp-server-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-agent-badge{flex:0 0 auto}.rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
 #vmFailover{margin-top:calc(12*var(--sp))}
 .rp-log{max-height:180px;overflow:auto;margin:calc(8*var(--sp)) 0 0;padding:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc;font:11px/1.45 Consolas,monospace;color:#23334b;white-space:pre-wrap;overflow-wrap:anywhere}
 .rp-find{margin:0 0 var(--s3);padding-bottom:var(--s2);border-bottom:1px solid #e3e8f0}.rp-find h5{margin:0 0 var(--s1);font-size:max(10.5px,calc(13*var(--fz)));color:#23334b}.rp-find .migrate-row{align-items:flex-end}.rp-find-host{flex:1 1 16em;min-width:0}.rp-find-table{margin-top:var(--s2)}
@@ -4554,7 +4554,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var keys=shown.map(rdK),want=rdPaneKey||place.pick.rd||'';if(keys.indexOf(want)<0){var w0=shown.filter(function(r){return r.state==='problem'||r.state==='failed';})[0]||shown[0];want=w0?rdK(w0):'';}
     rdShow(want,false);rdBar();if(rdSign){rdSign.refresh();}
   }
-  function rdPaneEl(){return dpPane('rd',{id:'rdPane',label:'Details of the selected server',bar:byId('rdBar')});}
+  function rdPaneEl(){return dpPane('rd',{id:'rdPane',label:'Details of the selected server',bar:byId('rdBar'),sel:{src:byId('rdActions'),count:function(){return rdPicked().length;}}});}
   function rdBar(){
     var p=rdPicked(),n=p.length,busy=p.filter(rdBusy).length,idle=n-busy,ri=p.filter(function(r){return !r.local&&!rdBusy(r);}).length;
     byId('rdSelCount').textContent=n?(n===1?'1 server selected':n+' servers selected'):'No servers selected.';
@@ -11805,8 +11805,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var wrap=el('div','dp-wrap'),tasks=el('nav','dp-tasks hidden'+(o.inline?' dp-tasks-inline':''));tasks.setAttribute('aria-label','Tasks for the selected item');wrap.appendChild(body);
     if(o.inline){head.insertBefore(tasks,tools);pane.classList.add('dp-inline');}else{wrap.appendChild(tasks);}
     pane.appendChild(grip);pane.appendChild(head);pane.appendChild(wrap);
-    var d={key:key,pane:pane,grip:grip,title:title,sub:sub,lead:lead,body:body,hide:hide,tasks:tasks,sig:null,inline:!!o.inline};dpPanes[key]=d;
+    var d={key:key,pane:pane,grip:grip,title:title,sub:sub,lead:lead,body:body,hide:hide,tasks:tasks,sig:null,inline:!!o.inline,sel:o.sel||null};dpPanes[key]=d;
+    // Rule 207: the actions for ticked rows live in Tasks, under "N selected",
+    // never in a strip under the list. o.sel.src holds those buttons (kept in
+    // the page, out of sight, so their checks stay their own); o.sel.count
+    // says how many rows are ticked.
+    if(d.sel&&d.sel.src){d.sel.src.classList.add('dp-sel-src');}
     var tq=0,tw=function(){if(!tq){tq=setTimeout(function(){tq=0;dpTasks(d);},60);}};
+    if(window.MutationObserver&&d.sel&&d.sel.src){new MutationObserver(tw).observe(d.sel.src,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','title']});}
     if(window.MutationObserver){new MutationObserver(tw).observe(body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','class','title','hidden']});new MutationObserver(tw).observe(lead,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','class','title']});}
     o.bar.insertBefore(pane,o.bar.firstChild);
     hide.addEventListener('click',function(){dpSet(d,'hide',!dpSaved(key).hide);});
@@ -11847,13 +11853,16 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(!ctxUsable(b)||b.closest('.dp-facts,summary')||b.getAttribute('aria-hidden')==='true'){return;}
       if(r===d.body&&!b.closest('.dp-actions')&&b.getClientRects().length){return;}
       var l=ctxLabel(b).replace(/\s*\(\d+\)$/,''),k=l.toLowerCase();if(!l||seen[k]){return;}seen[k]=1;list.push({label:l,btn:b,group:dpTaskGroup(b),primary:b.classList.contains('primary-button')});});});
-    var sig=JSON.stringify(list.map(function(x){return [x.label,x.group,!!x.btn.disabled,x.btn.title||'',x.primary];}));
+    var nSel=d.sel?(Number(d.sel.count())||0):0;
+    if(nSel&&d.sel.src){var gs=nSel+' selected',sseen={};Array.prototype.forEach.call(d.sel.src.querySelectorAll('button'),function(b){var l=ctxLabel(b).replace(/\s+\d+$/,'');if(!l||sseen[l.toLowerCase()]){return;}sseen[l.toLowerCase()]=1;list.unshift({label:l,btn:b,group:gs,primary:false,sel:true});});
+      list=list.filter(function(x){return x.sel;}).reverse().concat(list.filter(function(x){return !x.sel;}));}
+    var sig=JSON.stringify([nSel].concat(list.map(function(x){return [x.label,x.group,!!x.btn.disabled,x.btn.title||'',x.primary];})));
     if(sig===t.getAttribute('data-sig')){t._map=list;return;}t.setAttribute('data-sig',sig);
     t.textContent='';t.classList.toggle('hidden',!list.length);d.pane.classList.toggle('with-tasks',!!list.length);if(!list.length){return;}
-    var mk=function(x,g,cls){var b=el('button',cls||('dp-task'+(x.primary?' strong':'')));b.type='button';b.setAttribute('role',cls?'menuitem':'link');b.setAttribute('data-label',x.label);b.setAttribute('aria-label',x.label+(g!=='More'&&g!=='Next step'?' ('+g+')':''));
+    var mk=function(x,g,cls){var b=el('button',cls||('dp-task'+(x.primary?' strong':'')));b.type='button';b.setAttribute('role',cls?'menuitem':'link');b.setAttribute('data-label',x.label);if(x.sel){b.setAttribute('data-dp-sel','');}b.setAttribute('aria-label',x.label+(g!=='More'&&g!=='Next step'?' ('+g+')':''));
       b.appendChild(uiIcon(uiIconFor(x.label)||'go','ctx-ico'));
       if(x.btn.disabled){b.disabled=true;b.title=x.btn.title||'Not available now';}else if(x.btn.title){b.title=x.btn.title;}
-      b.addEventListener('click',function(){var more=b.closest('details');if(more){more.open=false;}var cur=(t._map||[]).filter(function(y){return y.label===x.label;})[0];ctxRun(cur?cur.btn:x.btn,x.label,function(){return d.pane;})();});return b;};
+      b.addEventListener('click',function(){var more=b.closest('details');if(more){more.open=false;}var cur=(t._map||[]).filter(function(y){return y.label===x.label&&!!y.sel===!!x.sel;})[0];ctxRun(cur?cur.btn:x.btn,x.label,function(){return d.pane;})();});return b;};
     if(d.inline){
       // One main button (the primary one, else the first) and the rest in
       // More, a menu that closes on a pick, Escape or a click elsewhere.
@@ -11869,7 +11878,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     t.appendChild(el('div','dp-tasks-head','Tasks'));
     var groups=[],by={};list.forEach(function(x){if(!by[x.group]){by[x.group]=[];groups.push(x.group);}by[x.group].push(x);});
     // Next step, then the VM's own actions (consoles, Log, Roll back, Open in…), then the rest.
-    var gRank=function(g){return g==='Next step'?0:g==='This VM'?1:2;};groups=groups.map(function(g,i){return [g,i];}).sort(function(x,y){return gRank(x[0])-gRank(y[0])||x[1]-y[1];}).map(function(x){return x[0];});
+    var gRank=function(g){return /^\d+ selected$/.test(g)?-1:g==='Next step'?0:g==='This VM'?1:2;};groups=groups.map(function(g,i){return [g,i];}).sort(function(x,y){return gRank(x[0])-gRank(y[0])||x[1]-y[1];}).map(function(x){return x[0];});
     groups.forEach(function(g){var box=el('div','dp-task-group');if(groups.length>1){box.appendChild(el('div','dp-task-gname',g));}
       by[g].forEach(function(x){box.appendChild(mk(x,g));});
       t.appendChild(box);});
