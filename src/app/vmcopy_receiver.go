@@ -576,6 +576,9 @@ func vmSaveReceiverHistory(path string, list []vmTransfer) {
 
 // Stop closes the listener and every open disk, saving its copy record so
 // the sender can resume against a new receiver later.
+// vmReceiverStopWait is how long Stop waits for a busy session.
+const vmReceiverStopWait = 10 * time.Second
+
 func (r *vmReceiver) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -586,8 +589,21 @@ func (r *vmReceiver) Stop() error {
 	err := r.server.Shutdown(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A session busy finishing or comparing a large copy can hold its lock
+	// for minutes. Closing the application (for an update) must never wait
+	// on that: the copy record is saved as the copy goes, and the sender
+	// opens the copy again when the receiver is back.
+	until := time.Now().Add(vmReceiverStopWait)
 	for id, session := range r.sessions {
-		session.mu.Lock()
+		locked := session.mu.TryLock()
+		for !locked && time.Now().Before(until) {
+			time.Sleep(100 * time.Millisecond)
+			locked = session.mu.TryLock()
+		}
+		if !locked {
+			delete(r.sessions, id)
+			continue
+		}
 		session.sink.Close()
 		r.retire(session, "stopped")
 		session.mu.Unlock()

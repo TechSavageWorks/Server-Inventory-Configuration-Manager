@@ -800,7 +800,9 @@ func (a *application) handOffVMReceiverToService() {
 		}
 	}
 	a.stopVMReceiver("")
-	if err := vmControlReceiverService(true); err != nil {
+	// Start the service without waiting for it to report Running: closing
+	// for an update must finish well inside the update helper's wait.
+	if err := vmStartReceiverServiceNoWait(); err != nil {
 		a.vmwareLog("The receiver service could not start: %v", err)
 	}
 }
