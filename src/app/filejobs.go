@@ -732,7 +732,8 @@ type ffRunner struct {
 	remember  func(key, user, password string)
 	forget    func(key string)
 	loadError string
-	readOnly  bool // the unreadable jobs file could not be set aside
+	readOnly  bool  // the unreadable jobs file could not be set aside
+	saveErr   error // the last save that failed, nil once one works
 }
 
 func newFFRunner(path string, engine ffEngine) *ffRunner {
@@ -822,21 +823,38 @@ func (r *ffRunner) LoadError() string {
 	return r.loadError
 }
 
-func (r *ffRunner) saveLocked() {
-	if r.path == "" || r.readOnly {
-		return
+// saveLocked writes every job. Its error is kept in saveErr: a failover
+// step that cannot save what Undo needs stops before (or right after) its
+// change, never carries on with an unrecorded one.
+func (r *ffRunner) saveLocked() error {
+	r.saveErr = r.writeLocked()
+	if r.saveErr != nil && r.log != nil {
+		r.log("", r.saveErr.Error())
+	}
+	return r.saveErr
+}
+
+func (r *ffRunner) writeLocked() error {
+	if r.path == "" {
+		return nil
+	}
+	if r.readOnly {
+		return errors.New(r.loadError)
 	}
 	data, err := json.MarshalIndent(struct {
 		Jobs []ffJob `json:"jobs"`
 	}{r.jobs}, "", "  ")
+	if err == nil {
+		_ = os.MkdirAll(filepath.Dir(r.path), 0700)
+		tmp := r.path + ".tmp"
+		if err = os.WriteFile(tmp, data, 0600); err == nil {
+			err = os.Rename(tmp, r.path)
+		}
+	}
 	if err != nil {
-		return
+		return errors.New("The folder replication jobs could not be saved to " + r.path + ": " + err.Error() + ". Free space or fix the folder's permissions, then try again.")
 	}
-	_ = os.MkdirAll(filepath.Dir(r.path), 0700)
-	tmp := r.path + ".tmp"
-	if os.WriteFile(tmp, data, 0600) == nil {
-		_ = os.Rename(tmp, r.path)
-	}
+	return nil
 }
 
 func (r *ffRunner) findLocked(id string) *ffJob {
@@ -1037,7 +1055,9 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 		r.setCredsLocked(in, *c)
 	}
 	delete(r.previews, in.ID)
-	r.saveLocked()
+	if err := r.saveLocked(); err != nil {
+		return ffJob{}, err
+	}
 	return in, nil
 }
 
@@ -1613,6 +1633,7 @@ func (r *ffRunner) StartFailover(id, hash, confirm string, onDone func()) error 
 	}
 	r.mu.Lock()
 	job := r.findLocked(id)
+	before := *job
 	job.Steps, job.StepsKind, job.FailoverError = append([]ffStep(nil), p.Steps...), "failover", ""
 	// A failover that stopped part way keeps what it already changed, so a
 	// retry (which finds those changes in place and records nothing new)
@@ -1621,7 +1642,12 @@ func (r *ffRunner) StartFailover(id, hash, confirm string, onDone func()) error 
 		job.Undo = &ffUndo{SourceWasOff: p.SourceDown}
 	}
 	delete(r.previews, id)
-	r.saveLocked()
+	if err := r.saveLocked(); err != nil {
+		*job = before
+		r.mu.Unlock()
+		r.end(id)
+		return err
+	}
 	r.mu.Unlock()
 	go func() {
 		defer func() {
@@ -1661,7 +1687,7 @@ func (r *ffRunner) stopAsked(id string) bool {
 	return a != nil && a.stopFile
 }
 
-func (r *ffRunner) undoChange(id string, fn func(u *ffUndo)) {
+func (r *ffRunner) undoChange(id string, fn func(u *ffUndo)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if j := r.findLocked(id); j != nil {
@@ -1669,8 +1695,15 @@ func (r *ffRunner) undoChange(id string, fn func(u *ffUndo)) {
 			j.Undo = &ffUndo{}
 		}
 		fn(j.Undo)
-		r.saveLocked()
+		return r.saveLocked()
 	}
+	return nil
+}
+
+// ffUnrecorded says a change was made but Undo's record of it could not
+// be saved.
+func ffUnrecorded(what string, err error) error {
+	return errors.New(what + " was made, but its Undo record could not be saved, so the failover stops here. " + err.Error())
 }
 
 // runFailover runs the failover's steps in order and stops at the first
@@ -1709,6 +1742,15 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 			msg, err = r.failoverAddress(ctx, j, c)
 		case "name":
 			msg, err = r.failoverName(ctx, j, c, p)
+		}
+		if err == nil {
+			// Shares the engine claimed while copying are saved as they
+			// come; a save that failed then leaves them out of Undo.
+			r.mu.Lock()
+			if r.saveErr != nil {
+				err = ffUnrecorded("This step's change", r.saveErr)
+			}
+			r.mu.Unlock()
 		}
 		if err != nil {
 			fail(s.ID, err.Error())
@@ -1835,7 +1877,9 @@ func (r *ffRunner) failoverShutdown(ctx context.Context, j ffJob, c ffCreds) (st
 	if _, err := r.engine.Failover(ctx, j, "Shutdown", map[string]any{}, c); err != nil {
 		return "", err
 	}
-	r.undoChange(j.ID, func(u *ffUndo) { u.ShutDown = true })
+	if err := r.undoChange(j.ID, func(u *ffUndo) { u.ShutDown = true }); err != nil {
+		return "", ffUnrecorded("The shutdown", err)
+	}
 	deadline := r.now().Add(ffWaitOffFor)
 	for {
 		answer, err := r.engine.Failover(ctx, j, "Probe", map[string]any{}, c)
@@ -1874,7 +1918,9 @@ func (r *ffRunner) failoverAddress(ctx context.Context, j ffJob, c ffCreds) (str
 		if ffHasAddress(cur, ffAddressHost(addr)) {
 			return "The new server already had it.", nil
 		}
-		r.undoChange(j.ID, func(u *ffUndo) { u.Address, u.Adapter = addr, j.Failover.Adapter })
+		if err := r.undoChange(j.ID, func(u *ffUndo) { u.Address, u.Adapter = addr, j.Failover.Adapter }); err != nil {
+			return "", errors.New("Nothing was changed: the address's Undo record could not be saved. " + err.Error())
+		}
 	}
 	answer, err := r.engine.Failover(ctx, j, "TakeAddress", map[string]any{"address": addr, "adapter": j.Failover.Adapter}, c)
 	if err != nil {
@@ -1882,7 +1928,9 @@ func (r *ffRunner) failoverAddress(ctx context.Context, j ffJob, c ffCreds) (str
 	}
 	adapter, _ := answer["adapter"].(string)
 	if adapter != "" {
-		r.undoChange(j.ID, func(u *ffUndo) { u.Adapter = adapter })
+		if err := r.undoChange(j.ID, func(u *ffUndo) { u.Adapter = adapter }); err != nil {
+			return "", ffUnrecorded("The address", err)
+		}
 	}
 	return "Added to " + adapter + ".", nil
 }
@@ -1914,11 +1962,13 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		// Saved before netdom runs: an answer lost after the name was
 		// added must still be undone.
 		host, _ := os.Hostname()
-		r.undoChange(j.ID, func(u *ffUndo) {
+		if err := r.undoChange(j.ID, func(u *ffUndo) {
 			if u.Alias == "" {
 				u.Alias, u.AliasOn, u.AliasPending = j.Source, ffTargetHost(j.Target, host), true
 			}
-		})
+		}); err != nil {
+			return "", errors.New("Nothing was changed: the name's Undo record could not be saved. " + err.Error())
+		}
 		answer, err := r.engine.Failover(ctx, j, "AddAlias", map[string]any{}, c)
 		if err != nil {
 			return "", err
@@ -1926,7 +1976,9 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		alias, _ := answer["alias"].(string)
 		on, _ := answer["on"].(string)
 		if alias != "" {
-			r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn, u.AliasPending = alias, on, false })
+			if err := r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn, u.AliasPending = alias, on, false }); err != nil {
+				return "", ffUnrecorded("The old name", err)
+			}
 		}
 		return "The new server answers to " + alias + ". Restart it once users are off so the name is used everywhere.", nil
 	case "dns":
@@ -1941,16 +1993,20 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 			}
 		}
 		var earlier []cxDNSChange
-		r.undoChange(j.ID, func(u *ffUndo) {
+		if err := r.undoChange(j.ID, func(u *ffUndo) {
 			earlier = append([]cxDNSChange(nil), u.DNS...)
 			u.DNSServer, u.DNS, u.DNSPending = j.Failover.DNSServer, append(cxDNSUndo(planned), earlier...), true
-		})
+		}); err != nil {
+			return "", errors.New("Nothing was changed: the DNS changes' Undo record could not be saved. " + err.Error())
+		}
 		applied, err := r.engine.DNSApply(j.Failover.DNSServer, p.DNS)
 		if err == nil || len(applied) > 0 {
 			// A retry adds to what an earlier try changed: the newer
 			// changes are put back first.
 			undo := cxDNSUndo(applied)
-			r.undoChange(j.ID, func(u *ffUndo) { u.DNS, u.DNSPending = append(undo, earlier...), false })
+			if serr := r.undoChange(j.ID, func(u *ffUndo) { u.DNS, u.DNSPending = append(undo, earlier...), false }); serr != nil && err == nil {
+				err = ffUnrecorded("The DNS change", serr)
+			}
 		}
 		if err != nil {
 			return "", err
@@ -1984,9 +2040,15 @@ func (r *ffRunner) StartUndo(id, confirm string, onDone func()) error {
 	r.mu.Lock()
 	cur := r.findLocked(id)
 	undo := *cur.Undo
+	oldSteps, oldKind := cur.Steps, cur.StepsKind
 	cur.Steps, cur.StepsKind = ffUndoSteps(undo, job.Source), "undo"
 	steps := append([]ffStep(nil), cur.Steps...)
-	r.saveLocked()
+	if err := r.saveLocked(); err != nil {
+		cur.Steps, cur.StepsKind = oldSteps, oldKind
+		r.mu.Unlock()
+		r.end(id)
+		return err
+	}
 	r.mu.Unlock()
 	go func() {
 		defer func() {

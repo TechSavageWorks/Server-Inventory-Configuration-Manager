@@ -1297,3 +1297,42 @@ func TestUnreadableFileJobsAreKeptAsideNotOverwritten(t *testing.T) {
 		t.Fatal("a new save must not touch the kept file")
 	}
 }
+
+// A failover never starts, and never takes the old server's address, when
+// the record Undo needs cannot be saved.
+func TestFileJobFailoverStopsWhenItsUndoRecordCannotBeSaved(t *testing.T) {
+	fake := &ffFake{}
+	path := filepath.Join(t.TempDir(), "file-jobs.json")
+	r := newFFRunner(path, fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11/24", Name: "alias"}
+	saved, err := r.Save(job, &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The jobs file becomes a folder: every save now fails.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", nil); err == nil || !strings.Contains(err.Error(), "could not be saved") {
+		t.Fatalf("a failover whose record cannot be saved must not start: %v", err)
+	}
+	for _, c := range fake.calls {
+		if c == "TakeAddress" || c == "AddAlias" || c == "Shutdown" {
+			t.Fatalf("nothing may change without its Undo record: %v", fake.calls)
+		}
+	}
+	if _, err := r.Save(r.View()[0].ffJob, &ffCreds{}, "ADMIN01"); err == nil {
+		t.Fatal("Save must report a failed write")
+	}
+}
