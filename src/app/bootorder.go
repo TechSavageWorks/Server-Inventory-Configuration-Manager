@@ -370,6 +370,9 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 		return boReady, "started"
 	}
 	if s.StartVMs && s.FixUp {
+		if fix != nil && boStaleFor(v, fix.HyperVID, time.Time{}) {
+			fix = nil
+		}
 		switch {
 		case fix == nil || fix.State == guestFixWaiting:
 			return boWaiting, "waiting for its fix-up"
@@ -381,6 +384,11 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 	}
 	if wait == boWaitFixedUp || len(v.Roles) == 0 {
 		return boReady, "fixed up"
+	}
+	if rc != nil && boStaleFor(v, rc.HyperVID, rc.Started) {
+		// A result kept from an earlier new VM of this name (before a
+		// rollback and Migrate again) says nothing about this one.
+		rc = nil
 	}
 	switch {
 	case rcGatesDone(rc):
@@ -395,6 +403,16 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 		return boWaiting, "role checks could not reach Windows yet"
 	}
 	return boWaiting, "running its role checks"
+}
+
+// boStaleFor reports a fix-up or role check result that belongs to another
+// new VM than the plan VM's current one: a different Hyper-V ID, or checks
+// that started before the VM's cutover finished.
+func boStaleFor(v *mbVMView, id string, started time.Time) bool {
+	if id != "" && v.HyperVID != "" && !strings.EqualFold(id, v.HyperVID) {
+		return true
+	}
+	return !started.IsZero() && !v.CutOver.IsZero() && started.Before(v.CutOver)
 }
 
 func hasRole(roles []string, role string) bool {

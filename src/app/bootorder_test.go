@@ -433,3 +433,25 @@ func TestBootOrderWaitsForChecksOfTheCurrentTestVMAndRefusesAVMLeftOff(t *testin
 		t.Fatalf("a VM left off: %s %q", state, why)
 	}
 }
+
+func TestBootOrderIgnoresChecksOfAnEarlierNewVM(t *testing.T) {
+	now := time.Now()
+	v := &mbVMView{mbVM: mbVM{ID: "sql", Name: "SQL01", State: mbDone, HyperVID: "new-id", CutOver: now}, Roles: []string{"sql"}}
+	s := mbSettings{StartVMs: true, FixUp: true}
+	fix := &guestFixStatus{HyperVID: "new-id", State: guestFixDone}
+	old := &rcStatus{HyperVID: "old-id", State: rcPassed, Started: now.Add(time.Minute)}
+	if state, _ := boJudge(boModeCutover, boWaitChecks, v, s, fix, old); state != boWaiting {
+		t.Fatalf("checks of an earlier VM counted: %s", state)
+	}
+	early := &rcStatus{State: rcPassed, Started: now.Add(-time.Hour)}
+	if state, _ := boJudge(boModeCutover, boWaitChecks, v, s, fix, early); state != boWaiting {
+		t.Fatalf("checks from before the cutover counted: %s", state)
+	}
+	if state, _ := boJudge(boModeCutover, boWaitChecks, v, s, &guestFixStatus{HyperVID: "old-id", State: guestFixDone}, nil); state != boWaiting {
+		t.Fatalf("a fix-up of an earlier VM counted: %s", state)
+	}
+	cur := &rcStatus{HyperVID: "NEW-ID", State: rcPassed, Started: now.Add(time.Minute)}
+	if state, _ := boJudge(boModeCutover, boWaitChecks, v, s, fix, cur); state != boReady {
+		t.Fatalf("this VM's checks: %s", state)
+	}
+}

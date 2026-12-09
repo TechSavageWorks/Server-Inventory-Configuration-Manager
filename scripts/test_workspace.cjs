@@ -2154,6 +2154,9 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.deepEqual(await f.page.locator('[data-bo-name]').evaluateAll(l=>l.map(x=>x.value)),['Wave 2','Domain controllers','SQL Server'],'Home moves a group to the top');
   await f.page.locator('[data-bo-group="0"] .ro-handle').focus();await f.page.keyboard.press('End');
   await f.page.locator('[data-bo-delay="2"]').fill('5');
+  // A poll while the person is in a group field keeps the field and its focus.
+  await f.page.locator('[data-bo-name="1"]').focus();await f.page.waitForTimeout(3600);
+  assert(await f.page.evaluate(()=>document.activeElement&&document.activeElement.getAttribute('data-bo-name')==='1'),'a poll took the focus out of the group name');
   await f.page.locator('#boSave').click();await f.page.waitForFunction(()=>document.querySelector('#boStatus').textContent==='Saved.');
   const saved=f.planCalls.filter(c=>c.body.action==='bootOrder').at(-1).body;
   assert.deepEqual(saved.bootOrder.groups.map(g=>g.name),['Domain controllers','SQL Server','Wave 2']);assert.equal(saved.bootOrder.groups[2].delayMinutes,5);

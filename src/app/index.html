@@ -19725,7 +19725,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function boLoad(p,force){var sig=JSON.stringify((p.settings||{}).bootOrder||null);if(!force&&bo.id===p.id&&(bo.dirty||bo.sig===sig)){return;}bo={id:p.id,groups:boCopy((p.settings||{}).bootOrder),dirty:false,sig:sig,note:bo.id===p.id?bo.note:''};}
   function boOpen(){var p=mpPlan();if(!p){return;}bo.note='';boLoad(p,!byId('boDialog').open);boRender();actShow(byId('boDialog'),true);byId('boClose').focus();}
   function boRender(){
-    var p=mpPlan();if(!p){return;}var run=boRunOf(p),live=run&&(run.state==='running'||run.state==='hold')?run:null;
+    var p=mpPlan();if(!p){return;}bo.drawn=boKey(p);var run=boRunOf(p),live=run&&(run.state==='running'||run.state==='hold')?run:null;
     byId('boTitle').textContent='Boot order: '+p.name;
     var box=byId('boGroups');box.textContent='';var used={};bo.groups.forEach(function(g){g.vms.forEach(function(id){used[id]=1;});});
     var free=vmArr(p.vms).filter(function(v){return !used[v.id]&&v.state!=='done'&&!v.rolledBack;});
@@ -19760,6 +19760,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var why='';if(!vmArr((p.settings||{}).bootOrder&&p.settings.bootOrder.groups).length){why='Save a boot order first.';}else if(bo.dirty){why='Save your changes first.';}else if(live){why='A run of this boot order is already going; stop it first.';}else if(!cfmOk(conf,p.name)){why='Confirm with the plan\'s name.';}
     byId('boWhy').textContent=why;['boTest','boRun'].forEach(function(id){var b=byId(id);b.disabled=!!why||mpBusy;offWhy(b,why);});
   }
+  // boPollRender redraws the open dialog for a poll only when something it
+  // shows changed, and never while the person is in one of its group fields,
+  // which a redraw would take away (it redraws once they leave the groups).
+  function boKey(p){return JSON.stringify([bo.groups,boRunOf(p)||null,vmArr(p.vms).map(function(v){return [v.id,v.name,v.state,!!v.rolledBack];})]);}
+  function boPollRender(p){if(bo.drawn===boKey(p)){return;}var box=byId('boGroups'),a=document.activeElement;if(a&&box.contains(a)&&a!==box){bo.later=true;return;}boRender();}
+  byId('boGroups').addEventListener('focusout',function(e){if(!bo.later||(e.relatedTarget&&byId('boGroups').contains(e.relatedTarget))){return;}bo.later=false;var p=mpPlan();if(p&&byId('boDialog').open){boPollRender(p);}});
   function boSave(){var p=mpPlan();if(!p){return;}var groups=bo.groups.filter(function(g){return g.vms.length;});
     byId('boStatus').textContent='Saving…';mpPost({action:'bootOrder',id:p.id,bootOrder:{groups:groups}},null,function(err,data){if(err){vmSetStatus('boStatus',err,true,data);return;}bo.dirty=false;bo.sig='';bo.note='Saved.';byId('boStatus').textContent='Saved.';});}
   function boStart(mode){var p=mpPlan();if(!p){return;}var conf=byId('boConfirm'),val=cfmVal(conf,p.name);
@@ -19770,7 +19776,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function mpRenderBoot(p){
     var strip=byId('mpBootStrip'),btn=byId('mpBootButton');if(!p){strip.classList.add('hidden');return;}
     var n=vmArr((p.settings||{}).bootOrder&&p.settings.bootOrder.groups).length;btn.textContent=n?'Boot order ('+n+' group'+(n===1?'':'s')+')…':'Boot order…';
-    if(byId('boDialog').open){boLoad(p,false);boRender();}
+    if(byId('boDialog').open){boLoad(p,false);boPollRender(p);}
     var run=boRunOf(p),show=run&&(run.state==='running'||run.state==='hold'||run.mode==='test'||Date.now()-new Date(run.ended||run.started).getTime()<12*3600*1000);
     var sig=show?JSON.stringify(run):'';if(strip.getAttribute('data-sig')===sig){return;}strip.setAttribute('data-sig',sig);strip.textContent='';strip.classList.toggle('hidden',!show);if(!show){return;}
     var groups=vmArr(run.groups),done=groups.filter(function(g){return g.state==='done'||g.state==='skipped';}).length,cur=groups[run.group]||null;
