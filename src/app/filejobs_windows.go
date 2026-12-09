@@ -254,7 +254,13 @@ func (e ffWinEngine) addAlias(ctx context.Context, j ffJob, c ffCreds) (map[stri
 	if strings.Contains(j.Source, ".") {
 		fqdn = j.Source
 	}
-	plan, _ := json.Marshal(map[string]any{"source": j.Source, "sourceFqdn": fqdn, "shares": []any{}})
+	taken := ""
+	if j.Failover.TakeAddress {
+		// The new server holds the old address now: the alias check must
+		// not take its own answer there for the old server.
+		taken = strings.SplitN(strings.TrimSpace(j.Failover.Address), "/", 2)[0]
+	}
+	plan, _ := json.Marshal(map[string]any{"source": j.Source, "sourceFqdn": fqdn, "shares": []any{}, "takenAddress": taken})
 	lastError := ""
 	raw, code, err := e.Engine(ctx, j, "Alias", plan, ffCreds{}, func(text string) {
 		if i := strings.Index(text, "@@MIGRATE@@"); i >= 0 {

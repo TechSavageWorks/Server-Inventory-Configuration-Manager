@@ -398,10 +398,18 @@ func ffEnginePlan(j ffJob, cutover, skipCopy bool) []byte {
 
 // ffDue says whether a job's next copy is due.
 func ffDue(j ffJob, now time.Time) bool {
-	if j.Paused || !j.FailedOverAt.IsZero() {
+	if j.Paused || ffFailoverHolds(j) {
 		return false
 	}
 	return j.NextSync.IsZero() || !now.Before(j.NextSync)
+}
+
+// ffFailoverHolds says whether a failover started, finished or stopped part
+// way holds the job's copies: once the new shares may be in use, a copy
+// would mirror the old server over them. Only a successful Undo, which
+// clears Undo, lets copies run again.
+func ffFailoverHolds(j ffJob) bool {
+	return !j.FailedOverAt.IsZero() || j.Undo != nil
 }
 
 // ffNextAfter is when the next copy runs after one that ended at end.
@@ -889,8 +897,8 @@ func (r *ffRunner) SetPaused(id string, on bool) error {
 	if j == nil {
 		return errors.New("That job no longer exists.")
 	}
-	if !j.FailedOverAt.IsZero() {
-		return errors.New("The job has failed over; nothing copies until it is undone.")
+	if ffFailoverHolds(*j) {
+		return errors.New("The job has failed over, or a failover stopped part way; nothing copies until it is undone.")
 	}
 	j.Paused = on
 	if on {
@@ -912,8 +920,8 @@ func (r *ffRunner) SyncNow(id string) error {
 	if j == nil {
 		return errors.New("That job no longer exists.")
 	}
-	if !j.FailedOverAt.IsZero() {
-		return errors.New("The job has failed over. Undo it to copy again.")
+	if ffFailoverHolds(*j) {
+		return errors.New("The job has failed over, or a failover stopped part way. Undo it to copy again.")
 	}
 	if r.active[id] != nil {
 		return errors.New("The job is already busy.")
@@ -1103,6 +1111,9 @@ func (r *ffRunner) RunSync(id string) error {
 		return err
 	}
 	defer r.end(id)
+	if ffFailoverHolds(j) {
+		return errors.New("The job has failed over, or a failover stopped part way. Undo it to copy again.")
+	}
 	r.mu.Lock()
 	if job := r.findLocked(id); job != nil {
 		job.LastTry = r.now()

@@ -336,3 +336,16 @@ func TestFileFailoverScriptUsesOnlyRemoting(t *testing.T) {
 		}
 	}
 }
+
+func TestFileJobPartFailoverHoldsCopies(t *testing.T) {
+	now := time.Now()
+	j := ffTestJob()
+	if !ffDue(j, now) {
+		t.Fatal("a new job is due")
+	}
+	j.Undo = &ffUndo{Shares: []string{"Data"}}
+	j.FailoverError = "The address step failed."
+	if ffDue(j, now) {
+		t.Fatal("a failover stopped part way must hold copies until Undo")
+	}
+}

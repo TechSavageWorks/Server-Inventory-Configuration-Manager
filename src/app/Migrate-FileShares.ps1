@@ -909,8 +909,22 @@ function Get-AliasStatus {
     if ($domainRole -eq 0 -or $domainRole -eq 2) { $status.reasons += ('The new server ' + $script:ComputerName + ' is not in a domain. The alias needs Active Directory and DNS.') }
     if (-not (Get-Command netdom.exe -ErrorAction SilentlyContinue)) { $status.reasons += ('netdom.exe is not installed on ' + [string]$env:COMPUTERNAME + '. Install it with: Install-WindowsFeature RSAT-AD-Tools') }
     $answers = $false
-    try { $answers = Test-Connection -ComputerName $status.oldName -Count 1 -Quiet -ErrorAction SilentlyContinue } catch { }
-    if (-not $answers) { try { $answers = Test-Path -LiteralPath ('\\' + $status.oldName + '\IPC$') } catch { } }
+    # A files-and-folders failover moves the old address to the new server
+    # first (takenAddress): when the old name resolves only to that address,
+    # an answer there is the new server's own, and the failover's Probe step
+    # already found the old server off before the address moved.
+    $taken = ''
+    if ($Plan.PSObject.Properties['takenAddress']) { $taken = [string]$Plan.takenAddress }
+    $onlyTaken = $false
+    if ($taken) {
+        try {
+            $resolved = @([System.Net.Dns]::GetHostAddresses($status.oldName) | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | ForEach-Object { $_.IPAddressToString })
+            $onlyTaken = ($resolved.Count -gt 0) -and (@($resolved | Where-Object { $_ -ne $taken }).Count -eq 0)
+        } catch { $onlyTaken = $false }
+    }
+    if ($onlyTaken) { Write-Log 'INFO' ('The old name resolves only to ' + $taken + ', which this server holds now; the old server was checked as off before.') }
+    else { try { $answers = Test-Connection -ComputerName $status.oldName -Count 1 -Quiet -ErrorAction SilentlyContinue } catch { } }
+    if (-not $answers -and -not $onlyTaken) { try { $answers = Test-Path -LiteralPath ('\\' + $status.oldName + '\IPC$') } catch { } }
     if ($answers) { $status.reasons += ('The old server ' + $status.oldName + ' still answers on the network. Shut it down or rename it, and remove it from DNS, before giving its name to this server.') }
     $status.possible = ($status.reasons.Count -eq 0)
     return $status
