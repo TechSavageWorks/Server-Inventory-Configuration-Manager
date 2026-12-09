@@ -163,7 +163,9 @@ func TestFailoverMonitorCountsARefusedConnectionAsUp(t *testing.T) {
 	if !rmAnswers("127.0.0.1", []int{open}, time.Second) {
 		t.Fatal("open port not counted")
 	}
-	if !rmAnswers("127.0.0.1", []int{closed}, time.Second) {
+	// Windows tries a refused connection again for about two seconds before
+	// it reports it, so give it the beat's own room (rmProbeTimeout, 3 s).
+	if !rmAnswers("127.0.0.1", []int{closed}, 5*time.Second) {
 		t.Fatal("refused port not counted as up")
 	}
 	if rmAnswers("", []int{open}, time.Second) {
