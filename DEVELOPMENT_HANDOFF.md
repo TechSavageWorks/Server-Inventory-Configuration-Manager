@@ -1,3 +1,7 @@
+## Release preparation for 3.5.40
+
+Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.
+
 ## Release preparation for 3.5.39
 
 Live Scale move: D:'s shadow copy of its 26 in-use SQL files (rule 208) showed "Copying 0%, measuring speed" because the drive's sampler stopped when robocopy ended; it now runs until the pass ends, and the pass reports the file, bytes read and speed (`vsSnapCopyProgress`, `vsPair.SnapNow`). Network now reports the real failure; disk and drive rows count compare reads and adopted robocopy as moving; the details pane's table header sticks at its top. PR 717's same-computer pairing check rides along. Not field-validated beyond the Scale move.
