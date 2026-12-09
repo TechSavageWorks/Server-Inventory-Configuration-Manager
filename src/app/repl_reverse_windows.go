@@ -274,13 +274,23 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		} else {
 			record.State = rvStateCancelled
 		}
-		if rvIsOurMedia(record.Media, record.ID) {
-			if err := os.Remove(record.Media); err == nil || errors.Is(err, os.ErrNotExist) {
-				a.rvLog(record.ID, "Deleted the failback media "+record.Media+".")
-				record.Media = ""
-			}
-		}
+		warning := a.rvDeleteMedia(&record)
 		record.Sealed = nil
+		store.Put(record)
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view(), "warning": warning})
+	case "deletemedia":
+		// A finished or stopped protection whose media could not be deleted
+		// (still attached to a VM) keeps its path until this succeeds.
+		record, ok := store.Get(input.ID)
+		if !ok {
+			a.replFail(response, http.StatusBadRequest, "That reverse protection was not found.")
+			return
+		}
+		if why := a.rvDeleteMedia(&record); why != "" {
+			store.Put(record)
+			a.replFail(response, http.StatusConflict, why)
+			return
+		}
 		store.Put(record)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view()})
 	default:
@@ -454,4 +464,21 @@ func (a *application) rvRestartOriginal(ctx context.Context, record rvRecord) er
 	}
 	a.rvLog(record.ID, "The original server restarts from its own disks.")
 	return nil
+}
+
+// rvDeleteMedia deletes the record's own failback media and says why it could
+// not, keeping the path so the dialog offers to try again: the ISO holds the
+// receiver's private key and pairing code.
+func (a *application) rvDeleteMedia(record *rvRecord) string {
+	if record.Media == "" || !rvIsOurMedia(record.Media, record.ID) {
+		return ""
+	}
+	err := os.Remove(record.Media)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		a.rvLog(record.ID, "Deleted the failback media "+record.Media+".")
+		record.Media = ""
+		return ""
+	}
+	a.rvLog(record.ID, "Could not delete the failback media "+record.Media+": "+err.Error())
+	return rvMediaKeptText(record.Media, err)
 }

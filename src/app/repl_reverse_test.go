@@ -341,3 +341,28 @@ func TestFailbackMediaBuildHoldsClosingAndUpdates(t *testing.T) {
 		t.Fatal("closing must wait for failback media")
 	}
 }
+
+func TestForwardDiskIdentitiesFreezeOnceTheCutoverIsSeen(t *testing.T) {
+	seen := map[string]*replSeenJob{}
+	cut := replJobView{Spec: replJobSpec{ID: "j1", Name: "APP01", Disks: []replDiskMap{{Source: "0"}}}}
+	cut.Status.Disks = []replDiskStatus{{Source: "0", Identity: "mbr:0000ABCD"}}
+	cut.Status.CutoverAt = time.Now().UTC()
+	replNoteSeen(seen, "a1", []replJobView{cut})
+	// On the new machine disk 0 is now another disk (a clone added later).
+	after := replJobView{Spec: cut.Spec}
+	after.Status.Disks = []replDiskStatus{{Source: "0", Identity: "gpt:11111111-2222-3333-4444-555555555555"}, {Source: "1", Identity: "mbr:0000ABCD"}}
+	replNoteSeen(seen, "a1", []replJobView{after})
+	record := seen["a1|j1"]
+	if record.Identities["0"] != "mbr:0000ABCD" || record.Identities["1"] != "" {
+		t.Fatalf("identities changed after the cutover: %+v", record.Identities)
+	}
+}
+
+func TestKeptFailbackMediaSaysWhatToDo(t *testing.T) {
+	text := rvMediaKeptText(`C:\out\Failback-rv1.iso`, errors.New("in use"))
+	for _, want := range []string{"Failback-rv1.iso", "key and pairing code", "Delete the failback media"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("%q lacks %q", text, want)
+		}
+	}
+}

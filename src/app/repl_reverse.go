@@ -208,7 +208,14 @@ func replNoteSeen(seen map[string]*replSeenJob, agent string, jobs []replJobView
 		if record.Identities == nil {
 			record.Identities = map[string]string{}
 		}
+		// Once the cutover is recorded the forward job's disks are frozen:
+		// the copied jobs.json on the new machine keeps running rounds whose
+		// disk numbers name the new machine's disks, never the original's.
+		frozen := !record.CutoverAt.IsZero()
 		for source, id := range identities {
+			if frozen {
+				break
+			}
 			if record.Identities[source] != id {
 				record.Identities[source], changed = id, true
 			}
@@ -477,4 +484,9 @@ func rvIsOurMedia(path, id string) bool {
 // rvNewID names a protection.
 func rvNewID() string {
 	return "rv" + strconv.FormatInt(time.Now().UnixNano()%1e12, 36) + replNewID()[:6]
+}
+
+// rvMediaKeptText says the failback media is still on disk and what to do.
+func rvMediaKeptText(path string, err error) string {
+	return "The failback media " + path + " could not be deleted (" + err.Error() + "). It holds the receiver's key and pairing code: eject it from the server or VM that has it attached, then choose Delete the failback media."
 }
