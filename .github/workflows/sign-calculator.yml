@@ -1,0 +1,67 @@
+# One-off (approved by James 2026-12-09): build, test and sign only the
+# standalone Disk Size Calculator. One signature. Remove after use.
+name: Sign disk size calculator
+on:
+  push:
+    branches: [claude/sign-calculator]
+permissions:
+  contents: read
+  id-token: write
+env:
+  SIGN_ENDPOINT: https://eus.codesigning.azure.net
+  SIGN_ACCOUNT: networktoolkit-signing
+  SIGN_PROFILE: jpaull-codesign
+  SIGN_TOOL_VERSION: '0.9.1-beta.26552.4'
+  SIGN_TIMESTAMP_URL: http://timestamp.acs.microsoft.com
+jobs:
+  sign:
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build and test the calculator window
+        shell: powershell
+        run: |
+          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator' --manifest src/disksize/disksize.manifest
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          go test -count=1 -v ./src/disksize
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          New-Item -ItemType Directory build -Force|Out-Null
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o .\build\Disk-Size-Calculator.exe ./src/disksize
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          dotnet tool install --global sign --version $env:SIGN_TOOL_VERSION
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign and check
+        shell: powershell
+        run: |
+          $exe=(Resolve-Path .\build\Disk-Size-Calculator.exe).Path
+          sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Disk Size Calculator' --description-url 'https://github.com/${{ github.repository }}' $exe
+          if($LASTEXITCODE -ne 0){throw 'Signing failed'}
+          $sig=Get-AuthenticodeSignature -FilePath $exe
+          if($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate){throw "Signature: $($sig.Status) $($sig.StatusMessage)"}
+          Write-Output "Signed by: $($sig.SignerCertificate.Subject)"
+          $p=Start-Process $exe -PassThru; Start-Sleep 3
+          if($p.HasExited){throw 'Signed calculator exited at start'}
+          if(-not $p.MainWindowTitle){$p.Refresh()}
+          Write-Output "Window: $($p.MainWindowTitle)"; Stop-Process $p
+          $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Disk-Size-Calculator.exe" | Out-File .\build\Disk-Size-Calculator.exe.sha256.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Disk-Size-Calculator-signed
+          path: |
+            build/Disk-Size-Calculator.exe
+            build/Disk-Size-Calculator.exe.sha256.txt
