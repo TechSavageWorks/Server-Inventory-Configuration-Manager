@@ -430,6 +430,20 @@ func ffAnyOwned(j ffJob) bool {
 	return false
 }
 
+// ffIncompleteItems lists the folders no copy finished (never) and those
+// whose last copy did not finish or skipped files (partial).
+func ffIncompleteItems(j ffJob) (never, partial []string) {
+	for _, it := range j.Items {
+		switch {
+		case !it.Synced:
+			never = append(never, it.Name)
+		case it.Status == "failed" || it.FailedFiles > 0:
+			partial = append(partial, it.Name)
+		}
+	}
+	return never, partial
+}
+
 func ffFailoverHolds(j ffJob) bool {
 	return !j.FailedOverAt.IsZero() || j.Undo != nil
 }
@@ -513,6 +527,11 @@ func ffFailoverHash(j ffJob, sourceDown bool, dns []cxDNSChange) string {
 	fmt.Fprintf(h, "%s|%s|%s|%v|%+v\n", j.ID, j.Source, j.Target, sourceDown, j.Failover)
 	for _, it := range j.Items {
 		fmt.Fprintf(h, "%s|%s|%s\n", it.Name, it.DestPath, it.DestName)
+		if sourceDown {
+			// With no final copy the preview names each folder whose last
+			// copy was incomplete; approving it approves that list.
+			fmt.Fprintf(h, "%v|%s|%v\n", it.Synced, it.Status, it.FailedFiles)
+		}
 	}
 	for _, c := range dns {
 		fmt.Fprintln(h, c.Text())
@@ -845,6 +864,19 @@ func (r *ffRunner) Save(in ffJob, c *ffCreds, thisComputer string) (ffJob, error
 	delete(r.previews, in.ID)
 	r.saveLocked()
 	return in, nil
+}
+
+// HeldSourcePassword is the old server's password held for a job, only
+// while the job still names the same old server and user.
+func (r *ffRunner) HeldSourcePassword(id, source, user string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j := r.findLocked(id)
+	c := r.creds[id]
+	if j == nil || !strings.EqualFold(j.Source, strings.TrimSpace(source)) || !strings.EqualFold(c.SourceUser, strings.TrimSpace(user)) {
+		return ""
+	}
+	return c.SourcePassword
 }
 
 // setCredsLocked keeps the accounts in memory (and, through remember, in
@@ -1279,6 +1311,13 @@ func (r *ffRunner) Preview(id string, sourceDown bool) (*ffPreview, error) {
 	}
 	p := &ffPreview{SourceDown: sourceDown, Steps: ffFailoverSteps(job, sourceDown), Confirm: migrateShortHost(job.Source), at: r.now()}
 	if sourceDown {
+		never, partial := ffIncompleteItems(job)
+		if len(never) > 0 {
+			return nil, fmt.Errorf("No copy of %s has finished yet, so failing over without a final copy would share an incomplete folder. Copy again, or take it out of the job with Change.", strings.Join(never, ", "))
+		}
+		if len(partial) > 0 {
+			p.Notes = append(p.Notes, "The last copy of "+strings.Join(partial, ", ")+" did not finish: those folders hold the files of their last complete copy and whatever that copy reached. Failing over shares them as they are.")
+		}
 		p.Notes = append(p.Notes, "No final copy: changes made on the old server since "+uiWhen(job.LastSync)+" are not on the new server.")
 	} else {
 		p.Notes = append(p.Notes, "Ask users to save and close their files first: changes made after the final copy stay on the old server.")

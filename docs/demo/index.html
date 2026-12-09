@@ -7999,7 +7999,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function ffWzDiscover(){
     var wz=ff.wz;wz.discovering=true;wz.discoverErr='';wz.discovered=ffKey(wz.source)+'|'+wz.sourceUser;ffWzRender();
-    request('POST','/api/filejobs',{action:'discover',source:trimText(wz.source),sourceUser:trimText(wz.sourceUser),sourcePassword:wz.sourcePass},function(err,data){
+    request('POST','/api/filejobs',{action:'discover',id:wz.id||'',source:trimText(wz.source),sourceUser:trimText(wz.sourceUser),sourcePassword:wz.sourcePass},function(err,data){
       if(ff.wz!==wz){return;}wz.discovering=false;
       if(err){wz.discoverErr=err;wz.discovered='';ffWzRender();return;}
       vmArr(data.shares).forEach(function(s){var k=ffKey(s.path);if(wz.list.some(function(c){return c.key===k;})){return;}wz.list.push({key:k,system:!!s.system,warnings:vmArr(s.warnings),item:{name:s.name,share:s.name,path:s.path,description:s.description||'',folderEnumerationMode:s.folderEnumerationMode||'',cachingMode:s.cachingMode||'',encryptData:!!s.encryptData,concurrentUserLimit:s.concurrentUserLimit||0,access:vmArr(s.access)}});});

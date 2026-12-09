@@ -94,12 +94,22 @@ func (a *application) startFileJobs() {
 		select {
 		case <-ticker.C:
 			for _, id := range r.Due() {
-				go func(id string) { _ = r.RunSync(id) }(id)
+				go a.runFileSync(r, id)
 			}
 		case <-a.shutdown:
 			return
 		}
 	}
+}
+
+// runFileSync runs one copy as a critical operation, so an update install
+// waits for it (and closing does too); none starts once an install began.
+func (a *application) runFileSync(r *ffRunner, id string) {
+	if !a.beginCriticalOperation() {
+		return
+	}
+	defer a.endCriticalOperation()
+	_ = r.RunSync(id)
 }
 
 // ffWinEngine runs the PowerShell engines for the runner.
@@ -355,7 +365,13 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 	case "discover":
 		// Lists the old server's shares for the What step (read only).
 		var shares []migrateSourceShare
-		shares, err = a.fileJobsDiscover(in.Source, in.SourceUser, in.SourcePassword)
+		password := in.SourcePassword
+		if password == "" && in.ID != "" && in.SourceUser != "" {
+			// Change keeps the job's password: use the one held for the
+			// same job, user and old server.
+			password = r.HeldSourcePassword(in.ID, in.Source, in.SourceUser)
+		}
+		shares, err = a.fileJobsDiscover(in.Source, in.SourceUser, password)
 		if err == nil {
 			ok(map[string]any{"shares": shares})
 			return
@@ -367,7 +383,7 @@ func (a *application) handleFileJobs(response http.ResponseWriter, request *http
 	case "sync":
 		err = r.SyncNow(in.ID)
 		if err == nil {
-			go func(id string) { _ = r.RunSync(id) }(in.ID)
+			go a.runFileSync(r, in.ID)
 		}
 	case "pause", "resume":
 		err = r.SetPaused(in.ID, in.Action == "pause")

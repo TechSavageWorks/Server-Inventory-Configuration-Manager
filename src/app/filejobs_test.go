@@ -501,3 +501,48 @@ func TestFileJobDeleteNeedsTheJobsName(t *testing.T) {
 		t.Fatalf("delete with the name: %v", err)
 	}
 }
+
+func TestFileJobOfflineFailoverNamesIncompleteFolders(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	saved, _ := r.Save(ffTestJob(), nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	r.mu.Lock()
+	j := r.findLocked(saved.ID)
+	j.Items[0].Synced = false
+	r.mu.Unlock()
+	if _, err := r.Preview(saved.ID, true); err == nil || !strings.Contains(err.Error(), j.Items[0].Name) {
+		t.Fatalf("offline failover must refuse a folder never copied: %v", err)
+	}
+	if _, err := r.Preview(saved.ID, false); err != nil {
+		t.Fatalf("a failover with a final copy copies it then: %v", err)
+	}
+	r.mu.Lock()
+	j.Items[0].Synced, j.Items[0].Status = true, "failed"
+	r.mu.Unlock()
+	p, err := r.Preview(saved.ID, true)
+	if err != nil || !strings.Contains(strings.Join(p.Notes, " "), "did not finish") {
+		t.Fatalf("partial folder note %v %+v", err, p)
+	}
+	r.mu.Lock()
+	j.Items[0].Status = "succeeded"
+	r.mu.Unlock()
+	if q, _ := r.Preview(saved.ID, true); q.Hash == p.Hash {
+		t.Fatal("approving a list of incomplete folders must not approve another")
+	}
+}
+
+func TestFileJobHeldSourcePasswordOnlyForTheSameServerAndUser(t *testing.T) {
+	r := newFFRunner("", &ffFake{})
+	job := ffTestJob()
+	job.SourceUser = `EXAMPLE\copy`
+	saved, err := r.Save(job, &ffCreds{SourcePassword: "pw"}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.HeldSourcePassword(saved.ID, saved.Source, `example\COPY`); got != "pw" {
+		t.Fatalf("held %q", got)
+	}
+	if r.HeldSourcePassword(saved.ID, "other.example.com", saved.SourceUser) != "" || r.HeldSourcePassword(saved.ID, saved.Source, `EXAMPLE\other`) != "" {
+		t.Fatal("a held password must never go to another server or user")
+	}
+}
