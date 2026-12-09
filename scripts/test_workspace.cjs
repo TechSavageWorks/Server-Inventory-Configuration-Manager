@@ -5207,7 +5207,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
 
  await check('Installed agents are found and paired, and servers are picked from Active Directory with installed agents marked',async()=>{const f=await fixture(browser);try{
   await goTool(f,'replicate');
-  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpAddServer').click();}
   await f.page.waitForFunction(()=>document.querySelectorAll('#rpFindRows [data-rp-pair]').length===2);
   assert.equal(f.replCalls.filter(c=>c.action==='findagents').length,1,'opening Add a server asks this network once');
   assert((await f.page.locator('#rpFindStatus').textContent()).includes('2 agents answered'));
@@ -5245,7 +5245,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
 
  await check('Replication tab: Windows servers install over PowerShell remoting with the current sign-in or an account, Linux over SSH with a trusted host key, local setup and pairing stay offered',async()=>{const f=await fixture(browser);try{
   await goTool(f,'replicate');
-  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpAddServer').click();}
   assert((await f.page.locator('#rpPushHelp').textContent()).includes('Kerberos'),'the remote install says how it reaches the server');
   assert(await f.page.locator('#rpPush').isDisabled(),'nothing to install yet');
   await f.page.locator('#rpHosts').fill('app01.example.com, sql01.example.com');await f.page.locator('#rpPushSignInOther').check();await f.page.locator('#rpUser').fill('EXAMPLE\\admin');
@@ -5272,7 +5272,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body.hostKeys,{'web01.example.com':key});
   Object.assign(f.repl,{pushing:false,serial:3,pushResults:[]});await f.page.waitForFunction(()=>document.querySelector('#rpPushStop').classList.contains('hidden'));
   await f.page.locator('#rpPlatform').selectOption('windows');
-  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpAddServer').click();}
   await f.page.locator('#rpSetup > summary').click();
   await f.page.locator('#rpWindowsSetup > summary').click();
   assert((await f.page.locator('#rpWindowsCommand').textContent()).includes('Server-Inventory-Configuration-Manager.exe --agent-install'));
@@ -5301,7 +5301,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents').textContent.includes('APP01'));
   assert.equal(f.replCalls.filter(c=>c.action==='push').length,0);
   assert((await f.page.locator('#rpAlerts').textContent()).includes('FILE01 is behind'));assert.equal(await f.page.locator('#replicationTabBadge').textContent(),'1 alert');
+  const rowsBefore=await f.page.locator('#rpAgents').boundingBox();
   await f.page.locator('[data-rp-new="ag1"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  // Rule 206: the job editor opens in its own window and never pushes the list.
+  assert(await f.page.locator('#rpEditor').evaluate(d=>d.tagName==='DIALOG'&&d.open),'the job editor is an open dialog');
+  assert.deepEqual(await f.page.locator('#rpAgents').boundingBox(),rowsBefore,'opening the job editor moves nothing in the list');
   assert.equal(await f.page.locator('[data-rp-target="0"]').inputValue(),'APP01-disk0.vhdx');assert((await f.page.locator('#rpJobDisks').textContent()).includes('(spanned)'));
   await f.page.locator('#rpRecvAddress').fill('192.0.2.50');await f.page.locator('#rpRecvThumbprint').fill('3f9a6c0e1b7d4a25c8e0f13b6a9d2c4e7f0a1b3c5d7e9f2a4c6e8b0d1f3a5c7e');await f.page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
   await f.page.locator('#rpRecvCheck').click();await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="1"]').tagName==='SELECT');
@@ -7642,7 +7646,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveBox').classList.contains('hidden')&&document.querySelector('#rpLiveDrives').textContent.includes('Archive'),null,{timeout:15000});
   // A drive being copied shows what is there of its used data, the speed and the time left, read from this computer's volume.
   Object.assign(f.volsync.plan.pairs[1],{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
-  await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');return n&&/176 GB of 3\.0 TB copied, 100 MB\/s, about \d+ h/.test(n.textContent);},null,{timeout:15000});
+  await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');return n&&/176 GB of 3\.0 TB copied.*100 MB\/s.*about \d+ h/.test(n.textContent);},null,{timeout:15000});
   assert(!(await f.page.locator('#rpLiveDrives').textContent()).includes('starts again by itself'),'a copy that is running hides the restart note');
   Object.assign(f.volsync.plan.pairs[1],{state:'',rate:0,note:''});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
@@ -7661,7 +7665,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    {id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','syncing','2026-11-25T14:00:00Z',120,{disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:25600,done:6400,read:26843545600,sent:4294967296}]}),job('j4','PRINT01','syncing','',0,{rounds:0,disks:[{source:'0',target:'PRINT01-disk0.vhdx',size:53687091200,chunks:12800,done:3200,read:13421772800,sent:6442450944}]}),job('j2','FILE01','idle','2026-11-25T13:00:00Z',1920),job('j3','SQL01','error','2026-11-25T13:30:00Z',600,{lastError:'the receiver at 192.0.2.50 did not answer'})],alerts:[]}},
    {id:'ag2',name:'WEB01',address:'web01.example.com:44390',live:{reachable:false,error:'no answer from web01.example.com:44390',jobs:[],alerts:[]}}],
    summary:{agents:2,unreachable:1,jobs:3,healthy:1,behind:1,failing:1,paused:0,cutOver:0,alerts:0}});
-  await goTool(f,'replicate');await f.page.waitForFunction(()=>document.querySelectorAll('#rpAgents .rp-agent').length===2,null,{timeout:15000});
+  await goTool(f,'replicate');await f.page.waitForFunction(()=>new Set([...document.querySelectorAll('#rpAgents .rp-server-name')].map(n=>n.textContent)).size===2,null,{timeout:15000});assert.equal(await f.page.locator('#rpAgents .rp-group-row').count(),0,'one row per job, the server is a column');
   const bars=await f.page.locator('#rpAgents .rp-bar').evaluateAll(n=>n.map(b=>b.getAttribute('aria-valuenow')+' '+b.className));assert.deepEqual(bars.slice(0,2),['25 rp-bar active rp-bar-thin','25 rp-bar active rp-bar-thin'],bars.join());
   // One line per job: a few words and the percentage, the full line on hover and in the job's details.
   const rowText=await f.page.locator('#rpAgents .rp-progress').evaluateAll(n=>n.map(t=>[t.querySelector('.rp-progress-text').textContent,t.querySelector('[data-dp-pct]').textContent,t.title]));assert.deepEqual(rowText[0].slice(0,2),['Round 4','25%']);assert(rowText[0][2].startsWith('Round 4: 25% compared, 25.0 GB of 100 GB checked for changes, 4.0 GB of changes sent'),rowText[0][2]);assert.equal(rowText[1][0],'Initial copy');assert(rowText[1][2].startsWith('Initial copy: 25%, 12.5 GB of 50.0 GB copied'),rowText[1][2]);
@@ -7673,7 +7677,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.repl.agents[0].live.jobs[1].status=Object.assign({},f.repl.agents[0].live.jobs[1].status,{state:'idle',rounds:1,recoveryPoint:'2026-11-25T14:05:00Z',initialCopyAt:'2026-11-25T14:06:00Z',disks:[]});
   await f.page.waitForFunction(()=>document.querySelector('#appNoticeText').textContent.includes('Initial copy complete: PRINT01 on APP01'),null,{timeout:15000});assert((await f.page.locator('#appNoticeText').textContent()).includes('ready for a test failover or cutover'));
   await f.page.locator('[data-rp-goto-cutover="ag1|j4"]').click();await f.page.waitForFunction(()=>document.activeElement&&document.activeElement.id==='rpCutoverTyped'&&document.querySelector('#rpCutForm').open);await f.page.locator('#rpCutCancel').click();
-  assert((await f.page.locator('#rpDetailsFacts').textContent()).includes('Initial copy complete'));
+  assert((await f.page.locator('#rpHeroTiles').textContent()).includes('Complete'),'the status card says the initial copy is complete');
   f.repl.agents[0].live.jobs[1].status=Object.assign({},f.repl.agents[0].live.jobs[1].status,{state:'syncing',rounds:0,recoveryPoint:'',initialCopyAt:'',disks:[{source:'0',target:'PRINT01-disk0.vhdx',size:53687091200,chunks:12800,done:3200,read:13421772800,sent:6442450944}]});
   await f.page.waitForFunction(()=>!document.querySelector('[data-rp-test="ag1|j4"]'),null,{timeout:15000});
   assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j3"] .rp-progress-text').textContent(),'Failed, retries on its own');assert(!(await f.page.locator('#rpAgents').textContent()).includes('did not answer'),'the error itself is in the job details');
@@ -7685,9 +7689,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const size of [{width:1008,height:690},{width:1440,height:1000}]){
    await f.page.setViewportSize(size);await f.page.waitForFunction(()=>/9E:AB:8E:25/.test(document.querySelector('#rpAgents tr[data-rp-row="ag1|j3"] .rp-progress').title),null,{timeout:15000});
    const fit=await f.page.evaluate(()=>{const t=document.querySelector('#rpAgents .rp-jobs'),box=t.parentElement.getBoundingClientRect(),open=document.querySelector('#rpAgents tr[data-rp-row="ag1|j3"] td:last-child').getBoundingClientRect();return {table:Math.round(t.getBoundingClientRect().right),box:Math.round(box.right),open:Math.round(open.right),body:document.querySelector('#rpAgents').scrollWidth-document.querySelector('#rpAgents').clientWidth};});
-   assert(fit.table<=fit.box+1&&fit.open<=fit.box+1&&fit.body<=1,JSON.stringify(size)+' '+JSON.stringify(fit));
+   const cols=await f.page.evaluate(()=>[...document.querySelectorAll('#rpAgents .rp-jobs thead th')].map(t=>t.textContent+':'+Math.round(t.getBoundingClientRect().width)));
+   assert(fit.table<=fit.box+1&&fit.open<=fit.box+1&&fit.body<=1,JSON.stringify(size)+' '+JSON.stringify(fit)+' '+cols.join());
   }
-  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j3"] td:nth-child(4)').click();await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails'));
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j3"] td:nth-child(5)').click();await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails'));
   assert((await f.page.locator('#rpDetails').textContent()).includes('SQL01'));
   f.repl.agents[0].live.jobs[3].status=Object.assign({},f.repl.agents[0].live.jobs[3].status,{lastError:'the receiver at 192.0.2.50 did not answer'});await f.page.waitForFunction(()=>!/9E:AB:8E:25/.test(document.querySelector('#rpAgents tr[data-rp-row="ag1|j3"] .rp-progress').title),null,{timeout:15000});
   assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"]').evaluate(e=>e.tagName),'BUTTON');assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"]').evaluate(e=>getComputedStyle(e).cursor),'pointer');
@@ -7698,8 +7703,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpSummary [data-rp-filter="failing"]').click();
   assert.deepEqual(await f.page.locator('#rpAgents .rp-jobs tbody tr.rp-job-row td:first-child').allTextContents(),['SQL01']);assert((await advice('j3')).includes('the receiver at 192.0.2.50 did not answer'));
   await f.page.locator('#rpSummary [data-rp-filter="unreachable"]').click();
-  assert.deepEqual(await f.page.locator('#rpAgents .rp-agent-title strong').allTextContents(),['WEB01']);
-  await f.page.locator('.rp-filter-bar [data-rp-filter]').click();assert.equal(await f.page.locator('.rp-filter-bar').count(),0);assert.equal(await f.page.locator('#rpAgents .rp-agent').count(),2);
+  assert.deepEqual(await f.page.locator('#rpAgents .rp-server-name').allTextContents(),['WEB01']);
+  await f.page.locator('.rp-filter-bar [data-rp-filter]').click();assert.equal(await f.page.locator('.rp-filter-bar').count(),0);assert.equal(new Set(await f.page.locator('#rpAgents .rp-server-name').allTextContents()).size,2);
   await f.page.locator('#rpSummary [data-rp-filter="healthy"]').click();await f.page.locator('#rpSummary [data-rp-filter="healthy"]').click();assert.equal(await f.page.locator('.rp-filter-bar').count(),0,'the same tile clears the filter');
   await goTool(f,'wizard');assert.equal(await f.page.locator('#nwHere [data-gd-fact]').count(),5);await f.page.locator('#nwHere [data-gd-fact="diskcopy"]').click();assert.equal(await f.page.locator('[data-tool="diskcopy"]').getAttribute('aria-pressed'),'true');
   assert.deepEqual(f.dialogs,[]);
@@ -7814,7 +7819,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert.deepEqual(await smallText(),[],label+' converter text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' converter overflow');
    if(size.width===784&&!withUpdate){await f.page.locator('.cv-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/convert-800x600.png'});}
    await goTool(f,'replicate');await inView('.rp-body',withUpdate?110:150);
-   if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}if(await f.page.locator('#rpManual').getAttribute('open')===null){await f.page.locator('#rpManual > summary').click();}
+   if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpAddServer').click();}if(await f.page.locator('#rpManual').getAttribute('open')===null){await f.page.locator('#rpManual > summary').click();}
    for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
    assert.deepEqual(await smallText(),[],label+' replication text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' replication overflow');
    assert(await f.page.locator('.rp-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' replication panel overflow');

@@ -767,7 +767,10 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .mp-wave-rows{display:grid;gap:calc(6*var(--sp));margin:calc(6*var(--sp)) 0}.mp-wave-row{display:grid;grid-template-columns:minmax(4em,.5fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;gap:calc(8*var(--sp));align-items:end}.mp-wave-limits summary{cursor:pointer;font-weight:600;color:#23334b}.pg-note{display:flex;gap:calc(8*var(--sp));align-items:center;flex-wrap:wrap}
 @media (max-width:1100px){.mp-wave-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .pg-banner{display:flex;align-items:center;gap:calc(10*var(--sp));flex-wrap:wrap;margin:0 0 calc(8*var(--sp));padding:calc(8*var(--sp)) calc(12*var(--sp));border:1px solid #e3c27a;border-left:4px solid #c98a12;border-radius:6px;background:#fff8e8;color:#5a4108;font-size:max(10.5px,calc(13*var(--fz)))}.pg-banner span{flex:1 1 320px;min-width:0}.pg-banner.hidden{display:none}.pg-holds{display:grid;gap:calc(4*var(--sp));margin-top:calc(6*var(--sp))}.pg-hold{padding:calc(6*var(--sp)) calc(8*var(--sp));border-radius:5px;background:#fff8e8;border:1px solid #ecd49b;font-size:max(10.5px,calc(12.5*var(--fz)))}.pg-hold.pg-stopped{background:#fdeeee;border-color:#e8b4b4}.pg-hold.pg-slot{background:#eef4fc;border-color:#c5d7ef}.mp-held{color:#7a5608}
-.rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
+.rp-views{margin:0}.rp-hero{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3);border:1px solid #dfe5ec;border-radius:10px;background:#fbfcfe;margin-bottom:var(--s2)}.rp-hero-head{display:flex;align-items:center;gap:var(--s2);min-width:0}.rp-hero-msg{color:#4a5563;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-hero-next{color:#7a4b00;font-weight:600}
+.rp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--s2)}.rp-tile{padding:var(--s2) var(--s3);border-radius:8px;background:#fff;border:1px solid #e3e8ef;min-width:0}.rp-tile-value{font-size:max(12px,calc(17*var(--fz)));font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-tile-label{font-size:max(10.5px,calc(12*var(--fz)));color:#5d6878}.rp-tile.good .rp-tile-value{color:#1d7a3e}.rp-tile.warning .rp-tile-value{color:#9a5b00}.rp-tile.danger .rp-tile-value{color:#a3261b}.rp-tile.active .rp-tile-value{color:#1b5fb0}.rp-tiles-small .rp-tile-value{font-size:max(11px,calc(14*var(--fz)))}
+.rp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--s2);margin-bottom:var(--s2)}.rp-card{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s3);border:1px solid #dfe5ec;border-radius:10px;background:#fff;min-width:0}.rp-card.bad{border-color:#e7b4ae}.rp-card-head{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap;min-width:0}.rp-card-name{font-weight:650}.rp-card-to,.rp-card-size{color:#5d6878}.rp-card-state{margin-left:auto}.rp-card-bar{height:12px}.rp-card-line{display:flex;flex-wrap:wrap;gap:4px var(--s3);color:#4a5563}.rp-card-pct{font-weight:650;color:#1b2430}.rp-card-note{color:#5d6878}.rp-card .iv-open{align-self:flex-start}.iv-lines{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}.iv-content{max-height:60vh;overflow:auto}.iv-dialog{width:min(900px,calc(100vw - 40px))}
+.rp-setup-dialog,.rp-editor-dialog{width:min(960px,calc(100vw - 40px))}.rp-editor-dialog .rp-editor{margin-top:0}.rp-server-cell .dp-cell{gap:var(--s1);flex-wrap:nowrap;min-width:0}.rp-server-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-agent-badge{flex:0 0 auto}.rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
 #vmFailover{margin-top:calc(12*var(--sp))}
 .rp-log{max-height:180px;overflow:auto;margin:calc(8*var(--sp)) 0 0;padding:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc;font:11px/1.45 Consolas,monospace;color:#23334b;white-space:pre-wrap;overflow-wrap:anywhere}
 .rp-find{margin:0 0 var(--s3);padding-bottom:var(--s2);border-bottom:1px solid #e3e8f0}.rp-find h5{margin:0 0 var(--s1);font-size:max(10.5px,calc(13*var(--fz)));color:#23334b}.rp-find .migrate-row{align-items:flex-end}.rp-find-host{flex:1 1 16em;min-width:0}.rp-find-table{margin-top:var(--s2)}
@@ -2633,10 +2636,11 @@ body{background:#f3f5f9;color:#1b2333}
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Replicate whole servers</div><div class="card-subtitle">Install the replication agent on the servers you are moving, physical or virtual, then keep every disk copied to the new machine until you cut over. Each round sends only what changed, so the copy stays a few minutes behind. Jobs keep running on the servers when this window is closed.</div></div></div>
         <div class="card-body rp-body dock-list">
-          <div class="dock-top" id="rpDock"><div class="rp-summary" id="rpSummary" aria-label="Replication summary"></div><div class="dock-row rp-toolbar"><button class="primary-button" id="rpNewJob" type="button">New job</button><button class="secondary-button" id="rpAddServer" type="button">Add a server</button><button class="secondary-button" id="rpRunbook" type="button" disabled title="Every job with its steps: test failover, cutover, verify and fail back">Write runbook</button><button class="secondary-button hidden" id="rpRunbookOpen" type="button">Open runbook</button><button class="secondary-button hidden" id="rpRunbookDocx" type="button">Open in Word</button><button class="secondary-button hidden" id="rpRunbookPdf" type="button">Open PDF</button></div></div>
+          <div class="dock-top" id="rpDock"><div class="rp-summary" id="rpSummary" aria-label="Replication summary"></div><div class="dock-row rp-toolbar"><div class="vm-views rp-views" role="group" aria-label="Show"><button class="vm-view" type="button" data-rp-view="jobs" aria-pressed="true">Jobs</button><button class="vm-view" type="button" data-rp-view="agents" aria-pressed="false">Agents</button></div><button class="primary-button" id="rpNewJob" type="button">New job</button><button class="secondary-button" id="rpAddServer" type="button">Add a server</button><button class="secondary-button" id="rpRunbook" type="button" disabled title="Every job with its steps: test failover, cutover, verify and fail back">Write runbook</button><button class="secondary-button hidden" id="rpRunbookOpen" type="button">Open runbook</button><button class="secondary-button hidden" id="rpRunbookDocx" type="button">Open in Word</button><button class="secondary-button hidden" id="rpRunbookPdf" type="button">Open PDF</button></div></div>
           <div class="restore-alert danger hidden" id="rpError"></div>
           <div class="hidden rp-empty-top" id="rpEmptyTop"></div>
-          <details class="rp-setup-fold" id="rpSetupFold" data-setup-form><summary>Add a server: set up or pair an agent</summary>
+          <dialog class="shortcuts-dialog act-dialog rp-setup-dialog hidden" id="rpSetupFold" aria-labelledby="rpSetupTitle" data-setup-form>
+          <div class="shortcuts-head"><h2 id="rpSetupTitle">Add a server</h2><button class="secondary-button" id="rpSetupClose" type="button">Close</button></div><div class="about-body">
           <div class="rp-grid">
             <section class="migrate-card" aria-labelledby="rpPushTitle">
               <h4 id="rpPushTitle">Install the agent on the servers you are copying</h4>
@@ -2676,15 +2680,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
               </details>
             </section>
           </div>
-          </details>
+          </div></dialog>
           <section class="migrate-card hidden" id="rpAlertsBox" aria-labelledby="rpAlertsTitle">
             <h4 id="rpAlertsTitle">Open alerts</h4>
             <p class="migrate-help tool-intro">Alerts: a job raises an alert when its recovery point is older than its RPO limit, when three rounds fail in a row, or when a cutover is rolled back. Agents also write them to the server's Application event log (source SIMM Replication Agent, events 1001 to 1003) for your monitoring tools.</p>
             <ul class="rp-alerts" id="rpAlerts"></ul>
           </section>
           <div id="rpAgents"></div>
-          <section class="migrate-card rp-editor hidden" id="rpEditor" data-setup-form aria-labelledby="rpEditorTitle">
-            <h4 id="rpEditorTitle">New replication job</h4>
+          <dialog class="shortcuts-dialog act-dialog rp-editor-dialog hidden" id="rpEditor" data-setup-form aria-labelledby="rpEditorTitle">
+          <div class="shortcuts-head"><h2 id="rpEditorTitle">New replication job</h2><button class="secondary-button" id="rpEditorClose" type="button">Close</button></div><div class="about-body rp-editor">
             <p class="migrate-help" id="rpEditorHelp"></p>
             <label class="vm-field">Job name<input id="rpJobName" type="text" maxlength="80" spellcheck="false" autocomplete="off"></label>
             <div class="rp-subhead">Where the copy goes</div>
@@ -2750,16 +2754,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
             <label class="vm-check"><input id="rpLive" type="checkbox"> If Volume Shadow Copy is unavailable, copy volumes as they are (the copy may be inconsistent)</label>
             <div class="migrate-row"><button class="primary-button" id="rpJobSave" type="button">Save and start</button><button class="secondary-button" id="rpJobCancel" type="button">Cancel</button></div>
             <div class="migrate-inline-status" id="rpJobStatus" role="status" aria-live="polite"></div>
-          </section>
+          </div></dialog>
           <div class="hidden" id="rpDetailsHome"><section class="rp-details" id="rpDetails" aria-labelledby="rpDetailsTitle">
             <h4 class="sr-only" id="rpDetailsTitle"></h4>
-            <p class="migrate-help" id="rpDetailsMessage"></p>
-            <div class="restore-alert warning hidden" id="rpDetailsAdvice" role="status"></div>
-            <dl class="vm-kv" id="rpDetailsFacts"></dl>
-            <table class="vm-table rp-disk-table"><thead><tr><th scope="col">Disk</th><th scope="col">Goes to</th><th scope="col">Size</th><th scope="col">This round</th><th scope="col">Speed</th><th scope="col">Time left</th><th scope="col">Verified</th></tr></thead><tbody id="rpDetailsDisks"></tbody></table>
-            <div class="hidden" id="rpLiveBox"><div class="rp-subhead">Drives copied as files</div><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="rpLiveDrives"></tbody></table></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpEdit" type="button">Change</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="rp-hero" id="rpHero"><div class="rp-hero-head"><span class="rp-chip" id="rpHeroState"></span><span class="rp-hero-msg" id="rpDetailsMessage"></span></div><div class="rp-tiles" id="rpHeroTiles"></div><div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div></div>
+            <div class="rp-cards" id="rpDetailsDisks" aria-label="Disks"></div>
+            <div class="hidden" id="rpLiveBox"><div class="rp-cards" id="rpLiveDrives" aria-label="Drives copied as files"></div><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <p class="vm-note hidden" id="rpButtonsReason"></p>
+            <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="hidden" id="ttSection">
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
@@ -2930,6 +2933,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <div class="wz-step" id="srStep"></div>
     <div class="wz-nav" id="srNav"><button class="secondary-button" id="srBack" type="button">Back</button><span class="wz-why" id="srWhy" role="status" aria-live="polite"></span><button class="primary-button" id="srNext" type="button">Next</button></div>
   </div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog iv-dialog hidden" id="ivDialog" aria-labelledby="ivTitle">
+  <div class="shortcuts-head"><h2 id="ivTitle">Details</h2><button class="secondary-button" id="ivClose" type="button">Close</button></div>
+  <div class="about-body iv-body"><p class="migrate-help" id="ivIntro"></p><div class="iv-content selectable" id="ivContent" tabindex="0"></div><div class="wz-nav iv-nav"><span class="vl-status" id="ivStatus" aria-live="polite"></span><button class="secondary-button" id="ivCopy" type="button">Copy all</button></div></div>
 </dialog>
 <dialog class="shortcuts-dialog vl-dialog" id="vmLogDialog" aria-labelledby="vmLogTitle">
   <div class="shortcuts-head"><h2 id="vmLogTitle">Log</h2><button class="secondary-button" id="vmLogClose" type="button">Close</button></div>
@@ -14215,6 +14222,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // A summary tile filters the server list to what it counts (or goes to
   // the alerts); the same tile again, or Show all, clears the filter.
   var rpFilter='';
+  // Rule 206: Jobs (one row per job, the default) or Agents (one row per server).
+  var rpView=(place.pick&&place.pick.rpView)==='agents'?'agents':'jobs';
+  function setRpView(v){rpView=v==='agents'?'agents':'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});renderRpAgents();}
   var rpFilterNames={agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their RPO)',behind:'Jobs behind their RPO',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
   function rpJobBucket(j){var st=j.status||{};if(st.state==='cut-over'){return 'cutover';}if(st.state==='paused'||st.state==='held'){return 'paused';}if(st.state==='error'){return 'failing';}if(!st.recoveryPoint||/^0001-/.test(st.recoveryPoint)||(Number(j.rpoSeconds)||0)>(Number(j.spec&&j.spec.rpoMinutes)||15)*60){return 'behind';}return 'healthy';}
   function rpJobMatches(j){return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
@@ -14225,7 +14235,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     return '';}
   function setRpFilter(name){
     if(name==='alerts'){var al=byId('rpAlerts');if(al.scrollIntoView){al.scrollIntoView({block:'center'});}rpFilter='';renderRp();return;}
-    rpFilter=(rpFilter===name||name==='agents'||name==='jobs')?'':name;renderRp();
+    rpFilter=(rpFilter===name||name==='agents'||name==='jobs')?'':name;
+    var wantView=(name==='agents'||name==='unreachable')?'agents':'jobs';if(wantView!==rpView){rpView=wantView;place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});}
+    renderRp();
     var box=byId('rpAgents');if(box.scrollIntoView){box.scrollIntoView({block:'start'});}
   }
   function renderRp(){
@@ -14242,8 +14254,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // New job from the empty list (2026-12-08, owner: "what new job?"): ask
   // for the server, install its agent, then open the job's settings at once.
   var rpNewJobAfter=null;
+  // Add a server opens in its own window, so the jobs list stays at the top
+  // of the screen (2026-12-08, owner: "I do not want to have to scroll down").
+  function rpSetupOpen(){var fold=byId('rpSetupFold');if(!fold){return;}actShow(fold,true);if(Date.now()-rpFindAt>60000){rpFindAgents(true);}}
+  function rpSetupClose(){var fold=byId('rpSetupFold');if(fold&&fold.open){actShow(fold,false);}}
   function rpStartNewJob(){
-    var fold=byId('rpSetupFold');if(fold&&!fold.open){fold.open=true;}
+    rpSetupOpen();
     rpNewJobAfter={at:Date.now()};vmSetStatus('rpPushStatus','Type the server you are moving, then Install. Its job settings open as soon as its agent answers.',false);
     byId('rpHosts').scrollIntoView({block:'center'});byId('rpHosts').focus();
   }
@@ -14275,7 +14291,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     rpAgents().forEach(function(a){vmArr(a.live&&a.live.alerts).forEach(function(al){if(!al.cleared){items.push({agent:a,alert:al});}});});
     items.sort(function(x,y){return String(y.alert.time).localeCompare(String(x.alert.time));});
     byId('rpAlertsBox').classList.toggle('hidden',!items.length);
-    var fold=byId('rpSetupFold');if(!fold.getAttribute('data-touched')&&rpState){fold.open=!rpAgents().length;}
+
     if(!items.length){return;}
     items.slice(0,30).forEach(function(item){var li=el('li',item.alert.level==='error'?'danger':'warning');li.appendChild(el('strong','',item.agent.name+': '));li.appendChild(document.createTextNode(item.alert.text+' '));li.appendChild(el('span','vm-note',rpWhen(item.alert.time)));list.appendChild(li);});
   }
@@ -14293,6 +14309,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale?'Agent not answering':rpStateText(j));
   }
   function renderRpAgents(){
+    if(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='jobs')&&place.pick.rpView!==rpView){rpView=place.pick.rpView;Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});}
     var box=byId('rpAgents');box.textContent='';
     var all=rpAgents(),agents=all;
     if(rpFilter){
@@ -14304,35 +14321,57 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       if(!agents.length){box.appendChild(el('div','vm-empty','Nothing matches. Show all to see every server.'));rpPaneRender();return;}
     }
     if(!agents.length){box.appendChild(el('div','vm-empty','No servers yet. New job installs the agent on the server you are moving.'));rpPaneRender();return;}
-    var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr');
-    ['Job','State','Progress','Recovery point','Last round','Next round',''].forEach(function(h){var th=el('th','',h);th.scope='col';hr.appendChild(th);});thead.appendChild(hr);table.appendChild(thead);
-    var tbody=el('tbody');tbody.id='rpRows';
-    agents.forEach(function(a){
-      var live=a.live||{},jobs=vmArr(live.jobs),stale=!live.reachable&&jobs.length;
-      var gr=el('tr','rp-group-row rp-agent');gr.setAttribute('data-dp-id','agent:'+a.id);gr.setAttribute('data-rp-agent',a.id);
-      var gtd=el('td');gtd.colSpan=7;var title=el('div','rp-agent-title'),rpn=el('strong','',a.name||a.address);title.appendChild(rpn);roleAfter(rpn,a.name||'');
-      title.appendChild(el('span','vm-note',a.address+(live.platform?', '+live.platform:'')+(rpSeenVer(a)?', agent '+rpSeenVer(a)+(live.version?'':' (found on the network)'):'')));
-      var chip=el('span','rp-chip '+(live.reachable?'good':'warning'),live.reachable?'Answering':'Not answering');if(!live.reachable&&live.error){chip.title=live.error;}title.appendChild(chip);
-      if(!live.reachable&&/agent key/i.test(live.error||'')){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}title.appendChild(rpRepairButton(a));}
-      if(stale){title.appendChild(el('span','vm-note','last known state'));}
-      var nb=rpButton('New job','data-rp-new',a.id);nb.title='New replication job for '+(a.name||a.address);title.appendChild(nb);
-      gtd.appendChild(title);gr.appendChild(gtd);tbody.appendChild(gr);
-      if(!jobs.length){var er=el('tr','rp-empty-row');var etd=el('td','vm-note','No replication jobs yet.');etd.colSpan=7;er.appendChild(etd);tbody.appendChild(er);return;}
-      jobs.filter(rpJobMatches).forEach(function(j){
-        var st=j.status||{},key=a.id+'|'+j.spec.id,tr=el('tr','rp-job-row');
-        tr.appendChild(el('td','',j.spec.name));
-        var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
-        var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
-        tr.appendChild(rpProgressCell(j,true));
-        tr.appendChild(el('td','',st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet'));
-        tr.appendChild(el('td','',st.rounds?formatBytesShort(st.lastSent)+' sent':'None yet'));
-        tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
-        var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
-        if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var tb=rpButton('Test failover','data-rp-test',key),cb=rpButton('Cut over','data-rp-goto-cutover',key,true);tb.classList.add('dp-fix');cb.classList.add('dp-fix');oc.appendChild(tb);oc.appendChild(cb);}
-        open.appendChild(oc);tr.appendChild(open);
-        tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
+    var agentState=function(a){var live=a.live||{};if(live.reachable){return {cls:'good',text:'Agent OK'};}if(/agent key/i.test(live.error||'')){return {cls:'warning',text:'Needs pairing',pair:true};}return {cls:'warning',text:'Not answering'};};
+    var agentBadge=function(a,c){var live=a.live||{},st=agentState(a),chip=el('span','rp-chip rp-agent-badge '+st.cls,st.text);if(live.error){chip.title=live.error;}c.appendChild(chip);
+      if(st.pair){if(!rpFoundFor(a)&&!rpFinding&&Date.now()-rpFindAt>60000){setTimeout(function(){rpFindAgents(true);},0);}var pb=rpRepairButton(a);pb.classList.add('dp-fix');c.appendChild(pb);}};
+    var table=el('table','vm-table rp-jobs dp-table'),thead=el('thead'),hr=el('tr'),tbody=el('tbody');tbody.id='rpRows';
+    var heads=rpView==='agents'?['Server','Address','Platform','Agent version','Agent','Jobs','']:['Job','Server','State','Progress','Recovery point','Next round',''];
+    heads.forEach(function(h){var th=el('th','',h);th.scope='col';hr.appendChild(th);});thead.appendChild(hr);table.appendChild(thead);
+    table.setAttribute('data-sort-key','rp-'+rpView);
+    if(rpView==='agents'){
+      // Agents: one row per server's agent. Install, pair and remove live here.
+      agents.forEach(function(a){
+        var live=a.live||{},tr=el('tr','rp-agent-row');tr.setAttribute('data-dp-id','agent:'+a.id);tr.setAttribute('data-rp-agent',a.id);
+        var nm=el('td'),nc=el('div','dp-cell'),rpn=el('span','rp-server-name',a.name||a.address);nc.appendChild(rpn);roleAfter(rpn,a.name||'');nm.appendChild(nc);tr.appendChild(nm);
+        tr.appendChild(el('td','',a.address||''));tr.appendChild(el('td','',live.platform||''));
+        tr.appendChild(el('td','',rpSeenVer(a)?rpSeenVer(a)+(live.version?'':' (found on the network)'):''));
+        var sc=el('td'),scc=el('div','dp-cell');agentBadge(a,scc);sc.appendChild(scc);tr.appendChild(sc);
+        tr.appendChild(el('td','',String(vmArr(live.jobs).length)));
+        var ntd=el('td','rp-open-cell'),oc=el('div','dp-cell'),nb=rpButton('New job','data-rp-new',a.id);nb.title='New replication job for '+(a.name||a.address);nb.classList.add('dp-fix');oc.appendChild(nb);ntd.appendChild(oc);tr.appendChild(ntd);
+        tbody.appendChild(tr);
       });
-    });
+    }else{
+      // Jobs: one row per job. The agent shows as a badge on its row, with
+      // its fix when it needs one.
+      var anyJob=false;
+      agents.forEach(function(a){
+        var live=a.live||{},jobs=vmArr(live.jobs),stale=!live.reachable&&jobs.length;
+        jobs.filter(rpJobMatches).forEach(function(j){
+          anyJob=true;
+          var st=j.status||{},key=a.id+'|'+j.spec.id,tr=el('tr','rp-job-row');
+          tr.appendChild(el('td','rp-job-name',j.spec.name));
+          var svc=el('td','rp-server-cell'),c=el('div','dp-cell'),rpn=el('span','rp-server-name',a.name||a.address);c.appendChild(rpn);roleAfter(rpn,a.name||'');agentBadge(a,c);
+          svc.title=a.address+(live.platform?', '+live.platform:'')+(rpSeenVer(a)?', agent '+rpSeenVer(a):'')+(stale?', last known state':'');svc.appendChild(c);tr.appendChild(svc);
+          var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
+          var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
+          tr.appendChild(rpProgressCell(j,true));
+          tr.appendChild(el('td','',st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet'));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
+          var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
+          if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title='Test failover is in the job\'s details.';oc.appendChild(cb);}
+          open.appendChild(oc);tr.appendChild(open);
+          tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
+        });
+      });
+      // A server with no job yet still shows here, with its New job, so
+      // starting one never needs the Agents view.
+      if(!rpFilter){agents.forEach(function(a){if(vmArr(a.live&&a.live.jobs).length){return;}anyJob=true;var tr=el('tr','rp-agent rp-nojob-row');tr.setAttribute('data-dp-id','agent:'+a.id);tr.setAttribute('data-rp-agent',a.id);
+        tr.appendChild(el('td','rp-job-name vm-note','No job yet'));var svc=el('td','rp-server-cell'),c=el('div','dp-cell'),rpn=el('span','rp-server-name',a.name||a.address);c.appendChild(rpn);agentBadge(a,c);svc.appendChild(c);tr.appendChild(svc);
+        for(var k=0;k<4;k++){tr.appendChild(el('td',''));}var ntd=el('td','rp-open-cell'),oc=el('div','dp-cell'),nb=rpButton('New job','data-rp-new',a.id);nb.classList.add('dp-fix');oc.appendChild(nb);ntd.appendChild(oc);tr.appendChild(ntd);tbody.appendChild(tr);});}
+      if(!anyJob){
+        box.appendChild(el('div','vm-empty',rpFilter?'Nothing matches. Show all to see every job.':'No jobs yet. New job picks a server and what to copy.'));rpPaneRender();return;
+      }
+    }
     table.appendChild(tbody);box.appendChild(table);
     rpPaneRender();
   }
@@ -14359,11 +14398,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var chip=el('span','mp-chip'+(live.reachable?' done':' warn'),live.reachable?'Answering':'Not answering');
       dpShow(d,a.name||a.address,chip,'agent:'+JSON.stringify([a,rpArm]),function(f,lead){
         var nb=rpButton('New job','data-rp-a-new',a.id,true);nb.setAttribute('data-dp-default','');lead.appendChild(nb);
-        var facts=[['Address',a.address,'address'],['Platform',live.platform||''],['Agent version',rpSeenVer(a)],['Jobs',String(vmArr(live.jobs).length)]];
-        var keyWrong=!live.reachable&&/agent key/i.test(live.error||'');if(keyWrong){facts.push(['Not answering','This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key.']);lead.appendChild(rpRepairButton(a));}
-        else if(!live.reachable&&live.error){facts.push(['Not answering',live.error]);}if(!live.reachable&&live.hint){facts.push(['What to do',live.hint]);}
-        if(live.reachable&&live.lastStop){facts.push(['Earlier',live.lastStop]);}
-        f.appendChild(dpFacts(facts));
+        var tl=el('div','rp-tiles');tl.appendChild(rpTile('Agent',live.reachable?'Answering':'Not answering',live.reachable?'good':'warning'));tl.appendChild(rpTile('Jobs',String(vmArr(live.jobs).length)));tl.appendChild(rpTile('Agent version',rpSeenVer(a)||'Unknown'));tl.appendChild(rpTile('Address',a.address));if(live.platform){tl.appendChild(rpTile('Platform',live.platform));}f.appendChild(tl);
+        var keyWrong=!live.reachable&&/agent key/i.test(live.error||''),why='';if(keyWrong){why='This agent was paired again from another console or reinstalled, so it no longer takes this console\'s key. Pair again fixes it.';lead.appendChild(rpRepairButton(a));}
+        else if(!live.reachable&&live.error){why=live.error+(live.hint?' '+live.hint:'');}else if(live.reachable&&live.lastStop){why='Earlier: '+live.lastStop;}
+        if(why){var wn=el('div','rp-card-note');shortInto(wn,why);f.appendChild(wn);}
         var row=el('div','dp-actions');row.appendChild(rpButton('Refresh','data-rp-refresh',a.id));
         row.appendChild(rpButton(rpArm['forget'+a.id]?'Confirm remove from list':'Remove from list','data-rp-forget',a.id));
         row.appendChild(rpButton(rpArm['uninstall'+a.id]?'Confirm uninstall':'Uninstall agent','data-rp-uninstall',a.id));f.appendChild(row);
@@ -14373,7 +14411,19 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var p=want.split('|'),j=rpJob(p[0],p[1]),ag=rpAgent(p[0]);if(!j||!ag){return;}
     rpDetail={agent:p[0],id:p[1]};det.classList.remove('hidden');
     var jchip=el('span','rp-chip',rpStateText(j));
-    dpShow(d,j.spec.name+' on '+(ag.name||ag.address),jchip,'job:'+want+'|'+rpStateText(j),function(f){f.appendChild(det);});
+    var alive=ag.live||{};
+    dpShow(d,j.spec.name+(String(j.spec.name).toLowerCase()===String(ag.name||ag.address).toLowerCase()?'':' on '+(ag.name||ag.address)),jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',rpArm]),function(f){
+      f.appendChild(det);
+      if(rpSeeded(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
+      var sv=el('div','rp-server-facts');var tl=el('div','rp-tiles rp-tiles-small');
+      tl.appendChild(rpTile('Server',ag.name||ag.address,'',ag.address));tl.appendChild(rpTile('Agent',alive.reachable?'Answering':'Not answering',alive.reachable?'good':'warning',alive.error||''));
+      tl.appendChild(rpTile('Agent version',rpSeenVer(ag)||'Unknown'));if(alive.platform){tl.appendChild(rpTile('Platform',alive.platform));}sv.appendChild(tl);
+      if(!alive.reachable&&alive.error){var wn=el('div','rp-card-note');shortInto(wn,alive.error);sv.appendChild(wn);}
+      var row=el('div','dp-actions');row.appendChild(rpButton('New job for this server','data-rp-a-new',ag.id));row.appendChild(rpButton('Refresh','data-rp-refresh',ag.id));
+      row.appendChild(rpButton(rpArm['forget'+ag.id]?'Confirm remove from list':'Remove from list','data-rp-forget',ag.id));
+      row.appendChild(rpButton(rpArm['uninstall'+ag.id]?'Confirm uninstall':'Uninstall agent','data-rp-uninstall',ag.id));sv.appendChild(row);
+      f.appendChild(sv);
+    });
   }
   // rpFoundFor matches an added agent to one that answered a find request,
   // by its certificate or its host name.
@@ -14386,7 +14436,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('rpAgents').addEventListener('click',function(e){
     var b=e.target.closest('[data-rp-repair]');if(!b||b.disabled){return;}
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
-    var fold=byId('rpSetupFold');fold.open=true;
+    rpSetupOpen();
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
@@ -14424,10 +14474,14 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(rpEditing){renderRpJobDisks();}syncRpButtons();
   }
   function rpBrowseLocal(input,statusId){request('POST','/api/repl/local',{action:'browse'},function(err,data){if(err){vmSetStatus(statusId,err,true);return;}if(data&&data.selected){input.value=data.path;}});}
+  // The job editor opens in its own window (rule 206): it never pushes the jobs list.
+  function rpEditorClosed(){rpEditing=null;byId('rpRecvCode').value='';}
+  function rpEditorDone(){rpEditorClosed();actShow(byId('rpEditor'),false);}
   function openRpEditor(agentId,job){
+    rpSetupClose();
     var a=rpAgent(agentId);if(!a){return;}
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpReceiver=null;
-    byId('rpEditor').classList.remove('hidden');
+    actShow(byId('rpEditor'),true,rpEditorClosed);
     byId('rpEditorTitle').textContent=job?'Change '+job.spec.name:'New replication job on '+(a.name||a.address);
     byId('rpEditorHelp').textContent='Runs on '+(a.name||a.address)+': its agent takes the snapshots and sends the disks straight to the receiver.';
     var g=pgSettings(),spec=job?job.spec:{name:a.name||'',intervalMinutes:0,rpoMinutes:15,compress:true,throttle:(g&&g.bandwidth)||{},shutdownAfterCutover:true};
@@ -14445,7 +14499,6 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(job){rpSetTarget(rpIsLocalAddress(spec.receiver&&spec.receiver.address)?'local':'remote');}else{rpSetTarget(local&&(local.hyperV||local.running)?'local':'remote');}
     renderRpJobDisks();
     rpPost('/api/repl/agent',{action:'disks',id:agentId},'rpJobStatus',function(err,data){if(err){return;}rpDisks=vmArr(data.disks);renderRpJobDisks();});
-    byId('rpEditor').scrollIntoView({block:'nearest'});
   }
   function renderRpJobDisks(){
     var box=byId('rpJobDisks'),previous={};
@@ -14521,7 +14574,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
     if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of this computer, or an empty disk to format, for each drive whose files you want.',true);return;}
     rpPost('/api/repl/job',body,'rpJobStatus',function(err,data){if(err){return;}var agent=rpEditing.agent;
-      if(files&&data.job&&data.job.spec){vsPost({action:'bind',agent:agent,job:data.job.spec.id});}rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};rpPick=agent+'|'+data.job.spec.id;byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));vmSetStatus('rpDetailsStatus',msg,false);}});
+      if(files&&data.job&&data.job.spec){vsPost({action:'bind',agent:agent,job:data.job.spec.id});}rpEditorDone();if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};rpPick=agent+'|'+data.job.spec.id;byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));vmSetStatus('rpDetailsStatus',msg,false);}});
   }
   function checkRpReceiver(){
     clearTimeout(rpRecvRecheck);
@@ -14604,35 +14657,62 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(st.phase==='opening'&&idle<limit){return 'Taking the snapshots and working out what changed ('+rpAge(idle)+' so far'+attempt+'). On a large or busy disk this takes a while; the copy starts right after.';}
     return 'No progress for '+rpAge(idle)+attempt+'. '+(idle<limit?'If nothing moves for '+rpAge(limit)+', the agent stops this round and tries again, carrying on from where it stopped.':'The agent is stopping this round to try again.')+' Show log has the details.';
   }
+  // rpTile is one figure of the job's status card: a big value, a small
+  // label, and a tone (rule 206: what matters most first, as figures).
+  function rpTile(label,value,tone,title){var t=el('div','rp-tile'+(tone?' '+tone:''));t.appendChild(el('div','rp-tile-value',value));t.appendChild(el('div','rp-tile-label',label));if(title){t.title=title;}return t;}
+  // rpCard is one disk or drive: what it is, where it goes, a big bar and
+  // the figures under it in one line.
+  function rpCard(o){
+    var c=el('div','rp-card'+(o.tone?' '+o.tone:''));if(o.attr){c.setAttribute(o.attr[0],o.attr[1]);}
+    var h=el('div','rp-card-head');h.appendChild(el('span','rp-card-name',o.name));if(o.target){h.appendChild(el('span','rp-card-to','→ '+o.target));}if(o.size){h.appendChild(el('span','rp-card-size',o.size));}
+    if(o.state){h.appendChild(el('span','vs-state rp-card-state '+(o.stateCls||''),o.state));}c.appendChild(h);
+    if(o.pct!==undefined){var bar=el('div','rp-bar rp-card-bar '+(o.barTone||'active'));bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(o.pct));bar.setAttribute('aria-label',o.name+' progress');var f=el('span','rp-bar-fill');f.style.width=o.pct+'%';bar.appendChild(f);c.appendChild(bar);}
+    var line=el('div','rp-card-line');if(o.pct!==undefined){line.appendChild(el('span','rp-card-pct',o.pct+'%'));}(o.bits||[]).forEach(function(x){if(x){line.appendChild(el('span','rp-card-bit',x));}});if(line.childNodes.length){c.appendChild(line);}
+    if(o.note){var n=el('div','rp-card-note');shortInto(n,o.note);c.appendChild(n);}
+    if(o.extra){c.appendChild(o.extra);}
+    return c;
+  }
+  function rpJobFacts(j,a){
+    var st=j.status||{},spec=j.spec||{},f=[];
+    f.push(['Receiver',((spec.receiver&&spec.receiver.address)||'')+(vmArr(spec.receiver&&spec.receiver.alternates).length?' (also tries '+vmArr(spec.receiver.alternates).join(', ')+')':'')]);
+    f.push(['Schedule',(spec.intervalMinutes?'Every '+spec.intervalMinutes+' minutes':'Continuously')+(spec.compress?', compressed':'')+((spec.throttle&&(spec.throttle.limitMbps||spec.throttle.businessMbps))?', limited':'')]);
+    f.push(['Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?', last took '+rpAge(st.lastDurationSeconds):'')+(st.totalSent?', '+formatBytesShort(st.totalSent)+' sent in all':'')]);
+    var pl=rpProgressCell(j).querySelector('.rp-progress-text');if(pl){f.push(['Progress',pl.textContent]);}
+    var stall=rpStallText(j);if(stall){f.push([/^No progress/.test(stall)?'Not moving':'Now',stall]);}
+    if(st.lastError){f.push(['Last error',st.lastError]);}
+    if(st.logFolder){f.push(['Log folder',st.logFolder+' on '+(a.name||a.address)]);}
+    f.push(['Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(spec.cutoverAt?'Scheduled for '+rpWhen(spec.cutoverAt):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts the server down after':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':'')]);
+    return f;
+  }
   function renderRpDetails(){
     var j=rpJob(rpDetail.agent,rpDetail.id),a=rpAgent(rpDetail.agent);
     if(!j||!a){byId('rpDetails').classList.add('hidden');rpDetail=null;return;}
     var st=j.status||{},spec=j.spec||{};
     byId('rpDetailsTitle').textContent=spec.name+' on '+(a.name||a.address);
-    byId('rpDetailsMessage').textContent=st.message||'';
-    var adv=byId('rpDetailsAdvice'),advice=rpJobAdvice(a,j);adv.textContent=advice;adv.classList.toggle('hidden',!advice);adv.setAttribute('data-rp-advice',spec.id);
-    var facts=byId('rpDetailsFacts');facts.textContent='';
-    var add=function(k,v){facts.appendChild(el('dt','',k));facts.appendChild(el('dd','',v));};
-    add('State',rpStateText(j));
-    add('Initial copy',rpSeeded(j)?rpSeededLine(j).replace(/\.$/,''):(st.state==='syncing'?'Running now':'Not finished yet'));
-    add('Recovery point',st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpWhen(st.recoveryPoint)+' ('+rpAge(j.rpoSeconds)+' old, alert after '+spec.rpoMinutes+' minutes)':'None yet');
-    add('Receiver',((spec.receiver&&spec.receiver.address)||'')+(vmArr(spec.receiver&&spec.receiver.alternates).length?' (also tries '+vmArr(spec.receiver.alternates).join(', ')+')':''));
-    add('Schedule',(spec.intervalMinutes?'Every '+spec.intervalMinutes+' minutes':'Continuously')+(spec.compress?', compressed':'')+((spec.throttle&&(spec.throttle.limitMbps||spec.throttle.businessMbps))?', limited':''));
-    add('Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?', last took '+rpAge(st.lastDurationSeconds):'')+(st.totalSent?', '+formatBytesShort(st.totalSent)+' sent in all':''));
-    var pl=rpProgressCell(j).querySelector('.rp-progress-text');if(pl){add('Progress',pl.textContent);}
-    var stall=rpStallText(j);if(stall){add(/^No progress/.test(stall)?'Not moving':'Now',stall);}
-    if(st.lastError){add('Last error',st.lastError);}
-    if(st.logFolder){add('Log folder',st.logFolder+' on '+(a.name||a.address));}
-    add('Cutover',st.state==='cut-over'?'Done '+rpWhen(st.cutoverDone):(spec.cutoverAt?'Scheduled for '+rpWhen(spec.cutoverAt):'Not scheduled')+(vmArr(spec.stopServices).length?'; stops '+vmArr(spec.stopServices).join(', '):'')+(spec.shutdownAfterCutover?'; shuts the server down after':'')+(spec.fullReadAtCutover?'; reads every used block in the last round':''));
+    var chip=byId('rpHeroState'),tone={error:'danger','cut-over':'good',paused:'',held:''}[st.state];chip.className='rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':'good'):tone);chip.textContent=rpStateText(j);
+    var stall=rpStallText(j);byId('rpDetailsMessage').textContent=stall||st.message||'';
+    var adv=byId('rpDetailsAdvice'),advice=rpJobAdvice(a,j);adv.textContent=advice?'Next: '+advice:'';adv.classList.toggle('hidden',!advice);adv.setAttribute('data-rp-advice',spec.id);
+    var tiles=byId('rpHeroTiles');tiles.textContent='';
+    var seeded=rpSeeded(j),hasRP=st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint);
+    tiles.appendChild(rpTile('Initial copy',seeded?'Complete':(st.state==='syncing'?'Running':'Not finished'),seeded?'good':'active',seeded?rpSeededLine(j):''));
+    tiles.appendChild(rpTile('Recovery point',hasRP?rpAge(j.rpoSeconds)+' old':'None yet',hasRP?(rpJobBucket(j)==='behind'?'warning':'good'):'',hasRP?rpWhen(st.recoveryPoint)+', alert after '+spec.rpoMinutes+' minutes':''));
+    tiles.appendChild(rpTile('Rounds',formatCount(st.rounds||0),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):''));
+    tiles.appendChild(rpTile('Cutover',st.state==='cut-over'?'Done':(spec.cutoverAt?rpWhen(spec.cutoverAt):(seeded?'Ready':'Not yet')),st.state==='cut-over'?'good':''));
+    if(st.lastError&&st.state==='error'){tiles.appendChild(rpTile('Last error',acFirst(st.lastError),'danger',st.lastError));}
+    var facts=byId('rpDetailsFacts');facts.textContent='';rpJobFacts(j,a).forEach(function(x){facts.appendChild(el('dt','',x[0]));facts.appendChild(el('dd','',x[1]));});
     var body=byId('rpDetailsDisks');body.textContent='';
     var syncing=st.state==='syncing'||st.state==='cutting-over';
     vmArr(st.disks).forEach(function(d){
-      var tr=el('tr'),key=spec.id+'|'+d.source,speed='',left='';
-      if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
-      tr.appendChild(el('td','',d.source));tr.appendChild(el('td','',d.target));tr.appendChild(el('td','',d.size?formatBytesShort(d.size):''));
-      var prog=el('td');if(d.chunks){var bar=document.createElement('progress');bar.max=100;bar.value=Math.floor((d.done||0)*100/d.chunks);prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',Math.floor((d.done||0)*100/d.chunks)+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked, '+formatBytesShort(d.sent||0)+' sent'));}else{prog.textContent=d.error?'':'Not started';}
-      if(d.error){prog.appendChild(el('div','vm-note xfer-error',d.error));}
-      tr.appendChild(prog);tr.appendChild(el('td','',speed));tr.appendChild(el('td','',left));tr.appendChild(el('td','',d.verified?'Yes':'No'));body.appendChild(tr);
+      var key=spec.id+'|'+d.source,byData=syncing&&d.workTotal>0,o={name:'Disk '+d.source,target:d.target,size:d.size?formatBytesShort(d.size):'',attr:['data-rp-diskcard',d.source]};
+      if(byData||d.chunks){
+        var tot=byData?d.workTotal:d.chunks,dn=byData?(d.workDone||0):(d.done||0);o.pct=Math.min(100,Math.floor(dn*100/tot));
+        var mm=syncing?(byData?rpMeasure(key,dn,dn,tot):rpMeasure(key,d.read||0,d.done||0,d.chunks)):null;
+        o.bits=[byData?formatBytesShort(dn)+' of '+formatBytesShort(tot)+' copied':formatBytesShort(d.read||0)+(d.size?' of '+formatBytesShort(d.size):'')+' checked',formatBytesShort(d.sent||0)+' sent',mm?mm.speed:'',mm&&mm.left?mm.left+' left':(syncing&&dn<tot?'working out the time left':'')];
+        o.barTone=syncing?'active':(d.error?'danger':'good');
+      }else{o.bits=[d.error?'':'Not started'];}
+      o.state=d.verified?'Verified':'';o.stateCls=d.verified?'ok':'';
+      if(d.error){o.note=d.error;o.tone='bad';}
+      body.appendChild(rpCard(o));
     });
     var paused=st.state==='paused',done=st.state==='cut-over';
     byId('rpPause').textContent=paused?'Resume':'Pause';
@@ -14748,10 +14828,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var pl=rpLivePlan(),box=byId('rpLiveBox');box.classList.toggle('hidden',!pl);if(!pl){return;}
     var body=byId('rpLiveDrives'),pairs=vmArr(pl.pairs),sig=JSON.stringify(pairs);
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
-      pairs.forEach(function(p){var tr=document.createElement('tr'),s=vsStateText(p);
-        tr.appendChild(el('td','',p.letter+':'+(p.label?' '+p.label:'')));tr.appendChild(el('td','',bhGB(p.usedBytes)));tr.appendChild(el('td','',p.dest||'Not copied'));
-        var sc=document.createElement('td');sc.appendChild(el('span','vs-state '+s.cls,s.text));if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}if(s.detail){var dl=el('div','vm-note vs-live',s.detail);dl.setAttribute('data-vs-live',p.letter);sc.appendChild(dl);}if(p.note&&!s.detail){sc.appendChild(el('div','vm-note',p.note));}var ff=vsFailedFold(p);if(ff){sc.appendChild(ff);}tr.appendChild(sc);
-        tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));body.appendChild(tr);});}
+      pairs.forEach(function(p){var s=vsStateText(p),last=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?'Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never copied';
+        var o={name:p.letter+':'+(p.label?' '+p.label:''),target:p.dest||'Not copied',size:bhGB(p.usedBytes)+' used',state:s.text.replace(/ \d+%$/,''),stateCls:s.cls,attr:['data-vs-drive',p.letter],bits:[],extra:vsFailedFold(p)};
+        if(s.pct!==undefined){o.pct=s.pct;o.bits=String(s.detail||'').split(', ');}
+        o.bits.push(last);if(p.note&&!s.detail){o.note=p.note;}if(s.cls==='fail'){o.tone='bad';}
+        var card=rpCard(o),live=card.querySelector('.rp-card-line');if(live&&s.detail){live.setAttribute('data-vs-live',p.letter);live.classList.add('vs-live');}
+        body.appendChild(card);});}
     var cv=vs.state&&vs.state.cutover,mine=cv&&cv.agent===pl.agent&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
     if(mine){vmArr(cv.steps).forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.setAttribute('data-lc-step',st.id);
@@ -14785,8 +14867,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }
   }
   byId('rpAgents').addEventListener('click',onRpAgentClick);
+  byId('rpDock').addEventListener('click',function(e){var b=e.target.closest('[data-rp-view]');if(b){setRpView(b.getAttribute('data-rp-view'));}});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});
   byId('rpNewJob').addEventListener('click',function(){var all=rpAgents(),pick=rpPick.indexOf('agent:')===0?rpPick.slice(6):(rpDetail?rpDetail.agent:'');if(!pick&&all.length===1){pick=all[0].id;}if(pick&&rpAgent(pick)){openRpEditor(pick,null);return;}rpStartNewJob();});
-  byId('rpAddServer').addEventListener('click',function(){var fold=byId('rpSetupFold');fold.setAttribute('data-touched','1');fold.open=true;dockReveal(fold);var h=byId('rpHosts');if(h){h.focus();}});byId('rpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-rp-filter]');if(b){setRpFilter(b.getAttribute('data-rp-filter'));}});
+  byId('rpAddServer').addEventListener('click',function(){rpSetupOpen();var h=byId('rpHosts');if(h){h.focus();}});byId('rpSetupClose').addEventListener('click',rpSetupClose);byId('rpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-rp-filter]');if(b){setRpFilter(b.getAttribute('data-rp-filter'));}});
   function rpLinux(){return byId('rpPlatform').value==='linux';}
   function syncRpPlatform(){
     var linux=rpLinux();
@@ -14885,22 +14969,20 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;rpStartPush(host);
   });
-  byId('rpSetupFold').addEventListener('toggle',function(){if(byId('rpSetupFold').open&&Date.now()-rpFindAt>60000){rpFindAgents(true);}});
   // rpOpenSetup opens Add a server: the remote install form, or with local
   // the setup on the server itself and pairing of an existing agent.
   function rpOpenSetup(host,local){
-    showTool('replicate');byId('rpSetupFold').open=true;
+    showTool('replicate');rpSetupOpen();
     if(local){byId('rpSetup').open=true;byId('rpManual').open=true;if(host){byId('rpAddAddress').value=host;}byId('rpSetup').scrollIntoView({block:'start'});syncRpButtons();return;}
     if(host){byId('rpHosts').value=host;}
     byId('rpHosts').scrollIntoView({block:'center'});byId('rpHosts').focus();syncRpButtons();
   }
-  byId('rpSetupFold').querySelector('summary').addEventListener('click',function(){byId('rpSetupFold').setAttribute('data-touched','1');});
   byId('rpSetup').addEventListener('click',function(e){var b=e.target.closest('[data-rp-copy-setup]');if(!b){return;}var v=byId(b.getAttribute('data-rp-copy-setup'));if(v){copyText(v.textContent,function(ok){vmSetStatus('rpSetupStatus',ok?'Copied. Run this on the source server.':'Select the command text and copy it.',!ok);});}});
   byId('rpAdd').addEventListener('click',function(){rpPost('/api/repl/agent',{action:'add',address:trimText(byId('rpAddAddress').value),thumbprint:vmThumbHex(byId('rpAddThumbprint').value),key:trimText(byId('rpAddKey').value)},'rpAddStatus',function(err,data){if(!err){byId('rpAddKey').value='';byId('rpSetup').open=false;vmSetStatus('rpAddStatus','Added '+(data.name||'the agent')+'.',false);}});});
   byId('rpJobSave').addEventListener('click',saveRpJob);
   byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
-  byId('rpJobCancel').addEventListener('click',function(){rpEditing=null;byId('rpEditor').classList.add('hidden');byId('rpRecvCode').value='';});
+  byId('rpJobCancel').addEventListener('click',rpEditorDone);byId('rpEditorClose').addEventListener('click',rpEditorDone);
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
   byId('rpJobDisks').addEventListener('change',function(e){var how=e.target.closest('[data-rp-how]');if(how){var t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',how.value==='files');}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
@@ -14977,12 +15059,24 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // vsFailedFold lists the files a drive copy could not copy, each with why.
   function vsFailedFold(p){
     var list=vmArr(p.failedFiles);if(!list.length){return null;}
-    var d=document.createElement('details');d.className='vs-failed';d.setAttribute('data-vs-failed',p.letter);keepOpen(d,'vsfail:'+p.letter);
-    d.appendChild(el('summary','',(p.failed>list.length?p.failed:list.length)+' file(s) not copied'));
-    var ul=el('ul','vm-findings');list.forEach(function(f){ul.appendChild(el('li','selectable',f));});
-    if(p.failed>list.length){ul.appendChild(el('li','vm-note','The first '+list.length+' are listed; Show log has every one.'));}
-    d.appendChild(ul);return d;
+    var n=p.failed>list.length?p.failed:list.length,inUse=list.every(function(f){return /error 3[23]\)/.test(f);});
+    var b=el('button','secondary-button iv-open',inUse?'View '+vmPlural(n,'file')+' waiting for cutover':'View '+vmPlural(n,'file')+' not copied');b.type='button';b.setAttribute('data-vs-failed',p.letter);b.setAttribute('aria-haspopup','dialog');
+    b.addEventListener('click',function(){ivOpen({title:'Drive '+p.letter+': '+n+' file(s) not copied yet',intro:inUse?'A program on the old server holds these open. The final copy at Cut over takes them once that program is stopped; list its services in the job.':'Each file with the reason it was not copied.',lines:list,more:p.failed>list.length?'The first '+list.length+' are listed; Show log has every one.':''});});
+    return b;
   }
+  // ivOpen is the one viewer for long lists and technical details (rule 206):
+  // rows and details panes show a short summary and a button that opens it.
+  function ivOpen(o){
+    var d=byId('ivDialog'),box=byId('ivContent');byId('ivTitle').textContent=o.title||'Details';byId('ivIntro').textContent=o.intro||'';byId('ivIntro').classList.toggle('hidden',!o.intro);
+    box.textContent='';vmSetStatus('ivStatus','',false);var text=[];
+    if(o.facts){var dl=el('dl','vm-kv');o.facts.forEach(function(f){if(!f||f[1]===''||f[1]==null){return;}dl.appendChild(el('dt','',f[0]));dl.appendChild(el('dd','selectable',String(f[1])));text.push(f[0]+': '+f[1]);});box.appendChild(dl);}
+    if(o.lines){var ul=el('ul','iv-lines');o.lines.forEach(function(l){ul.appendChild(el('li','selectable',l));text.push(l);});box.appendChild(ul);}
+    if(o.more){box.appendChild(el('p','vm-note',o.more));}
+    d._ivText=text.join('\n');actShow(d,true);
+  }
+  byId('rpFactsOpen').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),a=rpDetail&&rpAgent(rpDetail.agent);if(!j||!a){return;}ivOpen({title:j.spec.name+' details',facts:rpJobFacts(j,a)});});
+  byId('ivClose').addEventListener('click',function(){actShow(byId('ivDialog'),false);});
+  byId('ivCopy').addEventListener('click',function(){copyText(byId('ivDialog')._ivText||'',function(ok){vmSetStatus('ivStatus',ok===false?'Could not copy. Select the text and press Ctrl+C.':'Copied.',ok===false);});});
   function vsStateText(p){
     var live=p.state==='running'||(p.state!=='failed'&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
     if(live){var used=Number(p.usedBytes)||0,there=Math.min(Number(p.destUsed)||0,used||Infinity),pct=used>0?Math.min(100,Math.round(100*there/used)):0,rate=Number(p.rate)||0;
