@@ -418,6 +418,7 @@ async function fixture(browser,old=false){
    if(action==='target/upload'){Object.assign(v,{running:true,action:'upload',status:'uploading'});send(202,{ok:true});return;}
    if(action==='target/create'){Object.assign(v,{running:true,action:'target-create',status:'creating'});send(202,{ok:true});return;}
    if(action==='target/receiver'){v.target.receivers={[data.vmId]:{link:{address:data.address,thumbprint:data.thumbprint},disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400}],mapping:['disk-0']}};v.target.serial++;send(200,{ok:true});return;}
+   if(action==='target/batch'){v.target.batch={action:data.action,running:true,items:(data.vmIds||[]).map((id,i)=>({vmId:id,vm:id,state:i===0?'running':'waiting',step:i===0?'Creating the VM':''}))};v.target.serial++;Object.assign(v,{running:true,action:'target-batch',status:'moving'});send(202,{ok:true});return;}
    if(action==='target/move'){Object.assign(v,{running:true,action:'move',status:'moving'});send(202,{ok:true});return;}
    if(action==='receiver/pair'){(v.receiver.pairRequests||[]).splice(0);send(200,{ok:true});return;}
    if(action==='receiver'&&data.action==='close-other'){if(data.pid!==4321){send(409,{ok:false,error:'wrong process'});return;}v.receiverHeld=false;send(200,{ok:true});return;}
@@ -5757,10 +5758,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('#nwStepper .wz-stepper-item').count(),3,'a hand-off ends at How');
   assert.equal(await f.page.locator('.nw-queue tbody tr').count(),1,'each chosen VM is listed with where it stands');assert((await f.page.locator('.nw-queue').textContent()).includes('Not created yet'));
-  assert.equal(await f.page.locator('.nw-steps li').count(),5,'the steps of this way are listed');
+  assert.equal(await f.page.locator('.nw-steps li').count(),4,'the steps of this way are listed');
+  assert(!(await f.page.locator('.nw-steps').textContent()).includes('Type the address'),'nothing is typed from the new VM\'s console');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Continue in Move VMs');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('[data-tool="movevms"]').getAttribute('aria-pressed'),'true');assert.equal(await f.page.locator('#vmTargetSelect').inputValue(),'proxmox','the target comes along');
   assert(await f.page.locator('#vmDetail').isVisible(),'the VM opens in Move VMs');
+ }finally{await f.close();}});
+ await check('New migration: many VMs to Proxmox are created and paired by themselves in one batch, then copied and cut over together',async()=>{const f=await fixture(browser);try{
+  f.state.ui={schema:1,confirmStyle:'tick'};f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  f.vm.inventory.vms.push(vmFixtureVM('APP02',{}));
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,
+   target:{platform:'proxmox',server:'pve1.example.com',user:'migrate@pve!move',node:'pve1',connected:true,iso:'local:iso/receiver.iso',inventory:{platform:'proxmox',nodes:[{id:'pve1',name:'pve1'}],storages:[{id:'local-lvm',name:'local-lvm'}],networks:[{id:'vmbr0',name:'vmbr0'},{id:'vmbr1',name:'vmbr1'}]},created:{},receivers:{},serial:1}});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
+  await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-app02"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="proxmox"]').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwTbCreate').waitFor();
+  assert.equal(await f.page.locator('#nwTbCreate').textContent(),'Create and pair (2)\u2026');assert(!(await f.page.locator('#nwTbCreate').isDisabled()));
+  assert(await f.page.locator('#nwTbCopy').isDisabled(),'nothing to copy before the VMs exist');
+  await f.page.locator('#nwTbSettings summary').click();await f.page.locator('#nwTbStorage').selectOption('local-lvm');
+  await f.page.locator('[data-nw-tb-net]').first().selectOption('vmbr1');
+  await f.page.locator('#nwTbCreate').click();await f.page.locator('#migrateConfirmTick').check();await f.page.locator('#migrateConfirmButton').click();
+  await f.page.locator('#migrateDialog').waitFor({state:'hidden'});
+  const call=vmwareCalls(f,'target/batch').pop();assert(call,'the batch was posted');
+  assert.deepEqual(call.body.vmIds.sort(),['vm-app01','vm-app02']);assert.equal(call.body.action,'create');assert.equal(call.body.confirm,'2');
+  assert.equal(call.body.template.storage,'local-lvm');assert.equal(Object.values(call.body.networkMap)[0].network,'vmbr1','each VMware network goes where it was chosen');
+  await f.page.waitForSelector('#nwTbRows [data-dp-work]',{timeout:15000});
+  assert((await f.page.locator('#nwTbRows').textContent()).includes('Creating the VM'),'the running VM shows its step in its row');
+  assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
  await check('New migration: from an admin computer, connect to a remote Hyper-V cluster inside Where, pick a node and Cluster Shared Volume, and start a migration plan that runs against it',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.plan.networks[0].targetName='VM-Servers';f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
