@@ -106,6 +106,7 @@ func runVMReceiverCommand(args []string) int {
 	overwriteList := flags.String("overwrite-disks", "", "disk numbers that hold data and may be overwritten")
 	records := flags.String("records", vmReceiverRecordsFolder(), "folder for the raw disk copy records (keep it on storage that survives a restart to resume after one)")
 	listOnly := flags.Bool("list-disks", false, "list this computer's disks and exit")
+	identityFile := flags.String("identity-file", "", "failback media: the receiver identity the console made for this failback")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -119,7 +120,28 @@ func runVMReceiverCommand(args []string) int {
 	}
 	var numbers []int
 	var err error
-	if strings.EqualFold(strings.TrimSpace(*diskList), "blank") {
+	matched := map[int]bool{}
+	if text := strings.TrimSpace(*diskList); strings.HasPrefix(strings.ToLower(text), "match:") {
+		// Failback media (rule 215): only the disks whose partition table
+		// identity matches a disk the server was copied from, and those may
+		// be overwritten because they are the original's own disks.
+		candidates := []vmMatchCandidate{}
+		for _, disk := range vmListPhysicalDisks(*records) {
+			candidates = append(candidates, vmMatchCandidate{Number: disk.Number, Identity: disk.TableID, Protected: disk.Protected})
+		}
+		var missing []string
+		numbers, missing, err = vmMatchDisksByIdentity(candidates, strings.Split(text[len("match:"):], ","))
+		if err != nil {
+			vmPrintDisks(out, vmListPhysicalDisks(*records))
+			return fail(err)
+		}
+		for _, id := range missing {
+			fmt.Fprintln(out, "No disk here has the identity "+id+"; that disk is not sent back.")
+		}
+		for _, number := range numbers {
+			matched[number] = true
+		}
+	} else if strings.EqualFold(text, "blank") {
 		// Receiver media on a new VM: its new disks are blank.
 		for _, disk := range vmListPhysicalDisks(*records) {
 			if disk.Blank && disk.Protected == "" && disk.Size > 0 {
@@ -141,6 +163,9 @@ func runVMReceiverCommand(args []string) int {
 	for _, number := range overwriteNumbers {
 		overwrite[number] = true
 	}
+	for number := range matched {
+		overwrite[number] = true
+	}
 	for number := range overwrite {
 		found := false
 		for _, n := range numbers {
@@ -157,6 +182,15 @@ func runVMReceiverCommand(args []string) int {
 	// Senders on the same network find it; there is no screen to allow
 	// pairing on, so the code is typed from this console.
 	config := vmReceiverConfig{Folder: *folder, Records: *records, Discovery: fmt.Sprintf(":%d", vmDiscoveryPort), Version: appVersion}
+	if *identityFile != "" {
+		// The media holds the identity in plain form; it is deleted after
+		// the failback (rule 215).
+		identity, err := vmLoadReceiverIdentity(*identityFile, func(b []byte) ([]byte, error) { return b, nil })
+		if err != nil {
+			return fail(fmt.Errorf("the failback identity could not be read: %w", err))
+		}
+		config.Identity = identity
+	}
 	if len(numbers) > 0 {
 		if config.Disks, err = vmReceiverPhysicalDisks(numbers, overwrite, *records); err != nil {
 			return fail(err)

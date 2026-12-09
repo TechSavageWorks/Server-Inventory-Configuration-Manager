@@ -375,6 +375,9 @@ type replDiskInfo struct {
 	Model   string           `json:"model,omitempty"`
 	System  bool             `json:"system"`
 	Volumes []replVolumeInfo `json:"volumes"`
+	// Identity is the disk's partition table identity (vmReadDiskIdentity),
+	// which failback matches to the original disks (rule 215).
+	Identity string `json:"identity,omitempty"`
 }
 
 type replVolumeInfo struct {

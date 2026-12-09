@@ -373,6 +373,7 @@ type application struct {
 	transfers *vmTransferBoard
 	repl      replRuntime
 	boothere  bhState
+	reverse   rvRuntime
 	volsync   vsState
 	livecut   lcRunner
 	servers   asRuntime
@@ -2690,6 +2691,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)

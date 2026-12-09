@@ -72,7 +72,10 @@ type vmReceiverDisk struct {
 	Size       int64  `json:"size"`
 	SectorSize int64  `json:"sectorSize"`
 	Overwrite  bool   `json:"overwrite"`
-	open       func() (vmBlockDevice, error)
+	// Identity is the disk's partition table identity when the receiver
+	// read one, so failback can match its disks (rule 215).
+	Identity string `json:"identity,omitempty"`
+	open     func() (vmBlockDevice, error)
 }
 
 // vmReceiverConfig says where a receiver writes: VHDX files in Folder,

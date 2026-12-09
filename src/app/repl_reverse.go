@@ -1,0 +1,366 @@
+package main
+
+// Protect in reverse and fail back (AGENTS.md rule 215). After an agent job
+// is cut over, the new machine runs the same agent (it travelled on the
+// copied disks). Protecting in reverse replicates the new machine back onto
+// the original server's own disks, sending only what differs, and failing
+// back is that reverse job's ordinary cutover. The original server receives
+// by booting failback media: receiver media with an identity this console
+// made, which writes only to disks whose partition table identity matches a
+// disk the forward job copied. Nothing here changes a job, an agent or a
+// receiver except through their own APIs.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Reverse protection states.
+const (
+	rvStateMedia      = "media"      // failback media written, waiting for the original to boot it
+	rvStateProtecting = "protecting" // the reverse job runs
+	rvStateDone       = "done"       // failed back and finished
+	rvStateCancelled  = "cancelled"
+)
+
+// rvDisk is one disk of the forward job, as the new machine shows it now.
+type rvDisk struct {
+	Source   string `json:"source"` // the new machine's disk ID
+	Size     int64  `json:"size"`
+	Identity string `json:"identity"` // partition table identity
+	System   bool   `json:"system,omitempty"`
+	Target   string `json:"target,omitempty"` // the original's disk-N once matched
+	Label    string `json:"label,omitempty"`
+}
+
+// rvRecord is one reverse protection, saved in Replication\reverse.json
+// without its secret in plain text.
+type rvRecord struct {
+	ID         string    `json:"id"`
+	Agent      string    `json:"agent"` // the agent, now on the new machine
+	Job        string    `json:"job"`   // the forward job
+	Name       string    `json:"name"`  // the forward job's name
+	Server     string    `json:"server"`
+	State      string    `json:"state"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Disks      []rvDisk  `json:"disks"`
+	Thumbprint string    `json:"thumbprint"`
+	// Identity is the receiver identity file as the media holds it; Sealed
+	// is the same file sealed for this Windows user, so the code reaches
+	// neither the page nor the store in plain text.
+	Sealed     []byte `json:"sealed,omitempty"`
+	Media      string `json:"media,omitempty"`
+	Receiver   string `json:"receiver,omitempty"`
+	ReverseJob string `json:"reverseJob,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+// rvView is what the page sees: no secret.
+type rvView struct {
+	rvRecord
+	Sealed bool `json:"sealed"`
+}
+
+func (r rvRecord) view() rvView {
+	v := rvView{rvRecord: r, Sealed: len(r.Sealed) > 0}
+	v.rvRecord.Sealed = nil
+	return v
+}
+
+// rvStore keeps reverse protections. Seal and unseal are DPAPI on Windows.
+type rvStore struct {
+	mu      sync.Mutex
+	path    string
+	records []*rvRecord
+	loaded  bool
+}
+
+func (s *rvStore) loadLocked() {
+	if s.loaded {
+		return
+	}
+	s.loaded = true
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var saved struct {
+		Records []*rvRecord `json:"records"`
+	}
+	if json.Unmarshal(raw, &saved) == nil {
+		s.records = saved.Records
+	}
+}
+
+func (s *rvStore) saveLocked() error {
+	raw, err := json.MarshalIndent(struct {
+		Records []*rvRecord `json:"records"`
+	}{s.records}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return vmReplaceRecord(s.path, raw)
+}
+
+func (s *rvStore) List() []rvView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	out := []rvView{}
+	for _, r := range s.records {
+		out = append(out, r.view())
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
+func (s *rvStore) Get(id string) (rvRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, r := range s.records {
+		if r.ID == id {
+			return *r, true
+		}
+	}
+	return rvRecord{}, false
+}
+
+// Open finds the open (not done or cancelled) protection of a forward job.
+func (s *rvStore) Open(agent, job string) (rvRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, r := range s.records {
+		if r.Agent == agent && r.Job == job && r.State != rvStateDone && r.State != rvStateCancelled {
+			return *r, true
+		}
+	}
+	return rvRecord{}, false
+}
+
+func (s *rvStore) Put(record rvRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	record.UpdatedAt = time.Now()
+	for i, r := range s.records {
+		if r.ID == record.ID {
+			s.records[i] = &record
+			return s.saveLocked()
+		}
+	}
+	s.records = append(s.records, &record)
+	return s.saveLocked()
+}
+
+// rvEligibleWhy says why a forward job cannot be protected in reverse, or "".
+func rvEligibleWhy(platform string, view replJobView) string {
+	if !strings.Contains(strings.ToLower(platform), "windows") {
+		return "Protect in reverse works for Windows servers for now; this server runs " + platform + "."
+	}
+	if view.Status.CutoverAt.IsZero() {
+		return "Protect in reverse is offered once this job is cut over and its server runs on the new machine."
+	}
+	if len(view.Spec.Disks) == 0 {
+		return "This job copies no disks."
+	}
+	return ""
+}
+
+// rvDisksFor lists the forward job's disks as the new machine shows them now.
+// The new machine boots from the copies, so each copied disk keeps the
+// original's partition table identity; a disk without one cannot be
+// matched and stops the plan.
+func rvDisksFor(spec replJobSpec, now []replDiskInfo) ([]rvDisk, error) {
+	if len(now) == 0 {
+		return nil, errors.New("the new machine listed no disks; check its agent answers")
+	}
+	byIdentity := map[string][]replDiskInfo{}
+	for _, d := range now {
+		if d.Identity != "" {
+			byIdentity[d.Identity] = append(byIdentity[d.Identity], d)
+		}
+	}
+	out := []rvDisk{}
+	used := map[string]bool{}
+	// Every disk of the new machine with an identity, the system disk first.
+	ordered := append([]replDiskInfo(nil), now...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].System && !ordered[j].System })
+	for _, d := range ordered {
+		if d.Identity == "" || used[d.Identity] {
+			continue
+		}
+		if len(byIdentity[d.Identity]) > 1 {
+			return nil, fmt.Errorf("disks %s of the new machine share one identity (%s), so the original disk for each cannot be told apart", rvJoinIDs(byIdentity[d.Identity]), d.Identity)
+		}
+		used[d.Identity] = true
+		out = append(out, rvDisk{Source: d.ID, Size: d.Size, Identity: d.Identity, System: d.System})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no disk of the new machine has a partition table this application can read")
+	}
+	if len(out) < len(spec.Disks) {
+		return nil, fmt.Errorf("the job copied %d disks but only %d disks of the new machine have a partition table to match", len(spec.Disks), len(out))
+	}
+	return out, nil
+}
+
+func rvJoinIDs(list []replDiskInfo) string {
+	ids := []string{}
+	for _, d := range list {
+		ids = append(ids, d.ID)
+	}
+	return strings.Join(ids, ", ")
+}
+
+// rvMatchArgument is the receiver's --disks value for the failback media.
+func rvMatchArgument(disks []rvDisk) string {
+	ids := []string{}
+	for _, d := range disks {
+		ids = append(ids, d.Identity)
+	}
+	return "match:" + strings.Join(ids, ",")
+}
+
+// vmMatchCandidate is one disk a failback receiver may write.
+type vmMatchCandidate struct {
+	Number    int
+	Identity  string
+	Protected string
+}
+
+// vmMatchDisksByIdentity returns, for each identity, the one disk that has
+// it, and the identities no disk has (a disk the new machine gained after
+// the cutover). It refuses when no identity matches, an identity two disks
+// have, and a protected disk.
+func vmMatchDisksByIdentity(candidates []vmMatchCandidate, identities []string) ([]int, []string, error) {
+	numbers := []int{}
+	missing := []string{}
+	for _, id := range identities {
+		clean, ok := vmCleanDiskIdentity(id)
+		if !ok {
+			return nil, nil, fmt.Errorf("%q is not a disk identity", id)
+		}
+		found := []vmMatchCandidate{}
+		for _, c := range candidates {
+			if c.Identity == clean {
+				found = append(found, c)
+			}
+		}
+		switch {
+		case len(found) == 0:
+			missing = append(missing, clean)
+			continue
+		case len(found) > 1:
+			return nil, nil, fmt.Errorf("disks %d and %d both have the identity %s, so the right one cannot be told apart", found[0].Number, found[1].Number, clean)
+		case found[0].Protected != "":
+			return nil, nil, fmt.Errorf("disk %d has the identity %s but cannot be a copy target because %s", found[0].Number, clean, found[0].Protected)
+		}
+		numbers = append(numbers, found[0].Number)
+	}
+	if len(numbers) == 0 {
+		return nil, missing, errors.New("no disk of this computer has the identity of a disk the server was copied from; this is not the original server, or its disks were changed since")
+	}
+	return numbers, missing, nil
+}
+
+// rvMatchReceiver pairs each disk with the failback receiver's disk of the
+// same identity, which must be at least as large. A disk of the new machine
+// the original never had is left out with a note; fewer matches than the
+// forward job copied (want) stops it.
+func rvMatchReceiver(disks []rvDisk, receiver []vmReceiverDisk, want int) ([]rvDisk, []string, error) {
+	out := []rvDisk{}
+	notes := []string{}
+	for _, d := range disks {
+		var hit *vmReceiverDisk
+		for j := range receiver {
+			if receiver[j].Identity == d.Identity {
+				if hit != nil {
+					return nil, nil, fmt.Errorf("the original server offers two disks with the identity %s", d.Identity)
+				}
+				hit = &receiver[j]
+			}
+		}
+		if hit == nil {
+			notes = append(notes, fmt.Sprintf("Disk %s of the new machine (%s) is not on the original server, so it is not sent back.", d.Source, vmFormatBytes(d.Size)))
+			continue
+		}
+		if hit.Size < d.Size {
+			return nil, nil, fmt.Errorf("the original's %s (%s) is smaller than the new machine's disk %s (%s)", hit.Name, vmFormatBytes(hit.Size), d.Source, vmFormatBytes(d.Size))
+		}
+		d.Target = hit.Name
+		d.Label = hit.Label
+		out = append(out, d)
+	}
+	if len(out) == 0 {
+		return nil, notes, errors.New("the original server offers none of the disks the server was copied from; boot it from this failback's media")
+	}
+	if len(out) < want {
+		return nil, notes, fmt.Errorf("the original server offers %d of the %d disks the server was copied from", len(out), want)
+	}
+	return out, notes, nil
+}
+
+// rvReverseSpec is the reverse job: the new machine's disks back onto the
+// original's, comparing first so only differences travel, and shutting the
+// new machine down at its cutover after a full read.
+func rvReverseSpec(forward replJobSpec, disks []rvDisk, link replReceiverLink) replJobSpec {
+	spec := replJobSpec{
+		Name:                 rvReverseName(forward.Name),
+		Receiver:             link,
+		IntervalMinutes:      forward.IntervalMinutes,
+		Throttle:             forward.Throttle,
+		Compress:             true,
+		CompressLevel:        forward.CompressLevel,
+		RPOMinutes:           forward.RPOMinutes,
+		StopServices:         forward.StopServices,
+		ShutdownAfterCutover: true,
+		FullReadAtCutover:    true,
+		RescanFirst:          true,
+	}
+	if spec.IntervalMinutes <= 0 {
+		spec.IntervalMinutes = 15
+	}
+	for _, d := range disks {
+		spec.Disks = append(spec.Disks, replDiskMap{Source: d.Source, Target: d.Target})
+	}
+	return spec
+}
+
+func rvReverseName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Server"
+	}
+	return name + " back to original"
+}
+
+// rvMediaName is the failback media's file name, which Finish and Cancel
+// accept as theirs to delete.
+func rvMediaName(id string) string { return "Failback-" + id + ".iso" }
+
+// rvIsOurMedia accepts only a file this protection named.
+func rvIsOurMedia(path, id string) bool {
+	if path == "" || id == "" {
+		return false
+	}
+	base := path
+	if i := strings.LastIndexAny(base, `\/`); i >= 0 {
+		base = base[i+1:]
+	}
+	return strings.EqualFold(base, rvMediaName(id))
+}
+
+// rvNewID names a protection.
+func rvNewID() string {
+	return "rv" + strconv.FormatInt(time.Now().UnixNano()%1e12, 36) + replNewID()[:6]
+}

@@ -1,3 +1,7 @@
+## Protect in reverse and fail back (gap item 6, not yet released)
+
+A cut-over Replicate servers job offers Protect in reverse (rule 215): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+
 ## Release preparation for 3.5.40
 
 Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.

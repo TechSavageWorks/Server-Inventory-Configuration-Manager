@@ -127,7 +127,7 @@ async function fixture(browser,old=false){
  const dcCalls=[];
  const dcFix=dcFixture();
  const sqlFix=sqlFixture();
- const boothere={record:null,last:null}; const volsync={plan:null,running:false};
+ const reverse={record:null}; const boothere={record:null,last:null}; const volsync={plan:null,running:false};
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
@@ -441,6 +441,13 @@ async function fixture(browser,old=false){
    if(action==='state'){send(200,repl);return;}
    if(action==='findagents'){const all=[{name:'APP02',dns:'app02.example.com',host:'app02.example.com',os:'windows',port:44395,version:'3.5.29',thumbprint:'AB:CD'},{name:'LIN01',dns:'lin01.example.com',host:'lin01.example.com',os:'linux',port:44390,version:'3.5.29',thumbprint:'EF:01'}];const h=String(data.host||'').toLowerCase();send(200,{ok:true,agents:all.filter(a=>!h||a.host===h)});return;}
    if(action==='local'){send(200,{ok:true,selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});return;}
+   if(action==='reverse'){const R=reverse;if(req.method==='GET'){send(200,{ok:true,records:R.record?[R.record]:[],building:{},logs:R.record?{[R.record.id]:['Failback media written.']}:{}});return;}
+    const disks=[{source:'0',size:107374182400,identity:'gpt:11111111-1111-1111-1111-111111111111',system:true},{source:'1',size:536870912000,identity:'mbr:00000002'}];
+    if(data.action==='plan'){send(200,{ok:true,server:'APP01',job:'APP01',reverseName:'APP01 back to original',disks});return;}
+    if(data.action==='media'){R.record={id:'rv1',agent:data.agent,job:data.job,name:'APP01',server:'APP01',state:'media',disks,thumbprint:'AB',sealed:true,media:'C:\\Out\\Failback\\Failback-rv1.iso'};send(200,{ok:true,record:R.record});return;}
+    if(data.action==='connect'){R.record=Object.assign({},R.record,{state:'protecting',receiver:'192.0.2.60:44380',reverseJob:'jr',disks:disks.map((d,i)=>Object.assign({},d,{target:'disk-'+i}))});send(200,{ok:true,record:R.record,notes:[]});return;}
+    if(data.action==='cancel'||data.action==='finish'){R.record=Object.assign({},R.record,{state:data.action==='finish'?'done':'cancelled',media:''});send(200,{ok:true,record:R.record});return;}
+    send(400,{error:'unknown'});return;}
    if(action==='boothere'){const B=boothere;if(req.method==='GET'){send(200,Object.assign({ok:true,folder:'D:\\Received',computer:'NEWSRV',administrator:true,copies:[{name:'OLDSRV-disk0.vhdx',size:107374182400,complete:true,busy:false}],running:'',runningCopy:'',lines:[],lastError:''},B));return;}
     if(data.action==='check'){B.last={ok:true,facts:{computer:'NEWSRV',windows:'Windows Server 2025 Standard',uefi:true,volume:'D:',fileSystem:'NTFS',imageBytes:42949672960,virtualBytes:107374182400,freeBytes:214748364800,needBytes:75161927680,blocks:[],notes:[]}};send(200,{ok:true});return;}
     if(data.action==='prepare'){if(data.confirm!=='NEWSRV'||!data.sourceDown){send(400,{error:'Type NEWSRV to confirm.'});return;}B.record={image:'D:\\Received\\OLDSRV-disk0.vhdx',copy:data.copy,entry:'{11111111-2222-3333-4444-555555555555}',drivers:14,preparedAt:'2026-12-08T15:30:00Z'};B.last=Object.assign({},B.last,{entry:B.record.entry,drivers:14});send(200,{ok:true});return;}
@@ -5122,6 +5129,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#cvStart').click();await f.page.waitForTimeout(1300);
   const start=f.convertCalls.filter(c=>c.action==='start').pop();assert.equal(start.body.source,'\\\\.\\PhysicalDrive0');assert.equal(start.body.format,'vhdx');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+
+ await check('Protect in reverse: a cut-over job replicates back to the original through failback media, and Fail back opens the reverse job\'s cutover',async()=>{const f=await fixture(browser);try{
+  const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  await goTool(f,'replicate');await f.page.waitForSelector('#rpAgents tr[data-rp-row="ag1|jr"]');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|jr"] td:first-child').click();await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails'));
+  assert(await f.page.locator('#rpReverse').isDisabled(),'only a cut-over job is protected in reverse');assert((await f.page.locator('#rpReverse').getAttribute('data-why')).includes('once this job is cut over'));
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await f.page.waitForFunction(()=>!document.querySelector('#rpReverse').disabled);
+  await viaTask(f,'#rpReverse');await f.page.waitForFunction(()=>document.querySelector('#rvDialog').open&&document.querySelector('#rvStep').textContent.includes('APP01 back to original'));
+  assert((await f.page.locator('#rvStep').textContent()).includes('Windows starts from it'));assert.equal(await f.page.locator('#rvStepper .wz-stepper-item').count(),4);
+  await f.page.locator('#rvNext').click();await f.page.locator('[data-rv-target="hyperv"]').click();assert.equal(await f.page.locator('[data-rv-target="hyperv"]').getAttribute('aria-pressed'),'true');
+  await f.page.locator('#rvNext').click();await f.page.waitForFunction(()=>document.querySelector('#rvStep').textContent.includes('Failback-rv1.iso'));
+  const media=f.replCalls.filter(c=>c.action==='reverse'&&c.body.action==='media').pop().body;assert.equal(media.target,'hyperv');assert.equal(media.agent,'ag1');assert.equal(media.job,'j1');
+  await f.page.locator('#rvNext').click();await f.page.locator('#rvAddress').fill('192.0.2.60');await f.page.locator('#rvNext').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('[data-rv-failback]'));assert.equal(f.replCalls.filter(c=>c.action==='reverse'&&c.body.action==='connect').pop().body.address,'192.0.2.60');
+  await f.page.locator('[data-rv-failback]').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open&&!document.querySelector('#rvDialog').open);
+  assert((await f.page.locator('#rpCutTitle').textContent()).includes('APP01 back to original'));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
  await check('A running target server checks the copy, prepares a one-time boot into it after the old server is shut down, and can remove the boot entry',async()=>{const f=await fixture(browser);try{

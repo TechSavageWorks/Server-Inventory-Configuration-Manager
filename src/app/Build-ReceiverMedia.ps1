@@ -26,6 +26,9 @@ param(
     [ValidateRange(1, 65535)][int]$Port = 8443,
     [string]$Disks = 'blank',
     [string]$AdkRoot = '',
+    # Failback media (AGENTS.md rule 215): the receiver identity the console
+    # made for this failback, copied to X:\Receiver and used by the receiver.
+    [string]$IdentityFile = '',
     [switch]$Plan
 )
 
@@ -53,6 +56,8 @@ function Find-AdkRoot([string]$Override) {
 
 function Test-SafeDisks([string]$Value) {
     if ($Value -eq 'blank') { return $true }
+    $id = '(gpt:[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|mbr:[0-9A-F]{8})'
+    if ($Value -cmatch ('^match:' + $id + '(,' + $id + ')*$')) { return $true }
     return ($Value -match '^[0-9]{1,2}(,[0-9]{1,2})*$')
 }
 
@@ -70,7 +75,8 @@ if (-not (Test-Path -LiteralPath $dism)) { $dism = Join-Path $env:SystemRoot 'Sy
 if (-not (Test-Path -LiteralPath $oscdimg)) { [void]$problems.Add("The Windows ADK Deployment Tools were not found under $adk. Install the Windows ADK (Deployment Tools).") }
 if (-not (Test-Path -LiteralPath $wim)) { [void]$problems.Add("The Windows PE add-on was not found under $peRoot. Install the Windows PE add-on for the ADK.") }
 if (-not (Test-Path -LiteralPath $ReceiverExe -PathType Leaf)) { [void]$problems.Add("The receiver program $ReceiverExe was not found.") }
-if (-not (Test-SafeDisks $Disks)) { [void]$problems.Add("Disks must be 'blank' or a list of disk numbers such as 1,2.") }
+if (-not (Test-SafeDisks $Disks)) { [void]$problems.Add("Disks must be 'blank', a list of disk numbers such as 1,2, or match: with disk identities.") }
+if ($IdentityFile -and -not (Test-Path -LiteralPath $IdentityFile -PathType Leaf)) { [void]$problems.Add("The failback identity file $IdentityFile was not found.") }
 if ([IO.Path]::GetExtension($OutputIso) -ne '.iso') { [void]$problems.Add('The output file must end in .iso.') }
 if (Test-Path -LiteralPath $OutputIso) { [void]$problems.Add("$OutputIso already exists; choose a new file name so nothing is overwritten.") }
 if ((Test-Path -LiteralPath $WorkFolder) -and @(Get-ChildItem -LiteralPath $WorkFolder -Force).Count -gt 0) { [void]$problems.Add("The work folder $WorkFolder is not empty; choose an empty or new folder.") }
@@ -87,6 +93,7 @@ if ($Target -eq 'physical' -and $DriverFolder.Count -eq 0) {
 }
 
 $arguments = "--receiver --disks $Disks --port $Port"
+if ($IdentityFile) { $arguments += ' --identity-file X:\Receiver\failback-identity.json' }
 $summary = @{
     adk = $adk; winpe = $wim; oscdimg = $oscdimg; dism = $dism; output = $OutputIso; work = $WorkFolder
     drivers = @($DriverFolder); target = $Target; receiverArguments = $arguments; problems = @($problems)
@@ -158,6 +165,7 @@ try {
     New-Item -ItemType Directory -Path $receiverFolder -Force | Out-Null
     $exeName = [IO.Path]::GetFileName($ReceiverExe)
     Copy-Item -LiteralPath $ReceiverExe -Destination (Join-Path $receiverFolder $exeName) -Force
+    if ($IdentityFile) { Copy-Item -LiteralPath $IdentityFile -Destination (Join-Path $receiverFolder 'failback-identity.json') -Force }
     $exe = 'X:\Receiver\' + $exeName
     $startnet = @(
         '@echo off',
