@@ -24,6 +24,7 @@ type ffFake struct {
 	aliasFails    int
 	hasAddress    bool
 	dieAfterShare bool
+	shareTaken    bool
 }
 
 func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
@@ -40,7 +41,11 @@ func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, 
 		// The engine shares the first folder, then dies before its result.
 		it := j.Items[0]
 		line(`@@MIGRATE@@{"event":"share","share":"` + it.Name + `","status":"sharing"}`)
-		line(`@@MIGRATE@@{"event":"created","share":"` + it.Name + `","destName":"` + it.DestName + `","destPath":"E:\\Data"}`)
+		if f.shareTaken {
+			// The engine found a share of that name it does not own and stops.
+			return nil, -1, errors.New("A share named Data already exists")
+		}
+		line(`@@MIGRATE@@{"event":"claim","share":"` + it.Name + `","destName":"` + it.DestName + `","destPath":"E:\\Data"}`)
 		return nil, -1, errors.New("the engine stopped")
 	}
 	line(`@@MIGRATE@@{"event":"progress","share":"` + j.Items[0].Name + `","percent":50}`)
@@ -807,5 +812,25 @@ func TestFileJobFailoverKeepsAShareItMadeBeforeTheEngineStops(t *testing.T) {
 	_ = json.Unmarshal(ffEnginePlan(job, true, false), &plan)
 	if sh := plan["shares"].([]any)[0].(map[string]any); sh["createdShare"] != true {
 		t.Fatalf("the retry's plan must pass the share as ours: %+v", sh)
+	}
+}
+
+func TestFileJobFailoverNeverClaimsAShareItDidNotMake(t *testing.T) {
+	fake := &ffFake{dieAfterShare: true, shareTaken: true}
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), fake)
+	saved, _ := r.Save(ffTestJob(), &ffCreds{}, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	v := r.View()[0]
+	if v.Items[0].CreatedShare || (v.Undo != nil && len(v.Undo.Shares) > 0) {
+		t.Fatalf("a share that was already there must never be taken as this job's: %+v %+v", v.Items[0], v.Undo)
 	}
 }

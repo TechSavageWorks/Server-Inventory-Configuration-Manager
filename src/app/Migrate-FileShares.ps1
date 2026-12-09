@@ -736,6 +736,9 @@ function Set-ShareFromSource {
         if ($settings.Count) { Set-SmbShare -Name $name -Force @settings -ErrorAction Stop }
     }
     else {
+        # No share has this name: whatever share of this name exists from now
+        # on was made here, so the caller may keep it as its own at once.
+        Write-MigrateEvent @{ event = 'claim'; share = [string]$Share.name; destName = $name; destPath = $path }
         New-SmbShare -Name $name -Path $path -FullAccess 'Administrators' @settings -ErrorAction Stop | Out-Null
         Write-Log 'INFO' ('Created share ' + $name + ' for ' + $path)
     }
