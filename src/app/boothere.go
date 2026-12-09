@@ -87,7 +87,7 @@ type bhRecord struct {
 	RestartAt  time.Time `json:"restartAt,omitempty"`
 	Removed    bool      `json:"removed,omitempty"`
 	// Data are the server's other disks, attached at every start of the
-	// moved server (AGENTS.md rule 213).
+	// moved server (AGENTS.md rule 214).
 	Data []string `json:"data,omitempty"`
 }
 
@@ -112,7 +112,7 @@ type bhDisk struct {
 
 // bhPickCopies finds the copies a switch starts from: the copy picked and
 // every other copy of the same round, so a server with several disks moves
-// whole (AGENTS.md rule 213). Switch-ToCopy.ps1 finds which one holds
+// whole (AGENTS.md rule 214). Switch-ToCopy.ps1 finds which one holds
 // Windows; the others are attached at every start. Only finished copies
 // that nothing writes or holds are taken, and the copy picked comes first.
 func bhPickCopies(copies []replCopyInfo, name string) ([]replCopyInfo, *userMsg) {

@@ -15077,7 +15077,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var st=bh.state||{},sel=byId('bhCopy'),keep=sel.value,rec=st.record&&!st.record.removed?st.record:null;
     var copies=vmArr(st.copies).filter(function(c){return /\.vhdx$/i.test(c.name);});
     var sig=copies.map(function(c){return c.name+(c.complete?'1':'0')+(c.busy?'b':'')+(c.held||'');}).join('|');
-    // One choice per server: every copy of one round is one server's disks (rule 213).
+    // One choice per server: every copy of one round is one server's disks (rule 214).
     var servers=bhServers(copies);
     if(sel.getAttribute('data-sig')!==sig){sel.textContent='';if(!copies.length){sel.appendChild(el('option','','No copies in '+(st.folder||'the receive folder')));}servers.forEach(function(g){var c=g[0],n=g.length,done=g.every(function(x){return x.complete;}),held=g.some(function(x){return x.held;});var o=el('option','',c.name+(n>1?' ('+n+' disks)':'')+(done?'':' (not finished)')+(held?' (held)':''));o.value=c.name;o.title=g.map(function(x){return x.name;}).join(', ');sel.appendChild(o);});sel.setAttribute('data-sig',sig);if(keep){bhSelectServer(sel,servers,keep);}if(rec){bhSelectServer(sel,servers,rec.copy);}}
     var last=st.last,facts=last&&last.facts,running=!!st.running,list=byId('bhFacts');list.textContent='';

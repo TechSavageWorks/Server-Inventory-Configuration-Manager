@@ -1,6 +1,6 @@
 ## Several disks into a running target (unreleased)
 
-AGENTS rule 213: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.
+AGENTS rule 214: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.
 
 ## Release preparation for 3.5.40
 

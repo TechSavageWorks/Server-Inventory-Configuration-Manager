@@ -10,7 +10,7 @@ import (
 
 // Switch-ToCopy.ps1 and the attach script must parse in Windows PowerShell,
 // and the attach line must stay in the policy the one-time fix-up puts back,
-// ahead of the fix-up's own line (AGENTS.md rule 213).
+// ahead of the fix-up's own line (AGENTS.md rule 214).
 func TestBootHereScriptsParseAndKeepTheAttachLine(t *testing.T) {
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "attach.ps1"), []byte(bhAttachScript), 0600); err != nil {
