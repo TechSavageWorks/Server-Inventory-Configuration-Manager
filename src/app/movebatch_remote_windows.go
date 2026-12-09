@@ -28,7 +28,14 @@ func (a *application) mbRemoteReadyLocked(plan *mbPlan) string {
 	if strings.EqualFold(inventory.ServerType, hypervServerType) {
 		return "A plan run against another Hyper-V host moves VMware VMs only."
 	}
-	if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !signedIn {
+	if source := kvmSourceOfServerType(inventory.ServerType); source != "" {
+		if !kvmAgentless(source) {
+			return "VMs on " + kvmPlatformWords(source) + " move with the agent inside each VM: use Replicate servers for them."
+		}
+		if a.kvm.Get(plan.Server) == nil {
+			return "Read " + plan.Server + " in Discovery again to let this plan copy: its account is kept only while the application runs."
+		}
+	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !signedIn {
 		return "Sign in to " + plan.Server + " in Discovery again: the password is kept only while the application runs." + a.vcRememberHint(plan.Server)
 	}
 	if a.hvRemote.info == nil || !strings.EqualFold(a.hvRemote.host, plan.Settings.RemoteHost) {
