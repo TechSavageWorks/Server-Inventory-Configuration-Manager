@@ -113,8 +113,11 @@ func (t vmReceiverRawTarget) Close() error {
 type vmReceiver struct {
 	// stopping ends work that outlives a request (a verification) when the
 	// receiver stops.
-	stopping   context.Context
-	stopAll    context.CancelFunc
+	stopping context.Context
+	stopAll  context.CancelFunc
+	// passing counts passes on to the next receiver that still run; Stop
+	// waits for them so no copy stays open after it returns.
+	passing    sync.WaitGroup
 	folder     string
 	records    string
 	disks      map[string]vmReceiverDisk
@@ -648,6 +651,16 @@ func (r *vmReceiver) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r.stopAll()
+	// A pass on started before stopAll counted itself under r.mu; taking
+	// the lock once means none can start after this point.
+	r.mu.Lock()
+	r.mu.Unlock()
+	passed := make(chan struct{})
+	go func() { r.passing.Wait(); close(passed) }()
+	select {
+	case <-passed:
+	case <-time.After(vmReceiverStopWait):
+	}
 	if r.discovery != nil {
 		r.discovery.Close()
 	}

@@ -181,7 +181,7 @@ func (r *vmReceiver) noteForwardWrite(key string, index int) {
 func (r *vmReceiver) startForward(key, name string) {
 	r.mu.Lock()
 	f := r.forwards[key]
-	if f == nil || f.link.Address == "" || r.folder == "" {
+	if f == nil || f.link.Address == "" || r.folder == "" || r.stopping.Err() != nil {
 		r.mu.Unlock()
 		return
 	}
@@ -214,6 +214,7 @@ func (r *vmReceiver) startForward(key, name string) {
 		pending[index] = true
 	}
 	f.status = vmForwardStatus{To: link.Address, State: "running", Started: time.Now().UTC(), At: f.status.At, Round: f.status.Round}
+	r.passing.Add(1)
 	r.mu.Unlock()
 	go r.runForward(key, name, link, pending, full, reason)
 }
@@ -235,6 +236,7 @@ var vmForwardNewSink = func(ctx context.Context, link vmReceiverForward, name st
 var vmForwardMu sync.Mutex // one pass on at a time on this receiver
 
 func (r *vmReceiver) runForward(key, name string, link vmReceiverForward, pending map[int]bool, full bool, reason string) {
+	defer r.passing.Done()
 	vmForwardMu.Lock()
 	defer vmForwardMu.Unlock()
 	err := r.forwardOnce(key, name, link, pending, full)
