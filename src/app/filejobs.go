@@ -1979,9 +1979,29 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 		// Saved before netdom runs: an answer lost after the name was
 		// added must still be undone.
 		host, _ := os.Hostname()
+		on := ffTargetHost(j.Target, host)
+		// A name the new server already answers to (another job's
+		// failover, or one added by hand) is never claimed, so this
+		// job's Undo can never remove it. A claim an earlier try of this
+		// job saved stays: that try may have added the name.
+		r.mu.Lock()
+		claimed := false
+		if cur := r.findLocked(j.ID); cur != nil && cur.Undo != nil && cur.Undo.Alias != "" {
+			claimed = true
+		}
+		r.mu.Unlock()
+		if !claimed {
+			answer, err := r.engine.Failover(ctx, j, "ReadAlias", map[string]any{"alias": j.Source, "on": on}, c)
+			if err != nil {
+				return "", fmt.Errorf("The new server's alternate names could not be read, so nothing was changed: %v", err)
+			}
+			if present, _ := answer["present"].(bool); present {
+				return "The new server already answers to " + j.Source + ". It was left as it is, and Undo will not remove it.", nil
+			}
+		}
 		if err := r.undoChange(j.ID, func(u *ffUndo) {
 			if u.Alias == "" {
-				u.Alias, u.AliasOn, u.AliasPending = j.Source, ffTargetHost(j.Target, host), true
+				u.Alias, u.AliasOn, u.AliasPending = j.Source, on, true
 			}
 		}); err != nil {
 			return "", errors.New("Nothing was changed: the name's Undo record could not be saved. " + err.Error())
@@ -1991,7 +2011,9 @@ func (r *ffRunner) failoverName(ctx context.Context, j ffJob, c ffCreds, p ffPre
 			return "", err
 		}
 		alias, _ := answer["alias"].(string)
-		on, _ := answer["on"].(string)
+		if addedOn, _ := answer["on"].(string); addedOn != "" {
+			on = addedOn
+		}
 		if alias != "" {
 			if err := r.undoChange(j.ID, func(u *ffUndo) { u.Alias, u.AliasOn, u.AliasPending = alias, on, false }); err != nil {
 				return "", ffUnrecorded("The old name", err)

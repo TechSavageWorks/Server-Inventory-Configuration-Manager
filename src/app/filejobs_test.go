@@ -28,6 +28,7 @@ type ffFake struct {
 	notApplied    []string
 	removeFails   bool
 	aliasAbsent   bool
+	aliasPresent  bool
 	dnsLost       bool
 }
 
@@ -111,6 +112,8 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 			return nil, errors.New("netdom refused the name")
 		}
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
+	case "ReadAlias":
+		return map[string]any{"present": f.aliasPresent}, nil
 	case "RemoveAlias":
 		if f.removeFails {
 			return nil, errors.New("netdom could not reach the domain")
@@ -308,7 +311,7 @@ func TestFileJobCopiesFailsOverAndUndoes(t *testing.T) {
 	if v.State == "failedover" || v.Undo != nil || v.UndoneAt.IsZero() {
 		t.Fatalf("after undo: %+v", v)
 	}
-	want := []string{"Shutdown", "Probe", "ReadTarget", "TakeAddress", "AddAlias", "RemoveAlias", "ReleaseAddress", "Unshare"}
+	want := []string{"Shutdown", "Probe", "ReadTarget", "TakeAddress", "ReadAlias", "AddAlias", "RemoveAlias", "ReleaseAddress", "Unshare"}
 	if strings.Join(fake.calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("calls %v", fake.calls)
 	}
@@ -1185,6 +1188,43 @@ func TestFileJobAliasClaimIsSavedBeforeItIsAdded(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Undo must try to remove the alias: %v", fake.calls)
+	}
+}
+
+func TestFileJobNeverClaimsAnAliasTheNewServerAlreadyHas(t *testing.T) {
+	// Another job's failover gave the new server the old name first.
+	fake := &ffFake{aliasPresent: true}
+	r := newFFRunner("", fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{Name: "alias"}
+	saved, _ := r.Save(job, nil, "ADMIN01")
+	_ = r.RunSync(saved.ID)
+	p, err := r.Preview(saved.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if u := r.View()[0].Undo; u != nil && u.Alias != "" {
+		t.Fatalf("a name already there must not be claimed: %+v", u)
+	}
+	for _, m := range fake.calls {
+		if m == "AddAlias" {
+			t.Fatalf("netdom must not run for a name already there: %v", fake.calls)
+		}
+	}
+	done = make(chan struct{})
+	if err := r.StartUndo(saved.ID, "FS01", func() { close(done) }); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	for _, m := range fake.calls {
+		if m == "RemoveAlias" {
+			t.Fatalf("Undo must never remove a name this job did not add: %v", fake.calls)
+		}
 	}
 }
 

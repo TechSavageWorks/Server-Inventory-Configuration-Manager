@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('ReadTarget', 'Probe', 'Shutdown', 'TakeAddress', 'ReleaseAddress', 'Unshare', 'RemoveAlias')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('ReadTarget', 'Probe', 'Shutdown', 'TakeAddress', 'ReleaseAddress', 'Unshare', 'ReadAlias', 'RemoveAlias')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$Source,
     [string]$Target = '',
     [Parameter(Mandatory = $true)][string]$ResultPath
@@ -20,6 +20,8 @@ param(
 #   Unshare         stops sharing only the share names this job created,
 #                   and only while each still points at the job's folder;
 #                   files are never removed.
+#   ReadAlias       says whether the new server already has the old name as
+#                   an alternate computer name (netdom /enumerate, read only).
 #   RemoveAlias     removes the alternate computer name netdom added
 #                   (netdom.exe on this computer, with this Windows account).
 # Remote steps use only Invoke-Command over WinRM, by DNS name with Kerberos
@@ -59,6 +61,26 @@ function Get-KerberosRemoting([string]$Computer) {
 }
 
 $namePattern = '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$'
+
+function Get-Netdom {
+    $tool = Join-Path $env:SystemRoot 'System32\netdom.exe'
+    if (-not (Test-Path -LiteralPath $tool)) { throw 'netdom.exe is not installed on this computer. Install it with: Install-WindowsFeature RSAT-AD-Tools' }
+    return $tool
+}
+
+# Whether a computer lists a name among its alternate computer names.
+function Test-AliasPresent {
+    param([string]$Alias, [string]$On)
+    $tool = Get-Netdom
+    $names = & $tool computername $On '/enumerate:altnames' 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ('netdom could not list the alternate names of ' + $On + ' (exit code ' + $LASTEXITCODE + ').') }
+    $short = ($Alias -split '\.')[0]
+    foreach ($line in @($names)) {
+        $text = ([string]$line).Trim()
+        if ($text -ieq $Alias -or $text -ieq $short -or $text -like ($short + '.*')) { return $true }
+    }
+    return $false
+}
 if ($Source -notmatch $namePattern) { throw 'The old server name is not valid.' }
 if ($Target -and $Target -notmatch $namePattern) { throw 'The new server name is not valid.' }
 
@@ -230,23 +252,20 @@ switch ($Mode) {
         } @($names, $paths)
         Write-Result @{ removed = @($done) }
     }
+    'ReadAlias' {
+        $alias = [string](Get-Field $request 'alias')
+        $on = [string](Get-Field $request 'on')
+        if ($alias -notmatch $namePattern -or $on -notmatch $namePattern) { throw 'The names are not valid.' }
+        Write-Result @{ present = (Test-AliasPresent $alias $on) }
+    }
     'RemoveAlias' {
         $alias = [string](Get-Field $request 'alias')
         $on = [string](Get-Field $request 'on')
         if ($alias -notmatch $namePattern -or $on -notmatch $namePattern) { throw 'The names are not valid.' }
-        $tool = Join-Path $env:SystemRoot 'System32\netdom.exe'
-        if (-not (Test-Path -LiteralPath $tool)) { throw 'netdom.exe is not installed on this computer. Install it with: Install-WindowsFeature RSAT-AD-Tools' }
+        $tool = Get-Netdom
         # Read the names first: a name that is not there is reported, never
         # taken as removed by a failed call.
-        $names = & $tool computername $on '/enumerate:altnames' 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ('netdom could not list the alternate names of ' + $on + ' (exit code ' + $LASTEXITCODE + ').') }
-        $short = ($alias -split '\.')[0]
-        $present = $false
-        foreach ($line in @($names)) {
-            $text = ([string]$line).Trim()
-            if ($text -ieq $alias -or $text -ieq $short -or $text -like ($short + '.*')) { $present = $true }
-        }
-        if (-not $present) {
+        if (-not (Test-AliasPresent $alias $on)) {
             Write-Result @{ absent = $true }
         }
         else {
