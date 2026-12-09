@@ -27,15 +27,11 @@ type vmTargetRuntime struct {
 	isoName     string
 	receivers   map[string]vmTargetReceiver
 	created     map[string]vmTargetRecord
+	batch       *vmTargetBatchView
+	hello       *vmHelloBoard
 	message     string
 	failed      bool
 	serial      uint64
-}
-
-type vmTargetReceiver struct {
-	Link    vmReceiverLink   `json:"link"`
-	Disks   []vmReceiverDisk `json:"disks"`
-	Mapping []string         `json:"mapping"`
 }
 
 type vmTargetStateResponse struct {
@@ -51,6 +47,7 @@ type vmTargetStateResponse struct {
 	ISOName     string                      `json:"isoName"`
 	Receivers   map[string]vmTargetReceiver `json:"receivers"`
 	Created     map[string]vmTargetRecord   `json:"created"`
+	Batch       *vmTargetBatchView          `json:"batch,omitempty"`
 	Message     string                      `json:"message"`
 	Failed      bool                        `json:"failed"`
 	Serial      uint64                      `json:"serial"`
@@ -59,10 +56,15 @@ type vmTargetStateResponse struct {
 // Caller holds a.mu.
 func (a *application) vmTargetStateLocked() *vmTargetStateResponse {
 	t := &a.vmware.target
+	created := map[string]vmTargetRecord{}
+	for id, record := range t.created {
+		record.SealedCode = nil
+		created[id] = record
+	}
 	return &vmTargetStateResponse{
 		Platform: t.connection.Platform, Server: t.connection.Server, User: t.connection.User, Node: t.connection.Node,
 		Connected: t.platform != nil, Inventory: t.inventory, Certificate: t.certificate, MediaPath: t.mediaPath, ISO: t.iso, ISOName: t.isoName,
-		Receivers: t.receivers, Created: t.created, Message: t.message, Failed: t.failed, Serial: t.serial,
+		Receivers: t.receivers, Created: created, Batch: t.batch, Message: t.message, Failed: t.failed, Serial: t.serial,
 	}
 }
 
@@ -97,6 +99,8 @@ func (a *application) handleVMwareTarget(response http.ResponseWriter, request *
 		a.handleVMTargetReceiver(response, request)
 	case "move":
 		a.handleVMTargetMove(response, request)
+	case "batch":
+		a.handleVMTargetBatch(response, request)
 	default:
 		writeJSON(response, http.StatusNotFound, map[string]any{"ok": false, "error": "Not found."})
 	}
@@ -364,63 +368,6 @@ func (a *application) vmwareTargetVM(response http.ResponseWriter, id, confirm s
 	return nil, "", false
 }
 
-func (a *application) handleVMTargetCreate(response http.ResponseWriter, request *http.Request) {
-	var input vmTargetCreateInput
-	if !decodeVMwareRequest(response, request, &input) {
-		return
-	}
-	vm, server, ok := a.vmwareTargetVM(response, input.VMID, input.Confirm, false)
-	if !ok {
-		return
-	}
-	a.mu.Lock()
-	platform, connection, iso := a.vmware.target.platform, a.vmware.target.connection, a.vmware.target.iso
-	a.mu.Unlock()
-	if platform == nil {
-		vmTargetFail(response, http.StatusBadRequest, "Connect to the platform first.")
-		return
-	}
-	spec, err := vmTargetSpecFor(*vm, input, iso)
-	if err != nil {
-		vmTargetFail(response, http.StatusBadRequest, err.Error())
-		return
-	}
-	if status, message := a.startVMwareAction("target-create"); status != 0 {
-		vmTargetFail(response, status, message)
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.mu.Lock()
-	a.vmware.cancel = cancel
-	a.vmware.status = "creating"
-	a.vmware.message = "Creating " + spec.Name + " on " + vmTargetLabel(connection.Platform) + "."
-	a.mu.Unlock()
-	records := a.vmTargetRecordsFolder(server)
-	go func() {
-		defer cancel()
-		created, err := vmTargetCreate(ctx, platform, spec, func(line string) { a.vmwareLog("%s", line) })
-		if created != nil {
-			record := vmTargetRecord{VMwareID: vm.ID, VMwareName: vm.Name, Platform: connection.Platform, Server: connection.Server, Node: connection.Node, VM: *created, ISO: iso, Created: time.Now().UTC()}
-			if saveErr := saveVMTargetRecord(records, record); saveErr != nil {
-				a.vmwareLog("The record of the new VM could not be saved: %s", saveErr.Error())
-			}
-			a.mu.Lock()
-			if a.vmware.target.created == nil {
-				a.vmware.target.created = map[string]vmTargetRecord{}
-			}
-			a.vmware.target.created[vm.ID] = record
-			a.mu.Unlock()
-		}
-		if err != nil {
-			a.vmTargetDone("Creating the VM failed: "+err.Error(), true)
-		} else {
-			a.vmTargetDone(spec.Name+" was created on "+vmTargetLabel(connection.Platform)+" and started from the receiver media. Open its console, note the pairing code and thumbprint, and check the receiver.", false)
-		}
-		a.finishVMwareAction("connected", "")
-	}()
-	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
-}
-
 func (a *application) handleVMTargetReceiver(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		VMID       string `json:"vmId"`
@@ -473,6 +420,296 @@ func (a *application) handleVMTargetReceiver(response http.ResponseWriter, reque
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "disks": disks, "mapping": mapping})
 }
 
+// targetVMByID finds a VM of the inventory shown in Discovery for a step
+// that runs without its own request (a batch).
+func (a *application) targetVMByID(id string) (vmMachine, string, error) {
+	a.mu.Lock()
+	inventory := a.vmware.inventory
+	a.mu.Unlock()
+	if inventory == nil {
+		return vmMachine{}, "", errors.New("read the source in Discovery first")
+	}
+	for _, vm := range inventory.VMs {
+		if vm.ID != id {
+			continue
+		}
+		if vmInfrastructureRole(vm) != "" || vm.Template {
+			return vm, inventory.Server, errors.New("this VM is not moved")
+		}
+		return vm, inventory.Server, nil
+	}
+	return vmMachine{}, inventory.Server, errors.New("that VM was not found when its server was last read")
+}
+
+// targetHello starts this computer's hello listener once (UDP 44380). The
+// receiver also answers find requests, so a listener that cannot start
+// (a port in use) only means the receiver is found by asking.
+func (a *application) targetHello() *vmHelloBoard {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.vmware.target.hello == nil {
+		board := newVMHelloBoard()
+		if err := board.Listen(fmt.Sprintf(":%d", vmPairHelloPort)); err != nil {
+			board = nil
+		}
+		a.vmware.target.hello = board
+	}
+	return a.vmware.target.hello
+}
+
+func vmTargetFindNow(ctx context.Context) []vmReceiverAnnouncement {
+	found, _ := vmFindReceivers(ctx, vmBroadcastTargets(vmDiscoveryPort), 2*time.Second)
+	return found
+}
+
+// targetCreateOne uploads the VM's pairing media, creates and starts the
+// VM, saves its record with the code sealed, and waits for its receiver.
+func (a *application) targetCreateOne(ctx context.Context, vm vmMachine, server string, input vmTargetCreateInput, step func(string), log func(string)) error {
+	a.mu.Lock()
+	platform, connection, iso := a.vmware.target.platform, a.vmware.target.connection, a.vmware.target.iso
+	a.mu.Unlock()
+	if platform == nil {
+		return errors.New("connect to the platform first")
+	}
+	if connection.Platform == "physical" {
+		return errors.New("physical servers boot the receiver media themselves")
+	}
+	spec, err := vmTargetSpecFor(vm, input, iso)
+	if err != nil {
+		return err
+	}
+	step("Creating")
+	consoles := []string{}
+	if board := a.targetHello(); board != nil {
+		consoles = vmLocalConsoles(board.Port())
+	}
+	paired, err := vmTargetCreatePaired(ctx, platform, connection.Platform, spec, consoles, log)
+	if paired == nil {
+		return err
+	}
+	code := paired.Identity.Code
+	sealed, sealErr := replSeal([]byte(code))
+	if sealErr != nil {
+		log("The pairing code could not be sealed for after a restart: " + sealErr.Error())
+	}
+	record := vmTargetRecord{VMwareID: vm.ID, VMwareName: vm.Name, Platform: connection.Platform, Server: connection.Server, Node: connection.Node, VM: *paired.VM, ISO: iso, Created: time.Now().UTC(),
+		PairingISO: paired.PairingISO, PairingName: paired.PairingName, Thumbprint: paired.Identity.Thumbprint, SealedCode: sealed}
+	if saveErr := saveVMTargetRecord(a.vmTargetRecordsFolder(server), record); saveErr != nil {
+		log("The record of the new VM could not be saved: " + saveErr.Error())
+	}
+	a.mu.Lock()
+	if a.vmware.target.created == nil {
+		a.vmware.target.created = map[string]vmTargetRecord{}
+	}
+	a.vmware.target.created[vm.ID] = record
+	a.vmware.target.serial++
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	_, err = a.targetPairOne(ctx, vm, paired.Identity.Thumbprint, code, step, log)
+	return err
+}
+
+// targetPairOne waits for vm's receiver and keeps it for the copy rounds.
+func (a *application) targetPairOne(ctx context.Context, vm vmMachine, thumbprint, code string, step func(string), log func(string)) (vmTargetReceiver, error) {
+	step("Waiting for its receiver")
+	sizes := []int64{}
+	for _, disk := range vm.Disks {
+		sizes = append(sizes, disk.CapacityBytes)
+	}
+	wait, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	receiver, err := vmTargetAwaitReceiver(wait, a.targetHello(), vmTargetFindNow, vmReceiverListDisks, thumbprint, code, sizes, step)
+	if err != nil {
+		if errors.Is(wait.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return receiver, errors.New(vm.Name + "'s receiver did not answer within 20 minutes. Open the new VM's console to see whether it started from the receiver media, then Copy again")
+		}
+		return receiver, err
+	}
+	a.mu.Lock()
+	if a.vmware.target.receivers == nil {
+		a.vmware.target.receivers = map[string]vmTargetReceiver{}
+	}
+	a.vmware.target.receivers[vm.ID] = receiver
+	a.vmware.target.serial++
+	a.mu.Unlock()
+	log(vm.Name + "'s receiver answered at " + receiver.Link.Address + " with its paired certificate.")
+	for index, name := range receiver.Mapping {
+		log(fmt.Sprintf("%s: %s goes to %s.", vm.Name, vm.Disks[index].Label, name))
+	}
+	return receiver, nil
+}
+
+// targetReceiverFor is vm's checked receiver: the one held, else the paired
+// one from its record (code unsealed only for this), found again.
+func (a *application) targetReceiverFor(ctx context.Context, vm vmMachine, server string, step func(string), log func(string)) (vmTargetReceiver, error) {
+	a.mu.Lock()
+	receiver, held := a.vmware.target.receivers[vm.ID]
+	a.mu.Unlock()
+	if held && receiver.Link.Code != "" {
+		return receiver, nil
+	}
+	record, err := loadVMTargetRecord(a.vmTargetRecordsFolder(server), vm.ID)
+	if err != nil || len(record.SealedCode) == 0 || record.Thumbprint == "" {
+		return receiver, errors.New("check the receiver first: enter its address, pairing code and thumbprint")
+	}
+	plain, err := replUnseal(record.SealedCode)
+	if err != nil {
+		return receiver, errors.New("the pairing code saved for " + vm.Name + " could not be opened by this Windows account; check the receiver by hand")
+	}
+	code := string(plain)
+	for index := range plain {
+		plain[index] = 0
+	}
+	return a.targetPairOne(ctx, vm, record.Thumbprint, code, step, log)
+}
+
+// targetMoveOne runs one copy round or the cutover of vm to its receiver.
+func (a *application) targetMoveOne(ctx context.Context, vm vmMachine, action string, quiesce, eject bool, step func(string), log func(string)) (string, error) {
+	a.mu.Lock()
+	server, user, password, thumbprint := a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
+	created, haveCreated := a.vmware.target.created[vm.ID]
+	platform := a.vmware.target.platform
+	inventory := a.vmware.inventory
+	a.mu.Unlock()
+	hyperVSource := inventory != nil && strings.EqualFold(inventory.ServerType, hypervServerType)
+	if inventory == nil || (!hyperVSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
+		return "", errors.New("sign in to vCenter or ESXi in Discovery first")
+	}
+	if !haveCreated {
+		if record, err := loadVMTargetRecord(a.vmTargetRecordsFolder(server), vm.ID); err == nil {
+			created, haveCreated = *record, true
+		}
+	}
+	receiver, err := a.targetReceiverFor(ctx, vm, server, step, log)
+	if err != nil {
+		return "", err
+	}
+	last := ""
+	if haveCreated && platform != nil && created.Platform == a.vmTargetPlatformID() {
+		last = "switch"
+	}
+	if action == "cutover" {
+		step("Cutting over")
+	} else {
+		step("Copying")
+	}
+	a.moveStatusBegin(vm, action, last)
+	records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move")
+	progress, prefix := a.moveProgress(ctx, vm, "the receiver at "+receiver.Link.Address)
+	result, err := a.runMoveRound(ctx, inventory, vm, vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion},
+		vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: quiesce, Cutover: action == "cutover", EjectMedia: eject, RecordFolder: records, NewSink: receiver.Link.sinkFactory(ctx, receiver.Mapping), Progress: progress, Stage: a.moveStage}, log)
+	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && action == "cutover")
+	password = ""
+	finished := ""
+	if err == nil && action == "cutover" {
+		switch {
+		case haveCreated && platform != nil && created.Platform == a.vmTargetPlatformID():
+			a.moveStage("switch", "")
+			err = vmTargetCutover(ctx, platform, created.VM.ID, log)
+			if err == nil {
+				created.CutOver = time.Now().UTC()
+				if created.PairingName != "" && created.PairingRemoved.IsZero() {
+					if removeErr := vmTargetRemovePairing(ctx, platform, created.PairingISO, created.PairingName); removeErr != nil {
+						log("The pairing media " + created.PairingName + " could not be removed from " + vmTargetLabel(created.Platform) + " (" + removeErr.Error() + "). It holds the receiver's one-time code; delete it there.")
+					} else {
+						created.PairingRemoved = time.Now().UTC()
+						log("Removed the pairing media " + created.PairingName + ".")
+					}
+				}
+				created.SealedCode = nil
+				saveVMTargetRecord(a.vmTargetRecordsFolder(server), created)
+				a.recordPlatformCutover(vm, created)
+				finished = vm.Name + " is cut over and starting on " + vmTargetLabel(created.Platform) + " from its own disk."
+			} else {
+				err = errors.New("the last changes are copied and the VMware VM is shut down, but switching the new VM to its disk failed: " + err.Error() + ". Turn the new VM off, remove the receiver media, set it to boot from its first disk and start it, or start the VMware VM again to go back")
+			}
+		case haveCreated:
+			finished = "The last changes are copied. Connect to " + vmTargetLabel(created.Platform) + " again to switch the new VM to its disk, or turn it off, remove the receiver media and start it from its first disk."
+		default:
+			finished = "The last changes are copied and verified. On the new server: stop the receiver (Ctrl+C), remove the receiver media and restart from its own disk."
+		}
+	}
+	a.mu.Lock()
+	a.vmware.move = result
+	a.vmware.moveSerial++
+	if err != nil {
+		a.vmware.moveError = err.Error()
+	}
+	if haveCreated && created.CutOver.After(time.Time{}) {
+		if a.vmware.target.created == nil {
+			a.vmware.target.created = map[string]vmTargetRecord{}
+		}
+		a.vmware.target.created[vm.ID] = created
+		delete(a.vmware.target.receivers, vm.ID)
+	}
+	if result != nil && result.ShutDown && a.vmware.inventory != nil {
+		for index := range a.vmware.inventory.VMs {
+			if a.vmware.inventory.VMs[index].ID == vm.ID {
+				a.vmware.inventory.VMs[index].PowerState, a.vmware.inventory.VMs[index].ToolsRunning = "poweredOff", false
+			}
+		}
+		a.vmware.inventorySerial++
+	}
+	a.vmware.target.serial++
+	a.mu.Unlock()
+	a.moveStatusEnd(err)
+	if err == nil && action != "cutover" {
+		finished = "Copied " + vm.Name + "'s disks. Copy again to bring them up to date, then cut over."
+	}
+	return finished, err
+}
+
+func (a *application) handleVMTargetCreate(response http.ResponseWriter, request *http.Request) {
+	var input vmTargetCreateInput
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	vm, server, ok := a.vmwareTargetVM(response, input.VMID, input.Confirm, false)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	platform, connection, iso := a.vmware.target.platform, a.vmware.target.connection, a.vmware.target.iso
+	a.mu.Unlock()
+	if platform == nil {
+		vmTargetFail(response, http.StatusBadRequest, "Connect to the platform first.")
+		return
+	}
+	if _, err := vmTargetSpecFor(*vm, input, iso); err != nil {
+		vmTargetFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	if status, message := a.startVMwareAction("target-create"); status != 0 {
+		vmTargetFail(response, status, message)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.mu.Lock()
+	a.vmware.cancel = cancel
+	a.vmware.status = "creating"
+	a.vmware.message = "Creating " + vm.Name + " on " + vmTargetLabel(connection.Platform) + "."
+	a.mu.Unlock()
+	go func() {
+		defer cancel()
+		log := func(line string) { a.vmwareLog("%s", line) }
+		step := func(text string) {
+			a.mu.Lock()
+			a.vmware.message = vm.Name + ": " + text + "."
+			a.mu.Unlock()
+		}
+		err := a.targetCreateOne(ctx, *vm, server, input, step, log)
+		if err != nil {
+			a.vmTargetDone("Creating "+vm.Name+" failed: "+err.Error(), true)
+		} else {
+			a.vmTargetDone(vm.Name+" was created on "+vmTargetLabel(connection.Platform)+" and its receiver is paired. Copy its disks now.", false)
+		}
+		a.finishVMwareAction("connected", "")
+	}()
+	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+}
+
 func (a *application) handleVMTargetMove(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		VMID    string `json:"vmId"`
@@ -489,23 +726,17 @@ func (a *application) handleVMTargetMove(response http.ResponseWriter, request *
 		vmTargetFail(response, http.StatusBadRequest, "Choose copy or cut over.")
 		return
 	}
-	vm, _, ok := a.vmwareTargetVM(response, input.VMID, input.Confirm, true)
+	vm, server, ok := a.vmwareTargetVM(response, input.VMID, input.Confirm, true)
 	if !ok {
 		return
 	}
 	a.mu.Lock()
-	server, user, password, thumbprint := a.vmware.server, a.vmware.account, a.vmware.password, a.vmware.thumbprint
 	receiver, haveReceiver := a.vmware.target.receivers[vm.ID]
-	created, haveCreated := a.vmware.target.created[vm.ID]
-	platform := a.vmware.target.platform
 	a.mu.Unlock()
 	if !haveReceiver || receiver.Link.Code == "" {
-		vmTargetFail(response, http.StatusBadRequest, "Check the receiver first: enter its address, pairing code and thumbprint.")
-		return
-	}
-	if !haveCreated {
-		if record, err := loadVMTargetRecord(a.vmTargetRecordsFolder(server), vm.ID); err == nil {
-			created, haveCreated = *record, true
+		if record, err := loadVMTargetRecord(a.vmTargetRecordsFolder(server), vm.ID); err != nil || len(record.SealedCode) == 0 {
+			vmTargetFail(response, http.StatusBadRequest, "Check the receiver first: enter its address, pairing code and thumbprint.")
+			return
 		}
 	}
 	if status, message := a.startVMwareAction("move"); status != 0 {
@@ -513,7 +744,7 @@ func (a *application) handleVMTargetMove(response http.ResponseWriter, request *
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	message := "Copying " + vm.Name + "'s disks to " + receiver.Link.Address + "."
+	message := "Copying " + vm.Name + "'s disks to its new VM."
 	if input.Action == "cutover" {
 		message = "Cutting " + vm.Name + " over."
 	}
@@ -523,66 +754,16 @@ func (a *application) handleVMTargetMove(response http.ResponseWriter, request *
 	a.vmware.message = message
 	a.vmware.moveError = ""
 	a.mu.Unlock()
-	last := ""
-	if haveCreated && platform != nil && created.Platform == a.vmTargetPlatformID() {
-		last = "switch"
-	}
-	a.moveStatusBegin(*vm, input.Action, last)
 	a.vmwareLog("%s", message)
 	go func() {
 		defer cancel()
 		log := func(text string) { a.vmwareLog("%s", text) }
-		records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(server)), "Move")
-		a.mu.Lock()
-		inventory := a.vmware.inventory
-		a.mu.Unlock()
-		progress, prefix := a.moveProgress(ctx, *vm, "the receiver at "+receiver.Link.Address)
-		result, err := a.runMoveRound(ctx, inventory, *vm, vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion},
-			vmMoveRequest{VMID: vm.ID, Name: vm.Name, Datacenter: vm.Datacenter, Quiesce: input.Quiesce, Cutover: input.Action == "cutover", EjectMedia: input.EjectMedia, RecordFolder: records, NewSink: receiver.Link.sinkFactory(ctx, receiver.Mapping), Progress: progress, Stage: a.moveStage}, log)
-		a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && input.Action == "cutover")
-		password = ""
-		finished := ""
-		if err == nil && input.Action == "cutover" {
-			switch {
-			case haveCreated && platform != nil && created.Platform == a.vmTargetPlatformID():
-				a.moveStage("switch", "")
-				err = vmTargetCutover(ctx, platform, created.VM.ID, log)
-				if err == nil {
-					created.CutOver = time.Now().UTC()
-					saveVMTargetRecord(a.vmTargetRecordsFolder(server), created)
-					a.recordPlatformCutover(*vm, created)
-					finished = vm.Name + " is cut over and starting on " + vmTargetLabel(created.Platform) + " from its own disk."
-				} else {
-					err = errors.New("the last changes are copied and the VMware VM is shut down, but switching the new VM to its disk failed: " + err.Error() + ". Turn the new VM off, remove the receiver media, set it to boot from its first disk and start it, or start the VMware VM again to go back")
-				}
-			case haveCreated:
-				finished = "The last changes are copied. Connect to " + vmTargetLabel(created.Platform) + " again to switch the new VM to its disk, or turn it off, remove the receiver media and start it from its first disk."
-			default:
-				finished = "The last changes are copied and verified. On the new server: stop the receiver (Ctrl+C), remove the receiver media and restart from its own disk."
-			}
+		step := func(text string) {
+			a.mu.Lock()
+			a.vmware.message = vm.Name + ": " + text + "."
+			a.mu.Unlock()
 		}
-		a.mu.Lock()
-		a.vmware.move = result
-		a.vmware.moveSerial++
-		if err != nil {
-			a.vmware.moveError = err.Error()
-		}
-		if haveCreated && created.CutOver.After(time.Time{}) {
-			if a.vmware.target.created == nil {
-				a.vmware.target.created = map[string]vmTargetRecord{}
-			}
-			a.vmware.target.created[vm.ID] = created
-		}
-		if result != nil && result.ShutDown && a.vmware.inventory != nil {
-			for index := range a.vmware.inventory.VMs {
-				if a.vmware.inventory.VMs[index].ID == vm.ID {
-					a.vmware.inventory.VMs[index].PowerState, a.vmware.inventory.VMs[index].ToolsRunning = "poweredOff", false
-				}
-			}
-			a.vmware.inventorySerial++
-		}
-		a.vmware.target.serial++
-		a.mu.Unlock()
+		finished, err := a.targetMoveOne(ctx, *vm, input.Action, input.Quiesce, input.EjectMedia, step, log)
 		switch {
 		case errors.Is(err, context.Canceled):
 			a.vmwareLog("Stopped. The next copy resumes where this one stopped.")
@@ -590,13 +771,108 @@ func (a *application) handleVMTargetMove(response http.ResponseWriter, request *
 		case err != nil:
 			a.vmwareLog("%s", err.Error())
 			a.finishVMwareAction("connected", "Moving "+vm.Name+" stopped: "+err.Error())
-		case input.Action == "cutover":
+		default:
 			a.vmwareLog("%s", finished)
 			a.finishVMwareAction("connected", finished)
-		default:
-			a.finishVMwareAction("connected", "Copied "+vm.Name+"'s disks to the receiver. Copy again to bring them up to date, then cut over.")
 		}
-		a.moveStatusEnd(err)
+	}()
+	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+// handleVMTargetBatch creates and pairs, copies, or cuts over many VMs one
+// after another. One VM failing never stops the rest; Stop skips the VMs
+// not started yet.
+func (a *application) handleVMTargetBatch(response http.ResponseWriter, request *http.Request) {
+	var input vmTargetBatchInput
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	if err := vmCheckTargetBatch(input); err != nil {
+		vmTargetFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.mu.Lock()
+	platform := a.vmware.target.platform
+	a.mu.Unlock()
+	if input.Action == "create" && platform == nil {
+		vmTargetFail(response, http.StatusBadRequest, "Connect to the platform first.")
+		return
+	}
+	view := &vmTargetBatchView{Action: input.Action, Started: time.Now().UTC(), Running: true}
+	for _, id := range input.VMIDs {
+		item := vmTargetBatchItem{VMID: id, State: "waiting"}
+		if vm, _, err := a.targetVMByID(id); err != nil {
+			vmTargetFail(response, http.StatusBadRequest, vm.Name+": "+err.Error())
+			return
+		} else {
+			item.Name = vm.Name
+		}
+		view.Items = append(view.Items, item)
+	}
+	if status, message := a.startVMwareAction("target-batch"); status != 0 {
+		vmTargetFail(response, status, message)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.mu.Lock()
+	a.vmware.cancel = cancel
+	a.vmware.status = "moving"
+	a.vmware.message = vmTargetBatchActions[input.Action] + ": " + fmt.Sprint(len(view.Items)) + " VMs."
+	a.vmware.target.batch = view
+	a.vmware.target.serial++
+	a.mu.Unlock()
+	go func() {
+		defer cancel()
+		set := func(index int, change func(*vmTargetBatchItem)) {
+			a.mu.Lock()
+			change(&view.Items[index])
+			a.vmware.target.serial++
+			a.mu.Unlock()
+		}
+		for index := range view.Items {
+			if ctx.Err() != nil {
+				set(index, func(item *vmTargetBatchItem) { item.State, item.Message = "skipped", "Stopped before this VM started." })
+				continue
+			}
+			set(index, func(item *vmTargetBatchItem) {
+				item.State, item.Started, item.Step = "running", time.Now().UTC(), "Starting"
+			})
+			vm, server, err := a.targetVMByID(view.Items[index].VMID)
+			name := vm.Name
+			log := func(line string) { a.vmwareLogFor(name, "%s", line) }
+			step := func(text string) { set(index, func(item *vmTargetBatchItem) { item.Step = text }) }
+			finished := ""
+			if err == nil {
+				switch input.Action {
+				case "create":
+					err = a.targetCreateOne(ctx, vm, server, vmTargetBatchCreateInput(vm, input), step, log)
+					finished = "Created and paired."
+				default:
+					finished, err = a.targetMoveOne(ctx, vm, input.Action, input.Quiesce, input.EjectMedia, step, log)
+				}
+			}
+			set(index, func(item *vmTargetBatchItem) {
+				item.Ended, item.Step = time.Now().UTC(), ""
+				switch {
+				case errors.Is(err, context.Canceled):
+					item.State, item.Message = "stopped", "Stopped. The next copy resumes where this one stopped."
+				case err != nil:
+					item.State, item.Message = "failed", err.Error()
+				default:
+					item.State, item.Message = "done", finished
+				}
+			})
+			if err != nil {
+				log(name + ": " + err.Error())
+			}
+		}
+		a.mu.Lock()
+		view.Running, view.Ended = false, time.Now().UTC()
+		summary := vmTargetBatchSummary(*view)
+		a.vmware.target.serial++
+		a.mu.Unlock()
+		a.vmwareLog("%s", summary)
+		a.finishVMwareAction("connected", summary)
 	}()
 	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 }
