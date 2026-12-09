@@ -164,7 +164,11 @@ switch ($Mode) {
             Invoke-On $Target $targetCredential { param($Address, $Adapter) Remove-NetIPAddress -InterfaceAlias $Adapter -IPAddress $Address -Confirm:$false -ErrorAction SilentlyContinue } @($address, $adapter) | Out-Null
             throw ('Windows found another computer using ' + $address + ' and took it off again. Find what uses it, then fail over again.')
         }
-        if ($state -ne 'Preferred') { throw ('The address was added but Windows lists it as ' + $state + '. Check the adapter ' + $adapter + '.') }
+        if ($state -ne 'Preferred') {
+            # Take it off again: Undo records the address only once this step succeeds.
+            Invoke-On $Target $targetCredential { param($Address, $Adapter) Remove-NetIPAddress -InterfaceAlias $Adapter -IPAddress $Address -Confirm:$false -ErrorAction SilentlyContinue } @($address, $adapter) | Out-Null
+            throw ('Windows listed ' + $address + ' as ' + $state + ' on ' + $adapter + ', so it was taken off again. Check the adapter, then fail over again.')
+        }
         Write-Result @{ added = $true; adapter = $adapter }
     }
     'ReleaseAddress' {

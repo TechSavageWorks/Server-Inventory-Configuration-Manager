@@ -1331,7 +1331,12 @@ func (r *ffRunner) StartFailover(id, hash, confirm string, onDone func()) error 
 	r.mu.Lock()
 	job := r.findLocked(id)
 	job.Steps, job.StepsKind, job.FailoverError = append([]ffStep(nil), p.Steps...), "failover", ""
-	job.Undo = &ffUndo{SourceWasOff: p.SourceDown}
+	// A failover that stopped part way keeps what it already changed, so a
+	// retry (which finds those changes in place and records nothing new)
+	// never loses them from Undo.
+	if job.Undo == nil {
+		job.Undo = &ffUndo{SourceWasOff: p.SourceDown}
+	}
 	delete(r.previews, id)
 	r.saveLocked()
 	r.mu.Unlock()

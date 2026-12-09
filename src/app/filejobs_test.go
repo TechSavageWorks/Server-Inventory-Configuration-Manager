@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,13 +14,15 @@ import (
 )
 
 type ffFake struct {
-	mu       sync.Mutex
-	modes    []string
-	plans    []map[string]any
-	syncFail bool
-	answers  int
-	calls    []string
-	dnsApply [][]cxDNSChange
+	mu         sync.Mutex
+	modes      []string
+	plans      []map[string]any
+	syncFail   bool
+	answers    int
+	calls      []string
+	dnsApply   [][]cxDNSChange
+	aliasFails int
+	hasAddress bool
 }
 
 func (f *ffFake) Engine(ctx context.Context, j ffJob, mode string, plan []byte, c ffCreds, line func(string)) ([]byte, int, error) {
@@ -67,8 +70,16 @@ func (f *ffFake) Failover(ctx context.Context, j ffJob, mode string, req map[str
 	case "Probe":
 		return map[string]any{"answers": false}, nil
 	case "TakeAddress":
+		if f.hasAddress {
+			return map[string]any{"added": false, "adapter": "Ethernet"}, nil
+		}
+		f.hasAddress = true
 		return map[string]any{"added": true, "adapter": "Ethernet"}, nil
 	case "AddAlias":
+		if f.aliasFails > 0 {
+			f.aliasFails--
+			return nil, errors.New("netdom refused the name")
+		}
 		return map[string]any{"alias": "FS01", "on": "FS02"}, nil
 	case "ReadTarget":
 		return map[string]any{"address": "10.0.20.12"}, nil
@@ -383,5 +394,34 @@ func TestFileJobLimitsCopiesBandwidthAndServerChanges(t *testing.T) {
 	r.mu.Unlock()
 	if err := r.RunSync(saved.ID); err == nil {
 		t.Fatal("a copy started past the limit of copies at once")
+	}
+}
+
+func TestFileJobRetriedFailoverKeepsEarlierChanges(t *testing.T) {
+	fake := &ffFake{aliasFails: 1}
+	r := newFFRunner(filepath.Join(t.TempDir(), "file-jobs.json"), fake)
+	job := ffTestJob()
+	job.Failover = ffFailover{TakeAddress: true, Address: "10.0.20.11/24", Name: "alias"}
+	saved, err := r.Save(job, &ffCreds{}, "ADMIN01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunSync(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	for try := 0; try < 2; try++ {
+		p, err := r.Preview(saved.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		if err := r.StartFailover(saved.ID, p.Hash, "FS01", func() { close(done) }); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+	}
+	v := r.View()[0]
+	if v.State != "failedover" || v.Undo == nil || v.Undo.Address != "10.0.20.11/24" || v.Undo.Alias != "FS01" {
+		t.Fatalf("a retry must keep the address the first try took: %+v %+v", v.State, v.Undo)
 	}
 }
