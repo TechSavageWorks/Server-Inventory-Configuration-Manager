@@ -106,7 +106,11 @@ type hvBuildTemplateStorage struct {
 	// as Get-MSDSMGlobalDefaultLoadBalancePolicy shows it ("None" when no
 	// default is set; "" when it was not read).
 	LoadBalance string `json:"loadBalance"`
-	Arrays      []struct {
+	// Disks are the host's shared disks (iSCSI, Fibre Channel and SAS,
+	// never the boot or system disk), so the storage array card can tell
+	// the cluster's volumes by WWN (3.5.19 and later).
+	Disks  []hvBuildSharedDisk `json:"disks"`
+	Arrays []struct {
 		Vendor  string `json:"vendor"`
 		Product string `json:"product"`
 	} `json:"arrays"`
@@ -134,6 +138,8 @@ type hvBuildTemplateHost struct {
 	MACMax          string `json:"macMax"`
 	// PowerPlan is the active power plan's GUID.
 	PowerPlan string `json:"powerPlan"`
+	// TimeZone is the host's Windows time zone ID ("" before 3.5.24).
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 // hvBuildTemplate is what Read existing found on one Hyper-V host.
@@ -234,6 +240,16 @@ type hvBuildExistingRead struct {
 	At       time.Time            `json:"at"`
 }
 
+// hvBuildSharedDisk is one shared disk of a read host.
+type hvBuildSharedDisk struct {
+	UniqueID  string `json:"uniqueId"`
+	Serial    string `json:"serial,omitempty"`
+	Name      string `json:"name,omitempty"`
+	SizeBytes uint64 `json:"sizeBytes"`
+	Bus       string `json:"bus,omitempty"`
+	Clustered bool   `json:"clustered"`
+}
+
 // hvBuildExisting is the plan's record of the Hyper-V it was matched to,
 // shown in the plan and used for validation (Members).
 type hvBuildExisting struct {
@@ -252,6 +268,8 @@ type hvBuildExisting struct {
 	Adapters []hvBuildExistingAdapter `json:"adapters,omitempty"`
 	// Initiator is the read node's iSCSI initiator name, for reference.
 	Initiator string `json:"initiator,omitempty"`
+	// Disks are the read node's shared disks, matched to array volumes.
+	Disks []hvBuildSharedDisk `json:"disks,omitempty"`
 	// LoadBalance is the read node's MPIO default policy ("None" when
 	// Windows' default is in place).
 	LoadBalance string `json:"loadBalance,omitempty"`
@@ -485,7 +503,13 @@ func hvBuildAdopt(base *hvBuildPlan, read hvBuildExistingRead) (hvBuildPlan, err
 		return hvBuildPlan{}, fmt.Errorf("%s has no external virtual switch to match", t.Computer)
 	}
 	switchMap := map[string]string{}
+	lmOnPhysical := hvBuildClusterLMOnPhysical(t, read.Cluster)
 	for _, sw := range plan.Switches {
+		if lmOnPhysical && hvBuildMigrationOnlySwitch(plan, sw) {
+			switchMap[sw.Name] = ""
+			notes = append(notes, hvBuildLeftOutSwitchNote(sw, t.Computer))
+			continue
+		}
 		target := hvBuildMatchSwitch(sw, switches)
 		switchMap[sw.Name] = target
 		for index := range switches {
@@ -806,10 +830,24 @@ func hvBuildAdopt(base *hvBuildPlan, read hvBuildExistingRead) (hvBuildPlan, err
 		if clean, err := hvRemoteCheckLocalPath(h.VHDPath); err == nil {
 			settings.VHDPath = clean
 		}
+		// A zone drafted from the ESXi hosts stays unless the existing
+		// Hyper-V says otherwise (hvBuildAdoptTimeZone below).
+		settings.TimeZone, settings.TimeZoneFrom = plan.Settings.TimeZone, plan.Settings.TimeZoneFrom
 		plan.Settings = settings
 		plan.Suggested = append(plan.Suggested, hvBuildSettingKeys...)
 	}
 
+	// The time zone follows the existing Hyper-V, whatever the ESXi hosts
+	// said, unless the operator chose one.
+	if h := t.Host; h != nil {
+		if zone := strings.TrimSpace(h.TimeZone); zone != "" && hvBuildTimeZonePattern.MatchString(zone) {
+			from := t.Computer
+			if join && read.Cluster != nil && read.Cluster.Name != "" {
+				from = "the existing cluster " + read.Cluster.Name
+			}
+			hvBuildSuggestTimeZone(&plan, zone, from)
+		}
+	}
 	existing := &hvBuildExisting{Kind: read.Kind, Name: t.Computer, ReadFrom: vmNonEmpty(read.ReadFrom, t.Computer), Members: []hvBuildMember{}, CSVs: []hvBuildClusterCSV{}, ReadAt: read.At}
 	if join {
 		c := read.Cluster
@@ -951,6 +989,7 @@ func hvBuildAdopt(base *hvBuildPlan, read hvBuildExistingRead) (hvBuildPlan, err
 		}
 	}
 	existing.Initiator = storage.Initiator
+	existing.Disks = append([]hvBuildSharedDisk(nil), storage.Disks...)
 	existing.LoadBalance = storage.LoadBalance
 	existing.ManagementVLANs = map[string]string{}
 	for _, nic := range t.HostNICs {

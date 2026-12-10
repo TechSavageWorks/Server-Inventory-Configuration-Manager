@@ -132,6 +132,7 @@ func (a *application) startPlans() {
 		go a.catchUpPlanRollbacks(runner)
 	}
 	go runner.Loop(context.Background())
+	a.startBootRunsLocked()
 	go a.runVCAutoSignIn()
 	go a.runOldVMChecks()
 	go a.runTargetCheckpoints()
@@ -196,7 +197,11 @@ func (a *application) mbReady(plan *mbPlan) string {
 	if inventory == nil {
 		return "Read " + plan.Server + " in Discovery to let this plan copy." + a.vcRememberHint(plan.Server)
 	}
-	if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
+	if source := kvmSourceOfServerType(inventory.ServerType); source != "" {
+		if a.kvm.Get(plan.Server) == nil {
+			return "Read " + plan.Server + " in Discovery again to let this plan copy: its account is kept only while the application runs."
+		}
+	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
 		return "Sign in to " + plan.Server + " in Discovery again: the password is kept only while the application runs." + a.vcRememberHint(plan.Server)
 	}
 	if a.installing || a.closing {
@@ -513,7 +518,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		testing := a.plans.testing
 		a.mu.Unlock()
-		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List()}
+		state := map[string]any{"ok": true, "plans": plans, "sweeping": sweeping, "blocked": blocked, "hyperVHere": vmHyperVHere(), "inventory": info, "waves": waves, "testing": testing, "cutovers": a.cutovers.List(), "bootRuns": a.bootRunList(), "replicaChecks": a.startReplicaChecks().View()}
 		if loadErr != "" {
 			state["error"] = "The saved plans could not be read: " + loadErr
 		}
@@ -558,6 +563,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// list the operator confirmed and the VMs and values chosen in it.
 		DynamicHash string      `json:"dynamicHash"`
 		Dynamic     []mbDynPick `json:"dynamic"`
+		// Seeds are the restored copies chosen per disk for "seedCheck"
+		// and "seed" (movebatch_seed.go).
+		Seeds []mbSeedPick `json:"seeds"`
 		// Waves gives a VM's wave on create, from an imported list; a VM
 		// without one keeps its wave from Plan and runbook.
 		Waves map[string]int `json:"waves"`
@@ -573,6 +581,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// Overrides are the plan settings the "overrides" action gives the
 		// chosen VMs; nil follows the plan again (movebatch_overrides.go).
 		Overrides *mbOverrides `json:"overrides"`
+		// BootOrder is what the "bootOrder" action saves, and Mode the
+		// boot order run "bootRun" starts (cutover or test, bootorder.go).
+		BootOrder *boOrder `json:"bootOrder"`
+		Mode      string   `json:"mode"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -635,7 +647,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		a.mu.Unlock()
 		if inventory == nil {
-			fail(http.StatusBadRequest, "Read vCenter, ESXi or a Hyper-V host in Discovery first.")
+			fail(http.StatusBadRequest, "Read vCenter, ESXi, a Hyper-V host, Proxmox VE or a KVM host in Discovery first.")
 			return
 		}
 		if why := a.mbReady(&mbPlan{Server: inventory.Server, Settings: input.Settings}); why != "" {
@@ -659,6 +671,11 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			}
 			choice := input.RDMs[m.ID]
 			vm := mbVM{ID: m.ID, Name: m.Name, Wave: wave, Method: input.Methods[m.ID], RDM: choice.Mode, PassThrough: choice.PassThrough}
+			if _, chosen := input.Methods[m.ID]; !chosen && kvmNeedsOffline(m) {
+				// A running Proxmox VE or KVM VM on storage without snapshots
+				// can be read only while it is shut down.
+				vm.Method = mbMethodOffline
+			}
 			if size, ok := input.Sizes[m.ID]; ok && !size.empty() {
 				checked, sizeErr := mbCheckSize(size)
 				if sizeErr != nil {
@@ -1041,6 +1058,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		if err = runner.ResetCBT(input.ID, input.VMIDs); err == nil {
 			go runner.Sweep()
 		}
+	case "bootOrder", "bootSuggest", "bootRun", "bootStop", "bootContinue", "bootRetry", "bootEndTests":
+		a.handleBootOrder(response, runner, input.Action, input.ID, input.BootOrder, input.Mode, input.Confirm, planName())
+		return
 	case "cutoverActions":
 		if input.CutoverActions == nil {
 			input.CutoverActions = &cxSettings{}
@@ -1060,6 +1080,44 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		} else {
 			err = a.startPlanVerify(runner, input.ID, input.VMIDs[0])
 		}
+	case "seedCheck":
+		// Start from a restored copy: list the VM's disks and check the
+		// chosen files. It only reads.
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		answer, cerr := a.planSeedCheck(runner, input.ID, input.VMIDs[0], input.Seeds)
+		if cerr != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(cerr.Error()[:1])+cerr.Error()[1:]+".")
+			return
+		}
+		answer["ok"] = true
+		writeJSON(response, http.StatusOK, answer)
+		return
+	case "seed", "stopSeed":
+		// Start the VM's copies from restored copies; the VM's name is
+		// confirmed in the chosen style (rule 55).
+		if len(input.VMIDs) != 1 {
+			fail(http.StatusBadRequest, "Choose one VM.")
+			return
+		}
+		if input.Action == "stopSeed" {
+			if !stopPlanSeed(input.ID, input.VMIDs[0]) {
+				err = errors.New("that VM is not starting from a restored copy")
+			}
+			break
+		}
+		_, vm, terr := runner.SeedTarget(input.ID, input.VMIDs[0])
+		if terr != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(terr.Error()[:1])+terr.Error()[1:]+".")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), vm.Name) {
+			fail(http.StatusBadRequest, "Confirm with the VM's name.")
+			return
+		}
+		err = a.startPlanSeed(runner, input.ID, input.VMIDs[0], input.Seeds)
 	case "oldvm":
 		// Disconnect and rename now: finish what the plan chose for a
 		// cut-over VM's old VM (movebatch_oldvm_windows.go).
@@ -1314,6 +1372,13 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		if err = runner.Remove(input.ID, nil); err == nil {
 			a.forgetMoveTransfers(ids)
+			a.mu.Lock()
+			groups := a.planGroupsLocked()
+			a.mu.Unlock()
+			groups.ForgetPlan(input.ID)
+			if checks := a.startReplicaChecks(); checks != nil {
+				checks.Forget(input.ID)
+			}
 		}
 	default:
 		fail(http.StatusBadRequest, "Unknown action.")

@@ -156,14 +156,21 @@ type hvBuildOutput struct {
 	Hash     string    `json:"hash"`
 	Refused  string    `json:"refused"`
 	Error    string    `json:"error"`
-	Report   string    `json:"report"`
-	Restart  bool      `json:"restart"`
+	// ErrorDetail and ErrorCode are Windows' own text and code of the
+	// failed change, shown under the plain Error.
+	ErrorDetail string `json:"errorDetail,omitempty"`
+	ErrorCode   string `json:"errorCode,omitempty"`
+	Report      string `json:"report"`
+	Restart     bool   `json:"restart"`
 	// StorageReport and StorageWarnings are the Storage tests on the plan's
 	// test disk, kept apart from the main validation.
 	StorageReport   string    `json:"storageReport"`
 	StorageWarnings hvStrings `json:"storageWarnings"`
 	// LiveMigration is the live migration test's report (check 16).
 	LiveMigration json.RawMessage `json:"liveMigration,omitempty"`
+	// Findings are Compare's differences with the step that fixes each
+	// (hvbuild_compare.go).
+	Findings []hvBuildCompareFinding `json:"findings,omitempty"`
 }
 
 type hvBuildRun struct {
@@ -197,6 +204,10 @@ type hvBuildStepResult struct {
 	// Auto says the application previewed this step by itself after an
 	// earlier step was applied.
 	Auto bool `json:"auto,omitempty"`
+	// LastApply is the apply this preview followed by itself: after a
+	// failed apply it lists what was done, what failed and what did not run,
+	// while the preview says what is left to retry.
+	LastApply *hvBuildStepResult `json:"lastApply,omitempty"`
 	// Approved holds the change hash of each computer from the preview.
 	Approved map[string]string `json:"-"`
 	// CheckPhase and CheckWorst are the built-in checks run with this
@@ -212,18 +223,25 @@ type hvBuildRuntime struct {
 	cloudKey string
 	// certKey is the backup password of the Shielded VM local
 	// certificates step, in memory only.
-	certKey       string
-	facts         *hvBuildFacts
-	existing      *hvBuildExistingRead
-	results       map[string]*hvBuildStepResult
-	saved         []string
-	savedPlans    []hvBuildSavedPlan
-	message       string
-	failed        bool
-	folder        string
-	report        string
-	storageReport string
-	serial        uint64
+	certKey string
+	// localPasswords holds each workgroup node's local administrator
+	// password by lower-case node name, and joinUser/joinPassword the domain
+	// account the domain join uses (rule 189), in memory only.
+	localPasswords map[string]string
+	joinUser       string
+	joinPassword   string
+	facts          *hvBuildFacts
+	existing       *hvBuildExistingRead
+	results        map[string]*hvBuildStepResult
+	saved          []string
+	savedPlans     []hvBuildSavedPlan
+	message        string
+	failed         bool
+	folder         string
+	report         string
+	reportNodes    string
+	storageReport  string
+	serial         uint64
 	// live is the apply running now; liveComputer the computer whose
 	// engine output runHVBuild reads.
 	live         *hvBuildLive
@@ -234,8 +252,12 @@ type hvBuildRuntime struct {
 	ambiguous map[string][]hvBuildLayoutMatch
 	// checks is the plan's verification record (rule 99); verifying says a
 	// Verify runs now, for verifyStep.
-	checks       *hvCheckRecord
-	verifying    bool
+	checks    *hvCheckRecord
+	verifying bool
+	// rebuild holds the last rebuild checklist per ESXi host (rule 188)
+	// and rebuildMarks the items marked done outside the app.
+	rebuild      map[string]hvRebuildStatus
+	rebuildMarks *hvRebuildMarks
 	verifyCancel context.CancelFunc
 	verifyStep   string
 	// firstBoot holds answer ISO approvals, hash checks and controller
@@ -286,6 +308,12 @@ type hvBuildStateResponse struct {
 	// FirstBoot is the hands-off first boot state (answer ISOs, hash
 	// checks and controllers).
 	FirstBoot *hvBuildFirstBootState `json:"firstBoot"`
+	// LocalHeld lists the nodes whose local administrator password is
+	// held; JoinUser the domain join account (rule 189). No password.
+	LocalHeld []string `json:"localHeld"`
+	JoinUser  string   `json:"joinUser,omitempty"`
+	// Rebuild is the last rebuild checklist per ESXi host (rule 188).
+	Rebuild map[string]hvRebuildStatus `json:"rebuild,omitempty"`
 }
 
 func (a *application) hvBuildRoot() string {
@@ -298,7 +326,7 @@ func (a *application) hvBuildStateLocked() *hvBuildStateResponse {
 	if r.saved == nil {
 		a.hvBuildRefreshSavedLocked()
 	}
-	response := &hvBuildStateResponse{Plans: r.savedPlans, Plan: r.plan, Facts: r.facts, Existing: r.existing, Results: r.results, User: r.user, HasKey: r.cloudKey != "", HasCert: r.certKey != "", Saved: r.saved, Message: r.message, Failed: r.failed, Folder: r.folder, Report: r.report, Serial: r.serial, Steps: []hvBuildStepInfo{}}
+	response := &hvBuildStateResponse{Plans: r.savedPlans, Plan: r.plan, Facts: r.facts, Existing: r.existing, Results: r.results, User: r.user, HasKey: r.cloudKey != "", HasCert: r.certKey != "", LocalHeld: a.hvBuildLocalHeldLocked(), JoinUser: r.joinUser, Saved: r.saved, Message: r.message, Failed: r.failed, Folder: r.folder, Report: r.report, Serial: r.serial, Steps: []hvBuildStepInfo{}}
 	response.Here, _ = os.Hostname()
 	response.Live, response.LiveSerial, response.Ambiguous = r.live, r.liveSerial, r.ambiguous
 	response.Checks = a.hvCheckRecordLocked()
@@ -311,6 +339,12 @@ func (a *application) hvBuildStateLocked() *hvBuildStateResponse {
 	}
 	response.SourceHosts = []hvBuildSourceHost{}
 	response.FirstBoot = a.hvBuildFirstBootStateLocked()
+	if len(a.hvBuild.rebuild) > 0 {
+		response.Rebuild = map[string]hvRebuildStatus{}
+		for k, v := range a.hvBuild.rebuild {
+			response.Rebuild[k] = v
+		}
+	}
 	if r.plan != nil {
 		response.Revision = hvBuildRevision(*r.plan)
 		response.Steps = hvBuildSteps(*r.plan)
@@ -446,6 +480,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVBuildDelete(response, request)
 	case "account":
 		a.handleHVBuildAccount(response, request)
+	case "workgroup":
+		a.handleHVBuildWorkgroup(response, request)
 	case "read":
 		a.handleHVBuildRead(response, request)
 	case "readexisting":
@@ -460,6 +496,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVBuildNetworkMap(response, request)
 	case "layout":
 		a.handleHVBuildLayout(response, request)
+	case "rebuild":
+		a.handleHVBuildRebuild(response, request)
 	case "verify":
 		a.handleHVCheckVerify(response, request)
 	case "verifystop":
@@ -470,6 +508,8 @@ func (a *application) handleHVBuild(response http.ResponseWriter, request *http.
 		a.handleHVCheckWatch(response, request)
 	case "verifyreport":
 		a.handleHVCheckReport(response, request)
+	case "validationreport":
+		a.handleHVBuildValidationView(response, request)
 	default:
 		hvBuildFail(response, http.StatusNotFound, "Not found.")
 	}
@@ -485,7 +525,7 @@ func (a *application) handleHVBuildCheckAll(response http.ResponseWriter, reques
 	}
 	a.mu.Lock()
 	planPointer := a.hvBuild.plan
-	user, password, keys := a.hvBuild.user, a.hvBuild.password, hvBuildKeys{cloud: a.hvBuild.cloudKey, cert: a.hvBuild.certKey}
+	user, password, keys := a.hvBuild.user, a.hvBuild.password, a.hvBuildKeysLocked()
 	a.mu.Unlock()
 	if planPointer == nil {
 		hvBuildFail(response, http.StatusBadRequest, "Save the plan first.")
@@ -576,6 +616,19 @@ func (a *application) handleHVBuildCheckAll(response http.ResponseWriter, reques
 			a.mu.Unlock()
 		}
 		message := hvBuildCheckAllMessage(len(jobs), done, changes, blocked, skipped, first)
+		// Then every built-in check once, grouped by the step that owns it,
+		// so checks of steps not run yet show as waiting under that step.
+		if ctx.Err() == nil {
+			a.mu.Lock()
+			a.vmware.message = "Running the built-in checks. Nothing is changed."
+			a.mu.Unlock()
+			if view := a.hvCheckRunNow(ctx, plan, hvCheckStepAll, hvCheckVerify, user, password); view != nil && ctx.Err() == nil {
+				a.hvCheckKeep(plan, view)
+				if view.StepText != "" {
+					message += " Checks by step: " + view.StepText + "."
+				}
+			}
+		}
 		if ctx.Err() != nil {
 			message = "Stopped. Nothing was changed."
 		}
@@ -758,7 +811,7 @@ func (a *application) handleHVBuildSave(response http.ResponseWriter, request *h
 	if previous != nil && !strings.EqualFold(previous.Name, plan.Name) {
 		a.hvBuild.results = nil
 		a.hvBuild.facts = nil
-		a.hvBuild.folder, a.hvBuild.report, a.hvBuild.storageReport = "", "", ""
+		a.hvBuild.folder, a.hvBuild.report, a.hvBuild.reportNodes, a.hvBuild.storageReport = "", "", "", ""
 	}
 	a.hvBuild.plan = &plan
 	a.hvBuild.serial++
@@ -795,6 +848,7 @@ func (a *application) handleHVBuildOpen(response http.ResponseWriter, request *h
 		hvBuildFail(response, http.StatusBadRequest, "That plan is not valid: "+err.Error())
 		return
 	}
+	hvBuildSuggestRemoteDesktop(&plan)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.vmwareBusyLocked() {
@@ -803,7 +857,7 @@ func (a *application) handleHVBuildOpen(response http.ResponseWriter, request *h
 	}
 	a.hvBuild.plan = &plan
 	a.hvBuild.results, a.hvBuild.facts = nil, nil
-	a.hvBuild.folder, a.hvBuild.report, a.hvBuild.storageReport = "", "", ""
+	a.hvBuild.folder, a.hvBuild.report, a.hvBuild.reportNodes, a.hvBuild.storageReport = "", "", "", ""
 	a.hvBuild.message, a.hvBuild.failed = "Opened plan "+plan.Name+".", false
 	a.hvBuild.serial++
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
@@ -831,6 +885,7 @@ func (a *application) handleHVBuildAccount(response http.ResponseWriter, request
 	}
 	if input.Forget {
 		a.hvBuild.user, a.hvBuild.password, a.hvBuild.cloudKey, a.hvBuild.certKey = "", "", "", ""
+		a.hvBuild.localPasswords, a.hvBuild.joinUser, a.hvBuild.joinPassword = nil, "", ""
 		a.hvBuild.serial++
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 		return
@@ -887,7 +942,14 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 		return err
 	}
 	resultPath := filepath.Join(directory, "Result.json")
-	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", mode, "-ResultPath", resultPath, "-Computers", strings.Join(computers, ",")}
+	arguments := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script, "-Mode", mode, "-ResultPath", resultPath}
+	// An empty list means this computer. It is left out rather than passed
+	// as "": Windows PowerShell's -File drops an empty argument, so the
+	// next switch's name became -Computers' value and the engine never ran
+	// (every step that runs here, the live migration test first, 2026-12-08).
+	if list := strings.Join(hvBuildNonEmpty(computers), ","); list != "" {
+		arguments = append(arguments, "-Computers", list)
+	}
 	if stepBody != "" {
 		path := filepath.Join(directory, "Step.ps1")
 		if err := os.WriteFile(path, []byte(stepBody), 0600); err != nil {
@@ -921,7 +983,10 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 		line, _ := json.Marshal(payload)
 		command.Stdin = bytes.NewReader(append(line, '\n'))
 	}
+	a.vmwareLog("Hyper-V build engine: %s", hvBuildCommandText(a.powerShellPath, arguments))
+	tail := &hvBuildEngineTail{}
 	waitErr := a.runEngineProcess(command, func(line string) {
+		tail.Add(line)
 		a.mu.Lock()
 		if live := a.hvBuild.live; live != nil && a.hvBuild.liveComputer != "" {
 			text, progress := live.Line(a.hvBuild.liveComputer, line, time.Now())
@@ -943,10 +1008,17 @@ func (a *application) runHVBuild(ctx context.Context, mode string, computers []s
 	}
 	data, readErr := os.ReadFile(resultPath)
 	if readErr != nil {
-		if waitErr != nil {
-			return fmt.Errorf("the Hyper-V build engine stopped: %v", waitErr)
+		code := -1
+		if command.ProcessState != nil {
+			code = command.ProcessState.ExitCode()
 		}
-		return errors.New("the Hyper-V build engine wrote no result")
+		lines := tail.Lines()
+		if code < 0 && waitErr != nil {
+			lines = append(lines, waitErr.Error())
+		}
+		err := hvBuildNoResultError(mode, code, lines)
+		a.vmwareLog("%s", err.Error())
+		return err
 	}
 	return hvRemoteParseResult(data, into)
 }
@@ -993,8 +1065,7 @@ func (a *application) handleHVBuildRead(response http.ResponseWriter, request *h
 	a.vmwareLog("Reading the Hyper-V nodes %s through PowerShell remoting.", strings.Join(computers, ", "))
 	go func() {
 		defer cancel()
-		facts := &hvBuildFacts{}
-		err := a.runHVBuild(ctx, "Read", computers, "", nil, false, false, user, password, nil, facts)
+		facts, err := a.hvBuildReadComputers(ctx, computers, user, password)
 		message := ""
 		a.mu.Lock()
 		if err == nil {
@@ -1187,16 +1258,20 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 	var input struct {
 		Step    string `json:"step"`
 		Confirm string `json:"confirm"`
+		// Recheck names a step to preview again after this apply: the
+		// step whose finding the apply fixes (Fix on a Compare row).
+		Recheck string `json:"recheck"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
 	a.mu.Lock()
 	planPointer := a.hvBuild.plan
-	user, password, keys := a.hvBuild.user, a.hvBuild.password, hvBuildKeys{cloud: a.hvBuild.cloudKey, cert: a.hvBuild.certKey}
-	var previous *hvBuildStepResult
+	user, password, keys := a.hvBuild.user, a.hvBuild.password, a.hvBuildKeysLocked()
+	var previous, compare *hvBuildStepResult
 	if a.hvBuild.results != nil {
 		previous = a.hvBuild.results[input.Step]
+		compare = a.hvBuild.results["compare"]
 	}
 	a.mu.Unlock()
 	if planPointer == nil {
@@ -1228,6 +1303,12 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		if time.Since(previous.At) > 30*time.Minute {
 			hvBuildFail(response, http.StatusBadRequest, "The preview is more than 30 minutes old. Preview the step again.")
 			return
+		}
+		if step.ID == "validate" {
+			if blockers := hvBuildCompareBlockers(hvBuildCompareFindingsAt(compare, revision)); len(blockers) > 0 {
+				hvBuildFail(response, http.StatusBadRequest, "Validate is waiting on Compare: "+blockers[0].Text)
+				return
+			}
 		}
 		approved = map[string]string{}
 		for computer, hash := range previous.Approved {
@@ -1327,7 +1408,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			for _, run := range result.Runs {
 				if run.Output != nil && run.Output.Report != "" {
 					if data, err := os.ReadFile(run.Output.Report); err == nil {
-						if explained := hvBuildExplainValidation(string(data)); len(explained) > 0 {
+						if explained := hvBuildExplainValidation(string(data), plan); len(explained) > 0 {
 							run.Output.Warnings = append(hvBuildKeepSpecificWarnings(run.Output.Warnings), explained...)
 						}
 					}
@@ -1355,6 +1436,13 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		if name := hvBuildISCSIStepNode(step.ID); apply && name != "" && result.Done && !result.Failed && runErr == nil {
 			message += " " + a.hvBuildRereadNode(ctx, computers, user, password)
 		}
+		// A TrustedHosts step or a domain join: record it, and after a join
+		// read the node again by its name (rule 189).
+		if prefix, name := hvBuildWorkgroupNodeOf(step.ID); apply && prefix != "" && result.Done && !result.Failed && runErr == nil {
+			if text := a.hvBuildAfterWorkgroupStep(ctx, prefix, name, user, password); text != "" {
+				message += " " + text
+			}
+		}
 		// A restart that came back: read the nodes again so their facts
 		// (roles, pending restart) are current.
 		if apply && step.Where == hvWhereRestart && runErr == nil {
@@ -1376,17 +1464,37 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 				message += " " + text
 			}
 		}
+		// The step ran: the checks it owns grade from now on, even in an
+		// earlier step's Verify (hvcheck_owner.go).
+		if apply && runErr == nil && !result.Failed && !strings.Contains(step.ID, ":") {
+			a.hvCheckNoteApplied(plan, step.ID, time.Now())
+		}
+		// Whether the step finished before its post checks ran: a validation
+		// that finished keeps its own findings even when a check fails it.
+		finished := result.Done
 		// Built-in checks after the step (rule 99): the step is Done only
 		// when they pass. Validate's report is read from the result.
 		if apply && runErr == nil && (!result.Failed || strings.HasPrefix(step.ID, hvBuildLMTestPrefix)) {
 			if result.ReportPath != "" {
 				a.mu.Lock()
 				a.hvBuild.report = result.ReportPath
+				a.hvBuild.reportNodes = hvValNodeKey(plan)
 				a.mu.Unlock()
 			}
 			if text := a.hvCheckPostGate(context.Background(), plan, step, result, user, password); text != "" {
 				message += " " + text
 			}
+		}
+		// Validate the cluster applied but did not finish: the last good
+		// validation no longer stands for the cluster as it is now.
+		if apply && step.ID == "validate" && !errors.Is(runErr, context.Canceled) && (runErr != nil || result.Failed || !finished) {
+			reason := ""
+			if runErr != nil {
+				reason = runErr.Error()
+			} else {
+				reason = hvBuildResultMessage(step, result)
+			}
+			a.hvCheckKeep(plan, hvValUnfinishedRun(revision, time.Now(), reason))
 		}
 		a.mu.Lock()
 		if a.hvBuild.plan != nil && hvBuildRevision(*a.hvBuild.plan) == revision {
@@ -1396,6 +1504,7 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 			a.hvBuild.results[step.ID] = result
 			if result.ReportPath != "" {
 				a.hvBuild.report = result.ReportPath
+				a.hvBuild.reportNodes = hvValNodeKey(plan)
 			}
 			if result.StorageReportPath != "" {
 				a.hvBuild.storageReport = result.StorageReportPath
@@ -1408,8 +1517,11 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 		// After an apply, the step and the step after it are previewed again
 		// by themselves (changing nothing), so "Waits for step N" and the
 		// next step's changes are current without a click.
-		if apply && !result.Failed && runErr == nil {
-			a.hvBuildFollowUp(ctx, plan, revision, step, user, password, keys)
+		// After a failed apply the step alone is previewed again (read only),
+		// so what is left shows as "Retry remaining changes (N)" with fresh
+		// notes, and the failed apply stays beside it.
+		if apply && runErr == nil {
+			a.hvBuildFollowUp(ctx, plan, revision, step, input.Recheck, user, password, keys, result)
 		}
 		a.finishVMwareAction(idle, message)
 	}()
@@ -1418,24 +1530,21 @@ func (a *application) handleHVBuildStep(response http.ResponseWriter, request *h
 
 // hvBuildFollowUp previews the applied step and the next step of the plan
 // again, quietly, and keeps their results. It only previews.
-func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, revision string, applied hvBuildStepInfo, user, password string, keys hvBuildKeys) {
+func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, revision string, applied hvBuildStepInfo, recheck string, user, password string, keys hvBuildKeys, appliedResult *hvBuildStepResult) {
 	steps := hvBuildSteps(plan)
-	targets := []hvBuildStepInfo{}
-	for index, step := range steps {
-		if step.ID == applied.ID {
-			targets = append(targets, step)
-			if index+1 < len(steps) {
-				targets = append(targets, steps[index+1])
-			}
-		}
-	}
-	if hvBuildISCSIStepNode(applied.ID)+hvBuildISCSIDedupeNode(applied.ID) != "" {
+	targets := hvBuildFollowUpTargets(steps, applied.ID, appliedResult != nil && appliedResult.Failed)
+	if appliedResult != nil && appliedResult.Failed {
+		// Only the failed step: the steps after it wait for it.
+	} else if hvBuildISCSIStepNode(applied.ID)+hvBuildISCSIDedupeNode(applied.ID) != "" {
 		// The per-node iSCSI service step: the storage step is next.
 		for _, step := range steps {
 			if step.ID == "storage" {
 				targets = append(targets, step)
 			}
 		}
+	}
+	if appliedResult == nil || !appliedResult.Failed {
+		targets = hvBuildAddRecheck(steps, targets, recheck)
 	}
 	for _, step := range targets {
 		if ctx.Err() != nil || step.Missing != "" {
@@ -1464,6 +1573,11 @@ func (a *application) hvBuildFollowUp(ctx context.Context, plan hvBuildPlan, rev
 		}
 		hvBuildSummarize(result)
 		result.Auto = true
+		if step.ID == applied.ID && appliedResult != nil {
+			kept := *appliedResult
+			kept.LastApply = nil
+			result.LastApply = &kept
+		}
 		a.mu.Lock()
 		if a.hvBuild.plan != nil && hvBuildRevision(*a.hvBuild.plan) == revision {
 			if a.hvBuild.results == nil {
@@ -1532,8 +1646,8 @@ func (a *application) hvBuildVerifyAfterNetwork(ctx context.Context, plan hvBuil
 // hvBuildRereadNode reads the given nodes again and puts their facts into
 // the last read, keeping the other nodes' facts. It changes nothing.
 func (a *application) hvBuildRereadNode(ctx context.Context, computers []string, user, password string) string {
-	facts := &hvBuildFacts{}
-	if err := a.runHVBuild(ctx, "Read", computers, "", nil, false, false, user, password, nil, facts); err != nil {
+	facts, err := a.hvBuildReadComputers(ctx, computers, user, password)
+	if err != nil {
 		return "Reading " + strings.Join(computers, ", ") + " again failed: " + err.Error() + " Use Read nodes."
 	}
 	text := []string{}
@@ -1633,6 +1747,27 @@ func (a *application) hvBuildRunStep(ctx context.Context, step hvBuildStepInfo, 
 				runKeys = map[string]string{"certKey": keys.cert}
 			}
 		}
+		// A node not in the domain yet is reached at its address with its
+		// local account (rule 189); its approval is keyed by that address.
+		if computer != hvBuildHere {
+			a.mu.Lock()
+			reach := a.hvBuildReachLocked(computer, runUser, runPassword)
+			a.mu.Unlock()
+			if reach.local {
+				target = []string{reach.target}
+				runUser, runPassword = reach.user, reach.password
+				if apply {
+					approvedOne = map[string]string{reach.target: approved[key]}
+				}
+			}
+		}
+		joining := false
+		if prefix, _ := hvBuildWorkgroupNodeOf(step.ID); prefix == hvBuildJoinPrefix {
+			joining = true
+			if keys.joinUser != "" {
+				runKeys = map[string]string{"joinUser": keys.joinUser, "joinPassword": keys.joinPassword}
+			}
+		}
 		// Install updates: the package is copied to the node for the run
 		// only and the copy deleted afterwards.
 		var err error
@@ -1647,7 +1782,7 @@ func (a *application) hvBuildRunStep(ctx context.Context, step hvBuildStepInfo, 
 			cleanup, err = hvBuildCopyUpdate(computer, pkg, runUser, runPassword)
 		}
 		if err == nil {
-			err = a.runHVBuild(ctx, "Run", target, bodies[computer], approvedOne, apply, apply && step.Where == hvWhereRestart, runUser, runPassword, runKeys, &answer)
+			err = a.runHVBuild(ctx, "Run", target, bodies[computer], approvedOne, apply, apply && (step.Where == hvWhereRestart || joining), runUser, runPassword, runKeys, &answer)
 		}
 		cleanup()
 		if err != nil {
@@ -1684,7 +1819,37 @@ func (a *application) hvBuildRunStep(ctx context.Context, step hvBuildStepInfo, 
 			live(func(l *hvBuildLive) { l.Finish(computer, state, note, time.Now()) })
 		}
 	}
+	if step.ID == "compare" {
+		a.mu.Lock()
+		var plan hvBuildPlan
+		if a.hvBuild.plan != nil {
+			plan = *a.hvBuild.plan
+		}
+		a.mu.Unlock()
+		hvBuildJudgeCompareRuns(plan, result)
+	}
 	return result, runErr
+}
+
+// hvBuildJudgeCompareRuns replaces the facts note of Compare's output with
+// the judged warnings and findings.
+func hvBuildJudgeCompareRuns(plan hvBuildPlan, result *hvBuildStepResult) {
+	for _, run := range result.Runs {
+		if run.Output == nil {
+			continue
+		}
+		facts, rest, found := hvBuildCompareParse(run.Output.Notes)
+		if !found {
+			continue
+		}
+		warnings, findings := hvBuildCompareJudge(plan, facts)
+		if note := hvBuildCompareNote(facts, findings); note != "" {
+			rest = append(rest, note)
+		}
+		run.Output.Notes = rest
+		run.Output.Warnings = append(run.Output.Warnings, warnings...)
+		run.Output.Findings = findings
+	}
 }
 
 func hvBuildWhereText(computers []string) string {
@@ -2093,4 +2258,46 @@ func hvBuildCopyUpdate(computer, pkg, user, password string) (func(), error) {
 		return func() {}, fmt.Errorf("could not copy the update package to %s: %v", computer, err)
 	}
 	return remove, nil
+}
+
+// handleHVBuildValidationView shows the latest cluster validation report
+// inside the application (a row's link opens it at its test's section).
+// It only reads the report file.
+func (a *application) handleHVBuildValidationView(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		hvBuildFail(response, http.StatusMethodNotAllowed, "Use GET.")
+		return
+	}
+	a.mu.Lock()
+	path := a.hvBuild.report
+	a.mu.Unlock()
+	if path == "" {
+		hvBuildFail(response, http.StatusNotFound, "No validation report yet. Apply Validate the cluster first.")
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		hvBuildFail(response, http.StatusNotFound, "The validation report could not be read: "+err.Error())
+		return
+	}
+	response.Header().Set("Content-Type", "text/html; charset=utf-8")
+	response.Header().Set("Cache-Control", "no-store")
+	response.Header().Set("Content-Security-Policy", hvValViewCSP)
+	response.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = response.Write([]byte(hvValViewPage(string(data))))
+}
+
+// hvBuildCompareFindingsAt returns a Compare result's findings when it was
+// read at this plan revision; a stale or missing Compare has none.
+func hvBuildCompareFindingsAt(compare *hvBuildStepResult, revision string) []hvBuildCompareFinding {
+	if compare == nil || compare.Revision != revision {
+		return nil
+	}
+	var out []hvBuildCompareFinding
+	for _, run := range compare.Runs {
+		if run.Output != nil {
+			out = append(out, run.Output.Findings...)
+		}
+	}
+	return out
 }

@@ -395,3 +395,26 @@ func TestMigrateToAnotherServerFromAnAdminComputer(t *testing.T) {
 		t.Fatal("refused steps leaked critical operations:", a.criticalOperations)
 	}
 }
+
+// TestShareResultsCarryTheirOwnCheck: a copy's check reaches the share and a
+// failure says why from the engine's own words, never "see the log" (rule 207).
+func TestShareResultsCarryTheirOwnCheck(t *testing.T) {
+	a := &application{}
+	a.migrate.plan = []migrateShareState{{Name: "Finance"}}
+	a.applyMigrateLineLocked(`@@MIGRATE@@{"event":"share","share":"Finance","status":"failed","message":"1 file(s) could not be copied.","verify":{"result":"fail","expected":44,"inNew":43,"copied":2,"same":41,"failed":1,"failedTotal":1,"failedFiles":[{"path":"C:\\old\\Locked.txt","code":32,"error":"The process cannot access the file because it is being used by another process."}]}}`)
+	check := a.migrate.plan[0].Check
+	if check == nil || check.Result != "fail" || check.Expected != 44 || check.InNew != 43 || len(check.FailedFiles) != 1 || check.FailedFiles[0].Code != 32 {
+		t.Fatalf("check not kept: %#v", check)
+	}
+	a.applyMigrateLineLocked(`@@MIGRATE@@{"event":"share","share":"Finance","status":"succeeded","verify":{"result":"maybe"}}`)
+	if a.migrate.plan[0].Check != check {
+		t.Fatal("a check with an unknown result replaced the last one")
+	}
+	logs := []logEntry{{Text: "2026-12-08 10:00:00 [INFO] Starting"}, {Text: "2026-12-08 10:00:01 [ERROR] Finance: The share was not found on OLD01."}}
+	if got := migrateWhyFrom("The check did not finish.", "", logs); got != "The check did not finish: Finance: The share was not found on OLD01." {
+		t.Fatal(got)
+	}
+	if got := migrateWhyFrom("The check did not finish.", "", nil); strings.Contains(strings.ToLower(got), "log") {
+		t.Fatal("a failure with no reason still points at the log:", got)
+	}
+}

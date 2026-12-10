@@ -1,3 +1,184 @@
+## Release preparation for 3.5.49
+
+Packages the 10 PRs landed on `release/next` since `v3.5.48`: Proxmox VE and KVM old-VM rename/disconnect/rollback (`#764`), responsive window during UAC (`#684`), single status-bar Light/Dark theme toggle (`#708`), PowerShell-wrapped Active Directory list decoding (`#665`), Plans stage 2 unified wizard and agent/task plan members (`#773`), replication Refresh disks dropping detached disks (`#666`), scoped VMware and Hyper-V Discovery reports (`#629`), guided sign-in and agent-install fixes in place with share self-checks and copiable logs (`#685`), Uninstall agent modal and one-click Install the agent on this server with `tcTitle` tooltip fix (`#680`), and Replicate servers modal job editor / Add a server, Jobs and Agents views, progress-first details, and Other servers Tasks selection (`#699`). All 10 PRs passed full Windows + Linux CI on `release/next`; demo and all 32 feature-tour screenshots refreshed for `3.5.49`. Field validation on live servers remains pending for items noted as not field-validated below.
+
+## Install the agent on this server in one click; tooltip fix (released in 3.5.49, AGENTS rules 123 and 137)
+
+Replicate servers' **Install the agent on this server…** installs the agent where the application runs (administrator, name confirmed) and shows the server, thumbprint and key with Copy buttons; pasting that block into Add an existing agent fills all three fields. The setup commands wrap. Hover tooltips (`tcTitle`) are set only on cut-off text, never on a scrolling panel: 3.5.28 showed the whole Replicate servers panel as a tooltip over its fields. Checked by the workspace check "Install the agent on this server is one click". Not field-validated: the install on a real source server.
+
+## Uninstall agent works and shows its result (unreleased, AGENTS rule 123)
+
+Uninstall agent on a Replicate servers agent card opens its own window, removes the agent in the background through the same PowerShell remoting path as the push, by the agent's computer name when it was added by address, shows each step live and ends with a plain result or a plain error with Try again, Use a different account or Remove from list only. Tests: `TestUninstallReachesAServerAddedByAddressByItsName`, `TestUninstallFailuresAreExplainedWithAFix`, workspace check "Uninstall agent opens its own window". Not field-validated on a real server.
+
+## Scoped VMware and Hyper-V discovery reports
+
+From any object in the VMware and Hyper-V Discovery tree, select **More > Write report…**. The root exports the whole connection, while branches and individual objects export scoped inventory and relevant relationships. The format dialog is shared with Directory and Exchange. The scoped export writes interactive HTML, Word, PDF and Excel through the existing report renderers. Each run has its own output folder under Discovery-Reports. Packaged Windows behavior has not been field-validated.
+
+## Plans stage 2: unified wizard, agent plan members, and one-step setup (unreleased, AGENTS rule 207)
+
+Agents without jobs (`agent:<id>`), Move VMs rows (`move:<id>`), inventory VMs (`vm:<id>`), and singleton/plan tasks (`task:shares`, `task:convert`, `task:restore`, `task:servermove`, `task:diskcopy`, `task:sql:<id>`, `task:dc:<id>`) can now create or join plans in **Plans**, inheriting `agent:<id>` onto created jobs (`PromoteAgent`), `vm:<id>` onto Move VMs rows, and `task:sql`/`task:dc` onto saved SQL/DC plan rows (`plangroups.go`, `allservers.go`, `allservers_windows.go`). All **Continue in** hand-offs are removed from **New migration**: every source and target goes through What, Where, How, When, and Review and ends in a plan in **Plans** through each tool's existing APIs, with **Open in Plans** links on dedicated tools under Tools. Windows/Linux server replication adds inline network agent discovery, Linux push options, one-step Source + Target setup (`nwSrvSetupBoth`), and a **Technical details** (`#nwSrvTechDetails`) fold for receiver address, thumbprint, pairing code, and boot media. Covered by Go unit tests (`TestPlanGroups*`, `TestAllServers*`, `TestUserMessagesHaveNoJargon`) and Playwright workspace checks (`New migration` and `Plans`). Not field-validated on live Windows hosts for end-to-end one-step Windows/Linux push + remote HyperCore receiver setup and live SQL/DC/file-share wizard starts.
+
+## Old Proxmox VE and KVM VM rename, disconnect and rollback (rule 234, unreleased)
+
+Cutovers, finished fix-ups, plan-row old-VM checks and Roll back now rename, add the migration note to and disconnect network adapters on powered-off Proxmox VE (`MIGRATED-DO-NOT-POWER-ON-<name>`, DNS-safe within 63 chars, `qm set`) and KVM/libvirt (`MIGRATED - DO NOT POWER ON - <name>`, `virsh`) sources through `kvmsource_mark.go`, saving JSON records before changes and keeping Nutanix AHV and Scale HyperCore out of scope. Covered by `TestKVMOldVMDisconnectAndRenameAfterCutover`, `TestKVMOldVMReadingAndRollbackOrder` (`kvmsource_test.go`), `go vet` (Linux and Windows), `GOOS=windows` build, and workspace check "A cut-over Proxmox VM shows its old VM renamed MIGRATED-DO-NOT-POWER-ON". Not field-validated: cutover rename, adapter disconnect, old-VM reading and rollback on a live Proxmox VE cluster and libvirt host.
+
+## Release preparation for 3.5.48 (rule 238)
+
+Field fixes from live `PCRODBROCNEW` -> `PCRODBROCNEW-TA` testing on `v3.5.47`: (1) unfinished first-pass VHDX copies now persist `state.Writer` on open (`vmcopy_receiver.go`) and fall back to `state.Writer` in `replListCopies` (`repl_failover.go`) so switching `C:` to files counts and reclaims them (`vsReclaimSystemCopy` retries briefly for handle close and refreshes `p.Base`; `bhJobCopy` strictly prefers complete copies); (2) `FilesOnly` jobs summarize progress, state, copied bytes, recovery point, and seeded status from `vs.state.plan` (`rpIsFilesOnly`/`rpFilesSummary` in `index.html`) instead of the 0-disk agent round, hiding `Test failover` and withholding `Cut over` until every drive finishes its first copy; (3) `Update agent` uses update wording in `#rpPairDialog`, prefills remembered/last domain accounts, seals verified domain credentials per server under DPAPI `repl:` entries (`replRememberPushAccount` / `replFindRememberedPushAccount` / `rememberedAccounts`, shown in Settings with Forget and forgotten automatically if refused), tracks `a.repl.update.Running`/`Errors` during manual pushes, shows `Updating agent…`/`Update queued` directly on the server row, and posts top-level start/completion notices outside collapsed `#rpSetupFold`. Tests: `TestUnfinishedVHDXOwnedByJobIsReclaimableAndLosesToCompleteCopy`, `TestRememberedPushCredentialsPersistAndMatchWithoutDrivePlan`, and workspace checks `Replicate servers: Update agent...` and `Replicate servers: FilesOnly job...`. Not field-validated on `PCRODBROCNEW-TA`.
+
+## Resumable open-file shadow-copy transfers and idle timeout (rule 237, released in 3.5.47)
+
+Shadow-copy open-file copies (`repl_snapfiles.go`) now checkpoint confirmed synced offsets (`<hash>.part.json`) and resume directly from that offset (`SnapFileAt` / `Offset` / `X-Snap-Offset`) so neither the agent nor the console re-reads earlier chunks when a large open file like `P_ROD_log.ldf` stops mid-file; when the source file changes between shadow copies or an older agent omits `X-Snap-Offset`, the transfer safely falls back to offset 0. Replaced the fixed 4-hour `ResponseHeaderTimeout` in `snapClient()` with a 5-minute activity idle timeout (`replSnapStreamIdle`) reset on response headers and every received chunk or 30-second skip frame. Tests: `TestInUseFileCopyResumesFromConfirmedOffsetWithoutRereadingEarlierChunks`, `TestInUseFileCopyUsesIdleTimeoutInsteadOfTotalTimeout`, `TestInUseFileCopyResetsOffsetWhenSourceChangedBetweenSnapshots`. Not field-validated on `PCRODBROCNEW-TA`.
+
+## C: at ~1x used data: 4 MB VHDX blocks and shadow-copy links (rule 236, not yet released)
+
+New VHDX copies (`vmLocalSink.Open`, `createVHDX`) now match the 4 MB copy chunk size (`vhdxBlockSize = 4 << 20`) instead of 32 MB, keeping scattered 4 MB writes on a 2.2 TB disk within used + 5% while keeping full read/write/`releaseIfZero`/differencing support for existing 32 MB files (`vmcopy_vhdx.go`, `vmcopy_engine.go`). The system-drive files method (`systemfiles_windows.go`, `volsync_windows.go`, `repl_snaplinks*.go`) is no longer blocked when robocopy cannot copy links: the agent scans junctions and symlinks from its open VSS shadow copy (`snaplinks`, Win32 APIs only, no shell/PowerShell/shadow deletion) and the console creates them safely on `C:\Moved server\C\` keeping original source targets for `swapSystem`; choosing `files` or re-reading the same server never touches running `D:`/`E:` pairs. Tests: `TestVHDXScattered4MBWritesStayNear1xUsedOn22TBDisk`, `TestVHDXReadsAndExtendsLegacy32MBBlockFiles`, `TestNTFSReparseBufferParsesAndBuildsJunctionsAndSymlinks`, `TestSystemDriveStageCopiesLinksFromShadowCopyAndSwaps`, `TestChoosingFilesMethodNeverTouchesRunningDataDrivePairs`, `TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies`. Not field-validated on `PCRODBROCNEW-TA`.
+
+## Make a running target's copies permanent (unreleased, AGENTS rule 235)
+
+Step 2 of Make this computer the moved server (rule 198 & rule 214): when a live target runs natively from its boot `.vhdx` copy (`runningFromVhd === true`), `#bhCard` offers **Make it permanent…** (`#bhPermDialog`), moving attached data VHDXs onto explicitly selected and confirmed empty (`RAW`, unpartitioned) physical disks with Robocopy, staging a one-time Windows Recovery (`--permanent-system <marker>`) boot entry while keeping the VHD boot entry as `{default}`, copying the boot VHDX's Windows files onto its NTFS host volume with Win32 `virtdisk.dll`, journaled `Before permanent` moves, offline `SYSTEM\MountedDevices` `\DosDevices\C:` update, `Finish-Permanent.ps1` promotion of the physical OS to `{default}` on successful boot, and post-boot **Remove old VHDX copies…** (`cleanup-permanent`). Tests: `go test -run 'TestPerm|TestBootHere|TestSwitchToCopy' ./src/app`, `boothere_windows_test.go`, and workspace check "A server running from a copy offers Make it permanent". Not field-validated: `--permanent-system` inside WinRE on real hardware/HyperCore, multi-disk RAW physical disk copy round trip, and post-reboot cleanup across Windows Server 2012–2025.
+
+## Follow-up fixes to 3.5.46 Pair again and Remember (rule 209, unreleased)
+
+`handleReplPush` now turns on Remember sign-ins only after Windows push authentication succeeds (including deferred updates once a copying round ends), matches drive-copy plans and held accounts by agent ID, server name, or the agent's reported computer name (`vsPlanMatchesTarget`, `vsHeldMatch`, covering IP-addressed agents and unbound `plan.Agent == ""` plans), and seals a remembered password via `vsOfferAgentPassword` even when an unremembered or older password is already in memory. `rpPairPushHeld` (and `rpStartPush(..., {held: true})`) passes `held: true` so `handleReplPush` honours `vsHeldInfo()` on both local and domain-joined consoles, while `rpMatchAccount` lets `rpHeldFor` and `rpDriveAccountFor` match unbound and IP-addressed agents cleanly. `docs/demo/src/04-migrate.js` handles `remember` and `held` on `/api/repl/push`. Tests: `TestVolSyncMatchesIPAgentsAndResealsHeldPassword`, `TestVolSyncHeldAccountMatchesByAgentSourceOrComputer`, and the `Replicate servers: Pair again...` check in `scripts/test_workspace.cjs`. Not field-validated on a live target Windows server or IP-addressed agent.
+
+## Release preparation for 3.5.46
+
+In-use files left out of a drive copy when no shadow copy could be used are retried as soon as the agent answers again (`vsSnapRetryDue`, `vsAgentAnswers`) instead of keeping the old failure note, and **Pair again** on Windows opens `#rpPairDialog` pre-filled with the drive copies' domain account (`vsDriveAccount`, `driveAccount` in `/api/repl/state`) and its **Remember it** tick so the drive copies' password is sealed for restarts and updates (rule 209, PR #765). Tests: `TestFilesInUseAreCopiedAgainOnceTheAgentAnswers`. Not field-validated on PCRODBROCNEW-TA.
+
+## Release preparation for 3.5.45
+
+Two consoles holding one agent no longer take it from each other: pairing and updates keep up to three earlier consoles' keys (rule 202). Pair again on an agent that refuses the key only re-pairs and never restarts it, and its password also reaches the drive copies (rule 209, #761). Codex follow-ups to 3.5.44: skip frames only to consoles that ask, drive plans only of the same server, typed destinations kept, disk order kept during a round (#759). Tests: `TestPairingKeepsEarlierConsolesKeys`, `TestSnapStreamSendsSkipFramesOnlyWhenAsked`. Not field-validated on PCRODBROCNEW-TA.
+
+## Release preparation for 3.5.44
+
+An agent that refuses the console's key (installed again) is paired again by itself with the domain account its drive copies hold, and Pair again, Update agent and Pair use that account without asking on a workgroup console (rule 209). Test: `TestAgentThatRefusesTheKeyIsPairedAgainByItself`. Not field-validated on PCRODBROCNEW-TA.
+
+## Release preparation for 3.5.43
+
+Ships the disk size calculator (#745, rule 228) in the app and as the signed standalone `Disk-Size-Calculator.exe` release asset. Not field-validated: the standalone EXE on Windows Server 2012 R2.
+
+## Disk size calculator (rule 228)
+
+Tools > Disk size calculator converts the size Windows should show into the number to type on Scale HyperCore (decimal GB), Nutanix, Proxmox, Hyper-V and VMware (GiB), and sizes a live move from used space. Platform moves and the running target's space check show both units. `Disk-Size-Calculator.exe` (`src/disksize`) is a standalone signed release asset, signed once per source hash. Not field-validated: the standalone EXE on Windows Server 2012 R2 without WebView2.
+
+## Release preparation for 3.5.42
+
+Live Scale move (PCRODBROCNEW-TA, a workgroup VM): its C: filled while the VHDX copy of a 396 GB C: grew, and D:'s open files stayed uncopied because the agent on the old server was never updated (the console's sign-in is local). AGENTS rule 226: receivers keep `spaceReserve` free and answer 507, the job and drive copies wait and retry; dynamic VHDX reuses blocks that went back to zero; the files method counts and removes the job's own idle VHDX copy; the D: note names why the shadow copy was not used; the automatic agent update uses the drive copy's held domain account. Duplicate rule 223 (SNMP, REST, PowerShell) is now rule 227. The release also carries #724, #728, #729 (+#744), #730, #732 (+#743), #733 to #740. Tests: `go test .` on Linux passed; GOOS=windows vet clean. Not field-validated on the Scale VM.
+
+## KVM-family sources (source work, not released yet)
+
+Rule 225: Discovery reads Proxmox VE and KVM (libvirt) hosts over SSH and Nutanix Prism Central and Scale HyperCore over their APIs; VMs of all four move agentless to Hyper-V through Move VMs and Migration plans: libvirt checkpoints with pull-mode backups and Proxmox QEMU dirty bitmaps read only changed blocks; Nutanix rounds stream per-disk images; HyperCore rounds read an export to an SMB share; guest shutdown at cutover. Tests: `nbd_test.go`, `kvmsource_test.go`, workspace check "Discovery reads Proxmox VE, KVM, Nutanix and HyperCore". Not field-validated on real platforms.
+
+## Protect in reverse and fail back (gap item 6, not yet released)
+
+A cut-over Replicate servers job offers Protect in reverse (rule 224): failback media boots the original server or VM with a receiver that writes only the disks whose partition table identity is in the job, an ordinary reverse agent job sends only changed blocks back, and Fail back is that job's own Cut over. Tests: `repl_reverse_test.go`, workspace check "Protect in reverse". Not field-validated on a real physical server or HyperCore, Nutanix or Proxmox VM.
+
+## Replica checks (unreleased, rule 216)
+
+Migration plans gets scheduled replica checks: each VM's copy starts as the plan's isolated test VM, is checked (heartbeat, services, pings, SQL Server, domain controller, an optional script) and removed, with a report as a web page, Word and PDF and the alert `replicacheck`. Tests: `go test -run Replica ./src/app`. Not field-validated on a real Hyper-V host.
+
+## SNMP traps, REST API and PowerShell module (unreleased)
+
+Gap item 13 (AGENTS rule 227): SNMPv2c and v3 trap channel in Alerts with `SERVER-INVENTORY-MIGRATION-MIB`, `/api/v1` with API keys (hashes only) and an optional HTTPS listener with its own pinned certificate, and the signed `MigrationManager` PowerShell module. Tests: `alerts_snmp_test.go`, `restapi_test.go`, `TestMigrationManagerModuleDrivesTheRestAPI` (Windows), workspace check "Help > Settings Automation". Not field-validated: real SNMP managers, the listener across a firewall, PowerShell 3.0 on Windows Server 2012.
+
+## Several disks into a running target (unreleased)
+
+AGENTS rule 214: Make this computer the moved server takes every disk copy of a round; the copy holding Windows boots and the others are attached at every start by a local Group Policy startup script, which then starts the services that use them. Covered by Linux and Windows unit tests; not field-validated on HyperCore.
+
+## One to many and chained replication (rule 221, not yet released)
+
+A replication job sends each round to up to 4 more receivers from the same snapshot (`repl_fanout.go`); a target that missed a round compares every chunk next time. Any receiver can pass its finished copies on to the next one (A to B to C, `vmreceiver_forward.go`), sending only the chunks that round changed while the sender waits. The job editor's **More targets and chains** and the details' **Other targets** show them. Tests: `repl_fanout_test.go` and the workspace check "one job sends each round to more targets". Not field-validated: chains across a WAN and a pass on of a very large first copy.
+
+## Release preparation for 3.5.41
+
+Live Scale move: every manual agent update restarted C:'s full read from 0%. Rounds that read a disk in full now keep a pass record and resume from the offset the receiver confirmed (rule 213, `repl_resume.go`); a manual Update agent waits for the round; D:'s VSS 0x80042308 is retried by drive letter and with Microsoft's provider; Network now uses GetIfEntry2 where GetIfEntry2Ex is missing. Tests: `repl_resume_test.go` (a real receiver stopped part way, then resumed with only the rest read), `TestAnUpdateAskedForWhileACopyRunsWaitsForTheRound`. Not field-validated on a real agent.
+
+## Replicate folders (next release)
+
+Gap item 4 of the parity review: Double-Take style files-and-folders jobs (rule 216, `filejobs.go`, `Invoke-FileFailover.ps1`, tool `files`). Copies use the file share engine unchanged; failover (shares, shutdown, address, alternate name or DNS) is previewed, approved by the old server's name, recorded and undone. Covered by `filejobs_test.go` and the workspace check "Replicate folders". Not field-validated on two real servers.
+
+## Release preparation for 3.5.40
+
+Live Scale move: James could not tell how much of the old C: was in the copy (the target's C: stayed at 136 GB). The receiver now counts the data its copy record holds and the copy file's size every 5 seconds (`fillHeld`, `vmCopyHeld`), and the job's disk row shows them against the old disk's data in use (rule 212). Not field-validated beyond the Scale move.
+
+## Release preparation for 3.5.39
+
+Live Scale move: D:'s shadow copy of its 26 in-use SQL files (rule 208) showed "Copying 0%, measuring speed" because the drive's sampler stopped when robocopy ended; it now runs until the pass ends, and the pass reports the file, bytes read and speed (`vsSnapCopyProgress`, `vsPair.SnapNow`). Network now reports the real failure; disk and drive rows count compare reads and adopted robocopy as moving; the details pane's table header sticks at its top. PR 717's same-computer pairing check rides along. Not field-validated beyond the Scale move.
+
+## Release preparation for 3.5.38
+
+Hotfix for the live Scale move (rule 211): copy records are read with full sharing and saved by a rename retried for up to 30 seconds (`vmcopy_record.go`), fixing C:'s "rename …copy.json.tmp: Access is denied"; the automatic agent update never pushes with a local account and Update agent and Pair ask for a different account then; pairing the same computer again keeps its record and jobs; the console keeps each agent's last known jobs in `Replication\agents-live.json` (no key) so an update never shows 0 jobs; an agent whose copies still reach this computer's receiver shows Sending data, not Not answering; speeds come only from figures that moved. Drives copy side by side (`vsRunPasses`, one cancel per letter), so D:'s in-use files no longer wait behind E:'s first copy, and an in-use note says why no shadow copy was used. Not field-validated beyond the Scale move.
+
+## Release preparation for 3.5.27
+
+Live target move as one job (#663, rules 197 and 198): Replicate servers' editor ticks every disk with a Goes to choice; the system disk is a VHDX copy, the other drives are copied as files by robocopy into volumes that need only their used space (or an empty disk formatted for them); the job's Cut over runs the final round, the final file passes, the old server's shutdown, Prepare and the optional restart (`livecut.go`). Not field-validated on Scale HyperCore.
+
+## Release preparation for 3.5.26
+
+Replication: Install agents is back. Windows servers get the agent through PowerShell remoting only (`Install-ReplicationAgent.ps1`, Kerberos by DNS name, the EXE sent in chunks inside the session to a ProgramData folder protected to SYSTEM and Administrators, SHA-256 and Authenticode signer checked there, then the agent's own `--agent-install`; the key and thumbprint come back on stdout only). No admin share, remote service manager, WMI process start, task, CredSSP or cmd.exe. Remove uses the same path; Linux stays on SSH (rule 123). Not field-validated: a push across a real domain, SentinelOne's view of it, and Windows Server 2012 R2.
+
+## Release preparation for 3.5.25
+
+On a server with no Edge, Chrome or WebView2 Runtime the application offers to install Microsoft's WebView2 Runtime (downloaded from Microsoft, beside the application, or picked), checks it is signed by Microsoft, runs it and opens the built-in window (rule 195). Not field-validated on Windows Server 2016, 2019 or 2012 R2.
+
+## Release preparation for 3.5.24
+
+Build Hyper-V hosts: the host time zone is no longer fixed. It is suggested from the existing cluster or host (ReadExisting), then from ESXi hosts that all report one zone, else left empty; Host settings has a configurable Time zone field (#658, rule 194). Not field-validated on a real cluster read.
+
+## Release preparation for 3.5.23
+
+Build Hyper-V hosts: Validate the cluster keeps Microsoft's levels (needs fixing, warning, expected before join), names each test and node with a link to its section, groups repeated findings and gates later steps only on real failures (#641, rule 192). Not field-validated beyond HV-HOST03's report.
+
+## Release preparation for 3.5.22
+
+Build Hyper-V hosts: the storage array card detects the array, shows what it read and offers Prepare the array per node (#632); Pure Storage, HPE Nimble and Dell PowerStore are read, with steps as a console checklist and a node check (#650, rule 97); Compare judges virtualization by need, Validate is gated on Compare blockers and zero-change previews count as done (#646). Validate keeping Microsoft's levels (#641) follows in 3.5.23. Not field-validated on a real array or cluster.
+
+## Release preparation for 3.5.21
+
+Build Hyper-V hosts: Verify grades only its own step's checks, steps run in dependency order with Fix in place (#637), a step that stops part way can be retried and the storage step waits for a Preferred address (#639, rule 191), Remote Desktop on new nodes (#640), Compare by role and live migration test previews (#644), and the rebuild checklist's checkpoint and moved-VM fixes (#645). The storage array card (#632) and Validate levels (#641) follow in the next release. Not field-validated on a real cluster.
+
+## Cluster validation results (unreleased, AGENTS rule 192)
+
+Build Hyper-V hosts step 7 keeps Microsoft's result levels (needs fixing, warning, expected before join), names each test and node with a link to its section of the report (opened read only in the app), groups pending reboots, SET adapter models and update levels, and shows processor capability as one row with a capability table and a Match Windows settings fix. Later steps wait only for real failures and a tick on the warnings; pre-join findings are marked old once the node joins. Tests: `go test -run 'TestValidation|TestHVCheck|TestHVBuild' ./src/app`, `SIMM_CHECK='Build Hyper-V hosts' node scripts/test_workspace.cjs`. Shared step status (Done by live read, Verify always on) is PR 637's. Not field-validated beyond HV-HOST03's report.
+
+## Storage array families and node check (unreleased, AGENTS rule 97)
+
+Second part of the owner's storage connector spec (8 December 2026). Pure Storage FlashArray (REST 2.x, password or API token), HPE Nimble/Alletra 5000 and 6000 (REST v1 tokens, port 5392) and Dell PowerStore (REST, Basic) are read into the same array model as the ME4/ME5 and offered as "(not field-tested)"; Dell Unity and the rest stay "(not yet)". This app changes nothing on those three: their steps are a checklist with each step's console command and Check again, and apply is refused on the server. A node that is ready offers Check <node> sees the disks, which runs the storage step's built-in checks and changes nothing. The demo answers those families the same way. Tests: `go test -run SAN ./src/app` (`san_adapters_test.go`, fixtures from each family's public API documentation) and the workspace check "the storage array card shows what it read". Not field-validated on any real Pure, Nimble or PowerStore array.
+
+## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
+
+From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
+
+Same review, step order: steps now run in dependency order (Roles, Restart, Network, Storage, Disks, Host settings, Compare, Validate, Shielded VM certificates, Join, then the after-the-join steps), each declaring what it needs and provides, with a test that fails on a forward dependency. Host settings runs before Compare and Validate, so a time zone difference is fixed before validation; on a new cluster a VM folder on the cluster volume is set by a new after-the-join step instead of making a local C:\ClusterStorage folder. Compare's findings say whether they block Validate and name the node; a time zone or update difference has Fix on its row, which previews and applies the owning step and checks Compare again without leaving the page, and Validate says what it waits on. Projects saved under the old order keep their done steps (steps are kept by ID). Fixture-tested in `hvbuild_contracts_test.go` and the workspace check; not yet run on a real host.
+
+## Release preparation for 3.5.20
+
+Build Hyper-V hosts reads a node not in the domain yet at its temporary address with its local account and guides its domain join (#630, rule 189), and its built-in checks add checks 19 to 26: cluster VMs, checkpoints, integration services, node ports, SMB sessions, service accounts, the backup agent and endpoint protection (#631, rule 190). Reading a real workgroup node and the new checks on a real cluster still need field validation.
+
+## New Hyper-V node not in the domain yet (unreleased, AGENTS rule 189)
+
+Build Hyper-V hosts reads a workgroup node at its temporary address with its local administrator account, adds and later removes exactly that address in this computer's WinRM TrustedHosts through approved steps, and joins it to the domain with `domainjoin:<node>` after SRV, name and clock checks. No offline-join blob is reused (rule 98 always deletes the djoin data). Tests: `go test -run Workgroup ./src/app`, workspace check "a node not in the domain yet". Not field-validated: NTLM over WinRM to a real Windows Server 2025 workgroup server (VMHOST003 at MCHC), the checks there, and the join with a rename and restart.
+
+## Host health checks (unreleased, AGENTS rule 190)
+
+Build Hyper-V hosts' built-in checks read, without changing anything, cluster VMs and duplicates, checkpoints and differencing disks, guest integration services, TCP 445 and 135 between the computers, leftover SMB sessions and temporary shares (and the error 1219 pattern), services running as a person's account, the backup agent and endpoint protection (information only). Tests: `hvcheck_health_test.go`. Not field-validated on a real cluster.
+
+## Release preparation for 3.5.19
+
+Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.
+## Next release (after 3.5.18): rebuild checklist sees what is done
+
+Build Hyper-V hosts' next-host checklist reads, without changing anything, whether each step of converting an ESXi host is already done (VMs moved, layout saved, no checkpoint left, out of vCenter, Windows installed, domain and name, read) and shows the evidence; a host whose address answers as Windows leaves Still ESXi by itself unless the operator set it, and any step can be marked done outside the app with a note (rule 188). Tests: `go test -run 'Rebuild|WSMan' ./src/app` and the workspace check "a rebuilt host shows Done for what is already done". Not field-validated: WSMan Identify against a fresh Windows Server 2025 node and a vCenter that still answers after the host was removed.
+
+## Log wording and checkpoint lookups (unreleased, AGENTS rules 187 and 184)
+
+From the MCHC field review of 7 December 2026 (VMHOST003 being joined to MCHC-HVCL01). Remote steps log what they do: "Creating the VM" appears only when New-VM runs; background work says "Background (...)"; engine times follow the 12/24-hour setting; a retired vCenter's old VM check is logged once. The checkpoint scan reads every node at once, learns the cluster's nodes, deduplicates by VM ID and checkpoint ID and closes records whose checkpoint or VM is gone; removal looks for the VM on every known host first. Covered by `logwording_test.go` and `tcheckpoint_lookup_test.go` with fake reads. Not field-validated: the scan of MCHC-HVCL01 from MATCHC-DC02 (not a cluster member) and the live merge of MCHCDentalSQL-Replacement's checkpoint on HV-HOST02. Not built yet: holding automatic removal while an Acronis backup runs (the Acronis client reads no job state); the rebuild checklist reads, the workgroup node read and domain join step, and the read-only cluster checks follow in their own pull requests.
+
+## Release preparation for 3.5.18
+
+Discovery lists Servers, Directory and Exchange, VMware and Hyper-V, then Discovered systems (#611); Directory Contents names align left with short columns on one line (#612); the README notes every report as a web page, Word and PDF (#610); the nightly published-upgrade check opens What to collect before saving choices (#619). The published upgrade starts from v3.5.8. The new tool order on a real Windows screen still needs field validation.
+
 ## README showcase layout (2026-12-06)
 
 The README moved to the shared showcase layout (docs/REPOSITORY_STANDARDS.md) on Dec 6 2026; its full detail moved verbatim to docs/USER_GUIDE.md (docs-only, no version bump).
@@ -375,9 +556,21 @@ New tool **Backups and identity** (AGENTS.md rule 100, owner's verification spec
 
 For 3.4.0 (released by the "Build verification checks into Build Hyper-V hosts" thread). Build Hyper-V hosts writes each node's Windows Setup answer ISO (Autounattend.xml, SetupComplete.cmd, FirstBoot.ps1) from the plan and the saved ESXi layout, previewed with secrets masked and built only after approval; the domain join is an offline join made with djoin.exe on the admin computer; the Windows ISO's SHA-256 is checked; optionally the iDRAC or iLO attaches both ISOs over Redfish, boots once from CD/DVD and powers on or restarts gracefully only when chosen. AGENTS.md rule 98. Tests: `go test ./...` (Linux) passes; the workspace check "a node's answer ISO" and every Build Hyper-V hosts check pass in Chromium. Not field-validated: Windows Setup with the answer ISO on real hardware, the offline join on a real domain, and Redfish against real iDRAC 9 and iLO 5/6.
 
+## Storage array connector repair — 2026-12-08
+
+Field incident on 3.5.17 (a Dell ME4 at a client, Build Hyper-V hosts joining a cluster): the vendor lists were empty and "Done." showed with nothing read. AGENTS.md rule 97 (repair paragraph). The vendor lists always fill (Detect first, unbuilt families "(not yet)"), detection probes without an account, the card shows the summary, host groups and volumes with the cluster's group and its disks matched by WWN, and each new node gets a status line and "Prepare the array for <node>…" (preview, the plan's name to approve, read again). Volumes mapped to VMware are never offered and block the join when the cluster group holds one. One log line per request, never a secret.
+
+What is tested where:
+- Fixture-tested only: Dell PowerVault ME4/ME5 and HPE MSA REST (`san_test.go`, `san_golden_test.go` with an ME4-shaped fake over TLS), detection of ME and Pure from their unauthenticated answers, the join planner and the VMware guard, the card and dialog (workspace check), and the shared-disk read's JSON shape (Go only).
+- Field-validated: nothing yet. The first real ME4 read after this release is the field check; HPE Nimble/Alletra, PowerStore, Pure, ONTAP, Unity, SC/DSM, 3PAR, TrueNAS, Synology, QNAP and Microsoft iSCSI Target are listed as not yet built.
+
 ## Switch and storage array connectors (checks 5 and 11) — 2026-11-29
 
 Owner's verification spec, capabilities 4 and 5. AGENTS.md rule 97: Build Hyper-V hosts' **Switches and storage array** panel reads switches over SSH (ProCurve, AOS-CX, IOS/IOS-XE, OS10, Junos; read commands only, exact fix commands shown) and Dell PowerVault ME4/ME5 over HTTPS; check 5 (switch ports per adapter) and check 11 (SAN host, group and mappings) plug into the check engine of rule 99. Array changes run only after a preview and approval, in the array's order (host, nickname, LUNs, group). Passwords in Windows Credential Manager. Tests: `netconn_switch_test.go`, `netconn_ssh_test.go`, `san_test.go`, `credman_windows_test.go`, workspace check "switches and the storage array". Not field-validated on real switches or arrays.
+
+2026-12-08 group mappings (3.5.20, MCHC ME4012 field report): check 11 and the array card count host group, host, initiator and default mappings, show where each volume's access comes from, give a connector warning instead of "0 volumes" when the read shows no mappings while the cluster's disks are online, and fail on a VMware datastore reachable through the group. Fixture-tested only (`san_groupmaps_test.go`, including four `show maps` shapes and a volume-group view shaped after Dell's published CLI `show maps` output); the exact JSON the MCHC ME4012 firmware returns for `show maps` is still to be confirmed on the array. Field-validated: nothing beyond the read that found the bug.
+
+2026-12-08 MPIO restart note (3.5.20): the storage step's preview says by name whether this node needs a restart before MPIO claims its disks, or that no restart is needed; After-Apply and Verify (checks 9, 10) say "MPIO hasn't claimed the disks yet" and offer the restart step only for a node not in a cluster or a paused, drained member; the restart step blocks an undrained member. Fixture-tested (`hvbuild_mpio_test.go`); not run on a real node yet.
 
 ## 3.3.17 published and verified — 2026-11-30
 

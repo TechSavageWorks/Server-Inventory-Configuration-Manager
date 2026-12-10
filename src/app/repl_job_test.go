@@ -26,13 +26,16 @@ type replFakePlatform struct {
 	gate     chan struct{} // when set, OpenDisks waits for it
 	panics   bool          // OpenDisks panics, like an internal error would
 	wrap     func(vmCopySource) vmCopySource
+	serials  map[string]string
 }
 
 func (p *replFakePlatform) Name() string { return "test" }
 func (p *replFakePlatform) ListDisks() ([]replDiskInfo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	list := []replDiskInfo{}
 	for id, data := range p.disks {
-		list = append(list, replDiskInfo{ID: id, Size: int64(len(data))})
+		list = append(list, replDiskInfo{ID: id, Size: int64(len(data)), Serial: p.serials[id]})
 	}
 	return list, nil
 }
@@ -74,7 +77,12 @@ func (p *replFakePlatform) StartServices(names []string, log func(string)) error
 	p.started = append(p.started, names...)
 	return nil
 }
-func (p *replFakePlatform) Shutdown(log func(string)) error { p.shutdown++; return nil }
+func (p *replFakePlatform) Shutdown(log func(string)) error {
+	p.mu.Lock()
+	p.shutdown++
+	p.mu.Unlock()
+	return nil
+}
 
 type replTestClock struct {
 	mu  sync.Mutex
@@ -267,6 +275,9 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if agent.Action(id, "cutover") == nil {
 		t.Fatal("cutover was allowed before the first round")
 	}
+	if agent.Action(id, "shutdown") == nil {
+		t.Fatal("shutdown was allowed before the cutover")
+	}
 	agent.Tick()
 	replWaitIdle(t, agent, id)
 
@@ -316,6 +327,23 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if agent.Action(id, "sync") == nil || agent.Action(id, "pause") == nil {
 		t.Fatal("a cut-over job accepted sync or pause")
 	}
+	// A live target's console shuts the server down after its own steps.
+	saved := replShutdownDelay
+	replShutdownDelay = 0
+	defer func() { replShutdownDelay = saved }()
+	if err := agent.Action(id, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		platform.mu.Lock()
+		n := platform.shutdown
+		platform.mu.Unlock()
+		if n == 1 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the shutdown action did not shut the server down")
 }
 
 func TestReplicationJobValidation(t *testing.T) {

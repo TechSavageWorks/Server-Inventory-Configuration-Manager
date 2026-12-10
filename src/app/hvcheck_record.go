@@ -30,6 +30,10 @@ type hvCheckRunView struct {
 	Worst    string          `json:"worst"`
 	Counts   map[string]int  `json:"counts"`
 	Error    string          `json:"error,omitempty"`
+	// Steps groups the results by the step that owns them, and StepText
+	// says it in a line ("Step 4: all passed · Step 5: not run yet").
+	Steps    []hvCheckStepGroup `json:"steps,omitempty"`
+	StepText string             `json:"stepText,omitempty"`
 }
 
 // hvCheckRecord is everything verified for one plan.
@@ -43,6 +47,12 @@ type hvCheckRecord struct {
 	// ClusterVMs lists the cluster's VM roles from the last cluster read,
 	// for the live migration test (check 16).
 	ClusterVMs []hvCheckClusterGroup `json:"clusterVMs,omitempty"`
+	// Applied holds when each step was last applied without failing, so
+	// checks owned by a step grade once it ran (hvcheck_owner.go).
+	Applied map[string]time.Time `json:"applied,omitempty"`
+	// Compare is the latest side-by-side comparison of every computer
+	// (rule 192), from the last run that read the computers.
+	Compare *hvCmpView `json:"compare,omitempty"`
 	// Watch is the schedule of the watch after the build, if any.
 	Watch *hvCheckWatch `json:"watch,omitempty"`
 	// History lists every run's time, key and counts, newest last, at most
@@ -82,11 +92,45 @@ func (record *hvCheckRecord) Add(run *hvCheckRunView) {
 	if record.Runs == nil {
 		record.Runs = map[string]*hvCheckRunView{}
 	}
+	run = hvCheckCarryValidation(record.Runs[run.Key], run)
 	record.Runs[run.Key] = run
 	record.History = append(record.History, hvCheckHistoryEntry{Key: run.Key, Phase: run.Phase, At: run.At, Worst: run.Worst, Counts: run.Counts})
 	if len(record.History) > hvCheckHistoryLimit {
 		record.History = append([]hvCheckHistoryEntry(nil), record.History[len(record.History)-hvCheckHistoryLimit:]...)
 	}
+}
+
+// hvCheckCarryValidation keeps a completed cluster validation's findings
+// when a later run of the same key has none, such as the read-only
+// pre-checks a Preview of Validate runs: a preview runs no validation, so it
+// must not hide the report's findings, its review tick or later approvals.
+// The run passed in is never changed; a copy carries the old findings.
+func hvCheckCarryValidation(previous, run *hvCheckRunView) *hvCheckRunView {
+	if previous == nil || run == nil || run.Phase != hvCheckPre {
+		return run
+	}
+	for _, result := range run.Results {
+		if result.ID == "validation" {
+			return run
+		}
+	}
+	var kept []hvCheckResult
+	for _, result := range previous.Results {
+		if result.ID == "validation" {
+			kept = append(kept, result)
+		}
+	}
+	if len(kept) == 0 {
+		return run
+	}
+	merged := *run
+	merged.Results = append(append([]hvCheckResult(nil), run.Results...), kept...)
+	merged.Counts = map[string]int{}
+	for _, result := range merged.Results {
+		merged.Counts[result.Status]++
+	}
+	merged.Worst = hvCheckWorst(merged.Results)
+	return &merged
 }
 
 // Latest is the newest result of every check, target and item across all
@@ -153,7 +197,7 @@ func hvCheckDefsFor(step, phase string) []hvCheckDef {
 // hvCheckNeedsNodes says whether any of the checks read the computers.
 func hvCheckNeedsNodes(defs []hvCheckDef) bool {
 	for _, def := range defs {
-		if def.ID != "validation" && def.ID != "cluster-health" && def.ID != "live-migration" {
+		if def.ID != "cluster-health" && def.ID != "live-migration" {
 			return true
 		}
 	}
@@ -165,7 +209,7 @@ func hvCheckNeedsCluster(plan hvBuildPlan, defs []hvCheckDef) bool {
 		return false
 	}
 	for _, def := range defs {
-		if def.ID == "cluster-health" {
+		if def.ID == "cluster-health" || def.ID == "validation" {
 			return true
 		}
 	}
@@ -191,6 +235,13 @@ func hvCheckWants(plan hvBuildPlan, members []string) []hvCheckWant {
 		}
 		seen[hvCheckKey(member)] = true
 		out = append(out, hvCheckWant{Computer: member, PingSize: hvCheckJumboMTU(plan) - 28})
+	}
+	for i := range out {
+		for j, other := range out {
+			if i != j {
+				out[i].Peers = append(out[i].Peers, other.Computer)
+			}
+		}
 	}
 	return out
 }
@@ -278,6 +329,35 @@ func hvCheckClusterFrom(answer hvCheckEngineAnswer, runErr error) (*hvCheckClust
 	return nil, errors.New("the cluster gave no answer")
 }
 
+// hvCheckVMRolesWith lists a read cluster's VM roles with each VM's memory
+// from the computers read (the VM's own name on its owner, else any
+// clustered VM of that name).
+func hvCheckVMRolesWith(cluster *hvCheckCluster, nodes map[string]*hvCheckNode) []hvCheckClusterGroup {
+	roles := hvCheckVMRoles(cluster)
+	for i := range roles {
+		best := int64(0)
+		for name, node := range nodes {
+			if node == nil {
+				continue
+			}
+			for _, guest := range node.Guests {
+				if !strings.EqualFold(guest.Name, roles[i].Name) || guest.MemoryMB <= 0 {
+					continue
+				}
+				if hvCheckKey(name) == hvCheckKey(roles[i].Owner) || hvCheckKey(node.Computer) == hvCheckKey(roles[i].Owner) {
+					best = guest.MemoryMB
+					break
+				}
+				if guest.Clustered && best == 0 {
+					best = guest.MemoryMB
+				}
+			}
+		}
+		roles[i].MemoryMB = best
+	}
+	return roles
+}
+
 // hvCheckVMRoles lists a read cluster's VM roles.
 func hvCheckVMRoles(cluster *hvCheckCluster) []hvCheckClusterGroup {
 	if cluster == nil || cluster.Error != "" {
@@ -323,10 +403,20 @@ func hvCheckSummaryText(run *hvCheckRunView) string {
 	if n := run.Counts[hvCheckFail]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", n))
 	}
+	if n := run.Counts[hvCheckExpected]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d expected before join", n))
+	}
+	if n := run.Counts[hvCheckWait]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d waiting for later steps", n))
+	}
 	if n := run.Counts[hvCheckSkip]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d not applicable", n))
 	}
-	return fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	text := fmt.Sprintf("Checks: %s.", strings.Join(parts, ", "))
+	if run.StepText != "" && (run.Counts[hvCheckWait] > 0 || run.Key == hvCheckStepAll) {
+		text += " " + run.StepText + "."
+	}
+	return text
 }
 
 // hvCheckGateBlocks says whether pre-check results stop an apply: any Fail.

@@ -12,6 +12,7 @@ package main
 //
 //	Server-Inventory-Configuration-Manager.exe --agent-install [--port 44390]
 //	Server-Inventory-Configuration-Manager.exe --agent-uninstall
+//	Server-Inventory-Configuration-Manager.exe --agent-pair (new key for an installed agent, rule 202)
 //	Server-Inventory-Configuration-Manager.exe --agent-service   (run by the service manager)
 //	Server-Inventory-Configuration-Manager.exe --agent           (in a console, for testing)
 
@@ -38,13 +39,14 @@ import (
 )
 
 const (
-	replServiceName     = "SIMMReplicationAgent"
-	replServiceDisplay  = "Server Inventory and Migration Manager replication agent"
-	replEventSource     = "SIMM Replication Agent"
-	replFirewallRule    = "Server Inventory and Migration Manager replication agent"
-	replAgentFolderName = "Server Inventory and Migration Manager Agent"
-	replAgentExeName    = "SIMM-Agent.exe"
-	replProtectedSDDL   = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	replServiceName      = "SIMMReplicationAgent"
+	replServiceDisplay   = "Server Inventory and Migration Manager replication agent"
+	replEventSource      = "SIMM Replication Agent"
+	replFirewallRule     = "Server Inventory and Migration Manager replication agent"
+	replFindFirewallRule = "Server Inventory and Migration Manager replication agent discovery"
+	replAgentFolderName  = "Server Inventory and Migration Manager Agent"
+	replAgentExeName     = "SIMM-Agent.exe"
+	replProtectedSDDL    = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
 func replAgentVersion() string { return appVersion }
@@ -92,7 +94,7 @@ func (replWindowsPlatform) ListDisks() ([]replDiskInfo, error) {
 	}
 	list := []replDiskInfo{}
 	for _, disk := range disks {
-		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, System: disk.System}
+		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, Model: disk.Model, Serial: disk.Serial, Removable: disk.Removable, Bus: disk.Bus, System: disk.System, Identity: disk.Identity}
 		for _, volume := range disk.Volumes {
 			info.Volumes = append(info.Volumes, replVolumeInfo{Name: volume.Name, Mounts: volume.Mounts, FileSystem: volume.FileSystem, Length: volume.Length, Kind: volume.Kind})
 		}
@@ -270,7 +272,30 @@ func (replWindowsPlatform) Shutdown(log func(string)) error {
 
 func replAddFirewallRule(port int) error {
 	_ = vmFirewall("delete", "rule", "name="+replFirewallRule) // only this agent's own rule
+	_ = vmFirewall("delete", "rule", "name="+replFindFirewallRule)
+	// Lets consoles find the agent (rule 202): one fixed UDP rule, removed
+	// with the agent. A failure only means it is not found automatically.
+	_ = vmFirewall("add", "rule", "name="+replFindFirewallRule, "dir=in", "action=allow", "protocol=UDP", "localport="+strconv.Itoa(agentFindPort), "profile=domain,private")
 	return vmFirewall("add", "rule", "name="+replFirewallRule, "dir=in", "action=allow", "protocol=TCP", "localport="+strconv.Itoa(port), "profile=any")
+}
+
+func init() {
+	replAgentDNSName = func() string {
+		if name, err := replComputerNameEx(windows.ComputerNameDnsFullyQualified); err == nil && name != "" {
+			return name
+		}
+		name, _ := os.Hostname()
+		return name
+	}
+}
+
+func replComputerNameEx(format uint32) (string, error) {
+	size := uint32(256)
+	buffer := make([]uint16, size)
+	if err := windows.GetComputerNameEx(format, &buffer[0], &size); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buffer[:size]), nil
 }
 
 // replAgentService is the Windows service handler.
@@ -345,6 +370,7 @@ func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(str
 	if _, statErr := os.Stat(filepath.Join(dir, replUninstallTag)); statErr == nil {
 		// The console is removing the agent: remove what it added here.
 		vmFirewall("delete", "rule", "name="+replFirewallRule)
+		vmFirewall("delete", "rule", "name="+replFindFirewallRule)
 		eventlog.Remove(replEventSource)
 	}
 	return err
@@ -356,9 +382,25 @@ func replInstallLocal(port int, out io.Writer) error {
 	if !isAdministrator() {
 		return errors.New("run the command from an administrator prompt")
 	}
-	self, err := os.Executable()
+	key, thumbprint, err := replInstallHere(port)
 	if err != nil {
 		return err
+	}
+	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
+	return nil
+}
+
+// replInstallHere installs this executable as the agent service on this
+// computer and returns the new agent key (shown once, only its hash is kept)
+// and the agent's certificate thumbprint. The window's one-click install and
+// --agent-install both use it (AGENTS rule 123).
+func replInstallHere(port int) (string, string, error) {
+	if !isAdministrator() {
+		return "", "", errors.New("administrator rights are needed")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return "", "", err
 	}
 	programFiles := os.Getenv("ProgramFiles")
 	if programFiles == "" {
@@ -366,32 +408,73 @@ func replInstallLocal(port int, out io.Writer) error {
 	}
 	folder := filepath.Join(programFiles, replAgentFolderName)
 	if err := os.MkdirAll(folder, 0755); err != nil {
-		return err
+		return "", "", err
 	}
 	target := filepath.Join(folder, replAgentExeName)
 	if !strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
+		replStopAgentService() // a running agent holds its program open
 		if err := replCopyFile(self, target); err != nil {
-			return fmt.Errorf("copying the agent: %w", err)
+			return "", "", fmt.Errorf("copying the agent: %w", err)
 		}
 	}
 	key := replNewAgentKey()
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
-		return err
+		return "", "", err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
-		return err
+	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(dir, replKeyHash(key)), Console: "local install"}); err != nil {
+		return "", "", err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if err := replCreateService(target); err != nil {
-		return err
+		return "", "", err
 	}
-	fmt.Fprintf(out, "The replication agent is installed and running on port %d.\n\nIn the console's Migration and replication tab, Replicate servers, add this server with:\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, vmNormalizeThumbprint(thumbprint))
-	return nil
+	return key, vmNormalizeThumbprint(thumbprint), nil
+}
+
+// replStopAgentService stops the agent service when it is installed, so its
+// program can be replaced. It changes nothing else.
+func replStopAgentService() {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return
+	}
+	defer service.Close()
+	service.Control(svc.Stop)
+	replServiceWait(service, svc.Stopped, time.Minute)
+}
+
+// replAgentHere says whether the agent service is installed and running on
+// this computer, and its port, for the window's "This server" card.
+func replAgentHere() map[string]any {
+	state := map[string]any{"installed": false, "running": false}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return state
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(replServiceName)
+	if err != nil {
+		return state
+	}
+	defer service.Close()
+	state["installed"] = true
+	if status, err := service.Query(); err == nil {
+		state["running"] = status.State == svc.Running
+	}
+	if config, err := loadReplAgentConfig(replAgentDataDir()); err == nil && config.Port > 0 {
+		state["port"] = config.Port
+	}
+	return state
 }
 
 func replCopyFile(from, to string) error {
@@ -556,6 +639,20 @@ func runReplAgentCommand(args []string) int {
 			return 1
 		}
 		return 0
+	case "--agent-pair":
+		// Gives the installed agent a new key for a console (rule 202). The
+		// service keeps running and reads the key on the next request.
+		if !isAdministrator() {
+			fmt.Fprintln(os.Stderr, "The agent was not paired: run the command from an administrator prompt.")
+			return 1
+		}
+		key, thumbprint, port, err := replPairAgent(replAgentDataDir(), "paired from a console")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "The agent was not paired:", err)
+			return 1
+		}
+		fmt.Printf("The replication agent on this server has a new key. Consoles that used the old key must pair it again.\n\n  Agent port:             %d\n  Agent key:              %s\n  Certificate thumbprint: %s\n\nThe key is shown only now; it is not saved on this server.\n", port, key, thumbprint)
+		return 0
 	case "--agent-uninstall":
 		manager, err := mgr.Connect()
 		if err != nil {
@@ -571,6 +668,6 @@ func runReplAgentCommand(args []string) int {
 		fmt.Println("The replication agent was removed. Its program folder can now be deleted.")
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-uninstall or --agent.")
+	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-uninstall or --agent.")
 	return 2
 }

@@ -47,10 +47,18 @@ type vmCopyState struct {
 	// PointAt is when the round that made the finished copy began (its
 	// snapshot), the same for every disk of the round: the recovery point
 	// the copy holds (vmpoints.go).
-	PointAt  time.Time `json:"pointAt,omitempty"`
-	Complete bool      `json:"complete"`
-	Verified bool      `json:"verified"`
-	Updated  time.Time `json:"updated"`
+	PointAt time.Time `json:"pointAt,omitempty"`
+	// Writer names the sender (a replication job's ID) whose rounds last
+	// wrote the copy through a receiver, so the receiver can trust its own
+	// record when that sender asks to compare again (vmReceiverTrustsRecord).
+	Writer string `json:"writer,omitempty"`
+	// Seed says the copy started from a restored copy already on this side
+	// (vmseed.go): its hashes are what that file holds, and the first round
+	// that opens it adopts its source and sends only chunks that differ.
+	Seed     *vmSeedOrigin `json:"seed,omitempty"`
+	Complete bool          `json:"complete"`
+	Verified bool          `json:"verified"`
+	Updated  time.Time     `json:"updated"`
 }
 
 type vmCopyProgress struct {
@@ -74,6 +82,24 @@ type vmCopyProgress struct {
 	VerifyBytes      int64     `json:"verifyBytes,omitempty"`
 	VerifyTotalBytes int64     `json:"verifyTotalBytes,omitempty"`
 	VerifyStarted    time.Time `json:"verifyStarted,omitempty"`
+	// WorkTotal is how many bytes of this pass hold data in use (the
+	// chunks it reads that overlap Work, or every chunk it reads when Work
+	// is nil), and WorkDone how many of those are done, so a progress bar
+	// of a large, mostly empty disk moves with the data, not its size.
+	WorkTotal int64 `json:"workTotal,omitempty"`
+	WorkDone  int64 `json:"workDone,omitempty"`
+	// Saved is how many chunks from the start of the disk the target had
+	// saved at the last checkpoint, so an interrupted pass can resume
+	// there (rule 213). It never counts a chunk the target may have lost.
+	Saved      int   `json:"saved,omitempty"`
+	SavedBytes int64 `json:"savedBytes,omitempty"`
+}
+
+// vmResumeFloor is a sink that can lose chunks it acknowledged (a receiver
+// that restarted before saving them): ResumeFloor is the lowest chunk it
+// may have lost in this pass, or -1.
+type vmResumeFloor interface {
+	ResumeFloor() int
 }
 
 // vmVerifyBytesOf is how many bytes of a copy of size bytes in chunks of
@@ -113,6 +139,9 @@ type vmCopyOptions struct {
 	// ZeroOutside says that, on a first pass with Ranges, everything outside
 	// the ranges is known to be unallocated (zero) on the source.
 	ZeroOutside bool
+	// Work, when set, names the areas that hold data in use; it only
+	// shapes WorkTotal and WorkDone in the progress, never what is read.
+	Work []vmCopyRange
 	// ChangeID is recorded when the pass completes.
 	ChangeID string
 	// Round is recorded when the pass completes (see vmCopyState.Round).
@@ -128,6 +157,9 @@ type vmCopyOptions struct {
 	Activity func(phase string)
 	// retryDelay is shortened by tests.
 	retryDelay time.Duration
+	// checkpointEvery is how often the target saves progress (5 seconds;
+	// shortened by tests).
+	checkpointEvery time.Duration
 }
 
 type vmCopyRange struct {
@@ -147,7 +179,7 @@ type vmCopyResult struct {
 func vmCopyStatePath(target string) string { return target + ".copy.json" }
 
 func loadVMCopyState(target string) (*vmCopyState, error) {
-	raw, err := os.ReadFile(vmCopyStatePath(target))
+	raw, err := vmReadRecordFile(vmCopyStatePath(target))
 	if err != nil {
 		return nil, err
 	}
@@ -168,11 +200,8 @@ func saveVMCopyState(state *vmCopyState) error {
 		return err
 	}
 	name := vmCopyStatePath(state.Target)
-	temporary := name + ".tmp"
-	if err := os.WriteFile(temporary, raw, 0600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, name)
+	vmRemoveStaleRecordTemps(name)
+	return vmReplaceRecord(name, raw)
 }
 
 // vmCopySink is where copied chunks go: a VHDX on this computer, or one on
@@ -331,6 +360,12 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	_, targetErr := os.Stat(target)
 	switch {
 	case targetErr == nil && stateErr == nil:
+		rehash := false
+		if vmIsSeedRecord(state) {
+			if rehash, err = vmSeedAdoptSource(state, source, size, chunkSize); err != nil {
+				return nil, false, err
+			}
+		}
 		if state.Size != size || state.ChunkSize != chunkSize {
 			return nil, false, fmt.Errorf("%s was copied from a %s disk; this source is %s. Choose a new target file", target, vmFormatBytes(state.Size), vmFormatBytes(size))
 		}
@@ -344,6 +379,18 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 		if disk.Size() != size {
 			disk.Close()
 			return nil, false, fmt.Errorf("%s does not match its copy record", target)
+		}
+		if rehash {
+			if err := vmRescanHashes(context.Background(), disk, state, nil); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
+		}
+		if state.Seed != nil && state.Passes == 0 {
+			if err := saveVMCopyState(state); err != nil {
+				disk.Close()
+				return nil, false, err
+			}
 		}
 		s.disk, s.state = disk, state
 		if err := s.startPoints(state); err != nil {
@@ -360,7 +407,7 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return nil, false, err
 	}
-	disk, err := createVHDX(target, size)
+	disk, err := createVHDXWithBlockSize(target, size, vhdxBlockSizeForChunk(chunkSize), false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -518,6 +565,24 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 		selected = vmCopySelected(state, options.Ranges)
 	}
+	work := selected
+	if options.Work != nil {
+		inWork := vmCopyInRanges(state, options.Work)
+		work = make([]bool, len(selected))
+		for index := range selected {
+			work[index] = selected[index] && inWork[index]
+		}
+	}
+	// Only a pass told what is in use reports it: without Work the total
+	// would be the whole disk, which the job row showed as "2.2 TB in use"
+	// for a disk with 250 GB of data (James, 2026-12-09).
+	if options.Work != nil {
+		for index, w := range work {
+			if w {
+				progress.WorkTotal += vmChunkLength(state, index)
+			}
+		}
+	}
 	lastSave := time.Now()
 	sentBase := int64(0)
 	counter, counts := sink.(vmSentCounter)
@@ -587,14 +652,28 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 		item.release()
 		progress.Done++
+		if work[index] {
+			progress.WorkDone += vmChunkLength(state, index)
+		}
 		if options.Activity != nil {
 			options.Activity("copying")
 		}
-		if time.Since(lastSave) > 5*time.Second {
+		every := options.checkpointEvery
+		if every <= 0 {
+			every = 5 * time.Second
+		}
+		if time.Since(lastSave) > every {
 			if err := sink.Checkpoint(state); err != nil {
 				return nil, err
 			}
 			lastSave = time.Now()
+			progress.Saved = progress.Done
+			if floor, ok := sink.(vmResumeFloor); ok {
+				if lost := floor.ResumeFloor(); lost >= 0 && lost < progress.Saved {
+					progress.Saved = lost
+				}
+			}
+			progress.SavedBytes = replPassOffset(progress.Saved, state.ChunkSize, state.Size)
 			report()
 		}
 	}

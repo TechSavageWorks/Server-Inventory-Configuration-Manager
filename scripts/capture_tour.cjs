@@ -28,7 +28,7 @@ function serve(){return new Promise(res=>{const types={'.html':'text/html','.js'
 
 // ---------- helpers used by the recipes ----------
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function tool(p,id){const disc=['server','environment','hosts','others','directory'];await p.keyboard.press(disc.includes(id)?'Alt+1':'Alt+5');if(id==='server'||id==='others'){await p.locator('#discoveryNav [data-tool="server"]').click();await p.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();}else{await p.locator('[data-tool="'+id+'"]').click();}await sleep(900);}
+async function tool(p,id){const disc=['server','environment','hosts','others','directory'];await p.keyboard.press(disc.includes(id)?'Alt+1':'Alt+5');if(id==='server'||id==='others'){await p.locator('#discoveryNav [data-tool="server"]').click();await p.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();}else if(id==='servers'||id==='plans'){await p.locator('#migrationNav [data-tool="servers"]').click();await p.locator('.tool-pane.active [data-plans-mode="'+id+'"]').click();}else{await p.locator('[data-tool="'+id+'"]').click();}await sleep(900);}
 async function tab(p,n){await p.keyboard.press('Alt+'+n);await sleep(700);}
 async function click(p,sel){await p.locator(sel).first().click();await sleep(700);}
 async function openVm(p,id){await p.locator('#vmInvTree li[data-inv-id="vm:'+id+'"] > .vm-inv-row').click();await sleep(700);}
@@ -84,7 +84,7 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
-R['replicate']={go:async p=>{await tool(p,'replicate');const f=p.locator('#rpSetupFold');if(await f.getAttribute('open')===null){await p.locator('#rpSetupFold > summary').click();await sleep(300);}}};
+R['replicate']={go:async p=>{await tool(p,'replicate');await sleep(300);}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};

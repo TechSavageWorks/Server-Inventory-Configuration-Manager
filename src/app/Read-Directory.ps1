@@ -36,6 +36,11 @@ param(
 # application. Compatible with Windows PowerShell 3.0 and later.
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1's type data for System.Array makes ConvertTo-Json
+# write a wrapped array as {"value":[...],"Count":n} instead of a list
+# (a client's gpos on 3.5.24). Removing it for this process only makes every
+# list come out as a list; nothing outside this process changes.
+try { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue } catch { }
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 
 function Write-Line { param([string]$Text) [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }

@@ -13,7 +13,7 @@ func dxFixRunner(t *testing.T, answer string) (*dxRunner, *dxFakeExec, string) {
 	t.Helper()
 	dir := t.TempDir()
 	exec := &dxFakeExec{answer: answer}
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, exec)
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, exec)
 	r.account = func() string { return `CORP\admin` }
 	id, err := r.Add(dxKindAD, "corp.example.com", "", "", "")
 	if err != nil {
@@ -23,6 +23,13 @@ func dxFixRunner(t *testing.T, answer string) (*dxRunner, *dxFakeExec, string) {
 		t.Fatal(err)
 	}
 	dxWaitState(t, r, id, "done")
+	// An apply reads the source again in the background, which writes into
+	// dir; wait for it before t.TempDir removes the folder.
+	t.Cleanup(func() {
+		for i := 0; i < 500 && (r.Busy() || r.FixBusy()); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	return r, exec, id
 }
 
@@ -117,8 +124,16 @@ func TestDirectoryFixPreviewApplyRecordAndUndo(t *testing.T) {
 	if err := r.FixApply(id, "undo:"+changes[0].ID, "corp.example.com"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 300; i++ {
-		if c := r.Changes(id); len(c) == 2 && !c[1].CanUndo && !c[1].UndoneAt.IsZero() {
+	// Wait for the original record (found by its ID, whatever the order) to be marked undone;
+	// a busy Windows runner can take seconds to write it.
+	for i := 0; i < 1000; i++ {
+		undone := false
+		for _, x := range r.Changes(id) {
+			if x.ID == changes[0].ID && !x.CanUndo && !x.UndoneAt.IsZero() {
+				undone = true
+			}
+		}
+		if undone && len(r.Changes(id)) == 2 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

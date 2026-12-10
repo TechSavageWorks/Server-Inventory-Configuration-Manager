@@ -31,6 +31,7 @@ const (
 	updateCheckInterval        = 5 * time.Minute
 	updateFocusInterval        = 2 * time.Minute
 	manualUpdateCooldown       = 30 * time.Second
+	updateParentExitWait       = 3 * time.Minute
 	maximumUpdateBytes   int64 = 64 * 1024 * 1024
 	binaryIdentityPrefix       = "SICM_BINARY_ID|Server-Inventory-Configuration-Manager|"
 )
@@ -1385,12 +1386,20 @@ func runUpdateHelper(args []string) int {
 			helperLog(logPath, "Previous app browser session closed")
 		}
 	}
-	deadline := time.Now().Add(45 * time.Second)
+	// The old copy saves its work and hands receiving to the service as it
+	// closes, which took longer than the earlier 45-second wait on a busy
+	// receiver (3.5.33 to 3.5.34: the update restarted the old version).
+	deadline := time.Now().Add(updateParentExitWait)
+	nextNote := time.Now().Add(30 * time.Second)
 	for parentPID > 0 && processStillRunning(parentPID) && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)
+		if time.Now().After(nextNote) {
+			helperLog(logPath, "Waiting for the previous copy (PID %d) to close", parentPID)
+			nextNote = time.Now().Add(30 * time.Second)
+		}
 	}
 	if parentPID > 0 && processStillRunning(parentPID) {
-		return fail(4, oldVersion, "", "Parent process did not exit before timeout.")
+		return fail(4, oldVersion, "", "The previous copy did not close within 3 minutes.")
 	}
 	// From here the old copy has exited, so every early return starts it
 	// again: the person is never left with no application.

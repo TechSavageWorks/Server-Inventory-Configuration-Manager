@@ -126,6 +126,11 @@ type asRow struct {
 	Rebalance *mbRebalanceRun `json:"rebalance,omitempty"`
 	// Plan name, for the Start on confirmation.
 	PlanName string `json:"planName,omitempty"`
+	// Failover is an agent job's failover monitoring when it needs to be
+	// seen (rmView.Short: server down, failing over, failed over), with
+	// FailoverWhy the whole sentence.
+	Failover    string `json:"failover,omitempty"`
+	FailoverWhy string `json:"failoverWhy,omitempty"`
 	// Live is a plan VM's running round with its phase (shutdown,
 	// snapshot, copy, verify, create), and Seeded whether a whole copy
 	// exists, so the row says the same step as the plan's own row.
@@ -147,10 +152,16 @@ type asRow struct {
 	// Phase is "verify" while the progress shown is a read-back of the new
 	// copies (a cutover's verify, or Verify copy), not a copy; BytesTotal
 	// is then the size being checked.
-	Phase      string    `json:"phase,omitempty"`
-	BytesTotal int64     `json:"bytesTotal,omitempty"`
-	LastSync   time.Time `json:"lastSync,omitempty"`
-	NextSync   time.Time `json:"nextSync,omitempty"`
+	Phase      string `json:"phase,omitempty"`
+	BytesTotal int64  `json:"bytesTotal,omitempty"`
+	// JobStatus is a replication job's own status (rounds, recovery point,
+	// each disk's progress and error), so the details pane shows the same
+	// figures as the job's own view in Replicate servers. It never holds a
+	// pairing code: the code is in the job's spec, which is not sent here.
+	JobStatus *replJobStatus `json:"jobStatus,omitempty"`
+	JobIdle   int64          `json:"jobIdle,omitempty"`
+	LastSync  time.Time      `json:"lastSync,omitempty"`
+	NextSync  time.Time      `json:"nextSync,omitempty"`
 	// LastRound says how a plan VM's last round read its disks (the
 	// method, what change tracking reported, and why it read more).
 	LastRound *asLastRound `json:"lastRound,omitempty"`
@@ -191,6 +202,11 @@ type asRow struct {
 	// can start from; EarlierPoints counts the older points kept beside it.
 	UsableAt      time.Time `json:"usableAt,omitempty"`
 	EarlierPoints int       `json:"earlierPoints,omitempty"`
+	// Group is the plan the row belongs to (a migration plan's VMs, or an
+	// agent job added to a migration or replication plan, plangroups.go);
+	// GroupName is its name. Empty for rows in no plan.
+	Group     string `json:"group,omitempty"`
+	GroupName string `json:"groupName,omitempty"`
 }
 
 type asSummary struct {
@@ -201,6 +217,9 @@ type asSummary struct {
 	// Customers is each customer's count and worst state (none when no row
 	// has a customer).
 	Customers []asCustomerSummary `json:"customers,omitempty"`
+	// Plans is every plan with its rows' count and worst state, in the
+	// order the Plans list groups them.
+	Plans []asPlanGroup `json:"plans"`
 }
 
 // asInput is everything the list is built from.
@@ -220,7 +239,12 @@ type asInput struct {
 	Tasks []asRow
 	// Customers are the customer and site labels (customers.go).
 	Customers customerTags
-	Now       time.Time
+	// Groups is which plan each agent job joined (plangroups.go).
+	Groups planGroupFile
+	// Monitors are the jobs' failover monitoring (repl_monitor.go), keyed
+	// agent|job.
+	Monitors map[string]rmView
+	Now      time.Time
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -298,12 +322,15 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			chunks += d.Chunks
 			done += d.Done
 			row.BytesRead += d.Read
+			row.BytesTotal += d.Size
 		}
 		row.Percent = 0
 		if chunks > 0 {
 			row.Percent = done * 100 / chunks
 		}
 	}
+	status := st
+	row.JobStatus, row.JobIdle = &status, job.IdleSeconds
 	limit := job.Spec.RPOMinutes
 	if limit <= 0 {
 		limit = 15
@@ -375,6 +402,12 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts
+	if m, ok := in.Monitors[rmKey(agent.ID, job.Spec.ID)]; ok && m.Short != "" {
+		row.Failover, row.FailoverWhy = m.Short, m.Summary
+		if m.Status.State == rmDown || m.Status.State == rmFailFailed {
+			row.Reason = m.Summary
+		}
+	}
 	return row
 }
 
@@ -738,6 +771,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
 	rows = append(rows, in.Tasks...)
+	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Wave != rows[j].Wave {
 			if rows[i].Wave == 0 || rows[j].Wave == 0 {
@@ -760,6 +794,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 	}
 	summary.Customers = asCustomerSummaries(rows)
+	summary.Plans = asApplyGroups(rows, in.Plans, in.Groups)
 	return rows, summary
 }
 
@@ -839,6 +874,10 @@ type asBulkRequest struct {
 	Template       asJobTemplate `json:"template"`
 	TestSwitch     string        `json:"testSwitch"`
 	Confirm        string        `json:"confirm"`
+	// Plan and Name are for the plan actions (joinplan, newplan,
+	// deleteplan): the plan's ID, and a new replication plan's name.
+	Plan string `json:"plan"`
+	Name string `json:"name"`
 }
 
 type asBulkResult struct {
@@ -897,7 +936,7 @@ type asRunner struct {
 
 // asActionLabels name each bulk action in results and refusals.
 var asActionLabels = map[string]string{
-	asActInstall: "Set up agents", asActCreateJob: "Create replication jobs", asActSync: "Sync now", asActPause: "Pause", asActResume: "Resume",
+	asActInstall: "Install agents", asActCreateJob: "Create replication jobs", asActSync: "Sync now", asActPause: "Pause", asActResume: "Resume",
 	asActTest: "Test failover", asActEndTest: "End test", asActWave: "Set wave", asActCutover: "Cut over", asActCancelCut: "Cancel scheduled cutover",
 	asActResumeCut: "Resume and cut over now",
 }

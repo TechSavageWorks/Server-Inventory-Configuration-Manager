@@ -291,8 +291,8 @@ window.TOUR_STEPS = [
    },
    {
     "name": "recorded-hosts",
-    "label": "Discovered devices",
-    "screen": "Discovery → Discovered devices",
+    "label": "Discovered systems",
+    "screen": "Discovery → Discovered systems",
     "pins": [
      [
       "#haTiles [data-ha-filter=\"removed\"]",
@@ -340,7 +340,7 @@ window.TOUR_STEPS = [
    "Open the vCenter's Utilization tab, then a cluster, a datastore and a VM, each with its own live figures.",
    "Read a Hyper-V host beside the vCenter and open its Utilization tab; click a tile to sort the VMs behind it.",
    "Read a cluster by its name or address: every node is listed with its own VMs, and the first figures show with a progress bar while the nodes are read side by side.",
-   "Open Discovered devices and press Removed: the host taken out of vCenter last week still shows its adapters and addresses.",
+   "Open Discovered systems and press Removed: the host taken out of vCenter last week still shows its adapters and addresses.",
    "Open Directory and Exchange: the domain, the Exchange organization and the Microsoft 365 tenant each list what needs attention, and their reports join the as-built report."
   ],
   "guard": [
@@ -500,7 +500,7 @@ window.TOUR_STEPS = [
      [
       "[data-nw-method]",
       "Ways that fit",
-      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; the others continue in their own tool."
+      "Only the ways that move these VMs to this target are listed. Migration plans is recommended and runs start to finish here; every other way also ends in a plan in Plans."
      ],
      [
       "#nwMarkSource",
@@ -555,7 +555,7 @@ window.TOUR_STEPS = [
   "guard": [
    "Review blocks Start until every check passes, each with its fix inline.",
    "VMware VMs with a virtual TPM need VDDK or \"copy at cutover\"; the wizard decides per VM and one plan mixes both.",
-   "Other sources and targets hand off with \"Continue in\" and list their steps, each naming the computer it runs on."
+   "Every source and target goes through What, Where, How, When and Review and ends in a plan in Plans."
   ]
  },
  {
@@ -592,8 +592,8 @@ window.TOUR_STEPS = [
       "Seeding progress, the status track (Copy, In sync, Tested, Cut over, Fixed up) and the next step."
      ],
      [
-      "#nwStep button@@Open in All servers",
-      "Open in All servers",
+      "#nwStep button@@Open in Plans",
+      "Open in Plans",
       "The same migration among every other job and server, for bulk actions."
      ],
      [
@@ -617,14 +617,14 @@ window.TOUR_STEPS = [
   "id": "plans",
   "group": "Plan and migrate",
   "title": "Migration plans and waves",
-  "where": "Migration and replication → Migration plans",
+  "where": "Migration and replication → Plans",
   "runs": "the Hyper-V host (or an admin computer for a remote host or cluster)",
   "lede": "Seed many VMs from a start time, keep them in sync every 5 to 1440 minutes, test any VM, then cut over now or on a schedule, wave by wave. SQL Server and domain controller VMs are copied in full at cutover and checked inside Windows before they count as fixed up; All plans lists every VM of every plan at once, plans are picked from one dropdown, and each row shows what runs now as a short step, a thin bar and its time left.",
   "shots": [
    {
     "name": "migration-plans",
     "label": "Plan",
-    "screen": "Migration and replication → Migration plans",
+    "screen": "Migration and replication → Plans",
     "pins": [
      [
       "#mpDetailSettings",
@@ -661,7 +661,7 @@ window.TOUR_STEPS = [
    {
     "name": "migration-plans-waves",
     "label": "Wave by wave",
-    "screen": "Migration and replication → Migration plans",
+    "screen": "Migration and replication → Plans",
     "pins": [
      [
       "#mpGoTitle",
@@ -889,14 +889,14 @@ window.TOUR_STEPS = [
       "Servers, not answering, jobs, up to date, behind, failing, paused, cut over and alerts."
      ],
      [
-      "#rpSetupFold",
+      "#rpAddServer",
       "Add a server",
-      "Folds away once agents are paired. Open the Windows or Linux instructions and run setup on the source server. Add the existing agent here with its key and certificate thumbprint. Remote installation is disabled."
+      "Opens in its own window:  agents already installed on this network, found and paired with one click; Pick servers from Active Directory or Discovery with installed agents marked; and Install agents through PowerShell remoting. Only source servers get the agent; the new machine runs a receiver."
      ],
      [
-      "#rpReceiverLink",
-      "Only sources get the agent",
-      "The new machine runs a receiver instead: on a Hyper-V host, or receiver media on HyperCore, Nutanix, Proxmox or a physical server."
+      "#rpHereOpen",
+      "Install on this server",
+      "Open the application on a source server and install its agent in one click. The key and thumbprint show once, with Copy buttons."
      ],
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",
@@ -1157,14 +1157,14 @@ window.TOUR_STEPS = [
   "id": "servers",
   "group": "Watch and recover",
   "title": "All jobs and servers",
-  "where": "Migration and replication → All jobs and servers",
+  "where": "Migration and replication → Plans",
   "runs": "your admin computer, or the Hyper-V host for plans and tests",
   "lede": "One list of every server and job, whatever moves it: agent replication, migration plans, Move VMs copies, conversions, restores and file share moves, plus VMs that nothing moves yet. Tick many and act at once, or right-click a row for its actions; times show in local 12-hour format (Help > Settings switches to 24-hour).",
   "shots": [
    {
     "name": "all-servers",
     "label": "List",
-    "screen": "Migration and replication → All jobs and servers",
+    "screen": "Migration and replication → Plans",
     "pins": [
      [
       "#asSummary",

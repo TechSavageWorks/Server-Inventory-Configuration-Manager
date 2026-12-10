@@ -121,9 +121,10 @@ on('/api/open',function(q){
   demoToast('In the real application this opens '+what+' on this computer.');}
  return ok();
 });
+on('/api/savetext',function(q){demoToast('In the real application Save as asks where to save '+(String(q.data.name||'')||'the log')+' and writes it there.');return ok({cancelled:true});});
 on('/api/vmlog',function(q){
  var vm=q.method==='GET'?(q.query.get('vm')||''):String(q.data.vm||'');
- if(q.method==='POST'){demoToast('In the real application Save as asks where to save '+(vm||'the VMware log')+' and writes it there.');return ok({cancelled:true});}
+ if(q.method==='POST'){demoToast('In the real application Save as asks where to save '+(vm||'the log')+' and writes it there.');return ok({cancelled:true});}
  var name=vm||'VMware',base='C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Logs\\';
  var lines=vm?['2026-11-27 21:10:04 Plan: '+vm+': Recorded '+vm+'\'s network settings from vCenter (1 adapter(s)).','2026-11-27 21:10:05 Plan: '+vm+': Taking the replication snapshot.','2026-11-27 21:10:06 Plan: '+vm+': Hard disk 1: reading through VDDK (nbdssl), only the blocks this round needs.','2026-11-27 21:10:31 Plan: '+vm+': Hard disk 1: changed copy finished, 1.2 GB read, 1.2 GB written.','2026-11-27 21:10:32 Plan: '+vm+': changed blocks through VDDK, 0.1 GB reported by change tracking, 1.2 GB read, 1.2 GB written in 26s.']:['2026-11-27 21:10:00 Plan: 3 VM(s) are due for a sync.','2026-11-27 21:10:32 Plan: APP01: changed blocks through VDDK, 1.2 GB read in 26s.'];
  var now=Date.now(),iso=function(min){return new Date(now-min*60000).toISOString();};
