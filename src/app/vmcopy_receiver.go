@@ -982,7 +982,10 @@ claim:
 				trustOwn = true
 			}
 			if body.Owner != "" && local.state != nil && (!body.Rescan || trustOwn || state.Passes == 0) {
-				local.state.Writer = body.Owner
+				if local.state.Writer != body.Owner {
+					local.state.Writer = body.Owner
+					_ = saveVMCopyState(local.state)
+				}
 			}
 		}
 	}
