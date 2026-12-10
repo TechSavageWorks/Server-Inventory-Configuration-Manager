@@ -32,7 +32,7 @@ var outputTidyPatterns = []struct {
 	{regexp.MustCompile(`(?i)^HyperV-Build_.+$`), "Build Hyper-V hosts run"},
 	{regexp.MustCompile(`(?i)^(Guest-Capture|BitLocker-Keys|Comparison|Receiver-Media|Replication)_\d{8}_\d{6}$`), "Migration output"},
 	{regexp.MustCompile(`(?i)^[A-Za-z0-9.\-]{1,63}_ServerInventory_\d{8}_\d{6}(_[0-9A-F]{8})?(\.zip|\.zip\.sha256\.txt)?$`), "Server collection package"},
-	{regexp.MustCompile(`(?i)^(Verification|Status-Reports|Support|VMware-Copies|Replica-Checks)$`), "Reports"},
+	{regexp.MustCompile(`(?i)^(Verification|Status-Reports|Discovery-Reports|Support|VMware-Copies|Replica-Checks)$`), "Reports"},
 }
 
 // outputTidyItem is one item found in an old folder.

@@ -14,6 +14,7 @@ func TestOutputTidyListsOnlyThisApplicationsOutput(t *testing.T) {
 		"Verification":                              true,
 		"Support":                                   true,
 		"Status-Reports":                            true,
+		"Discovery-Reports":                         true,
 		"BitLocker-Keys_20261201_101010":            true,
 		"SRV01_ServerInventory_20261201_101010":     true,
 		"SRV01_ServerInventory_20261201_101010.zip": true,
