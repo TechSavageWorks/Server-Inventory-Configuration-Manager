@@ -8467,7 +8467,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-rp-target="0"]').inputValue(),'APP01-disk0.vhdx');
   await f.page.locator('#rpJobSave').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');assert.equal(saved.body.local,true);assert.equal(saved.body.folder,'C:\\ClusterStorage\\Volume1\\Replicas');assert.equal(saved.body.spec.receiver.code,'');assert.equal(saved.body.spec.disks[0].target,'APP01-disk0.vhdx');
-  await f.page.locator('[data-rp-new="ag1"]').click();await f.page.locator('#rpTargetRemote').check();assert(await f.page.locator('#rpRecvAddress').isVisible());assert(await f.page.locator('#rpLocalBox').isHidden());
+  await f.page.locator('[data-rp-view="agents"]').click();await f.page.locator('[data-rp-new="ag1"]').click();await f.page.locator('#rpTargetRemote').check();assert(await f.page.locator('#rpRecvAddress').isVisible());assert(await f.page.locator('#rpLocalBox').isHidden());
   await f.page.locator('#rpRecvComputer').fill('newsrv');await f.page.locator('#rpRecvStart').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpRecvCode').value!=='',null,{timeout:10000});
   const rpush=f.replCalls.find(c=>c.action==='receiverpush');assert.equal(rpush.body.computer,'newsrv');assert.equal(rpush.body.folder,'','an empty folder lets the target pick Received');assert(!('password' in rpush.body)||!rpush.body.password,'the current sign-in sends no password');
@@ -8694,7 +8694,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    for(const target of ['#rpHosts','#rpPush','#rpSetup > summary','#rpAddAddress','#rpAdd','#rpAgents']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,(target==='#rpAdd'||target==='#rpPush')?28:12);}
    assert.deepEqual(await smallText(),[],label+' replication text below 10.5px');assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' replication overflow');
    assert(await f.page.locator('.rp-body').evaluate(e=>e.scrollWidth<=e.clientWidth+1),label+' replication panel overflow');
-   await goTool(f,'hvbuild');if(await f.page.locator('#hbGuideView').getAttribute('aria-pressed')==='false'){await f.page.locator('#hbGuideView').click();}await f.page.waitForSelector('#hbBlank');await f.page.locator('#hbBlank').scrollIntoViewIfNeeded();await inView('#hbBlank',24);
+   await f.page.locator('#rpSetupClose').click();await goTool(f,'hvbuild');if(await f.page.locator('#hbGuideView').getAttribute('aria-pressed')==='false'){await f.page.locator('#hbGuideView').click();}await f.page.waitForSelector('#hbBlank');await f.page.locator('#hbBlank').scrollIntoViewIfNeeded();await inView('#hbBlank',24);
    if(!await f.page.locator('#hbName').count()){await f.page.locator('#hbBlank').click();}
    await f.page.locator('#hbStorageKind').selectOption('iscsi');if(!await f.page.locator('#hbTestDisk').count()){await f.page.locator('#hbAddNode').click();}
    for(const target of ['#hbName','#hbAddNode','#hbAddSwitch','#hbStorageKind','#hbLoadBalance','#hbPortals','#hbTestDisk','#hbSave','#hbSteps']){await f.page.locator(target).scrollIntoViewIfNeeded();await inView(target,12);}
