@@ -894,6 +894,11 @@ window.TOUR_STEPS = [
       "Opens in its own window:  agents already installed on this network, found and paired with one click; Pick servers from Active Directory or Discovery with installed agents marked; and Install agents through PowerShell remoting. Only source servers get the agent; the new machine runs a receiver."
      ],
      [
+      "#rpHereOpen",
+      "Install on this server",
+      "Open the application on a source server and install its agent in one click. The key and thumbprint show once, with Copy buttons."
+     ],
+     [
       "#rpSummary [data-rp-filter=\"alerts\"]",
       "Alerts",
       "Open alerts show above the list: a recovery point older than its limit, three failed rounds in a row or a rolled-back cutover. Agents also write them to the Application event log."

@@ -77,6 +77,40 @@ func TestAgentPushAnswerIsParsed(t *testing.T) {
 	}
 }
 
+func TestUninstallReachesAServerAddedByAddressByItsName(t *testing.T) {
+	cases := []struct{ address, name, want string }{
+		{"172.16.2.20:44390", "PCRODBROCNEW", "PCRODBROCNEW"},
+		{"172.16.2.20:44390", "", "172.16.2.20"},
+		{"172.16.2.20:44390", "10.0.0.5", "172.16.2.20"},
+		{"app01.example.com:44390", "APP01", "app01.example.com"},
+		{"[2001:db8::5]:44390", "APP02", "APP02"},
+		{"172.16.2.20", "bad name!", "172.16.2.20"},
+	}
+	for _, c := range cases {
+		if got := replUninstallTarget(c.address, c.name); got != c.want {
+			t.Errorf("replUninstallTarget(%q, %q) = %q, want %q", c.address, c.name, got, c.want)
+		}
+	}
+}
+
+func TestUninstallFailuresAreExplainedWithAFix(t *testing.T) {
+	cases := map[string]string{
+		"Type the DNS name of 172.16.2.20 instead of its address":                                            "retry",
+		"hubtech is not an administrator on APP01. Removing the agent needs an administrator account there.": "account",
+		"Connecting to remote server APP01 failed: Access is denied.":                                        "account",
+		"WinRM cannot complete the operation":                                                                "retry",
+		"The agent was not removed: service still running":                                                   "retry",
+		"APP01 runs 32-bit Windows; the agent needs 64-bit Windows":                                          "forget",
+		"something new": "retry",
+	}
+	for text, fix := range cases {
+		advice := replUninstallExplain("APP01", text)
+		if advice.Fix != fix || advice.Say == "" || advice.Do == "" {
+			t.Errorf("%q: got %+v, want fix %q", text, advice, fix)
+		}
+	}
+}
+
 func TestPushedAgentRegistersByTheNameTheSessionReached(t *testing.T) {
 	if got := replRegisterHost(replAgentScriptReply{Reach: "SERVER.contoso.local"}, "SERVER"); got != "SERVER.contoso.local" {
 		t.Fatalf("got %q", got)

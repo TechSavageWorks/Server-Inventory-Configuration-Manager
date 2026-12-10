@@ -1,3 +1,11 @@
+## Install the agent on this server in one click; tooltip fix (unreleased, AGENTS rules 123 and 137)
+
+Replicate servers' **Install the agent on this server…** installs the agent where the application runs (administrator, name confirmed) and shows the server, thumbprint and key with Copy buttons; pasting that block into Add an existing agent fills all three fields. The setup commands wrap. Hover tooltips (`tcTitle`) are set only on cut-off text, never on a scrolling panel: 3.5.28 showed the whole Replicate servers panel as a tooltip over its fields. Checked by the workspace check "Install the agent on this server is one click". Not field-validated: the install on a real source server.
+
+## Uninstall agent works and shows its result (unreleased, AGENTS rule 123)
+
+Uninstall agent on a Replicate servers agent card opens its own window, removes the agent in the background through the same PowerShell remoting path as the push, by the agent's computer name when it was added by address, shows each step live and ends with a plain result or a plain error with Try again, Use a different account or Remove from list only. Tests: `TestUninstallReachesAServerAddedByAddressByItsName`, `TestUninstallFailuresAreExplainedWithAFix`, workspace check "Uninstall agent opens its own window". Not field-validated on a real server.
+
 ## Scoped VMware and Hyper-V discovery reports
 
 From any object in the VMware and Hyper-V Discovery tree, select **More > Write report…**. The root exports the whole connection, while branches and individual objects export scoped inventory and relevant relationships. The format dialog is shared with Directory and Exchange. The scoped export writes interactive HTML, Word, PDF and Excel through the existing report renderers. Each run has its own output folder under Discovery-Reports. Packaged Windows behavior has not been field-validated.
