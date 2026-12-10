@@ -1,3 +1,7 @@
+## Release preparation for 3.5.55
+
+Packages PR `#800` (`918917d1`, AGENTS rule 241: shadow-copy keepalives & stale-socket retry, streaming RFC 8259 whitespace keepalives on `snapopen`/`snaplinks`, fast iterative `FindFirstFileExW` Windows link scanning, honest `failed` state when open files or links miss on live passes, `vsRunningForAgent` auto-update guard, and early WinRM credential saving in `replPushOneModeAuth`) on top of `3.5.54`. Source versions (`appVersion`, `collectorVersion`, `$scriptVersion`) bumped to `3.5.55`, release notes added in `docs/release-notes/3.5.55.md`, and `docs/demo/index.html` plus all 32 feature tour screenshots refreshed for `3.5.55`. Field validation of the live `C:`/`D:` shadow-copy link scan and open-file sync on `PCRODBROCNEW` -> `PCRODBROCNEW-Target` remains pending once shipped.
+
 ## Release preparation for 3.5.54
 
 Packages PR `#796` (`d3d67b54`, AGENTS rule 240: hardened cross-store remembered agent/drive-copy sign-ins and passwordless direct paired-TLS agent updates for `3.5.54+` Windows service agents) on top of `3.5.53`. Source versions (`appVersion`, `collectorVersion`, `$scriptVersion`) bumped to `3.5.54`, release notes added in `docs/release-notes/3.5.54.md`, and `docs/demo/index.html` plus all 32 feature tour screenshots refreshed for `3.5.54`. Field validation of the live SCM 2-second direct-update restart on `PCRODBROCNEW` across Windows Server 2012–2025 remains pending once shipped.
