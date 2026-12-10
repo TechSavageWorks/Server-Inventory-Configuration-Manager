@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Target,
-    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'Pair')][string]$Mode,
     [string]$AgentPath = '',
+    [string]$ReceiverFolder = '',
     [ValidateRange(1024, 65535)][int]$Port = 44390,
     [Parameter(Mandatory = $true)][string]$AgentFolder,
     [Parameter(Mandatory = $true)][string]$AgentExe,
@@ -32,23 +33,43 @@ param(
 # never on a command line. An empty account uses this Windows account.
 # The agent key goes back only on the line starting @@AGENT@@, which the
 # application reads and never logs.
+# Receiver mode (AGENTS rule 200) sends the same program the same way and
+# runs its --receiver-service-install, which installs the disk receiver
+# service on that computer; its certificate thumbprint and pairing code go
+# back on the @@AGENT@@ line only.
 # Compatible with Windows PowerShell 3.0 and later.
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 
 # Kerberos only (AGENTS rule 185): an address signs in with NTLM, which
-# endpoint protection reports as pass the hash.
-function Get-KerberosRemoting([string]$Computer) {
+# endpoint protection reports as pass the hash. A console outside the domain
+# (a new server not joined yet) uses Kerberos too when a domain account is
+# typed, so it reaches a domain server without changing TrustedHosts.
+function Get-KerberosRemoting([string]$Computer, [string]$User) {
     $joined = $false
     try { $joined = [bool](Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
     $bare = $Computer.Trim().Trim('[', ']')
-    if (-not $joined -or $bare -eq 'localhost' -or $bare -eq $env:COMPUTERNAME) { return @{} }
+    if ($bare -eq 'localhost' -or $bare -eq $env:COMPUTERNAME) { return @{} }
+    $domainUser = ($User -match '^[^@\x5C]+\x5C[^@\x5C]+$') -or ($User -match '^[^@\x5C]+@[^@\x5C]+\.[^@\x5C]+$')
+    if (-not $joined -and -not $domainUser) { return @{} }
     $parsed = $null
     if ([System.Net.IPAddress]::TryParse($bare, [ref]$parsed)) {
         throw ('Type the DNS name of ' + $Computer + ' instead of its address: Windows signs in to an address with NTLM, which endpoint protection reports as lateral movement.')
     }
     return @{ Authentication = 'Kerberos' }
+}
+
+# Get-RemotingName gives Kerberos a full DNS name from a console outside the
+# domain: a short name with a user@domain account gets that domain.
+function Get-RemotingName([string]$Computer, [string]$User) {
+    $bare = $Computer.Trim()
+    if ($bare.Contains('.')) { return $bare }
+    $joined = $false
+    try { $joined = [bool](Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+    if ($joined) { return $bare }
+    if ($User -match '^[^@\x5C]+@([^@\x5C]+\.[^@\x5C]+)$') { return ($bare + '.' + $Matches[1]) }
+    return $bare
 }
 
 function Write-Line { param([string]$Text) [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }
@@ -69,7 +90,8 @@ function Get-Sha256([string]$Path) {
 
 if ($Target -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$') { Write-Line 'The server name is not valid.'; exit 3 }
 if ($AgentFolder -notmatch '^[A-Za-z0-9 ]{1,100}$' -or $AgentExe -notmatch '^[A-Za-z0-9.\-]{1,60}\.exe$') { Write-Line 'The agent names are not valid.'; exit 3 }
-if ($Mode -eq 'Install' -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
+if ($Mode -eq 'Receiver' -and $ReceiverFolder -and ($ReceiverFolder -notmatch '^[A-Za-z]:[\x5c][^\x00-\x1f<>"|?*]{1,240}$' -or $ReceiverFolder -match '\.\.')) { Write-Line 'The receiver folder is not valid.'; exit 3 }
+if (($Mode -eq 'Install' -or $Mode -eq 'Receiver') -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
 
 # Runs on the server: checks the account and makes the staging folder.
 $prepare = {
@@ -125,7 +147,7 @@ $append = {
 
 # Checks the copy, then runs the agent's own local setup on the server.
 $install = {
-    param([string]$Path, [string]$Hash, [string]$Signer, [int]$Port)
+    param([string]$Path, [string]$Hash, [string]$Signer, [string[]]$Arguments)
     $ErrorActionPreference = 'Stop'
     $stream = [IO.File]::OpenRead($Path)
     try { $found = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream))).Replace('-', '') }
@@ -140,7 +162,7 @@ $install = {
     $folder = Split-Path -Path $Path -Parent
     $out = Join-Path $folder 'setup-output.txt'
     $err = Join-Path $folder 'setup-errors.txt'
-    $process = Start-Process -FilePath $Path -ArgumentList @('--agent-install', '--port', [string]$Port) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $text = ''
     if (Test-Path -LiteralPath $out) { $text = [IO.File]::ReadAllText($out) }
     $errors = ''
@@ -223,18 +245,33 @@ try {
     }
     $credential = New-Credential $inputs.user $inputs.password
     $label = 'this Windows account'
-    if ($credential) { $label = $inputs.user }
+    $userName = ''
+    if ($credential) { $label = $inputs.user; $userName = [string]$inputs.user }
     $inputs = $null
 
+    $reach = Get-RemotingName $Target $userName
     Write-Log ($Target + ': connecting through PowerShell remoting as ' + $label + '.')
-    $sessionArguments = @{ ComputerName = $Target; ErrorAction = 'Stop' }
-    $kerberos = Get-KerberosRemoting $Target
+    $sessionArguments = @{ ComputerName = $reach; ErrorAction = 'Stop' }
+    $kerberos = Get-KerberosRemoting $reach $userName
     foreach ($key in $kerberos.Keys) { $sessionArguments[$key] = $kerberos[$key] }
     if ($credential) { $sessionArguments['Credential'] = $credential }
-    $session = New-PSSession @sessionArguments
+    try {
+        $session = New-PSSession @sessionArguments
+    } catch {
+        $why = $_.Exception.Message
+        $joinedHere = $false
+        try { $joinedHere = [bool](Get-WmiObject -Class Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+        if (-not $joinedHere -and -not $kerberos.ContainsKey('Authentication')) {
+            throw ('This computer is not in a domain, so Windows can reach ' + $Target + ' only with a domain account. Choose A different account and type it as name@your.domain (for example admin@contoso.local), then try again. Windows said: ' + $why)
+        }
+        if (-not $joinedHere -and -not $reach.Contains('.')) {
+            throw ('Type the full DNS name of ' + $Target + ' (for example ' + $Target + '.contoso.local), or type the account as name@your.domain: this computer is not in the domain, so Windows needs the full name to sign in. Windows said: ' + $why)
+        }
+        throw
+    }
 
     $runId = ''
-    if ($Mode -eq 'Install') { $runId = [guid]::NewGuid().ToString('N') }
+    if ($Mode -ne 'Uninstall') { $runId = [guid]::NewGuid().ToString('N') }
     $info = Invoke-Command -Session $session -ScriptBlock $prepare -ArgumentList @($runId, $AgentFolder, $AgentExe) -ErrorAction Stop
     $needs = 'Installing'
     if ($Mode -eq 'Uninstall') { $needs = 'Removing' }
@@ -251,7 +288,11 @@ try {
     }
 
     $found = $info.existing
-    if ($found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion)) {
+    # Pair only gives the installed agent a new key and never installs,
+    # stops or restarts it, so a round it runs carries on (the console's
+    # own key repair, AGENTS rule 209).
+    if ($Mode -eq 'Pair' -and -not ($found -and $found.present -and $found.running)) { throw ('No running agent was found on ' + $Target + ' to pair again.') }
+    if ($Mode -eq 'Pair' -or ($Mode -eq 'Install' -and $found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion))) {
         Write-Log ($Target + ': found the agent already installed (version ' + [string]$found.version + ', port ' + [int]$found.port + '); pairing it with this console without reinstalling.')
         $result = Invoke-Command -Session $session -ScriptBlock $pair -ArgumentList @($AgentFolder, $AgentExe, $run) -ErrorAction Stop
         if ([int]$result.exit -ne 0) {
@@ -268,7 +309,7 @@ try {
         $result = $null
         if (-not $agentKey -or -not $thumbprint) { throw 'The agent was paired but did not report its key and certificate thumbprint.' }
         Write-Log ($Target + ': the agent has a new key for this console. A console that used its old key must pair it again.')
-        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $agentPort; paired = $true; version = [string]$found.version }))
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $agentPort; paired = $true; version = [string]$found.version }))
         $agentKey = $null
         exit 0
     }
@@ -301,12 +342,36 @@ try {
     finally { $reader.Dispose() }
 
     Write-Log ($Target + ': checking the copy and running the agent''s setup on the server.')
-    $result = Invoke-Command -Session $session -ScriptBlock $install -ArgumentList @($remotePath, $hash, $signer, $Port) -ErrorAction Stop
+    $arguments = @('--agent-install', '--port', [string]$Port)
+    if ($Mode -eq 'Receiver') {
+        $arguments = @('--receiver-service-install', '--port', [string]$Port)
+        # Start-Process joins its arguments with spaces, so a folder with a
+        # space is quoted (the folder check above refuses quote characters).
+        if ($ReceiverFolder) { $arguments += @('--folder', ('"' + $ReceiverFolder + '"')) }
+    }
+    $result = Invoke-Command -Session $session -ScriptBlock $install -ArgumentList @($remotePath, $hash, $signer, $arguments) -ErrorAction Stop
     $text = [string]$result.text
     if ([int]$result.exit -ne 0) {
         $why = ([string]$result.errors).Trim()
         if (-not $why) { $why = 'setup ended with exit code ' + [int]$result.exit }
+        if ($Mode -eq 'Receiver') { throw ('The receiver was not started: ' + $why) }
         throw ('The agent was not installed: ' + $why)
+    }
+    if ($Mode -eq 'Receiver') {
+        $reply = @{ ok = $true; computer = [string]$info.computer; addresses = @() }
+        foreach ($row in ($text -split "`r?`n")) {
+            if ($row -match '^\s*Certificate thumbprint:\s*(\S+)\s*$') { $reply.thumbprint = $Matches[1] }
+            elseif ($row -match '^\s*Pairing code:\s*(\S+)\s*$') { $reply.code = $Matches[1] }
+            elseif ($row -match '^\s*Port:\s*(\d+)\s*$') { $reply.port = [int]$Matches[1] }
+            elseif ($row -match '^\s*Folder:\s*(.+?)\s*$') { $reply.folder = $Matches[1] }
+            elseif ($row -match '^\s*Address:\s*(\S+)\s*$') { $reply.addresses += $Matches[1] }
+        }
+        $text = $null
+        if (-not $reply.thumbprint -or -not $reply.code) { throw 'The receiver started but did not report its certificate and pairing code.' }
+        Write-Log ($Target + ': the receiver service is installed and running.')
+        Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject $reply))
+        $reply = $null
+        exit 0
     }
     $agentKey = ''
     $thumbprint = ''
@@ -317,7 +382,7 @@ try {
     $text = $null
     if (-not $agentKey -or -not $thumbprint) { throw 'The agent setup finished but did not report its key and certificate thumbprint.' }
     Write-Log ($Target + ': the agent service is installed and running.')
-    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; port = $Port }))
+    Write-Line ('@@AGENT@@' + (ConvertTo-Json -Compress -InputObject @{ ok = $true; key = $agentKey; thumbprint = $thumbprint; computer = [string]$info.computer; reach = [string]$reach; port = $Port }))
     $agentKey = $null
 }
 catch {

@@ -22,12 +22,12 @@ func TestAgentPushUsesOnlyPowerShellRemoting(t *testing.T) {
 			t.Errorf("Install-ReplicationAgent.ps1 uses %q", banned)
 		}
 	}
-	for _, needed := range []string{"New-PSSession", "Invoke-Command", "Get-KerberosRemoting", "Get-AuthenticodeSignature", "SHA256", "--agent-install", "--agent-uninstall", "Remove-PSSession"} {
+	for _, needed := range []string{"New-PSSession", "Invoke-Command", "Get-KerberosRemoting", "Get-AuthenticodeSignature", "SHA256", "--agent-install", "--agent-uninstall", "--receiver-service-install", "Remove-PSSession"} {
 		if !strings.Contains(code, needed) {
 			t.Errorf("Install-ReplicationAgent.ps1 lacks %q", needed)
 		}
 	}
-	for _, file := range []string{"repl_console_windows.go", "repl_agent_push.go"} {
+	for _, file := range []string{"repl_console_windows.go", "repl_agent_push.go", "repl_receiver_push_windows.go", "vmreceiver_install_windows.go"} {
 		source, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -65,6 +65,13 @@ func TestAgentPushAnswerIsParsed(t *testing.T) {
 	if _, err := replParseAgentAnswer(`{"ok":true,"removed":true}`); err != nil {
 		t.Fatalf("uninstall answer: %v", err)
 	}
+	reply, err = replParseAgentAnswer(`{"ok":true,"thumbprint":"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB","code":"K7QMZ-2RT4X-9WBNP-H3VDA","computer":"NEWSRV","port":44380,"folder":"C:\\Received","addresses":["192.0.2.60"]}`)
+	if err != nil || reply.Computer != "NEWSRV" || reply.Port != 44380 || reply.Folder != `C:\Received` || len(reply.Addresses) != 1 {
+		t.Fatalf("receiver answer: %+v %v", reply, err)
+	}
+	if _, err := replParseAgentAnswer(`{"ok":true,"thumbprint":"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB","code":"SHORT"}`); err == nil {
+		t.Fatal("a short pairing code was accepted")
+	}
 	if _, err := replParseAgentAnswer("not json"); err == nil {
 		t.Fatal("garbage accepted")
 	}
@@ -101,5 +108,17 @@ func TestUninstallFailuresAreExplainedWithAFix(t *testing.T) {
 		if advice.Fix != fix || advice.Say == "" || advice.Do == "" {
 			t.Errorf("%q: got %+v, want fix %q", text, advice, fix)
 		}
+	}
+}
+
+func TestPushedAgentRegistersByTheNameTheSessionReached(t *testing.T) {
+	if got := replRegisterHost(replAgentScriptReply{Reach: "SERVER.contoso.local"}, "SERVER"); got != "SERVER.contoso.local" {
+		t.Fatalf("got %q", got)
+	}
+	if got := replRegisterHost(replAgentScriptReply{}, "SERVER"); got != "SERVER" {
+		t.Fatalf("got %q", got)
+	}
+	if got := replRegisterHost(replAgentScriptReply{Reach: "bad name"}, "SERVER"); got != "SERVER" {
+		t.Fatalf("got %q", got)
 	}
 }

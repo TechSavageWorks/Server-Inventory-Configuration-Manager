@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.29"
-	collectorVersion   = "3.5.29"
+	appVersion         = "3.5.48"
+	collectorVersion   = "3.5.48"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -286,7 +286,9 @@ type application struct {
 	closing              bool
 	token                string
 	// cliToken lets the command line (cli.go) reach only cliPaths.
-	cliToken                string
+	cliToken string
+	// rest is the REST API (restapi_windows.go, rule 227).
+	rest                    *restRuntime
 	computerName            string
 	signedInAccount         string
 	admin                   bool
@@ -306,6 +308,7 @@ type application struct {
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
 	webViewSetupRunning     bool
+	elevationPending        bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -319,9 +322,12 @@ type application struct {
 	serverMove              smRuntime
 	migrate                 migrateRuntime
 	vmware                  vmwareRuntime
-	convert                 convertRuntime
-	convertSend             convertSendRuntime
-	hvRemote                hvRemoteRuntime
+	// kvm holds the accounts of Proxmox VE, KVM, Nutanix and HyperCore
+	// sources read in Discovery, in memory only (kvmsource.go).
+	kvm         kvmSessions
+	convert     convertRuntime
+	convertSend convertSendRuntime
+	hvRemote    hvRemoteRuntime
 	// hvAuto is what connecting plans' Hyper-V hosts again by themselves
 	// did, per host (lower case); hvRemoteLast keeps each host's last
 	// account name (hvremote_auto.go).
@@ -348,9 +354,12 @@ type application struct {
 	// guestAuto is the guest administrator account for the automatic
 	// fix-up after a cutover (guest_autofix_windows.go), typed once and kept
 	// in memory only, until Forget or exit; fixups is each VM's result.
-	guestAuto  guestAutoAccount
-	fixups     guestFixBoard
-	roleChecks rcBoard
+	guestAuto     guestAutoAccount
+	fixups        guestFixBoard
+	roleChecks    rcBoard
+	replicaChecks *rckRunner
+	// bootRuns are the migration plans' boot order runs (bootorder.go).
+	bootRuns *boStore
 	// kicks lets Check now end a waiting loop's sleep (waitkick.go).
 	kicks waitKicks
 	// linuxFix is the Linux guest fix-up over SSH (linux_fixup_windows.go);
@@ -365,6 +374,9 @@ type application struct {
 	// sqlmig is Move SQL databases (sqlmig_windows.go); its passwords stay
 	// in memory only.
 	sqlmig sqlRuntime
+	// fileJobs is files-and-folders replication (filejobs_windows.go); its
+	// passwords stay in memory unless remembered sign-ins are on.
+	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
 	dcmig     dcRuntime
@@ -373,6 +385,7 @@ type application struct {
 	transfers *vmTransferBoard
 	repl      replRuntime
 	boothere  bhState
+	reverse   rvRuntime
 	volsync   vsState
 	livecut   lcRunner
 	servers   asRuntime
@@ -1729,6 +1742,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -1767,6 +1784,10 @@ func (a *application) handleStart(response http.ResponseWriter, request *http.Re
 	zipPath := filepath.Join(options.OutputRoot, packageName+".zip")
 	launcherLogPath := filepath.Join(options.OutputRoot, packageName+"_GUI-Launcher.log")
 
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before collecting."})
+		return
+	}
 	a.mu.Lock()
 	if a.state.Running || a.installing {
 		a.mu.Unlock()
@@ -2140,8 +2161,14 @@ func (a *application) closeRefusal() string {
 	if a.sqlBusy() {
 		return "The application cannot close while a SQL Server cutover, test or rollback runs. Wait for it to finish."
 	}
+	if a.fileJobsBusy() {
+		return "The application cannot close while a file server failover or its undo runs. Wait for it to finish."
+	}
 	if a.directoryFixBusy() {
 		return "The application cannot close while a change to Active Directory or Exchange runs. Wait for it to finish."
+	}
+	if a.rvMediaBusy() {
+		return "The application cannot close while it writes failback media. Wait a moment for it to finish."
 	}
 	if a.dcBusy() {
 		return "The application cannot close while a domain controller step runs (promotion, role moves, demotion or a roll back). Wait for it to finish."
@@ -2166,6 +2193,9 @@ func (a *application) closeRefusal() string {
 	}
 	if failing {
 		return "The application cannot close while it creates or removes a VM started from replicated copies. Wait a moment for it to finish."
+	}
+	if a.bhBusy() {
+		return "The application cannot close while switching this computer to or from a copy. Wait for it to finish."
 	}
 	return ""
 }
@@ -2470,6 +2500,7 @@ func (a *application) stopServer() {
 		a.mu.Unlock()
 		// A restore is never cut off part way through an item. If the window
 		// closes during one, ask it to stop after the current item and wait.
+		a.stopRestListener()
 		a.stopRestoreAndWait()
 		a.stopMigrateAndWait()
 		a.consoleMgr().closeAll()
@@ -2516,6 +2547,11 @@ func (a *application) idleMonitor() {
 			// Asking about, downloading or installing the WebView2 Runtime can
 			// take many minutes before any interface exists.
 			if a.webViewSetupRunning {
+				idleFor = 0
+			}
+			// Windows' administrator prompt can stay open as long as the
+			// person likes; answering No must leave this window working.
+			if a.elevationPending {
 				idleFor = 0
 			}
 			// Until the interface has painted once, a slow browser or a first
@@ -2632,6 +2668,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/open-inventory", a.handleVMwareOpenInventory)
 	mux.HandleFunc("/api/vmware/sources", a.handleVMwareSources)
 	mux.HandleFunc("/api/vmware/hyperv", a.handleVMwareHyperV)
+	mux.HandleFunc("/api/vmware/kvmsource", a.handleKVMSource)
 	mux.HandleFunc("/api/hvperf", a.handleHVPerf)
 	mux.HandleFunc("/api/backups", a.handleBackups)
 	mux.HandleFunc("/api/alerts", a.handleAlerts)
@@ -2647,7 +2684,9 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/move", a.handleVMwareMove)
 	mux.HandleFunc("/api/plans", a.handlePlans)
 	mux.HandleFunc("/api/rolecheck", a.handleRoleChecks)
+	mux.HandleFunc("/api/replicachecks", a.handleReplicaChecks)
 	mux.HandleFunc("/api/cutover", a.handleCutoverActions)
+	mux.HandleFunc("/api/reip", a.handleReIPRules)
 	mux.HandleFunc("/api/plans/dryrun", a.handleDryRun)
 	mux.HandleFunc("/api/servers", a.handleServers)
 	mux.HandleFunc("/api/customers", a.handleCustomers)
@@ -2657,8 +2696,12 @@ func (a *application) serve(listener net.Listener) error {
 	go a.volSyncScheduler()
 	go a.startBackups()
 	go a.startAlerts()
+	go a.startReplicaChecks()
+	go a.startJobDNSWatch()
 	go a.remoteDiscoveryRunner()
 	go a.startSQL()
+	go a.startFileJobs()
+	mux.HandleFunc("/api/filejobs", a.handleFileJobs)
 	mux.HandleFunc("/api/sql/", a.handleSQL)
 	go a.startDCMig()
 	mux.HandleFunc("/api/dc/", a.handleDC)
@@ -2684,12 +2727,19 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
+	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
+	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
+	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
+	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
+	mux.HandleFunc("/api/netuse", a.handleNetUse)
 	mux.HandleFunc("/api/repl/targettest", a.handleReplTargetTest)
 	mux.HandleFunc("/api/repl/runbook", a.handleReplRunbook)
 	mux.HandleFunc("/api/repl/local", a.handleReplLocal)
@@ -2723,6 +2773,11 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/reset", a.handleReset)
 	mux.HandleFunc("/api/shutdown", a.handleShutdown)
 	mux.HandleFunc("/api/restart-admin", a.handleRestartAdmin)
+	mux.HandleFunc("/api/automation", a.handleAutomation)
+	mux.HandleFunc(restPrefix, a.handleRestAPI)
+	mux.HandleFunc(restPrefix+"/", a.handleRestAPI)
+	a.restRT().mux = mux
+	go a.startRestListener()
 
 	a.server = &http.Server{
 		Handler:           mux,
@@ -2743,6 +2798,12 @@ func (a *application) serve(listener net.Listener) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--swap-system" {
+		os.Exit(runSwapSystem(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--permanent-system" {
+		os.Exit(runPermanentSystem(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--update-helper" {
 		os.Exit(runUpdateHelper(os.Args[2:]))
 	}

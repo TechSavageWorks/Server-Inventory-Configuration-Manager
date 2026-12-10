@@ -29,9 +29,18 @@ type replAgentScriptReply struct {
 	Removed    bool   `json:"removed"`
 	// Port, Paired and Version describe an agent that was already installed
 	// and only got a new key (rule 202); Port is the port it listens on.
-	Port    int    `json:"port"`
+	Port int `json:"port"`
+	// Reach is the name the session reached the server by: the typed name,
+	// or that name completed with the account's domain (rule 202), so
+	// registration uses a name this console can resolve.
+	Reach   string `json:"reach"`
 	Paired  bool   `json:"paired"`
 	Version string `json:"version"`
+	// A receiver started by Receiver mode (rule 200). Code is its pairing
+	// code; it is never logged.
+	Code      string   `json:"code"`
+	Folder    string   `json:"folder"`
+	Addresses []string `json:"addresses"`
 }
 
 // replAgentScriptArguments builds the PowerShell command line. It never
@@ -53,6 +62,12 @@ func replParseAgentAnswer(text string) (replAgentScriptReply, error) {
 			reply.Error = "the setup failed without saying why"
 		}
 		return reply, errors.New(strings.TrimRight(reply.Error, ". "))
+	}
+	if reply.Code != "" {
+		if vmNormalizeThumbprint(reply.Thumbprint) == "" || len(vmNormalizePairingCode(reply.Code)) != 20 {
+			return reply, errors.New("the receiver did not report a valid certificate thumbprint and pairing code")
+		}
+		return reply, nil
 	}
 	if reply.Key != "" || reply.Thumbprint != "" {
 		if reply.Key == "" || vmNormalizeThumbprint(reply.Thumbprint) == "" {
@@ -143,4 +158,14 @@ func replRegisterPort(reply replAgentScriptReply, asked int) int {
 		return reply.Port
 	}
 	return asked
+}
+
+// replRegisterHost is the name to add a pushed agent by: the name the push
+// reached it by when the script completed a short name, else the typed one.
+func replRegisterHost(reply replAgentScriptReply, typed string) string {
+	reach := strings.TrimSpace(reply.Reach)
+	if reach == "" || strings.Trim(reach, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != "" {
+		return typed
+	}
+	return reach
 }

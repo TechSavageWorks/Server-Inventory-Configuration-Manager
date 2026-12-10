@@ -122,7 +122,14 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 	// A Hyper-V VM is copied through checkpoints on its host, with this
 	// computer's account; a VMware VM needs the live vSphere session.
 	hyperVSource := target != nil && target.Source == vmSourceHyperV && strings.EqualFold(inventory.ServerType, hypervServerType)
-	if inventory == nil || (!hyperVSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
+	// A Proxmox VE or KVM VM is copied over SSH with the account Discovery
+	// holds for its host (kvmsource.go).
+	kvmSource := target != nil && kvmPlatformSource(target.Source) && a.kvm.Get(inventory.Server) != nil
+	if target != nil && kvmPlatformSource(target.Source) && !kvmAgentlessVM(*target) {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": target.Name + " is on HyperCore read without an export share: read the cluster again in Discovery with Export share filled in, or move it with the agent inside the VM (Replicate servers)."})
+		return
+	}
+	if inventory == nil || (!hyperVSource && !kvmSource && (password == "" || !strings.EqualFold(inventory.Server, server))) {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Sign in to vCenter, ESXi or a Hyper-V host in Discovery first. A saved read opened from a folder cannot copy disks."})
 		return
 	}

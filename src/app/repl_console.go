@@ -87,6 +87,67 @@ type replConsole struct {
 	unseal    func([]byte) ([]byte, error)
 	newClient func(record *replAgentRecord) (replAgentAPI, error)
 	refreshMu sync.Mutex
+	// liveSaved is when the last known jobs were written to disk, so a
+	// restart or an update still shows each agent's jobs (3.5.37 showed
+	// "No replication jobs yet" after an update while the agent turned the
+	// console away and its round kept copying).
+	liveSaved time.Time
+	// seen keeps each job's copied disk identities and cutover time as this
+	// console saw them (rule 224), by agent and job ID.
+	seen map[string]*replSeenJob
+}
+
+// replLiveCachePath is where the last known jobs of each agent are kept,
+// beside agents.json. It holds what the agents reported, never a key.
+func replLiveCachePath(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path)) + "-live.json"
+}
+
+// loadLiveCache fills c.live with the last known jobs, marked as not
+// answering until the first poll, for agents that have no entry yet.
+func (c *replConsole) loadLiveCache() {
+	raw, err := vmReadRecordFile(replLiveCachePath(c.path))
+	if err != nil {
+		return
+	}
+	var saved map[string]*replAgentLive
+	if json.Unmarshal(raw, &saved) != nil {
+		return
+	}
+	for _, record := range c.agents {
+		cached := saved[record.ID]
+		if cached == nil {
+			continue
+		}
+		if existing := c.live[record.ID]; existing != nil {
+			existing.Jobs, existing.Alerts, existing.Version, existing.Computer, existing.Platform = cached.Jobs, cached.Alerts, cached.Version, cached.Computer, cached.Platform
+			continue
+		}
+		cached.Reachable = false
+		cached.Error = "Not checked since this application started; showing the last known jobs."
+		c.live[record.ID] = cached
+	}
+}
+
+// saveLiveCacheLocked writes the last known jobs at most every 30 seconds.
+// Caller holds c.mu.
+func (c *replConsole) saveLiveCacheLocked(force bool) {
+	if !force && time.Since(c.liveSaved) < 30*time.Second {
+		return
+	}
+	keep := map[string]*replAgentLive{}
+	for _, record := range c.agents {
+		if live := c.live[record.ID]; live != nil && len(live.Jobs) > 0 {
+			keep[record.ID] = live
+		}
+	}
+	raw, err := json.Marshal(keep)
+	if err != nil {
+		return
+	}
+	if vmReplaceRecord(replLiveCachePath(c.path), raw) == nil {
+		c.liveSaved = time.Now()
+	}
 }
 
 // replAgentAPI is what the console calls on an agent (a fake in tests).
@@ -106,6 +167,7 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 	c.newClient = func(record *replAgentRecord) (replAgentAPI, error) {
 		return newReplAgentClient(record.Address, record.Thumbprint, record.key)
 	}
+	c.loadSeen()
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return c, nil
@@ -134,7 +196,48 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 		}
 		c.agents = append(c.agents, record)
 	}
+	c.loadLiveCache()
 	return c, nil
+}
+
+func (c *replConsole) loadSeen() {
+	c.seen = map[string]*replSeenJob{}
+	raw, err := vmReadRecordFile(replSeenPath(c.path))
+	if err != nil {
+		return
+	}
+	_ = json.Unmarshal(raw, &c.seen)
+	if c.seen == nil {
+		c.seen = map[string]*replSeenJob{}
+	}
+}
+
+// Seen returns this console's record of a job from before a failover.
+func (c *replConsole) Seen(agent, job string) replSeenJob {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if record := c.seen[agent+"|"+job]; record != nil {
+		copy := *record
+		copy.Identities = map[string]string{}
+		for k, v := range record.Identities {
+			copy.Identities[k] = v
+		}
+		return copy
+	}
+	return replSeenJob{}
+}
+
+// Caller holds c.mu.
+func (c *replConsole) noteSeenLocked(agent string, jobs []replJobView) {
+	if c.seen == nil {
+		c.seen = map[string]*replSeenJob{}
+	}
+	if !replNoteSeen(c.seen, agent, jobs) {
+		return
+	}
+	if raw, err := json.Marshal(c.seen); err == nil {
+		_ = vmReplaceRecord(replSeenPath(c.path), raw)
+	}
 }
 
 // Caller holds c.mu.
@@ -208,12 +311,29 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 		return nil, fmt.Errorf("the agent key could not be protected: %w", err)
 	}
 	record.SealedKey = base64.StdEncoding.EncodeToString(sealed)
+	// A record with the same computer name counts as this agent only when its
+	// address and the new one reach the same computer (looked up outside the
+	// lock), because customers' servers often share short names (DC01).
+	c.mu.Lock()
+	var named []*replAgentRecord
+	for _, existing := range c.agents {
+		if replSameAgentComputer(existing, record) {
+			named = append(named, existing)
+		}
+	}
+	c.mu.Unlock()
+	same := map[string]bool{}
+	for _, existing := range named {
+		if replSameAgentHost(ctx, existing.Address, address, replLookupHost) {
+			same[existing.ID] = true
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, existing := range c.agents {
 		// The same agent found again under another name (its DNS name after
 		// a short name, rule 202) keeps its record and jobs.
-		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint {
+		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || same[existing.ID] {
 			record.ID = existing.ID
 			c.agents[i] = record
 			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
@@ -223,6 +343,58 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 	c.agents = append(c.agents, record)
 	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
 	return record, c.saveLocked()
+}
+
+// replSameAgentComputer is true when a record and a newly paired agent are the
+// same computer: one name, one platform. A server paired again by its DNS name
+// after being added by address, or answering with a new certificate, keeps its
+// record and jobs instead of being listed twice.
+func replSameAgentComputer(existing, added *replAgentRecord) bool {
+	a, b := strings.TrimSpace(existing.Name), strings.TrimSpace(added.Name)
+	if a == "" || b == "" || strings.EqualFold(a, existing.Address) || strings.EqualFold(b, added.Address) {
+		return false
+	}
+	return strings.EqualFold(a, b) && strings.EqualFold(existing.OS, added.OS)
+}
+
+// replLookupHost resolves a host name; tests replace it.
+var replLookupHost = func(ctx context.Context, host string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return net.DefaultResolver.LookupHost(ctx, host)
+}
+
+// replSameAgentHost is true when two agent addresses ("host:port") reach a
+// common IP address. A name alone never proves two records are one computer.
+func replSameAgentHost(ctx context.Context, a, b string, lookup func(context.Context, string) ([]string, error)) bool {
+	ips := func(addr string) map[string]bool {
+		host := addr
+		if h, _, err := net.SplitHostPort(addr); err == nil {
+			host = h
+		}
+		out := map[string]bool{}
+		if ip := net.ParseIP(host); ip != nil {
+			out[ip.String()] = true
+			return out
+		}
+		list, err := lookup(ctx, host)
+		if err != nil {
+			return out
+		}
+		for _, v := range list {
+			if ip := net.ParseIP(v); ip != nil {
+				out[ip.String()] = true
+			}
+		}
+		return out
+	}
+	left := ips(a)
+	for ip := range ips(b) {
+		if left[ip] {
+			return true
+		}
+	}
+	return false
 }
 
 // Forget removes an agent from the console only.
@@ -338,6 +510,10 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 	}
 	c.mu.Lock()
 	c.live[id] = live
+	if live.Reachable {
+		c.noteSeenLocked(id, live.Jobs)
+		c.saveLiveCacheLocked(false)
+	}
 	c.mu.Unlock()
 }
 
@@ -355,6 +531,14 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		if row.Live.Jobs == nil {
 			row.Live.Jobs = []replJobView{}
 		}
+		jobs := make([]replJobView, len(row.Live.Jobs))
+		copy(jobs, row.Live.Jobs)
+		for i := range jobs {
+			if seen := c.seen[record.ID+"|"+jobs[i].Spec.ID]; seen != nil && jobs[i].Status.CutoverAt.IsZero() && !seen.CutoverAt.IsZero() {
+				jobs[i].FailedOverAt = seen.CutoverAt
+			}
+		}
+		row.Live.Jobs = jobs
 		if row.Live.Alerts == nil {
 			row.Live.Alerts = []replAlert{}
 		}
@@ -416,6 +600,32 @@ func (c *replConsole) Live(id string) (reachable, ok bool) {
 		return live.Reachable, true
 	}
 	return false, false
+}
+
+// AgentOfJob is the agent that reports a job with this ID now, so a
+// record tied to the job finds it again when the agent's record was
+// replaced (paired again, or added again after an update).
+func (c *replConsole) AgentOfJob(job string) (string, bool) {
+	if job == "" {
+		return "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	found := ""
+	for id, live := range c.live {
+		if live == nil {
+			continue
+		}
+		for _, j := range live.Jobs {
+			if j.Spec.ID == job {
+				if found != "" && found != id {
+					return "", false
+				}
+				found = id
+			}
+		}
+	}
+	return found, found != ""
 }
 
 // KnownThumbprints lists the certificate thumbprints of the agents this

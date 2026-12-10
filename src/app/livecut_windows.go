@@ -29,6 +29,11 @@ type lcWindowsOps struct {
 	plan   *vsPlan
 }
 
+// DNS changes the job's DNS records at the cutover (rule 223).
+func (o *lcWindowsOps) DNS() (string, string) {
+	return o.a.jdAtCutover(o.agent, o.job, "")
+}
+
 func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 	jobs, err := o.client.Jobs(ctx)
 	if err != nil {
@@ -53,6 +58,12 @@ func (o *lcWindowsOps) JobCutDone() (bool, error) {
 }
 
 func (o *lcWindowsOps) Cutover() error {
+	// A last copy made before this cutover (a rehearsal while the old
+	// server's applications still ran) is not the last copy: the drives are
+	// copied again once the old server's final round has finished.
+	for _, letter := range o.letters() {
+		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	j, err := o.status(ctx)
 	if err == nil && j.Spec.ShutdownAfterCutover {
@@ -141,26 +152,24 @@ func (o *lcWindowsOps) Shutdown() error {
 }
 
 func (o *lcWindowsOps) Prepared() bool {
+	if vsFilesSystem(o.plan) {
+		return sfReady(o.a.sfLoadRecord())
+	}
 	rec := o.a.bhLoadRecord()
 	return rec != nil && !rec.Removed
 }
 
 func (o *lcWindowsOps) Prepare() error {
+	if vsFilesSystem(o.plan) {
+		return o.a.sfPrepare(o.job)
+	}
 	_, copies, _, err := o.a.bhCopies()
 	if err != nil {
 		return err
 	}
-	name := ""
-	for _, c := range copies {
-		if c.Job == o.job && strings.EqualFold(lcExt(c.Name), ".vhdx") {
-			if name != "" {
-				return errors.New("the job has more than one copy; a server with more than one system disk is not supported yet")
-			}
-			name = c.Name
-		}
-	}
-	if name == "" {
-		return errors.New("the job's copy is not in this computer's receive folder")
+	name, m := bhJobCopy(copies, o.job)
+	if m != nil {
+		return errors.New(m.Text())
 	}
 	if status, m := o.a.bhStartPrepare(name); m != nil {
 		_ = status
@@ -186,6 +195,12 @@ func (o *lcWindowsOps) Prepare() error {
 }
 
 func (o *lcWindowsOps) Restart() error {
+	if vsFilesSystem(o.plan) {
+		if m := o.a.sfRestart(); m != nil {
+			return errors.New(m.Text())
+		}
+		return nil
+	}
 	if m := o.a.bhRestart(); m != nil {
 		return errors.New(m.Text())
 	}
@@ -202,8 +217,19 @@ func lcExt(name string) string {
 // lcBoundPlan is the data drives' plan when it belongs to this job.
 func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 	plan := a.vsPlanCopy()
-	if plan == nil || plan.Agent != agent || plan.Job != job {
+	if plan == nil || job == "" || plan.Job != job {
 		return nil
+	}
+	if plan.Agent != agent && agent != "" {
+		// The agent's record changed (updated or paired again): the drives
+		// belong to the job, so they follow it to the record that reports it.
+		a.volsync.mu.Lock()
+		if p := a.vsLoadLocked(); p != nil && p.Job == job {
+			p.Agent = agent
+			a.vsSaveLocked()
+		}
+		a.volsync.mu.Unlock()
+		plan.Agent = agent
 	}
 	return plan
 }
@@ -213,6 +239,11 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan) error {
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
+	}
+	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
+		copied := *plan
+		copied.DNS = true
+		plan = &copied
 	}
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err

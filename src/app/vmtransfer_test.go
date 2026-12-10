@@ -117,3 +117,38 @@ func TestTransferBoardShowsVerifyProgress(t *testing.T) {
 		t.Fatalf("verifying transfer %+v", got)
 	}
 }
+
+func TestReceiverTransfersStayPopulatedWhileSessionLockIsHeld(t *testing.T) {
+	receiver, err := startVMReceiver("127.0.0.1:0", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	address := "127.0.0.1:" + strconv.Itoa(receiver.Port())
+	sink, err := newVMRemoteSink(context.Background(), address, receiver.Thumbprint(), receiver.Code(), "srv01-disk0.vhdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sink.Open("SRV01 disk 0", 48<<20, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+
+	receiver.mu.Lock()
+	var held *vmReceiverSession
+	for _, s := range receiver.sessions {
+		held = s
+		break
+	}
+	receiver.mu.Unlock()
+	if held == nil {
+		t.Fatal("missing open receiver session")
+	}
+	held.mu.Lock()
+	got := receiver.Transfers()
+	held.mu.Unlock()
+
+	if len(got) != 1 || got[0].State != "running" || got[0].Peer != "127.0.0.1" || got[0].Target != "srv01-disk0.vhdx" || got[0].Source != "SRV01 disk 0" || got[0].Chunks != 48 {
+		t.Fatalf("locked session returned stale transfer row %+v", got)
+	}
+}

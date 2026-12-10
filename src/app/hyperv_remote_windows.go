@@ -519,7 +519,7 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			request.Points = a.pointOptionsFor(nil, log)
 		}
 	}
-	if !cutover {
+	if !cutover && !kvmPlatformSource(vm.Source) {
 		a.saveVCenterCapture(vm, log)
 	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
@@ -527,7 +527,24 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), false)
 		return nil, err
 	}
-	result, err := vmMoveRound(ctx, options, request, log)
+	var result *vmMoveResult
+	if kvmPlatformSource(vm.Source) {
+		// The plan's or the move's own source server names the inventory:
+		// two KVM clusters can both have a VM with this ID.
+		a.mu.Lock()
+		var inventory *vmInventory
+		if options.Server != "" {
+			inventory = a.vmware.inventoryFor(options.Server)
+		}
+		a.mu.Unlock()
+		if inventory == nil {
+			err = fmt.Errorf("%s is not open in Discovery. Read it again in Discovery, then copy again", vmNonEmpty(options.Server, "the VM's platform"))
+		} else {
+			result, err = a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+		}
+	} else {
+		result, err = vmMoveRound(ctx, options, request, log)
+	}
 	release()
 	a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), err == nil && cutover)
 	if err == nil && result != nil {
