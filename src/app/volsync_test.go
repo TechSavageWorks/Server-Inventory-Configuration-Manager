@@ -305,3 +305,65 @@ func TestVolSyncFailedFileDetailsAndJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip mismatch: %+v", decoded)
 	}
 }
+
+func TestVolSyncSystemDriveExclusionsStayScopedToSystemDrives(t *testing.T) {
+	sysArgs := strings.Join(vsRobocopyArgsFor(`\\SRV\C$`, `C:\Moved server\C`, false, true, 16, true), " ")
+	for _, want := range []string{
+		`\\SRV\C$\Windows\Temp`,
+		`\\SRV\C$\Windows\SoftwareDistribution\Download`,
+		`\\SRV\C$\ProgramData\Sentinel`,
+		`\\SRV\C$\ProgramData\CrowdStrike`,
+		`DumpStack.log`,
+		`MEMORY.DMP`,
+	} {
+		if !strings.Contains(sysArgs, want) {
+			t.Fatalf("system-drive args missing %s: %s", want, sysArgs)
+		}
+	}
+	dataArgs := strings.Join(vsRobocopyArgsFor(`\\SRV\D$`, `D:\`, false, true, 16, false), " ")
+	for _, unwanted := range []string{`ProgramData\Sentinel`, `Windows\Temp`, `MEMORY.DMP`} {
+		if strings.Contains(dataArgs, unwanted) {
+			t.Fatalf("data-drive args must not include system exclusion %s: %s", unwanted, dataArgs)
+		}
+	}
+	if !replSkipLinkScanDir(`ProgramData\Sentinel`) || !replSkipLinkScanDir(`programdata/crowdstrike`) || !replSkipLinkScanDir(`System Volume Information`) {
+		t.Fatal("replSkipLinkScanDir must skip system/EDR excluded paths")
+	}
+	if replSkipLinkScanDir(`Users\Alice\Sentinel`) || replSkipLinkScanDir(`Data\Temp`) {
+		t.Fatal("replSkipLinkScanDir must not skip user folders with similar names")
+	}
+}
+
+func TestVolSyncVanishedLiveFilesAndResolvedShadowCopies(t *testing.T) {
+	liveChurn := vsSampleOutput +
+		"\n2026/12/10 10:00:02 ERROR 2 (0x00000002) Copying File \\\\SRV\\C$\\Windows\\Temp\\rot.tmp\nThe system cannot find the file specified.\n" +
+		"2026/12/10 10:00:03 ERROR 3 (0x00000003) Scanning Source Directory \\\\SRV\\C$\\Windows\\Temp\\gone\\\nThe system cannot find the path specified.\n"
+	if !vsOnlyInUse(liveChurn) {
+		t.Fatal("live pass with only in-use and vanished temp files should not fail")
+	}
+	withDenied := liveChurn + "2026/12/10 10:00:04 ERROR 5 (0x00000005) Copying File \\\\SRV\\C$\\Locked\\secret.bin\nAccess is denied.\n"
+	if vsOnlyInUse(withDenied) {
+		t.Fatal("access denied must still fail the pass")
+	}
+	details := vsFailedFileDetails(withDenied, 100)
+	blk, ok := vsFirstBlockingFailure(details)
+	if !ok || blk.Code != "5" || blk.Path != `\\SRV\C$\Locked\secret.bin` {
+		t.Fatalf("expected error 5 blocking failure, got %+v (ok=%v)", blk, ok)
+	}
+
+	// Subtract files copied or confirmed gone by the shadow copy.
+	cDetails := []vsFailedFile{
+		{Path: `\\SRV\C$\Windows\NTDS\ntds.dit`, Code: "32", Reason: "in use"},
+		{Path: `\\SRV\C$\Windows\debug\Dfsr00084.log`, Code: "32", Reason: "in use"},
+		{Path: `\\SRV\C$\Locked\secret.bin`, Code: "5", Reason: "access denied"},
+	}
+	snap := vsSnapResult{
+		Copied: []string{`Windows\NTDS\ntds.dit`},
+		Gone:   []string{`Windows\debug\Dfsr00084.log`},
+		Failed: []string{`Locked\secret.bin: Access is denied.`},
+	}
+	remaining, count := vsFilterResolvedFailures(`\\SRV\C$\`, cDetails, snap, 10)
+	if len(remaining) != 1 || remaining[0].Path != `\\SRV\C$\Locked\secret.bin` || count != 8 {
+		t.Fatalf("unexpected filtered failures: remaining=%+v count=%d", remaining, count)
+	}
+}

@@ -11,13 +11,16 @@ import (
 
 func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error) {
 	var links []replSnapLink
-	var walk func(absDir, relPrefix string, depth int) error
-	walk = func(absDir, relPrefix string, depth int) error {
+	var walk func(absDir, relPrefix string) error
+	walk = func(absDir, relPrefix string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		entries, err := os.ReadDir(absDir)
 		if err != nil {
+			if os.IsPermission(err) {
+				return nil
+			}
 			return err
 		}
 		for _, entry := range entries {
@@ -25,14 +28,14 @@ func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error)
 				return ctx.Err()
 			}
 			name := entry.Name()
-			if replSkipLinkScanDir(depth, name) {
-				continue
-			}
-			full := filepath.Join(absDir, name)
 			rel := name
 			if relPrefix != "" {
 				rel = relPrefix + `\` + name
 			}
+			if replSkipLinkScanDir(rel) {
+				continue
+			}
+			full := filepath.Join(absDir, name)
 			info, err := os.Lstat(full)
 			if err != nil {
 				continue
@@ -54,14 +57,14 @@ func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error)
 				continue
 			}
 			if entry.IsDir() {
-				if err := walk(full, rel, depth+1); err != nil {
+				if err := walk(full, rel); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	if err := walk(root, "", 0); err != nil {
+	if err := walk(root, ""); err != nil {
 		return nil, err
 	}
 	return links, nil
@@ -76,6 +79,22 @@ func vsStageEntryInfo(path string) (reparse, isDir, exists bool, err error) {
 		return false, false, false, err
 	}
 	return info.Mode()&os.ModeSymlink != 0, info.IsDir(), true, nil
+}
+
+func vsStageLinkMatches(dst string, want replSnapLink) bool {
+	info, err := os.Lstat(dst)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	got, err := os.Readlink(dst)
+	if err != nil {
+		return false
+	}
+	target := want.Target
+	if want.Kind == "junction" && strings.HasPrefix(target, `\??\`) {
+		target = ntfsCleanWin32Target(target)
+	}
+	return got == target
 }
 
 func vsRemoveStageLinkTarget(dst string) error {
