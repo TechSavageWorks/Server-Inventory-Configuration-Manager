@@ -1372,6 +1372,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 		if err = runner.Remove(input.ID, nil); err == nil {
 			a.forgetMoveTransfers(ids)
+			a.mu.Lock()
+			groups := a.planGroupsLocked()
+			a.mu.Unlock()
+			groups.ForgetPlan(input.ID)
 			if checks := a.startReplicaChecks(); checks != nil {
 				checks.Forget(input.ID)
 			}
