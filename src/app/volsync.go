@@ -28,30 +28,32 @@ const (
 
 // vsPair is one drive of the old server and where its files go here.
 type vsPair struct {
-	Letter      string    `json:"letter"` // the old server's drive letter, "D"
-	Label       string    `json:"label"`
-	FileSystem  string    `json:"fileSystem"`
-	Cluster     int64     `json:"cluster"`
-	UsedBytes   int64     `json:"usedBytes"`
-	TotalBytes  int64     `json:"totalBytes"`
-	Dest        string    `json:"dest"` // a volume of this computer: "X:\" or an access path folder
-	DestUsed    int64     `json:"destUsed"`
-	DestTotal   int64     `json:"destTotal"`
-	State       string    `json:"state"` // "", running, done, failed
-	Step        string    `json:"step,omitempty"`
-	LastPass    time.Time `json:"lastPass,omitempty"`
-	LastFinal   bool      `json:"lastFinal,omitempty"`
-	FinalAt     time.Time `json:"finalAt,omitempty"`
-	FinalOK     bool      `json:"finalOk,omitempty"`
-	Files       int64     `json:"files"`
-	Copied      int64     `json:"copied"`
-	Bytes       int64     `json:"bytes"`
-	Failed      int64     `json:"failed"`
-	FailedFiles []string  `json:"failedFiles,omitempty"`
-	Error       string    `json:"error,omitempty"`
-	Note        string    `json:"note,omitempty"`
-	RootACL     bool      `json:"rootAcl,omitempty"`
-	Resume      bool      `json:"resume,omitempty"`
+	Letter        string         `json:"letter"` // the old server's drive letter, "D"
+	Label         string         `json:"label"`
+	FileSystem    string         `json:"fileSystem"`
+	Cluster       int64          `json:"cluster"`
+	UsedBytes     int64          `json:"usedBytes"`
+	TotalBytes    int64          `json:"totalBytes"`
+	Dest          string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
+	DestUsed      int64          `json:"destUsed"`
+	DestTotal     int64          `json:"destTotal"`
+	State         string         `json:"state"` // "", running, done, failed
+	Step          string         `json:"step,omitempty"`
+	LastPass      time.Time      `json:"lastPass,omitempty"`
+	LastFinal     bool           `json:"lastFinal,omitempty"`
+	FinalAt       time.Time      `json:"finalAt,omitempty"`
+	FinalOK       bool           `json:"finalOk,omitempty"`
+	Files         int64          `json:"files"`
+	Copied        int64          `json:"copied"`
+	Bytes         int64          `json:"bytes"`
+	Failed        int64          `json:"failed"`
+	FailedFiles   []string       `json:"failedFiles,omitempty"`
+	FailedDetails []vsFailedFile `json:"failedDetails,omitempty"`
+	SnapError     string         `json:"snapError,omitempty"`
+	Error         string         `json:"error,omitempty"`
+	Note          string         `json:"note,omitempty"`
+	RootACL       bool           `json:"rootAcl,omitempty"`
+	Resume        bool           `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
@@ -89,6 +91,14 @@ type vsPair struct {
 	// chosen (rule 222), and Compare is what a list-only robocopy found there.
 	Restored bool           `json:"restored,omitempty"`
 	Compare  *vsSeedCompare `json:"compare,omitempty"`
+}
+
+// vsFailedFile is one file robocopy could not copy, with its reason and size when known.
+type vsFailedFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason,omitempty"`
+	Code   string `json:"code,omitempty"`
+	Size   int64  `json:"size,omitempty"`
 }
 
 // vsSnapNow is a running shadow copy of a drive's in-use files.
@@ -404,9 +414,9 @@ func vsRetryArgs(source, dest string, final, links bool) []string {
 	return append(vsRobocopyArgs(source, dest, final, links, 4), "/J")
 }
 
-// vsFailedFiles lists the files robocopy could not copy, each with why.
-func vsFailedFiles(text string, limit int) []string {
-	var out []string
+// vsFailedFileDetails parses robocopy failures into structured path, reason, and error code entries.
+func vsFailedFileDetails(text string, limit int) []vsFailedFile {
+	var out []vsFailedFile
 	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
 	for i, line := range lines {
 		m := vsErrorLine.FindStringSubmatch(line)
@@ -427,10 +437,23 @@ func vsFailedFiles(text string, limit int) []string {
 		if why == "" {
 			why = "error " + m[1]
 		}
-		out = append(out, what+": "+why+" (error "+m[1]+")")
-		if len(out) >= limit {
+		out = append(out, vsFailedFile{Path: what, Reason: why, Code: m[1]})
+		if limit > 0 && len(out) >= limit {
 			break
 		}
+	}
+	return out
+}
+
+// vsFailedFiles lists the files robocopy could not copy, each with why.
+func vsFailedFiles(text string, limit int) []string {
+	details := vsFailedFileDetails(text, limit)
+	if len(details) == 0 {
+		return nil
+	}
+	out := make([]string, len(details))
+	for i, d := range details {
+		out[i] = d.Path + ": " + d.Reason + " (error " + d.Code + ")"
 	}
 	return out
 }
