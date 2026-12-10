@@ -69,6 +69,10 @@ type vmReceiverState struct {
 	// receiving after a reboot) and running (this window is not receiving).
 	ServiceInstalled bool `json:"serviceInstalled"`
 	ServiceRunning   bool `json:"serviceRunning"`
+	// AgentInstalled and AgentRunning say whether this computer runs the
+	// replication agent, so the page can say it sends (rule 232).
+	AgentInstalled bool `json:"agentInstalled"`
+	AgentRunning   bool `json:"agentRunning"`
 }
 
 // Caller holds a.mu.
@@ -83,6 +87,7 @@ func (a *application) vmReceiverStateLocked() vmReceiverState {
 		state.Transfers = a.vmReceive.last
 	}
 	state.ServiceInstalled, state.ServiceRunning = vmReceiverServiceStatusCached()
+	state.AgentInstalled, state.AgentRunning = vmAgentServiceStatusCached()
 	if state.Transfers == nil {
 		state.Transfers = []vmTransfer{}
 	}
@@ -304,7 +309,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
@@ -346,6 +351,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	a.mu.Unlock()
 	// Copies a VM was started from stay held, before the firewall opens.
 	a.replApplyFailoverHolds(r)
+	a.bhApplyHold(r)
 	firewall := false
 	if options.Firewall {
 		if err := vmAddReceiverFirewallRule(port, r.discovery != nil); err != nil {
@@ -430,6 +436,7 @@ type vmAgentDiskInfo struct {
 	Bus       string          `json:"bus,omitempty"`
 	System    bool            `json:"system"`
 	Volumes   []vmAgentVolume `json:"volumes"`
+	Identity  string          `json:"identity,omitempty"`
 }
 
 // vmListAgentDisks lists the disks of this computer.
@@ -448,11 +455,15 @@ func vmListAgentDisks() ([]vmAgentDiskInfo, error) {
 		}
 		size, err := vmDeviceLength(device)
 		descriptor, described := vmStorageDescriptor(windows.Handle(device.Fd()))
+		identity := ""
+		if err == nil && size > 0 {
+			identity = vmReadDiskIdentity(device)
+		}
 		device.Close()
 		if err != nil || size <= 0 {
 			continue
 		}
-		info := vmAgentDiskInfo{Number: number, Size: size}
+		info := vmAgentDiskInfo{Number: number, Size: size, Identity: identity}
 		if described {
 			info.Model = strings.TrimSpace(descriptor.Vendor + " " + descriptor.Product)
 			info.Serial, info.Removable, info.Bus = descriptor.Serial, descriptor.Removable, descriptor.Bus
@@ -717,21 +728,37 @@ func vmRunPowerShell(script string) (string, error) {
 
 var vmReceiverServiceCache struct {
 	sync.Mutex
-	at                 time.Time
-	installed, running bool
+	at                  time.Time
+	installed, running  bool
+	agent, agentRunning bool
 }
 
 // vmReceiverServiceStatusCached limits the state poll to one service
 // manager query every few seconds.
 func vmReceiverServiceStatusCached() (bool, bool) {
+	c := vmServicesCached()
+	return c.installed, c.running
+}
+
+// vmAgentServiceStatusCached says whether the replication agent service is
+// installed and running on this computer.
+func vmAgentServiceStatusCached() (bool, bool) {
+	c := vmServicesCached()
+	return c.agent, c.agentRunning
+}
+
+type vmServicesSeen struct{ installed, running, agent, agentRunning bool }
+
+func vmServicesCached() vmServicesSeen {
 	c := &vmReceiverServiceCache
 	c.Lock()
 	defer c.Unlock()
 	if time.Since(c.at) > 5*time.Second {
 		c.installed, c.running = vmReceiverServiceStatus()
+		c.agent, c.agentRunning = vmServiceStatus(replServiceName)
 		c.at = time.Now()
 	}
-	return c.installed, c.running
+	return vmServicesSeen{c.installed, c.running, c.agent, c.agentRunning}
 }
 
 func vmReceiverServiceStatusReset() {
@@ -808,7 +835,9 @@ func (a *application) handOffVMReceiverToService() {
 		}
 	}
 	a.stopVMReceiver("")
-	if err := vmControlReceiverService(true); err != nil {
+	// Start the service without waiting for it to report Running: closing
+	// for an update must finish well inside the update helper's wait.
+	if err := vmStartReceiverServiceNoWait(); err != nil {
 		a.vmwareLog("The receiver service could not start: %v", err)
 	}
 }

@@ -45,6 +45,7 @@ type vmWindowsDiskInfo struct {
 	Offline    bool   `json:"offline"`
 	Blank      bool   `json:"blank"`
 	Protected  string `json:"protected,omitempty"`
+	TableID    string `json:"tableId,omitempty"`
 }
 
 func (d vmWindowsDiskInfo) Label() string {
@@ -230,6 +231,7 @@ func vmListPhysicalDisks(records string) []vmWindowsDiskInfo {
 		if err == nil {
 			device := &vmWindowsDisk{file: os.NewFile(uintptr(handle), fmt.Sprintf("%s%d", vmPhysicalDiskPath, number)), info: info}
 			info.Blank, _ = vmDeviceIsBlank(device)
+			info.TableID = vmReadDiskIdentity(device.file)
 			info.Protected = protected[number]
 			disks = append(disks, info)
 			device.file.Close()
@@ -316,7 +318,7 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 		}
 		number := number
 		disks = append(disks, vmReceiverDisk{
-			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number],
+			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
 			open: func() (vmBlockDevice, error) { return openVMPhysicalDisk(number, records) },
 		})
 	}

@@ -38,18 +38,48 @@ A test (`TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies`) fails the
 build if agent code starts PowerShell or uses `Win32_ShadowCopy`, `vssadmin`,
 `DeleteSnapshots`, `wmic` or `-EncodedCommand`.
 
-## Local setup only
+## Push install through PowerShell remoting
 
-Remote agent service installation is disabled. The console no longer copies
-an agent through an administrative share or creates a service through remote
-SCM, and it refuses Linux agent installation over SSH. The former push API
-returns a refusal before reading hosts or credentials. Set up the signed
-Windows agent or the Linux release agent locally on its source server, then
-use **Replicate servers > Add an existing agent** with the key and certificate
-thumbprint printed by setup. Existing agents, jobs and their saved logs are
-kept. This change removes the remote service creation pattern; it does not
-claim that endpoint protection can never flag whole-disk reads or network
-transfers.
+**Install agents** (Replicate servers, All jobs and servers, New migration)
+installs the agent on Windows servers from the console without touching
+the administrative share or the remote service manager, the pattern
+SentinelOne flagged in 3.2.33. The console runs the signed
+`Install-ReplicationAgent.ps1` with `-ExecutionPolicy RemoteSigned`. It opens
+a PowerShell remoting (WinRM) session to the server by its DNS name with
+Kerberos (never an IP address, which would sign in with NTLM). It sends the
+signed agent inside that session to
+`%ProgramData%\Server Inventory and Migration Manager\Agent-Setup\<run>`
+(protected to SYSTEM and Administrators) and checks its SHA-256 and
+Authenticode signature there. The server then runs the agent's own local
+setup, `SIMM-Agent.exe --agent-install`, which creates the service through
+that server's own service manager. The staging folder is always removed.
+**Remove** runs `--agent-uninstall` the same way.
+
+No administrative share, remote SCM, WMI process start, scheduled task,
+CredSSP, encoded command or TrustedHosts change is used. On the server,
+EDR sees `wsmprovhost.exe` start `SIMM-Agent.exe --agent-install`, which
+installs the service. Linux servers are installed over SSH (pinned host
+key, `sudo -S`).
+
+**Start the receiver on it** in a replication job's editor (the target is
+another computer) uses the same script with `-Mode Receiver` and the same
+remoting, staging and checks; the copy then runs its own
+`--receiver-service-install --port N [--folder <path>]`, which installs the
+receiver service `SIMMReceiver` through that computer's own service manager,
+keeps its certificate and pairing code sealed with machine DPAPI and adds its
+two fixed-name firewall rules. The pairing code comes back only on the
+`@@AGENT@@` line and is never logged.
+
+**Chained receivers** (a receiver that passes its copies on to the next,
+A to B to C): the receiver on B opens an outgoing HTTPS connection to the
+next receiver's port (44380 by default) after each finished round and reads
+its own VHDX files to send the changed chunks. It starts no process and
+touches no shadow copy. Allow that outgoing connection between the two
+receivers.
+
+Local setup still works:
+copy the EXE, run `--agent-install` as administrator, then **Add an
+existing agent**.
 
 ## Signing
 
@@ -59,7 +89,7 @@ signing does not happen (see `CODE_SIGNING.md`).
 | File | Where it runs | Signed |
 | --- | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | Admin computer (console), Hyper-V hosts, migration targets | Authenticode, timestamped |
-| `SIMM-Agent.exe` in `C:\Program Files\Server Inventory and Migration Manager Agent\` | Each Windows server being replicated | Same file as the console EXE, copied by local `--agent-install`; same signature and SHA-256 as the release |
+| `SIMM-Agent.exe` in `C:\Program Files\Server Inventory and Migration Manager Agent\` | Each Windows server being replicated | Same file as the console EXE, copied by push install (PowerShell remoting) or local `--agent-install`; same signature and SHA-256 as the release |
 | `X:\Receiver\` on receiver media | New VM or server booted from the ISO | Same EXE; Windows PE itself comes from your own Windows ADK |
 | PowerShell scripts the console writes to disk and runs (restore, file share migration, guest preparation, receiver media, Hyper-V read and copy, disk fix-ups) | Admin computer or the server the console runs on | Authenticode-signed at release (3.2.34 and later) |
 | `Export-ServerInventory.ps1`, `Run-Inventory.ps1` (inventory collection) | Computer being inventoried | Not signed: their exact bytes are the protected baseline |
@@ -82,6 +112,9 @@ The SHA-256 must equal the release's `Server-Inventory-Configuration-Manager.exe
 | Raw reads of `\\.\PhysicalDriveN` and shadow copy devices | Copying disks | Every round |
 | `TerminateProcess` of one process of this same application (same executable path or name) that still listens on the receiver's port, after checking its path again | **Close the other copy and start receiving**, when a copy left running without a window holds port 44380 | Only when the operator chooses that button; no other process is ever ended |
 | A listening HTTPS port (44390) and large outbound HTTPS transfers to the receiver (44380) | Console commands, and sending disk data | Always, and during rounds |
+| `netsh advfirewall firewall add rule name="Server Inventory and Migration Manager replication agent discovery"` (UDP 44391, domain and private) | Letting consoles on this network find the agent | Service start |
+| A UDP listener on 44391 that answers only `SIMM-FIND-AGENT/1` requests, to the asker only, with the agent's name, port, certificate thumbprint and version | Letting a console find installed agents; nothing is trusted from the answer | Always |
+| `SIMMReplicationAgent.exe --agent-pair`, started by the remoting install when the agent is already current | Gives the agent a new key for this console without reinstalling or restarting it | Install agents and Pair |
 | `netsh advfirewall firewall add rule name="Server Inventory and Migration Manager replication agent"` | The agent's own inbound rule | Service start |
 | `shutdown.exe /s` | "Shut down after cutover" | Cutover only |
 | One TCP connection to each address of a pasted receiver block (at most 8, the receiver's own port, nothing sent) | Picking the receiver address that answers from this computer | When receiver connection details with several addresses are pasted |
@@ -117,6 +150,7 @@ installs nothing on either server:
 | Behaviour | Where | Why |
 | --- | --- | --- |
 | `powershell.exe -ExecutionPolicy RemoteSigned -File Invoke-ShareMigrationRemote.ps1 -CredentialFromInput` (signed script, never Bypass, no hidden-window or encoded-command flags; accounts arrive as one JSON line on standard input) | Admin computer | Opens two PowerShell remoting sessions to the new server: one runs the file share engine's text as a script block, the other reads its log every 2 seconds and passes Stop |
+| `powershell.exe -ExecutionPolicy RemoteSigned -File Invoke-FileFailover.ps1 -CredentialFromInput` (signed script, never Bypass, no hidden-window or encoded-command flags; accounts arrive as one JSON line on standard input) | Admin computer | Replicate folders' failover and Undo: through PowerShell remoting only, reads the new server's adapters, checks the old server answers, asks it to shut down (`shutdown.exe /s`), moves its IP address to the new server, removes the old shares the job recreated, and removes an alternate computer name. Each step is previewed and approved, and recorded so Undo reverses it |
 | `Invoke-Command -ComputerName <new server>` over WinRM (TCP 5985, Kerberos), running in `wsmprovhost.exe` | New file server | The engine reads the old server with CIM and copies with `robocopy.exe` started from `wsmprovhost.exe`; at cutover it creates SMB shares |
 | `WNetAddConnection2` to `\\<old server>\IPC$` with the typed account, removed when the run ends | New file server | Lets Robocopy read the old server's shares, because the admin computer's sign-in cannot be passed on (no CredSSP) |
 | Data files only in `%ProgramData%\Server Inventory and Migration Manager\File-Share-Migration\<old server>` (protected to SYSTEM and Administrators) and a per-run `Runs\<id>` folder that is removed | New file server | Copy logs, the saved old share permissions for Undo, and the run's engine text and result |
@@ -180,6 +214,32 @@ The startup script puts the local Group Policy files back as they were and
 removes the engine and itself. No account or password is read, created or
 changed, no hive is loaded, and no service, scheduled task or program is
 installed.
+
+### Make this computer the moved server (Start VMs from copies, optional)
+
+On a running Windows target that receives a whole server through one
+Replicate servers job (the disk Windows starts from as a copy, the other drives
+as files), the job's **Cut over** makes the last copies, shuts the old server
+down, prepares the copy and, when asked, restarts this computer into it.
+**Make this computer the moved server** does the same steps by hand. It runs on the target only, as
+administrator, through `Switch-ToCopy.ps1` (signed, `-ExecutionPolicy
+RemoteSigned`).
+
+| Behaviour | Where | Why |
+| --- | --- | --- |
+| `Get-WindowsDriver -Online`, copy of each driver's own folder | The target, into LocalAppData | This computer's drivers (HyperCore VirtIO, Nutanix, Proxmox or vendor) are added to the copy so it starts on this hardware |
+| `Mount-DiskImage`, `Add-WindowsDriver -Path` (offline), `reg.exe load`/`unload` of the copy's SYSTEM hive, `Dismount-DiskImage` | The target, on the copy only | Adds the drivers, sets the storage drivers this computer boots with to start at boot, and sets `VirtualDiskExpandOnMount` to 4 so Windows does not grow the copy to its full size. Every value changed is recorded first |
+| One `[Startup]` line in the copy's local Group Policy (`scripts.ini`, `gpt.ini`) | Inside the copy, written offline | Runs the one-time fix-up as SYSTEM at the copy's first start (the old server's IP settings onto this computer's adapter), then removes itself |
+| `bcdedit /export`, `/copy {current}`, `/set device vhd=`, `/set osdevice vhd=`, `/bootsequence` | The target's boot settings | A boot entry for the copy for the next start only; this computer's own Windows stays the default. The copy makes its entry the default with `bcdedit /default {current}` once it has started. The backup and the entry's removal are the way back |
+| `shutdown.exe /r /t 30` | The target | Only after **Restart into it**, confirmed with this computer's name |
+| `robocopy.exe` (backup mode, `/MIR` into the chosen volume only) from `\\<old server>\<letter>$`, with `WNetAddConnection2` to that server's `IPC$` only when a different account was typed | The target, pulling from the old server | Copies the other drives as files into volumes that need only the room their data uses; repeat passes copy only changes, and the job's Cut over makes the last pass |
+| `Initialize-Disk -PartitionStyle GPT`, `New-Partition`, `Format-Volume -FileSystem NTFS`, `Add-PartitionAccessPath` | The target, on a disk the operator picked that has no partitions | **Format empty disk N**, confirmed with the disk's number; a disk with any partition is refused |
+| `shutdown.exe /s /t 10` started by the replication agent | The old server | Only after the job's cutover finished and the console's last copies of the other drives succeeded, and only when **Shut the old server down after the last copy** is ticked |
+
+No shadow copy is made or deleted, nothing is installed as a service or task,
+no recovery or boot status policy is changed, and the only other computer
+reached is the old server, through its administrative shares and the agent's
+own pinned connection.
 
 ### Prepare and fix up a Linux machine, over SSH
 
@@ -471,6 +531,18 @@ installed in the new VM or on the DNS server.
 | `Msvm_ImageManagementService.GetVirtualDiskChanges` (read only) | Source Hyper-V host | Lists the blocks written since the last copy (Hyper-V resilient change tracking), so only those are read |
 | Reads of the source VM's virtual hard disks through the host's administrative shares | Computer running the move | The copy itself. The guest is shut down only at cutover, through its shutdown integration service, and the last reference point is removed after the cutover |
 
+### Proxmox VE and KVM hosts as sources (Discovery, Move VMs, Migration plans)
+
+| Where | What runs |
+| --- | --- |
+| This computer | SSH to the host with the account typed in Discovery (host key pinned by its fingerprint); HTTPS GET and list requests to Nutanix Prism Central and HyperCore. |
+| Proxmox VE node or KVM host | `pvesh` or `virsh` reads; for a copy of a running VM, the platform's own snapshot (`qm snapshot ... MigrationManagerCopy`, or `virsh snapshot-create-as ... --disk-only`), `qemu-nbd --read-only` on a socket in `/tmp/migration-manager-nbd.*` while the disk is read, then the snapshot removed (`qm delsnapshot`, `virsh blockcommit --pivot`); at cutover `qm shutdown` or `virsh shutdown` (never forced) and start with the host turned off for the old VM. Run through `sudo` when the account is not root. |
+| Proxmox VE or KVM host, change tracking | libvirt: `virsh backup-begin` (a backup job serving the disks on 127.0.0.1) and checkpoints `MigrationManager-*`; Proxmox VE: QMP through `perl -e ... PVE::QemuServer::Monitor` (dirty bitmaps `mm-*`, an NBD export on `/run/qemu-server/migration-manager-<id>.nbd`). |
+| Nutanix Prism Central | HTTPS only: one image per disk (`MigrationManagerCopy-*`), downloaded and deleted each round; ACPI power off at cutover. |
+| Scale HyperCore | HTTPS only: VM export to the SMB share you gave (folder `MigrationManager-*`, removed after the copy); SHUTDOWN at cutover. This computer opens that share with the account you gave. |
+
+Nothing is installed on the hosts or in the VMs. On Linux EDR, `qemu-nbd` started from `sshd` with a socket under `/tmp` is expected while a copy runs.
+
 ## Kerberos only, no shells in remote reads
 
 The application reaches every other server by its DNS name, so Windows signs in with Kerberos. An IP address is turned into the server's DNS name (only when that name points back to the same address); automatic role detection and the check before a cutover never fall back to an address, and on a domain-joined computer Other servers and the SQL Server and DC check refuse an address. SentinelOne reports NTLM network sign-ins as "Lateral movement: Pass-The-Hash". The collector that Other servers runs inside a server no longer starts `winrm.cmd` (cmd.exe and cscript.exe) and no longer compiles a helper DLL in the user's temp folder.
@@ -480,6 +552,20 @@ Backup products that sign in to guests with a stored account (for example Acroni
 ## Installing the WebView2 Runtime
 
 On a server with no Edge, no Chrome and no Microsoft WebView2 Runtime, the application asks whether to install the runtime. Only after Yes does it download Microsoft's bootstrapper (`MicrosoftEdgeWebview2Setup-<random>.exe`, from go.microsoft.com and Microsoft's download servers only) into `%LOCALAPPDATA%\Server Inventory Configuration Manager\Runtime\WebView2-Setup`, or use an installer the operator chose, and runs it with `/install` only when its Authenticode signature is valid and signed by Microsoft Corporation. The folder is removed afterwards. Nothing else is installed or changed.
+
+## In-use files read from a shadow copy
+
+During a live target move, files that robocopy reports as in use (errors 32 and 33) on D: and the other drives are read by the replication agent on the old server from one Volume Shadow Copy it takes through the VSS requester interface (non-persistent, auto-release, copy type, the same set the agent already takes for disk rounds). Windows removes the shadow copy when the agent releases it or ends; the agent never deletes a shadow copy, never runs vssadmin, wmic or PowerShell. The file contents travel inside the agent's own HTTPS connection to the console in 4 MB chunks, and only chunks whose SHA-256 differs from the copy already on the new server are sent.
+
+## Automatic agent updates
+
+When the replication console sees a Windows agent older than itself that answers and has no cutover running, it updates that agent with the same push as Install agents (PowerShell remoting by DNS name with Kerberos, the program sent inside the session, its hash and signature checked, the agent's own `--agent-install`), using the Windows account the console runs as. It tries each agent version once every 30 minutes. No administrative share, remote service manager, WMI process start, task or CredSSP is used.
+
+## REST API, SNMP traps and the PowerShell module
+
+- SNMP traps are UDP datagrams the application sends to the monitoring servers you configured; nothing listens for SNMP.
+- The REST API answers on the application's loopback port. Its optional HTTPS listener (TCP 47443 unless changed) listens only when turned on, needs an API key on every request, and adds one firewall rule, `Server Inventory and Migration Manager REST API`, only while it listens on the network.
+- The `MigrationManager` PowerShell module is signed and uses only `Invoke-RestMethod` and, for a pinned certificate, a TLS connection of its own (`SslStream`): it compiles no code, starts no process or shell, uses no encoded commands, remoting or Bypass.
 
 ## Exclusions
 

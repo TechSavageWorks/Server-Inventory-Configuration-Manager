@@ -167,6 +167,14 @@ func (a *application) sanNodeInitiatorsLocked(node hvBuildNode) []string {
 			}
 			if read, ok := a.hvBuild.facts.Nodes[key]; ok && read.Facts != nil && read.Facts.Initiator != "" {
 				initiator = read.Facts.Initiator
+				continue
+			}
+			// A node read under its full or short name, or in other
+			// letters, is still the same node.
+			for name, read := range a.hvBuild.facts.Nodes {
+				if read.Facts != nil && read.Facts.Initiator != "" && hypervSameHost(name, key) {
+					initiator = read.Facts.Initiator
+				}
 			}
 		}
 	}
@@ -190,9 +198,8 @@ func (a *application) sanJoinFor(label string) (sanJoinRequest, error) {
 		if ctx.Transport == "fc" {
 			return sanJoinRequest{}, errors.New(sanFCManualText(node.Label))
 		}
-		if len(node.Initiators) == 0 {
-			return sanJoinRequest{}, errors.New("The node's iSCSI initiator name is not known yet. Read nodes first, or start its iSCSI service.")
-		}
+		// A node with no initiator read yet may still be found on the
+		// array by its name; the apply fills it from the array's read.
 		if len(ctx.Reference) == 0 && len(ctx.Members) == 0 {
 			return sanJoinRequest{}, errors.New("No existing node is known. Read the existing cluster first.")
 		}

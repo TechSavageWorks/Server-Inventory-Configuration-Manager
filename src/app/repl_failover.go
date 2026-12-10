@@ -79,6 +79,9 @@ func replListCopies(folder string, busy func(string) bool, held func(string) str
 		}
 		info := replCopyInfo{Name: name, Size: state.Size, Complete: state.Complete, Verified: state.Verified, Round: state.Round, Updated: state.Updated}
 		info.Job, info.RecoveryPoint = replParseRound(state.Round)
+		if info.Job == "" && state.Writer != "" && state.Writer != vmReceiverComparing {
+			info.Job = state.Writer
+		}
 		info.Machine = state.Machine
 		if busy != nil {
 			info.Busy = busy(name)
