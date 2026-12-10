@@ -107,7 +107,7 @@ hvBuildFieldFacts.facts.adapters=hvBuildFieldFacts.facts.adapters.filter(a=>a.na
 hvBuildFieldFacts.facts.disks=[{number:0,name:'Boot',sizeBytes:480e9,style:'GPT',boot:true,system:true,partitions:4,uniqueId:'BOOT0'},{number:5,name:'EXAMPLE Array',sizeBytes:5368709120,style:'RAW',partitions:0,uniqueId:'600A0B80EXAMPLE05',bus:'iSCSI'}];
 async function fixture(browser,old=false){
  let saved=null,started=[],saveCalls=0,rejectStart=false,skipRequests=[],opens=[],vmLogSaves=[],restoreReject=null,restoreScanExtra=null,migrateReject={},vmwareReject={};const receiverPair={allowed:false};
- let startPane='';const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
+ let startPane='';const saveTextCalls=[];const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
  const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
   restore:{status:'idle',packages:{lastCollection:'',loadedReport:''},items:[],logs:[]},migrate:migrateIdle(),vmware:vmwareIdle(),convert:convertIdle()};
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
@@ -662,6 +662,7 @@ async function fixture(browser,old=false){
    if(action==='run'){const rb=state.vmware.rollback,r=rb&&rb.records.find(x=>x.id===data.id);if(r&&r.dc&&!data.dcConfirmed){send(400,{ok:false,error:'Tick the box to confirm you understand the domain controller warning.'});return;}if(r){r.state='running';rb.running=r.id;rb.serial++;}send(202,{ok:true});return;}
    send(200,{ok:true});return;
   }
+  if(url.pathname==='/api/savetext'){let body='';for await(const chunk of req)body+=chunk;const data=JSON.parse(body||'{}');saveTextCalls.push(data);send(200,{ok:true,path:'C:\\Users\\admin\\Documents\\'+(data.name||'Log')+'.log'});return;}
   if(url.pathname==='/api/vmlog'){if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;vmLogSaves.push(JSON.parse(body||'{}'));send(200,{ok:true,path:'C:\\Saved\\log.log'});return;}
    const vm=url.searchParams.get('vm')||'';if(vm==='EMPTY01'){send(200,{ok:true,vm,text:'',path:'C:\\Logs\\VMs\\EMPTY01.log',exists:false});return;}send(200,{ok:true,vm,text:vm?'2026-11-28 03:40:00 Plan: '+vm+': Taking the replication snapshot.\n2026-11-28 03:44:33 Plan: '+vm+': Creating the Hyper-V VM '+vm+'.\n':'2026-11-28 03:40:00 shared line\n',path:vm?'C:\\Logs\\VMs\\'+vm+'.log':'C:\\Logs\\VMware.log',exists:true,actions:vm==='APP01'?[{at:'2026-11-30T14:05:00Z',vm,action:'Cutover',by:'Migration plan',result:'failed',text:'Cutover failed: the guest did not shut down.',where:'Wave 1'},{at:'2026-11-30T14:00:00Z',vm,action:'Cut over now',by:'CONTOSO\\admin',result:'started',where:'Wave 1'}]:[]});return;}
@@ -679,7 +680,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
- return {boothere,reverse,reip,automation,filejobs,volsync,startPane,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+ return {boothere,reverse,reip,automation,filejobs,volsync,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -1488,6 +1489,24 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#migrateConfirmInput').fill('srv-demo-01');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>document.querySelector('#migrateTabBadge').textContent==='Copying');
   assert.deepEqual(migrateCalls(f,'sync')[0].body,{confirmComputerName:'srv-demo-01'});
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Each share checks its own copy: files expected and in the new folder, and every file not copied with why',async()=>{const f=await fixture(browser);try{
+  await migrateConnect(f);await f.page.locator('#migrateCheck').click();await f.page.waitForFunction(()=>document.querySelector('#migrateTabBadge').textContent==='Checking');migrateChecked(f);await f.page.waitForTimeout(1100);
+  const m=f.state.migrate;m.status='failed';m.plan[0].status='succeeded';m.plan[0].message='2 file(s) copied, 1 removed that no longer exist on the old server.';m.plan[0].check={result:'pass',expected:120345,inNew:120345,copied:2,same:120343,removed:1,bytesExpected:214748364800,checkedAt:'2026-12-08T15:00:00Z'};
+  m.plan[1].status='failed';m.plan[1].message='3 file(s) could not be copied. Files that were open or locked are usually copied by the next pass; each file and why is listed below.';
+  m.plan[1].check={result:'fail',expected:5000,inNew:4997,copied:10,same:4987,failed:3,failedTotal:3,checkedAt:'2026-12-08T15:01:00Z',failedFiles:[{path:'\\\\FS-OLD-07\\Projects\\Plan.xlsx',code:32,error:'The process cannot access the file because it is being used by another process.'},{path:'\\\\FS-OLD-07\\Projects\\a.pst',code:32,error:'The process cannot access the file because it is being used by another process.'},{path:'\\\\FS-OLD-07\\Projects\\b.tmp',code:5,error:'Access is denied.'}]};
+  await f.page.waitForTimeout(1100);
+  const pass=f.page.locator('[data-migrate-run="Finance"] [data-migrate-result="pass"]');
+  assert.equal(await pass.locator('.run-chip').textContent(),'Pass');
+  {const t=await pass.textContent();assert(t.includes('All 120,345 files of the old share are in the new folder')&&t.includes('2 copied now')&&t.includes('1 removed'),t);}
+  const fail=f.page.locator('[data-migrate-run="Projects"] [data-migrate-result="fail"]');
+  assert.equal(await fail.locator('.run-chip').textContent(),'Fail');
+  {const t=await fail.locator('.migrate-check-line').textContent();assert(t.includes('4,997 of 5,000 files are in the new folder; 3 could not be copied'),t);}
+  await fail.locator('.migrate-check-files summary').click();
+  {const items=await fail.locator('.migrate-check-files li').allTextContents();assert.equal(items.length,3);assert(items[0].includes('Plan.xlsx')&&items[0].includes('being used by another process'),items[0]);assert(items[2].includes('Access is denied'),items[2]);}
+  assert(!/see the log/i.test(await f.page.locator('#migrateRun').textContent()),'results never send the operator to the log');
+  await f.page.waitForTimeout(1100);assert(await fail.locator('.migrate-check-files').evaluate(d=>d.open),'the list stays open through a poll');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Copy shows per-share progress, Stop sends cancel, other work locks, and cut over needs this server\'s typed name',async()=>{const f=await fixture(browser);try{
@@ -3137,6 +3156,33 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   // Details stays open through the plan's refreshes (3.3.1: it opened and closed again a second later).
   await f.page.waitForTimeout(4500);assert(await item.locator('details').evaluate(d=>d.open),'Details stays open after the plan refreshes');assert(await item.locator('pre').isVisible());
   assert.equal(await w3.locator('.mp-chip').textContent(),'Check first');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Sign-ins and agent install failures are fixed where they happen, never by a trip to another tool',async()=>{const f=await fixture(browser);try{
+  // A plan VM whose vCenter sign-in ended: the fix opens a sign-in window over Migration plans, filled with the plan's server.
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[
+   {id:'vm-b',name:'WEB01',wave:1,state:'failed',seeded:false,failures:1,error:'vc01.example.com: NotAuthenticated: the session is not authenticated'}]}];
+  await goTool(f,'plans');const pane=await mpPick(f,'WEB01');
+  const fix=pane.locator('[data-err-fix="signin"]');assert.equal(await fix.textContent(),'Sign in again…');await fix.click();
+  await f.page.locator('#siDialog').waitFor();assert(await f.page.locator('#tabPlans').isVisible(),'Migration plans stays on screen');
+  assert.equal(await f.page.locator('#siSrcServer').inputValue(),'vc01.example.com','the plan\'s server is filled in');
+  assert(!(await f.page.locator('#siLead').textContent()).includes('Discovery'),'nothing sends the person to Discovery');
+  await f.page.locator('#siSrcUser').fill('administrator@vsphere.local');await f.page.locator('#siSrcPassword').fill('Fict1onal!');await f.page.locator('#siSrcRead').click();
+  for(let i=0;i<50&&!f.vmwareCalls.some(c=>c.action==='connect');i++){await f.page.waitForTimeout(100);}
+  const c=f.vmwareCalls.find(c=>c.action==='connect');assert.equal(c.body.server,'vc01.example.com');assert.equal(c.body.user,'administrator@vsphere.local');
+  // The read ends: the window closes by itself and the plan stays on screen.
+  Object.assign(f.state.vmware,{running:false,action:'',status:'connected'});f.state.vmware.inventorySerial=(f.state.vmware.inventorySerial||0)+1;
+  await f.page.waitForFunction(()=>!document.querySelector('#siDialog').open,null,{timeout:15000});assert(await f.page.locator('#tabPlans').isVisible());
+  // An agent install from a workgroup console: plain words, Windows' words under Details, and the fixes.
+  await goTool(f,'replicate');if(await f.page.locator('#rpSetupFold').getAttribute('open')===null){await f.page.locator('#rpSetupFold > summary').click();}
+  const raw='Connecting to remote server app02.example.com failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting.';
+  Object.assign(f.repl,{pushing:false,serial:7,pushResults:[{host:'app02.example.com',ok:false,error:raw},{host:'app03.example.com',ok:false,error:'Connecting to remote server app03.example.com failed with the following error message : The user name or password is incorrect.'}]});
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpPushResults .err-help').length===2,null,{timeout:15000});
+  const first=f.page.locator('#rpPushResults li').first();assert((await first.locator('.err-help').textContent()).includes('cannot sign in to that server'),await first.textContent());
+  assert(!await first.locator('pre').isVisible(),'Windows\' own words are folded under Details');
+  assert.equal(await first.locator('[data-err-fix="pushlocal"]').textContent(),'Install it on the server itself…');
+  const second=f.page.locator('#rpPushResults li').nth(1);await second.locator('[data-err-fix="account"]').click();
+  assert(await f.page.locator('#rpPushSignInOther').isChecked(),'Use a different account opens the account fields');assert.equal(await f.page.locator('#rpHosts').inputValue(),'app03.example.com');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Migration UX: saved defaults per customer fill New migration and Migration plans, without any password, and a rolling conversion runs stage by stage',async()=>{const f=await fixture(browser);try{
@@ -5603,6 +5649,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpCutoverTyped').fill('app01');assert(await f.page.locator('#rpCutover').isEnabled());assert(await f.page.locator('#rpFinishByHand').isEnabled());
   await f.page.locator('#rpCutCancel').click();await f.page.waitForFunction(()=>!document.querySelector('#rpCutForm').open);
   await viaTask(f,'#rpLogButton');await f.page.waitForFunction(()=>document.querySelector('#rpLog').textContent.includes('Round 2 finished'));
+  // Every log can be copied and saved (owner, 2026-12-08: "log must be copiable").
+  await f.page.waitForSelector('#rpLog[data-log-tools] + .log-copybar [data-log-save]');
+  await f.page.locator('#rpLog + .log-copybar [data-log-save]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpLog + .log-copybar .log-copybar-status').textContent.startsWith('Saved to'));
+  assert.equal(f.saveTextCalls.length,1);assert(f.saveTextCalls[0].text.includes('Round 2 finished'));assert(f.saveTextCalls[0].name.startsWith('Log of'),f.saveTextCalls[0].name);
   // Receiver-media jobs offer the platform test failover.
   await f.page.waitForFunction(()=>!document.querySelector('#ttSection').classList.contains('hidden'));
   await viaTask(f,'#ttOpen');await f.page.waitForFunction(()=>document.querySelector('#ttForm').open);
@@ -6246,6 +6297,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvActConfirmTick').check();await f.page.locator('#nwSrvRun').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='cutover');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='cutover').map(c=>c.body),[{action:'cutover',keys:['job:a1|j1'],confirm:'1'}]);
+ }finally{await f.close();}});
+ await check('All jobs and servers: a replication job shows its disks, rounds and drives as the job does',async()=>{const f=await fixture(browser);try{
+  const st={state:'syncing',rounds:3,recoveryPoint:new Date(Date.now()-600000).toISOString(),lastSent:5368709120,totalSent:107374182400,lastDurationSeconds:400,disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:25600,done:12800,read:53687091200,sent:2147483648,changed:1073741824,passes:4,verified:true},{source:'1',target:'APP01-disk1.vhdx',size:53687091200,chunks:12800,done:0,read:0,sent:0,error:'The receiver did not answer.'}]};
+  f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:53687091200,bytesTotal:161061273600,lagSeconds:600,wave:0,actions:['sync','pause'],jobStatus:st,detail:''}];
+  await goTool(f,'servers');const pane=await asPick(f,'job:a1|j1');
+  await f.page.waitForSelector('#asPane [data-as-disks] [data-rp-disk="1"]');
+  const t=await pane.locator('[data-as-disks]').textContent();
+  for(const want of ['Rounds','3','Recovery point','APP01-disk0.vhdx','50%','50.0 GB checked of 100 GB','The receiver did not answer.','0%','Sent in all']){assert(t.includes(want),want+' in '+t);}
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: server replication creates or joins a plan, handles remote receivers on HyperCore/physical, and Open in Plans filters to that plan',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#cfmStyleSelect').selectOption('tick');

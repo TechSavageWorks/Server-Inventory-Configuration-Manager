@@ -536,6 +536,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .migrate-run{margin-top:calc(10*var(--sp));border:1px solid #e0e6ee;border-radius:9px;overflow:hidden}
 .migrate-run-row{padding:calc(8*var(--sp)) calc(12*var(--sp));border-top:1px solid #edf1f6;font-size:max(10.5px,calc(12*var(--fz)))}.migrate-run-row:first-child{border-top:0}
 .migrate-run-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(4*var(--sp)) calc(10*var(--sp))}
+.migrate-check{display:flex;flex-direction:column;gap:var(--s1);margin-top:var(--s1)}.migrate-check-line{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}.migrate-check-files summary{cursor:pointer}
 .migrate-run-name{font-weight:650;color:#23334b;overflow-wrap:anywhere}.migrate-run-detail{flex:1 1 200px;min-width:0;color:#596b80;overflow-wrap:anywhere}
 .migrate-bar{height:6px;margin-top:calc(6*var(--sp));border-radius:999px;background:#edf1f7;overflow:hidden}.migrate-bar span{display:block;height:100%;background:#2563eb;border-radius:999px}
 .run-chip.run-copying,.run-chip.run-checking,.run-chip.run-sharing,.run-chip.run-verifying{background:#e8f0fe;color:#245eae}
@@ -771,6 +772,7 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .pg-banner{display:flex;align-items:center;gap:calc(10*var(--sp));flex-wrap:wrap;margin:0 0 calc(8*var(--sp));padding:calc(8*var(--sp)) calc(12*var(--sp));border:1px solid #e3c27a;border-left:4px solid #c98a12;border-radius:6px;background:#fff8e8;color:#5a4108;font-size:max(10.5px,calc(13*var(--fz)))}.pg-banner span{flex:1 1 320px;min-width:0}.pg-banner.hidden{display:none}.pg-holds{display:grid;gap:calc(4*var(--sp));margin-top:calc(6*var(--sp))}.pg-hold{padding:calc(6*var(--sp)) calc(8*var(--sp));border-radius:5px;background:#fff8e8;border:1px solid #ecd49b;font-size:max(10.5px,calc(12.5*var(--fz)))}.pg-hold.pg-stopped{background:#fdeeee;border-color:#e8b4b4}.pg-hold.pg-slot{background:#eef4fc;border-color:#c5d7ef}.mp-held{color:#7a5608}
 .rp-grid{display:block;max-width:900px;margin-top:var(--s2)}.rp-setup-fold>summary{cursor:pointer;font-weight:650;color:#1f5fbf;padding:var(--s1) 0}.rp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 var(--s3)}.rp-heading{margin:calc(4*var(--sp)) 0 0;font-size:max(10.5px,calc(14*var(--fz)));color:#1b2942}.rp-subhead{margin-top:calc(12*var(--sp));font-weight:700;color:#23334b}.rp-disks-head{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}.rp-disks-head .vm-note{font-weight:400}.rp-also-card{border:1px solid #d8e0ec;border-radius:8px;padding:var(--s3);margin-top:var(--s2)}.rp-fanout>summary{cursor:pointer;font-weight:650}.tt-end-name{width:12em;max-width:100%;margin:0 calc(6*var(--sp)) 0 0}
 #vmFailover{margin-top:calc(12*var(--sp))}
+.log-copybar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s1) 0 0}.log-copybar .secondary-button{min-height:0;height:auto;padding:2px calc(10*var(--sp));font-size:max(10.5px,calc(12*var(--fz)))}.log-copybar-status{font-size:max(10.5px,calc(12*var(--fz)));color:#516072}.hidden+.log-copybar{display:none}
 .bw-host:empty{display:none}.bw-panel{margin:var(--s1) 0;border:1px solid #dbe3ed;border-radius:8px;background:#fff}.bw-panel>summary{cursor:pointer;display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;padding:var(--s1) var(--s2);list-style:none}.bw-panel>summary::-webkit-details-marker{display:none}.bw-title{font-weight:650}.bw-mini{width:90px;flex:none}.bw-link{color:#5b6b7f}.bw-body{padding:0 var(--s2) var(--s2)}.bw-spark{display:block;width:100%;max-width:520px;height:40px;border:1px solid #dbe3ed;border-radius:6px;background:#f7f9fc}.bw-spark .bw-in{stroke:#1f6fd1;stroke-width:1.5}.bw-spark .bw-out{stroke:#2a9d6f;stroke-width:1.5}.bw-keys{display:flex;gap:var(--s2);color:#5b6b7f;font-size:max(10.5px,calc(12*var(--fz)));margin:2px 0}.bw-keys .bw-ki::before,.bw-keys .bw-ko::before{content:"";display:inline-block;width:10px;height:2px;margin-right:4px;vertical-align:middle;background:#1f6fd1}.bw-keys .bw-ko::before{background:#2a9d6f}.bw-list{list-style:none;margin:var(--s1) 0 0;padding:0;max-width:520px}.bw-list li{display:flex;gap:var(--s2);padding:2px 0;border-top:1px solid #eef2f7}.bw-list li span:last-child{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rp-log{max-height:180px;overflow:auto;margin:calc(8*var(--sp)) 0 0;padding:calc(8*var(--sp));border:1px solid #dbe3ed;border-radius:8px;background:#f7f9fc;font:11px/1.45 Consolas,monospace;color:#23334b;white-space:pre-wrap;overflow-wrap:anywhere}
 .rp-find{margin:0 0 var(--s3);padding-bottom:var(--s2);border-bottom:1px solid #e3e8f0}.rp-find h5{margin:0 0 var(--s1);font-size:max(10.5px,calc(13*var(--fz)));color:#23334b}.rp-find .migrate-row{align-items:flex-end}.rp-find-host{flex:1 1 16em;min-width:0}.rp-find-table{margin-top:var(--s2)}
@@ -3213,6 +3215,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     <div class="mp-go-list" id="mpGoRows"></div>
   </div>
 </dialog>
+<dialog class="shortcuts-dialog act-dialog" id="siDialog" aria-labelledby="siTitle">
+  <div class="shortcuts-head"><h2 id="siTitle">Sign in</h2><button class="secondary-button" type="button" id="siClose">Close</button></div><div class="about-body">
+    <p class="migrate-help" id="siLead"></p>
+    <div id="siBody"></div>
+    <div class="migrate-inline-status" id="siSourceStatus" role="status"></div>
+  </div>
+</dialog>
 <dialog class="shortcuts-dialog act-dialog bo-dialog hidden" id="boDialog" aria-labelledby="boTitle">
   <div class="shortcuts-head"><h2 id="boTitle">Boot order</h2><button class="secondary-button" id="boClose" type="button">Close</button></div>
   <div class="about-body">
@@ -3789,6 +3798,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // The original message stays under it, so nothing is hidden.
   var errorCatalog=[
     {re:/(?:run|start) (?:it|the application|this application) as (?:an )?administrator|application to run as administrator|needs administrator rights on this computer/i,title:'This needs administrator rights on this computer',text:'The application is not running as administrator. Restart as administrator opens it again with those rights after Windows asks you to allow it; replication jobs and agents keep running while it restarts.',fix:'elevate',fixText:'Restart as administrator',tour:'safety'},
+    // PowerShell remoting (WinRM) failures, explained once for every step that reaches a server through it (rule 204).
+    {re:/not joined to a domain|TrustedHosts|default authentication may be used with an IP address|Negotiate authentication .*(is|was) not (permitted|allowed)/i,title:'This computer cannot sign in to that server',text:'Windows sends an account to another server only by Kerberos inside one domain, and this computer is not in that server\'s domain (or the server was given by its IP address). Run it from a computer in the server\'s domain, using the server\'s DNS name.',fix:'pushlocal',fixText:'Install it on the server itself…',tour:'replicate'},
+    {re:/Kerberos.*(cannot find the computer|computer name .* (was|is) not found|could not be found)|unknown to the domain|no logon servers available|There are currently no logon servers/i,title:'The domain does not know that server name',text:'Type the server\'s full DNS name as the domain knows it, for example SERVER01.example.com, and check that this computer uses the domain\'s DNS servers.',fix:'account',fixText:'Change the server or account',tour:'replicate'},
+    {re:/user name or password is incorrect|logon failure|unknown user name or bad password|password .*(incorrect|expired)|account .*(locked|disabled)/i,title:'The sign-in was refused',text:'The account or its password was not accepted, or the account is locked or turned off. Type it again, or use another account.',fix:'account',fixText:'Use a different account',tour:'replicate'},
+    {re:/Connecting to remote server .*Access is denied|WinRM.*Access is denied|not an administrator on (that|the) server/i,title:'The account is not an administrator on that server',text:'Installing needs an account in the server\'s local Administrators group, such as a domain administrator.',fix:'account',fixText:'Use a different account',tour:'replicate'},
+    {re:/WinRM cannot complete the operation|firewall exception for the WinRM service|WinRM client cannot complete the operation|cannot connect to the destination specified|Connecting to remote server .* failed/i,title:'That server did not answer on PowerShell remoting',text:'Remoting (WinRM, TCP port 5985) is off there or a firewall blocks it. Windows Server 2012 and later turn it on by default; on that server, Server Manager\'s Remote management setting turns it back on.',fix:'pushlocal',fixText:'Install it on the server itself…',tour:'replicate'},
     {re:/now exists on the Hyper-V host|already exists on this host|already on the Hyper-V host/i,title:'A VM of the new VM\'s name is already on the Hyper-V host',text:'Usually an earlier cutover of this VM made it. Clean up and cut over again checks it: if this application made it and it is off, it is removed with its checkpoint files (the copies are kept) and the VM is cut over. A VM this application did not make is never removed.',fix:'leftover',fixText:'Clean up and cut over again',tour:'plans'},
     {re:/of memory available and .* is given|Not enough memory in the system to start|not enough memory to start/i,title:'The Hyper-V host does not have the memory to start the new VM',text:'The cutover stops before anything changes while the host is short. Free memory on that host (move or shut down other VMs there) or give the VM less memory, then cut over again. A failure after creation leaves the new VM for Clean up and cut over again, and its copies do not sync meanwhile.',fix:'',fixText:'',tour:'plans'},
     {re:/vSphere will not let this VM be read while it runs/i,title:'This VM can be read only through VDDK or while it is off',text:'Its own files are encrypted (it has a virtual TPM), so vSphere refuses the export and the host locks the running disk. The buttons below copy it through VDDK or at its cutover.',fix:'',fixText:'',tour:'plans'},
@@ -3800,11 +3815,11 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     {re:/answered 5\d\d|refuses \/folder|could not open .*-flat\.vmdk/i,title:'ESXi is holding the disk open',text:'The datastore refused to read a disk the running VM has open. The next round reads its snapshot through vSphere\'s export instead.',fix:'retry',fixText:'Copy this VM again now',tour:'plans'},
     {re:/the connection to the Hyper-V host .* is gone/i,title:'The connection to the Hyper-V host is gone',text:'It is kept only while the application runs. The plan connects again by itself with your current sign-in or a remembered account; otherwise it asks for the account above the list.',fix:'retry',fixText:'Connect and copy again',tour:'plans'},
     {re:/datastore .*could not be reached|could not reach .* for the export|did not answer within|did not properly respond|failed to respond|wsarecv|deadline exceeded|timeout|timed out|connection (was )?(reset|refused)|no such host/i,title:'A server did not answer',text:'The network or the server was not reachable for a moment. Copies resume from where they stopped.',fix:'retry',fixText:'Copy this VM again now',tour:'plans'},
-    {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again in Discovery; the plan carries on by itself.',fix:'signin',fixText:'Sign in to vCenter',tour:'vmware'},
+    {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again; the plan carries on by itself.',fix:'signin',fixText:'Sign in again…',tour:'vmware'},
     {re:/access is denied|access denied|permission/i,title:'The account was refused',text:'The account used here does not have the rights this step needs.',fix:'',fixText:'',tour:'safety'},
     {re:/not enough free space/i,title:'Not enough free space',text:'Choose a larger volume for the copies, or free space on this one, then copy again.',fix:'',fixText:'',tour:'guard'},
     {re:/no virtual switch named/i,title:'A network goes to a switch the host does not have',text:'Fix the network map so every network goes to a switch on the Hyper-V host.',fix:'netmap',fixText:'Open the network map',tour:'wizard'},
-    {re:/is now called|more disks .* than (the inventory|when its server)|Read (the|its) (inventory|server|Hyper-V host) again|not found when its server was last read|no longer uses/i,title:'The VM changed since it was read',text:'Read vCenter or the Hyper-V host again in Discovery so the plan has its current disks and name.',fix:'readagain',fixText:'Read the server again',tour:'vmware'},
+    {re:/is now called|more disks .* than (the inventory|when its server)|Read (the|its) (inventory|server|Hyper-V host) again|not found when its server was last read|no longer uses/i,title:'The VM changed since it was read',text:'Read vCenter or the Hyper-V host again so the plan has its current disks and name.',fix:'readagain',fixText:'Read it again…',tour:'vmware'},
     {re:/did not shut down within|could not be shut down|shutdown request failed/i,title:'The guest did not shut down',text:'Nothing was cut over and the old VM was not powered off by force. Check it from its console (VMware Tools must be running), then cut over again.',fix:'',fixText:'',tour:'plans'},
     {re:/certificate|thumbprint/i,title:'A certificate did not match',text:'The server presented a certificate that is not the one trusted for it, so nothing was sent.',fix:'',fixText:'',tour:'vmware'},
     {re:/verification failed|does not match the source/i,title:'The copy did not match the source',text:'A verified read found a difference. The next copy rewrites the chunks that differ.',fix:'retry',fixText:'Copy this VM again now',tour:'plans'},
@@ -3877,7 +3892,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     return box;
   }
   // The usual way out for a VM a plan could not copy, used by plan rows.
-  function vmErrorFixes(vmId,retry){return {retry:retry,consolidate:function(){nwOpenVmMove(vmId);},snapshots:function(){nwOpenVmMove(vmId);},decrypt:function(){nwStartWithVMs([vmId]);},signin:function(){showTool('environment');},readagain:function(){showTool('environment');},netmap:function(){showTool('plan');}};}
+  function vmErrorFixes(vmId,retry){return {retry:retry,consolidate:function(){nwOpenVmMove(vmId);},snapshots:function(){nwOpenVmMove(vmId);},decrypt:function(){nwStartWithVMs([vmId]);},signin:function(){siOpen(vmServerOfVM(vmId));},readagain:function(){siOpen(vmServerOfVM(vmId),{again:true});},netmap:function(){showTool('plan');}};}
+  // The vCenter or Hyper-V host a VM was read from: its migration plan's server, else the read open now.
+  function vmServerOfVM(vmId){var list=vmArr(mpState&&mpState.plans);for(var i=0;i<list.length;i++){if(vmArr(list[i].vms).some(function(x){return x.id===vmId;})){return list[i].server||'';}}var v=vmwareState()||{};return v.server||'';}
   function nwOpenVmMove(id){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:id},{focus:true,reveal:true});}
   // One track of stages for a VM or server, the same in every list:
   // done, current (with a pulse), failed, or still to come. next names the
@@ -4200,6 +4217,32 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     vmLogLoad();if(vmLogTimer){window.clearInterval(vmLogTimer);}vmLogTimer=window.setInterval(vmLogLoad,3000);
   }
   function closeVmLog(){var d=byId('vmLogDialog');vmLogOpen=null;if(vmLogTimer){window.clearInterval(vmLogTimer);vmLogTimer=null;}if(d.open){if(d.close){d.close();}else{d.removeAttribute('open');}}}
+  // Every log view gets Copy all and Save as (owner, 2026-12-08: "log must
+  // be copiable"): logToolsAll adds one small bar after each .log-view and
+  // .rp-log the page draws, except the log window, which has its own. The
+  // bar is there from the start, so nothing moves when lines arrive, and it
+  // hides with its log.
+  function logToolsName(v){
+    var n=v.getAttribute('aria-label')||'';if(!n){var d=v.closest('details'),sm=d&&d.querySelector('summary');n=sm?sm.textContent:'';}
+    return (n||'Log').replace(/\s+/g,' ').trim();
+  }
+  function logToolsFor(v){
+    if(v.hasAttribute('data-log-tools')||v.id==='vmLogText'||!v.parentNode){return;}
+    v.setAttribute('data-log-tools','');
+    var bar=el('div','log-copybar'),say=el('span','log-copybar-status');say.setAttribute('role','status');
+    var copy=el('button','secondary-button','Copy all');copy.type='button';copy.setAttribute('data-log-copy','');
+    var save=el('button','secondary-button','Save as\u2026');save.type='button';save.setAttribute('data-log-save','');save.setAttribute('aria-haspopup','dialog');
+    function text(){return String(v.innerText||v.textContent||'').replace(/\s+$/,'');}
+    copy.addEventListener('click',function(){var t=text();if(!t){say.textContent='Nothing to copy yet.';return;}copyText(t,function(ok){say.textContent=ok?'Copied '+vmPlural(t.split('\n').length,'line')+'.':'Copying was refused. Select the lines and press Ctrl+C.';});});
+    save.addEventListener('click',function(){var t=text();if(!t){say.textContent='Nothing to save yet.';return;}save.disabled=true;say.textContent='Choose where to save it\u2026';
+      request('POST','/api/savetext',{name:logToolsName(v),text:t},function(err,data){save.disabled=false;say.textContent=err?err:(data&&data.cancelled?'':'Saved to '+((data&&data.path)||'the file you chose')+'.');});});
+    bar.appendChild(copy);bar.appendChild(save);bar.appendChild(say);
+    v.parentNode.insertBefore(bar,v.nextSibling);
+  }
+  var logToolsTimer=0;
+  function logToolsAll(){logToolsTimer=0;var list=document.querySelectorAll('.log-view:not([data-log-tools]),.rp-log:not([data-log-tools])');for(var i=0;i<list.length;i++){logToolsFor(list[i]);}}
+  if(window.MutationObserver){new MutationObserver(function(){if(!logToolsTimer){logToolsTimer=setTimeout(logToolsAll,150);}}).observe(document.documentElement,{childList:true,subtree:true});}
+  setTimeout(logToolsAll,0);
   function copyText(text,done){
     function fallback(){var area=document.createElement('textarea');area.value=text;area.setAttribute('readonly','');area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(area);done(ok);}
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){done(true);},fallback);}else{fallback();}
@@ -7576,7 +7619,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     box.setAttribute('data-key',key);box.textContent='';box.classList.toggle('hidden',!fix);if(!fix){return;}
     if(fix.kind==='vcpass'){
       var server=c.v.server||(c.inv&&c.inv.server)||'',user=c.v.account||trimText(byId('vmUser').value);
-      if(!server||!user){box.appendChild(el('span','','Type the vCenter or ESXi server, account and password once in VMware and Hyper-V.'));var go=el('button','secondary-button','Open VMware and Hyper-V');go.type='button';go.addEventListener('click',function(){showTool('environment');});box.appendChild(go);return;}
+      if(!server||!user){box.appendChild(el('span','','Sign in to vCenter or ESXi once to read its VMs.'));var go=el('button','secondary-button','Sign in…');go.type='button';go.setAttribute('aria-haspopup','dialog');go.addEventListener('click',function(){siOpen(server);});box.appendChild(go);return;}
       box.appendChild(el('span','','Password for '+user+' on '+server+':'));
       var pass=document.createElement('input');pass.type='password';pass.autocomplete='off';pass.setAttribute('data-gd-vcpass','');pass.setAttribute('aria-label','vCenter password');box.appendChild(pass);
       var b=el('button','primary-button','Connect again');b.type='button';b.setAttribute('data-gd-vcconnect','');box.appendChild(b);
@@ -9953,8 +9996,41 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }
     migratePost('/api/migrate/autosync',{minutes:minutes},null,function(err){if(err){box.checked=!box.checked;return;}var st=migrateState();if(st){st.autoSyncMinutes=minutes;st.autoSyncWaiting='';}});
   }
+  // Each share's own check of its last copy or cutover (rule 207): files on
+  // the old share against files in the new folder, what was copied, already
+  // the same, removed or could not be copied, and why, so nobody opens a log
+  // or Explorer to know whether it worked.
+  var migrateCheckWords={pass:'Pass',warn:'Review',fail:'Fail'};
+  function migrateCheckBox(c){
+    var box=el('div','migrate-check');box.setAttribute('data-migrate-result',c.result||'');
+    var line=el('div','migrate-check-line');
+    line.appendChild(el('span','run-chip '+(c.result==='pass'?'run-done':(c.result==='warn'?'run-attention':'run-failed')),migrateCheckWords[c.result]||c.result));
+    var n=function(v){return formatCount(Number(v)||0);},text='';
+    if(c.kind==='cutover'){
+      text=c.result==='pass'?('Checked at cutover: all '+n(c.expected)+' files match the old share'+(c.sharePath?' and '+c.sharePath+' opens':'')+'.'):
+        ('Checked at cutover: '+n(c.inNew)+' of '+n(c.expected)+' files match; '+n(c.different)+' differ and '+n(c.removed)+' are extra'+(c.reachable===false&&c.sharePath?', and '+c.sharePath+' did not open':'')+'.');
+    }else{
+      text=(c.result==='fail'?n(c.inNew)+' of '+n(c.expected)+' files are in the new folder; '+n(c.failed)+' could not be copied':'All '+n(c.expected)+' files of the old share are in the new folder')+
+        ' ('+n(c.copied)+' copied now, '+n(c.same)+' already the same'+(Number(c.removed)?', '+n(c.removed)+' removed that are gone from the old share':'')+')'+
+        (Number(c.mismatch)?'. '+n(c.mismatch)+' names are a file on one side and a folder on the other':'')+'.';
+      if(Number(c.bytesExpected)){text+=' '+formatBytesShort(Number(c.bytesExpected))+' in all.';}
+    }
+    if(c.checkedAt){text+=' Checked '+fmtWhen(c.checkedAt)+'.';}
+    line.appendChild(el('span','migrate-run-detail',text));box.appendChild(line);
+    var files=c.failedFiles||[];
+    if(files.length){
+      var d=document.createElement('details');d.className='migrate-check-files';keepOpen(d,'mfail:'+(c.checkedAt||''));
+      d.appendChild(el('summary','','Files not copied ('+n(c.failedTotal||files.length)+')'));
+      var ul=el('ul','vm-findings');files.forEach(function(f){var li=el('li','warning','');li.appendChild(el('span','selectable',f.path));li.appendChild(document.createTextNode(': '+(f.error||('Windows error '+f.code))));ul.appendChild(li);});
+      d.appendChild(ul);
+      if((c.failedTotal||0)>files.length){d.appendChild(el('div','migrate-run-detail','And '+n(c.failedTotal-files.length)+' more. Files that were open are usually copied by the next pass.'));}
+      else{d.appendChild(el('div','migrate-run-detail','Files that were open are usually copied by the next pass.'));}
+      box.appendChild(d);
+    }
+    return box;
+  }
   function renderMigrateRun(m){
-    var plan=m.plan||[],key=JSON.stringify(plan.map(function(p){return [p.name,p.destPath,p.status,p.message,p.percent,p.processed,p.expected,p.lastSyncUnixMs,p.previouslySynced];}));
+    var plan=m.plan||[],key=JSON.stringify(plan.map(function(p){return [p.name,p.destPath,p.status,p.message,p.percent,p.processed,p.expected,p.lastSyncUnixMs,p.previouslySynced,p.check];}));
     var host=byId('migrateRun');host.classList.toggle('hidden',!plan.length);
     if(key!==migrateRunKey){
       migrateRunKey=key;host.textContent='';
@@ -9967,12 +10043,13 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         var detail=p.message||'';if(p.lastSyncUnixMs){detail=(detail?detail+' ':'')+'Last copied '+fmtWhen(p.lastSyncUnixMs)+'.';}
         if(detail){top.appendChild(el('span','migrate-run-detail',detail));}
         row.appendChild(top);
+        if(p.check&&status!=='copying'){row.appendChild(migrateCheckBox(p.check));}
         if(status==='copying'){var bar=el('div','migrate-bar'),fill=el('span','');fill.style.width=Math.max(0,Math.min(100,Number(p.percent)||0))+'%';bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(Number(p.percent)||0));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.appendChild(fill);row.appendChild(bar);
           row.appendChild(el('div','migrate-run-detail',formatCount(p.processed)+(p.expected?' of about '+formatCount(p.expected):'')+' files processed'));}
         host.appendChild(row);
       });
     }
-    var created=plan.filter(function(p){return p.createdShare;}),cut=byId('migrateCutoverRun'),computer=migrateTargetName(),ckey=JSON.stringify(created.map(function(p){return [p.name,p.destName,p.status,p.verified,p.message];}))+computer;
+    var created=plan.filter(function(p){return p.createdShare;}),cut=byId('migrateCutoverRun'),computer=migrateTargetName(),ckey=JSON.stringify(created.map(function(p){return [p.name,p.destName,p.status,p.verified,p.message,p.check];}))+computer;
     cut.classList.toggle('hidden',!created.length);
     if(ckey!==migrateCutKey){
       migrateCutKey=ckey;cut.textContent='';
@@ -9981,7 +10058,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         top.appendChild(el('span','run-chip '+(p.verified?'run-done':'run-attention'),p.verified?'Live and verified':'Check again'));
         top.appendChild(el('span','migrate-run-name','\\\\'+computer+'\\'+p.destName));
         top.appendChild(el('span','migrate-run-detail',p.verified?'Matches the old share.':(p.message||'Some files differ. Run the cutover again to copy them.')));
-        row.appendChild(top);cut.appendChild(row);
+        row.appendChild(top);if(p.check&&p.check.kind==='cutover'){row.appendChild(migrateCheckBox(p.check));}cut.appendChild(row);
       });
     }
   }
@@ -10398,7 +10475,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderVmMedia(v){
     var t=v.target||{},running=!!(v.running&&v.action==='media');
     byId('vmMediaBuild').disabled=vmLocked();byId('vmMediaTarget').disabled=running;byId('vmMediaDrivers').disabled=running;
-    if(running){vmSetStatus('vmMediaStatus','Building receiver media. This takes several minutes; the VMware and Hyper-V log shows each step.',false);}
+    if(running){vmSetStatus('vmMediaStatus','Building receiver media. This takes several minutes; the log shows each step.',false);}
     else if(vmMediaAsked&&t.message){vmSetStatus('vmMediaStatus',t.message,!!t.failed);}
     else if(t.mediaPath){vmSetStatus('vmMediaStatus','Built: '+t.mediaPath,false);}
   }
@@ -10849,7 +10926,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(s.state==='failed'&&vm&&vmIsVMwareVM(vm)&&/Consolidate the disks/.test(s.result||'')){
       var row=el('div','vm-move-actions'),b=el('button','secondary-button','Consolidate disks…');b.type='button';b.id='vmMoveConsolidate';b.disabled=vmLocked()||!v.canPrepare;
       b.addEventListener('click',function(){vmConsolidateDialog(vm);});row.appendChild(b);box.appendChild(row);
-      if(!v.canPrepare){box.appendChild(el('div','migrate-help','Sign in to vCenter or ESXi in Discovery to consolidate from here, or use Snapshots > Consolidate in vSphere.'));}}
+      if(!v.canPrepare){box.appendChild(siNote('Sign in to vCenter or ESXi to consolidate from here, or use Snapshots > Consolidate in vSphere.'));}}
   }
   function renderVmMoveTransfers(v){renderVmMoveProgress(v);var box=byId('vmMoveTransfers');if(!box){return;}var list=vmTransfersOf(v,'move',box.getAttribute('data-prefix'));box.classList.toggle('hidden',!list.length);if(list.length){renderTransfers(box,list,{title:'Disks being copied',compact:true});}}
   function renderVmDiskCopy(state,v){
@@ -11966,7 +12043,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       ['Certificate',vmJoin([d.certificateExpiry?'expires '+d.certificateExpiry:'',d.certificateIssuer?'issued by '+d.certificateIssuer:''],', ')],['Software acceptance level',d.acceptanceLevel]]));}));
     var lic=host.license?vmLicenseIndex(rel,host.license):-1;
     body.appendChild(vmTreeNode('Licensing',host.license?host.license.name:'Not read',function(b){
-      if(!host.license){b.appendChild(el('div','vm-tree-facts','Licenses were not read for this host. Read vCenter or ESXi again in Discovery to include them.'));return;}
+      if(!host.license){b.appendChild(siNote('Licenses were not read for this host. Read vCenter or ESXi again to include them.',{again:true,cls:'vm-tree-facts'}));return;}
       var l=lic>=0?rel.licenses[lic]:host.license;b.appendChild(vmKv([['License',vmLicenseLink(host.license,host.license.name)],['Key',l.key],['Product',vmJoin([l.product,l.version],' ')],['Used / total',l.total!==undefined?(l.used||0)+' / '+(l.total?l.total:'unlimited')+(l.unit?' '+l.unit:''):''],['Expires',l.total!==undefined?(l.expires||'Never'):'']]));}));
     body.appendChild(vmTreeNode('Network',vmJoin([vmPlural(nics.length,'physical adapter'),formatCount(switches.length)+' '+(switches.length===1?'switch':'switches'),vmPlural(vmk.length,'VMkernel adapter')],', '),function(b){
       b.appendChild(vmTreeTable(['Adapter','Speed','Driver','Firmware','MAC','Switch'],nics.map(function(n){var tr=el('tr','');vmCell(tr,n.device+(n.pci?' ('+n.pci+')':''));vmCell(tr,n.speedMb?(n.speedMb>=1000?(n.speedMb/1000)+' Gb':n.speedMb+' Mb')+(n.duplex?' full':''):'Down');vmCell(tr,n.driver||'');vmCell(tr,n.firmware||'');vmCell(tr,n.mac||'');vmCell(tr,n.switch||'');return tr;})));
@@ -13327,7 +13404,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(notHost){where.appendChild(el('span','vm-lead','This computer is not a Hyper-V host. '));where.appendChild(document.createTextNode('Run the application on the Hyper-V host that will run the VM and read vCenter or the Hyper-V host there in Discovery: the disks are written and the VM is created on the computer running the move.'));}
     else{where.appendChild(el('span','vm-lead','Runs on the Hyper-V host'+(v.hyperVHere?' (this computer)':'')+'. '));where.appendChild(document.createTextNode(hv?'The disks are read from the source host through its administrative shares with this computer\'s Windows account, written here, and the VM is created here. Nothing is installed in the source VM.':'The disks are written and the VM is created here. Nothing is installed in the VMware VM.'));}
     section.insertBefore(where,section.childNodes[1]||null);
-    if(!v.canPrepare&&!hv){section.appendChild(el('div','migrate-help','To copy this VM\'s disks, run this on the Hyper-V host and sign in to vCenter or ESXi in Discovery.'));box.appendChild(section);return;}
+    if(!v.canPrepare&&!hv){section.appendChild(siNote('To copy this VM\'s disks, run this on the Hyper-V host and sign in to vCenter or ESXi.'));box.appendChild(section);return;}
     section.appendChild(el('div','migrate-help',hv?'Copy while the VM keeps running, as often as you like: each copy takes a checkpoint on the source host and copies the disks it froze. On Windows Server 2016 and later Hyper-V\'s own change tracking (RCT) then makes each copy after the first read only the blocks written since the last one; older hosts read all used data and write only what changed. Cut over when ready: the guest is shut down through its shutdown integration service, the last changes are copied and verified and the new VM is created on the copied disks. The source VM is left off, so going back is starting it again.':'Copy while the VM keeps running, as often as you like; each copy after the first sends only what changed. Cut over when ready: the guest is shut down, the last changes are copied and the Hyper-V VM is created on the copied disks. The VMware VM is left powered off, so going back is starting it again.'));
     var store=v.hostStorage||null,kept=vmMoveFolders[vm.id]||(vmMoveFolders[vm.id]={copy:'',vm:'',cluster:false});
     section.appendChild(el('div','vm-subhead','Where the VM\'s files go'));
@@ -13393,7 +13470,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var where=el('div','vm-runs-on');where.appendChild(el('span','vm-lead','Runs on this computer, your admin computer. '));where.appendChild(document.createTextNode('It connects to vCenter or ESXi and to the Hyper-V host over PowerShell remoting (WinRM, the channel Windows Admin Center uses). Nothing is installed on the Hyper-V host or in the VMware VM, and the disk data passes through this computer.'));section.insertBefore(where,section.childNodes[2]||null);
     var works=toolWorksLine({works:vmHvrWorks});works.id='vmHvrWorks';section.appendChild(works);
     var tags=modeTags(['agentless','live']);tags.id='vmHvrTags';section.appendChild(tags);
-    if(!v.canPrepare){section.appendChild(el('div','migrate-help','Sign in to vCenter or ESXi in Discovery first: copying needs a live sign-in, not a saved read.'));}
+    if(!v.canPrepare){section.appendChild(siNote('Copying needs a live sign-in to vCenter or ESXi, not a saved read.'));}
     var status=el('div','migrate-inline-status'+(h.failed?' error':''),h.message||'');status.id='vmHvrStatus';
     // 1. Connect
     var c=vmTargetStep(section,'1. Connect to the Hyper-V host or cluster','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application.','On this computer');
@@ -13577,7 +13654,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var hv=!vmIsVMwareVM(vm);
     var mv=vmTargetStep(section,(creatable?'5. ':'3. ')+'Copy and cut over',vm.source==='proxmox'||vm.source==='kvm'?'Each copy takes a '+(vm.source==='proxmox'?'Proxmox VE':'libvirt')+' snapshot of the running VM, reads the frozen disks read only over SSH and removes the snapshot. The cutover shuts the guest down from inside and reads it once more.':hv?'Each copy takes a checkpoint on the source Hyper-V host and sends the disks it froze; on Windows Server 2016 and later Hyper-V\'s change tracking (RCT) makes later copies read only what changed. The disks are read through the host\'s administrative shares with this computer\'s Windows account.':'',vm.source==='proxmox'||vm.source==='kvm'?'From this computer: the KVM host to the receiver':hv?'From this computer: the Hyper-V host to the receiver':'From this computer: vCenter to the receiver');
     if(last){var lu=el('ul','vm-findings');if(last.round){vmArr(last.round.disks).forEach(function(d){lu.appendChild(el('li','good',d.label+': '+(vmCopyModeLabels[d.mode]||d.mode)+' to '+d.target+', '+formatBytesShort(d.bytesWritten)+' written'+(d.verified?', verified':'')+'.'));});}if(v.moveError){lu.appendChild(el('li','warning',v.moveError));}if(lu.childNodes.length){mv.appendChild(lu);}}
-    if(!v.canPrepare&&!hv){mv.appendChild(el('div','migrate-help','To copy, sign in to vCenter or ESXi in Discovery.'));}
+    if(!v.canPrepare&&!hv){mv.appendChild(siNote('To copy, sign in to vCenter or ESXi.'));}
     if(!hv){mv.appendChild(vmTargetCheck('quiesce','Quiesce the guest for each copy (VMware Tools, VSS in Windows)',!!vm.toolsRunning));}
     if(!hv&&vmArr(vm.mediaImages).length){mv.appendChild(vmTargetCheck('ejectMedia','Eject CD/DVD and floppy images before copying: the drives are set to a client device, not connected (the ISO path is recorded first), so a missing ISO cannot stop the copy ('+vmArr(vm.mediaImages).join(', ')+')',true));}
     var row=el('div','vm-move-actions');
@@ -14072,7 +14149,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function renderVmBulkPrepare(box,ids,v){
     var panel=el('div','vm-bulk-panel');panel.id='vmBulkPrepare';panel.appendChild(el('strong','','Prepare the selected VMs on VMware'));
     if(vmToolId!=='movevms'){panel.appendChild(el('div','migrate-help','These steps change vSphere, so they run from Move VMs. Your selection comes with you.'));var go=el('button','secondary-button','Open Move VMs');go.type='button';go.id='vmBulkGoMove';go.addEventListener('click',function(){showTool('movevms');});panel.appendChild(go);box.appendChild(panel);return;}
-    if(!v.canPrepare){panel.appendChild(el('div','migrate-help','Sign in to vCenter or ESXi in Discovery first (a saved read opened from a folder cannot change anything).'));box.appendChild(panel);return;}
+    if(!v.canPrepare){panel.appendChild(siNote('This needs a live sign-in to vCenter or ESXi; a saved read opened from a folder cannot change anything.'));box.appendChild(panel);return;}
     panel.appendChild(el('div','migrate-help','Each step runs only on the VMs that need it. vSphere prepares one VM after another, saving each VM\'s settings first; if one fails the others still run, and Stop takes effect between VMs.'));
     vmBulkStepList.forEach(function(s){var label=el('label','vm-check'),cb=document.createElement('input');cb.type='checkbox';cb.checked=!!vmBulkSteps[s.key];cb.setAttribute('data-bulk-step',s.key);cb.addEventListener('change',function(){vmBulkSteps[s.key]=cb.checked;renderVmBulk();});label.appendChild(cb);label.appendChild(el('span','',s.label+' (on VMs that '+s.need+')'));panel.appendChild(label);});
     var table=el('table','vm-table vm-bulk-preview'),head=el('tr','');['VM','What will happen'].forEach(function(t){head.appendChild(el('th','',t));});var thead=document.createElement('thead');thead.appendChild(head);table.appendChild(thead);
@@ -15226,6 +15303,15 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(rpDetail){renderRpDetails();}
     syncRpButtons();
   }
+  // One line per server an agent install reached, the failure explained in
+  // plain words with its fix (rule 204); Windows' own words under Details.
+  function pushResultItem(r,fixes){
+    var item=el('li',r.ok?'good':'warning');if(r.ok){item.textContent=r.host+': installed and answering.';return item;}
+    var e=errorExplain(r.error);item.appendChild(el('strong','',r.host+': '));
+    if(!e){item.appendChild(document.createTextNode(String(r.error||'')+(r.hostKey?'.':'')));return item;}
+    var h=errorHelp(r.error,{fixes:fixes});if(h){item.appendChild(h);}detailFold(item,r.error,'push:'+r.host);return item;
+  }
+  function rpPushFixes(host){return {pushlocal:function(){rpOpenSetup(host,true);},account:function(){var o=byId('rpPushSignInOther');if(o&&!o.checked){o.click();}var u=byId('rpUser');if(u){byId('rpHosts').value=host;u.scrollIntoView({block:'center'});u.focus();}}};}
   // New job from the empty list (2026-12-08, owner: "what new job?"): ask
   // for the server, install its agent, then open the job's settings at once.
   var rpNewJobAfter=null;
@@ -15256,7 +15342,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if((s.serial||0)!==rpPushSerial){
       var list=byId('rpPushResults');list.textContent='';
       vmArr(s.pushResults).forEach(function(r){
-        var item=el('li',r.ok?'good':'warning',r.host+(r.ok?': installed and answering.':': '+r.error+(r.hostKey?'.':'')));
+        var item=pushResultItem(r,rpPushFixes(r.host));
         if(r.hostKey){rpPending[r.host]=r.hostKey;var trust=el('button','secondary-button rp-trust',r.changed?'Trust the new key and install':'Trust this key and install');trust.type='button';trust.setAttribute('data-rp-trust',r.host);item.appendChild(document.createTextNode(' '));item.appendChild(trust);}
         list.appendChild(item);
       });
@@ -15961,6 +16047,20 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(st.phase==='opening'&&idle<limit){return 'Taking the snapshots and working out what changed ('+rpAge(idle)+' so far'+attempt+'). On a large or busy disk this takes a while; the copy starts right after.';}
     return 'No progress for '+rpAge(idle)+attempt+'. '+(idle<limit?'If nothing moves for '+rpAge(limit)+', the agent stops this round and tries again, carrying on from where it stopped.':'The agent is stopping this round to try again.')+' Show log has the details.';
   }
+  // rpDiskRows draws one row per disk of a replication job in All jobs and
+  // servers (owner 2026-12-08: "statistics and specific details about the disks copying").
+  function rpDiskRows(body,specId,st){
+    body.textContent='';
+    var syncing=st.state==='syncing'||st.state==='cutting-over';
+    vmArr(st.disks).forEach(function(d){
+      var tr=el('tr'),key=specId+'|'+d.source,speed='',left='';tr.setAttribute('data-rp-disk',d.source||'');
+      if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
+      tr.appendChild(el('td','',d.source));tr.appendChild(el('td','',d.target));tr.appendChild(el('td','',d.size?formatBytesShort(d.size):''));
+      var prog=el('td');if(d.chunks){var p=Math.floor((d.done||0)*100/d.chunks),bar=document.createElement('progress');bar.max=100;bar.value=p;prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',p+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked'+(d.size?' of '+formatBytesShort(d.size):'')+', '+formatBytesShort(d.sent||0)+' sent'+(d.changed?', '+formatCount(d.changed)+' changed chunk'+(d.changed===1?'':'s')+' (up to '+formatBytesShort(d.changed*4194304)+')':'')+(d.passes?', pass '+formatCount(d.passes):'')));}else{prog.textContent=d.error?'':'Not started';}
+      if(d.error){prog.appendChild(el('div','vm-note xfer-error',d.error));}
+      tr.appendChild(prog);tr.appendChild(el('td','',speed));tr.appendChild(el('td','',left));tr.appendChild(el('td','',d.verified?'Yes':'No'));body.appendChild(tr);
+    });
+  }
   // The receiving side of a disk, when this computer receives it (the
   // job and its receiver on one screen, rule 197).
   function rpSeedBar(t,j){
@@ -16228,7 +16328,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     rpPost('/api/repl/job',body,'rpDetailsStatus',function(err,data){
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
       if(err){return;}
-      if(action==='log'){var log=byId('rpLog');log.textContent=vmArr(data.lines).join('\n');log.classList.remove('hidden');rpLogShown=true;log.scrollTop=log.scrollHeight;return;}
+      if(action==='log'){var log=byId('rpLog');log.setAttribute('aria-label','Log of '+byId('rpDetailsTitle').textContent);log.textContent=vmArr(data.lines).join('\n');log.classList.remove('hidden');rpLogShown=true;log.scrollTop=log.scrollHeight;return;}
       if(action==='delete'){rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
       vmSetStatus('rpDetailsStatus',{sync:'A round starts within a few seconds.',pause:'Paused.',resume:'Resumed.',rescan:'The next round rescans the receiver first.',clear:'Alerts cleared.',cutover:'Cutting over. Watch the state: start the new machine once it says Cut over.',schedule:'Cutover scheduled.','cancel-cutover':rpCancelRunning?'Cancelling: the final round stops and the stopped services start again. Replication carries on.':'The scheduled cutover was cancelled.'}[action]||'Done.',false);
       if(inCut){cfmClear(byId('rpCutoverTyped'));actShow(byId('rpCutForm'),false);}
@@ -16776,7 +16876,10 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpState&&rpHasFilesOnlyJob()){renderRpAgents();if(rpDetail){renderRpDetails();}}else if(rpDetail){renderRpLive();}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpState&&rpHasFilesOnlyJob()){renderRpAgents();if(rpDetail){renderRpDetails();}}else if(rpDetail){renderRpLive();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  // asDisksShown: All jobs and servers' pane shows a job's drives, so the
+  // drive copies' state follows there too.
+  function asDisksShown(){var x=document.querySelector('[data-as-disks]');return !!x&&!!x.offsetParent;}
   function vsPost(body,after){var sid=vsStatusId();if(body.action!=='bind'&&body.action!=='options'){vmSetStatus(sid,'',false);}request('POST','/api/repl/volsync',body,function(err,data){if(err){vmSetStatus(sid,err,true);}byId('vsPassword').value='';if(after){after(err,data);}vsLoad();});}
   // vsFailedFold lists the files a drive copy could not copy, each with why.
   function vsFailedFold(p){
@@ -16877,7 +16980,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('vsEvery').addEventListener('change',function(){vsPost({action:'every',every:Number(byId('vsEvery').value)});});
   byId('vsForget').addEventListener('click',function(){var pl=(vs.state||{}).plan||{};
     openMigrateDialog({title:'Forget '+pl.source,paragraphs:['The list of drives and where they go is forgotten. Files already copied stay on this computer\'s volumes.'],understand:'I understand the plan for '+pl.source+' is forgotten',path:'/api/repl/volsync',field:'confirm',body:{action:'forget'},expected:pl.source,label:'Type the old server\'s name',button:'Forget',after:function(){byId('vsSource').value='';vsLoad();}});});
-  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent,filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)));if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);
+  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)));if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);
   byId('fvRefresh').addEventListener('click',function(){vmSetStatus('fvStatus','',false);fvLoad(true);});
   byId('fvCopies').addEventListener('change',function(e){
     var b=e.target.closest('[data-fv-copy]');if(!b){return;}
@@ -17332,7 +17435,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   }
   function asDetailMain(r){
     var st=el('div','dp-main');
-      var rtk=rowTrack(r);if(rtk){st.appendChild(rtk);}var ub=usableBadge(r.usableAt,r.earlierPoints||0,r.kind==='plan'?function(){ptOpen(r.plan,r.vm);}:null);if(ub){if(r.kind==='job'){ub.title='The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it.';}st.appendChild(ub);}if(r.rolledBack&&r.kind==='plan'){st.appendChild(asRollbackBox(r));}if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')&&fixupStage(r.name)!=='done'&&fixupStateOf(r.name)!=='running'&&fixupStateOf(r.name)!=='waiting'){var mk=fxMarkButton(r.name,'','');mk.className='link-button';st.appendChild(mk);}if(r.placement&&r.kind==='plan'){st.appendChild(placeBox(r.placement,r.name,{key:'as:'+r.key,run:r.rebalance||null,rebalance:function(rb){plRebalanceAsk(r.plan,r.planName||'',r.vm,r.name,rb,function(){asLoad();});},dynamicMem:function(dp){dmOpen(r.plan,r.planName||'',r.vm,r.name,dp,function(){asLoad();});},startOn:function(n){plStartAsk(r.plan,r.planName||'',r.vm,r.name,n,function(){asLoad();});},startSmaller:function(mb,node,warn,dyn){szStartAsk(r.plan,r.planName||'',r.vm,r.name,mb,node,warn,function(){asLoad();},dyn);},choose:function(){var go=function(){plOpen(r.plan,r.vm);};if(mpState&&vmArr(mpState.plans).length){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}}}));}if(r.leftover&&r.kind==='plan'){st.appendChild(loBox(r.leftover,r.name,{key:'as:'+r.key,adopt:function(){mpLoAdopt(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},clean:function(){mpLoAsk(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},check:function(){mpLoCheck(r.plan,r.vm,null,function(){asLoad();});}}));}if(r.reason&&!r.leftover&&!r.placement&&!(r.rolledBack&&r.kind==='plan')){var ah=r.state==='failed'||r.state==='unreachable'?errorHelp(r.reason,{fixes:r.kind==='plan'?{leftover:function(){mpLoAsk(r.plan,r.vm,r.name,null,function(){asLoad();});},retry:function(){asRetryRow(r);},signin:function(){showTool('environment');},readagain:function(){showTool('environment');},netmap:function(){showTool('plan');}}:{}}):null;if(ah){st.appendChild(ah);}st.appendChild(errLine(r.reason,'as-reason'+(ah?' explained':''),'as:'+r.key));}if(vmArr(r.actions).indexOf('resumecutover')>=0){var rcb=el('button','secondary-button','Resume and cut over now');rcb.type='button';rcb.setAttribute('data-as-resumecut',r.key);rcb.title='Resumes '+r.name+' alone and starts its overdue cutover now';rcb.addEventListener('click',function(){cfmAsk({names:[r.name],title:'Resume and cut over '+r.name+'?',text:[r.name+' is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],button:'Resume and cut over now'},function(){asPost({action:'resumecutover',keys:[r.key],confirm:'1'});});});st.appendChild(rcb);}
+      var rtk=rowTrack(r);if(rtk){st.appendChild(rtk);}var ub=usableBadge(r.usableAt,r.earlierPoints||0,r.kind==='plan'?function(){ptOpen(r.plan,r.vm);}:null);if(ub){if(r.kind==='job'){ub.title='The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it.';}st.appendChild(ub);}if(r.rolledBack&&r.kind==='plan'){st.appendChild(asRollbackBox(r));}if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')&&fixupStage(r.name)!=='done'&&fixupStateOf(r.name)!=='running'&&fixupStateOf(r.name)!=='waiting'){var mk=fxMarkButton(r.name,'','');mk.className='link-button';st.appendChild(mk);}if(r.placement&&r.kind==='plan'){st.appendChild(placeBox(r.placement,r.name,{key:'as:'+r.key,run:r.rebalance||null,rebalance:function(rb){plRebalanceAsk(r.plan,r.planName||'',r.vm,r.name,rb,function(){asLoad();});},dynamicMem:function(dp){dmOpen(r.plan,r.planName||'',r.vm,r.name,dp,function(){asLoad();});},startOn:function(n){plStartAsk(r.plan,r.planName||'',r.vm,r.name,n,function(){asLoad();});},startSmaller:function(mb,node,warn,dyn){szStartAsk(r.plan,r.planName||'',r.vm,r.name,mb,node,warn,function(){asLoad();},dyn);},choose:function(){var go=function(){plOpen(r.plan,r.vm);};if(mpState&&vmArr(mpState.plans).length){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}}}));}if(r.leftover&&r.kind==='plan'){st.appendChild(loBox(r.leftover,r.name,{key:'as:'+r.key,adopt:function(){mpLoAdopt(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},clean:function(){mpLoAsk(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},check:function(){mpLoCheck(r.plan,r.vm,null,function(){asLoad();});}}));}if(r.reason&&!r.leftover&&!r.placement&&!(r.rolledBack&&r.kind==='plan')){var ah=r.state==='failed'||r.state==='unreachable'?errorHelp(r.reason,{fixes:r.kind==='plan'?{leftover:function(){mpLoAsk(r.plan,r.vm,r.name,null,function(){asLoad();});},retry:function(){asRetryRow(r);},signin:function(){siOpen(r.server||asPlanServer(r));},readagain:function(){siOpen(r.server||asPlanServer(r),{again:true});},netmap:function(){showTool('plan');}}:{}}):null;if(ah){st.appendChild(ah);}st.appendChild(errLine(r.reason,'as-reason'+(ah?' explained':''),'as:'+r.key));}if(vmArr(r.actions).indexOf('resumecutover')>=0){var rcb=el('button','secondary-button','Resume and cut over now');rcb.type='button';rcb.setAttribute('data-as-resumecut',r.key);rcb.title='Resumes '+r.name+' alone and starts its overdue cutover now';rcb.addEventListener('click',function(){cfmAsk({names:[r.name],title:'Resume and cut over '+r.name+'?',text:[r.name+' is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],button:'Resume and cut over now'},function(){asPost({action:'resumecutover',keys:[r.key],confirm:'1'});});});st.appendChild(rcb);}
     // The row's own quick actions (Tasks lists them; the bar keeps the ones
     // that need a confirmation, such as Test failover and Cut over).
     var qa=el('div','dp-actions');[['sync','Sync now','Copies the changes of '+r.name+' now'],['pause','Pause','Holds syncs and any scheduled cutover of '+r.name+' only'],['resume','Resume','Carries on with '+r.name+' only']].forEach(function(a){if(vmArr(r.actions).indexOf(a[0])<0){return;}var b=el('button','secondary-button',a[1]);b.type='button';b.setAttribute('data-as-quick',a[0]);b.title=a[2];b.addEventListener('click',function(){asPost({action:a[0],keys:[r.key]});});qa.appendChild(b);});if(qa.childNodes.length){st.appendChild(qa);}
@@ -17363,7 +17466,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var lp=own?step.pct:Math.max(0,Math.min(100,Number(r.percent)||0)),lb,lbits,vf=false;
       if(own){lbits=step.bits||[];}else if(r.phase==='verify'){vf=true;lbits=verifyBits(r.bytesRead,r.bytesTotal,r.bytesPerSecond,r.secondsLeft);}
       else if(step){lbits=step.bits||[];}
-      else{var lr=Number(r.bytesPerSecond)||asMeasure(r.key,r.bytesRead);lbits=[lr?formatBytesShort(lr)+'/s':'measuring speed'];if(r.secondsLeft){lbits.push(xferDuration(r.secondsLeft)+' left');}}
+      else{var lr=Number(r.bytesPerSecond)||asMeasure(r.key,r.bytesRead);lbits=[lr?formatBytesShort(lr)+'/s':'measuring speed'];if(r.kind==='job'&&r.bytesTotal){lbits.push(formatBytesShort(r.bytesRead||0)+' of '+formatBytesShort(r.bytesTotal));}if(r.secondsLeft){lbits.push(xferDuration(r.secondsLeft)+' left');}}
       lb=step?(step.short||step.text.replace(/\s+\d+%$/,'')):(vf?'Verifying':(r.stateText||'Working'));
       var bsy=!!(own&&step.busy)||(!own&&r.percent<0);
       var stk=dpStack(pg,{short:lb,title:(step?step.text:lb)+(lbits.length?' · '+lbits.join(' · '):''),pct:lp,busy:bsy,cls:'as-bar'+(vf||(step&&step.verify)?' verify':(r.state==='failed'?' danger':'')),label:r.name+(vf?' verification':' progress'),bits:lbits,work:!!(step&&!r.live)});
@@ -17372,7 +17475,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var pct=own?step.pct:Math.max(0,Math.min(100,Number(r.percent)||0)),bar=el('div','as-bar '+(r.state==='failed'?'danger':'active')+(own&&step.busy?' busy':''));bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-label',r.name+' progress');
       var fill=el('span','as-bar-fill');fill.style.width=pct+'%';bar.appendChild(fill);pg.appendChild(bar);
       var parts;if(own){parts=step.bits;}else if(r.phase==='verify'){bar.classList.add('verify');bar.setAttribute('aria-label',r.name+' verification');parts=['Verifying '+pct+'%'].concat(verifyBits(r.bytesRead,r.bytesTotal,r.bytesPerSecond,r.secondsLeft));}
-      else{var rate=Number(r.bytesPerSecond)||asMeasure(r.key,r.bytesRead);parts=[pct+'%'];parts.push(rate?formatBytesShort(rate)+'/s':'measuring speed');if(r.secondsLeft){parts.push(xferDuration(r.secondsLeft)+' left');}}
+      else{var rate=Number(r.bytesPerSecond)||asMeasure(r.key,r.bytesRead);parts=[pct+'%'];parts.push(rate?formatBytesShort(rate)+'/s':'measuring speed');if(r.kind==='job'&&r.bytesTotal){parts.push(formatBytesShort(r.bytesRead||0)+' of '+formatBytesShort(r.bytesTotal)+' checked');}if(r.secondsLeft){parts.push(xferDuration(r.secondsLeft)+' left');}}
       // In the one-line list the percentage and time left never shrink:
       // only the words around them are cut (owner, 2026-12-01).
       if(line){var busyBar=own&&step.busy,fixed=dpPctParts(parts,busyBar?-1:pct);pg.appendChild(dpPct(fixed.keep));parts=fixed.rest;if(phd){pg.appendChild(phd);}}
@@ -17406,7 +17509,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var r=shown.filter(function(x){return x.key===want;})[0];
     if(!r){if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a server in the list to see its messages, actions and details here.'));});return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(r.name).toLowerCase();})[0]||null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys]);
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,r.kind==='job'&&vs.state?vs.state.plan:null]);
     dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       var b=el('button','secondary-button',{job:'Open job',agent:'Open',plan:'Open plan',move:'Open in Move VMs',vm:'Open VM',task:'Open'}[r.kind]||'Open');b.type='button';b.setAttribute('data-as-open',r.key);b.setAttribute('data-dp-default','');lead.appendChild(b);
       if(r.kind==='plan'&&r.state==='failed'){var rt=el('button','secondary-button','Retry');rt.type='button';rt.setAttribute('data-as-retry',r.key);rt.title='Copies '+r.name+' again now';rt.addEventListener('click',function(){asRetryRow(r);});lead.appendChild(rt);}
@@ -17418,8 +17521,30 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
       var pg=el('div','as-progress');asProgressInto(pg,r,false);if(asHasProgress(r)){var trk=st.querySelector('.vm-track');if(trk&&trk.parentNode===st){st.insertBefore(pg,trk.nextSibling);}else{st.insertBefore(pg,st.firstChild);}}
       var last=el('div');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else{last.appendChild(el('span','','Never'));}if(r.lastRound){mpReadInfo(last,r.lastRound,'asw:'+r.key);}if(r.lagSeconds>=0){var late=r.limitMinutes&&r.lagSeconds>r.limitMinutes*60;last.appendChild(el('span','as-sub'+(late?' as-late':''),asAge(r.lagSeconds)+' old'+(r.limitMinutes?' (limit '+r.limitMinutes+' min)':'')));}
       var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Customer or site',r.customer||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
-      split.appendChild(dpFacts(facts));f.appendChild(split);if(sel.length===1){f.appendChild(bulkSec(r.key));}else if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
+      split.appendChild(dpFacts(facts));f.appendChild(split);
+      if(r.kind==='job'&&r.jobStatus){asJobDisks(f,r);}
+      if(sel.length===1){f.appendChild(bulkSec(r.key));}else if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
       if(r.kind==='plan'||r.kind==='move'||r.kind==='vm'){var va=el('div','dp-actions');vaInto(va,{view:'servers',scope:[f,lead],planId:r.kind==='plan'?r.plan:'',vmId:r.vm||'',name:r.name,inv:r.kind==='plan'||!r.vm?null:vmFind(r.vm)});if(va.childNodes.length){f.appendChild(va);}}});
+  }
+  // asJobDisks: a replication job's own statistics in All jobs and servers,
+  // the same disk rows and drives as the job's details in Replicate
+  // servers (rpDiskRows, vs.state.plan), so both views read one source.
+  function asJobDisks(f,r){
+    if(!vs.state&&!vs.asAsked){vs.asAsked=true;request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(!err&&!vs.state){vs.state=data||{};}});}
+    var st=r.jobStatus||{},sec=el('div','dp-section');sec.setAttribute('data-as-disks',r.key);
+    sec.appendChild(el('div','ac-dhead','Disks'));
+    var kv=[['Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?', last took '+rpAge(st.lastDurationSeconds):'')],['Recovery point',st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpWhen(st.recoveryPoint):'None yet'],['Last round sent',st.lastSent!=null&&st.rounds?formatBytesShort(st.lastSent):''],['Sent in all',st.totalSent?formatBytesShort(st.totalSent):'']];
+    if(st.lastError){kv.push(['Last error',st.lastError]);}
+    sec.appendChild(dpFacts(kv.filter(function(x){return x[1];})));
+    if(vmArr(st.disks).length){var t=el('table','vm-table rp-disk-table'),th=el('thead'),hr=el('tr');['Disk','Goes to','Size','This round','Speed','Time left','Verified'].forEach(function(h){var c=el('th','',h);c.scope='col';hr.appendChild(c);});th.appendChild(hr);t.appendChild(th);var tb=el('tbody');rpDiskRows(tb,r.job,st);t.appendChild(tb);sec.appendChild(t);}
+    else{sec.appendChild(el('p','dp-empty','No disk has been copied yet.'));}
+    var pl=vs.state&&vs.state.plan;
+    if(pl&&pl.agent===r.agent&&pl.job===r.job&&vmArr(pl.pairs).length){
+      sec.appendChild(el('div','ac-dhead','Drives copied as files'));var dt=el('table','vm-table'),dh=el('tr');['Drive','Used','Goes to','State','Last copy'].forEach(function(h){var c=el('th','',h);c.scope='col';dh.appendChild(c);});var dth=el('thead');dth.appendChild(dh);dt.appendChild(dth);var db=el('tbody');
+      vmArr(pl.pairs).forEach(function(p){var tr=el('tr'),s2=vsStateText(p);tr.setAttribute('data-as-drive',p.letter);tr.appendChild(el('td','',p.letter+':'+(p.label?' '+p.label:'')));tr.appendChild(el('td','',bhGB(p.usedBytes)));tr.appendChild(el('td','',p.dest||'Not copied'));var sc=el('td');sc.appendChild(el('span','vs-state '+s2.cls,s2.text));tr.appendChild(sc);tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));db.appendChild(tr);});
+      dt.appendChild(db);sec.appendChild(dt);
+    }
+    f.appendChild(sec);
   }
   // asWorking: something runs for this row now (a copy, a test, a cutover,
   // a conversion or restore, or a rolled-back VM's clean-up).
@@ -17883,7 +18008,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!asPushWatch){return;}
     byId('asBulkLine').classList.remove('hidden');if(!byId('asBulkText').textContent){byId('asBulkText').textContent='Setting up agents';byId('asResultsTitle').textContent='Setting up agents';}
     log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
-    if(!s.pushing&&lines.length){asPushWatch=false;var res=vmArr(s.pushResults),ok=res.filter(function(r){return r.ok;}).length;vmSetStatus('asStatus','Agents installed on '+ok+' of '+res.length+' servers.'+(res.some(function(r){return r.hostKey;})?' Some Linux servers need their SSH key trusted in Replicate servers.':''),ok<res.length);asLoad();}
+    if(!s.pushing&&lines.length){asPushWatch=false;var res=vmArr(s.pushResults),ok=res.filter(function(r){return r.ok;}).length;var bl=byId('asBulkList');bl.textContent='';res.forEach(function(r){bl.appendChild(pushResultItem(r,{pushlocal:function(){actShow(byId('asResults'),false);rpOpenSetup(r.host,true);},account:function(){actShow(byId('asResults'),false);asShowForm('install');byId('asInstHosts').value=r.host||'';asFormSync();var o=byId('asInstallSignInOther');if(o&&!o.checked){o.click();}var u=byId('asInstUser');if(u){u.focus();}}}));});vmSetStatus('asStatus','Agents installed on '+ok+' of '+res.length+' servers.'+(res.some(function(r){return r.hostKey;})?' Some Linux servers need their SSH key trusted in Replicate servers.':''),ok<res.length);asLoad();}
   }
   function asJobSetTarget(which){
     var local=which==='local';byId('asJobTargetLocal').checked=local;byId('asJobTargetRemote').checked=!local;
@@ -18522,6 +18647,52 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!run){if(v&&!v.certificate){srcState.pass='';}if(v&&v.status!=='connectfailed'&&!v.certificate&&/^(connect|hyperv)\|/.test(was)){srcState.connect='';srcState.connectFrom='';}}
     if(was){srcLoad(true);}else{srcRefreshAll();}
   }
+  // Sign in where you are (2026-12-08, owner: "universally the app needs to
+  // have a flow that is easy and guided"; rule 204). A fix that needs a
+  // vCenter, ESXi or Hyper-V sign-in, or a fresh read of one, opens this
+  // window over the screen it was pressed on, filled in, and closes itself
+  // once the read finished; it never sends the person to Discovery. It is
+  // the source picker's own sign-in (srcConnectPanel), so remembered
+  // sign-ins, certificate trust and the current Windows sign-in all apply.
+  var siState={open:false,server:'',kind:'vsphere',done:null,started:false};
+  function siKindOf(server){var c=vmConnList(vmwareState()||{}).filter(function(x){return vmHostKey(x.server)===vmHostKey(server);})[0];return c?{kind:c.kind==='hyperv'?'hyperv':'vsphere',conn:c}:{kind:'vsphere',conn:null};}
+  // A note that needs a sign-in, with the button that opens it here (rule 204).
+  function siNote(text,o){o=o||{};var d=el('div',o.cls||'migrate-help');d.setAttribute('data-si-note','');d.appendChild(document.createTextNode(text+' '));var b=el('button','secondary-button',o.again?'Read it again…':'Sign in…');b.type='button';b.setAttribute('aria-haspopup','dialog');b.setAttribute('data-si-open','');b.addEventListener('click',function(ev){ev.stopPropagation();var v=vmwareState()||{};siOpen(o.server||v.server||'',{again:!!o.again});});d.appendChild(b);return d;}
+  function siOpen(server,o){
+    o=o||{};var v=vmwareState()||{};server=trimText(server||'')||(function(){var a=vmConnList(v).filter(function(c){return c.active;})[0];return a?a.server:(v.server||v.lastServer||'');})();
+    var k=siKindOf(server),kind=o.kind||k.kind;
+    siState={open:true,server:server,kind:kind,done:o.done||null,started:false,again:!!o.again};
+    srcState.connect='si';srcState.connectFrom='si';srcState.kind=kind;srcState.msg='';
+    if(kind==='hyperv'){srcState.host=server;}else{srcState.server=server;if(k.conn&&k.conn.account){srcState.user=k.conn.account;}}
+    byId('siTitle').textContent=o.again?'Read '+(server||'the server')+' again':'Sign in to '+(server||'vCenter or a Hyper-V host');
+    byId('siLead').textContent=o.why||(o.again?'Reads it again so the plan has its VMs as they are now. Nothing changes on the server.':'The sign-in has ended. Sign in again here; the work carries on by itself once it is read.');
+    actShow(byId('siDialog'),true,function(){siState.open=false;if(srcState.connect==='si'){srcState.connect='';}});
+    // A sign-in this computer still holds or remembers reads again at once.
+    if(o.again&&k.conn&&server){siState.started=true;srcReadAgain({kind:kind,server:server},k.conn,'si');}
+    siDraw();
+  }
+  function siDraw(){
+    if(!siState.open){return;}var d=byId('siDialog'),body=byId('siBody');
+    var v=vmwareState()||{},reading=v.running&&(v.action==='connect'||v.action==='hyperv');
+    // The read's failure, or a message for this window, shows inside it (rule 204).
+    var st=byId('siSourceStatus'),failed=siState.started&&v.status==='connectfailed';
+    if(st){st.className='migrate-inline-status'+(failed||srcState.error&&srcState.msgFor==='si'?' error':'');st.textContent=reading?'':failed?(v.message||'The sign-in did not work.'):(srcState.msg&&srcState.msgFor==='si'?srcState.msg:'');}
+    if(reading){siState.started=true;body.textContent='';var r=el('div','dp-work');r.appendChild(el('span','',v.message||'Reading…'));var bar=document.createElement('progress');bar.setAttribute('aria-label','Reading');r.appendChild(bar);body.appendChild(r);return;}
+    if(siState.started&&srcState.connect!=='si'&&v.status!=='connectfailed'&&!v.certificate){var f=siState.done;siState.open=false;actShow(d,false);notice('Read '+(siState.server||'the server')+'. The work carries on by itself.');if(f){f();}return;}
+    if(srcState.connect!=='si'){srcState.connect='si';}
+    // Keep what the person is typing while the form waits; a running read,
+    // a certificate to trust or the end of the read always redraws above.
+    var a=document.activeElement,cert=!!v.certificate&&!byId('siSrcTrust');
+    if(!cert&&a&&body.contains(a)&&(a.type==='text'||a.type==='password')){return;}
+    body.textContent='';body.appendChild(srcConnectPanel({kinds:[siState.kind]},'si',v));
+    var go=byId('siSrcRead');if(go){go.addEventListener('click',function(){siState.started=true;},true);}
+    var pw=byId('siSrcPassword')||byId('siSrcHvPassword');if(pw){pw.addEventListener('keydown',function(e){if(e.key==='Enter'){siState.started=true;}},true);}
+    var t=byId('siSrcTrust');if(t){t.addEventListener('click',function(){siState.started=true;},true);}
+  }
+  srcHosts.push({box:document.body,redraw:siDraw});
+  (function(){var d=byId('siDialog');if(d){byId('siClose').addEventListener('click',function(){actShow(d,false);});}})();
+  // The server an All jobs and servers row's plan reads from.
+  function asPlanServer(r){var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===r.plan;})[0];return p?p.server||'':'';}
   function wzWhy(node,text,error){node.textContent=text||'';node.className='wz-why'+(error?' error':'');}
   var nwChoice=wzChoice;
   function nwBrowse(input,mode){if(typeof pathBrowse==='function'){try{pathBrowse(input,{mode:mode||'folder'});}catch(e){}}}

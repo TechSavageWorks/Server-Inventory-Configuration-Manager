@@ -534,7 +534,10 @@ func (a *application) runRemoteRestoreScan(target *smRestoreTarget, passphrase s
 		return nil, fmt.Errorf("The package could not be checked on %s: %v", target.Server, err)
 	}
 	if reply.ExitCode != 0 || strings.TrimSpace(reply.Result) == "" {
-		return nil, fmt.Errorf("The package could not be checked on %s. See the log.", target.Server)
+		a.mu.Lock()
+		why := migrateWhyFrom(fmt.Sprintf("The package could not be checked on %s.", target.Server), "", a.restore.logs)
+		a.mu.Unlock()
+		return nil, errors.New(why)
 	}
 	return parseRestoreScan([]byte(reply.Result))
 }

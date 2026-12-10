@@ -518,6 +518,7 @@ function planRow(p,pv,v){var row={key:'plan:'+p.id+'|'+v.id,kind:'plan',method:'
 function jobRow(a,j){var st=j.status;var row={key:'job:'+a.id+'|'+j.spec.id,kind:'job',method:'Agent replication',name:a.name,detail:'Job '+j.spec.name+' on '+a.address,agent:a.id,job:j.spec.id,host:a.address.split(':')[0],os:a.live.platform,percent:-1,lagSeconds:-1,limitMinutes:j.spec.rpoMinutes,wave:j._wave||0,nextSync:st.nextRun,lastSync:st.recoveryPoint===X.ZERO?undefined:st.recoveryPoint,usableAt:st.recoveryPoint===X.ZERO||st.state==='cut-over'?undefined:st.recoveryPoint};
  var seeded=st.initialCopyAt&&st.initialCopyAt!==X.ZERO;if(st.recoveryPoint&&st.recoveryPoint!==X.ZERO){row.lagSeconds=j.rpoSeconds;}
  if(st.state==='syncing'||st.state==='cutting-over'){var c=0,dn=0,rd=0;st.disks.forEach(function(d){c+=d.chunks;dn+=d.done;rd+=d.read;});row.percent=c?Math.floor(dn*100/c):0;row.bytesRead=rd;}
+ var tot=0;st.disks.forEach(function(d){tot+=d.size||0;});if(tot){row.bytesTotal=tot;}row.jobStatus=st;
  if(j.spec.cutoverAt){row.cutoverAt=j.spec.cutoverAt;}
  if(st.state==='cut-over'){row.state='cutover';row.reason='The final round finished. The new machine can take over; nothing more runs for this job.';}
  else if(st.state==='cutting-over'){row.state='cuttingover';row.reason='Services are stopped and the final round is running.';}
