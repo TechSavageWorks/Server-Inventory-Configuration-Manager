@@ -387,9 +387,11 @@ func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, e
 
 // replAgentClient is the console's connection to one agent.
 type replAgentClient struct {
-	address string
-	key     string
-	client  *http.Client
+	address  string
+	key      string
+	client   *http.Client
+	snapOnce sync.Once
+	snapHTTP *http.Client
 }
 
 func newReplAgentClient(address, thumbprint, key string) (*replAgentClient, error) {

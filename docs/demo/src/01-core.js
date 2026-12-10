@@ -134,6 +134,58 @@ on('/api/vmlog',function(q){
 on('/api/pick',function(q){var k=q.data.kind;return ok({selected:true,path:k==='remote'?'C:\\ClusterStorage\\Volume1\\Hyper-V':k==='file'?(q.data.filter==='csv'?'C:\\Lists\\wave-1.csv':'D:\\Media\\SIMM-Receiver.iso'):'D:\\Migration'});});
 on('/api/browse',function(){return ok({selected:true,path:'D:\\Reports'});});
 on('/api/browse-report',function(){S.loadedReportSerial++;S.loadedReportAvailable=true;S.loadedReportName='HV01_2026-11-27_1810';return ok({selected:true,path:S.loadedReportPath});});
+function demoReportsList(){
+ var root=(S.defaultOutputRoot||'D:\\Reports').replace(/[\\/]+$/,''),t=now(),HR=3600000;
+ return [
+  {id:'rpt-demo-hv01-server',title:'HV01 — Server Inventory Report',group:'server',groupLabel:'Server inventories',server:'HV01',modifiedAt:iso(t-1*HR),folder:root+'\\HV01_2026-11-27_1810',htmlPath:root+'\\HV01_2026-11-27_1810\\HV01-Server-Inventory.html',wordPath:root+'\\HV01_2026-11-27_1810\\HV01-Server-Inventory.docx',pdfPath:root+'\\Report-PDFs\\HV01_2026-11-27_1810-HV01-Server-Inventory.pdf',summaryPath:root+'\\HV01_2026-11-27_1810\\HV01-Summary.txt'},
+  {id:'rpt-demo-sql01-server',title:'SQL01 — Server Inventory Report',group:'server',groupLabel:'Server inventories',server:'SQL01',modifiedAt:iso(t-2*HR),folder:root+'\\SQL01_ServerInventory_20261127_174000',htmlPath:root+'\\SQL01_ServerInventory_20261127_174000\\OPEN-FIRST - Server Inventory Report.html',wordPath:root+'\\SQL01_ServerInventory_20261127_174000\\OPEN-FIRST - Server Inventory Report.docx',pdfPath:'',summaryPath:root+'\\SQL01_ServerInventory_20261127_174000\\OPEN-FIRST - Server Inventory Summary.txt'},
+  {id:'rpt-demo-vc-readiness',title:'vcenter.example.com — Discovery and Readiness',group:'discovery',groupLabel:'Discovery and readiness',server:'vcenter.example.com',modifiedAt:iso(t-4*HR),folder:root+'\\VMware_vcenter.example.com',htmlPath:root+'\\VMware_vcenter.example.com\\VMware-Readiness-Report.html',wordPath:root+'\\VMware_vcenter.example.com\\Discovery-and-Readiness-Report.docx',pdfPath:root+'\\VMware_vcenter.example.com\\Discovery-and-Readiness-Report.pdf',summaryPath:''},
+  {id:'rpt-demo-vc-discovery',title:'vcenter.example.com — Infrastructure Discovery',group:'discovery',groupLabel:'Discovery and readiness',server:'vcenter.example.com',modifiedAt:iso(t-5*HR),folder:root+'\\VMware_vcenter.example.com',htmlPath:root+'\\VMware_vcenter.example.com\\VMware-Discovery-Report.html',wordPath:'',pdfPath:'',summaryPath:''},
+  {id:'rpt-demo-ad-directory',title:'corp.example.com — Directory and Exchange',group:'directory',groupLabel:'Directory and Exchange',server:'corp.example.com',modifiedAt:iso(t-18*HR),folder:root+'\\Directory\\AD_corp.example.com\\Reports',htmlPath:root+'\\Directory\\AD_corp.example.com\\Reports\\Directory-All-servers-20261126-163000.html',wordPath:root+'\\Directory\\AD_corp.example.com\\Reports\\Directory-All-servers-20261126-163000.docx',pdfPath:root+'\\Directory\\AD_corp.example.com\\Reports\\Directory-All-servers-20261126-163000.pdf',summaryPath:''},
+  {id:'rpt-demo-exec-status',title:'Executive Summary — Head Office',group:'migration',groupLabel:'Migration and operations',server:'',modifiedAt:iso(t-22*HR),folder:root+'\\Status-Reports',htmlPath:root+'\\Status-Reports\\Executive-Summary-Head-Office-20261126-151000.html',wordPath:root+'\\Status-Reports\\Executive-Summary-Head-Office-20261126-151000.docx',pdfPath:root+'\\Status-Reports\\Executive-Summary-Head-Office-20261126-151000.pdf',summaryPath:''},
+  {id:'rpt-demo-vc-runbook',title:'vcenter.example.com — Migration Runbook',group:'migration',groupLabel:'Migration and operations',server:'vcenter.example.com',modifiedAt:iso(t-26*HR),folder:root+'\\VMware_vcenter.example.com',htmlPath:root+'\\VMware_vcenter.example.com\\Migration-Runbook.html',wordPath:root+'\\VMware_vcenter.example.com\\Migration-Runbook.docx',pdfPath:'',summaryPath:''},
+  {id:'rpt-demo-print01-compare',title:'PRINT01 — Before and After Comparison',group:'compare',groupLabel:'Comparisons',server:'PRINT01',modifiedAt:iso(t-36*HR),folder:root+'\\Comparison_PRINT01_20261125_201500',htmlPath:root+'\\Comparison_PRINT01_20261125_201500\\Before-After-Comparison.html',wordPath:root+'\\Comparison_PRINT01_20261125_201500\\Before-After-Comparison.docx',pdfPath:root+'\\Comparison_PRINT01_20261125_201500\\Before-After-Comparison.pdf',summaryPath:''}
+ ];
+}
+on('/api/reports/list',function(q){
+ if(q.method!=='GET'){return J(405,{ok:false,error:'GET is required.'});}
+ return ok({root:S.defaultOutputRoot||'D:\\Reports',reports:demoReportsList()});
+});
+on('/api/reports/open',function(q){
+ if(q.method!=='POST'){return J(405,{ok:false,error:'POST is required.'});}
+ var d=q.data||{},id=String(d.id||'').trim(),p=String(d.path||'').trim(),mode=String(d.mode||'').trim().toLowerCase(),target=String(d.target||'').trim().toLowerCase();
+ if(!id&&!p){return bad('No saved report was chosen.');}
+ var list=demoReportsList(),item=null,matched='';
+ function matchP(r,cand){
+  var lc=cand.toLowerCase();
+  if(r.htmlPath&&r.htmlPath.toLowerCase()===lc){return 'html';}
+  if(r.wordPath&&r.wordPath.toLowerCase()===lc){return 'word';}
+  if(r.pdfPath&&r.pdfPath.toLowerCase()===lc){return 'pdf';}
+  if(r.summaryPath&&r.summaryPath.toLowerCase()===lc){return 'summary';}
+  if(r.folder&&r.folder.toLowerCase()===lc){return 'folder';}
+  return '';
+ }
+ for(var i=0;i<list.length;i++){
+  var r=list[i];
+  if(id&&r.id===id){if(!p){item=r;break;}var mk=matchP(r,p);if(mk){item=r;matched=mk;break;}}
+  else if(!id&&p){var mk2=matchP(r,p);if(mk2){item=r;matched=mk2;break;}}
+ }
+ if(!item){return J(404,{ok:false,error:'That saved report was not found in the output folder.'});}
+ if(!mode){mode=(target&&target!=='html')||(matched&&matched!=='html')?'external':(item.htmlPath?'viewer':'external');}
+ if(mode==='viewer'){
+  if(!item.htmlPath){return bad('This report does not have a web page to show in the viewer. Open its Word or PDF copy instead.');}
+  S.loadedReportAvailable=true;S.loadedReportName=item.title;S.loadedReportPath=item.htmlPath;S.loadedReportPackage=item.folder;S.loadedReportDocxPath=item.wordPath||'';S.loadedReportSummaryPath=item.summaryPath||'';S.loadedReportSerial++;
+  return ok({mode:'viewer',loaded:true,report:item,reportName:item.title,reportPath:item.htmlPath,packagePath:item.folder,docxPath:item.wordPath||'',pdfPath:item.pdfPath||'',summaryPath:item.summaryPath||'',loadedReportSerial:S.loadedReportSerial});
+ }
+ var want=target||matched||'';
+ var openPath=want==='folder'?item.folder:want==='word'||want==='docx'?item.wordPath:want==='pdf'?item.pdfPath:want==='summary'?item.summaryPath:want==='html'?item.htmlPath:(item.htmlPath||item.wordPath||item.pdfPath||item.summaryPath||item.folder);
+ if(!openPath){return J(404,{ok:false,error:'That format is not available for the selected report.'});}
+ var demoFiles={'rpt-demo-hv01-server:html':'report.html','rpt-demo-hv01-server:summary':'files/HV01-Summary.txt','rpt-demo-sql01-server:html':'report.html','rpt-demo-vc-readiness:html':'files/VMware-Readiness-Report.html','rpt-demo-vc-readiness:word':'files/Discovery-and-Readiness-Report.docx','rpt-demo-vc-readiness:docx':'files/Discovery-and-Readiness-Report.docx','rpt-demo-vc-readiness:pdf':'files/Discovery-and-Readiness-Report.pdf','rpt-demo-vc-discovery:html':'files/VMware-Discovery-Report.html'};
+ var asset=demoFiles[item.id+':'+(want||'html')];
+ if(asset){demoOpen(asset,'Opened '+asset.split('/').pop());}
+ else{demoToast('In the real application this opens '+openPath+' on this computer.');}
+ return ok({mode:'external',openedPath:openPath,report:item});
+});
 var profiles=[{name:'Example Co (head office)',description:'Copies on CSV1, 5-minute syncs, 2 at a time',copyRoot:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Copies',vmFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V',syncMinutes:5,concurrency:2,keepMac:false,startVms:true,cluster:true,disconnectSource:true,fixUp:true,ejectMedia:true,networks:[]}];
 on('/api/profiles',function(q){var d=q.data;if(q.method==='GET'){return ok({profiles:profiles});}
  if(d.action==='save'){if(!d.profile||!d.profile.name){return bad('Name the defaults.');}profiles=profiles.filter(function(p){return p.name.toLowerCase()!==d.profile.name.toLowerCase();});profiles.push(d.profile);profiles.sort(function(a,b){return a.name.localeCompare(b.name);});return ok({profiles:profiles});}

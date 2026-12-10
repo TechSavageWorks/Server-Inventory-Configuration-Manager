@@ -425,13 +425,17 @@ func (b *replSnapIdleBody) Close() error {
 // fixed total timeout, snapPost enforces an idle timeout that resets whenever
 // headers or stream bytes arrive.
 func (c *replAgentClient) snapClient() *http.Client {
-	transport, ok := c.client.Transport.(*http.Transport)
-	if !ok {
-		return &http.Client{Transport: c.client.Transport}
-	}
-	clone := transport.Clone()
-	clone.ResponseHeaderTimeout = 0
-	return &http.Client{Transport: clone}
+	c.snapOnce.Do(func() {
+		transport, ok := c.client.Transport.(*http.Transport)
+		if !ok {
+			c.snapHTTP = &http.Client{Transport: c.client.Transport}
+			return
+		}
+		clone := transport.Clone()
+		clone.ResponseHeaderTimeout = 0
+		c.snapHTTP = &http.Client{Transport: clone}
+	})
+	return c.snapHTTP
 }
 
 func (c *replAgentClient) snapPost(ctx context.Context, action string, body interface{}) (*http.Response, error) {
@@ -521,6 +525,9 @@ func (c *replAgentClient) SnapClose(ctx context.Context, id string) error {
 		return err
 	}
 	response.Body.Close()
+	if c.snapHTTP != nil {
+		c.snapHTTP.CloseIdleConnections()
+	}
 	return nil
 }
 
