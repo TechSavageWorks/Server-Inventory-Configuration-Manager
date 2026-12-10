@@ -1,4 +1,8 @@
-## Install the agent on this server in one click; tooltip fix (unreleased, AGENTS rules 123 and 137)
+## Release preparation for 3.5.49
+
+Packages the 10 PRs landed on `release/next` since `v3.5.48`: Proxmox VE and KVM old-VM rename/disconnect/rollback (`#764`), responsive window during UAC (`#684`), single status-bar Light/Dark theme toggle (`#708`), PowerShell-wrapped Active Directory list decoding (`#665`), Plans stage 2 unified wizard and agent/task plan members (`#773`), replication Refresh disks dropping detached disks (`#666`), scoped VMware and Hyper-V Discovery reports (`#629`), guided sign-in and agent-install fixes in place with share self-checks and copiable logs (`#685`), Uninstall agent modal and one-click Install the agent on this server with `tcTitle` tooltip fix (`#680`), and Replicate servers modal job editor / Add a server, Jobs and Agents views, progress-first details, and Other servers Tasks selection (`#699`). All 10 PRs passed full Windows + Linux CI on `release/next`; demo and all 32 feature-tour screenshots refreshed for `3.5.49`. Field validation on live servers remains pending for items noted as not field-validated below.
+
+## Install the agent on this server in one click; tooltip fix (released in 3.5.49, AGENTS rules 123 and 137)
 
 Replicate servers' **Install the agent on this server…** installs the agent where the application runs (administrator, name confirmed) and shows the server, thumbprint and key with Copy buttons; pasting that block into Add an existing agent fills all three fields. The setup commands wrap. Hover tooltips (`tcTitle`) are set only on cut-off text, never on a scrolling panel: 3.5.28 showed the whole Replicate servers panel as a tooltip over its fields. Checked by the workspace check "Install the agent on this server is one click". Not field-validated: the install on a real source server.
 
