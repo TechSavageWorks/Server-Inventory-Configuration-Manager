@@ -1153,11 +1153,15 @@ func TestHyperVConsoleSendsInputBesidePicturesAndKeepsOnlyTheNewestMove(t *testi
 	}
 	pictures.mu.Lock()
 	all := strings.Join(pictures.requests, "\n")
+	first := ""
+	if len(pictures.requests) > 1 {
+		first = pictures.requests[1]
+	}
 	pictures.mu.Unlock()
 	if strings.Contains(all, `"op":"mouse"`) || strings.Contains(all, `"op":"key"`) {
 		t.Error("input must not travel on the picture link")
 	}
-	if strings.Contains(pictures.requests[1], `"known"`) || !strings.Contains(all, `"known":"h1"`) {
+	if strings.Contains(first, `"known"`) || !strings.Contains(all, `"known":"h1"`) {
 		t.Errorf("the first picture is asked for whole, later ones name the picture shown:\n%s", all)
 	}
 	backend.Close()

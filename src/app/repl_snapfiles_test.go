@@ -386,7 +386,7 @@ func TestInUseFileCopyResumesFromConfirmedOffsetWithoutRereadingEarlierChunks(t 
 
 func TestInUseFileCopyUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 	prevIdle := replSnapStreamIdle
-	replSnapStreamIdle = 70 * time.Millisecond
+	replSnapStreamIdle = 200 * time.Millisecond
 	t.Cleanup(func() { replSnapStreamIdle = prevIdle })
 
 	const totalChunks = 4
@@ -434,7 +434,7 @@ func TestInUseFileCopyUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 			switch mode.Load() {
 			case 0:
 				for i := startIdx; i < totalChunks; i++ {
-					time.Sleep(25 * time.Millisecond) // 4 * 25ms = 100ms total > 70ms idle timeout
+					time.Sleep(75 * time.Millisecond) // 4 * 75ms = 300ms total > 200ms idle timeout
 					if !writeChunk(i) {
 						return
 					}
@@ -448,7 +448,7 @@ func TestInUseFileCopyUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 				select {
 				case <-r.Context().Done():
 					return
-				case <-time.After(300 * time.Millisecond):
+				case <-time.After(500 * time.Millisecond):
 					return
 				}
 			case 2:
@@ -494,6 +494,29 @@ func TestInUseFileCopyUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 	got, _ := os.ReadFile(destStall)
 	if !bytes.Equal(got, data) {
 		t.Fatal("file after idle-timeout resume differs from source")
+	}
+}
+
+func TestSnapClientReusesSingleTransportAcrossShadowCopyRequests(t *testing.T) {
+	baseTransport := &http.Transport{ResponseHeaderTimeout: 30 * time.Second}
+	client := &replAgentClient{
+		address: "127.0.0.1:44390",
+		key:     "test-key",
+		client:  &http.Client{Transport: baseTransport, Timeout: 30 * time.Second},
+	}
+	first := client.snapClient()
+	second := client.snapClient()
+	if first != second {
+		t.Fatal("snapClient must reuse the same cached http.Client across shadow-copy requests")
+	}
+	if first.Transport == baseTransport {
+		t.Fatal("snapClient must clone the base transport so the base ResponseHeaderTimeout is preserved")
+	}
+	if tr, ok := first.Transport.(*http.Transport); !ok || tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("snapClient transport ResponseHeaderTimeout = %v, want 0", first.Transport)
+	}
+	if baseTransport.ResponseHeaderTimeout != 30*time.Second {
+		t.Fatalf("base transport ResponseHeaderTimeout mutated to %v", baseTransport.ResponseHeaderTimeout)
 	}
 }
 
