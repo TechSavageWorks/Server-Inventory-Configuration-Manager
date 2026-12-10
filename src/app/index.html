@@ -7135,9 +7135,9 @@ dialog.drawer-dialog.drive-insp-dialog {
               <div class="migrate-inline-status" id="ttStatus" role="status" aria-live="polite"></div>
               <pre class="rp-log hidden" id="ttLog"></pre>
             </div>
-            <div class="rp-subhead">Failover monitoring</div>
+            <div id="rmSection"><div class="rp-subhead">Failover monitoring</div>
             <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div></div>
             <div class="rp-subhead">Cut over</div>
             <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="jdOpen" type="button" aria-haspopup="dialog">DNS at cutover…</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
@@ -9565,6 +9565,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     var p=rdPicked(),n=p.length,busy=p.filter(rdBusy).length,idle=n-busy,ri=p.filter(function(r){return !r.local&&!rdBusy(r);}).length;
     byId('rdSelCount').textContent=n?(n===1?'1 server selected':n+' servers selected'):'No servers selected.';
     byId('rdCheckSel').disabled=!ri;byId('rdReadSel').disabled=!idle;byId('rdStopSel').disabled=!busy;byId('rdRemoveSel').disabled=!ri;
+    [['rdCheckSel',!ri],['rdReadSel',!idle],['rdStopSel',!busy],['rdRemoveSel',!ri]].forEach(function(p){var b=byId(p[0]);if(b){if(p[1]){b.setAttribute('data-dp-skip','1');}else{b.removeAttribute('data-dp-skip');}}});
     byId('rdCheckSel').textContent=ri>1?'Check '+ri:'Check';byId('rdReadSel').textContent=idle>1?'Read '+idle:'Read';
     var why=n?(busy&&!idle?'They are being read or checked now; Stop ends that.':''):'Tick servers in the list to check, read, stop or remove them.';
     ['rdCheckSel','rdReadSel','rdRemoveSel','rdStopSel'].forEach(function(id){offWhy(byId(id),byId(id).disabled?(n?((id==='rdCheckSel'||id==='rdRemoveSel')&&!ri&&idle?'This server is read by its own collection; it needs no check and stays in the list.':id==='rdStopSel'?'None of the selected servers is being read or checked.':'The selected servers are being read or checked now.'):'Tick servers in the list first.'):'');});
@@ -9605,10 +9606,10 @@ dialog.drawer-dialog.drive-insp-dialog {
       var busy=rdBusy(r);
       if(r.package){var ob=act('Open in Report Viewer','primary-button',function(){ob.disabled=true;rdPost({action:'open',names:[r.name]},function(err){ob.disabled=false;if(!err){switchTab('report');request('GET','/api/state?since='+encodeURIComponent(String(lastLogIndex)),null,function(se,state){if(!se){appendLogs(state.logs||[]);lastLogIndex=state.nextLogIndex||lastLogIndex;renderState(state);refreshLoadedReport(state,true);}});}});});ob.setAttribute('data-dp-default','');ob.setAttribute('data-rd-open','');
         act('Open folder','',function(){rdPost({action:'folder',names:[r.name]});}).setAttribute('data-rd-folder','');}
-      act('Read',r.package?'':'primary-button',function(){rdQueue([r.name],'read');},busy,'It is being read or checked now.').setAttribute('data-rd-read','');
-      act('Check','',function(){rdQueue([r.name],'check');},busy,'It is being read or checked now.').setAttribute('data-rd-checknow','');
+      if(!busy){act('Read',r.package?'':'primary-button',function(){rdQueue([r.name],'read');},false,'').setAttribute('data-rd-read','');
+        act('Check','',function(){rdQueue([r.name],'check');},false,'').setAttribute('data-rd-checknow','');}
       if(busy){act('Stop','',function(){rdPost({action:'stop',names:[r.name]});}).setAttribute('data-rd-stop','');}
-      act('Remove from the list','',function(){rdRemove([r.name]);},busy,'Stop it first.');
+      if(!busy){act('Remove from the list','',function(){rdRemove([r.name]);},false,'').setAttribute('data-rd-remove','');}
     });
   }
   function rdLocalRead(){if(latestState&&latestState.running){switchTab('collection');return;}startCollection();}
@@ -9895,13 +9896,13 @@ dialog.drawer-dialog.drive-insp-dialog {
       f.appendChild(box);
       var act=function(label,cls,run,dis,why){var b=el('button',cls||'secondary-button',label);b.type='button';b.disabled=!!dis;if(dis&&why){offWhy(b,why);}b.addEventListener('click',run);lead.appendChild(b);return b;};
       var busy=dxBusy(r);
-      var again=act(r.kind==='online'&&!r.signedIn?'Sign in and read':(r.lastRead?'Read again':'Read'),'primary-button',function(){dxRead(r);},busy,'It is being read now.');again.setAttribute('data-dx-read','');again.setAttribute('data-dp-default','');
+      if(!busy){var again=act(r.kind==='online'&&!r.signedIn?'Sign in and read':(r.lastRead?'Read again':'Read'),'primary-button',function(){dxRead(r);},false,'');again.setAttribute('data-dx-read','');again.setAttribute('data-dp-default','');}
       if(busy&&r.state!=='fixing'){act('Stop','',function(){dxPost({action:'stop',id:r.id});}).setAttribute('data-dx-stop','');}
       if(r.lastRead){act('Open in the tree','',function(){dxTreeMode(true,r.id);},false).setAttribute('data-dx-tree','');}
-      if(r.kind!=='online'){act('Change account…','',function(){dxAddOpen(r.kind,r);},busy,'Stop the read first.').setAttribute('data-dx-account','');}
-      if(r.folder){act('Write report…','',function(){dxRepOpen(r);},busy,'Wait for the read to finish.').setAttribute('data-dx-report','');
+      if(!busy&&r.kind!=='online'){act('Change account…','',function(){dxAddOpen(r.kind,r);},false,'').setAttribute('data-dx-account','');}
+      if(r.folder){if(!busy){act('Write report…','',function(){dxRepOpen(r);},false,'').setAttribute('data-dx-report','');}
         act('Open folder','',function(){dxPost({action:'folder',id:r.id});}).setAttribute('data-dx-folder','');}
-      act('Remove from the list','',function(){cfmAsk({title:'Remove '+dxName(r)+' from the list?',text:'Reads already saved stay in the output folder, and nothing changes in the domain, Exchange or Microsoft 365.',button:'Remove'},function(){dxPost({action:'remove',id:r.id});});},busy,'Stop the read first.').setAttribute('data-dx-remove','');
+      if(!busy){act('Remove from the list','',function(){cfmAsk({title:'Remove '+dxName(r)+' from the list?',text:'Reads already saved stay in the output folder, and nothing changes in the domain, Exchange or Microsoft 365.',button:'Remove'},function(){dxPost({action:'remove',id:r.id});});},false,'').setAttribute('data-dx-remove','');}
     });
   }
   // Write report (2026-12-06, owner: "write report is not working"; "must be
@@ -10920,7 +10921,12 @@ dialog.drawer-dialog.drive-insp-dialog {
   function hbRenderSoon(){setTimeout(function(){var a=document.activeElement;if(a&&byId('hbEditor').contains(a)&&(a.tagName==='BUTTON'||(a.tagName==='INPUT'&&a.type==='text'))){return;}hbRenderEditor();},0);}
   function hbOff(b,off){b.disabled=!!off;if(off){b.setAttribute('data-hb-off','1');}else{b.removeAttribute('data-hb-off');}return b;}
   function hbRenderEditor(){byId('hbEditor').removeAttribute('data-stale');hbLiveParts=[];
-    var root=byId('hbEditor');root.textContent='';var v=vmwareState()||{},s=hbState()||{};
+    var root=byId('hbEditor');
+    var prevFbNode=root.getAttribute('data-hb-fb-node')||'',prevFbKey=hbFbKey();
+    var prevFbSt=byId('hbFbStatus'),prevFbMsg=(prevFbSt&&prevFbNode===prevFbKey)?prevFbSt.textContent:'',prevFbErr=!!(prevFbSt&&prevFbNode===prevFbKey&&prevFbSt.classList.contains('error'));
+    var prevFbBmcEl=byId('hbFbBmcConfirm'),prevFbBmcVal=(prevFbBmcEl&&prevFbNode===prevFbKey)?prevFbBmcEl.value:'';
+    root.setAttribute('data-hb-fb-node',prevFbKey);
+    root.textContent='';var v=vmwareState()||{},s=hbState()||{};
     // 1. Start
     var start=hbSection(root,0,'1. What are you building?','On this computer','');
     if(!hbMode){
@@ -11177,6 +11183,8 @@ dialog.drawer-dialog.drive-insp-dialog {
     var hbBrowseNote=el('div','vm-note','These are paths on the nodes. Browse host opens the first node\'s drives through its administrative shares (C$, D$) with your Windows account; a folder on a Cluster Shared Volume is the same on every node.');hbBrowseNote.id='hbBrowseNote';cs.appendChild(hbBrowseNote);
     byId('hbWorkloadHA').classList.toggle('hidden',!multi);
     hbUpdateGuide();
+    if(prevFbMsg&&byId('hbFbStatus')&&!byId('hbFbStatus').textContent){vmSetStatus('hbFbStatus',prevFbMsg,prevFbErr);}
+    if(prevFbBmcVal&&byId('hbFbBmcConfirm')&&!byId('hbFbBmcConfirm').value){byId('hbFbBmcConfirm').value=prevFbBmcVal;hbFbLive();}
   }
   // hbRenderSettings draws the host settings: every value has a recommended
   // default with its reason (hbSettingWhy) until the operator changes it.
@@ -12878,17 +12886,17 @@ dialog.drawer-dialog.drive-insp-dialog {
       if(vmArr(j.steps).length){var sb=el('div','ff-steps');sb.appendChild(el('h4','rb-heading',j.stepsKind==='undo'?'Undo steps':'Failover steps'));var ol=el('ol','ff-step-list');j.steps.forEach(function(s){var li=el('li');li.setAttribute('data-ff-step',s.id);var ss=ffStepState[s.state]||[s.state,''];li.appendChild(el('span','mp-chip'+ss[1],ss[0]));li.appendChild(el('span','',' '+s.title));if(s.message){li.appendChild(el('div','vm-note',s.message));}ol.appendChild(li);});sb.appendChild(ol);main.appendChild(sb);}
       // Actions (rule 173: the pane's Tasks column lists them).
       var acts=el('div','dp-actions'),busy=ffBusy(j),fo=j.state==='failedover'||j.state==='failoverfailed'||j.state==='undofailed';
-      function add(act,label,dis,why){var b=ffActButton(act,label,j);b.disabled=!!dis;if(dis&&why){offWhy(b,why);}acts.appendChild(b);return b;}
-      add('sync','Copy now',busy||j.paused||fo,busy?'A step runs for this job now.':(j.paused?'The job is paused. Resume it first.':'The job has failed over. Undo the failover to copy again.'));
-      add('check','Check',busy||fo,busy?'A step runs for this job now.':'The job has failed over.');
-      if(j.paused){add('resume','Resume',fo,'The job has failed over.');}else{add('pause','Pause',fo||j.state==='failingover'||j.state==='undoing','The job has failed over.');}
-      if(busy){add('stop','Stop',j.activity.kind==='failover'||j.activity.kind==='undo','A failover or undo is never stopped part way.');}
-      add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026',busy||j.state==='failedover'||j.state==='undofailed'||!ffSynced(j),busy?'A step runs for this job now.':(j.state==='failedover'?'The job has already failed over.':j.state==='undofailed'?'Finish Undo first: run it again to put the rest back.':'Copy the folders at least once first.'));
-      if(fo||j.undo){add('undo','Undo failover\u2026',busy||!j.undo,busy?'A step runs for this job now.':'Nothing to undo.');}
-      add('edit','Change\u2026',busy||fo,busy?'A step runs for this job now.':'Undo the failover to change the job.');
-      add('passwords','Type passwords\u2026',false);
-      add('forget','Forget passwords',!(j.sourceHeld||j.targetHeld),'No password is kept for this job.');
-      add('delete','Delete\u2026',busy||j.state==='failedover'||j.state==='undofailed'||!!j.undo,busy?'Wait for the step to end.':'Undo the failover first: deleting the job would lose what Undo puts back.');
+      function add(act,label){var b=ffActButton(act,label,j);acts.appendChild(b);return b;}
+      if(!busy&&!j.paused&&!fo){add('sync','Copy now');}
+      if(!busy&&!fo){add('check','Check');}
+      if(j.paused&&!fo){add('resume','Resume');}else if(!j.paused&&!fo&&j.state!=='failingover'&&j.state!=='undoing'){add('pause','Pause');}
+      if(busy&&j.activity&&j.activity.kind!=='failover'&&j.activity.kind!=='undo'){add('stop','Stop');}
+      if(!busy&&j.state!=='failedover'&&j.state!=='undofailed'&&ffSynced(j)){add('failover',j.state==='failoverfailed'?'Fail over again\u2026':'Fail over\u2026');}
+      if(!busy&&j.undo){add('undo','Undo failover\u2026');}
+      if(!busy&&!fo){add('edit','Change\u2026');}
+      if(j.sourceUser||(j.target&&j.targetUser)){add('passwords','Type passwords\u2026');}
+      if(j.sourceHeld||j.targetHeld){add('forget','Forget passwords');}
+      if(!busy&&j.state!=='failedover'&&j.state!=='undofailed'&&!j.undo){add('delete','Delete\u2026');}
       main.appendChild(acts);
       split.appendChild(main);
       var foText=[];if(j.failover){if(j.failover.shutdown){foText.push('shut the old server down');}if(j.failover.takeAddress){foText.push('take its address '+ipMaskText(j.failover.address)+(j.failover.adapter?' on '+j.failover.adapter:''));}if(j.failover.name==='alias'){foText.push('answer to its name');}if(j.failover.name==='dns'){foText.push('move its DNS record'+(j.failover.dnsServer?' on '+j.failover.dnsServer:''));}}
@@ -20187,9 +20195,6 @@ dialog.drawer-dialog.drive-insp-dialog {
       tl.appendChild(rpTile('Server',ag.name||ag.address,'',ag.address));tl.appendChild(rpTile('Agent',alive.reachable?'Answering':'Not answering',alive.reachable?'good':'warning',alive.error||''));
       tl.appendChild(rpTile('Agent version',rpSeenVer(ag)||'Unknown'));if(alive.platform){tl.appendChild(rpTile('Platform',alive.platform));}sv.appendChild(tl);
       if(!alive.reachable&&alive.error){var wn=el('div','rp-card-note');shortInto(wn,alive.error);sv.appendChild(wn);}
-      var row=el('div','dp-actions');row.appendChild(rpButton('New job for this server','data-rp-a-new',ag.id));row.appendChild(rpButton('Refresh','data-rp-refresh',ag.id));
-      row.appendChild(rpButton(rpArm['forget'+ag.id]?'Confirm remove from list':'Remove from list','data-rp-forget',ag.id));
-      var unb=rpButton('Uninstall agent…','data-rp-uninstall',ag.id);unb.setAttribute('aria-haspopup','dialog');row.appendChild(unb);sv.appendChild(row);
       f.appendChild(sv);
     });
     if(bwBox&&d.foot&&bwBox.parentNode!==d.foot){d.foot.appendChild(bwBox);}
@@ -21288,6 +21293,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     if(allNow.length&&typeof dpApply==='function'&&dpPanes&&dpPanes.rp&&!dpSaved('rp').h){dpApply(dpPanes.rp);}
     syncRpPaneHead(j,allNow);
     refreshDriveInspector('rp',ctxKey,{agentId:rpDetail.agent,jobId:rpDetail.id,serverName:a.name||a.address,items:allNow});
+    syncRpButtons();
   }
   // Failover monitoring (rule 215): each job's watch, its state and the
   // one-click failover. The server checks; the page only shows and asks.
@@ -21295,13 +21301,17 @@ dialog.drawer-dialog.drive-insp-dialog {
   function rmChipClass(v){var s=(v.status&&v.status.state)||'';return /^(down|failfailed)$/.test(s)?'error':(/^(failedover|back|failing)$/.test(s)?'warning':'info');}
   function renderRm(){
     if(!rpDetail){return;}
+    var j=rpJob(rpDetail.agent,rpDetail.id),spec=(j&&j.spec)||{},jst=(j&&j.status)||{},hasBlock=vmArr(spec.disks).length>0;
     var v=rmViewOf(rpDetail.agent,rpDetail.id)||{},st=v.status||{},s=v.settings||{};
+    var done=jst.state==='cut-over',busy=jst.state==='cutting-over',again=/^(failedover|back|failfailed)$/.test(st.state||'');
+    var rmApplicable=!!j&&hasBlock&&(!done||again||st.state==='failing');
+    var sec=byId('rmSection');if(sec){sec.classList.toggle('hidden',!rmApplicable);}
     var sum=byId('rmSummary');sum.textContent=v.summary||'Not watched.';
     if(st.state==='failing'){var pb=document.createElement('progress');pb.className='rm-bar';pb.setAttribute('aria-label','Failing over');sum.appendChild(document.createElement('br'));sum.appendChild(pb);}
     if(v.why&&s.mode&&s.mode!=='off'){sum.appendChild(el('span','',' '+v.why));}
-    var fn=byId('rmFailNow');fn.disabled=rpBusy||!v.canFailNow;offWhy(fn,v.canFailNow?'':(v.failNowWhy||'The server answers, so there is nothing to fail over.'));
-    byId('rmOpen').disabled=rpBusy;
-    var again=/^(failedover|back|failfailed)$/.test(st.state||'');byId('rmWatchAgain').classList.toggle('hidden',!again);byId('rmWatchAgain').disabled=rpBusy;
+    var fn=byId('rmFailNow');fn.disabled=rpBusy||!v.canFailNow;offWhy(fn,v.canFailNow?'':(v.failNowWhy||'The server answers, so there is nothing to fail over.'));fn.classList.toggle('hidden',!rmApplicable||!v.canFailNow);
+    byId('rmOpen').disabled=rpBusy;byId('rmOpen').classList.toggle('hidden',!rmApplicable||done||busy);
+    byId('rmWatchAgain').classList.toggle('hidden',!rmApplicable||!again);byId('rmWatchAgain').disabled=rpBusy;
   }
   function rmSync(){
     var mode=byId('rmMode').value,beat=parseInt(byId('rmBeat').value,10)||0,missed=parseInt(byId('rmMissed').value,10)||0;
@@ -21356,6 +21366,8 @@ dialog.drawer-dialog.drive-insp-dialog {
     var cert=t.certificate&&!t.connected;byId('ttTrust').classList.toggle('hidden',!cert);
     if(cert){byId('ttTrust').title='SHA-256 '+t.certificate.thumbprint;ttSay(t.certificate.message||('The certificate is not trusted. Its SHA-256 thumbprint is '+t.certificate.thumbprint+'. Check it, then trust it.'),true);}
     byId('ttCancel').classList.toggle('hidden',!t.running);
+    var jst=(j&&j.status)||{},tdone=jst.state==='cut-over',tbusy=jst.state==='cutting-over';
+    byId('ttOpen').classList.toggle('hidden',tdone||tbusy);
     var log=byId('ttLog'),lines=vmArr(t.log);log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
     if(!t.running&&t.error&&!ttBusy){ttSay(t.error,true);}
     var list=byId('ttTests');list.textContent='';
@@ -21405,28 +21417,36 @@ dialog.drawer-dialog.drive-insp-dialog {
     byId('rpRunbook').disabled=rpBusy||!(s.summary&&s.summary.jobs);
     byId('rpAdd').disabled=rpBusy||!trimText(byId('rpAddAddress').value)||!trimText(byId('rpAddThumbprint').value)||!trimText(byId('rpAddKey').value);
     byId('rpJobSave').disabled=rpBusy||!rpDisks;byId('rpDisksRefresh').disabled=rpBusy||!rpEditing;byId('rpRecvCheck').disabled=rpBusy||!trimText(byId('rpRecvAddress').value)||!trimText(byId('rpRecvThumbprint').value)||!trimText(byId('rpRecvCode').value);
-    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),st=(j&&j.status)||{},done=st.state==='cut-over',busy=st.state==='cutting-over',typed=j&&cfmOk(byId('rpCutoverTyped'),j.spec.name,j.spec.id);
-    var paused=st.state==='paused',reasons=[];
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),a=rpDetail&&rpAgent(rpDetail.agent),alive=(a&&a.live)||{},spec=(j&&j.spec)||{},st=(j&&j.status)||{},done=st.state==='cut-over',busy=st.state==='cutting-over',typed=j&&cfmOk(byId('rpCutoverTyped'),spec.name,spec.id);
+    var paused=st.state==='paused',reasons=[],hasBlock=vmArr(spec.disks).length>0,seeded=!!j&&rpSeeded(j);
+    var hasAlerts=!!(j&&vmArr(alive.alerts).some(function(al){return !al.cleared&&al.job===spec.id;}));
+    var role=(a&&j)?rpJobRole(a,j):{kind:''},hasLocalRecv=role.kind==='receive'||!!(vmReceiverState()&&vmReceiverState().running);
+    var jdEntry=(j&&rpDetail)?jdCache[rpDetail.agent+'|'+spec.id]:null,jdActive=!!(jdEntry&&((jdEntry.settings&&jdEntry.settings.enabled)||(jdEntry.status&&jdEntry.status.record&&!jdEntry.status.undone)));
     // Change works while a round runs (the agent stops the round, applies the change and starts again) and while paused.
-    byId('rpEdit').disabled=rpBusy||!j||done||busy;
-    var seedWhy=rpSeedAllowed(j),seedShow=!!j&&!rpSeeded(j)&&!done&&!busy&&rpIsLocalAddress(j.spec&&j.spec.receiver&&j.spec.receiver.address);byId('rpSeedOpen').classList.toggle('hidden',!seedShow);byId('rpSeedOpen').disabled=rpBusy||!!seedWhy;offWhy(byId('rpSeedOpen'),seedWhy);
-    byId('rpRescan').disabled=rpBusy||!j||done||busy;
-    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;
+    byId('rpEdit').disabled=rpBusy||!j||done||busy;byId('rpEdit').classList.toggle('hidden',!j||done||busy);
+    var seedWhy=rpSeedAllowed(j),seedShow=!!j&&hasBlock&&!seeded&&!done&&!busy&&rpIsLocalAddress(spec.receiver&&spec.receiver.address)&&!seedWhy;byId('rpSeedOpen').classList.toggle('hidden',!seedShow);byId('rpSeedOpen').disabled=rpBusy||!!seedWhy;offWhy(byId('rpSeedOpen'),seedWhy);
+    byId('rpRescan').disabled=rpBusy||!j||done||busy;byId('rpRescan').classList.toggle('hidden',!j||!hasBlock||!seeded||done||busy);
+    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy||paused);
     if(j&&done){reasons.push('This job has been cut over, so it no longer replicates. Create a new job to replicate again.');}
     else if(j&&busy){reasons.push('Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.');}
     else if(j&&paused){reasons.push('Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.');}
-    if(j&&!done&&!busy&&!st.rounds){reasons.push('Cutover is off until the first round has finished.');}
+    if(j&&!done&&!busy&&!st.rounds&&!seeded){reasons.push('Cutover is off until the first round has finished.');}
 
     byId('rpButtonsReason').textContent=reasons.join(' ');byId('rpButtonsReason').classList.toggle('hidden',!reasons.length);
-    byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpClear').disabled=rpBusy||!j;byId('rpLogButton').disabled=rpBusy||!j;
+    byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpPause').classList.toggle('hidden',!j||done||busy);
+    byId('rpClear').disabled=rpBusy||!j;byId('rpClear').classList.toggle('hidden',!hasAlerts);
+    byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
     var lvPl=j?rpLivePlan():null,lvCv=vs.state&&vs.state.cutover,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lvCv.done||lvCv.running))),cutDone=done&&!resume;
-    byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
-    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!st.rounds||!!(lvMine&&lvCv.running);byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!st.rounds?'Cutover is off until the first round has finished.':'')));
-    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+j.spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
-    byId('rpUnschedule').disabled=rpBusy||!j||(!j.spec.cutoverAt&&!busy);byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
-    byId('rpDelete').disabled=rpBusy||!j||busy;var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReceiverLog').disabled=rpBusy;
-    byId('rpFinishByHand').disabled=rpBusy||!j||done||busy||!st.rounds||!typed||st.state==='syncing';
+    byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||(!st.rounds&&!seeded)||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||(!st.rounds&&!seeded)||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||(!st.rounds&&!seeded)||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':((!st.rounds&&!seeded)?'Cutover is off until the first round has finished.':'')));
+    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
+    byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
+    byId('jdOpen').disabled=rpBusy||!j;byId('jdOpen').classList.toggle('hidden',!j||(done&&!jdActive));
+    byId('rpDelete').disabled=rpBusy||!j||busy;byId('rpDelete').classList.toggle('hidden',!j||busy);
+    var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReverse').classList.toggle('hidden',!j||!rvDone||!hasBlock);
+    byId('rpReceiverLog').disabled=rpBusy;byId('rpReceiverLog').classList.toggle('hidden',!j||!hasBlock||!hasLocalRecv);
+    byId('rpFinishByHand').disabled=rpBusy||!j||done||busy||(!st.rounds&&!seeded)||!typed||st.state==='syncing';
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
   function rpJobAction(action,extra){
@@ -23281,7 +23301,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     var acts=byId('asBulkActs'),keep=[byId('asLabel'),byId('asPlanButton')];acts.textContent='';var why=[];
     asActs.forEach(function(a){
       var n=asApplies(a[0],sel).length,b=el('button',a[0]==='cutover'&&n?'primary-button':'secondary-button',a[1]+(asForms[a[0]]?'\u2026':'')+' ('+n+')');b.type='button';b.setAttribute('data-as-act',a[0]);b.title=a[2];if(asForms[a[0]]){b.setAttribute('aria-haspopup','dialog');}
-      b.disabled=!n||asBusy||running;b.setAttribute('aria-pressed',asForm===a[0]?'true':'false');acts.appendChild(b);
+      b.disabled=!n||asBusy||running;if(!n){b.setAttribute('data-dp-skip','1');}b.setAttribute('aria-pressed',asForm===a[0]?'true':'false');acts.appendChild(b);
     });
     keep.forEach(function(b){acts.appendChild(b);});
     if(running){why.push('A bulk action is running; the buttons come back when it finishes.');}
@@ -23291,7 +23311,7 @@ dialog.drawer-dialog.drive-insp-dialog {
       if(sel.some(function(r){return r.state==='seeding';})){why.push('Servers still on their initial copy cannot be tested or cut over yet.');}
     }
     byId('asWhy').textContent=why.join(' ');byId('asWhy').title=why.join(' ');
-    byId('asLabel').disabled=!asApplies('customer',sel).length||running;
+    var hasCust=!!asApplies('customer',sel).length;byId('asLabel').disabled=!hasCust||running;if(hasCust){byId('asLabel').removeAttribute('data-dp-skip');}else{byId('asLabel').setAttribute('data-dp-skip','1');}
     byId('asPlanButton').disabled=!asPlanJobs().length||running;offWhy(byId('asPlanButton'),byId('asPlanButton').disabled?(running?'A bulk action is running.':'Select one or more servers, jobs or tasks. VMs of a migration plan stay in their own plan.'):'');
     if(asForm&&!asApplies(asForm,sel).length&&!running){asShowForm('');}
     asFormSync();
@@ -27909,7 +27929,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     if(v.seeded&&v.state!=='done'&&v.state!=='copying'&&v.state!=='cutting'&&!(v.verify&&v.verify.running)){var vf=el('button','secondary-button','Verify copy');vf.type='button';vf.setAttribute('data-mp-verify',v.id);vf.title='Reads every chunk of '+v.name+'\'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of '+v.name+' wait until it ends';actions.appendChild(vf);}
     if(!v.seeded&&!v.test&&(v.state==='ready'||v.state==='failed'||v.state==='waiting')&&!(v.seed&&v.seed.running)&&!(v.verify&&v.verify.running)){var sdb=el('button','secondary-button','Start from a restored copy\u2026');sdb.type='button';sdb.setAttribute('data-mp-seed',v.id);sdb.setAttribute('aria-haspopup','dialog');sdb.title='Uses a copy of '+v.name+' already restored on the Hyper-V host (from a backup, or a disk shipped by hand), so its first copy sends only what changed instead of the whole disk';actions.appendChild(sdb);}
     if(v.state!=='done'&&v.state!=='cutting'){var held0=pp0.paused||v.paused,pz=el('button','secondary-button',held0?'Resume':'Pause');pz.type='button';pz.setAttribute(held0?'data-mp-resumevm':'data-mp-pausevm',v.id);pz.title=held0?'Carries on with '+v.name+' only; the rest of the plan is left as it is':'Holds syncs and any scheduled cutover of '+v.name+' only; the rest of the plan carries on';actions.appendChild(pz);}
-    if(v.seeded&&v.method!=='offline'&&(v.state==='ready'||v.state==='failed')&&!v.test&&!mpRolledBack(v)&&!v.leftover){var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.title='Copies the changes of '+v.name+' now'+(pp0.paused||v.paused?' (it is paused: resume it first)':'');sn.disabled=!!(pp0.paused||v.paused);actions.appendChild(sn);}
+    if(v.seeded&&v.method!=='offline'&&(v.state==='ready'||v.state==='failed')&&!v.test&&!mpRolledBack(v)&&!v.leftover&&!(pp0.paused||v.paused)){var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.title='Copies the changes of '+v.name+' now';actions.appendChild(sn);}
     mpConsoleButtons(actions,v);
     if(actions.childNodes.length){td.appendChild(actions);}
     return td;
@@ -32053,7 +32073,7 @@ dialog.drawer-dialog.drive-insp-dialog {
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['disabled', 'title']
+        attributeFilter: ['disabled', 'class', 'title', 'hidden', 'data-dp-skip']
       });
     }
     if (window.MutationObserver) {
@@ -32062,14 +32082,14 @@ dialog.drawer-dialog.drive-insp-dialog {
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['disabled', 'class', 'title', 'hidden']
+        attributeFilter: ['disabled', 'class', 'title', 'hidden', 'data-dp-skip']
       });
       new MutationObserver(tw).observe(lead, {
         childList: true,
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['disabled', 'class', 'title']
+        attributeFilter: ['disabled', 'class', 'title', 'hidden', 'data-dp-skip']
       });
     }
 
@@ -32185,7 +32205,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     var t = d.tasks, list = [], seen = {};
     [d.lead, d.body].forEach(function (r) {
       Array.prototype.forEach.call(r.querySelectorAll('button'), function (b) {
-        if (!ctxUsable(b) || b.closest('.dp-facts,summary') || b.getAttribute('aria-hidden') === 'true') { return; }
+        if (!ctxUsable(b) || b.hasAttribute('data-dp-skip') || b.closest('.dp-facts,summary,.log-copybar,.rd-command,.bw-host') || b.classList.contains('copy-btn') || b.getAttribute('aria-hidden') === 'true') { return; }
         if (r === d.body && !b.closest('.dp-actions') && b.getClientRects().length) { return; }
         var l = ctxLabel(b).replace(/\s*\(\d+\)$/, ''), k = l.toLowerCase();
         if (!l || seen[k]) { return; }
@@ -32204,6 +32224,7 @@ dialog.drawer-dialog.drive-insp-dialog {
     if (nSel && d.sel.src) {
       var gs = nSel + ' selected', sseen = {};
       Array.prototype.forEach.call(d.sel.src.querySelectorAll('button'), function (b) {
+        if (b.classList.contains('hidden') || b.hasAttribute('hidden') || b.hasAttribute('data-dp-skip') || b.getAttribute('aria-hidden') === 'true') { return; }
         var l = ctxLabel(b).replace(/\s+\d+$/, '');
         if (!l || sseen[l.toLowerCase()]) { return; }
         sseen[l.toLowerCase()] = 1;

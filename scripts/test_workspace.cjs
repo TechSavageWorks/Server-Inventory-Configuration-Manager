@@ -8634,6 +8634,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A cutover that stops moving says so and can be cancelled: no progress, verifying on the receiver, Cancel cutover and both logs',async()=>{const f=await fixture(browser);try{
+  f.state.computerName='HV01';
   const status={state:'cutting-over',message:'Cutting over: sending the last changes and verifying every disk.',recoveryPoint:'2026-11-26T08:18:09Z',rounds:2,phase:'copying',lastProgress:'2026-11-26T08:30:00Z',stallAfterSeconds:300,cutoverAttempt:1,logFolder:'C:\\ProgramData\\Server Inventory and Migration Manager Agent\\Logs',disks:[{source:'0',target:'PRINT01-disk0.vhdx',size:96636764160,chunks:23040,done:11750,read:16535624704,sent:595591168}]};
   Object.assign(f.repl,{agents:[{id:'ag1',name:'PRINT01',address:'print01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'PRINT01',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},stopServices:['Spooler'],disks:[{source:'0',target:'PRINT01-disk0.vhdx'}]},rpoSeconds:660,idleSeconds:400,status}],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:1,failing:0,paused:0,cutOver:0,alerts:0}});
   await goTool(f,'replicate');await f.page.waitForFunction(()=>/not moving/.test((document.querySelector('#rpAgents .rp-progress-text')||{}).textContent||''));
@@ -9105,6 +9106,61 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow in Plans at '+vp.width+'x'+vp.height);
    await goTool(f,'replicate');
   }
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
+  f.state.computerName='HV01';
+  const now=new Date().toISOString();
+  const labels=async sel=>f.page.locator(sel+' .dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')));
+  // 1. FilesOnly job: hides Rescan, Clear alerts, Receiver log, Failover monitoring, Fail over now, Cancel scheduled cutover, Protect in reverse, and server-level agent actions.
+  Object.assign(f.repl,{agents:[
+   {id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.52',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[]},rpoSeconds:60,status:{state:'idle',rounds:3,initialCopyAt:now,recoveryPoint:now,disks:[]}}],alerts:[]}},
+   {id:'ag2',name:'SQL01',address:'sql01.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.52',platform:'Windows Server 2022',jobs:[{spec:{id:'j-blk',name:'SQL01',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'SQL01-disk0.vhdx'}]},rpoSeconds:30,status:{state:'idle',rounds:2,initialCopyAt:now,recoveryPoint:now,disks:[{source:'0',target:'SQL01-disk0.vhdx',size:107374182400,passes:2,chunks:100,done:100}]}}],alerts:[]}}
+  ],summary:{agents:2,unreachable:0,jobs:2,healthy:2,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,plan:{source:'PCRODBROCNEW',agent:'ag1',job:'j-files',every:5,pairs:[
+   {letter:'C',system:true,usedBytes:120*1073741824,dest:'C:\\Moved server\\C\\',destUsed:120*1073741824,state:'done',lastPass:now,failed:0},
+   {letter:'D',usedBytes:200*1073741824,dest:'D:\\',destUsed:200*1073741824,state:'done',lastPass:now,failed:0}
+  ]}});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
+  const filesTasks=await labels('#rpPane');
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','DNS at cutover…','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
+  // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
+  await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
+  await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Rescan the receiver'));
+  const blkTasks=await labels('#rpPane');
+  for(const want of ['Rescan the receiver',"Open this computer's receiver log",'Failover monitoring…']){assert(blkTasks.includes(want),'block job includes '+want+' in '+JSON.stringify(blkTasks));}
+  for(const ban of ['Fail over now…','Cancel scheduled cutover','Protect in reverse…','Clear alerts','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!blkTasks.includes(ban),'block job excludes '+ban+' in '+JSON.stringify(blkTasks));}
+  // 3. Agents view keeps server-level agent actions.
+  await f.page.locator('#tabReplication [data-rp-view="agents"]').click();
+  await f.page.waitForSelector('#rpAgents tr[data-dp-id="agent:ag1"]');
+  await f.page.locator('#rpAgents tr[data-dp-id="agent:ag1"] td:first-child').click();
+  await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Uninstall agent…'));
+  const agTasks=await labels('#rpPane');
+  for(const want of ['New job','Open in Plans','Refresh','Remove from list','Uninstall agent…']){assert(agTasks.includes(want),'Agent row includes '+want+' in '+JSON.stringify(agTasks));}
+  // 4. Plans multi-select hides (0) bulk actions and keeps applicable ones.
+  f.servers.rows=[
+   {key:'job:ag1|j-files',kind:'job',method:'Agent replication',name:'PCRODBROCNEW',agent:'ag1',job:'j-files',state:'insync',stateText:'In sync',percent:-1,lagSeconds:60,limitMinutes:15,wave:1,actions:['sync','pause','cutover','wave']},
+   {key:'job:ag2|j-blk',kind:'job',method:'Agent replication',name:'SQL01',agent:'ag2',job:'j-blk',state:'insync',stateText:'In sync',percent:-1,lagSeconds:30,limitMinutes:15,wave:1,actions:['sync','pause','test','cutover','wave']}
+  ];
+  f.servers.summary={total:2,states:{insync:2},plans:[]};
+  await goTool(f,'servers');
+  await f.page.locator('[data-as-row="job:ag1|j-files"]').check();
+  await f.page.locator('[data-as-row="job:ag2|j-blk"]').check();
+  await f.page.waitForFunction(()=>/2 servers selected/.test((document.querySelector('#asPane .dp-title')||{}).textContent||'')&&Array.prototype.some.call(document.querySelectorAll('#asPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Test failover…'));
+  const asSelTasks=await labels('#asPane');
+  for(const want of ['Cut over…','Sync now','Pause','Test failover…','Set wave…','Add to plan…']){assert(asSelTasks.includes(want),'Plans selection includes '+want+' in '+JSON.stringify(asSelTasks));}
+  for(const ban of ['Install agents…','Create replication jobs…','Resume','End test…','Cancel scheduled cutover']){assert(!asSelTasks.includes(ban),'Plans selection excludes zero-count '+ban+' in '+JSON.stringify(asSelTasks));}
+  // 5. Replicate folders hides Type passwords…, Forget passwords, Resume, Undo failover…, Stop when not applicable.
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to here',source:'FS01.corp.example.com',target:'',sourceUser:'',targetUser:'',sourceHeld:false,targetHeld:false,paused:false,undo:false,state:'insync',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',share:'Data',destName:'Data',synced:true,status:'done',files:10,bytes:1024}],activity:null}];
+  await goTool(f,'files');
+  await f.page.waitForSelector('tr[data-ff-job="fj1"]');
+  await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#ffPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Copy now'));
+  const ffTasks=await labels('#ffPane');
+  for(const want of ['Copy now','Check','Pause','Fail over…','Change…','Delete…']){assert(ffTasks.includes(want),'Replicate folders includes '+want+' in '+JSON.stringify(ffTasks));}
+  for(const ban of ['Type passwords…','Forget passwords','Resume','Undo failover…','Stop']){assert(!ffTasks.includes(ban),'Replicate folders excludes '+ban+' in '+JSON.stringify(ffTasks));}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';
