@@ -67,6 +67,8 @@ func (p *replFakePlatform) OpenDisks(ctx context.Context, job string, sources []
 	return opened, nil
 }
 func (p *replFakePlatform) StopServices(names []string, log func(string)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.stopFail {
 		return errors.New("access denied")
 	}
@@ -74,6 +76,8 @@ func (p *replFakePlatform) StopServices(names []string, log func(string)) error 
 	return nil
 }
 func (p *replFakePlatform) StartServices(names []string, log func(string)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.started = append(p.started, names...)
 	return nil
 }
