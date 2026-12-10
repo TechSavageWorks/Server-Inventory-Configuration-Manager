@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.48"
-	collectorVersion   = "3.5.48"
+	appVersion         = "3.5.49"
+	collectorVersion   = "3.5.49"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -256,6 +256,7 @@ type internalState struct {
 }
 
 type application struct {
+	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
 	collectionPreferences *collectionPreferences
@@ -308,6 +309,7 @@ type application struct {
 	shutdownOnce            sync.Once
 	lastClientActivity      time.Time
 	webViewSetupRunning     bool
+	elevationPending        bool
 	browserCmd              *exec.Cmd
 	webView                 *webViewHost
 	browserProfileDirectory string
@@ -2548,6 +2550,11 @@ func (a *application) idleMonitor() {
 			if a.webViewSetupRunning {
 				idleFor = 0
 			}
+			// Windows' administrator prompt can stay open as long as the
+			// person likes; answering No must leave this window working.
+			if a.elevationPending {
+				idleFor = 0
+			}
 			// Until the interface has painted once, a slow browser or a first
 			// WebView2 start (which can take over 30 seconds) is still opening
 			// it, so allow longer before treating the interface as closed.
@@ -2630,6 +2637,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/skip-acl-export", a.handleSkipACLExport)
 	mux.HandleFunc("/api/open", a.handleOpen)
 	mux.HandleFunc("/api/vmlog", a.handleVMLog)
+	mux.HandleFunc("/api/savetext", a.handleSaveText)
 	mux.HandleFunc("/api/report/savecopy", a.handleReportCopy)
 	mux.HandleFunc("/api/restore/browse", a.handleRestoreBrowse)
 	mux.HandleFunc("/api/restore/scan", a.handleRestoreScan)
@@ -2685,6 +2693,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/servers", a.handleServers)
 	mux.HandleFunc("/api/customers", a.handleCustomers)
 	mux.HandleFunc("/api/servers/report", a.handleServersReport)
+	mux.HandleFunc("/api/vmware/tree-report", a.handleDiscoveryReport)
 	mux.HandleFunc("/api/support/bundle", a.handleSupportBundle)
 	go a.startPlans()
 	go a.volSyncScheduler()

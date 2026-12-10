@@ -91,7 +91,42 @@ type migrateShareState struct {
 	CreatedShare     bool             `json:"createdShare"`
 	AllowOverwrite   bool             `json:"allowOverwrite"`
 	Verified         bool             `json:"verified"`
+	// Check is the engine's own check of the last copy or cutover of this
+	// share: files on the old share against files in the new folder, what
+	// was skipped or failed and why (rule 207).
+	Check *migrateShareCheck `json:"check,omitempty"`
 }
+
+// migrateShareCheck is one share's result, read from Robocopy's own summary
+// and error lines, so the operator never reads a log to know what happened.
+type migrateShareCheck struct {
+	Kind          string              `json:"kind,omitempty"`
+	Result        string              `json:"result"`
+	Expected      uint64              `json:"expected"`
+	InNew         uint64              `json:"inNew"`
+	Copied        uint64              `json:"copied"`
+	Same          uint64              `json:"same"`
+	Mismatch      uint64              `json:"mismatch"`
+	Failed        uint64              `json:"failed"`
+	Different     uint64              `json:"different"`
+	Removed       uint64              `json:"removed"`
+	BytesExpected uint64              `json:"bytesExpected"`
+	BytesCopied   uint64              `json:"bytesCopied"`
+	Reachable     *bool               `json:"reachable,omitempty"`
+	SharePath     string              `json:"sharePath,omitempty"`
+	CheckedAt     string              `json:"checkedAt"`
+	ExitCode      int                 `json:"exitCode"`
+	FailedTotal   int                 `json:"failedTotal"`
+	FailedFiles   []migrateFailedFile `json:"failedFiles,omitempty"`
+}
+
+type migrateFailedFile struct {
+	Path  string `json:"path"`
+	Code  int    `json:"code"`
+	Error string `json:"error"`
+}
+
+var migrateCheckResults = map[string]bool{"pass": true, "warn": true, "fail": true}
 
 type migrateSpace struct {
 	Drive       string `json:"drive"`
@@ -358,14 +393,15 @@ func (a *application) appendMigrateLogLocked(text string) {
 }
 
 type migrateEvent struct {
-	Event     string   `json:"event"`
-	Share     string   `json:"share"`
-	Status    string   `json:"status"`
-	Message   string   `json:"message"`
-	Processed uint64   `json:"processed"`
-	Expected  uint64   `json:"expected"`
-	Percent   int      `json:"percent"`
-	Files     []uint64 `json:"files"`
+	Event     string             `json:"event"`
+	Share     string             `json:"share"`
+	Status    string             `json:"status"`
+	Message   string             `json:"message"`
+	Processed uint64             `json:"processed"`
+	Expected  uint64             `json:"expected"`
+	Percent   int                `json:"percent"`
+	Files     []uint64           `json:"files"`
+	Verify    *migrateShareCheck `json:"verify"`
 }
 
 var migrateShareStatuses = map[string]bool{"checking": true, "ready": true, "blocked": true, "copying": true, "succeeded": true, "failed": true, "skipped": true, "canceled": true, "sharing": true, "verifying": true, "done": true, "attention": true, "readonly": true, "restored": true}
@@ -406,6 +442,12 @@ func (a *application) applyMigrateLineLocked(line string) {
 				return
 			}
 			share.Status, share.Message = event.Status, event.Message
+			if event.Verify != nil && migrateCheckResults[event.Verify.Result] {
+				if len(event.Verify.FailedFiles) > 50 {
+					event.Verify.FailedFiles = event.Verify.FailedFiles[:50]
+				}
+				share.Check = event.Verify
+			}
 			if event.Status == "copying" {
 				share.Percent, share.Processed = 0, 0
 			}
@@ -667,6 +709,33 @@ func resolveMigrateAccount(current migrateRuntime, source, user, password string
 		return "", "", fmt.Errorf("Type the password for %s.", user)
 	}
 	return user, password, nil
+}
+
+// migrateWhy adds the reason the engine gave last (its newest ERROR or WARN
+// line, without the time and level) to a failure, so the result says why
+// instead of sending the operator to the log.
+func (a *application) migrateWhy(what string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return migrateWhyFrom(what, a.migrate.message, a.migrate.logs)
+}
+
+func migrateWhyFrom(what, message string, logs []logEntry) string {
+	what = strings.TrimSpace(what)
+	for i := len(logs) - 1; i >= 0 && i >= len(logs)-200; i-- {
+		text := logs[i].Text
+		for _, level := range []string{" [ERROR] ", " [WARN] "} {
+			if at := strings.Index(text, level); at >= 0 {
+				if why := strings.TrimSpace(text[at+len(level):]); why != "" {
+					return strings.TrimSuffix(what, ".") + ": " + why
+				}
+			}
+		}
+	}
+	if m := strings.TrimSpace(message); m != "" && !strings.Contains(what, m) {
+		return strings.TrimSuffix(what, ".") + ": " + m
+	}
+	return what + " No reason was reported; run it again."
 }
 
 // finishMigrateAction ends an engine run started with startMigrateAction.
@@ -1108,7 +1177,7 @@ func (a *application) handleMigratePrecheck(response http.ResponseWriter, reques
 	}, func(raw []byte, code int) {
 		var result migratePrecheckResult
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
-			a.finishMigrateAction("failed", "The check did not finish. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The check did not finish."))
 			return
 		}
 		a.mu.Lock()
@@ -1421,7 +1490,7 @@ func (a *application) handleMigrateSourceReadOnly(response http.ResponseWriter, 
 		return ""
 	}, func(raw []byte, code int) {
 		if code != 0 {
-			a.finishMigrateAction("failed", "The old shares could not be made read-only. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The old shares could not be made read-only."))
 			return
 		}
 		a.mu.Lock()
@@ -1442,7 +1511,7 @@ func (a *application) handleMigrateSourceRestore(response http.ResponseWriter, r
 		return ""
 	}, func(raw []byte, code int) {
 		if code != 0 {
-			a.finishMigrateAction("failed", "The old shares' permissions could not be put back. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The old shares' permissions could not be put back."))
 			return
 		}
 		a.mu.Lock()
@@ -1459,7 +1528,7 @@ func (a *application) handleMigrateDfs(response http.ResponseWriter, request *ht
 	a.launchMigrateStep(response, "dfs", "DfsReport", "working", "Looking for DFS links that point at the old server.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateDfs
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
-			a.finishMigrateAction("failed", "The DFS check did not finish. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The DFS check did not finish."))
 			return
 		}
 		if result.Targets == nil {
@@ -1479,7 +1548,7 @@ func (a *application) handleMigrateAliasCheck(response http.ResponseWriter, requ
 	a.launchMigrateStep(response, "aliascheck", "AliasCheck", "working", "Checking whether this server can take over the old server's name.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
-			a.finishMigrateAction("failed", "The check did not finish. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The check did not finish."))
 			return
 		}
 		if result.Reasons == nil {
@@ -1520,7 +1589,7 @@ func (a *application) handleMigrateAlias(response http.ResponseWriter, request *
 	a.launchMigrateStep(response, "alias", "Alias", "working", "Adding the old server's name to this server.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
-			a.finishMigrateAction("failed", "The old name could not be added. See the log.")
+			a.finishMigrateAction("failed", a.migrateWhy("The old name could not be added."))
 			return
 		}
 		a.mu.Lock()

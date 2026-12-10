@@ -143,7 +143,7 @@ func TestDirectoryReadsADAndKeepsNoPassword(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	exec := &dxFakeExec{answer: dxSampleAD}
 	store := filepath.Join(dir, "directory-sources.json")
-	r := newDXRunner(store, func() string { return out }, exec)
+	r := dxTestRunner(t, store, func() string { return out }, exec)
 	id, err := r.Add(dxKindAD, "corp.example.com", `CORP\reader`, "S3cret-Pass!", "")
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestDirectoryReadsADAndKeepsNoPassword(t *testing.T) {
 		t.Fatal("the view holds the password")
 	}
 	// A new runner (an application restart) forgets the password and asks again.
-	r2 := newDXRunner(store, func() string { return out }, exec)
+	r2 := dxTestRunner(t, store, func() string { return out }, exec)
 	if err := r2.Read(id); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Fatalf("a read after a restart did not ask for the password: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestDirectoryReadsADAndKeepsNoPassword(t *testing.T) {
 func TestDirectoryStopAndFailure(t *testing.T) {
 	dir := t.TempDir()
 	exec := &dxFakeExec{answer: dxSampleAD, block: make(chan struct{})}
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, exec)
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, exec)
 	id, _ := r.Add(dxKindExchange, "exch01.corp.example.com", "", "", "")
 	if err := r.Read(id); err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func TestDirectoryExchangeOnlineThroughGraph(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, &dxFakeExec{})
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, &dxFakeExec{})
 	r.graph.base = srv.URL
 	id, err := r.Add(dxKindOnline, "", "", "", "")
 	if err != nil {
@@ -339,7 +339,7 @@ func TestDirectoryScriptOnlyReads(t *testing.T) {
 func TestDirectoryTreeOpensFoldersAndObjectsReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	exec := &dxFakeExec{answer: dxSampleAD}
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, exec)
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, exec)
 	id, err := r.Add(dxKindAD, "corp.example.com", `CORP\reader`, "S3cret-Pass!", "")
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +402,7 @@ func TestDirectoryTreeKeepsTheTypedAccountAcrossARestart(t *testing.T) {
 		r.drop = func(s dxSource) { delete(store, dxRememberKey(s)) }
 	}
 	path := filepath.Join(dir, "s.json")
-	r := newDXRunner(path, func() string { return dir }, &dxFakeExec{answer: dxSampleAD})
+	r := dxTestRunner(t, path, func() string { return dir }, &dxFakeExec{answer: dxSampleAD})
 	wire(r)
 	id, err := r.Add(dxKindAD, "corp.example.com", `CORP\reader`, "S3cret-Pass!", "")
 	if err != nil {
@@ -415,7 +415,7 @@ func TestDirectoryTreeKeepsTheTypedAccountAcrossARestart(t *testing.T) {
 
 	// A restart without remembered sign-ins: one typed answer, no folder read.
 	exec2 := &dxFakeExec{answer: dxSampleAD}
-	r2 := newDXRunner(path, func() string { return dir }, exec2)
+	r2 := dxTestRunner(t, path, func() string { return dir }, exec2)
 	_, err = r2.Look(id, "browse", ou, false)
 	var need *dxNeedPasswordError
 	if !errors.As(err, &need) || need.User != `CORP\reader` || len(exec2.looks) != 0 {
@@ -433,7 +433,7 @@ func TestDirectoryTreeKeepsTheTypedAccountAcrossARestart(t *testing.T) {
 
 	// A restart with remembered sign-ins: the folder opens at once.
 	exec3 := &dxFakeExec{answer: dxSampleAD}
-	r3 := newDXRunner(path, func() string { return dir }, exec3)
+	r3 := dxTestRunner(t, path, func() string { return dir }, exec3)
 	wire(r3)
 	r3.RestorePasswords(func(s dxSource) (string, string, bool) {
 		v, ok := store[dxRememberKey(s)]
@@ -499,7 +499,7 @@ func TestDirectoryReadSaysWhenPoliciesAreHiddenFromTheAccount(t *testing.T) {
 // consoles; only listed snap-ins open, and only ADUC takes the domain.
 func TestDirectoryTreeOpensOnlyWindowsOwnConsoles(t *testing.T) {
 	dir := t.TempDir()
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, &dxFakeExec{answer: dxSampleAD})
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, &dxFakeExec{answer: dxSampleAD})
 	id, err := r.Add(dxKindAD, "corp.example.com", "", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -518,4 +518,14 @@ func TestDirectoryTreeOpensOnlyWindowsOwnConsoles(t *testing.T) {
 	if _, _, err := r.dxConsoleArgs("nope", "aduc"); err == nil {
 		t.Fatal("opened a console for an unknown source")
 	}
+}
+
+// dxTestRunner makes a runner whose background reads and changes are waited
+// for before the test's temporary folders are removed (a re-read after a
+// change kept writing there and failed TempDir's clean-up).
+func dxTestRunner(t *testing.T, path string, root func() string, exec dxExec) *dxRunner {
+	t.Helper()
+	r := newDXRunner(path, root, exec)
+	t.Cleanup(r.Wait)
+	return r
 }

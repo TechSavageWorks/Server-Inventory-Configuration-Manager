@@ -121,6 +121,7 @@ on('/api/open',function(q){
   demoToast('In the real application this opens '+what+' on this computer.');}
  return ok();
 });
+on('/api/savetext',function(q){demoToast('In the real application Save as asks where to save '+(String(q.data.name||'')||'the log')+' and writes it there.');return ok({cancelled:true});});
 on('/api/vmlog',function(q){
  var vm=q.method==='GET'?(q.query.get('vm')||''):String(q.data.vm||'');
  if(q.method==='POST'){demoToast('In the real application Save as asks where to save '+(vm||'the log')+' and writes it there.');return ok({cancelled:true});}

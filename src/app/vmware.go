@@ -1752,6 +1752,9 @@ func (a *application) vmwareOpenTarget(kind string) (target string, folder bool,
 		_ = os.MkdirAll(logs.Folder(), 0700)
 		return logs.Folder(), true, true
 	}
+	if strings.HasPrefix(kind, discoveryReportKind) {
+		return a.discoveryReportPaths[kind], strings.HasSuffix(kind, ":folder"), true
+	}
 	if strings.HasPrefix(kind, "statusreport:") {
 		// One file of the last Write status report, by its place in that
 		// list only (never a path from the page).

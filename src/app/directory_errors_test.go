@@ -42,7 +42,7 @@ func TestDirectoryReadErrorsArePlainWithAFix(t *testing.T) {
 func TestDirectoryFailedADReadSaysWhatToDo(t *testing.T) {
 	dir := t.TempDir()
 	exec := &dxFakeExec{answer: dxSampleAD, err: errors.New(dxNoBindPrefix + `local|HV-HOST01\Administrator|Exception calling "FindAll" with "0" argument(s): "An operations error occurred."`)}
-	r := newDXRunner(filepath.Join(dir, "s.json"), func() string { return dir }, exec)
+	r := dxTestRunner(t, filepath.Join(dir, "s.json"), func() string { return dir }, exec)
 	id, _ := r.Add(dxKindAD, "", "", "", "")
 	_ = r.Read(id)
 	s := dxWaitState(t, r, id, "failed")

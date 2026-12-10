@@ -169,7 +169,14 @@ func srDocxTable(d *vmDocx, t *srTable) {
 		}
 		rows = append(rows, cells)
 	}
-	d.table(t.Weights, t.Columns, rows)
+	weights := make([]int, len(t.Columns))
+	for i := range weights {
+		weights[i] = 1
+		if i < len(t.Weights) && t.Weights[i] > 0 {
+			weights[i] = t.Weights[i]
+		}
+	}
+	d.table(weights, t.Columns, rows)
 }
 
 // srOmittedText lists the parts left out because they had nothing to show.
