@@ -301,12 +301,15 @@ func (a *application) rbReady(rec rbRecord, options rbOptions) string {
 	}
 	// The old KVM-platform VM is started with the account Discovery
 	// holds; without it nothing may change, or both machines end up off.
-	if kvmPlatformSource(rec.Source.Kind) && options.Start {
+	if kvmPlatformSource(rec.Source.Kind) {
 		if !kvmAgentless(rec.Source.Kind) {
-			return "Start " + rec.Source.Name + " again on " + kvmPlatformWords(rec.Source.Kind) + " yourself, or untick Start the old VM: this application does not start VMs there."
-		}
-		if a.kvm.Get(rec.Source.Server) == nil {
-			return "Read " + rec.Source.Server + " in Discovery again first (its account is kept only while this application runs), so the old VM can be started."
+			if options.Start {
+				return "Start " + rec.Source.Name + " again on " + kvmPlatformWords(rec.Source.Kind) + " yourself, or untick Start the old VM: this application does not start VMs there."
+			}
+		} else if options.Start || (options.Reconnect && (rec.Source.AdapterRecord != "" || rec.Source.NameRecord != "")) {
+			if a.kvm.Get(rec.Source.Server) == nil {
+				return "Read " + rec.Source.Server + " in Discovery again first (its account is kept only while this application runs), so the old VM can be started."
+			}
 		}
 	}
 	if rec.Source.Kind == "vmware" && (options.Reconnect && rec.Source.AdapterRecord != "" || options.Start || rec.Source.NameRecord != "" && (options.Reconnect || options.Start)) {
@@ -433,6 +436,15 @@ func (o *rbWindowsOps) vsphere(rec *rbRecord) (vmConnectOptions, error) {
 }
 
 func (o *rbWindowsOps) ReconnectSource(ctx context.Context, rec *rbRecord, log func(string)) (int, error) {
+	if kvmAgentless(rec.Source.Kind) && rec.Source.AdapterRecord != "" {
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return 0, errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		return kvmReconnectSourceAdapters(ctx, host, rec.Source.Kind, rec.Source.VMID, rec.Source.Name, rec.Source.AdapterRecord, filepath.Join(o.a.vmwareRoot(), safeName(strings.ToLower(rec.Source.Server)), "Move"), log)
+	}
 	if rec.Source.Kind != "vmware" || rec.Source.AdapterRecord == "" {
 		return 0, nil
 	}
@@ -445,6 +457,15 @@ func (o *rbWindowsOps) ReconnectSource(ctx context.Context, rec *rbRecord, log f
 }
 
 func (o *rbWindowsOps) RenameSource(ctx context.Context, rec *rbRecord, log func(string)) (bool, error) {
+	if kvmAgentless(rec.Source.Kind) && rec.Source.NameRecord != "" {
+		session := o.a.kvm.Get(rec.Source.Server)
+		if session == nil {
+			return false, errors.New("read " + rec.Source.Server + " in Discovery again first: its account is kept only while the application runs")
+		}
+		host := newKVMSSHHost(session)
+		defer host.Close()
+		return kvmUnmarkSource(ctx, host, rec.Source.Kind, rec.Source.VMID, rec.Source.NameRecord, log)
+	}
 	if rec.Source.Kind == "hyperv" && rec.Source.NameRecord != "" {
 		return o.a.hypervUnmarkSource(ctx, rec, log)
 	}
@@ -480,8 +501,24 @@ func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(
 			return err
 		}
 		defer closeHost()
+		node := rec.Source.Host
+		if sshHost, ok := host.(*kvmSSHHost); ok && kvmAgentless(rec.Source.Kind) {
+			live, _, readErr := kvmReadSourceVM(ctx, sshHost, rec.Source.Kind, rec.Source.VMID)
+			if readErr != nil {
+				return readErr
+			}
+			if live.Missing {
+				return fmt.Errorf("%s is no longer on %s", rec.Source.Name, vmNonEmpty(rec.Source.Server, kvmPlatformWords(rec.Source.Kind)))
+			}
+			if live.Name != rec.Source.Name {
+				return &vmRenamedError{Now: live.Name, Want: rec.Source.Name}
+			}
+			if live.Node != "" {
+				node = live.Node
+			}
+		}
 		log("Starting " + rec.Source.Name + " on " + rec.Source.Server + ".")
-		return host.Start(ctx, vmMachine{ID: rec.Source.VMID, Name: rec.Source.Name, Host: rec.Source.Host, Source: rec.Source.Kind})
+		return host.Start(ctx, vmMachine{ID: rec.Source.VMID, Name: rec.Source.Name, Host: node, Source: rec.Source.Kind})
 	}
 	return errors.New("this kind of old machine is not known")
 }
@@ -607,12 +644,17 @@ func (a *application) markSourceAfterFixup(name string) {
 	rec, why := fxRenameCandidate(list, name)
 	// The sign-in of the old VM's own server, whichever tab holds it.
 	server, user, password, thumbprint := "", "", "", ""
+	var kvmSession *kvmSession
 	if rec != nil {
-		a.mu.Lock()
-		if signIn, ok := a.vmware.vsphereSignIn(rec.Source.Server); ok {
-			server, user, password, thumbprint = signIn.server, signIn.account, signIn.password, signIn.thumbprint
+		if kvmAgentless(rec.Source.Kind) {
+			kvmSession = a.kvm.Get(rec.Source.Server)
+		} else {
+			a.mu.Lock()
+			if signIn, ok := a.vmware.vsphereSignIn(rec.Source.Server); ok {
+				server, user, password, thumbprint = signIn.server, signIn.account, signIn.password, signIn.thumbprint
+			}
+			a.mu.Unlock()
 		}
-		a.mu.Unlock()
 	}
 	note := func(status, message string) {
 		a.fixups.NoteStep(name, guestAutoFixStep{Step: fxRenameStep, Status: status, Message: message})
@@ -628,6 +670,10 @@ func (a *application) markSourceAfterFixup(name string) {
 		note("warning", "The old VM was not renamed MIGRATED - DO NOT POWER ON yet: sign in to "+rec.Source.Server+" in Discovery, then use Rename the old VM.")
 		return
 	}
+	if kvmAgentless(rec.Source.Kind) && kvmSession == nil {
+		note("warning", "The old VM was not renamed "+kvmMigratedLabel(rec.Source.Kind)+" yet: read "+rec.Source.Server+" in Discovery, then use Rename the old VM.")
+		return
+	}
 	if !a.beginCriticalOperation() {
 		return
 	}
@@ -639,9 +685,14 @@ func (a *application) markSourceAfterFixup(name string) {
 	records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(rec.Source.Server)), "Move")
 	log := func(text string) { a.vmwareLogFor(name, "%s", text) }
 	var newName, file string
-	if rec.Source.Kind == "hyperv" {
+	switch {
+	case rec.Source.Kind == "hyperv":
 		newName, file, err = a.hypervMarkSource(context.Background(), rec, target, records, log)
-	} else {
+	case kvmAgentless(rec.Source.Kind):
+		host := newKVMSSHHost(kvmSession)
+		newName, file, err = kvmMarkSourceMigrated(context.Background(), host, rec.Source.Kind, rec.Source.VMID, rec.Source.Name, target, records, log)
+		host.Close()
+	default:
 		connect := vmConnectOptions{Server: server, User: user, Password: password, Thumbprint: thumbprint, UserAgent: displayName + " " + appVersion, AppVersion: appVersion}
 		newName, file, err = vmMarkSourceMigrated(context.Background(), connect, rec.Source.VMID, rec.Source.Name, target, records, log)
 		connect.Password = ""
@@ -649,10 +700,10 @@ func (a *application) markSourceAfterFixup(name string) {
 	password = ""
 	var renamed *vmRenamedError
 	switch {
-	case errors.As(err, &renamed) && (strings.HasPrefix(renamed.Now, vmMigratedPrefix) || vmAlreadyMovedPattern.MatchString(strings.ToLower(renamed.Now))):
+	case errors.As(err, &renamed) && vmOldVMRenamed(renamed.Now):
 		note("done", "The old VM is already called "+renamed.Now+".")
 	case err != nil:
-		note("warning", "The old VM was not renamed MIGRATED - DO NOT POWER ON: "+err.Error()+". Turn it off if it is on, then use Rename the old VM.")
+		note("warning", "The old VM was not renamed "+kvmMigratedLabel(rec.Source.Kind)+": "+err.Error()+". Turn it off if it is on, then use Rename the old VM.")
 	default:
 		if _, updateErr := store.Update(rec.ID, func(r *rbRecord) error { r.Source.NameRecord = file; return nil }); updateErr != nil {
 			a.vmwareLogFor(name, "The rollback record was not updated with the rename (%v); rename the old VM back by hand if you roll back.", updateErr)
@@ -660,7 +711,7 @@ func (a *application) markSourceAfterFixup(name string) {
 		a.rbRefresh()
 		note("done", "The old VM was renamed "+newName+" and given a note saying it was migrated. Roll back renames it back.")
 	}
-	if rec.Source.Kind == "vmware" {
+	if rec.Source.Kind == "vmware" || kvmAgentless(rec.Source.Kind) {
 		// The plan row shows the old VM as it is now (movebatch_oldvm.go).
 		go a.recheckOldVMs(true)
 	}
