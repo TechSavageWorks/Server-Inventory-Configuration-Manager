@@ -27,6 +27,18 @@ func (l *dxList[T]) UnmarshalJSON(data []byte) error {
 		*l = items
 		return nil
 	}
+	// Windows PowerShell 5.1 may write the list as
+	// {"value":[...],"Count":n}; take the list inside. A real entry never
+	// has only those keys, so check before reading the object as one entry.
+	if data[0] == '{' {
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil {
+			if plain, ok := dxPSWrapper(m); ok {
+				inner, _ := json.Marshal(plain)
+				return l.UnmarshalJSON(inner)
+			}
+		}
+	}
 	var one T
 	if err := json.Unmarshal(data, &one); err != nil {
 		return err

@@ -37,25 +37,20 @@ A step bar across the top (1 What, 2 Where, 3 How, 4 When, 5 Review, 6 Status). 
    - The live view of what was started: clickable tiles (all, copying, ready, testing, scheduled, done, failed) that filter the list, and a progress bar, speed and time left per VM.
    - Per VM: Test (an isolated NAME-TEST VM), End test, Cut over.
    - Per wave: Cut over the wave now, or at a time.
-   - **Open in All servers** opens the shared console, filtered to this plan, where every job of every type is monitored together.
+   - **Open in Plans** opens the shared console, filtered to this plan, where every job of every type is monitored together.
 
-## Phase 1 (this change)
+## Phase 1 & Phase 2
 
-- VMs from VMware or Hyper-V to **this Hyper-V host or its failover cluster** run end to end in the wizard, through the existing Migration plans engine (`movebatch.go`). The wizard adds no new vSphere or Hyper-V change; every rule of Move VMs and Migration plans still applies.
-- Every other source and target works through steps 1 to 3: the wizard picks the right way, explains why, and **Continue in** opens that tool with the selection carried over. Each of these is labelled as a hand-off, so it is not confused with the end-to-end path.
-
-## Phase 2
-
-- Done (step 1): run a batch to a remote Hyper-V host or cluster from an admin computer. Where connects to the host inline and the migration plan gets `remoteHost` and `node`; every round, VM creation and test uses rule 39's remoting and administrative-share path.
-- Done (step 2): Windows and Linux servers to this Hyper-V host. What lists the agents the replication console knows and installs the agent on new Windows servers inline; Where takes only the copy folder (this computer's receiver is started and paired for the jobs); Start creates one job per server through All jobs and servers' bulk `createjob` with `local:true` after the start is confirmed; Status shows those servers with the console's own actions. Other targets for servers still hand off to Replicate servers.
-- Done (step 3): HyperCore, Nutanix and Proxmox. Where connects to the platform inline, and How lists every chosen VM with where it stands and opens its Move panel. Each new VM's receiver shows its own pairing code on its console and the boot-media receiver takes no pairing requests, so these moves are paired one VM at a time by design; the wizard does not batch them.
+- VMs from VMware or Hyper-V to **this Hyper-V host or its failover cluster** or **a remote Hyper-V host or cluster** run end to end in the wizard, through the existing Migration plans engine (`movebatch.go`). Every rule of Move VMs and Migration plans still applies.
+- Windows and Linux servers replicate to this Hyper-V host or a remote target (Scale HyperCore, Nutanix AHV, Proxmox VE, physical server) in one unified flow: What picks or enters source servers (with inline push/find), Where sets up the target machine (folding raw address, thumbprint, pairing code and boot media under **Technical details**), Start creates the replication jobs and replication plan in Plans, and Status manages them with **Open in Plans**.
+- Every other source and way of moving (HyperCore, Nutanix AHV, Proxmox VE, Move VMs, File shares, Disk image files, SQL Server databases, Server roles, Domain controller, Receive and send disks) goes through the same **What → Where → How → When → Review** screens with zero **Continue in** hand-offs, creates or joins a plan through `/api/servers` and each tool's existing engine API, and opens **Plans** focused on that plan.
 
 ## Rules
 
-- No new endpoint. The wizard uses only `/api/vmware/connect`, `/api/vmware/plan`, `/api/vmware/prepare`, `/api/plans` and the state.
+- No new endpoint. The wizard uses only `/api/vmware/connect`, `/api/vmware/plan`, `/api/vmware/prepare`, `/api/plans`, `/api/servers`, `/api/repl/*`, `/api/sql/*`, `/api/dc/*`, `/api/migrate/discover`, `/api/servermove/discover`, `/api/restore/scan`, `/api/convert/inspect`, and the state.
 - The confirmation in Review (rule 55: a tick box by default, or a dialog, the typed plan name or none) covers creating the plan and every timed cutover sent with it; each request carries the plan name and the server checks it. Cut over now in Status asks again, and its tick box is cleared whenever the selected VMs change.
 - Ids start with `nw`. The tool is `data-tool="wizard"` with the pane `#tabWizard`. It is the Migration tab's default tool.
 
-## Guided migration folded in (2026-11-26)
+## Guided migration folded in (2026-11-26, updated 2026-12-09)
 
-The separate Guided migration tool was removed. Its step list now appears in How for every way that continues in its own tool: each step with the computer it runs on, a live check (blocking the wrong computer or too little space), a fix inside the step and an Open button. What shows this computer's facts. A way that runs end to end in the wizard needs no step list.
+The separate Guided migration tool was removed. Every source and target in New migration goes through What, Where, How, When and Review and ends in a plan in **Plans**, with **Open in Plans** linking back from every dedicated tool under **Tools**.
