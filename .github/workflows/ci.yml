@@ -28,6 +28,13 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  hosted-overflow:
+    uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@2fef18d93f0c5da21a1e097c52fff62430148153
+    with:
+      jobs: windows-build windows-source
+      use-server: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.runner != 'github' && 'true' || 'false' }}
+      hosted-only: ${{ format('{0} {1}', !contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-build,') && 'windows-build' || '__enabled__', !contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-source,') && 'windows-source' || '__enabled__') }}
+    secrets: inherit
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -181,13 +188,13 @@ jobs:
     # Builds once for every Windows test job: the executable, the compiled Go
     # test binary (the updater's malicious-download tests use the executable's
     # actual bytes, so it is built first) and the report fixtures.
-    needs: plan
+    needs: [plan, hosted-overflow]
     if: needs.plan.outputs.windows == 'true'
     # Server2025 (AGENTS.md rule 179): on a push or a run from the Actions tab,
     # jobs named in the repository variable SIMM_SERVER2025_JOBS (comma list, no
     # spaces; unset means windows-build, none means no job) run on the owner's
     # self-hosted runner. Pull requests always use GitHub-hosted machines.
-    runs-on: ${{ fromJSON(needs.plan.outputs.runner != '"windows-latest"' && needs.plan.outputs.runner || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.runner != 'github' && contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-build,') && '["self-hosted","windows","server2025"]' || '"windows-latest"')) }}
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-build'] }}
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -244,10 +251,10 @@ jobs:
       runner: ${{ needs.plan.outputs.runner }}
   windows-source:
     # Source, provenance and script checks that need Windows but not the build.
-    needs: plan
+    needs: [plan, hosted-overflow]
     if: needs.plan.outputs.windows == 'true'
     # May use Server2025 when SIMM_SERVER2025_JOBS names it (rule 179).
-    runs-on: ${{ fromJSON(needs.plan.outputs.runner != '"windows-latest"' && needs.plan.outputs.runner || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && inputs.runner != 'github' && contains(format(',{0},', vars.SIMM_SERVER2025_JOBS || 'windows-build'), ',windows-source,') && '["self-hosted","windows","server2025"]' || '"windows-latest"')) }}
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-source'] }}
     timeout-minutes: 20
     steps:
       - name: Check Server2025 has what the build needs
