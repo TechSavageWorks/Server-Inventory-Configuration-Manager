@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$Target,
-    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('Install', 'Uninstall', 'Receiver', 'Pair')][string]$Mode,
     [string]$AgentPath = '',
     [string]$ReceiverFolder = '',
     [ValidateRange(1024, 65535)][int]$Port = 44390,
@@ -91,7 +91,7 @@ function Get-Sha256([string]$Path) {
 if ($Target -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$') { Write-Line 'The server name is not valid.'; exit 3 }
 if ($AgentFolder -notmatch '^[A-Za-z0-9 ]{1,100}$' -or $AgentExe -notmatch '^[A-Za-z0-9.\-]{1,60}\.exe$') { Write-Line 'The agent names are not valid.'; exit 3 }
 if ($Mode -eq 'Receiver' -and $ReceiverFolder -and ($ReceiverFolder -notmatch '^[A-Za-z]:[\x5c][^\x00-\x1f<>"|?*]{1,240}$' -or $ReceiverFolder -match '\.\.')) { Write-Line 'The receiver folder is not valid.'; exit 3 }
-if ($Mode -ne 'Uninstall' -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
+if (($Mode -eq 'Install' -or $Mode -eq 'Receiver') -and (-not $AgentPath -or -not (Test-Path -LiteralPath $AgentPath -PathType Leaf))) { Write-Line 'The agent program was not found on this computer.'; exit 3 }
 
 # Runs on the server: checks the account and makes the staging folder.
 $prepare = {
@@ -286,7 +286,11 @@ try {
     }
 
     $found = $info.existing
-    if ($Mode -eq 'Install' -and $found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion)) {
+    # Pair only gives the installed agent a new key and never installs,
+    # stops or restarts it, so a round it runs carries on (the console's
+    # own key repair, AGENTS rule 209).
+    if ($Mode -eq 'Pair' -and -not ($found -and $found.present -and $found.running)) { throw ('No running agent was found on ' + $Target + ' to pair again.') }
+    if ($Mode -eq 'Pair' -or ($Mode -eq 'Install' -and $found -and $found.present -and $found.running -and (Test-InstalledIsCurrent ([string]$found.version) $AppVersion))) {
         Write-Log ($Target + ': found the agent already installed (version ' + [string]$found.version + ', port ' + [int]$found.port + '); pairing it with this console without reinstalling.')
         $result = Invoke-Command -Session $session -ScriptBlock $pair -ArgumentList @($AgentFolder, $AgentExe, $run) -ErrorAction Stop
         if ([int]$result.exit -ne 0) {

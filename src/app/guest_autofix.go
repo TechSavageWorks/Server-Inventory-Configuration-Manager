@@ -83,6 +83,10 @@ func guestAutoFixPlan(vm vmMachine, options guestAutoFixOptions) ([]byte, error)
 		// Nothing of VMware's is in a VM that came from Hyper-V; its old
 		// adapters are hidden Hyper-V ones.
 		options.Tools, options.OldPlatform = false, "Hyper-V"
+	} else if kvmPlatformSource(vm.Source) {
+		// A VM from a KVM platform has no VMware Tools; its old VirtIO
+		// adapters' static settings are read from Windows' own registry.
+		options.Tools, options.OldPlatform = false, "Other"
 	}
 	adapters := []guestAutoFixAdapter{}
 	for index, nic := range vm.NICs {

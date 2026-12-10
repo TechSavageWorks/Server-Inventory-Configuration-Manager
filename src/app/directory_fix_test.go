@@ -23,6 +23,13 @@ func dxFixRunner(t *testing.T, answer string) (*dxRunner, *dxFakeExec, string) {
 		t.Fatal(err)
 	}
 	dxWaitState(t, r, id, "done")
+	// An apply reads the source again in the background, which writes into
+	// dir; wait for it before t.TempDir removes the folder.
+	t.Cleanup(func() {
+		for i := 0; i < 500 && (r.Busy() || r.FixBusy()); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	return r, exec, id
 }
 

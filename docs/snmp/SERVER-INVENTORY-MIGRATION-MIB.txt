@@ -1,0 +1,114 @@
+SERVER-INVENTORY-MIGRATION-MIB DEFINITIONS ::= BEGIN
+
+-- Alerts sent as SNMP traps by Server Inventory and Migration Manager.
+-- The traps sit under the enterprise OID chosen for the channel. The default
+-- is 1.3.6.1.4.1.32473.1, under the IANA documentation enterprise number
+-- (RFC 5612). An organization with its own enterprise number can type its
+-- own OID in the channel and change the line marked "enterprise" below.
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE, enterprises
+        FROM SNMPv2-SMI
+    DisplayString
+        FROM SNMPv2-TC;
+
+simmAlerts MODULE-IDENTITY
+    LAST-UPDATED "202612090000Z"
+    ORGANIZATION "TechSavageWorks"
+    CONTACT-INFO "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager"
+    DESCRIPTION  "Alerts about migrations and replication jobs."
+    REVISION     "202612090000Z"
+    DESCRIPTION  "First version."
+    ::= { enterprises 32473 1 }   -- enterprise
+
+simmNotifications OBJECT IDENTIFIER ::= { simmAlerts 0 }
+simmObjects       OBJECT IDENTIFIER ::= { simmAlerts 1 }
+
+simmEventKind OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The kind of event, for example jobfailed or cutoverdone."
+    ::= { simmObjects 1 }
+simmSeverity OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "error, warning, success or info."
+    ::= { simmObjects 2 }
+simmTitle OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The event in a few words."
+    ::= { simmObjects 3 }
+simmName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The server or VM the event is about."
+    ::= { simmObjects 4 }
+simmDetail OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "What happened and why, at most 1024 characters."
+    ::= { simmObjects 5 }
+simmPlan OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The migration plan, when there is one."
+    ::= { simmObjects 6 }
+simmState OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The row's state in All jobs and servers."
+    ::= { simmObjects 7 }
+simmTime OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "When it happened, RFC 3339 in UTC."
+    ::= { simmObjects 8 }
+simmComputer OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The computer the application runs on."
+    ::= { simmObjects 9 }
+simmEventId OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "A unique ID of this event."
+    ::= { simmObjects 10 }
+
+simmJobFailed NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A job or copy failed." ::= { simmNotifications 1 }
+simmRpo NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A copy is older than its RPO." ::= { simmNotifications 2 }
+simmCutoverDone NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A cutover finished." ::= { simmNotifications 3 }
+simmCutoverFailed NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A cutover failed." ::= { simmNotifications 4 }
+simmTestReady NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A test VM is ready." ::= { simmNotifications 5 }
+simmVerifyFailed NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A built-in check failed." ::= { simmNotifications 6 }
+simmAgentOffline NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "An agent does not answer." ::= { simmNotifications 7 }
+simmCleared NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "An earlier problem cleared." ::= { simmNotifications 8 }
+simmRolledBack NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A VM was rolled back." ::= { simmNotifications 9 }
+simmCutoverBlocked NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A scheduled cutover is overdue." ::= { simmNotifications 10 }
+simmSourceDown NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A watched server stopped answering." ::= { simmNotifications 11 }
+simmFailedOver NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A watched server was failed over to its copy." ::= { simmNotifications 12 }
+simmSourceBack NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A failed-over server answers again." ::= { simmNotifications 13 }
+simmReplicaCheck NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A replica check failed or needs review." ::= { simmNotifications 14 }
+simmTest NOTIFICATION-TYPE
+    OBJECTS { simmEventKind, simmSeverity, simmTitle, simmName, simmDetail, simmPlan, simmState, simmTime, simmComputer, simmEventId }
+    STATUS current DESCRIPTION "A test sent from the Alerts tool." ::= { simmNotifications 99 }
+
+END

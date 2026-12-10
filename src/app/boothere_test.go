@@ -8,32 +8,83 @@ import (
 	"testing"
 )
 
-func TestBootHerePicksOnlyAWholeOneDiskCopy(t *testing.T) {
+func TestBootHerePicksEveryDiskOfTheRound(t *testing.T) {
 	copies := []replCopyInfo{
-		{Name: "app01-disk0.vhdx", Complete: true, Round: "job1@2026-12-08T10:00:00Z"},
-		{Name: "db01-disk0.vhdx", Complete: true, Round: "job2@2026-12-08T10:00:00Z"},
-		{Name: "db01-disk1.vhdx", Complete: true, Round: "job2@2026-12-08T10:00:00Z"},
+		{Name: "app01-disk0.vhdx", Complete: true, Round: "job1@2026-12-08T10:00:00Z", Job: "job1"},
+		{Name: "db01-disk1.vhdx", Complete: true, Round: "job2@2026-12-08T10:00:00Z", Job: "job2"},
+		{Name: "db01-disk0.vhdx", Complete: true, Round: "job2@2026-12-08T10:00:00Z", Job: "job2"},
+		{Name: "db01-old.vhdx", Complete: true, Round: "job2@2026-12-07T10:00:00Z", Job: "job2"},
+		{Name: "sql-disk0.vhdx", Complete: true, Round: "job3@2026-12-08T10:00:00Z", Job: "job3"},
+		{Name: "sql-disk1.vhdx", Complete: false, Round: "job3@2026-12-08T10:00:00Z", Job: "job3"},
 		{Name: "web01.vhdx", Complete: false},
 		{Name: "busy.vhdx", Complete: true, Busy: true},
 		{Name: "held.vhdx", Complete: true, Held: "test failover X"},
+		{Name: "mine.vhdx", Complete: true, Held: bhHoldReason},
 		{Name: "raw.img", Complete: true},
 	}
-	if got, m := bhPickCopy(copies, "APP01-disk0.vhdx"); m != nil || got.Name != "app01-disk0.vhdx" {
-		t.Fatalf("one-disk copy refused: %v", m)
+	if got, m := bhPickCopies(copies, "APP01-disk0.vhdx"); m != nil || len(got) != 1 || got[0].Name != "app01-disk0.vhdx" {
+		t.Fatalf("one-disk copy: %v %v", got, m)
+	}
+	got, m := bhPickCopies(copies, "db01-disk1.vhdx")
+	if m != nil || len(got) != 2 || got[0].Name != "db01-disk1.vhdx" || got[1].Name != "db01-disk0.vhdx" {
+		t.Fatalf("two-disk server: %v %v", got, m)
+	}
+	if _, m := bhPickCopies(copies, "mine.vhdx"); m != nil {
+		t.Fatalf("a copy this switch holds is refused: %v", m)
 	}
 	for name, want := range map[string]string{
-		"":                "No copy",
-		"none.vhdx":       "not in this computer",
-		"db01-disk0.vhdx": "2 disks",
-		"web01.vhdx":      "not a whole copy",
-		"busy.vhdx":       "being written",
-		"held.vhdx":       "held",
-		"raw.img":         "not a VHDX",
+		"":               "No copy",
+		"none.vhdx":      "not in this computer",
+		"sql-disk0.vhdx": "sql-disk1.vhdx (one disk of this server) is not a whole copy",
+		"web01.vhdx":     "not a whole copy",
+		"busy.vhdx":      "being written",
+		"held.vhdx":      "held",
+		"raw.img":        "not a VHDX",
 	} {
-		_, m := bhPickCopy(copies, name)
-		if m == nil || !strings.Contains(m.Text(), want) {
+		_, m := bhPickCopies(copies, name)
+		if m == nil || !strings.Contains(strings.ToLower(m.Text()), strings.ToLower(want)) {
 			t.Errorf("%q: got %v, want %q", name, m, want)
 		}
+	}
+	if list := bhImageList(`D:\Received`, got); !strings.Contains(list, "|") || !strings.Contains(list, "db01-disk0.vhdx") {
+		t.Fatalf("image list: %q", list)
+	}
+	boot, data, err := bhSplitRecord(got, `D:\Received\DB01-DISK0.vhdx`)
+	if err != nil || boot.Name != "db01-disk0.vhdx" || len(data) != 1 || data[0] != "db01-disk1.vhdx" {
+		t.Fatalf("split: %v %v %v", boot, data, err)
+	}
+	if _, _, err := bhSplitRecord(got, `D:\Received\other.vhdx`); err == nil {
+		t.Fatal("a Windows disk outside the copies was accepted")
+	}
+	if name, m := bhJobCopy(copies, "job2"); m != nil || name != "db01-disk0.vhdx" {
+		t.Fatalf("job copy: %q %v", name, m)
+	}
+	if _, m := bhJobCopy(copies, "nojob"); m == nil {
+		t.Fatal("a job with no copy was accepted")
+	}
+	rec := bhRecord{Copy: "db01-disk0.vhdx", Data: []string{"db01-disk1.vhdx"}}
+	if c := rec.Copies(); len(c) != 2 {
+		t.Fatalf("record copies: %v", c)
+	}
+}
+
+func TestBootHereAttachScriptOnlyAttachesAndStartsServices(t *testing.T) {
+	for _, bad := range []string{"Start-Process", "New-Service", "sc.exe", "Register-ScheduledTask", "schtasks", "-EncodedCommand", "vssadmin", "wmic", "Invoke-Expression", "Bypass", "Remove-Item", "Format-Volume", "Clear-Disk", "Initialize-Disk"} {
+		if strings.Contains(bhAttachScript, bad) || strings.Contains(bhAttachCmd, bad) {
+			t.Errorf("attach files contain %q", bad)
+		}
+	}
+	for _, want := range []string{"Mount-DiskImage", "Test-Identity", "Dismount-DiskImage", "IsOffline", "Disks.json", "MSSQL$"} {
+		if !strings.Contains(bhAttachScript, want) {
+			t.Errorf("attach script lacks %q", want)
+		}
+	}
+	if !strings.Contains(bhAttachCmd, "RemoteSigned") || !strings.Contains(bhAttachCmd, bhAttachFolder) {
+		t.Fatalf("attach command: %q", bhAttachCmd)
+	}
+	files := bhAttachFiles()
+	if len(files) != 2 || files["Attach-CopyDisks.ps1"] == "" || files["Attach-CopyDisks.cmd"] == "" {
+		t.Fatalf("attach files: %v", files)
 	}
 }
 

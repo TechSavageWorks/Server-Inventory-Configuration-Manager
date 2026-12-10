@@ -72,7 +72,7 @@ func TestRemoteReadsStartNoShellAndUseKerberos(t *testing.T) {
 			t.Errorf("Export-ServerInventory.ps1 contains %q", bad)
 		}
 	}
-	for _, name := range []string{"Test-RolePreflight.ps1", "Invoke-RemoteDiscovery.ps1"} {
+	for _, name := range []string{"Test-RolePreflight.ps1", "Invoke-RemoteDiscovery.ps1", "Invoke-FileFailover.ps1"} {
 		body, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

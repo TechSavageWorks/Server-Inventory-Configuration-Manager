@@ -492,6 +492,10 @@ func (a *application) migratePlanFileLocked() ([]byte, error) {
 // startMigrateAction claims the migration for one engine run. Caller must not
 // hold a.mu. It returns an HTTP status and message when refused.
 func (a *application) startMigrateAction(action string) (int, string) {
+	// fileJobsBusy takes the folder runner's lock, so ask before a.mu.
+	if a.fileJobsBusy() {
+		return http.StatusConflict, "A file server failover or its undo is running. Wait for it to finish first."
+	}
 	if !a.beginCriticalOperation() {
 		return http.StatusConflict, "An update is being installed."
 	}

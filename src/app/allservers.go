@@ -126,6 +126,11 @@ type asRow struct {
 	Rebalance *mbRebalanceRun `json:"rebalance,omitempty"`
 	// Plan name, for the Start on confirmation.
 	PlanName string `json:"planName,omitempty"`
+	// Failover is an agent job's failover monitoring when it needs to be
+	// seen (rmView.Short: server down, failing over, failed over), with
+	// FailoverWhy the whole sentence.
+	Failover    string `json:"failover,omitempty"`
+	FailoverWhy string `json:"failoverWhy,omitempty"`
 	// Live is a plan VM's running round with its phase (shutdown,
 	// snapshot, copy, verify, create), and Seeded whether a whole copy
 	// exists, so the row says the same step as the plan's own row.
@@ -230,7 +235,10 @@ type asInput struct {
 	Customers customerTags
 	// Groups is which plan each agent job joined (plangroups.go).
 	Groups planGroupFile
-	Now    time.Time
+	// Monitors are the jobs' failover monitoring (repl_monitor.go), keyed
+	// agent|job.
+	Monitors map[string]rmView
+	Now      time.Time
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -385,6 +393,12 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts
+	if m, ok := in.Monitors[rmKey(agent.ID, job.Spec.ID)]; ok && m.Short != "" {
+		row.Failover, row.FailoverWhy = m.Short, m.Summary
+		if m.Status.State == rmDown || m.Status.State == rmFailFailed {
+			row.Reason = m.Summary
+		}
+	}
 	return row
 }
 

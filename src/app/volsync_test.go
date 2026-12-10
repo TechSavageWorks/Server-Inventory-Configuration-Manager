@@ -203,3 +203,66 @@ func TestDriveRowsFollowTheVolumeAndWaitForACopyStillRunning(t *testing.T) {
 		t.Fatal("once the volume stops filling the interrupted copy starts again")
 	}
 }
+
+func TestTransientCopyErrorsAreRetriedUnbufferedAndNotAFailure(t *testing.T) {
+	text := "2026/12/08 19:47:01 ERROR 1450 (0x000005AA) Accessing Source Directory \\\\OLD\\D$\\Big\\\nInsufficient system resources exist to complete the requested service.\n"
+	if !vsHasTransient(text) || vsHasTransient(vsSampleOutput) {
+		t.Fatal("error 1450 not recognised as transient")
+	}
+	if !vsOnlyInUse(text) || !vsOnlyInUse(text+"2026/12/08 19:47:02 ERROR 32 (0x00000020) Copying File D:\\a.mdf\n") {
+		t.Fatal("a live pass left with only 1450 and in-use files should not fail")
+	}
+	if vsOnlyInUse(text + "2026/12/08 19:47:02 ERROR 5 (0x00000005) Copying File D:\\a\n") {
+		t.Fatal("access denied must still fail the pass")
+	}
+	args := strings.Join(vsRetryArgs(`\\OLD\D$`, `C:\Volumes\D`, false, true), " ")
+	if !strings.Contains(args, "/J") || !strings.Contains(args, "/MT:4") {
+		t.Fatalf("retry args %s", args)
+	}
+	if got := vsFailedFiles(text, 5); len(got) != 1 || !strings.Contains(got[0], "copied again by itself") {
+		t.Fatalf("failed files %v", got)
+	}
+}
+
+func TestOnlyThisDrivesRobocopyCountsAsLeftOver(t *testing.T) {
+	src, dst := `\\OLD\E$`, `E:\`
+	if !vsIsOurRobocopy([]string{`C:\Windows\System32\Robocopy.exe`, `\\old\e$`, `E:`, "/MIR"}, src, dst) {
+		t.Fatal("the same drive pair was not recognised")
+	}
+	for _, args := range [][]string{
+		{`C:\Windows\System32\robocopy.exe`, `\\OLD\D$`, `E:`},
+		{`C:\Windows\System32\robocopy.exe`, `\\OLD\E$`, `F:\`},
+		{`C:\Tools\xcopy.exe`, `\\OLD\E$`, `E:\`},
+		{`robocopy.exe`},
+	} {
+		if vsIsOurRobocopy(args, src, dst) {
+			t.Fatalf("%v counted as this drive's copy", args)
+		}
+	}
+	if args := vsRobocopyArgs(`\\OLD\E$`, `E:`, false, false, vsThreadsFor(vsPair{})); !strings.Contains(strings.Join(args, " "), "/MT:16") {
+		t.Fatalf("threads: %v", args)
+	}
+	if vsThreadsFor(vsPair{Slow: true}) != 8 {
+		t.Fatal("a drive whose last pass hit 1450 copies 8 at a time")
+	}
+}
+
+func TestVolSyncRestartsALeftoverCopyThatCopiesFewerFiles(t *testing.T) {
+	old := []string{`C:\Windows\System32\Robocopy.exe`, `\\OLD\E$`, `E:`, "/MIR", "/MT:8"}
+	if vsArgsThreads(old) != 8 || vsArgsThreads([]string{"robocopy", "a", "b", "/mt"}) != 8 || vsArgsThreads([]string{"robocopy", "a", "b"}) != 1 {
+		t.Fatal("reading /MT")
+	}
+	p := vsPair{Letter: "E", Dest: `E:\`}
+	if !vsUpgradeLeftover(p, 8) {
+		t.Fatal("an 8-thread leftover should be copied again at 16")
+	}
+	if vsUpgradeLeftover(p, 16) || vsUpgradeLeftover(p, 0) {
+		t.Fatal("a leftover at 16, or none, is left alone")
+	}
+	if vsUpgradeLeftover(vsPair{Letter: "E", Dest: `E:\`, Slow: true}, 8) {
+		t.Fatal("a drive that hit 1450 keeps 8")
+	}
+	if vsUpgradeLeftover(vsPair{Letter: "E", Dest: `E:\`, FinalOK: true}, 8) {
+		t.Fatal("never after the final copy")
+	}
+}
