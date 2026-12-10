@@ -367,6 +367,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 }
 
 // replPinnedClient trusts only the certificate with the given thumbprint.
+// IdleConnTimeout stays well under replAgentServer's 2-minute IdleTimeout so
+// pooled keep-alive sockets are never reused after the agent or a firewall has
+// closed them, and TCP keepalives protect long-running shadow-copy requests.
 func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, error) {
 	pinned := vmNormalizeThumbprint(thumbprint)
 	if pinned == "" {
@@ -374,6 +377,13 @@ func replPinnedClient(thumbprint string, timeout time.Duration) (*http.Client, e
 	}
 	transport := &http.Transport{
 		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		IdleConnTimeout:       45 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: true, // replaced by the exact thumbprint check below

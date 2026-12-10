@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -28,6 +29,8 @@ const (
 	ntfsSymlinkFlagRelative   = uint32(0x00000001)
 	ntfsMaxReparseBufferBytes = 16 * 1024
 )
+
+var replSnapLinksKeepalive = 10 * time.Second
 
 // replSnapLink describes one junction or symbolic link on the source drive.
 type replSnapLink struct {
@@ -54,9 +57,16 @@ func (c *replAgentClient) SnapLinks(ctx context.Context, id string) ([]replSnapL
 	defer response.Body.Close()
 	var answer struct {
 		Links []replSnapLink `json:"links"`
+		Error string         `json:"error,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 32<<20)).Decode(&answer); err != nil {
+		if errors.Is(err, errReplSnapIdleTimeout) {
+			return nil, err
+		}
 		return nil, errors.New("the agent's list of links could not be read")
+	}
+	if answer.Error != "" {
+		return nil, errors.New(answer.Error)
 	}
 	return answer.Links, nil
 }
@@ -73,12 +83,87 @@ func replServeSnapLinks(w http.ResponseWriter, request *http.Request) bool {
 		return true
 	}
 	defer done()
-	links, err := replScanSnapLinks(request.Context(), session.root)
-	if err != nil {
-		vmReceiverError(w, http.StatusConflict, err.Error())
+
+	// Send 200 OK and open the JSON array immediately so firewalls, NAT
+	// gateways, and the console's idle timer see live traffic (valid RFC 8259
+	// whitespace flushes) while scanning large system drives.
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if _, err := w.Write([]byte(`{"links":[`)); err != nil {
 		return true
 	}
-	vmReceiverJSON(w, map[string]any{"links": links})
+	if flusher != nil {
+		flusher.Flush()
+	}
+
+	type scanResult struct {
+		links []replSnapLink
+		err   error
+	}
+	scanCtx, cancel := context.WithCancel(request.Context())
+	defer cancel()
+	ch := make(chan scanResult, 1)
+	go func() {
+		links, err := replScanSnapLinks(scanCtx, session.root)
+		ch <- scanResult{links: links, err: err}
+	}()
+
+	interval := replSnapLinksKeepalive
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	var res scanResult
+	for {
+		select {
+		case res = <-ch:
+			goto writeResult
+		case <-ticker.C:
+			if _, err := w.Write([]byte("\n")); err != nil {
+				cancel()
+				<-ch
+				return true
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		case <-request.Context().Done():
+			cancel()
+			<-ch
+			return true
+		}
+	}
+
+writeResult:
+	if res.err != nil {
+		errJSON, _ := json.Marshal(res.err.Error())
+		_, _ = w.Write([]byte(`],"error":`))
+		_, _ = w.Write(errJSON)
+		_, _ = w.Write([]byte(`}`))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return true
+	}
+	for i, link := range res.links {
+		if i > 0 {
+			_, _ = w.Write([]byte(","))
+		}
+		raw, err := json.Marshal(link)
+		if err != nil {
+			continue
+		}
+		if _, err := w.Write(raw); err != nil {
+			return true
+		}
+	}
+	_, _ = w.Write([]byte(`]}`))
+	if flusher != nil {
+		flusher.Flush()
+	}
 	return true
 }
 

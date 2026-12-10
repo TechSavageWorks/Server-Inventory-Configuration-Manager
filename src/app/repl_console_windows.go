@@ -349,13 +349,26 @@ func (a *application) replPushOne(ctx context.Context, host, user, password stri
 // replPushOneMode runs the push in one mode: Install installs, updates or
 // pairs; Pair only gives a running agent a new key and never restarts it.
 func (a *application) replPushOneMode(ctx context.Context, mode, host, user, password string, port int, log func(string)) error {
+	return a.replPushOneModeAuth(ctx, mode, host, user, password, port, log, nil)
+}
+
+// replPushOneModeAuth is replPushOneMode with an optional callback invoked as
+// soon as Install-ReplicationAgent.ps1 authenticates and finishes on the
+// remote server, before replRegister waits for the restarted agent to answer.
+func (a *application) replPushOneModeAuth(ctx context.Context, mode, host, user, password string, port int, log func(string), onAuthOK func()) error {
 	reply, err := a.replAgentScript(ctx, mode, host, user, password, port, log)
 	if err != nil {
 		return err
 	}
+	if onAuthOK != nil {
+		onAuthOK()
+	}
 	_, err = a.replRegister(ctx, replRegisterHost(reply, host), replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
 	reply.Key = ""
-	return err
+	if err != nil {
+		return &replPostConnectError{err: err}
+	}
+	return nil
 }
 
 // replRegister adds a newly installed agent to the console, waiting for it
@@ -865,22 +878,37 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 					if mode == "Pair" {
 						a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
 					}
-					err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
+					saveCreds := func() {
+						if hu == "" || hp == "" {
+							return
+						}
+						store := a.vcRememberStore()
+						if hu == user && user != "" && password != "" && input.Remember {
+							if serr := store.SetEnabled(true); serr != nil {
+								a.replLog(host + ": Remember sign-ins could not be enabled: " + serr.Error())
+							}
+						}
+						if store.Enabled() {
+							if replRememberPushAccount(store, host, hu, hp, computer, time.Now()) {
+								if hu == user && input.Remember && !rememberLogged {
+									rememberLogged = true
+									a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
+								}
+							} else if hu == user && input.Remember {
+								if !vsDomainAccount(hu, host, computer) {
+									a.replLog(host + ": " + hu + " was not remembered because only domain accounts (DOMAIN\\user or user@domain.tld) are saved for remote pushes.")
+								} else {
+									a.replLog(host + ": the remembered sign-in for " + hu + " could not be saved to Settings\\vcenter-signins.json.")
+								}
+							}
+						}
+					}
+					err = a.replPushOneModeAuth(ctx, mode, host, hu, hp, port, a.replLog, saveCreds)
 					if err == nil {
 						if meta.id == "" || meta.computer == "" {
 							rowsAfter, _ := console.Rows()
 							if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
 								meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
-							}
-						}
-						if hu != "" && hp != "" {
-							store := a.vcRememberStore()
-							if hu == user && user != "" && password != "" && input.Remember && store.SetEnabled(true) == nil && !rememberLogged {
-								rememberLogged = true
-								a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
-							}
-							if store.Enabled() {
-								replRememberPushAccount(store, host, hu, hp, computer, time.Now())
 							}
 						}
 						if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {

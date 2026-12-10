@@ -93,6 +93,28 @@ func (a *application) vsDriveAccount() (agent, user, source string) {
 	return plan.Agent, plan.User, plan.Source
 }
 
+// vsRunningForAgent reports whether a local drive copy is currently running
+// against the given agent/server, so automatic agent updates wait instead of
+// restarting the agent mid-shadow-copy.
+func (a *application) vsRunningForAgent(agentID, host, computer string) bool {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	if !a.volsync.running || a.volsync.plan == nil {
+		return false
+	}
+	plan := a.volsync.plan
+	if agentID != "" && plan.Agent != "" && plan.Agent == agentID {
+		return true
+	}
+	if host != "" && ffSameServer(plan.Source, replAgentHost(host)) {
+		return true
+	}
+	if computer != "" && ffSameServer(plan.Source, computer) {
+		return true
+	}
+	return false
+}
+
 func (a *application) vsLoadLocked() *vsPlan {
 	if !a.volsync.loaded {
 		a.volsync.loaded = true
@@ -842,8 +864,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.State = "failed"
 			q.Error = fmt.Sprintf("%d file(s) in use could not be copied from the shadow copy, for example %s.", len(snap.Failed), snap.Failed[0])
 		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
-			q.State, q.Error = "done", ""
-			q.Note = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
+			if snapWhy != "" || snap.Err != nil || len(snap.Failed) > 0 {
+				q.State = "failed"
+				q.Error = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
+			} else {
+				q.State, q.Error = "done", ""
+				q.Note = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
+			}
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
@@ -863,12 +890,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		if linksNeed && !linksOK && ctx.Err() == nil {
 			if q.State == "done" {
-				if final {
-					q.State = "failed"
-					q.Error = fmt.Sprintf("Windows links on %s could not be copied from the shadow copy: %s.", p.Letter+":", strings.TrimSuffix(linksErr, "."))
-				} else {
-					q.Note = strings.TrimSpace(q.Note + " Windows links were not copied from the shadow copy yet (" + strings.TrimSuffix(linksErr, ".") + "); they copy once the old server's agent answers.")
-				}
+				q.State = "failed"
+				q.Error = fmt.Sprintf("Windows links on %s could not be copied from the shadow copy: %s.", p.Letter+":", strings.TrimSuffix(linksErr, "."))
 			}
 		}
 		if final {

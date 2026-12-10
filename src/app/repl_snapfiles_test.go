@@ -601,3 +601,115 @@ func TestInUseFileCopyResetsOffsetWhenSourceChangedBetweenSnapshots(t *testing.T
 		t.Fatal("chunk 0 update was missed after source changed between snapshots")
 	}
 }
+
+func TestReplPinnedClientSetsIdleConnTimeoutUnderServerIdleTimeout(t *testing.T) {
+	c, err := replPinnedClient(strings.Repeat("a", 64), 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected transport type %T", c.Transport)
+	}
+	if tr.IdleConnTimeout <= 0 || tr.IdleConnTimeout >= 2*time.Minute {
+		t.Fatalf("IdleConnTimeout = %v, want > 0 and < 2m", tr.IdleConnTimeout)
+	}
+	if tr.DialContext == nil {
+		t.Fatal("DialContext is nil (no TCP keepalive configured)")
+	}
+}
+
+func TestSnapPostRetriesOnceAfterStaleSocketReset(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+		vmReceiverJSON(w, map[string]string{"id": "snap-retried"})
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	client := &replAgentClient{address: u.Host, key: "test-key", client: srv.Client()}
+
+	id, err := client.SnapOpen(context.Background(), "C")
+	if err != nil {
+		t.Fatalf("SnapOpen did not recover from forced connection close: %v", err)
+	}
+	if id != "snap-retried" {
+		t.Fatalf("id = %q, want snap-retried", id)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("attempts = %d, want 2", got)
+	}
+}
+
+func TestSnapOpenAndSnapLinksStreamKeepalivesDuringLongOperations(t *testing.T) {
+	prevKeepalive := replSnapLinksKeepalive
+	prevIdle := replSnapStreamIdle
+	replSnapLinksKeepalive = 30 * time.Millisecond
+	replSnapStreamIdle = 250 * time.Millisecond
+	t.Cleanup(func() {
+		replSnapLinksKeepalive = prevKeepalive
+		replSnapStreamIdle = prevIdle
+	})
+
+	root := t.TempDir()
+	prevOpener := replSnapOpener
+	replSnapOpener = func(drive string) (string, func(), error) {
+		// Longer than replSnapStreamIdle (250ms) to prove keepalives keep snapopen alive.
+		time.Sleep(400 * time.Millisecond)
+		return root, func() {}, nil
+	}
+	t.Cleanup(func() { replSnapOpener = prevOpener })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.TrimPrefix(r.URL.Path, replAgentPath)
+		if action == "snaplinks" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			_, _ = w.Write([]byte(`{"links":[`))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			for i := 0; i < 6; i++ {
+				time.Sleep(60 * time.Millisecond)
+				_, _ = w.Write([]byte("\n"))
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			_, _ = w.Write([]byte(`{"path":"Users\\All Users","kind":"junction","target":"\\??\\C:\\ProgramData","dir":true}]}`))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return
+		}
+		if !replServeSnap(w, r, action) {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	client := &replAgentClient{address: u.Host, key: "test-key", client: srv.Client()}
+
+	ctx := context.Background()
+	id, err := client.SnapOpen(ctx, "C")
+	if err != nil {
+		t.Fatalf("SnapOpen with slow VSS + keepalives failed: %v", err)
+	}
+	defer client.SnapClose(ctx, id)
+
+	links, err := client.SnapLinks(ctx, id)
+	if err != nil {
+		t.Fatalf("SnapLinks with keepalive flushes failed: %v", err)
+	}
+	if len(links) != 1 || links[0].Path != `Users\All Users` || links[0].Kind != "junction" {
+		t.Fatalf("links = %+v", links)
+	}
+}

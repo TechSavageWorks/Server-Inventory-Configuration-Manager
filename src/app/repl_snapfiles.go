@@ -231,12 +231,80 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 	}
 	switch action {
 	case "snapopen":
-		id, err := replSnaps.open(body.Drive)
-		if err != nil {
-			vmReceiverError(w, http.StatusConflict, err.Error())
+		if !replSnapDrive.MatchString(body.Drive) {
+			vmReceiverError(w, http.StatusConflict, fmt.Sprintf("%q is not a drive letter", body.Drive))
 			return true
 		}
-		vmReceiverJSON(w, map[string]string{"id": id})
+		if replSnapOpener == nil {
+			vmReceiverError(w, http.StatusConflict, "this server cannot take a shadow copy of its drives")
+			return true
+		}
+		replSnaps.mu.Lock()
+		replSnaps.reapLocked(time.Now())
+		tooMany := len(replSnaps.sessions) >= replSnapMaxSessions
+		replSnaps.mu.Unlock()
+		if tooMany {
+			vmReceiverError(w, http.StatusConflict, "too many shadow copies are open on this server; try again in a few minutes")
+			return true
+		}
+		// Stream leading whitespace keepalives (valid RFC 8259 JSON) while VSS
+		// creates the snapshot set so busy DCs/SQL servers whose writers take
+		// minutes never trip the console's idle timer or firewall timeouts.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		_, _ = w.Write([]byte(" "))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		type openResult struct {
+			id  string
+			err error
+		}
+		ch := make(chan openResult, 1)
+		go func() {
+			id, err := replSnaps.open(body.Drive)
+			ch <- openResult{id: id, err: err}
+		}()
+		interval := replSnapLinksKeepalive
+		if interval <= 0 {
+			interval = 10 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case res := <-ch:
+				if res.err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": res.err.Error()})
+				} else {
+					_ = json.NewEncoder(w).Encode(map[string]string{"id": res.id})
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+				return true
+			case <-ticker.C:
+				if _, err := w.Write([]byte("\n")); err != nil {
+					go func() {
+						if res := <-ch; res.err == nil && res.id != "" {
+							replSnaps.close(res.id)
+						}
+					}()
+					return true
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+			case <-request.Context().Done():
+				go func() {
+					if res := <-ch; res.err == nil && res.id != "" {
+						replSnaps.close(res.id)
+					}
+				}()
+				return true
+			}
+		}
 	case "snapclose":
 		replSnaps.close(body.ID)
 		vmReceiverJSON(w, map[string]bool{"ok": true})
@@ -445,6 +513,24 @@ func (c *replAgentClient) snapClient() *http.Client {
 	return c.snapHTTP
 }
 
+// replSnapShouldRetryReset reports a transport error caused by a stale pooled
+// keep-alive socket or peer reset before any HTTP response headers arrived.
+func replSnapShouldRetryReset(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	for _, token := range []string{"forcibly closed", "connection reset", "broken pipe", "use of closed network connection", "eof"} {
+		if strings.Contains(low, token) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *replAgentClient) snapPost(ctx context.Context, action string, body interface{}) (*http.Response, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -452,32 +538,46 @@ func (c *replAgentClient) snapPost(ctx context.Context, action string, body inte
 	}
 	u := url.URL{Scheme: "https", Host: c.address, Path: replAgentPath + action}
 	idle := replSnapStreamIdle
-	reqCtx, cancel := context.WithCancel(ctx)
+	var response *http.Response
+	var reqCtx context.Context
+	var cancel context.CancelFunc
 	var idleFired atomic.Bool
 	var timer *time.Timer
-	if idle > 0 {
-		timer = time.AfterFunc(idle, func() {
-			idleFired.Store(true)
-			cancel()
-		})
-	}
-	request, err := http.NewRequestWithContext(reqCtx, http.MethodPost, u.String(), bytes.NewReader(raw))
-	if err != nil {
-		if timer != nil {
-			timer.Stop()
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			c.snapClient().CloseIdleConnections()
 		}
-		cancel()
-		return nil, err
-	}
-	request.Header.Set("Authorization", "Bearer "+c.key)
-	response, err := c.snapClient().Do(request)
-	if err != nil {
+		idleFired.Store(false)
+		reqCtx, cancel = context.WithCancel(ctx)
+		timer = nil
+		if idle > 0 {
+			timer = time.AfterFunc(idle, func() {
+				idleFired.Store(true)
+				cancel()
+			})
+		}
+		request, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, u.String(), bytes.NewReader(raw))
+		if reqErr != nil {
+			if timer != nil {
+				timer.Stop()
+			}
+			cancel()
+			return nil, reqErr
+		}
+		request.Header.Set("Authorization", "Bearer "+c.key)
+		response, err = c.snapClient().Do(request)
+		if err == nil {
+			break
+		}
 		if timer != nil {
 			timer.Stop()
 		}
 		cancel()
 		if idleFired.Load() {
 			return nil, errReplSnapIdleTimeout
+		}
+		if attempt == 0 && ctx.Err() == nil && replSnapShouldRetryReset(err) {
+			continue
 		}
 		return nil, err
 	}
@@ -518,9 +618,19 @@ func (c *replAgentClient) SnapOpen(ctx context.Context, drive string) (string, e
 	}
 	defer response.Body.Close()
 	var answer struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Error string `json:"error,omitempty"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&answer); err != nil || answer.ID == "" {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&answer); err != nil {
+		if errors.Is(err, errReplSnapIdleTimeout) {
+			return "", err
+		}
+		return "", errors.New("the agent did not open a shadow copy")
+	}
+	if answer.Error != "" {
+		return "", errors.New(answer.Error)
+	}
+	if answer.ID == "" {
 		return "", errors.New("the agent did not open a shadow copy")
 	}
 	return answer.ID, nil
