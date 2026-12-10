@@ -194,7 +194,7 @@ jobs:
     # jobs named in the repository variable SIMM_SERVER2025_JOBS (comma list, no
     # spaces; unset means windows-build, none means no job) run on the owner's
     # self-hosted runner. Pull requests always use GitHub-hosted machines.
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-build'] }}
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-build'] }}
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -254,7 +254,7 @@ jobs:
     needs: [plan, hosted-overflow]
     if: needs.plan.outputs.windows == 'true'
     # May use Server2025 when SIMM_SERVER2025_JOBS names it (rule 179).
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-source'] }}
+    runs-on: ${{ needs.plan.outputs.runner != '"windows-latest"' && fromJSON(needs.plan.outputs.runner) || fromJSON(needs.hosted-overflow.outputs.runners)['windows-source'] }}
     timeout-minutes: 20
     steps:
       - name: Check Server2025 has what the build needs
