@@ -26,13 +26,16 @@ type replFakePlatform struct {
 	gate     chan struct{} // when set, OpenDisks waits for it
 	panics   bool          // OpenDisks panics, like an internal error would
 	wrap     func(vmCopySource) vmCopySource
+	serials  map[string]string
 }
 
 func (p *replFakePlatform) Name() string { return "test" }
 func (p *replFakePlatform) ListDisks() ([]replDiskInfo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	list := []replDiskInfo{}
 	for id, data := range p.disks {
-		list = append(list, replDiskInfo{ID: id, Size: int64(len(data))})
+		list = append(list, replDiskInfo{ID: id, Size: int64(len(data)), Serial: p.serials[id]})
 	}
 	return list, nil
 }

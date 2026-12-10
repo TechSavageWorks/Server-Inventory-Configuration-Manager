@@ -428,11 +428,15 @@ func (a *application) resumeVMReceiver() {
 
 // vmAgentDiskInfo describes one disk of this computer for the Disk copy view.
 type vmAgentDiskInfo struct {
-	Number   int             `json:"number"`
-	Size     int64           `json:"size"`
-	System   bool            `json:"system"`
-	Volumes  []vmAgentVolume `json:"volumes"`
-	Identity string          `json:"identity,omitempty"`
+	Number    int             `json:"number"`
+	Size      int64           `json:"size"`
+	Model     string          `json:"model,omitempty"`
+	Serial    string          `json:"serial,omitempty"`
+	Removable bool            `json:"removable,omitempty"`
+	Bus       string          `json:"bus,omitempty"`
+	System    bool            `json:"system"`
+	Volumes   []vmAgentVolume `json:"volumes"`
+	Identity  string          `json:"identity,omitempty"`
 }
 
 // vmListAgentDisks lists the disks of this computer.
@@ -450,6 +454,7 @@ func vmListAgentDisks() ([]vmAgentDiskInfo, error) {
 			continue
 		}
 		size, err := vmDeviceLength(device)
+		descriptor, described := vmStorageDescriptor(windows.Handle(device.Fd()))
 		identity := ""
 		if err == nil && size > 0 {
 			identity = vmReadDiskIdentity(device)
@@ -459,6 +464,10 @@ func vmListAgentDisks() ([]vmAgentDiskInfo, error) {
 			continue
 		}
 		info := vmAgentDiskInfo{Number: number, Size: size, Identity: identity}
+		if described {
+			info.Model = strings.TrimSpace(descriptor.Vendor + " " + descriptor.Product)
+			info.Serial, info.Removable, info.Bus = descriptor.Serial, descriptor.Removable, descriptor.Bus
+		}
 		volumes, err := vmDiskVolumes(number)
 		if err != nil {
 			return nil, err

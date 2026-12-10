@@ -15,7 +15,8 @@ import (
 )
 
 type asRuntime struct {
-	waves *asWaveStore
+	waves  *asWaveStore
+	groups *planGroupStore
 	// The running (or last) bulk action.
 	running bool
 	action  string
@@ -36,6 +37,13 @@ func (a *application) asWavesLocked() *asWaveStore {
 		a.servers.waves = newASWaveStore(filepath.Join(a.update.appDataRoot, "Replication", "waves.json"))
 	}
 	return a.servers.waves
+}
+
+func (a *application) planGroupsLocked() *planGroupStore {
+	if a.servers.groups == nil {
+		a.servers.groups = newPlanGroupStore(filepath.Join(a.update.appDataRoot, "Replication", "plan-groups.json"))
+	}
+	return a.servers.groups
 }
 
 // asTestingJobs lists replication job IDs that a test VM on this host runs
@@ -76,6 +84,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	a.mu.Lock()
 	console := a.replConsoleLocked()
 	waves := a.asWavesLocked()
+	groups := a.planGroupsLocked()
 	inventory := a.vmware.inventory
 	vmWaves := map[string]int{}
 	if a.vmware.plan != nil {
@@ -86,11 +95,23 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	board := a.transfers
 	tasks := a.asTasksLocked(time.Now())
 	a.mu.Unlock()
+	tasks = append(tasks, a.asPlanTasks()...)
 	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Now: time.Now()}
 	if console != nil {
 		in.Agents, _ = console.Rows()
+		snap := groups.Snapshot()
+		for _, agent := range in.Agents {
+			if len(agent.Live.Jobs) > 0 && snap.Members[asKey(asKindAgent, agent.ID)] != "" {
+				jobIDs := make([]string, 0, len(agent.Live.Jobs))
+				for _, j := range agent.Live.Jobs {
+					jobIDs = append(jobIDs, j.Spec.ID)
+				}
+				groups.PromoteAgent(agent.ID, jobIDs)
+			}
+		}
 		in.Monitors = a.rmViews(in.Agents)
 	}
+	in.Groups = groups.Snapshot()
 	if runner != nil {
 		in.Plans, _, _ = runner.View()
 		a.decoratePlanRoles(in.Plans)
@@ -166,6 +187,11 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		}
 		a.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	switch input.Action {
+	case "joinplan", "newplan", "deleteplan":
+		a.handlePlanGroupAction(response, input)
 		return
 	}
 	label, known := asActionLabels[input.Action]
@@ -451,5 +477,268 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 			out = append(out, row)
 		}
 	}
+	sm := a.serverMove
+	if a.serverMoveBusyLocked() || (sm.old != "" && (!sm.readAt.IsZero() || sm.status == "failed")) {
+		to := "This server"
+		if !sm.newIsHere && sm.new != "" {
+			to = sm.new
+		}
+		name := sm.old
+		if name == "" {
+			name = "Server roles"
+		}
+		ended := sm.readAt
+		if ended.IsZero() && !a.serverMoveBusyLocked() {
+			ended = now
+		}
+		if row, ok := asTaskRow("servermove", "Move a server live", name, "To "+to, a.serverMoveBusyLocked(), sm.status == "failed", sm.message, -1, 0, ended, now); ok {
+			out = append(out, row)
+		}
+	}
 	return out
+}
+
+// asPlanTasks turns saved SQL Server and domain controller migration plans
+// into rows in Plans so they can be monitored and grouped alongside every
+// other migration.
+func (a *application) asPlanTasks() []asRow {
+	out := []asRow{}
+	if sr := a.sqlRunnerReady(); sr != nil {
+		running := sr.Running()
+		for _, p := range sr.View() {
+			row := asRow{
+				Key:        asKey(asKindTask, "sql:"+p.ID),
+				Kind:       asKindTask,
+				Method:     "Move SQL databases",
+				Name:       firstNonEmpty(p.Name, p.Source.Server),
+				Detail:     p.Source.Server + " to " + p.Target.Server,
+				Percent:    -1,
+				LagSeconds: -1,
+				Actions:    []string{},
+			}
+			var hasFailed, hasCutting, hasTesting, hasSeeding, hasSyncing, hasReady, hasDone, hasRolled bool
+			var firstErr string
+			for _, db := range p.Databases {
+				if !db.LastRound.IsZero() && db.LastRound.After(row.LastSync) {
+					row.LastSync = db.LastRound
+				}
+				if !db.CutoverAt.IsZero() && db.State != sqlDone && (row.CutoverAt.IsZero() || db.CutoverAt.Before(row.CutoverAt)) {
+					row.CutoverAt = db.CutoverAt
+				}
+				if !db.CutAt.IsZero() && db.CutAt.After(row.CutOver) {
+					row.CutOver = db.CutAt
+				}
+				if db.Wave > 0 && (row.Wave == 0 || db.Wave < row.Wave) {
+					row.Wave = db.Wave
+				}
+				switch db.State {
+				case sqlFailed:
+					hasFailed = true
+					if firstErr == "" {
+						firstErr = db.Error
+					}
+				case sqlCutting:
+					hasCutting = true
+				case sqlTesting:
+					hasTesting = true
+				case sqlSeeding:
+					hasSeeding = true
+				case sqlSyncing:
+					hasSyncing = true
+				case sqlReady:
+					hasReady = true
+				case sqlDone:
+					hasDone = true
+				case sqlRolledBack:
+					hasRolled = true
+				}
+			}
+			total := len(p.Databases)
+			switch {
+			case hasFailed:
+				row.State, row.Reason = asFailed, firstNonEmpty(firstErr, "A database step failed. Open Move SQL databases to review it.")
+			case hasCutting:
+				row.State, row.Reason = asCuttingOver, "Cutting over databases to "+p.Target.Server+"."
+			case hasTesting:
+				row.State, row.Reason = asTesting, "A test copy is online on "+p.Target.Server+"."
+			case hasSeeding:
+				row.State, row.Reason = asSeeding, "Seeding databases to "+p.Target.Server+"."
+			case hasSyncing:
+				row.State, row.Reason = asSyncing, "Shipping transaction logs to "+p.Target.Server+"."
+			case p.Paused:
+				row.State, row.Reason = asPaused, "Paused. Open Move SQL databases to resume."
+			case total > 0 && hasDone && !hasReady && !hasSeeding && !hasSyncing && !hasFailed && !hasTesting && !hasCutting && !hasRolled:
+				row.State, row.Reason = asCutOver, "Every database is cut over on "+p.Target.Server+"."
+			case total > 0 && hasRolled && !hasDone && !hasReady:
+				row.State, row.Reason = asRolledBack, "Rolled back to "+p.Source.Server+"."
+			case running[p.ID] != "":
+				row.State, row.Reason = asRunning, "Running "+running[p.ID]+"."
+			case hasReady || hasDone:
+				row.State, row.Reason = asInSync, "Databases are seeded and kept in sync. Open Move SQL databases to test or cut over."
+			default:
+				row.State, row.Reason = asAtCutover, "Waiting to seed or copy at cutover. Open Move SQL databases to start."
+			}
+			row.StateText = asStateText[row.State]
+			out = append(out, row)
+		}
+	}
+	if dr := a.dcRunnerReady(); dr != nil {
+		running := dr.Running()
+		for _, p := range dr.View() {
+			row := asRow{
+				Key:        asKey(asKindTask, "dc:"+p.ID),
+				Kind:       asKindTask,
+				Method:     "Move a domain controller",
+				Name:       firstNonEmpty(p.Name, p.Target, p.Source),
+				Detail:     p.Source + " to " + p.Target,
+				Wave:       p.Wave,
+				Percent:    -1,
+				LagSeconds: -1,
+				Actions:    []string{},
+			}
+			var failedMsg string
+			for _, id := range dcStepOrder {
+				st := p.step(id)
+				if st.State == dcFailed && failedMsg == "" {
+					failedMsg = firstNonEmpty(st.Message, dcStepNames[id]+" failed.")
+				}
+				if !st.Ended.IsZero() && st.Ended.After(row.LastSync) {
+					row.LastSync = st.Ended
+				}
+			}
+			if p.Schedule != nil && !p.Schedule.At.IsZero() {
+				row.CutoverAt = p.Schedule.At
+			}
+			switch {
+			case running[p.ID] != "":
+				row.State = asRunning
+				row.Reason = "Running " + firstNonEmpty(dcPhaseNames[running[p.ID]], running[p.ID]) + "."
+			case failedMsg != "":
+				row.State, row.Reason = asFailed, failedMsg
+			case !p.RolledBackAt.IsZero():
+				row.State, row.Reason = asRolledBack, "Rolled back to "+p.Source+"."
+			case p.done(dcStepDemote) && p.done(dcStepIP):
+				row.State, row.Reason = asCutOver, "Roles moved and old DC retired."
+			case p.done(dcStepVerify):
+				row.State, row.Reason = asInSync, "New DC built and verified. Open Move a domain controller to move FSMO roles and retire the old DC."
+			default:
+				row.State, row.Reason = asPaused, "Open Move a domain controller to build the new DC."
+			}
+			row.StateText = asStateText[row.State]
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// handlePlanGroupAction adds non-plan rows (jobs, agents, moves, tasks, VMs)
+// to a plan, makes a replication plan or deletes one (rule 207). It changes
+// only plan membership: no job, receiver or migration plan is touched.
+func (a *application) handlePlanGroupAction(response http.ResponseWriter, input asBulkRequest) {
+	fail := func(status int, message string) {
+		writeJSON(response, status, map[string]any{"ok": false, "error": message})
+	}
+	rows, summary, _, _ := a.asRows()
+	a.mu.Lock()
+	store := a.planGroupsLocked()
+	a.mu.Unlock()
+	seen := map[string]bool{}
+	members := []string{}
+	for _, row := range asPick(rows, input.Keys) {
+		if row.Kind != asKindPlan && !seen[row.Key] {
+			seen[row.Key] = true
+			members = append(members, row.Key)
+		}
+	}
+	// Keep agent keys for newly added jobs and valid non-plan member keys
+	// even if their task row has not yet appeared in rows.
+	for _, k := range input.Keys {
+		k = strings.TrimSpace(k)
+		if k == "" || strings.HasPrefix(k, asKindPlan+":") {
+			continue
+		}
+		if strings.HasPrefix(k, asKindAgent+":") {
+			agentID := strings.TrimPrefix(k, asKindAgent+":")
+			if agentID == "" {
+				continue
+			}
+			for _, row := range rows {
+				if row.Kind == asKindJob && row.Agent == agentID && !seen[row.Key] {
+					seen[row.Key] = true
+					members = append(members, row.Key)
+				}
+			}
+		}
+		if !seen[k] {
+			for _, prefix := range []string{asKindAgent + ":", asKindJob + ":", asKindMove + ":", asKindTask + ":", asKindVM + ":"} {
+				if strings.HasPrefix(k, prefix) && len(k) > len(prefix) {
+					seen[k] = true
+					members = append(members, k)
+					break
+				}
+			}
+		}
+	}
+	find := func(id string) (asPlanGroup, bool) {
+		for _, g := range summary.Plans {
+			if g.ID == id {
+				return g, true
+			}
+		}
+		return asPlanGroup{}, false
+	}
+	switch input.Action {
+	case "newplan":
+		if len(input.Keys) > 0 && len(members) == 0 {
+			fail(http.StatusBadRequest, "VMs of a migration plan stay in their own plan; select other servers or jobs to make a plan.")
+			return
+		}
+		names := []string{}
+		for _, g := range summary.Plans {
+			names = append(names, g.Name)
+		}
+		g, err := store.Create(input.Name, names)
+		if err != nil {
+			fail(http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+			return
+		}
+		n, err := store.Assign(members, g.ID)
+		if err != nil {
+			fail(http.StatusInternalServerError, "The plan was made, but its members could not be added: "+err.Error()+".")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": g, "added": n})
+	case "joinplan":
+		if input.Plan != "" {
+			if _, ok := find(input.Plan); !ok {
+				fail(http.StatusNotFound, "That plan is no longer listed. Refresh and choose it again.")
+				return
+			}
+		}
+		if len(members) == 0 {
+			fail(http.StatusBadRequest, "Select servers, jobs or other non-plan rows. VMs of a migration plan stay in their own plan.")
+			return
+		}
+		n, err := store.Assign(members, input.Plan)
+		if err != nil {
+			fail(http.StatusInternalServerError, "The plan could not be saved: "+err.Error()+".")
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "changed": n})
+	case "deleteplan":
+		g, ok := find(input.Plan)
+		if !ok || g.Kind != asGroupReplication {
+			fail(http.StatusBadRequest, "Only a replication plan is deleted here; a migration plan is deleted from its own settings.")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(input.Confirm), g.Name) {
+			fail(http.StatusBadRequest, "Confirm with the plan's name, "+g.Name+".")
+			return
+		}
+		if _, err := store.Delete(g.ID); err != nil {
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	}
 }

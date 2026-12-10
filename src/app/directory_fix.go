@@ -650,7 +650,8 @@ func (r *dxRunner) FixApply(id, fix, confirm string) error {
 	s.State, s.Message = "fixing", ""
 	r.saveLocked()
 	r.mu.Unlock()
-	go r.applyOne(ctx, src, cred, run, *p)
+	r.bg.Add(1)
+	go func() { defer r.bg.Done(); r.applyOne(ctx, src, cred, run, *p) }()
 	return nil
 }
 
