@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -327,6 +328,9 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 			if err != nil {
 				return true, 1
 			}
+			if atomic.SwapInt32(&replSelfUpdateRestart, 0) == 1 {
+				return true, 1
+			}
 			return false, 0
 		case request := <-requests:
 			switch request.Cmd {
@@ -341,6 +345,7 @@ func (replAgentService) Execute(args []string, requests <-chan svc.ChangeRequest
 }
 
 func replRunWindowsAgent(ctx context.Context, events *eventlog.Log, log func(string)) error {
+	replCleanupAfterSelfUpdate()
 	dir := replAgentDataDir()
 	if err := replProtectFolder(dir); err != nil {
 		return fmt.Errorf("the data folder could not be protected: %w", err)

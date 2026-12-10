@@ -45,14 +45,15 @@ type replAgentLive struct {
 	Hint string `json:"hint,omitempty"`
 	// LastStop is the agent's own account of an unclean end of its
 	// previous run (a crash, or ended from outside).
-	LastStop   string        `json:"lastStop,omitempty"`
-	LastStopAt time.Time     `json:"lastStopAt,omitempty"`
-	Checked    time.Time     `json:"checked"`
-	Version    string        `json:"version,omitempty"`
-	Computer   string        `json:"computer,omitempty"`
-	Platform   string        `json:"platform,omitempty"`
-	Jobs       []replJobView `json:"jobs"`
-	Alerts     []replAlert   `json:"alerts"`
+	LastStop     string        `json:"lastStop,omitempty"`
+	LastStopAt   time.Time     `json:"lastStopAt,omitempty"`
+	Checked      time.Time     `json:"checked"`
+	Version      string        `json:"version,omitempty"`
+	Computer     string        `json:"computer,omitempty"`
+	Platform     string        `json:"platform,omitempty"`
+	DirectUpdate bool          `json:"directUpdate,omitempty"`
+	Jobs         []replJobView `json:"jobs"`
+	Alerts       []replAlert   `json:"alerts"`
 }
 
 // replAgentRow is one agent as the console page sees it (no key).
@@ -491,7 +492,7 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		if hello, err = client.Hello(callCtx); err == nil {
 			var jobs replAgentJobs
 			if jobs, err = client.Jobs(callCtx); err == nil {
-				live.Reachable, live.Version, live.Computer, live.Platform = true, hello.Version, hello.Computer, hello.Platform
+				live.Reachable, live.Version, live.Computer, live.Platform, live.DirectUpdate = true, hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
 				live.LastStop, live.LastStopAt = hello.LastStop, hello.LastStopAt
 				live.Jobs, live.Alerts = jobs.Jobs, jobs.Alerts
 			}

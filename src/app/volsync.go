@@ -993,6 +993,47 @@ func vsHeldMatch(heldAgent, heldUser, heldSource, host, agentID, agentComputer s
 	return false
 }
 
+// vsRememberHost returns the server portion of a volsync: key, or "".
+func vsRememberHost(key string) string {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if !strings.HasPrefix(k, "volsync:") {
+		return ""
+	}
+	return strings.TrimSpace(k[len("volsync:"):])
+}
+
+// vsFindRememberedPassword looks up a remembered password for a drive-copy
+// plan's source server and user across exact volsync: keys, short-name/FQDN
+// volsync: matches, and repl: agent push entries in the same store.
+func vsFindRememberedPassword(store *vcRemember, source, user string) (string, bool) {
+	if store == nil || !store.Enabled() {
+		return "", false
+	}
+	source, user = strings.TrimSpace(source), strings.TrimSpace(user)
+	if source == "" || user == "" {
+		return "", false
+	}
+	if u, pw, _, ok := store.Get(vsRememberKey(source)); ok && pw != "" && strings.EqualFold(strings.TrimSpace(u), user) {
+		return pw, true
+	}
+	for _, prefix := range []string{"volsync:", replPushRememberPrefix} {
+		for _, server := range store.Servers() {
+			low := strings.ToLower(strings.TrimSpace(server))
+			if !strings.HasPrefix(low, prefix) {
+				continue
+			}
+			host := strings.TrimSpace(low[len(prefix):])
+			if host == "" || !ffSameServer(host, source) {
+				continue
+			}
+			if u, pw, _, ok := store.Get(server); ok && pw != "" && strings.EqualFold(strings.TrimSpace(u), user) {
+				return pw, true
+			}
+		}
+	}
+	return "", false
+}
+
 // vsKeepPlanPassword updates the in-memory password, clears any waiting
 // password note on resuming drives, and seals the password into store when
 // Remember sign-ins is on.
