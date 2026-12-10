@@ -40,21 +40,41 @@ func srSheets(doc srDoc) []srSheet {
 	}
 	sheets := []srSheet{summary}
 	used := map[string]bool{"summary": true}
+	// Tables past the workbook's sheet limit all go into one last sheet,
+	// each under its title and header row, so nothing is left out.
+	var more *srSheet
+	rowsOf := func(t *srTable) [][]string {
+		out := make([][]string, 0, len(t.Rows))
+		for _, r := range t.Rows {
+			line := make([]string, len(r.Cells))
+			for i, c := range r.Cells {
+				line[i] = srCellText(c)
+			}
+			out = append(out, line)
+		}
+		return out
+	}
 	for _, s := range doc.Sections {
 		for _, b := range s.Blocks {
-			if b.Table == nil || len(sheets) >= srXLSXMaxSheets {
+			if b.Table == nil {
 				continue
 			}
-			sheet := srSheet{name: srSheetName(s.Title, used), header: b.Table.Columns}
-			for _, r := range b.Table.Rows {
-				line := make([]string, len(r.Cells))
-				for i, c := range r.Cells {
-					line[i] = srCellText(c)
-				}
-				sheet.rows = append(sheet.rows, line)
+			if more == nil && len(sheets) < srXLSXMaxSheets-1 {
+				sheets = append(sheets, srSheet{name: srSheetName(s.Title, used), header: b.Table.Columns, rows: rowsOf(b.Table)})
+				continue
 			}
-			sheets = append(sheets, sheet)
+			if more == nil {
+				more = &srSheet{name: srSheetName("More tables", used), header: []string{"Tables that did not fit on their own sheet"}}
+			}
+			if len(more.rows) > 0 {
+				more.rows = append(more.rows, []string{""})
+			}
+			more.rows = append(more.rows, []string{s.Title}, append([]string(nil), b.Table.Columns...))
+			more.rows = append(more.rows, rowsOf(b.Table)...)
 		}
+	}
+	if more != nil {
+		sheets = append(sheets, *more)
 	}
 	return sheets
 }

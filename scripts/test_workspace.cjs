@@ -4815,6 +4815,38 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(/trusted for this server on this computer/.test(await g.page.locator('#vmCert').textContent()),'a trusted certificate is said to be kept');
   assert.deepEqual(g.dialogs,[]);
  }finally{await g.close();}});
+ await check('Discovery exports the selected tree scope through More and the format picker',async()=>{const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();
+  Object.assign(f.state.vmware,vmwareIdle(),{status:'connected',server:'vc01.example.com',summary:vmwareSummaryFixture(),inventorySerial:1});
+  const requests=[];
+  await f.page.route('**/api/vmware/tree-report',async route=>{
+   const payload=route.request().postDataJSON();
+   requests.push(payload);
+   await route.fulfill({json:{ok:true,folder:'Discovery-Reports',folderKind:'discoveryreport:fixture:folder',files:payload.formats.map(format=>({format,name:'Discovery-Report.'+format,openKind:'discoveryreport:fixture:'+format}))}});
+  });
+  await goTool(f,'environment');
+  async function exportSelected(name){
+   await f.page.locator('#vmObjActions summary').click();
+   await f.page.locator('#vmObjActions').getByRole('button',{name:'Write report…'}).click();
+   const dialog=f.page.locator('#dxRepDialog');
+   assert.equal(await dialog.locator('h2').textContent(),'Write report: '+name);
+   assert(await dialog.locator('#dxRepGo').isDisabled());
+   await dialog.locator('#dxRepAll').click();
+   await dialog.locator('#dxRepGo').click();
+   await dialog.locator('[data-dx-rep-file="xlsx"]').waitFor();
+   assert.equal(await dialog.locator('[data-dx-rep-file]').count(),4);
+   await dialog.locator('#dxRepClose').click();
+  }
+  await openTree(f,'vc01.example.com');
+  await exportSelected('vc01.example.com');
+  await f.page.locator('[data-inv-view="vms"]').click();
+  await openVm(f,'vm-sql01');
+  await exportSelected('SQL01');
+  const vmNames=payload=>payload.sections.filter(section=>/^vm-\d+$/.test(section.id)).map(section=>section.title).sort();
+  assert.deepEqual(vmNames(requests[0]),['APP01','LEGACY03','SQL01','WEB02']);
+  assert.deepEqual(vmNames(requests[1]),['SQL01']);
+  assert.deepEqual(requests[1].formats,['html','docx','pdf','xlsx']);
+ }finally{await f.close();}});
  await check('VMware and Hyper-V discovery saves its reports in a chosen folder, shared with This server, with Browse',async()=>{const f=await fixture(browser);try{
   await goTool(f,'environment');
   const field=f.page.locator('#vmOutputRoot');
