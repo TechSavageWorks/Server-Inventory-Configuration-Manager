@@ -453,7 +453,7 @@ async function fixture(browser,old=false){
    if(action==='agent/receiverdisks'){send(200,{ok:true,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400,sectorSize:512},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:214748364800,sectorSize:512}]});return;}
    if(action==='agent/send'){Object.assign(v,{running:true,action:'send',status:'sending'});send(202,{ok:true});return;}
    if(action==='guest'){send(200,{ok:true,serial:v.guestSerial,result:vm.guest});return;}
-   if(action.startsWith('guest/')){Object.assign(v,{running:true,action:'guest-'+action.slice(6)});send(202,{ok:true});return;}
+   if(action.startsWith('guest/')){Object.assign(v,{running:true,action:'guest-'+action.slice(6),guestMessage:action==='guest/capture'?'Recording this VM\'s settings.':(action==='guest/status'?'Reading this VM\'s current state.':v.guestMessage)});send(202,{ok:true});return;}
    if(action==='compare/browse'){send(200,{ok:true,selected:true,path:'D:\\Packages\\'+(data.side==='before'?'Before':'After'),computer:'APP01',collectedAt:data.side==='before'?'2026-11-19 22:00':'2026-11-21 07:30'});return;}
    if(action==='compare'&&req.method==='GET'){send(200,Object.assign({ok:true,serial:v.compareSerial},vm.compare||{result:null}));return;}
    if(action==='compare'){Object.assign(v,{running:true,action:'compare'});send(202,{ok:true});return;}
@@ -1441,7 +1441,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.locator('#startButton').click();await f.page.waitForFunction(()=>document.querySelector('#bundlePassphrase').value==='');
   const sent=f.started[0];assert.equal(sent.migrationBundle,true);assert.equal(sent.bundlePassphrase,'correct horse battery');assert.equal(sent.bundleWebContent,true);assert.equal(sent.bundleContentLimitGB,10);
   assert(!JSON.stringify(f.saved||{}).includes('horse'),'the passphrase is never saved');assert.equal(await f.page.locator('#migrationBundle').isChecked(),true,'the option stays for this session');
-  f.state.running=false;f.state.status='success';f.state.bundle='Migration bundle: 12 role(s) and feature(s), 2 certificate(s) with private keys.';await openCollection(f);await f.page.waitForTimeout(1100);assert(/Migration bundle: 12/.test(await f.page.locator('#bundleNotice').textContent()));assert.deepEqual(f.dialogs,[]);
+  f.state.running=false;f.state.status='success';f.state.bundle='Migration bundle: 12 role(s) and feature(s), 2 certificate(s) with private keys.';await f.page.waitForFunction(()=>/Migration bundle: 12/.test(document.querySelector('#bundleNotice').textContent));await openCollection(f);assert(/Migration bundle: 12/.test(await f.page.locator('#bundleNotice').textContent()));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Review restore requires administrator rights, a selection and no running collection',async()=>{const f=await fixture(browser);try{
   await loadRestore(f);const review=f.page.locator('#restoreReviewButton');assert(await review.isDisabled());await pick(f,'Printers');assert(await review.isEnabled());
@@ -3761,7 +3761,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(await f.page.locator('#ncSwTrust').isHidden());assert((await f.page.locator('[data-nc-switch="core-sw1.example.com"]').textContent()).includes('52 ports'));
   await f.page.locator('#ncSanHost').fill('me5-a.example.com');await f.page.locator('#ncSanUser').fill('manage');await f.page.locator('#ncSanPass').fill('array-secret');
   await f.page.locator('#ncSanConnect').click();await f.page.locator('#ncSanTrust').waitFor({state:'visible'});await f.page.locator('#ncSanTrustButton').click();
-  await f.page.locator('[data-nc-array="me5-a.example.com"]').waitFor();assert.equal(f.ncCalls.at(-1).body.thumbprint,'46:81:74:FD:18:AE');
+  await f.page.locator('[data-nc-array="me5-a.example.com"]').waitFor();assert.equal(f.ncCalls.filter(c=>c.path==='/api/san/connect').at(-1).body.thumbprint,'46:81:74:FD:18:AE');
   const card=f.page.locator('[data-nc-array="me5-a.example.com"]');
   assert((await card.textContent()).includes('Detected: Dell PowerVault ME5'),'the card says what it detected');
   assert((await f.page.locator('#ncSanStatus').textContent()).includes('Read ME5-01'),'Done is replaced by what was read: '+await f.page.locator('#ncSanStatus').textContent());
@@ -6418,8 +6418,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:53687091200,bytesTotal:161061273600,lagSeconds:600,wave:0,actions:['sync','pause'],jobStatus:st,detail:''}];
   await goTool(f,'servers');const pane=await asPick(f,'job:a1|j1');
   await f.page.waitForSelector('#asPane [data-as-disks] [data-rp-disk="1"]');
+  const meta=await pane.locator('.as-meta-strip').textContent();
+  for(const want of ['Rounds','3','Recovery point','Sent','100 GB']){assert(meta.includes(want),want+' in '+meta);}
   const t=await pane.locator('[data-as-disks]').textContent();
-  for(const want of ['Rounds','3','Recovery point','APP01-disk0.vhdx','50%','50.0 GB checked of 100 GB','The receiver did not answer.','0%','Sent in all']){assert(t.includes(want),want+' in '+t);}
+  for(const want of ['APP01-disk0.vhdx','50%','50.0 GB checked of 100 GB','APP01-disk1.vhdx','Failed','0%']){assert(t.includes(want),want+' in '+t);}
+  const card1Text=await pane.locator('[data-rp-disk="1"]').textContent();
+  assert(!card1Text.includes('The receiver did not answer.'),'raw error text must stay out of drive card: '+card1Text);
+  await pane.locator('[data-rp-disk="1"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  assert((await f.page.locator('#rpDriveErrBox').textContent()).includes('The receiver did not answer.'));
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: server replication creates or joins a plan, handles remote receivers on HyperCore/physical, and Open in Plans filters to that plan',async()=>{const f=await fixture(browser);try{
@@ -8969,6 +8978,133 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    }
   }
   await f.page.locator('#statusTheme').click();
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate whole servers and Plans: equal-height drive cards, pinned Network now footer, resizable/dockable details panel, and Drive Inspector drawer',async()=>{const f=await fixture(browser);try{
+  f.uiPlace.saved={cols:{},sort:{},pane:{},pick:{},group:{}};
+  const st={state:'error',rounds:14,recoveryPoint:'2026-12-09T10:00:00Z',initialCopyAt:'2026-12-08T10:00:00Z',lastDurationSeconds:161,lastSent:4294967296,totalSent:871878361088,lastError:'VSS writer SqlServerWriter timed out (0x800423f4)',message:'C: shadow copy failed',disks:[]};
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'FS01',address:'fs01.example.com:44390',live:{reachable:true,platform:'Windows Server 2019',jobs:[{spec:{id:'j1',name:'FS01 to HV01',rpoMinutes:15,stopServices:['MSSQLSERVER'],receiver:{address:'hv01.example.com:44380'},disks:[]},rpoSeconds:480,status:st}],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:1,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,plan:{source:'FS01',agent:'ag1',job:'j1',every:5,pairs:[
+   {letter:'C',label:'',system:true,usedBytes:120*1073741824,dest:'C:\\Moved server\\C\\',destUsed:118*1073741824,state:'failed',lastPass:'2026-12-09T10:00:00Z',failed:296,snapError:'VSS snapshot creation failed for \\\\?\\Volume{8b2c4e10}\\: SqlServerWriter timed out (0x800423f4) on port 44380',failedFiles:['C:\\Windows\\System32\\config\\SYSTEM: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'C:\\Windows\\System32\\config\\SYSTEM',reason:'The process cannot access the file because it is being used by another process.',code:32,size:26214400},{path:'C:\\ProgramData\\SQL\\tempdb.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:536870912}]},
+   {letter:'D',label:'Data',usedBytes:Math.round(368.7*1073741824),dest:'D:\\Moved\\D\\',destUsed:Math.round(368.7*1073741824),state:'done',lastPass:'2026-12-09T10:00:00Z',failed:7,failedFiles:['D:\\SQLData\\ContosoERP.mdf: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'D:\\SQLData\\ContosoERP.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:8589934592}]},
+   {letter:'E',label:'Images',usedBytes:142*1073741824,dest:'E:\\Moved\\E\\',destUsed:142*1073741824,state:'done',lastPass:'2026-12-09T10:00:00Z',failed:0}
+  ]}});
+  f.servers.rows=[{key:'job:ag1|j1',kind:'job',method:'Agent replication',name:'FS01',agent:'ag1',job:'j1',state:'failed',stateText:'Failed',reason:'C: shadow copy failed',percent:-1,lagSeconds:480,limitMinutes:15,wave:1,lastSync:'2026-12-09T10:00:00Z',usableAt:'2026-12-09T10:00:00Z',actions:['sync','pause'],jobStatus:st,detail:''}];
+  await f.page.setViewportSize({width:1440,height:900});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"]');
+  await f.page.waitForSelector('#rpPane .dp-foot #rpBwBox details');
+  // 3 equal-height cards in 1 row at 1440px, zero inline buttons/error walls inside cards or above them.
+  const rpLayout=await f.page.evaluate(()=>{
+   const cards=[...document.querySelectorAll('#rpPane #rpCardsGrid .rp-card')].map(c=>{const r=c.getBoundingClientRect();return {top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),btns:c.querySelectorAll('button').length,txt:c.textContent};});
+   const errBanner=document.querySelector('#rpDetailsError');
+   const bw=document.querySelector('#rpPane .dp-foot #rpBwBox').getBoundingClientRect();
+   const body=document.querySelector('#rpPane .dp-body');body.scrollTop=body.scrollHeight;
+   const bwAfter=document.querySelector('#rpPane .dp-foot #rpBwBox').getBoundingClientRect();
+   const bodyRect=body.getBoundingClientRect();
+   const grip=document.querySelector('#rpPane > .dp-grip').getBoundingClientRect();
+   return {cards,errHidden:errBanner.classList.contains('hidden')||getComputedStyle(errBanner).display==='none',bwVisible:bw.height>10&&bwAfter.height>10&&bwAfter.top>=bodyRect.bottom-2&&bwAfter.bottom<=innerHeight+1,grip};
+  });
+  assert.equal(rpLayout.cards.length,3,'3 drive cards in Replicate');
+  assert.equal(new Set(rpLayout.cards.map(c=>c.top)).size,1,'cards align in a single 3-column row');
+  const rpH=rpLayout.cards.map(c=>c.height);assert(Math.max(...rpH)-Math.min(...rpH)<=1,'equal card heights: '+rpH.join(','));
+  assert(rpLayout.errHidden,'giant red error banner stays hidden when drive cards exist');
+  assert(rpLayout.bwVisible,'Network now footer stays pinned below scrolling body');
+  assert(rpLayout.grip.width>80&&rpLayout.grip.height<=14,'horizontal resize grip sits along top edge');
+  for(const c of rpLayout.cards){
+   assert.equal(c.btns,0,'no inline buttons inside drive card');
+   assert(!c.txt.includes('SqlServerWriter timed out'),'no raw VSS error text inside drive card');
+   assert(!c.txt.includes('files waiting for cutover'),'no view waiting files button text inside drive card');
+  }
+  assert((await f.page.locator('#rpPane .dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')).join('|'))).includes('Cut over'));
+  // Drag grip upward to grow #rpPane, then verify Dock right / Dock bottom & Hide details.
+  const hBefore=await f.page.locator('#rpPane').evaluate(e=>e.getBoundingClientRect().height);
+  await f.page.mouse.move(rpLayout.grip.left+rpLayout.grip.width/2,rpLayout.grip.top+rpLayout.grip.height/2);
+  await f.page.mouse.down();
+  await f.page.mouse.move(rpLayout.grip.left+rpLayout.grip.width/2,rpLayout.grip.top+rpLayout.grip.height/2-60,{steps:4});
+  await f.page.mouse.up();
+  await f.page.waitForTimeout(80);
+  const hAfter=await f.page.locator('#rpPane').evaluate(e=>e.getBoundingClientRect().height);
+  assert(hAfter>hBefore+20,'dragging top grip resizes #rpPane ('+hBefore+' -> '+hAfter+')');
+  await f.page.locator('#rpPane .dp-dock-btn').click();
+  await f.page.waitForSelector('#tabReplication .dock-list.dp-dock-right');
+  const rightGrip=await f.page.locator('#rpPane > .dp-grip').evaluate(e=>e.getBoundingClientRect());
+  assert(rightGrip.width<=14&&rightGrip.height>100,'right-docked grip moves to left vertical edge');
+  const rightXs=await f.page.locator('#rpPane #rpCardsGrid .rp-card').evaluateAll(ns=>[...new Set(ns.map(n=>Math.round(n.getBoundingClientRect().left)))]);
+  assert.equal(rightXs.length,1,'right-docked panel stacks drive cards in 1 column');
+  await f.page.locator('#rpPane .dp-dock-btn').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#tabReplication .dock-list.dp-dock-right'));
+  await f.page.locator('#rpPane [data-dp-hide="rp"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpPane').classList.contains('collapsed'));
+  await f.page.locator('#rpPane [data-dp-hide="rp"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPane').classList.contains('collapsed'));
+  // Open Drive Inspector drawer by clicking C:, test diagnostics, dark monospace err, filter, switch, retry, and services focus.
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  assert(await f.page.locator('#rpPane [data-drive-key="file:C"]').evaluate(e=>e.classList.contains('is-selected')));
+  assert.equal(await f.page.locator('#rpPane [data-drive-key="file:C"] [data-drive-cue]').textContent(),'Inspecting \u25b8');
+  const dw=await f.page.locator('#rpDriveDrawer').evaluate(e=>e.getBoundingClientRect().width);
+  assert(Math.abs(dw-440)<=2,'Drive Inspector width ~440px: '+dw);
+  assert.equal(await f.page.locator('#rpDriveSwitch [data-drive-switch]').count(),3,'quick-switcher pills for all 3 drives');
+  assert((await f.page.locator('#rpDriveErrBox').textContent()).includes('SqlServerWriter timed out (0x800423f4)'));
+  assert.equal(await f.page.locator('#rpDriveErrBox').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(17, 24, 39)','dark monospace error block in light mode');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  assert.equal(await f.page.locator('#rpDriveErrBox').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(17, 24, 39)','dark monospace error block preserved in dark mode');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#rpDriveCopyErr').click();
+  await f.page.locator('#rpDriveFilter').fill('tempdb');
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpDriveFilesList .drive-insp-file').length===1);
+  assert((await f.page.locator('#rpDriveFilesList').textContent()).includes('512 MB'));
+  await f.page.locator('#rpDriveFilter').fill('');
+  await f.page.locator('#rpDriveSwitch [data-drive-switch="file:D"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveTitle').textContent.includes('D: Data'));
+  assert(await f.page.locator('#rpPane [data-drive-key="file:D"]').evaluate(e=>e.classList.contains('is-selected')));
+  await f.page.locator('#rpDriveRetry').click();
+  for(let i=0;i<40&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
+  const retryCall=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='sync').pop().body;
+  assert.deepEqual(retryCall.letters,['D'],'Retry shadow copy targets inspected drive D');
+  await f.page.locator('#rpDrivePrimary').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpEditor').classList.contains('hidden'));
+  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id),'rpServices','List services to stop focuses #rpServices');
+  await f.page.locator('#rpJobCancel').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'));
+  // Plans (All jobs) view: compact metadata strip, waiting files count, equal-height 3-col cards, Tasks, drawer -> Replicate link.
+  await goTool(f,'servers');const asPane=await asPick(f,'job:ag1|j1');
+  await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
+  const asMeta=await asPane.locator('.as-meta-strip').textContent();
+  for(const want of ['Wave','1','Moved by','Agent replication','Rounds','14','Sent']){assert(asMeta.includes(want),want+' in '+asMeta);}
+  assert((await asPane.locator('.as-drives-sum').textContent()).includes('303 files waiting for cutover'));
+  const asCards=await asPane.locator('.rp-card').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:Math.round(r.top),height:Math.round(r.height),btns:n.querySelectorAll('button').length,txt:n.textContent};}));
+  assert.equal(asCards.length,3,'Plans shows all 3 equal-height drive cards');
+  assert.equal(new Set(asCards.map(c=>c.top)).size,1,'Plans cards align in 3 columns at 1440px');
+  const asH=asCards.map(c=>c.height);assert(Math.max(...asH)-Math.min(...asH)<=1,'Plans equal card heights: '+asH.join(','));
+  for(const c of asCards){assert.equal(c.btns,0);assert(!c.txt.includes('SqlServerWriter timed out'));}
+  const asTasksText=await asPane.locator('.dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')).join('|'));
+  for(const t of ['Open job','Sync now','Pause']){assert(asTasksText.includes(t),'Plans Tasks includes '+t);}
+  await asPane.locator('[data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  assert.equal(await f.page.locator('#rpDrivePrimary').textContent(),'Open in Replicate servers');
+  await f.page.locator('#rpDrivePrimary').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]')&&document.querySelector('#tabReplication').classList.contains('active'));
+  for(const vp of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(vp);await f.page.waitForTimeout(80);
+   assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow in Replicate at '+vp.width+'x'+vp.height);
+   assert(await f.page.locator('#rpPane .dp-foot #rpBwBox').isVisible(),'pinned Network now bar visible at '+vp.width+'x'+vp.height);
+   await goTool(f,'servers');await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
+   assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal overflow in Plans at '+vp.width+'x'+vp.height);
+   await goTool(f,'replicate');
+  }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';

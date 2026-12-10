@@ -1147,7 +1147,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .dx-finds-head:focus{outline:none}
 .dx-path{display:inline-flex;align-items:baseline;gap:var(--s2);max-width:100%;min-width:0}.dx-path-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,'Cascadia Mono',monospace;font-size:max(10.5px,calc(12*var(--fz)))}.dx-path-copy{flex:0 0 auto}
 #tabDirectory .dx-body>#dxBar:not(.hidden){flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
-#dxBar>#dxPane{flex:1 1 auto}#dxPane:not(.collapsed)>.dp-wrap{flex:1 1 auto}#dxPane:not(.collapsed) .dp-body{height:auto;min-height:var(--dp-h,150px)}
+#dxBar>#dxPane{flex:1 1 auto}#dxPane:not(.collapsed)>.dp-wrap{flex:1 1 auto}#dxPane:not(.collapsed) .dp-main-col{height:auto;flex:1 1 auto;min-height:var(--dp-h,150px)}#dxPane:not(.collapsed) .dp-body{height:auto;min-height:var(--dp-h,150px)}
 .dp-pane.collapsed .dp-tasks-inline:not(.hidden){display:flex}.dp-tasks.dp-tasks-inline{flex:0 1 auto;height:auto;overflow:visible;border-left:0;padding:0;background:none;flex-direction:row;align-items:center;gap:var(--s2);margin-left:auto}.dp-inline .dp-tools{margin-left:0}
 .dp-tasks-inline .dp-task-main,.dp-task-more>summary{display:inline-flex;align-items:center;gap:var(--s1);width:auto;min-width:0;height:auto;min-height:calc(28*var(--fz));padding:2px calc(12*var(--sp));font-size:max(10.5px,calc(12*var(--fz)));white-space:nowrap}
 .dp-task-main::after{content:attr(data-label)}.dp-task-main .ctx-ico{flex:0 0 auto}
@@ -1161,7 +1161,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .dp-table td.as-progress .dp-cell{max-width:clamp(150px,13vw,320px)}
 .dp-table td.as-progress .as-phase,.dp-table td.as-progress .as-progress-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dp-table td.as-progress .as-bar{flex:0 0 clamp(48px,5vw,90px);margin:0}
-.dp-cell .vm-track{flex:0 0 auto;flex-wrap:nowrap;margin:0}.dp-cell .vm-track-next{display:none}.dp-table .dp-fix{flex:0 0 auto;width:auto;min-width:0;margin:0;height:auto;min-height:0;padding:1px var(--s2);font-size:max(10.5px,calc(12*var(--fz)));line-height:1.4;white-space:nowrap}.dp-cell>*{flex:0 0 auto}.dp-hint{flex:0 0 auto!important;white-space:nowrap;color:#52647c;font-size:max(10.5px,calc(12*var(--fz)))}.dp-hint.bad{color:#9b2c22}.dp-hint.warn{color:#8a5a00}.dp-hint.good{color:#1f6a3a}.dp-bar{position:relative;width:clamp(56px,7vw,110px);height:8px;border-radius:4px;background:#e6ebf2;overflow:hidden}.dp-bar>span{display:block;height:100%;border-radius:4px;background:#2563eb;transition:width .4s}.dp-bar.verify>span{background:#0f7f74}.dp-bar.danger>span{background:#c2413a}.dp-bar.busy>span{width:30%!important;transition:none;animation:mpBusy 1.6s linear infinite}@media (prefers-reduced-motion:reduce){.dp-bar.busy>span{animation:none;width:100%!important;opacity:.55}}.tc-has{position:relative}.tc-grip{position:absolute;top:0;right:0;bottom:0;width:8px;cursor:col-resize;z-index:2;touch-action:none}.tc-grip::after{content:'';position:absolute;top:22%;bottom:22%;right:0;width:1px;background:#cbd5e3}.tc-grip:hover::after,.tc-grip.on::after,.tc-grip:focus-visible::after{background:#2563eb;width:2px}.tc-grip:focus-visible{outline:none}table.tc-sized{table-layout:fixed}table.tc-sized>thead>tr>th{box-sizing:border-box}table.tc-sized td,table.tc-sized th{overflow:hidden;text-overflow:ellipsis}table.tc-sized .dp-cell{max-width:none!important}.dp-stack{display:inline-flex;flex-direction:column;justify-content:center;gap:2px;flex:0 0 auto!important;min-width:clamp(90px,8vw,150px);line-height:1.15}.dp-stack .dp-bar,.dp-table .dp-stack .dp-bar.as-bar{width:100%;height:4px;border-radius:2px;flex:0 0 auto;margin:0}.dp-stack .dp-stack-top{font-weight:600;color:#1b2942;font-size:max(10.5px,calc(11.5*var(--fz)))}.dp-stack .dp-stack-sub{color:#52647c;font-size:10.5px}.dp-pct{flex:0 0 auto!important;white-space:nowrap;font-variant-numeric:tabular-nums;color:#1b2942;font-size:max(10.5px,calc(12*var(--fz)))}.vs-block{margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid #e3e9f2;display:flex;flex-direction:column;gap:var(--s2)}.vs-title{margin:0;font-size:max(10.5px,calc(13.5*var(--fz)));color:#1b2942}.vs-block select{width:100%;min-width:0}.vs-every{flex-direction:row;align-items:center;gap:var(--s1);margin-left:auto}.vs-every select{width:auto}.vs-state{display:inline-block;font-size:max(10.5px,calc(12*var(--fz)))}.vs-state.ok{color:#1f6a3a}.vs-state.fail{color:#9b2c22}.vs-state.run{color:#1f4fa3}.vs-block td .dp-bar{margin-top:2px}.vs-seed{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);margin-top:var(--s1)}.vs-seed button{width:auto}.dp-read{display:inline-block;margin-left:var(--s1);font-weight:700}.dp-read.good{color:#1d8a52}.dp-read.warning{color:#b26b00}.dp-table .as-bar{width:clamp(56px,7vw,110px);height:8px;flex:0 0 auto}.dp-table .as-progress-text{margin:0}.dp-table .as-phase{margin:0}.dp-table .as-chip,.dp-table .mp-chip{flex:0 0 auto}.dp-wrap{display:flex;min-height:0;align-items:stretch}.dp-wrap>.dp-body{flex:1 1 auto;min-width:0}.dp-tasks{flex:0 0 clamp(170px,15vw,250px);height:var(--dp-h,150px);overflow:auto;border-left:1px solid #e3e9f2;padding:var(--s2) var(--s2) var(--s2) var(--s3);display:flex;flex-direction:column;gap:var(--s2);background:#f6f8fc}.dp-tasks.hidden,.dp-pane.collapsed .dp-tasks{display:none}.dp-pane.with-tasks .dp-lead,.dp-pane.with-tasks .dp-body .dp-actions{display:none}.dp-tasks-head{font-weight:650;color:#1b2942;font-size:max(10.5px,calc(12.5*var(--fz)))}.dp-task-group{display:flex;flex-direction:column;gap:6px}.dp-task-gname{color:#52647c;font-size:max(10.5px,calc(11*var(--fz)))}.dp-task{display:flex;align-items:center;gap:var(--s1);width:100%;min-width:0;height:auto;min-height:calc(22*var(--fz));padding:1px var(--s1);border:0;border-radius:5px;background:none;color:#1f5fbf;text-align:left;cursor:pointer;font:inherit;font-size:max(10.5px,calc(12.5*var(--fz)))}.dp-task::after{content:attr(data-label);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dp-task:hover:not(:disabled),.dp-task:focus-visible{background:#e8f0fd;text-decoration:underline}.dp-task.strong{font-weight:650}.dp-task:disabled{color:#9aa6b5;cursor:default}.dp-task .ctx-ico{flex:0 0 auto}.dp-pane{display:flex;flex-direction:column;min-height:0;border:1px solid #cbd5e3;border-radius:8px;background:#fbfcfe;padding-bottom:calc(var(--s1) + 2px)}.dp-grip{flex:0 0 auto;height:9px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none;border-radius:8px 8px 0 0}.dp-grip::before{content:'';width:44px;height:3px;border-radius:2px;background:#b3c0d1}.dp-grip:hover::before,.dp-grip:focus-visible::before{background:#2563eb}.dp-grip:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}.dp-head{display:flex;align-items:center;gap:var(--s2);min-width:0;padding:0 var(--s3) var(--s1);border-bottom:1px solid #e3e9f2}.dp-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:#1b2942;font-size:max(10.5px,calc(13.5*var(--fz)))}.dp-sub{flex:0 0 auto}.dp-tools{display:flex;align-items:center;gap:var(--s2);margin-left:auto;flex:0 0 auto}.dp-lead{display:flex;align-items:center;gap:var(--s2)}.dp-tools button{min-width:0;width:auto;height:auto;min-height:calc(28*var(--fz));padding:2px calc(12*var(--sp));font-size:max(10.5px,calc(12*var(--fz)))}.dp-body{overflow:auto;min-height:0;flex:0 0 auto;padding:var(--s2) var(--s3) var(--s3);height:var(--dp-h,150px)}.dp-body:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}.dp-pane.collapsed .dp-body,.dp-pane.collapsed .dp-grip{display:none}.dp-pane.collapsed .dp-head{border-bottom:0;padding-top:var(--s1)}.dp-split{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2) var(--s3)}@media (min-width:1101px){.dp-split{grid-template-columns:minmax(0,1fr) minmax(240px,34%)}}.dp-main>*:first-child{margin-top:0}.dp-main .mp-progress,.dp-main .as-progress{min-width:0;max-width:520px}.dp-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2) var(--s3);align-content:start;margin:0}.dp-fact{min-width:0}.dp-fact dt{font-size:max(10.5px,calc(11*var(--fz)));color:#52647c}.dp-fact dd{margin:2px 0 0;font-size:max(10.5px,calc(12.5*var(--fz)));color:#1b2942;overflow-wrap:anywhere}.dp-empty{color:#52647c;font-size:max(10.5px,calc(12.5*var(--fz)))}
+.dp-cell .vm-track{flex:0 0 auto;flex-wrap:nowrap;margin:0}.dp-cell .vm-track-next{display:none}.dp-table .dp-fix{flex:0 0 auto;width:auto;min-width:0;margin:0;height:auto;min-height:0;padding:1px var(--s2);font-size:max(10.5px,calc(12*var(--fz)));line-height:1.4;white-space:nowrap}.dp-cell>*{flex:0 0 auto}.dp-hint{flex:0 0 auto!important;white-space:nowrap;color:#52647c;font-size:max(10.5px,calc(12*var(--fz)))}.dp-hint.bad{color:#9b2c22}.dp-hint.warn{color:#8a5a00}.dp-hint.good{color:#1f6a3a}.dp-bar{position:relative;width:clamp(56px,7vw,110px);height:8px;border-radius:4px;background:#e6ebf2;overflow:hidden}.dp-bar>span{display:block;height:100%;border-radius:4px;background:#2563eb;transition:width .4s}.dp-bar.verify>span{background:#0f7f74}.dp-bar.danger>span{background:#c2413a}.dp-bar.busy>span{width:30%!important;transition:none;animation:mpBusy 1.6s linear infinite}@media (prefers-reduced-motion:reduce){.dp-bar.busy>span{animation:none;width:100%!important;opacity:.55}}.tc-has{position:relative}.tc-grip{position:absolute;top:0;right:0;bottom:0;width:8px;cursor:col-resize;z-index:2;touch-action:none}.tc-grip::after{content:'';position:absolute;top:22%;bottom:22%;right:0;width:1px;background:#cbd5e3}.tc-grip:hover::after,.tc-grip.on::after,.tc-grip:focus-visible::after{background:#2563eb;width:2px}.tc-grip:focus-visible{outline:none}table.tc-sized{table-layout:fixed}table.tc-sized>thead>tr>th{box-sizing:border-box}table.tc-sized td,table.tc-sized th{overflow:hidden;text-overflow:ellipsis}table.tc-sized .dp-cell{max-width:none!important}.dp-stack{display:inline-flex;flex-direction:column;justify-content:center;gap:2px;flex:0 0 auto!important;min-width:clamp(90px,8vw,150px);line-height:1.15}.dp-stack .dp-bar,.dp-table .dp-stack .dp-bar.as-bar{width:100%;height:4px;border-radius:2px;flex:0 0 auto;margin:0}.dp-stack .dp-stack-top{font-weight:600;color:#1b2942;font-size:max(10.5px,calc(11.5*var(--fz)))}.dp-stack .dp-stack-sub{color:#52647c;font-size:10.5px}.dp-pct{flex:0 0 auto!important;white-space:nowrap;font-variant-numeric:tabular-nums;color:#1b2942;font-size:max(10.5px,calc(12*var(--fz)))}.vs-block{margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid #e3e9f2;display:flex;flex-direction:column;gap:var(--s2)}.vs-title{margin:0;font-size:max(10.5px,calc(13.5*var(--fz)));color:#1b2942}.vs-block select{width:100%;min-width:0}.vs-every{flex-direction:row;align-items:center;gap:var(--s1);margin-left:auto}.vs-every select{width:auto}.vs-state{display:inline-block;font-size:max(10.5px,calc(12*var(--fz)))}.vs-state.ok{color:#1f6a3a}.vs-state.fail{color:#9b2c22}.vs-state.run{color:#1f4fa3}.vs-block td .dp-bar{margin-top:2px}.vs-seed{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);margin-top:var(--s1)}.vs-seed button{width:auto}.dp-read{display:inline-block;margin-left:var(--s1);font-weight:700}.dp-read.good{color:#1d8a52}.dp-read.warning{color:#b26b00}.dp-table .as-bar{width:clamp(56px,7vw,110px);height:8px;flex:0 0 auto}.dp-table .as-progress-text{margin:0}.dp-table .as-phase{margin:0}.dp-table .as-chip,.dp-table .mp-chip{flex:0 0 auto}.dp-wrap{display:flex;min-height:0;align-items:stretch}.dp-wrap>.dp-body,.dp-wrap>.dp-main-col{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;height:var(--dp-h,150px)}.dp-pane.dp-inline>.dp-wrap>.dp-main-col{height:auto}.dp-tasks{flex:0 0 clamp(170px,15vw,250px);height:var(--dp-h,150px);overflow:auto;border-left:1px solid #e3e9f2;padding:var(--s2) var(--s2) var(--s2) var(--s3);display:flex;flex-direction:column;gap:var(--s2);background:#f6f8fc}.dp-tasks.hidden,.dp-pane.collapsed .dp-tasks{display:none}.dp-pane.with-tasks .dp-lead,.dp-pane.with-tasks .dp-body .dp-actions{display:none}.dp-tasks-head{font-weight:650;color:#1b2942;font-size:max(10.5px,calc(12.5*var(--fz)))}.dp-task-group{display:flex;flex-direction:column;gap:6px}.dp-task-gname{color:#52647c;font-size:max(10.5px,calc(11*var(--fz)))}.dp-task{display:flex;align-items:center;gap:var(--s1);width:100%;min-width:0;height:auto;min-height:calc(22*var(--fz));padding:1px var(--s1);border:0;border-radius:5px;background:none;color:#1f5fbf;text-align:left;cursor:pointer;font:inherit;font-size:max(10.5px,calc(12.5*var(--fz)))}.dp-task::after{content:attr(data-label);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dp-task:hover:not(:disabled),.dp-task:focus-visible{background:#e8f0fd;text-decoration:underline}.dp-task.strong{font-weight:650}.dp-task:disabled{color:#9aa6b5;cursor:default}.dp-task .ctx-ico{flex:0 0 auto}.dp-pane{display:flex;flex-direction:column;min-height:0;border:1px solid #cbd5e3;border-radius:8px;background:#fbfcfe;padding-bottom:calc(var(--s1) + 2px)}.dp-grip{flex:0 0 auto;height:10px;background:#ffffff;border-bottom:1px solid #e4e8ef;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none;border-radius:8px 8px 0 0}.dp-grip::before{content:'';width:36px;height:4px;border-radius:999px;background:#9fb2cc}.dp-grip:hover::before,.dp-grip:focus-visible::before{background:#2563eb}.dp-grip:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}.dp-head{display:flex;align-items:center;gap:var(--s2);min-width:0;padding:var(--s1) var(--s3);background:#ffffff;border-bottom:1px solid #e3e9f2}.dp-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:#1b2942;font-size:max(10.5px,calc(13.5*var(--fz)))}.dp-sub{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;overflow:hidden}.dp-tools{display:flex;align-items:center;gap:var(--s2);margin-left:auto;flex:0 0 auto}.dp-lead{display:flex;align-items:center;gap:var(--s2)}.dp-tools button{min-width:0;width:auto;height:auto;min-height:calc(28*var(--fz));padding:2px calc(12*var(--sp));font-size:max(10.5px,calc(12*var(--fz)))}.dp-body{overflow:auto;min-height:0;flex:1 1 auto;padding:var(--s2) var(--s3) var(--s3);height:auto}.dp-body:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}.dp-foot{flex:0 0 auto;border-top:1px solid #e3e9f2;background:#f8fafc;padding:var(--s1) var(--s3)}.dp-foot.hidden,.dp-foot:empty{display:none}.dp-pane.collapsed .dp-body,.dp-pane.collapsed .dp-main-col,.dp-pane.collapsed .dp-foot,.dp-pane.collapsed .dp-grip{display:none}.dp-pane.collapsed .dp-head{border-bottom:0;padding-top:var(--s1)}.dp-split{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2) var(--s3)}@media (min-width:1101px){.dp-split{grid-template-columns:minmax(0,1fr) minmax(240px,34%)}}.dp-main>*:first-child{margin-top:0}.dp-main .mp-progress,.dp-main .as-progress{min-width:0;max-width:520px}.dp-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2) var(--s3);align-content:start;margin:0}.dp-fact{min-width:0}.dp-fact dt{font-size:max(10.5px,calc(11*var(--fz)));color:#52647c}.dp-fact dd{margin:2px 0 0;font-size:max(10.5px,calc(12.5*var(--fz)));color:#1b2942;overflow-wrap:anywhere}.dp-empty{color:#52647c;font-size:max(10.5px,calc(12.5*var(--fz)))}
 /* VM console window (rule 68): one window for every platform's console. */
 .cn-dialog{border:0;padding:0;margin:0;width:100vw;height:100vh;max-width:100vw;max-height:100vh;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;overflow:hidden}
 .cn-dialog:not([open]){display:none}
@@ -4577,7 +4577,7 @@ dialog.drawer-dialog .iv-content { max-height: none; flex: 1 1 auto; min-height:
     height: 100%;
     min-height: 0;
     position: relative;
-    padding-left: 4px;
+    padding-left: 10px;
     padding-bottom: 0;
   }
   .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right > .dp-grip {
@@ -4585,14 +4585,18 @@ dialog.drawer-dialog .iv-content { max-height: none; flex: 1 1 auto; min-height:
     top: 0;
     bottom: 0;
     left: 0;
-    width: 8px;
+    width: 10px;
     height: auto;
     cursor: col-resize;
+    border-right: 1px solid #e4e8ef;
+    border-bottom: 0;
     border-radius: 8px 0 0 8px;
   }
-  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right > .dp-grip::before { width: 3px; height: 44px; }
+  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right > .dp-grip::before { width: 4px; height: 36px; border-radius: 999px; }
   .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right > .dp-wrap { flex: 1 1 auto; flex-direction: column; min-height: 0; }
-  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right .dp-body { flex: 1 1 auto; height: auto !important; min-height: 120px; }
+  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right .dp-main-col { flex: 1 1 auto; height: auto !important; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
+  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right .dp-body { flex: 1 1 auto; height: auto !important; min-height: 80px; }
+  .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right .dp-foot { flex: 0 0 auto; padding: var(--s1) var(--s2); }
   .dock-list.dp-dock-right > .dock-bar > .dp-pane.dp-pane-right .dp-tasks {
     width: 100%;
     flex: 0 0 auto;
@@ -4674,6 +4678,510 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
 }
 @media (max-width: 820px) and (max-height: 580px) {
   .rep-lib { width: 170px; flex-basis: 170px; }
+}
+
+/* ---- Drive Transfer Cards, Pinned Network Now Bar & Drive Inspector Drawer ---- */
+.rp-head-hint {
+  color: #52647c;
+  font-size: max(11px, calc(12 * var(--fz)));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1240px) {
+  .rp-head-hint { display: none; }
+}
+.dp-pane-right .rp-head-hint { display: none; }
+
+.rp-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+  align-items: stretch;
+  margin-bottom: var(--s2);
+}
+.rp-cards[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+.rp-cards[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rp-cards:empty { display: none; }
+@media (max-width: 1180px) {
+  .rp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-cards[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 780px) {
+  .rp-cards,
+  .rp-cards[data-cols="2"] { grid-template-columns: minmax(0, 1fr); }
+}
+.dp-pane-right .rp-cards,
+.dp-pane-right .rp-cards[data-cols="2"] { grid-template-columns: minmax(0, 1fr); }
+.rp-cards-part { display: contents; }
+
+.rp-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #dbe3ed;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #1b2333;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.rp-card:hover {
+  border-color: #9db8e6;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+.rp-card:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.rp-card.is-selected {
+  border-color: #2563eb;
+  box-shadow: inset 0 0 0 1px #2563eb;
+  background: #ffffff;
+}
+.rp-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.rp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-card-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.rp-card-name {
+  font-size: max(12.5px, calc(14 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-card-how {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid #e4e8ef;
+  background: #f8f9fb;
+  color: #52647c;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rp-card-badge {
+  flex: 0 1 auto;
+  max-width: 58%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #d6dce5;
+  background: #f6f8fc;
+  color: #52647c;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-card-badge.tone-danger {
+  background: #fff4f3;
+  border-color: #f1b3ad;
+  color: #9b2c22;
+}
+.rp-card-badge.tone-warning {
+  background: #fff9ea;
+  border-color: #f0cf8a;
+  color: #74551f;
+}
+.rp-card-badge.tone-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+.rp-card-badge.tone-good {
+  background: #e9f6ee;
+  border-color: #a7d8b8;
+  color: #1d6b43;
+}
+.rp-card-badge.tone-muted {
+  background: #f6f8fc;
+  border-color: #d6dce5;
+  color: #52647c;
+}
+.rp-card-where {
+  color: #52647c;
+  font-size: max(11px, calc(12 * var(--fz)));
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.rp-card-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rp-card-bar .dp-bar {
+  flex: 1 1 auto;
+  width: auto;
+  height: 8px;
+  background: #f0f3f8;
+  border: 1px solid #e4e8ef;
+}
+.rp-card-bar .dp-bar.tone-danger > span { background: #c2413a; }
+.rp-card-bar .dp-bar.tone-warning > span { background: #d08a14; }
+.rp-card-bar .dp-bar.tone-active > span { background: #2563eb; }
+.rp-card-bar .dp-bar.tone-good > span { background: #1d8a52; }
+.rp-card-bar .dp-bar.tone-muted > span { background: #94a3b8; }
+.rp-card-bar .dp-pct {
+  flex: 0 0 auto;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #101828;
+}
+.rp-card-bar .dp-pct.tone-good { color: #1d6b43; }
+.rp-card-bar .dp-pct.tone-danger { color: #9b2c22; }
+.rp-card-line {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  font-variant-numeric: tabular-nums;
+  color: #101828;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.rp-card-foot {
+  padding-top: 7px;
+  border-top: 1px solid #e4e8ef;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-card-time {
+  color: #52647c;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.rp-card-cue {
+  flex: 0 0 auto;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 600;
+  white-space: nowrap;
+  color: #52647c;
+}
+.rp-card-cue.cue-active { color: #1d4ed8; }
+.rp-card-cue.cue-danger { color: #9b2c22; }
+.rp-card-cue.cue-warn { color: #74551f; }
+.rp-card-cue.cue-good { color: #1d6b43; }
+.rp-card-cue.cue-muted { color: #52647c; }
+
+/* Pinned Network Now strip inside .dp-foot */
+.dp-foot .bw-panel {
+  margin: 0;
+  border: 1px solid #dbe3ed;
+  border-radius: 7px;
+  background: #ffffff;
+}
+.dp-foot .bw-panel > summary {
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dp-foot .bw-title { color: #101828; font-size: max(11px, calc(12.5 * var(--fz))); }
+.dp-foot .bw-total {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  font-variant-numeric: tabular-nums;
+  color: #52647c;
+}
+.dp-foot .bw-summary-right,
+.bw-panel > summary { min-width: 0; }
+.dp-foot .bw-body {
+  padding: 6px 10px 8px;
+  border-top: 1px solid #e4e8ef;
+  max-height: 130px;
+  overflow: auto;
+}
+
+/* Plans (All jobs) compact metadata strip & drives header */
+.as-meta-strip {
+  background: #ffffff;
+  border: 1px solid #e4e8ef;
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.as-meta-left,
+.as-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: max(11px, calc(12 * var(--fz)));
+  color: #52647c;
+}
+.as-meta-right strong {
+  color: #101828;
+  font-weight: 600;
+}
+.as-drives-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+}
+.as-drives-title {
+  font-size: max(11.5px, calc(12.5 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+}
+.as-drives-sum {
+  font-size: max(10.5px, calc(11.5 * var(--fz)));
+  font-weight: 600;
+  color: #52647c;
+}
+.as-drives-sum.tone-danger { color: #9b2c22; }
+.as-drives-sum.tone-warning { color: #74551f; }
+.as-drives-sum.tone-good { color: #1d6b43; }
+
+/* Replicate bottom-of-body details card made compact below drive cards */
+.rp-details .rp-hero {
+  margin-top: 4px;
+  margin-bottom: var(--s2);
+  padding: var(--s2) var(--s3);
+}
+
+/* Tier 1 Right-Side Drive Inspector Drawer (#rpDriveDrawer) */
+dialog.drawer-dialog.drive-insp-dialog {
+  width: min(440px, calc(100vw - 24px));
+  max-width: 100vw;
+}
+.drive-insp-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #e4e8ef;
+}
+.drive-insp-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.drive-insp-title-wrap { min-width: 0; flex: 1 1 auto; }
+.drive-insp-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.drive-insp-title-row h2 {
+  margin: 0;
+  font-size: max(14px, calc(16 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+}
+.drive-insp-sub {
+  margin: 4px 0 0;
+  color: #52647c;
+  font-size: max(11px, calc(12 * var(--fz)));
+  overflow-wrap: anywhere;
+}
+.drive-insp-dialog .drawer-close {
+  font-size: max(16px, calc(20 * var(--fz)));
+  line-height: 1;
+}
+.drive-insp-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.drive-insp-pill {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid #e4e8ef;
+  background: #f8f9fb;
+  color: #1b2333;
+  font: inherit;
+  font-size: max(11px, calc(12 * var(--fz)));
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.drive-insp-pill:hover { background: #ffffff; border-color: #9db8e6; }
+.drive-insp-pill.tone-danger { color: #9b2c22; }
+.drive-insp-pill.tone-good { color: #1d6b43; }
+.drive-insp-pill[aria-selected="true"] {
+  border-color: #2563eb;
+  background: #e3ebfb;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.drive-insp-diag {
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #f8f9fb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.drive-insp-diag.tone-danger {
+  background: #fff4f3;
+  border-color: #f1b3ad;
+}
+.drive-insp-diag.tone-warning {
+  background: #fff9ea;
+  border-color: #f0cf8a;
+}
+.drive-insp-diag.tone-good {
+  background: #e9f6ee;
+  border-color: #a7d8b8;
+}
+.drive-insp-diag-title {
+  font-size: max(12px, calc(13 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+}
+.drive-insp-diag.tone-danger .drive-insp-diag-title { color: #9b2c22; }
+.drive-insp-diag.tone-warning .drive-insp-diag-title { color: #74551f; }
+.drive-insp-diag.tone-good .drive-insp-diag-title { color: #1d6b43; }
+.drive-insp-diag-text {
+  margin: 0;
+  font-size: max(11.5px, calc(12.5 * var(--fz)));
+  line-height: 1.45;
+  color: #52647c;
+}
+.drive-insp-diag-extra:empty { display: none; }
+.drive-insp-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.drive-insp-sec.hidden { display: none; }
+.drive-insp-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.drive-insp-sec-title {
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #52647c;
+}
+/* Dark monospace error block stays dark in BOTH light and dark themes (skipped by themeBuild) */
+.drive-insp-err {
+  background: #111827;
+  border: 1px solid #283247;
+  color: #d2d9e5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.drive-insp-filter {
+  height: calc(28 * var(--fz));
+  width: 158px;
+  max-width: 50%;
+  box-sizing: border-box;
+  border: 1px solid #d6dce5;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #101828;
+  padding: 0 8px;
+  font: inherit;
+  font-size: max(11px, calc(12 * var(--fz)));
+}
+.drive-insp-files {
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.drive-insp-file {
+  padding: 8px 11px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid #e4e8ef;
+}
+.drive-insp-file:first-child { border-top: 0; }
+.drive-insp-fmain { min-width: 0; flex: 1 1 auto; }
+.drive-insp-fpath {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  color: #101828;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drive-insp-freason {
+  margin-top: 2px;
+  font-size: max(11px, calc(12 * var(--fz)));
+  color: #52647c;
+  overflow-wrap: anywhere;
+}
+.drive-insp-fsize {
+  flex: 0 0 auto;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: max(11px, calc(12 * var(--fz)));
+  font-variant-numeric: tabular-nums;
+  color: #52647c;
+  white-space: nowrap;
+}
+.drive-insp-fempty {
+  padding: 10px 12px;
+  font-size: max(11px, calc(12 * var(--fz)));
+  color: #52647c;
+}
+.drive-insp-foot {
+  background: #f8f9fb;
+  border-top: 1px solid #e4e8ef;
 }
 </style>
 </head>
@@ -6596,12 +7104,12 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
           </dialog>
           <div class="hidden" id="rpDetailsHome"><section class="rp-details" id="rpDetails" aria-labelledby="rpDetailsTitle">
             <h4 class="sr-only" id="rpDetailsTitle"></h4>
-            <div class="rp-hero" id="rpHero"><div class="rp-hero-head"><span class="rp-chip" id="rpHeroState"></span><span class="rp-hero-msg" id="rpDetailsMessage"></span></div><div class="rp-tiles" id="rpHeroTiles"></div><div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div></div>
+            <div class="rp-cards" id="rpCardsGrid"><div class="rp-cards-part" id="rpDetailsDisks" aria-label="Disks"></div><div class="rp-cards-part" id="rpLiveDrives" aria-label="Drives copied as files"></div></div>
             <div class="rp-role hidden" id="rpDetailsRole" role="status"><span class="role-chip-dot" aria-hidden="true"></span><span id="rpDetailsRoleText"></span></div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
-            <div class="rp-cards"><div class="rp-cards-part" id="rpDetailsDisks" aria-label="Disks"></div><div class="rp-cards-part" id="rpLiveDrives" aria-label="Drives copied as files"></div></div>
-            <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
             <div class="bw-host" id="rpBwBox" data-bw="rp"></div><div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
+            <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
+            <div class="rp-hero" id="rpHero"><div class="rp-hero-head"><span class="rp-chip" id="rpHeroState"></span><span class="rp-hero-msg" id="rpDetailsMessage"></span></div><div class="rp-tiles" id="rpHeroTiles"></div><div class="rp-hero-next hidden" id="rpDetailsAdvice" role="status"></div></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" type="button">Sync now</button><button class="secondary-button" id="rpPause" type="button">Pause</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <p class="vm-note hidden" id="rpButtonsReason"></p>
@@ -7090,6 +7598,48 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
   <div class="drawer-foot">
     <span class="migrate-inline-status drawer-foot-status" id="alertsDrawerFootNote" aria-live="polite">Alerts are sent while this application is open on this computer.</span>
     <button class="secondary-button" id="alertsDrawerDone" type="button">Done</button>
+  </div>
+</dialog>
+<dialog class="shortcuts-dialog act-dialog drawer-dialog drive-insp-dialog hidden" id="rpDriveDrawer" aria-labelledby="rpDriveTitle">
+  <div class="drawer-head drive-insp-head">
+    <div class="drive-insp-top">
+      <div class="drive-insp-title-wrap">
+        <div class="drive-insp-title-row">
+          <h2 id="rpDriveTitle">Drive Inspector</h2>
+          <span class="rp-card-badge" id="rpDriveBadge"></span>
+        </div>
+        <p class="drive-insp-sub" id="rpDriveSub"></p>
+      </div>
+      <button class="drawer-close" id="rpDriveClose" type="button" aria-label="Close Drive Inspector">&times;</button>
+    </div>
+    <div class="drive-insp-switch" id="rpDriveSwitch" role="tablist" aria-label="Drives in this job"></div>
+  </div>
+  <div class="drawer-body drive-insp-body">
+    <section class="drive-insp-diag" id="rpDriveDiag">
+      <div class="drive-insp-diag-title" id="rpDriveDiagTitle"></div>
+      <p class="drive-insp-diag-text" id="rpDriveDiagText"></p>
+      <div class="drive-insp-diag-extra hidden" id="rpDriveDiagExtra"></div>
+    </section>
+    <section class="drive-insp-sec hidden" id="rpDriveErrSec">
+      <div class="drive-insp-sec-head">
+        <span class="drive-insp-sec-title" id="rpDriveErrLabel">Error Detail</span>
+        <button class="link-button" id="rpDriveCopyErr" type="button">Copy error</button>
+      </div>
+      <div class="drive-insp-err" id="rpDriveErrBox"></div>
+    </section>
+    <section class="drive-insp-sec hidden" id="rpDriveFilesSec">
+      <div class="drive-insp-sec-head">
+        <span class="drive-insp-sec-title" id="rpDriveFilesTitle">Files Waiting for Cutover</span>
+        <input class="drive-insp-filter" id="rpDriveFilter" type="search" placeholder="Filter files&#8230;" aria-label="Filter files waiting for cutover" autocomplete="off">
+      </div>
+      <div class="drive-insp-files" id="rpDriveFilesList"></div>
+      <p class="vm-note hidden" id="rpDriveFilesMore"></p>
+    </section>
+  </div>
+  <div class="drawer-foot drive-insp-foot">
+    <div class="migrate-inline-status drawer-foot-status" id="rpDriveStatus" role="status" aria-live="polite"></div>
+    <button class="secondary-button" id="rpDriveRetry" type="button">Retry shadow copy</button>
+    <button class="primary-button" id="rpDrivePrimary" type="button">List services to stop&#8230;</button>
   </div>
 </dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="ptDialog" aria-labelledby="ptTitle">
@@ -16841,7 +17391,7 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
   var dpPanes={};
   function dpSaved(key){var s=place.pane&&place.pane[key];return s&&typeof s==='object'?s:{};}
   function dpScroller(n){var sc=n.parentElement;while(sc&&sc!==document.body&&!/auto|scroll/.test(getComputedStyle(sc).overflowY)){sc=sc.parentElement;}return sc&&sc!==document.body?sc:null;}
-  function dpLimits(d){var sc=dpScroller(d.pane),h=sc?sc.clientHeight:600;return {min:72,max:Math.max(110,Math.round(h*0.62)),def:h<600?Math.max(72,Math.round(h*0.2)):Math.max(110,Math.min(340,Math.round(h*0.34)))};}
+  function dpLimits(d){var sc=dpScroller(d.pane),h=sc?sc.clientHeight:600,fExtra=(d&&d.foot&&!d.foot.classList.contains('hidden'))?48:0,mx=Math.max(110,Math.round(h*0.62)),defBase=h<600?Math.max(72,Math.round(h*0.2)):Math.max(110,Math.min(340,Math.round(h*0.34))),def=defBase+fExtra;if(d&&d.body&&d.body.querySelector&&d.body.querySelector('.rp-card')&&window.innerHeight>=700){def=Math.max(def,d.key==='as'?278:255);}return {min:72,max:mx,def:Math.min(mx,def)};}
   function dpApply(d){return dpApplyPhase4(d);}
   function dpApplyAll(){Object.keys(dpPanes).forEach(function(k){dpApply(dpPanes[k]);});}
   function dpSet(d,field,value){if(!place.pane){place.pane={};}var s=place.pane[d.key]||(place.pane[d.key]={});s[field]=value;dpApply(d);placeSave();}
@@ -19577,14 +20127,19 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     table.appendChild(tbody);box.appendChild(table);
     rpPaneRender();
   }
+  function rpParkDetails(d){
+    var home=byId('rpDetailsHome'),det=byId('rpDetails'),bwBox=byId('rpBwBox'),liveBox=byId('rpLiveBox');
+    if(det&&home&&det.parentNode!==home){home.appendChild(det);}
+    if(bwBox&&det&&liveBox&&bwBox.parentNode!==det){det.insertBefore(bwBox,liveBox);}
+    if(d&&d.foot){d.foot.classList.add('hidden');}
+  }
   function rpPaneRender(){
     var tbody=byId('rpRows'),bar=byId('rpBar'),all=rpAgents();
     var jobs=0;all.forEach(function(a){jobs+=vmArr(a.live&&a.live.jobs).length;});
     byId('rpCount').textContent=all.length?vmPlural(all.length,'server')+', '+vmPlural(jobs,'job'):'';
     bar.classList.toggle('hidden',!all.length);
     var d=dpPane('rp',{id:'rpPane',label:'Details of the selected job',bar:bar,click:onRpAgentClick});
-    var home=byId('rpDetailsHome'),det=byId('rpDetails');
-    if(!tbody){if(det.parentNode!==home){home.appendChild(det);}dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
+    if(!tbody){rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
     dpRows(tbody,d,function(id,byHand){rpPick=id;if(byHand){place.pick.rp=id;placeSave();}if(id.indexOf('agent:')!==0){var p=id.split('|');rpDetail={agent:p[0],id:p[1]};byId('rpLog').classList.add('hidden');vmSetStatus('rpDetailsStatus','',false);}else{rpDetail=null;}rpPaneRender();if(rpDetail){renderRpDetails();}syncRpButtons();});
     var ids=Array.prototype.map.call(tbody.querySelectorAll('tr[data-dp-id]'),function(tr){return tr.getAttribute('data-dp-id');});
     var want=rpPick||(rpDetail?rpDetail.agent+'|'+rpDetail.id:'')||place.pick.rp||'';
@@ -19593,9 +20148,9 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       want=att||ids.filter(function(x){return x.indexOf('agent:')!==0;})[0]||ids[0]||'';
     }
     rpPick=want;dpMark(tbody,want);
-    if(!want){if(det.parentNode!==home){home.appendChild(det);}dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
+    if(!want){rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
     if(want.indexOf('agent:')===0){
-      rpDetail=null;if(det.parentNode!==home){home.appendChild(det);}
+      rpDetail=null;rpParkDetails(d);
       var a=rpAgent(want.slice(6));if(!a){return;}var live=a.live||{};
       var chip=el('span','mp-chip'+(live.reachable?' done':' warn'),live.reachable?'Answering':'Not answering');
       dpShow(d,a.name||a.address,chip,'agent:'+JSON.stringify([a,rpArm,(rpState&&rpState.agentUpdates)||null]),function(f,lead){
@@ -19616,10 +20171,15 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       });
       return;
     }
-    var p=want.split('|'),j=rpJob(p[0],p[1]),ag=rpAgent(p[0]);if(!j||!ag){return;}
+    var p=want.split('|'),j=rpJob(p[0],p[1]),ag=rpAgent(p[0]),det=byId('rpDetails');if(!j||!ag){return;}
     rpDetail={agent:p[0],id:p[1]};det.classList.remove('hidden');
     var jchip=el('span','rp-chip',rpStateText(j));
     var alive=ag.live||{};
+    var bwBox=byId('rpBwBox');
+    if(bwBox&&d.foot&&bwBox.parentNode!==d.foot){d.foot.appendChild(bwBox);}
+    var hadHiddenFoot=d.foot?d.foot.classList.contains('hidden'):false;
+    if(d.foot){d.foot.classList.toggle('hidden',!!bw.missing);}
+    if(d.foot&&hadHiddenFoot!==d.foot.classList.contains('hidden')){dpApply(d);}
     dpShow(d,j.spec.name+(String(j.spec.name).toLowerCase()===String(ag.name||ag.address).toLowerCase()?'':' on '+(ag.name||ag.address)),jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',rpArm]),function(f){
       f.appendChild(det);
       if(rpSeeded(j)&&!rpIsFilesOnly(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
@@ -19632,6 +20192,8 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       var unb=rpButton('Uninstall agent…','data-rp-uninstall',ag.id);unb.setAttribute('aria-haspopup','dialog');row.appendChild(unb);sv.appendChild(row);
       f.appendChild(sv);
     });
+    if(bwBox&&d.foot&&bwBox.parentNode!==d.foot){d.foot.appendChild(bwBox);}
+    renderRpDetails();
   }
   // rpFoundFor matches an added agent to one that answered a find request,
   // by its certificate or its host name.
@@ -20034,8 +20596,12 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       tr.appendChild(fw);rows.appendChild(tr);
     });
   }
+  function rpForwardText(f){
+    if(!f){return '';}
+    return {done:'Passed on '+(f.at?rpWhen(f.at):''),running:'Passing on now'+(f.chunks?' ('+Math.floor((f.done||0)*100/f.chunks)+'%)':''),failed:'Not passed on yet; it tries again after the next round',waiting:'Passed on after its first whole round'}[f.state]||f.state||'';
+  }
   function rpForwardLine(target,f){
-    var text={done:'Passed on '+(f.at?rpWhen(f.at):''),running:'Passing on now'+(f.chunks?' ('+Math.floor((f.done||0)*100/f.chunks)+'%)':''),failed:'Not passed on yet; it tries again after the next round',waiting:'Passed on after its first whole round'}[f.state]||f.state;
+    var text=rpForwardText(f);
     var d=el('div','vm-note'+(f.state==='failed'?' xfer-error':''),target+': '+text);d.setAttribute('data-rp-forward',f.state||'');if(f.error){d.title=f.error;}return d;
   }
   function rpNumber(id,min,max,label){var text=trimText(byId(id).value)||'0';if(!/^[0-9]{1,6}$/.test(text)||Number(text)<min||Number(text)>max){throw new Error(label);}return Number(text);}
@@ -20259,16 +20825,430 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     }
     return box;
   }
-  // rpCard draws one disk or drive of a job: name, how it is copied, where
-  // it goes, a state chip, a bar and one line of figures (rule 232).
-  function rpCard(name,how,where,state,pct,line){
-    var c=el('div','rp-card'),h=el('div','rp-card-head');h.appendChild(el('strong','rp-card-name',name));h.appendChild(el('span','rp-card-how',how));
-    var chip=el('span','vs-state rp-card-state '+(state[0]||''),state[1]);h.appendChild(chip);c.appendChild(h);
-    if(where){c.appendChild(el('div','rp-card-where',where));}
-    if(pct>=0){var row=el('div','rp-card-bar'),bar=el('div','dp-bar'),fill=el('span','');fill.style.width=Math.max(0,Math.min(100,pct))+'%';bar.appendChild(fill);row.appendChild(bar);row.appendChild(el('span','dp-pct',pct+'%'));c.appendChild(row);}
-    if(line){c.appendChild(el('div','rp-card-line',line));}
+  // Normalized drive/disk card model and Tier 1 Drive Inspector (Replicate servers & Plans).
+  var driveInsp={open:false,source:'rp',agentId:'',jobId:'',rowKey:'',selectedKey:'',filter:'',serverName:'',contextKey:'',items:[],copyTimer:0};
+  function driveItemKey(kind,id){return kind+':'+String(id||'');}
+  function driveEnrichReason(path,reason,code){
+    var p=String(path||''),r=String(reason||''),c=String(code||'');
+    var generic=!r||/in use by a program on the old server|^error \d+$/i.test(r);
+    if(generic&&(c==='32'||c==='33'||/in use/i.test(r))){
+      if(/\.(mdf|ldf|ndf)$/i.test(p)){return 'Held by SQL Server (MSSQLSERVER)'+(c?' \u00b7 error '+c:'')+' \u00b7 copied at cutover';}
+      if(/\\dfsr[^\\]*\.log$/i.test(p)){return 'Held by DFSR service'+(c?' \u00b7 error '+c:'');}
+      if(/\.evtx$/i.test(p)){return 'Held by Windows Event Log'+(c?' \u00b7 error '+c:'');}
+      if(/\\windows\.edb$/i.test(p)){return 'Held by Windows Search'+(c?' \u00b7 error '+c:'');}
+      if(/\\ntuser\.dat$/i.test(p)){return 'User registry hive \u00b7 copied at cutover';}
+      return 'Open handle \u00b7 copied at cutover'+(c?' \u00b7 error '+c:'');
+    }
+    return c&&r.indexOf('error '+c)<0?(r+' \u00b7 error '+c):r;
+  }
+  function driveParseFiles(p){
+    var det=vmArr(p.failedDetails);
+    if(det.length){
+      return det.map(function(d){
+        return {path:String(d.path||''),reason:driveEnrichReason(d.path,d.reason,d.code),code:String(d.code||''),size:Number(d.size)||0};
+      });
+    }
+    return vmArr(p.failedFiles).map(function(raw){
+      var s=String(raw||''),m=/^(.*?):\s+(.*?)(?:\s+\(error\s+(\d+)\))?$/i.exec(s);
+      if(!m){return {path:s,reason:'',code:'',size:0};}
+      return {path:m[1],reason:driveEnrichReason(m[1],m[2],m[3]||''),code:m[3]||'',size:0};
+    });
+  }
+  function driveTechError(p,agentErr){
+    if(p.snapError){return String(p.snapError);}
+    var note=String(p.note||'');
+    var m=/shadow copy on the old server:\s*([\s\S]*?)(?:\.\s+(?:Copied|Files in use)|$)/i.exec(note);
+    if(m&&trimText(m[1])){return trimText(m[1]);}
+    if(/Post\s+"https?:|dial tcp|connectex:|could not be copied from the shadow copy|Windows links were not copied/i.test(note)){return note;}
+    if(p.error){return String(p.error);}
+    if(p.snapMissDown&&agentErr){return String(agentErr);}
+    if(p.state==='failed'&&vmArr(p.failedFiles).length){return String(vmArr(p.failedFiles)[0]);}
+    return '';
+  }
+  function drivePairMetrics(p,agentErr){
+    var s=vsStateText(p),used=Number(p.usedBytes)||0,destUsed=Math.min(Number(p.destUsed)||0,used||Infinity);
+    var live=s.cls==='run';
+    var copied=live?destUsed:((p.state==='done'||p.finalOk)?used:(destUsed>0?destUsed:(Number(p.bytes)>0?Math.min(Number(p.bytes),used||Infinity):0)));
+    var pct=s.pct!==undefined?Math.floor(s.pct):((p.state==='done'||p.finalOk)?100:(used>0&&copied>0?Math.min(99,Math.round(100*copied/used)):0));
+    var files=driveParseFiles(p),waitingCount=Number(p.failed)||files.length;
+    var hasErr32=files.some(function(f){return f.code==='32'||f.code==='33';});
+    var badgeTone='muted',badgeText=p.dest?'Not copied yet':'Pick destination';
+    if(live){
+      badgeTone='active';
+      if(p.state==='running'&&p.snapNow&&Number(p.snapNow.files)>0){badgeText='Shadow copy '+pct+'%';}
+      else if(p.state==='waiting'){badgeText='Copies soon';}
+      else{badgeText=(p.step==='final copy'?'Final copy ':'Copying ')+pct+'%'+(waitingCount>0?' \u00b7 '+formatCount(waitingCount)+' in use':'');}
+    }else if(p.state==='failed'){
+      badgeTone='danger';
+      badgeText=waitingCount>0?('Failed \u00b7 '+formatCount(waitingCount)+' skipped'):'Failed';
+    }else if(p.state==='waiting'&&p.full){
+      badgeTone='warning';
+      badgeText='Destination full';
+    }else if(p.finalOk){
+      badgeTone='good';
+      badgeText='Final copy done';
+    }else if(p.state==='done'){
+      if(waitingCount>0){badgeTone='warning';badgeText='In sync \u00b7 '+formatCount(waitingCount)+' in use';}
+      else if(p.snapMissed){badgeTone='warning';badgeText='In sync \u00b7 pending';}
+      else{badgeTone='good';badgeText='In sync';}
+    }
+    var metricText=s.detail||(used>0?(formatBytesShort(copied)+' of '+formatBytesShort(used)+' copied'):(Number(p.bytes)>0?(formatBytesShort(p.bytes)+' copied'):(p.dest?'Waiting for first copy':'Destination not chosen')));
+    var name=p.letter+':'+(p.label?' '+p.label:'');
+    var where='Goes to '+(p.dest||'not chosen yet')+(used?' \u00b7 '+bhGB(used)+' used':'');
+    var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
+    var techError=driveTechError(p,agentErr);
+    var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||!!(p.note&&!/^(Copied\.|The agent answers again)/.test(p.note))||!!p.restored||waitingCount>0;
+    var cueText='Healthy',cueCls='cue-good';
+    if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
+    else if(hasIssue){cueText='Details \u25b8';cueCls='cue-warn';}
+    else if(badgeTone!=='good'){cueText='Details \u25b8';cueCls='cue-muted';}
+    var swSuffix=waitingCount>0?(p.state==='failed'?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(pct+'%'):badgeText)));
+    return {
+      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,
+      name:name,how:'Files',where:where,pct:pct,metricText:metricText,lastText:lastText,
+      badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
+      switchLabel:name+' \u00b7 '+swSuffix,waitingCount:waitingCount,files:files,
+      hasErr32:hasErr32,techError:techError,running:!!(p.state==='running'||live),
+      liveDetail:!!s.detail
+    };
+  }
+  function driveDiskMetrics(d,specId,st){
+    var syncing=st.state==='syncing'||st.state==='cutting-over',key=specId+'|'+d.source,speed='',left='';
+    var byData=syncing&&d.workTotal>0;
+    if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
+    else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
+    var cover=rpDiskCover(d),hasChunks=!!d.chunks;
+    var dp=hasChunks?(byData?(cover>=0?Math.floor(cover*100):Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal))):Math.floor((d.done||0)*100/d.chunks)):(d.error?0:(!syncing&&st.rounds>0?100:0));
+    var badgeTone='muted',badgeText='Not copied yet';
+    if(d.error){badgeTone='danger';badgeText='Failed';}
+    else if(syncing&&dp<100){badgeTone='active';badgeText='Copying '+dp+'%';}
+    else if(d.verified){badgeTone='good';badgeText='Verified';}
+    else if(dp>=100||(!syncing&&st.rounds>0)){badgeTone='good';badgeText='Up to date';}
+    else if(!hasChunks&&!d.error){badgeTone='muted';badgeText='Not started';}
+    else{badgeTone='muted';badgeText='Waiting';}
+    var metricText='';
+    if(hasChunks){
+      if(byData){
+        metricText=(cover>=0?'Resumed at '+formatBytesShort(d.resumedAt)+' of '+formatBytesShort(d.diskSize)+' \u00b7 '+formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' left':formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' in use');
+      }else{
+        metricText=formatBytesShort(d.read||0)+' checked'+(d.size?' of '+formatBytesShort(d.size):'')+', '+formatBytesShort(d.sent||0)+' sent';
+      }
+      if(speed){metricText+=' \u00b7 '+speed;}
+      if(left){metricText+=' \u00b7 '+left+(/^Working/.test(left)?'':' left');}
+    }else if(d.error){
+      metricText='Waiting for retry';
+    }else if(st.rounds>0&&d.size){
+      metricText=formatBytesShort(d.sent||st.lastSent||0)+' sent last round';
+    }else{
+      metricText=d.size?('Disk size '+formatBytesShort(d.size)):'Not started';
+    }
+    var fwd=d.forward?(' \u00b7 Next receiver: '+rpForwardText(d.forward)):'';
+    var where='Goes to '+(d.target||'the receiver')+(d.size?' \u00b7 '+formatBytesShort(d.size)+' disk':'')+fwd;
+    var rpAt=st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?st.recoveryPoint:'';
+    var lastText=rpAt?('Last copy '+rpWhen(rpAt)):'Not copied yet';
+    var cueText='Healthy',cueCls='cue-good';
+    if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
+    else if(badgeTone==='active'||badgeTone==='muted'){cueText='Details \u25b8';cueCls='cue-muted';}
+    return {
+      key:driveItemKey('disk',d.source),kind:'disk',source:String(d.source),raw:d,
+      name:String(d.source),how:'Block copy',where:where,pct:dp,metricText:metricText,lastText:lastText,
+      badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
+      switchLabel:'Disk '+d.source+' \u00b7 '+(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':badgeText)),
+      waitingCount:0,files:[],hasErr32:false,techError:d.error?String(d.error):'',running:syncing,byData:byData
+    };
+  }
+  function driveItemsForJob(agentId,jobId,jobObj,agentErr){
+    var items=[],j=jobObj||(agentId&&jobId?rpJob(agentId,jobId):null);
+    var st=(j&&j.status)||{},specId=(j&&j.spec&&j.spec.id)||jobId||'';
+    vmArr(st.disks).forEach(function(d){items.push(driveDiskMetrics(d,specId,st));});
+    var pl=rpLivePlanFor(agentId,jobId);
+    if(!pl&&vs&&vs.state&&vs.state.plan&&vs.state.plan.job===jobId&&(!vs.state.plan.agent||!agentId||vs.state.plan.agent===agentId)){pl=vs.state.plan;}
+    if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||''));});}
+    return items;
+  }
+  function buildDriveCard(item,opts){
+    opts=opts||{};
+    var selected=driveInsp.open&&driveInsp.selectedKey===item.key&&driveInsp.contextKey===opts.contextKey;
+    var c=el('div','rp-card'+(selected?' is-selected':''));
+    c.setAttribute('role','button');
+    c.setAttribute('tabindex','0');
+    c.setAttribute('data-drive-key',item.key);
+    c.setAttribute('data-drive-ctx',opts.contextKey||'');
+    if(item.kind==='disk'){c.setAttribute('data-rp-disk',item.source);}
+    if(item.kind==='file'&&opts.asAttr){c.setAttribute('data-as-drive',item.letter);}
+    c.setAttribute('aria-label',item.name+' ('+item.badgeText+') \u2014 Inspect drive details');
+    var top=el('div','rp-card-top'),head=el('div','rp-card-head'),id=el('div','rp-card-id');
+    var nm=el('strong','rp-card-name',item.name);nm.title=item.name;id.appendChild(nm);
+    id.appendChild(el('span','rp-card-how',item.how));head.appendChild(id);
+    var badge=el('span','rp-card-badge tone-'+item.badgeTone,item.badgeText);badge.title=item.badgeText;head.appendChild(badge);
+    top.appendChild(head);
+    var w=el('p','rp-card-where',item.where);w.title=item.where;top.appendChild(w);
+    var barRow=el('div','rp-card-bar'),bar=el('div','dp-bar tone-'+item.badgeTone),fill=el('span','');
+    fill.style.width=Math.max(0,Math.min(100,item.pct||0))+'%';bar.appendChild(fill);
+    bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(Math.max(0,Math.min(100,item.pct||0))));
+    barRow.appendChild(bar);
+    var pctCls=item.badgeTone==='good'?' tone-good':(item.badgeTone==='danger'?' tone-danger':'');
+    barRow.appendChild(el('span','dp-pct'+pctCls,Math.max(0,Math.min(100,item.pct||0))+'%'));
+    top.appendChild(barRow);
+    var met=el('p','rp-card-line',item.metricText);met.title=item.metricText;
+    if(item.kind==='file'&&opts.liveAttr){met.setAttribute('data-vs-live',item.letter);}
+    top.appendChild(met);
+    c.appendChild(top);
+    var foot=el('div','rp-card-foot');
+    var tm=el('span','rp-card-time',item.lastText);tm.title=item.lastText;foot.appendChild(tm);
+    var cue=el('span','rp-card-cue '+(selected?'cue-active':item.cueCls),selected?'Inspecting \u25b8':item.cueText);
+    cue.setAttribute('data-drive-cue','1');
+    cue.setAttribute('data-base-text',item.cueText);
+    cue.setAttribute('data-base-cls',item.cueCls);
+    foot.appendChild(cue);
+    c.appendChild(foot);
     return c;
   }
+  function syncDriveCardSelection(){
+    Array.prototype.forEach.call(document.querySelectorAll('.rp-card[data-drive-key]'),function(card){
+      var key=card.getAttribute('data-drive-key'),ctx=card.getAttribute('data-drive-ctx')||'';
+      var on=driveInsp.open&&driveInsp.selectedKey===key&&driveInsp.contextKey===ctx;
+      card.classList.toggle('is-selected',on);
+      var cue=card.querySelector('[data-drive-cue]');
+      if(cue){
+        var baseText=cue.getAttribute('data-base-text')||'Details \u25b8',baseCls=cue.getAttribute('data-base-cls')||'cue-muted';
+        cue.className='rp-card-cue '+(on?'cue-active':baseCls);
+        cue.textContent=on?'Inspecting \u25b8':baseText;
+      }
+    });
+  }
+  function syncRpPaneHead(j,items){
+    var d=dpPanes&&dpPanes.rp;if(!d||!d.sub||!j){return;}
+    items=items||[];
+    d.sub.textContent='';
+    var totalWaiting=0,failedCount=0;
+    items.forEach(function(it){totalWaiting+=(it.waitingCount||0);if(it.badgeTone==='danger'){failedCount++;}});
+    if(totalWaiting>0){
+      d.sub.appendChild(el('span','rp-card-badge '+(failedCount?'tone-danger':'tone-warning'),vmPlural(totalWaiting,'file')+' waiting for cutover'));
+    }else if(failedCount>0){
+      d.sub.appendChild(el('span','rp-card-badge tone-danger',vmPlural(failedCount,'drive')+' needs attention'));
+    }else{
+      var st=(j.status||{}),fs=rpFilesSummary(j),tone={error:'danger','cut-over':'good',paused:'',held:''}[fs?fs.state:st.state];
+      d.sub.appendChild(el('span','rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':'good'):tone),rpStateText(j)));
+    }
+    if(items.length){
+      d.sub.appendChild(el('span','rp-head-hint','Click any drive card to inspect errors & waiting files'));
+    }
+  }
+  function driveDiagSummary(item,serverName){
+    if(item.kind==='file'){
+      var p=item.raw,n=item.waitingCount,srv=serverName||'the old server';
+      if(item.badgeTone==='danger'){
+        return {
+          tone:'danger',
+          title:n>0?(formatCount(n)+' file'+(n===1?'':'s')+' skipped during copy'+(item.hasErr32?' (error 32)':'')):(p.error?'Drive copy failed':'Drive copy needs attention'),
+          text:n>0?('Files locked by active Windows services on '+srv+' cannot be copied while running. They are automatically copied during the final copy at Cut over once stopped applications release them.'):(p.error||p.note||'Review the error detail below and retry the shadow copy once the connection issue is cleared.')
+        };
+      }
+      if(n>0){
+        return {
+          tone:'warning',
+          title:formatCount(n)+' file'+(n===1?'':'s')+' in use held open on old server',
+          text:'Shadow copy could not lock '+formatCount(n)+' active file'+(n===1?'':'s')+' (often SQL Server databases or service logs). The final copy at Cut over takes them once the old server\'s applications are stopped.'
+        };
+      }
+      if(p.snapMissed){
+        return {
+          tone:'warning',
+          title:'Shadow copy unavailable on '+srv,
+          text:'Windows links or open files could not be read from a shadow copy yet. They copy once the old server\'s agent answers, or at Cut over.'
+        };
+      }
+      if(item.badgeTone==='active'){
+        return {tone:'',title:'Copying '+item.name,text:item.metricText||'Copying drive files to this computer.'};
+      }
+      if(item.badgeTone==='good'){
+        return {tone:'good',title:item.name+' is in sync and healthy',text:p.note||'Every file matches '+srv+' as of the latest copy.'};
+      }
+      return {tone:'',title:item.name+' is waiting for its first copy',text:p.note||(p.dest?'Ready to copy files to '+p.dest+'.':'Pick a destination volume in the job settings first.')};
+    }
+    var d=item.raw;
+    if(d.error){
+      return {tone:'danger',title:'Disk '+d.source+' needs attention',text:'The last replication round hit an error on this disk. Check the receiver connection below; rounds retry automatically.'};
+    }
+    if(item.badgeTone==='active'){
+      return {tone:'',title:'Copying disk '+d.source,text:item.metricText||'Reading and sending changed disk blocks.'};
+    }
+    if(item.badgeTone==='good'){
+      return {tone:'good',title:'Disk '+d.source+' is healthy and up to date',text:'All replicated blocks are current as of the latest recovery point.'};
+    }
+    return {tone:'',title:'Disk '+d.source+' waiting to start',text:'The first round has not copied blocks for this disk yet.'};
+  }
+  function renderDriveInspectorFiles(item){
+    var sec=byId('rpDriveFilesSec'),list=byId('rpDriveFilesList'),title=byId('rpDriveFilesTitle'),more=byId('rpDriveFilesMore');
+    if(!sec||!list){return;}
+    var files=item.files||[],q=String(driveInsp.filter||'').trim().toLowerCase();
+    var total=Math.max(item.waitingCount||0,files.length);
+    sec.classList.toggle('hidden',item.kind!=='file'||!total);
+    if(item.kind!=='file'||!total){list.textContent='';return;}
+    title.textContent='Files Waiting for Cutover ('+formatCount(total)+')';
+    var shown=q?files.filter(function(f){return f.path.toLowerCase().indexOf(q)>=0||f.reason.toLowerCase().indexOf(q)>=0;}):files;
+    list.textContent='';
+    if(!shown.length){
+      list.appendChild(el('div','drive-insp-fempty',q?'No files match "'+driveInsp.filter+'".':'See Show log for the full file list.'));
+    }else{
+      shown.forEach(function(f){
+        var row=el('div','drive-insp-file'),main=el('div','drive-insp-fmain');
+        var fp=el('div','drive-insp-fpath',f.path);fp.title=f.path;main.appendChild(fp);
+        if(f.reason){main.appendChild(el('div','drive-insp-freason',f.reason));}
+        row.appendChild(main);
+        if(f.size>0){row.appendChild(el('span','drive-insp-fsize',formatBytesShort(f.size)));}
+        list.appendChild(row);
+      });
+    }
+    var hiddenCount=Math.max(0,total-files.length);
+    more.textContent=hiddenCount>0&&!q?('Showing '+formatCount(files.length)+' of '+formatCount(total)+' waiting files. Show log has the complete list.'):'';
+    more.classList.toggle('hidden',!more.textContent);
+  }
+  function renderDriveInspector(){
+    if(!driveInsp.open){return;}
+    var items=driveInsp.items||[];if(!items.length){closeDriveInspector();return;}
+    var item=items.filter(function(x){return x.key===driveInsp.selectedKey;})[0]||items[0];
+    driveInsp.selectedKey=item.key;
+    byId('rpDriveTitle').textContent=item.name+' \u2014 Drive Inspector';
+    var badge=byId('rpDriveBadge');badge.className='rp-card-badge tone-'+item.badgeTone;badge.textContent=item.badgeText;
+    byId('rpDriveSub').textContent=item.where.replace(/\s*\u00b7\s*Next receiver:.*$/,'')+' \u00b7 '+item.lastText;
+    var sw=byId('rpDriveSwitch');sw.textContent='';
+    items.forEach(function(it){
+      var b=el('button','drive-insp-pill'+(it.badgeTone==='danger'?' tone-danger':(it.badgeTone==='good'?' tone-good':'')),it.switchLabel);
+      b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',it.key===item.key?'true':'false');
+      b.setAttribute('data-drive-switch',it.key);
+      sw.appendChild(b);
+    });
+    var diag=driveDiagSummary(item,driveInsp.serverName);
+    var dBox=byId('rpDriveDiag');dBox.className='drive-insp-diag'+(diag.tone?' tone-'+diag.tone:'');
+    byId('rpDriveDiagTitle').textContent=diag.title;
+    byId('rpDriveDiagText').textContent=diag.text;
+    var extra=byId('rpDriveDiagExtra');extra.textContent='';
+    if(item.kind==='file'&&item.raw.restored){vsSeedInto(extra,item.raw,item.raw.state==='running');}
+    if(item.kind==='disk'){
+      var rx=rpReceiverSide(item.raw.target,item.raw.workTotal||0);if(rx){extra.appendChild(rx);}
+      if(item.raw.forward){extra.appendChild(rpForwardLine('Next receiver',item.raw.forward));}
+    }
+    extra.classList.toggle('hidden',!extra.childNodes.length);
+    var errSec=byId('rpDriveErrSec'),errBox=byId('rpDriveErrBox');
+    errSec.classList.toggle('hidden',!item.techError);
+    if(item.techError){
+      byId('rpDriveErrLabel').textContent=item.kind==='file'?(item.waitingCount>0&&!/^Post\s+"https?:/i.test(item.techError)?'File Copy Error Detail':'Shadow Copy Error Detail'):'Disk Replication Error Detail';
+      errBox.textContent=item.techError;
+    }else{errBox.textContent='';}
+    renderDriveInspectorFiles(item);
+    var retryBtn=byId('rpDriveRetry'),primBtn=byId('rpDrivePrimary');
+    retryBtn.textContent=item.kind==='file'?'Retry shadow copy':'Sync disk now';
+    retryBtn.disabled=item.running||(item.kind==='file'&&!!(vs&&vs.state&&vs.state.running));
+    primBtn.textContent=driveInsp.source==='as'?'Open in Replicate servers':'List services to stop\u2026';
+    syncDriveCardSelection();
+  }
+  function openDriveInspector(opts,selectedKey){
+    driveInsp.source=opts.source||'rp';
+    driveInsp.agentId=opts.agentId||'';
+    driveInsp.jobId=opts.jobId||'';
+    driveInsp.rowKey=opts.rowKey||'';
+    driveInsp.serverName=opts.serverName||'';
+    driveInsp.contextKey=opts.contextKey||'';
+    driveInsp.items=opts.items||[];
+    driveInsp.selectedKey=selectedKey||(driveInsp.items[0]&&driveInsp.items[0].key)||'';
+    driveInsp.filter='';
+    if(byId('rpDriveFilter')){byId('rpDriveFilter').value='';}
+    vmSetStatus('rpDriveStatus','',false);
+    driveInsp.open=true;
+    renderDriveInspector();
+    var dlg=byId('rpDriveDrawer');
+    actShow(dlg,true,function(){driveInsp.open=false;driveInsp.selectedKey='';syncDriveCardSelection();});
+    syncDriveCardSelection();
+    window.requestAnimationFrame(function(){var cl=byId('rpDriveClose');if(cl&&cl.focus){cl.focus();}});
+  }
+  function closeDriveInspector(){
+    driveInsp.open=false;driveInsp.selectedKey='';
+    actShow(byId('rpDriveDrawer'),false);
+    syncDriveCardSelection();
+  }
+  function refreshDriveInspector(source,contextKey,opts){
+    if(!driveInsp.open||driveInsp.source!==source||driveInsp.contextKey!==contextKey){return;}
+    driveInsp.agentId=opts.agentId||driveInsp.agentId;
+    driveInsp.jobId=opts.jobId||driveInsp.jobId;
+    driveInsp.rowKey=opts.rowKey||driveInsp.rowKey;
+    driveInsp.serverName=opts.serverName||driveInsp.serverName;
+    driveInsp.items=opts.items||[];
+    renderDriveInspector();
+  }
+  (function initDriveInspectorHandlers(){
+    byId('rpDriveClose').addEventListener('click',closeDriveInspector);
+    byId('rpDriveSwitch').addEventListener('click',function(e){
+      var b=e.target.closest('[data-drive-switch]');if(!b){return;}
+      driveInsp.selectedKey=b.getAttribute('data-drive-switch');
+      vmSetStatus('rpDriveStatus','',false);
+      renderDriveInspector();
+    });
+    byId('rpDriveFilter').addEventListener('input',function(){
+      driveInsp.filter=this.value||'';
+      var item=(driveInsp.items||[]).filter(function(x){return x.key===driveInsp.selectedKey;})[0];
+      if(item){renderDriveInspectorFiles(item);}
+    });
+    byId('rpDriveCopyErr').addEventListener('click',function(){
+      var txt=byId('rpDriveErrBox').textContent||'';
+      if(!txt){return;}
+      copyText(txt,function(ok){
+        vmSetStatus('rpDriveStatus',ok?'Error copied.':'Could not copy. Select the text and press Ctrl+C.',!ok);
+        var b=byId('rpDriveCopyErr');b.textContent=ok?'Copied':'Copy error';
+        clearTimeout(driveInsp.copyTimer);
+        driveInsp.copyTimer=setTimeout(function(){b.textContent='Copy error';},1600);
+      });
+    });
+    byId('rpDriveDiagExtra').addEventListener('click',function(e){
+      var b=e.target.closest('[data-vs-compare]');if(!b){return;}
+      b.disabled=true;vsPost({action:'compare',letter:b.getAttribute('data-vs-compare')});
+    });
+    byId('rpDriveRetry').addEventListener('click',function(){
+      var item=(driveInsp.items||[]).filter(function(x){return x.key===driveInsp.selectedKey;})[0];if(!item){return;}
+      if(item.kind==='file'){
+        var acct=vsAccount();
+        vmSetStatus('rpDriveStatus','Starting shadow copy retry for '+item.letter+':\u2026',false);
+        vsPost({action:'sync',letters:[item.letter],password:acct.password},function(err){
+          if(err){vmSetStatus('rpDriveStatus',err,true);return;}
+          vmSetStatus('rpDriveStatus','Shadow copy retry started for '+item.letter+':.',false);
+        });
+      }else if(driveInsp.source==='as'&&driveInsp.rowKey){
+        vmSetStatus('rpDriveStatus','Starting sync round\u2026',false);
+        asPost({action:'sync',keys:[driveInsp.rowKey]});
+      }else{
+        vmSetStatus('rpDriveStatus','Starting sync round\u2026',false);
+        rpJobAction('sync');
+      }
+    });
+    byId('rpDrivePrimary').addEventListener('click',function(){
+      var aid=driveInsp.agentId,jid=driveInsp.jobId,src=driveInsp.source;
+      closeDriveInspector();
+      if(src==='as'){
+        if(aid&&jid){showTool('replicate');rpOpenJob(aid+'|'+jid);}
+        return;
+      }
+      if(aid){
+        var j=rpJob(aid,jid);
+        openRpEditor(aid,j);
+        setTimeout(function(){
+          var sv=byId('rpServices');
+          if(sv){if(sv.scrollIntoView){sv.scrollIntoView({block:'center'});}sv.focus();}
+        },30);
+      }
+    });
+    byId('rpCardsGrid').addEventListener('click',function(e){
+      var card=e.target.closest('.rp-card[data-drive-key]');if(!card||!rpDetail){return;}
+      var a=rpAgent(rpDetail.agent),j=rpJob(rpDetail.agent,rpDetail.id);if(!j||!a){return;}
+      var items=driveItemsForJob(rpDetail.agent,rpDetail.id,j,(a.live&&a.live.error)||'');
+      openDriveInspector({source:'rp',agentId:rpDetail.agent,jobId:rpDetail.id,serverName:a.name||a.address,contextKey:'rp:'+rpDetail.agent+'|'+rpDetail.id,items:items},card.getAttribute('data-drive-key'));
+    });
+    byId('rpCardsGrid').addEventListener('keydown',function(e){
+      if(e.key!=='Enter'&&e.key!==' '){return;}
+      var card=e.target.closest('.rp-card[data-drive-key]');if(!card){return;}
+      e.preventDefault();card.click();
+    });
+  })();
   function renderRpDetails(){
     var j=rpJob(rpDetail.agent,rpDetail.id),a=rpAgent(rpDetail.agent);
     if(!j||!a){byId('rpDetails').classList.add('hidden');rpDetail=null;return;}
@@ -20279,7 +21259,10 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     byId('rpDetailsMessage').textContent=fs?(fs.state==='syncing'?'Copying drives as files on this computer.':(fs.seeded?'Every drive finished its first copy.':'Waiting for the drives to copy as files.')):(stall||st.message||'');
     var jr=rpJobRole(a,j),jrBox=byId('rpDetailsRole');jrBox.setAttribute('data-role-kind',jr.kind);byId('rpDetailsRoleText').textContent=jr.text;jrBox.classList.toggle('hidden',!jr.text);
     var adv=byId('rpDetailsAdvice'),advice=rpJobAdvice(a,j);adv.textContent=advice?'Next: '+advice:'';adv.classList.toggle('hidden',!advice);adv.setAttribute('data-rp-advice',spec.id);
-    var errBox=byId('rpDetailsError'),errNow=fs?(fs.firstError||''):(st.lastError&&!rpErrorEarlier(j)?st.lastError:'');errBox.textContent=errNow;errBox.classList.toggle('hidden',!errNow);
+    var agentErr=(a.live&&a.live.error)||'';
+    var items=driveItemsForJob(rpDetail.agent,rpDetail.id,j,agentErr);
+    var errBox=byId('rpDetailsError'),errNow=fs?(fs.firstError||''):(st.lastError&&!rpErrorEarlier(j)?st.lastError:'');
+    errBox.textContent=errNow;errBox.classList.toggle('hidden',!errNow||items.length>0);
     var tiles=byId('rpHeroTiles');tiles.textContent='';
     var seeded=rpSeeded(j),hasRP=fs?(fs.seeded&&!!fs.oldestPass):(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint));
     var rpSec=fs?fs.oldestSec:j.rpoSeconds,rpAt=fs?fs.oldestPass:st.recoveryPoint;
@@ -20294,29 +21277,17 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     jdAsk(rpDetail.agent,spec.id);
     var facts=byId('rpDetailsFacts');facts.textContent='';rpJobFacts(j,a,rpDetail.agent).forEach(function(x){facts.appendChild(el('dt','',x[0]));facts.appendChild(el('dd','',x[1]));});
     var body=byId('rpDetailsDisks');body.textContent='';
-    var syncing=st.state==='syncing'||st.state==='cutting-over';
-    vmArr(st.disks).forEach(function(d){
-      var key=spec.id+'|'+d.source,speed='',left='';
-      // Agents from 3.5.32 report the data in use (workTotal): speed and
-      // time left follow it, not the disk's size (a 2.2 TB disk with 250 GB
-      // in use is about 250 GB of work).
-      var byData=syncing&&d.workTotal>0;
-      if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
-      else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
-      var cover=rpDiskCover(d),dp=d.chunks?(byData?(cover>=0?Math.floor(cover*100):Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal))):Math.floor((d.done||0)*100/d.chunks)):-1;
-      var state=d.error?['fail','Needs attention']:(dp<0?['','Not started']:(syncing&&dp<100?['run','Copying']:(dp<100?(dp===0?['','Not copied yet']:['','Waiting for the next round']):(d.verified?['ok','Verified']:['ok','Up to date']))));
-      var line=dp<0?'':(byData?(cover>=0?'Resumed at '+formatBytesShort(d.resumedAt)+' of '+formatBytesShort(d.diskSize)+' · '+formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' left to read':formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' in use'):formatBytesShort(d.sent||0)+' sent this round')+(speed?' · '+speed:'')+(left?' · '+left+(/^Working/.test(left)?'':' left'):'');
-      var card=rpCard(d.source,'Block copy','Goes to '+(d.target||'the receiver')+(d.size?' · '+formatBytesShort(d.size)+' disk':''),state,dp,line);
-      if(d.error){card.appendChild(el('div','vm-note xfer-error',d.error));}
-      if(dp>=0&&byData){card.appendChild(el('div','vm-note rp-card-more',formatBytesShort(d.read||0)+' checked, '+(d.written!=null?formatBytesShort(d.written)+' changed, ':'')+formatBytesShort(d.sent||0)+' sent'));}
-      var rx=rpReceiverSide(d.target,d.workTotal||0);if(rx){card.appendChild(rx);}
-      if(d.forward){card.appendChild(rpForwardLine('Next receiver',d.forward));}
-      body.appendChild(card);
-    });
+    var ctxKey='rp:'+rpDetail.agent+'|'+rpDetail.id;
+    items.filter(function(it){return it.kind==='disk';}).forEach(function(it){body.appendChild(buildDriveCard(it,{contextKey:ctxKey}));});
     rpRenderAlso(spec,st);
-    var paused=st.state==='paused',done=st.state==='cut-over';
+    var paused=st.state==='paused';
     byId('rpPause').textContent=paused?'Resume':'Pause';
     renderTt();renderRpLive();renderRpBw();renderRm();renderRpSeed(j);
+    var allNow=driveItemsForJob(rpDetail.agent,rpDetail.id,j,agentErr);
+    if(byId('rpCardsGrid')){byId('rpCardsGrid').setAttribute('data-cols',String(Math.max(1,Math.min(3,allNow.length||1))));}
+    if(allNow.length&&typeof dpApply==='function'&&dpPanes&&dpPanes.rp&&!dpSaved('rp').h){dpApply(dpPanes.rp);}
+    syncRpPaneHead(j,allNow);
+    refreshDriveInspector('rp',ctxKey,{agentId:rpDetail.agent,jobId:rpDetail.id,serverName:a.name||a.address,items:allNow});
   }
   // Failover monitoring (rule 215): each job's watch, its state and the
   // one-click failover. The server checks; the page only shows and asks.
@@ -20473,22 +21444,34 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
   }
   function renderRpLive(){
     var pl=rpLivePlan(),box=byId('rpLiveBox'),body=byId('rpLiveDrives');box.classList.toggle('hidden',!pl);
-    if(!pl){if(body.getAttribute('data-sig')){body.setAttribute('data-sig','');body.textContent='';}return;}
-    var pairs=vmArr(pl.pairs),sig=JSON.stringify(pairs);
-    if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
-      pairs.forEach(function(p){var s=vsStateText(p),last=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?'Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Not copied yet';
-        var card=rpCard(p.letter+':'+(p.label?' '+p.label:''),'Files','Goes to '+(p.dest||'not chosen yet')+(p.usedBytes?' · '+bhGB(p.usedBytes)+' used':''),[s.cls,s.text],s.pct!==undefined?Math.floor(s.pct):-1,'');
-        var chip=card.querySelector('.rp-card-state');if(s.title){chip.title=s.title;}
-        if(s.detail){var dl=el('div','rp-card-line vs-live',s.detail);dl.setAttribute('data-vs-live',p.letter);card.appendChild(dl);}
-        if(p.note&&!s.detail){card.appendChild(el('div','vm-note',p.note));}
-        if(p.restored){vsSeedInto(card,p,p.state==='running');}var ff=vsFailedFold(p);if(ff){card.appendChild(ff);}
-        card.appendChild(el('div','vm-note rp-card-more',last));body.appendChild(card);});}
+    if(!pl){
+      if(body.getAttribute('data-sig')){body.setAttribute('data-sig','');body.textContent='';}
+      return;
+    }
+    var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
+    var agentErr=(a&&a.live&&a.live.error)||'';
+    var pairs=vmArr(pl.pairs),sig=JSON.stringify([pairs,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
+    var ctxKey=rpDetail?('rp:'+rpDetail.agent+'|'+rpDetail.id):'rp:live';
+    if(body.getAttribute('data-sig')!==sig){
+      body.setAttribute('data-sig',sig);body.textContent='';
+      pairs.forEach(function(p){
+        body.appendChild(buildDriveCard(drivePairMetrics(p,agentErr),{contextKey:ctxKey,liveAttr:true}));
+      });
+    }else{
+      syncDriveCardSelection();
+    }
     var cv=vs.state&&vs.state.cutover,mine=cv&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
     if(mine){vmArr(cv.steps).forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.setAttribute('data-lc-step',st.id);
       li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),{done:'Done',failed:'Failed',running:'Running',skipped:'Already done'}[st.state]||'Next'));
       li.appendChild(el('span','',' '+st.title+(st.detail?': '+st.detail:'')));list.appendChild(li);});
       if(cv.error&&!cv.running){list.appendChild(el('li','vm-note xfer-error','Cut over stopped: '+cv.error+' Fix it and choose Cut over again: done steps are skipped.'));}}
+    if(rpDetail&&j&&a){
+      var allNow=driveItemsForJob(rpDetail.agent,rpDetail.id,j,agentErr);
+      if(byId('rpCardsGrid')){byId('rpCardsGrid').setAttribute('data-cols',String(Math.max(1,Math.min(3,allNow.length||1))));}
+      syncRpPaneHead(j,allNow);
+      refreshDriveInspector('rp',ctxKey,{agentId:rpDetail.agent,jobId:rpDetail.id,serverName:a.name||a.address,items:allNow});
+    }
   }
   // Network now (rule 210), one shared panel for every list that moves data
   // (Replicate servers' job details, All jobs and servers, Migration plans):
@@ -21157,7 +22140,7 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpState&&rpHasFilesOnlyJob()){renderRpAgents();if(rpDetail){renderRpDetails();}}else if(rpDetail){renderRpLive();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpState&&rpHasFilesOnlyJob()){renderRpAgents();}if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
   // asDisksShown: All jobs and servers' pane shows a job's drives, so the
   // drive copies' state follows there too.
   function asDisksShown(){var x=document.querySelector('[data-as-disks]');return !!x&&!!x.offsetParent;}
@@ -21786,6 +22769,7 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     var bulkSec=function(shownKey){var sec=el('div','ac-dsec as-bulk-sec');sec.appendChild(el('div','ac-dhead',sel.length>1?'For the '+formatCount(sel.length)+' selected':(shownKey===selKeys[0]?'Selected':'For the selected: '+sel[0].name)));sec.appendChild(byId('asBulkActs'));return sec;};
     if(!sel.length&&byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
     if(sel.length>1){
+      if(driveInsp&&driveInsp.open&&driveInsp.source==='as'&&typeof closeDriveInspector==='function'){closeDriveInspector();}
       dpShow(d,vmPlural(sel.length,'server')+' selected',null,JSON.stringify(['sel',selKeys,sel.map(function(x){return [x.state,x.group||''];})]),function(f){
         var by={};sel.forEach(function(x){var g=x.groupName||'Not in a plan';(by[g]=by[g]||[]).push(x);});
         var dl=dpFacts(Object.keys(by).map(function(g){return [g,by[g].map(function(x){return x.name;}).join(', ')];}));f.appendChild(dl);
@@ -21794,42 +22778,118 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       });return;
     }
     var r=shown.filter(function(x){return x.key===want;})[0];
-    if(!r){if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a server in the list to see its messages, actions and details here.'));});return;}
+    if(!r){
+      if(driveInsp&&driveInsp.open&&driveInsp.source==='as'&&typeof closeDriveInspector==='function'){closeDriveInspector();}
+      if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
+      dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a server in the list to see its messages, actions and details here.'));});return;
+    }
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(r.name).toLowerCase();})[0]||null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,r.kind==='job'&&vs.state?vs.state.plan:null]);
+    var isJob=r.kind==='job'&&!!r.jobStatus,jobPlan=null,jobAgErr='',jobItems=[];
+    if(isJob){
+      var jag=typeof rpAgent==='function'?rpAgent(r.agent):null;
+      jobPlan=rpLivePlanFor(r.agent,r.job)||(vs&&vs.state&&vs.state.plan&&vs.state.plan.job===r.job&&(!vs.state.plan.agent||!r.agent||vs.state.plan.agent===r.agent)?vs.state.plan:null);
+      jobAgErr=(jag&&jag.live&&jag.live.error)||(r.state==='unreachable'?r.reason:'')||'';
+      jobItems=driveItemsForJob(r.agent,r.job,{spec:{id:r.job,name:r.name,rpoMinutes:r.limitMinutes,cutoverAt:r.cutoverAt},status:r.jobStatus,rpoSeconds:r.lagSeconds},jobAgErr);
+    }else if(driveInsp&&driveInsp.open&&driveInsp.source==='as'&&typeof closeDriveInspector==='function'){
+      closeDriveInspector();
+    }
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr]);
     dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       var b=el('button','secondary-button',{job:'Open job',agent:'Open',plan:'Open plan',move:'Open in Move VMs',vm:'Open VM',task:'Open'}[r.kind]||'Open');b.type='button';b.setAttribute('data-as-open',r.key);b.setAttribute('data-dp-default','');lead.appendChild(b);
       if(r.kind==='plan'&&r.state==='failed'){var rt=el('button','secondary-button','Retry');rt.type='button';rt.setAttribute('data-as-retry',r.key);rt.title='Copies '+r.name+' again now';rt.addEventListener('click',function(){asRetryRow(r);});lead.appendChild(rt);}
       if(r.kind==='plan'||r.kind==='move'||r.kind==='vm'){lead.appendChild(vmLogButton(r.name));}
-      var split=el('div','dp-split'),st=asDetailMain(r);
-      split.appendChild(st);
-      // As in Migration plans' pane: the running step under the step strip,
-      // the facts beside it.
-      var pg=el('div','as-progress');asProgressInto(pg,r,false);if(asHasProgress(r)){var trk=st.querySelector('.vm-track');if(trk&&trk.parentNode===st){st.insertBefore(pg,trk.nextSibling);}else{st.insertBefore(pg,st.firstChild);}}
-      var last=el('div');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else{last.appendChild(el('span','','Never'));}if(r.lastRound){mpReadInfo(last,r.lastRound,'asw:'+r.key);}if(r.lagSeconds>=0){var late=r.limitMinutes&&r.lagSeconds>r.limitMinutes*60;last.appendChild(el('span','as-sub'+(late?' as-late':''),asAge(r.lagSeconds)+' old'+(r.limitMinutes?' (limit '+r.limitMinutes+' min)':'')));}
-      var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Customer or site',r.customer||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
-      split.appendChild(dpFacts(facts));f.appendChild(split);
-      if(r.kind==='job'&&r.jobStatus){asJobDisks(f,r);}
+      if(isJob){
+        var st=r.jobStatus||{},strip=el('div','as-meta-strip'),mLeft=el('div','as-meta-left'),mRight=el('div','as-meta-right');
+        var rtk=rowTrack(r);if(rtk){mLeft.appendChild(rtk);}
+        var ub=usableBadge(r.usableAt,r.earlierPoints||0,null);
+        if(ub){ub.title='The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it.';mLeft.appendChild(ub);}
+        strip.appendChild(mLeft);
+        var addMeta=function(lbl,val){if(!val){return;}var s=el('span','');if(lbl){s.appendChild(document.createTextNode(lbl+' '));}s.appendChild(el('strong','',val));mRight.appendChild(s);};
+        if(r.wave){addMeta('Wave',String(r.wave));}else{mRight.appendChild(el('span','','No wave'));}
+        if(r.method){addMeta('Moved by',r.method);}
+        addMeta('Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?' ('+rpAge(st.lastDurationSeconds)+')':''));
+        if(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)){addMeta('Recovery point',rpWhen(st.recoveryPoint));}
+        if(st.totalSent){addMeta('Sent',formatBytesShort(st.totalSent));}
+        else if(st.lastSent!=null&&st.rounds){addMeta('Last round',formatBytesShort(st.lastSent));}
+        if(r.state==='cutover'){addMeta('Cutover',rpTime(r.cutOver)?mpTime(r.cutOver):'Done');}
+        else if(asScheduled(r)){addMeta('Cutover',mpTime(r.cutoverAt));}
+        strip.appendChild(mRight);
+        f.appendChild(strip);
+        if(asHasProgress(r)){var pg=el('div','as-progress');asProgressInto(pg,r,false);f.appendChild(pg);}
+        asJobDisks(f,r,jobItems,jobAgErr);
+        var qa=el('div','dp-actions');
+        if(vmArr(r.actions).indexOf('resumecutover')>=0){var rcb=el('button','secondary-button','Resume and cut over now');rcb.type='button';rcb.setAttribute('data-as-resumecut',r.key);rcb.title='Resumes '+r.name+' alone and starts its overdue cutover now';rcb.addEventListener('click',function(){cfmAsk({names:[r.name],title:'Resume and cut over '+r.name+'?',text:[r.name+' is resumed by itself (the rest of its plan stays as it is) and its scheduled cutover starts now: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],button:'Resume and cut over now'},function(){asPost({action:'resumecutover',keys:[r.key],confirm:'1'});});});qa.appendChild(rcb);}
+        [['sync','Sync now','Copies the changes of '+r.name+' now'],['pause','Pause','Holds syncs and any scheduled cutover of '+r.name+' only'],['resume','Resume','Carries on with '+r.name+' only']].forEach(function(a){if(vmArr(r.actions).indexOf(a[0])<0){return;}var qb=el('button','secondary-button',a[1]);qb.type='button';qb.setAttribute('data-as-quick',a[0]);qb.title=a[2];qb.addEventListener('click',function(){asPost({action:a[0],keys:[r.key]});});qa.appendChild(qb);});
+        if(qa.childNodes.length){f.appendChild(qa);}
+        if(vmArr(r.consoles).length){var cbs=el('div','console-buttons dp-actions');vmArr(r.consoles).forEach(function(c){var cb=c.findPlan?testConsoleButton(c.findPlan,c.findVm,{name:c.target.name,error:c.error||''},c.target.host):consoleButton(c.target,c.label+' console');var vid={'Source':'console-source','New VM':'console-new','Test VM':'console-test'}[c.label];if(vid){cb.setAttribute('data-va',vid);}cbs.appendChild(cb);});f.appendChild(cbs);}
+      }else{
+        var split=el('div','dp-split'),st=asDetailMain(r);
+        split.appendChild(st);
+        // As in Migration plans' pane: the running step under the step strip,
+        // the facts beside it.
+        var pg=el('div','as-progress');asProgressInto(pg,r,false);if(asHasProgress(r)){var trk=st.querySelector('.vm-track');if(trk&&trk.parentNode===st){st.insertBefore(pg,trk.nextSibling);}else{st.insertBefore(pg,st.firstChild);}}
+        var last=el('div');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else{last.appendChild(el('span','','Never'));}if(r.lastRound){mpReadInfo(last,r.lastRound,'asw:'+r.key);}if(r.lagSeconds>=0){var late=r.limitMinutes&&r.lagSeconds>r.limitMinutes*60;last.appendChild(el('span','as-sub'+(late?' as-late':''),asAge(r.lagSeconds)+' old'+(r.limitMinutes?' (limit '+r.limitMinutes+' min)':'')));}
+        var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Customer or site',r.customer||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
+        split.appendChild(dpFacts(facts));f.appendChild(split);
+      }
       if(sel.length===1){f.appendChild(bulkSec(r.key));}else if(byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
       if(r.kind==='plan'||r.kind==='move'||r.kind==='vm'){var va=el('div','dp-actions');vaInto(va,{view:'servers',scope:[f,lead],planId:r.kind==='plan'?r.plan:'',vmId:r.vm||'',name:r.name,inv:r.kind==='plan'||!r.vm?null:vmFind(r.vm)});if(va.childNodes.length){f.appendChild(va);}}});
+    if(isJob){
+      if(jobItems.length&&d.sub){d.sub.appendChild(el('span','rp-head-hint','Click any drive card to inspect errors & waiting files'));}
+      refreshDriveInspector('as','as:'+r.key,{agentId:r.agent,jobId:r.job,serverName:r.name,rowKey:r.key,items:jobItems});
+      syncDriveCardSelection();
+    }
+    if(typeof dpApply==='function'&&!dpSaved('as').h){dpApply(d);}
   }
-  // asJobDisks: a replication job's own statistics in All jobs and servers,
-  // the same disk rows and drives as the job's details in Replicate
-  // servers (rpDiskRows, vs.state.plan), so both views read one source.
-  function asJobDisks(f,r){
-    if(!vs.state&&!vs.asAsked){vs.asAsked=true;request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(!err&&!vs.state){vs.state=data||{};}});}
+  // asJobDisks: a replication job's drive cards in All jobs and servers,
+  // reading the same normalized drive data as Replicate servers so both views
+  // present uniform equal-height transfer cards and the Drive Inspector drawer.
+  function asJobDisks(f,r,items,agentErr){
+    if(!vs.state&&!vs.asAsked){vs.asAsked=true;request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(!err&&!vs.state){vs.state=data||{};if(asDisksShown()){asPaneRender(asShown());}}});}
     var st=r.jobStatus||{},sec=el('div','dp-section');sec.setAttribute('data-as-disks',r.key);
-    sec.appendChild(el('div','ac-dhead','Disks'));
-    var kv=[['Rounds',formatCount(st.rounds||0)+(st.lastDurationSeconds?', last took '+rpAge(st.lastDurationSeconds):'')],['Recovery point',st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpWhen(st.recoveryPoint):'None yet'],['Last round sent',st.lastSent!=null&&st.rounds?formatBytesShort(st.lastSent):''],['Sent in all',st.totalSent?formatBytesShort(st.totalSent):'']];
-    if(st.lastError){kv.push(['Last error',st.lastError]);}
-    sec.appendChild(dpFacts(kv.filter(function(x){return x[1];})));
-    if(vmArr(st.disks).length){var t=el('table','vm-table rp-disk-table'),th=el('thead'),hr=el('tr');['Disk','Goes to','Size','This round','Speed','Time left','Verified'].forEach(function(h){var c=el('th','',h);c.scope='col';hr.appendChild(c);});th.appendChild(hr);t.appendChild(th);var tb=el('tbody');rpDiskRows(tb,r.job,st);t.appendChild(tb);sec.appendChild(t);}
-    else{sec.appendChild(el('p','dp-empty','No disk has been copied yet.'));}
-    var pl=vs.state&&vs.state.plan;
-    if(pl&&pl.agent===r.agent&&pl.job===r.job&&vmArr(pl.pairs).length){
-      sec.appendChild(el('div','ac-dhead','Drives copied as files'));var dt=el('table','vm-table'),dh=el('tr');['Drive','Used','Goes to','State','Last copy'].forEach(function(h){var c=el('th','',h);c.scope='col';dh.appendChild(c);});var dth=el('thead');dth.appendChild(dh);dt.appendChild(dth);var db=el('tbody');
-      vmArr(pl.pairs).forEach(function(p){var tr=el('tr'),s2=vsStateText(p);tr.setAttribute('data-as-drive',p.letter);tr.appendChild(el('td','',p.letter+':'+(p.label?' '+p.label:'')));tr.appendChild(el('td','',bhGB(p.usedBytes)));tr.appendChild(el('td','',p.dest||'Not copied'));var sc=el('td');sc.appendChild(el('span','vs-state '+s2.cls,s2.text));tr.appendChild(sc);tr.appendChild(el('td','',p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?fmtWhen(p.lastPass)+(p.lastFinal?' (final)':''):'Never'));db.appendChild(tr);});
-      dt.appendChild(db);sec.appendChild(dt);
+    items=items||driveItemsForJob(r.agent,r.job,{spec:{id:r.job,name:r.name,rpoMinutes:r.limitMinutes,cutoverAt:r.cutoverAt},status:st,rpoSeconds:r.lagSeconds},agentErr||'');
+    var hasFiles=items.some(function(x){return x.kind==='file';}),hasDisks=items.some(function(x){return x.kind==='disk';});
+    var hd=el('div','as-drives-head');
+    hd.appendChild(el('span','as-drives-title',hasFiles&&hasDisks?'Disks and drives':(hasFiles?'Drives copied as files':'Disks')));
+    var totalWaiting=0,waitDrives=0,failedDrives=0,syncingDrives=0;
+    items.forEach(function(it){
+      if(it.waitingCount>0){totalWaiting+=it.waitingCount;waitDrives++;}
+      if(it.badgeTone==='danger'){failedDrives++;}
+      if(it.running){syncingDrives++;}
+    });
+    var sumTone='',sumText='';
+    if(totalWaiting>0){
+      sumTone=failedDrives?' tone-danger':' tone-warning';
+      sumText=vmPlural(totalWaiting,'file')+' waiting for cutover across '+vmPlural(waitDrives,'drive')+' \u00b7 Click a card to inspect';
+    }else if(failedDrives>0){
+      sumTone=' tone-danger';
+      sumText=vmPlural(failedDrives,'drive')+' failed \u00b7 Click a card to inspect';
+    }else if(syncingDrives>0){
+      sumText=vmPlural(syncingDrives,'drive')+' syncing \u00b7 Click a card to inspect';
+    }else if(items.length){
+      sumTone=' tone-good';
+      sumText='All '+vmPlural(items.length,'drive')+' in sync \u00b7 Click a card to inspect';
+    }
+    if(sumText){hd.appendChild(el('span','as-drives-sum'+sumTone,sumText));}
+    sec.appendChild(hd);
+    if(items.length){
+      var ctxKey='as:'+r.key,grid=el('div','rp-cards');
+      grid.setAttribute('data-cols',String(Math.max(1,Math.min(3,items.length))));
+      items.forEach(function(it){grid.appendChild(buildDriveCard(it,{contextKey:ctxKey,asAttr:true}));});
+      grid.addEventListener('click',function(e){
+        var card=e.target.closest('.rp-card[data-drive-key]');if(!card){return;}
+        openDriveInspector({source:'as',agentId:r.agent,jobId:r.job,rowKey:r.key,serverName:r.name,contextKey:ctxKey,items:items},card.getAttribute('data-drive-key'));
+      });
+      grid.addEventListener('keydown',function(e){
+        if(e.key!=='Enter'&&e.key!==' '){return;}
+        var card=e.target.closest('.rp-card[data-drive-key]');if(!card){return;}
+        e.preventDefault();card.click();
+      });
+      sec.appendChild(grid);
+    }else{
+      sec.appendChild(el('p','dp-empty','No disk has been copied yet.'));
+      var emptyErr=r.reason||st.lastError||'';
+      if(emptyErr){sec.appendChild(errLine(emptyErr,'as-reason','as:'+r.key));}
     }
     f.appendChild(sec);
   }
@@ -30592,7 +31652,8 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
         var d = p4ById('ivDialog');
         if (d && typeof actShow === 'function') { actShow(d, false); }
       }],
-      ['vmLogDialog', function () { if (typeof closeVmLog === 'function') { closeVmLog(); } }]
+      ['vmLogDialog', function () { if (typeof closeVmLog === 'function') { closeVmLog(); } }],
+      ['rpDriveDrawer', function () { if (typeof closeDriveInspector === 'function') { closeDriveInspector(); } }]
     ];
 
     drawerClosers.forEach(function (pair) {
@@ -30934,10 +31995,15 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     body.setAttribute('role', 'region');
     body.setAttribute('aria-label', o.label);
 
+    var mainCol = el('div', 'dp-main-col');
+    var foot = el('div', 'dp-foot hidden');
+    mainCol.appendChild(body);
+    mainCol.appendChild(foot);
+
     var wrap = el('div', 'dp-wrap');
     var tasks = el('nav', 'dp-tasks hidden' + (o.inline ? ' dp-tasks-inline' : ''));
     tasks.setAttribute('aria-label', 'Tasks for the selected item');
-    wrap.appendChild(body);
+    wrap.appendChild(mainCol);
     if (o.inline) {
       head.insertBefore(tasks, tools);
       pane.classList.add('dp-inline');
@@ -30959,7 +32025,9 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
       clearBtn: clearBtn,
       dockBtn: dockBtn,
       lead: lead,
+      mainCol: mainCol,
       body: body,
+      foot: foot,
       hide: hide,
       tasks: tasks,
       sig: null,
@@ -31576,7 +32644,7 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
   function bwBuildPhase4(host) {
     var d = document.createElement('details');
     d.className = 'bw-panel';
-    keepOpen(d, 'bw:' + host.getAttribute('data-bw'), host.getAttribute('data-bw') === 'rp');
+    keepOpen(d, 'bw:' + host.getAttribute('data-bw'), false);
 
     var sm = document.createElement('summary');
     sm.appendChild(el('span', 'bw-title', 'Network now'));
@@ -31610,8 +32678,17 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
 
   function bwRenderPhase4(host) {
     var rows = bwRows(host.getAttribute('data-bw'));
-    if (!rows || bw.missing) { host.textContent = ''; return; }
+    if (!rows || bw.missing) {
+      host.textContent = '';
+      if (host.parentElement && host.parentElement.classList.contains('dp-foot')) {
+        host.parentElement.classList.add('hidden');
+      }
+      return;
+    }
     var d = host.firstChild || bwBuildPhase4(host);
+    if (host.parentElement && host.parentElement.classList.contains('dp-foot')) {
+      host.parentElement.classList.remove('hidden');
+    }
     var v = bw.view || {};
     var link = Number(v.linkBits) || 0;
     var inB = Number(v.inBits) || 0;
@@ -31640,13 +32717,13 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
     var miniSpark = d.querySelector('.bw-summary-spark');
     if (miniSpark) {
       miniSpark.textContent = '';
-      if (h.length >= 2) {
-        var combined = h.map(function (pt) {
-          return Math.max(Number(pt.inBits) || 0, Number(pt.outBits) || 0) / 1000000;
-        });
+      if (h.length >= 2 || bw.view) {
+        var combined = h.length >= 2
+          ? h.map(function (pt) { return Math.max(Number(pt.inBits) || 0, Number(pt.outBits) || 0) / 1000000; })
+          : [0, 0];
         miniSpark.appendChild(renderBwSparkline(combined, maxMbps, {
           width: 88,
-          height: 18,
+          height: 14,
           cls: 'bw-spark-mini',
           compact: true,
           label: 'Recent throughput trend'
