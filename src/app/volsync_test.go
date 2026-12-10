@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -264,5 +265,43 @@ func TestVolSyncRestartsALeftoverCopyThatCopiesFewerFiles(t *testing.T) {
 	}
 	if vsUpgradeLeftover(vsPair{Letter: "E", Dest: `E:\`, FinalOK: true}, 8) {
 		t.Fatal("never after the final copy")
+	}
+}
+
+func TestVolSyncFailedFileDetailsAndJSONRoundTrip(t *testing.T) {
+	multi := vsSampleOutput + "\n2026/12/08 10:00:05 ERROR 5 (0x00000005) Copying File \\\\SRV\\D$\\secret\\lock.dat\nAccess is denied.\n"
+	details := vsFailedFileDetails(multi, 10)
+	if len(details) != 2 {
+		t.Fatalf("expected 2 failed details, got %d: %+v", len(details), details)
+	}
+	if details[0].Path != `\\SRV\D$\data\open.mdf` || details[0].Code != "32" || !strings.Contains(details[0].Reason, "in use") {
+		t.Fatalf("unexpected first detail: %+v", details[0])
+	}
+	if details[1].Path != `\\SRV\D$\secret\lock.dat` || details[1].Code != "5" || !strings.Contains(details[1].Reason, "access denied") {
+		t.Fatalf("unexpected second detail: %+v", details[1])
+	}
+	limited := vsFailedFileDetails(multi, 1)
+	if len(limited) != 1 || limited[0].Path != `\\SRV\D$\data\open.mdf` {
+		t.Fatalf("limit failed: %+v", limited)
+	}
+	details[0].Size = 18 * vsGiB
+	pair := vsPair{
+		Letter:        "D",
+		Label:         "Data",
+		Failed:        2,
+		FailedFiles:   vsFailedFiles(multi, 20),
+		FailedDetails: details,
+		SnapError:     `Post "https://srv:44390/agent/vss": dial tcp 172.16.2.20:44390: connectex: connection refused`,
+	}
+	raw, err := json.Marshal(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded vsPair
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.FailedDetails) != 2 || decoded.FailedDetails[0].Size != 18*vsGiB || decoded.SnapError != pair.SnapError {
+		t.Fatalf("round-trip mismatch: %+v", decoded)
 	}
 }

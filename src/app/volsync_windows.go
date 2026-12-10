@@ -692,7 +692,26 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
-	failed := vsFailedFiles(judged, 20)
+	failedDetails := vsFailedFileDetails(judged, 100)
+	if len(failedDetails) > 0 && ctx.Err() == nil && code >= 0 {
+		deadline := time.Now().Add(time.Second)
+		for i := 0; i < len(failedDetails) && i < 50; i++ {
+			if time.Now().After(deadline) {
+				break
+			}
+			if st, serr := os.Stat(failedDetails[i].Path); serr == nil && !st.IsDir() {
+				failedDetails[i].Size = st.Size()
+			}
+		}
+	}
+	var failed []string
+	if n := minInt(len(failedDetails), 20); n > 0 {
+		failed = make([]string, n)
+		for i := 0; i < n; i++ {
+			d := failedDetails[i]
+			failed[i] = d.Path + ": " + d.Reason + " (error " + d.Code + ")"
+		}
+	}
 	// Files a program holds open (SQL Server databases) and, when robocopy
 	// cannot copy them, the system drive's junctions and symbolic links come
 	// from a shadow copy the old server's agent takes (rules 208, 236).
@@ -781,7 +800,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if summary.Found {
 			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
 		}
-		q.FailedFiles, q.Note = failed, ""
+		q.FailedFiles, q.FailedDetails, q.SnapError, q.Note = failed, failedDetails, "", ""
+		if snapWhy != "" {
+			q.SnapError = snapWhy
+		} else if linksNeed && !linksOK && linksErr != "" {
+			q.SnapError = linksErr
+		}
 		if ctx.Err() == nil && code >= 0 {
 			q.Slow = vsHasTransient(judged)
 		}
@@ -792,17 +816,17 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		switch {
 		case full.Load() && parent.Err() == nil:
 			u, t, _ := vsSpace(p.Dest)
-			q.State, q.Error, q.FailedFiles, q.Full = "waiting", "", nil, true
+			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError, q.Full = "waiting", "", nil, nil, "", true
 			q.Note = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
 		case ctx.Err() != nil:
 			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
 		case err != nil && code < 0:
 			q.State, q.Error = "failed", "Robocopy did not run: "+err.Error()
 		case !vsPassOK(code) && vsOnlyRootFailed(judged, p.Dest, summary):
-			q.State, q.Error, q.FailedFiles = "done", "", nil
+			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError = "done", "", nil, nil, ""
 			q.Note = vsRootNote
 		case !vsPassOK(code) && covered && vsOnlyInUse(judged):
-			q.State, q.Error, q.FailedFiles = "done", "", nil
+			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError = "done", "", nil, nil, ""
 			q.Note = vsSnapNote(snap)
 		case vsPassOK(code) && snapTried && snap.Err == nil && len(snap.Failed) > 0:
 			q.State = "failed"
