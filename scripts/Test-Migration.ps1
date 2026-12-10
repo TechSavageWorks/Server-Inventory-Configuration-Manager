@@ -109,6 +109,19 @@ $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-occupied-overwrite'
 Assert ($sync.code -eq 0 -and $sync.result.shares[0].status -eq 'succeeded') 'Mirror copy to explicitly approved occupied destination succeeds'
 Assert (-not (Test-Path -LiteralPath (Join-Path $occupied 'keep.txt')) -and (Test-Path -LiteralPath (Join-Path $occupied 'Budget.txt'))) 'Approved mirror removes destination-only files and copies source files'
 
+# --- Negative controls: a junction or an alias spelling never reaches a protected folder ---
+$junction = Join-Path $root 'Link'
+New-Item -ItemType Junction -Path $junction -Target $env:windir | Out-Null
+Write-Plan $plan (Join-Path $junction 'Temp\SICM') $false $false $true
+$check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck-junction'
+Assert ($check.code -eq 0 -and -not $check.result.shares[0].ok -and ($check.result.shares[0].problems -join ' ') -match 'junction or link') 'Check refuses a new folder reached through a junction'
+$sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-junction'
+Assert ($sync.code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $env:windir 'Temp\SICM'))) 'Copy refuses a junction into the Windows folder and writes nothing there'
+[IO.Directory]::Delete($junction)
+Write-Plan $plan ($env:windir.Substring(0, 3) + 'Windows.\Temp\SICM') $false $false $true
+$check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck-alias'
+Assert ($check.code -eq 0 -and -not $check.result.shares[0].ok -and ($check.result.shares[0].problems -join ' ') -match 'plain form|protects') 'Check refuses a trailing-dot spelling of the Windows folder'
+
 # --- Check, copy, change, copy again -----------------------------------------
 Write-Plan $plan $newFolder $false $false
 $check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck'

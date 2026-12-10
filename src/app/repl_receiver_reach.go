@@ -82,7 +82,7 @@ func (a *replAgent) reachReceiver(ctx context.Context, job *replJob, link replRe
 		reason = " (" + tries[0].Error + ")"
 	}
 	a.mu.Lock()
-	if strings.EqualFold(job.spec.Receiver.Address, link.Address) && job.spec.Receiver.Thumbprint == link.Thumbprint {
+	if job != nil && strings.EqualFold(job.spec.Receiver.Address, link.Address) && job.spec.Receiver.Thumbprint == link.Thumbprint {
 		job.spec.Receiver.Address, job.spec.Receiver.Alternates = address, others
 		a.saveLocked()
 	}

@@ -40,6 +40,14 @@ type vmTransfer struct {
 	Verifying        bool  `json:"verifying,omitempty"`
 	VerifyBytes      int64 `json:"verifyBytes,omitempty"`
 	VerifyTotalBytes int64 `json:"verifyTotalBytes,omitempty"`
+	// A receiver's copy: FileSize is the copy file's size on this
+	// computer, Held the data its record holds (chunks that are neither
+	// empty nor not yet copied) and Covered how many chunks the record has
+	// a value for, so the job's disk row can say how much of the old
+	// disk is really in the copy (rule 212).
+	FileSize int64 `json:"fileSize,omitempty"`
+	Held     int64 `json:"held,omitempty"`
+	Covered  int   `json:"covered,omitempty"`
 	// Computed when listed.
 	Percent    float64 `json:"percent"`
 	Rate       float64 `json:"bytesPerSecond"`

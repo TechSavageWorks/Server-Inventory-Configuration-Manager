@@ -289,9 +289,10 @@ func hvRebuildMoved(names []string, powered map[string]bool, cutOver map[string]
 
 // vmMigratedOriginal is a VM's name before the MIGRATED prefix (rule 62).
 func vmMigratedOriginal(name string) string {
-	const prefix = "MIGRATED - DO NOT POWER ON - "
-	if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-		return name[len(prefix):]
+	for _, prefix := range []string{vmMigratedPrefix, proxmoxMigratedPrefix} {
+		if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+			return name[len(prefix):]
+		}
 	}
 	return name
 }

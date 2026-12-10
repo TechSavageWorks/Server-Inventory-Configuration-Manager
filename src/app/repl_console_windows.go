@@ -2,33 +2,44 @@
 
 package main
 
-// The replication console pairs with agents set up locally, then creates,
-// watches and controls their jobs. Remote installation is refused because
-// remote service creation can trigger endpoint protection.
+// The Replication tab's handlers: the central console that installs agents
+// on many servers at once, adds agents installed by hand, and creates,
+// watches and controls their replication jobs.
+//
+// Push install (AGENTS rule 123) uses only PowerShell remoting: WinRM with
+// Kerberos by DNS name runs Install-ReplicationAgent.ps1, which sends this
+// executable inside the session, checks its SHA-256 and signature on the
+// server and runs the agent's own local setup there, which prints the new
+// key and certificate thumbprint the console pins. No administrative
+// share, remote service manager, WMI process start or scheduled task is
+// used. The account is used for that push only and is never saved or
+// logged. Linux servers are reached over SSH (repl_ssh.go).
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc/mgr"
 )
 
 var (
 	replMpr                   = windows.NewLazySystemDLL("mpr.dll")
 	replWNetAddConnection2    = replMpr.NewProc("WNetAddConnection2W")
 	replWNetCancelConnection2 = replMpr.NewProc("WNetCancelConnection2W")
-	replNetapi                = windows.NewLazySystemDLL("netapi32.dll")
-	replNetShareGetInfo       = replNetapi.NewProc("NetShareGetInfo")
 	replHostPattern           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 )
 
@@ -48,6 +59,10 @@ type replRuntime struct {
 	serial    int
 	cancel    context.CancelFunc
 	refreshed time.Time
+	// update is what automatic agent updates did this run.
+	update replAgentUpdateState
+	// monitor is failover monitoring of the jobs (repl_monitor.go).
+	monitor *rmStore
 }
 
 type replPushResult struct {
@@ -113,6 +128,8 @@ func (a *application) replPoll() {
 		console.Refresh(ctx)
 		cancel()
 		a.replKeepLocalReceiver(console)
+		a.replAutoUpdateAgents(console)
+		a.rmTick(console)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
 		a.mu.Unlock()
@@ -199,67 +216,126 @@ func replConnectIPCShared(host, user, password string) (func(), error) {
 	}, nil
 }
 
-// replSystemDrive asks the server where ADMIN$ points (its Windows folder)
-// and returns that drive's letter.
-func replSystemDrive(host string) (string, error) {
-	server, _ := windows.UTF16PtrFromString(`\\` + host)
-	share, _ := windows.UTF16PtrFromString("ADMIN$")
-	var buffer *byte
-	result, _, _ := replNetShareGetInfo.Call(uintptr(unsafe.Pointer(server)), uintptr(unsafe.Pointer(share)), 2, uintptr(unsafe.Pointer(&buffer)))
-	if result != 0 {
-		return "", fmt.Errorf("the administrative share of %s could not be read (%w); check that you are an administrator there and that File and Printer Sharing is allowed", host, windows.Errno(result))
+// replAgentScript runs Install-ReplicationAgent.ps1 for one server and
+// returns its @@AGENT@@ answer. Other lines go to log; the answer line
+// carries the agent key, so it is never logged.
+func (a *application) replAgentScript(ctx context.Context, mode, host, user, password string, port int, log func(string), extra ...string) (replAgentScriptReply, error) {
+	var reply replAgentScriptReply
+	directory, runner, err := a.prepareRestoreEngineNamed("Agent-Setup-", replAgentScriptName)
+	if err != nil {
+		return reply, err
 	}
-	defer windows.NetApiBufferFree(buffer)
-	type shareInfo2 struct {
-		Name        *uint16
-		Type        uint32
-		Remark      *uint16
-		Permissions uint32
-		MaxUses     uint32
-		CurrentUses uint32
-		Path        *uint16
-		Password    *uint16
+	defer os.RemoveAll(directory)
+	arguments := replAgentScriptArguments(runner, mode, kerberosName(host), port, replAgentFolderName, replAgentExeName)
+	arguments = append(arguments, extra...)
+	if mode == "Install" || mode == "Receiver" {
+		self, err := os.Executable()
+		if err != nil {
+			return reply, err
+		}
+		// An agent already installed at this version or newer is only
+		// paired (rule 202).
+		arguments = append(arguments, "-AgentPath", self, "-AppVersion", appVersion)
 	}
-	info := (*shareInfo2)(unsafe.Pointer(buffer))
-	path := windows.UTF16PtrToString(info.Path)
-	if len(path) < 2 || path[1] != ':' {
-		return "", fmt.Errorf("the Windows folder of %s is %q, not on a drive", host, path)
+	input, _ := json.Marshal(map[string]string{"user": user, "password": password})
+	input = append(input, '\n')
+	defer func() {
+		for i := range input {
+			input[i] = 0
+		}
+	}()
+	command := exec.CommandContext(ctx, a.powerShellPath, arguments...)
+	command.Stdin = bytes.NewReader(input)
+	var answer string
+	runErr := a.runEngineProcess(command, func(line string) {
+		if rest, ok := strings.CutPrefix(line, replAgentAnswerPrefix); ok {
+			answer = rest
+			return
+		}
+		if strings.TrimSpace(line) != "" {
+			log(line)
+		}
+	}, func(*exec.Cmd) {})
+	if answer == "" {
+		if runErr != nil {
+			return reply, fmt.Errorf("the setup on %s did not finish: %v", host, runErr)
+		}
+		return reply, errors.New("the setup on " + host + " returned nothing")
 	}
-	return strings.ToUpper(path[:1]), nil
+	reply, err = replParseAgentAnswer(answer)
+	answer = ""
+	return reply, err
 }
 
-// replUninstallOne removes the agent from one server.
-func replUninstallOne(host, user, password string) error {
-	disconnect, err := replConnectIPC(host, user, password)
+// replPushOne installs or updates the agent on one server through
+// PowerShell remoting (Install-ReplicationAgent.ps1), then pairs it.
+func (a *application) replPushOne(ctx context.Context, host, user, password string, port int, log func(string)) error {
+	return a.replPushOneMode(ctx, "Install", host, user, password, port, log)
+}
+
+// replPushOneMode runs the push in one mode: Install installs, updates or
+// pairs; Pair only gives a running agent a new key and never restarts it.
+func (a *application) replPushOneMode(ctx context.Context, mode, host, user, password string, port int, log func(string)) error {
+	reply, err := a.replAgentScript(ctx, mode, host, user, password, port, log)
 	if err != nil {
 		return err
 	}
-	defer disconnect()
-	drive, err := replSystemDrive(host)
-	if err != nil {
-		return err
+	_, err = a.replRegister(ctx, replRegisterHost(reply, host), replRegisterPort(reply, port), reply.Thumbprint, reply.Key, log)
+	reply.Key = ""
+	return err
+}
+
+// replRegister adds a newly installed agent to the console, waiting for it
+// to answer.
+func (a *application) replRegister(ctx context.Context, host string, port int, thumbprint, key string, log func(string)) (*replAgentRecord, error) {
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return nil, errors.New("the console's records could not be opened")
 	}
-	unc := `\\` + host + `\` + drive + `$`
-	dataDir := filepath.Join(unc, "ProgramData", replAgentFolderName)
-	manager, err := mgr.ConnectRemote(host)
-	if err != nil {
-		return fmt.Errorf("the service manager of %s could not be reached: %w", host, err)
-	}
-	err = replRemoveService(manager, dataDir)
-	manager.Disconnect()
-	if err != nil {
-		return err
-	}
-	programDir := filepath.Join(unc, "Program Files", replAgentFolderName)
-	for attempt := 0; attempt < 10; attempt++ {
-		os.RemoveAll(dataDir)
-		os.RemoveAll(programDir)
-		if _, err := os.Stat(programDir); os.IsNotExist(err) {
-			return nil
+	var last error
+	for attempt := 0; attempt < 15; attempt++ {
+		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		record, err := console.Add(callCtx, net.JoinHostPort(host, strconv.Itoa(port)), thumbprint, key, true)
+		cancel()
+		if err == nil {
+			log(fmt.Sprintf("%s: the agent is installed and answering.", host))
+			return record, nil
 		}
-		time.Sleep(2 * time.Second)
+		last = err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		time.Sleep(4 * time.Second)
 	}
-	return errors.New("the agent service was removed, but its program folder is still in use; delete " + programDir + " later")
+	return nil, fmt.Errorf("the agent is installed but does not answer on port %d (%v); check that the port is open between this computer and %s", port, last, host)
+}
+
+// replPushLinux installs the agent on a Linux server over SSH.
+func (a *application) replPushLinux(ctx context.Context, target replSSHTarget, agent []byte, missing error, port int, log func(string)) error {
+	key, thumbprint, port, err := replSSHInstallAgent(ctx, target, agent, missing, appVersion, port, log)
+	if err != nil {
+		return err
+	}
+	record, err := a.replRegister(ctx, target.Host, port, thumbprint, key, log)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console != nil {
+		console.SetSSH(record.ID, target.Port, target.HostKey)
+	}
+	return nil
+}
+
+// replUninstallOne removes the agent from one server through PowerShell
+// remoting: the server runs the agent's own --agent-uninstall.
+func (a *application) replUninstallOne(ctx context.Context, host, user, password string) error {
+	_, err := a.replAgentScript(ctx, "Uninstall", host, user, password, replAgentPort, func(string) {})
+	return err
 }
 
 func replSplitHosts(text string) ([]string, error) {
@@ -301,11 +377,23 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if !a.requireAuthorization(response, request) {
 		return
 	}
+	// The account the drive copies hold, name only: Pair again and Update
+	// agent use it (never the password).
+	heldAgent, heldUser, _, heldSource := a.vsHeldInfo()
 	a.mu.Lock()
 	console := a.replConsoleLocked()
-	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked()}
+	state := map[string]any{"ok": true, "pushing": a.repl.pushing, "pushLog": append([]string(nil), a.repl.pushLog...), "pushResults": a.repl.pushDone, "serial": a.repl.serial, "isAdministrator": isAdministrator(), "error": a.repl.loadErr, "defaultPort": replAgentPort, "local": a.replLocalStateLocked(), "agentUpdates": a.repl.update}
 	if !a.repl.refreshed.IsZero() {
 		state["refreshed"] = a.repl.refreshed.UTC()
+	}
+	if heldUser != "" {
+		state["heldAccount"] = map[string]string{"agent": heldAgent, "user": heldUser, "source": heldSource}
+	}
+	if driveAgent, driveUser, driveSource := a.vsDriveAccount(); driveUser != "" {
+		state["driveAccount"] = map[string]string{"agent": driveAgent, "user": driveUser, "source": driveSource}
+	}
+	if remembered := replRememberedPushAccounts(a.vcRememberStore()); len(remembered) > 0 {
+		state["rememberedAccounts"] = remembered
 	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
@@ -313,6 +401,10 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		rows, summary = console.Rows()
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	state["monitors"] = a.rmViews(rows)
+	if task := replSeedSnapshot(); task != nil {
+		state["seed"] = task
+	}
 	writeJSON(response, http.StatusOK, state)
 }
 
@@ -353,13 +445,296 @@ func (a *application) replConsoleFor(response http.ResponseWriter) *replConsole 
 	return console
 }
 
-// Keep the former endpoint as an explicit refusal for old pages and clients.
-// Do not read credentials, open a connection or copy a program for this call.
 func (a *application) handleReplPush(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
 	}
-	a.replFail(response, http.StatusForbidden, replRemoteInstallDisabled)
+	var input struct {
+		Hosts    string `json:"hosts"`
+		User     string `json:"user"`
+		Password string `json:"password"`
+		Port     int    `json:"port"`
+		// Linux servers are reached over SSH.
+		Platform string            `json:"platform"`
+		SSHPort  int               `json:"sshPort"`
+		HostKeys map[string]string `json:"hostKeys"`
+		// Now updates an agent even while one of its jobs copies; the
+		// round then resumes from where the receiver saved it.
+		Now bool `json:"now"`
+		// Remember turns on Remember sign-ins (rule 25) once authentication
+		// succeeds, so the password is sealed and an update never asks again.
+		Remember bool `json:"remember"`
+		// Held pushes with the domain account already held in memory for
+		// the server's drive copies even when this computer uses a domain
+		// sign-in or the drive plan is not bound to an agent ID yet.
+		Held bool `json:"held"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	hosts, err := replSplitHosts(input.Hosts)
+	if err != nil {
+		a.replFail(response, http.StatusBadRequest, "The servers were not accepted: "+err.Error()+".")
+		return
+	}
+	port := input.Port
+	if port == 0 {
+		port = replAgentPort
+	}
+	if port < 1024 || port > 65535 {
+		a.replFail(response, http.StatusBadRequest, "Choose an agent port from 1024 to 65535.")
+		return
+	}
+	user, password := strings.TrimSpace(input.User), input.Password
+	linux := input.Platform == "linux"
+	var linuxAgent []byte
+	var linuxMissing error
+	sshPort := input.SSHPort
+	if linux {
+		if user == "" || password == "" {
+			a.replFail(response, http.StatusBadRequest, "Type the Linux account (root, or an account that may use sudo) and its password.")
+			return
+		}
+		if sshPort == 0 {
+			sshPort = 22
+		}
+		if sshPort < 1 || sshPort > 65535 {
+			a.replFail(response, http.StatusBadRequest, "Choose an SSH port from 1 to 65535.")
+			return
+		}
+		self, err := os.Executable()
+		if err == nil {
+			linuxAgent, err = replLoadLinuxAgent(filepath.Join(filepath.Dir(self), replLinuxAgentName))
+		}
+		if err != nil {
+			// Without the installer a current agent can still be paired;
+			// the push says so for a server that needs the install.
+			linuxAgent, linuxMissing = nil, err
+		}
+	} else if user != "" && password == "" {
+		a.replFail(response, http.StatusBadRequest, "Type the account's password, or leave the account blank to use your own sign-in.")
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	// Restarting an agent ends the round it copies, so a Windows agent
+	// whose job copies now is updated once that round ends (James,
+	// 2026-12-09), unless the request asks for now.
+	// When Held is asked for, or on a local sign-in (a workgroup target
+	// running the console), a server whose drive copies hold its domain
+	// account is reached with that account, so Pair again and Update agent
+	// ask for nothing (James, 2026-12-09).
+	type replHostMeta struct {
+		id       string
+		computer string
+	}
+	hostMeta := map[string]replHostMeta{}
+	var rows []replAgentRow
+	if !linux {
+		rows, _ = console.Rows()
+		for _, host := range hosts {
+			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok {
+				hostMeta[host] = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+			}
+		}
+	}
+	accounts := map[string][2]string{}
+	remKeys := map[string]string{}
+	if !linux && user == "" && (input.Held || replSignInIsLocal(os.Getenv("USERDOMAIN"), os.Getenv("COMPUTERNAME"))) {
+		if heldAgent, heldUser, heldPassword, heldSource := a.vsHeldInfo(); heldUser != "" {
+			for _, host := range hosts {
+				meta := hostMeta[host]
+				if vsHeldMatch(heldAgent, heldUser, heldSource, host, meta.id, meta.computer) {
+					accounts[host] = [2]string{heldUser, heldPassword}
+				}
+			}
+		}
+		store := a.vcRememberStore()
+		computer := os.Getenv("COMPUTERNAME")
+		for _, host := range hosts {
+			if _, ok := accounts[host]; ok {
+				continue
+			}
+			meta := hostMeta[host]
+			if ru, rp, rk, ok := replFindRememberedPushAccount(store, host, meta.computer, computer); ok {
+				accounts[host] = [2]string{ru, rp}
+				remKeys[host] = rk
+			}
+		}
+	}
+	if !linux && input.Held && user == "" && len(accounts) != len(hosts) {
+		a.replFail(response, http.StatusBadRequest, "The saved account password is no longer held for this server. Type the account and password again.")
+		return
+	}
+	accountFor := func(host string) (string, string) {
+		if held, ok := accounts[host]; ok {
+			return held[0], held[1]
+		}
+		return user, password
+	}
+	// An agent that refuses this console's key is paired again without
+	// being installed or updated (Mode Pair), so its running round carries
+	// on (James, 2026-12-09: Pair again on a 3.5.43 agent would have
+	// updated it and ended C:'s round at 41%).
+	modes := map[string]string{}
+	if !linux {
+		for _, host := range hosts {
+			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok && replAgentKeyRefused(row) {
+				modes[host] = "Pair"
+			}
+		}
+	}
+	deferred := []string{}
+	if !linux && !input.Now {
+		keep := hosts[:0]
+		a.mu.Lock()
+		for _, host := range hosts {
+			row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost)
+			if !ok || !replAgentCopying(row) || modes[host] == "Pair" {
+				keep = append(keep, host)
+				continue
+			}
+			if a.repl.update.Waiting == nil {
+				a.repl.update.Waiting = map[string]replDeferredUpdate{}
+			}
+			hu, hp := accountFor(host)
+			meta := hostMeta[host]
+			a.repl.update.Waiting[row.ID] = replDeferredUpdate{
+				Host:          host,
+				User:          hu,
+				Password:      hp,
+				Port:          port,
+				Remember:      input.Remember && hu == user && user != "" && password != "",
+				Typed:         user != "" && hu == user,
+				AgentComputer: meta.computer,
+				At:            time.Now().UTC(),
+			}
+			deferred = append(deferred, host)
+		}
+		if len(deferred) > 0 {
+			a.repl.serial++
+		}
+		a.mu.Unlock()
+		hosts = keep
+		for _, host := range deferred {
+			a.replLog(host + ": a job of this agent is copying now, so its update waits until that round ends and then runs by itself.")
+		}
+		if len(hosts) == 0 {
+			writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "deferred": deferred})
+			return
+		}
+	}
+	if !a.beginCriticalOperation() {
+		a.replFail(response, http.StatusConflict, "An update is being installed.")
+		return
+	}
+	a.mu.Lock()
+	if a.repl.pushing || a.closing {
+		a.mu.Unlock()
+		a.endCriticalOperation()
+		a.replFail(response, http.StatusConflict, "Agents are already being installed.")
+		return
+	}
+	if a.repl.update.Errors == nil {
+		a.repl.update.Errors = map[string]string{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.pushLog = true, cancel, nil, nil
+	if len(hosts) > 0 {
+		a.repl.update.Running = hostMeta[hosts[0]].id
+	}
+	a.repl.serial++
+	a.mu.Unlock()
+	a.replLog(fmt.Sprintf("Installing the agent on %s.", vmPlural(len(hosts), "server", "servers")))
+	go func() {
+		defer a.endCriticalOperation()
+		defer cancel()
+		results := []replPushResult{}
+		rememberLogged := false
+		computer := os.Getenv("COMPUTERNAME")
+		for _, host := range hosts {
+			if ctx.Err() != nil {
+				results = append(results, replPushResult{Host: host, Error: "Stopped before this server."})
+				continue
+			}
+			meta := hostMeta[host]
+			if meta.id != "" {
+				a.mu.Lock()
+				a.repl.update.Running = meta.id
+				a.repl.serial++
+				a.mu.Unlock()
+			}
+			var err error
+			if linux {
+				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
+			} else {
+				hu, hp := accountFor(host)
+				if _, held := accounts[host]; held {
+					if remKeys[host] != "" {
+						a.replLog(host + ": using remembered account " + hu + ".")
+					} else {
+						a.replLog(host + ": using " + hu + ", the account its drive copies use.")
+					}
+				}
+				mode := "Install"
+				if modes[host] == "Pair" {
+					mode = "Pair"
+					a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
+				}
+				err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
+				if err == nil {
+					if meta.id == "" || meta.computer == "" {
+						rowsAfter, _ := console.Rows()
+						if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
+							meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+						}
+					}
+					if hu == user && user != "" && password != "" {
+						store := a.vcRememberStore()
+						if input.Remember && store.SetEnabled(true) == nil && !rememberLogged {
+							rememberLogged = true
+							a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
+						}
+						if store.Enabled() {
+							replRememberPushAccount(store, host, hu, hp, computer, time.Now())
+						}
+					}
+					if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {
+						a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+					}
+				} else if rk := remKeys[host]; rk != "" && replPushAuthRefused(err) {
+					_ = a.vcRememberStore().Forget(rk, "The remembered account "+hu+" for "+host+" was refused, so it was forgotten. Type the account again.")
+				}
+			}
+			if meta.id != "" {
+				a.mu.Lock()
+				if err != nil {
+					a.repl.update.Errors[meta.id] = err.Error()
+				} else {
+					delete(a.repl.update.Errors, meta.id)
+				}
+				a.mu.Unlock()
+			}
+			result := replPushResult{Host: host, OK: err == nil}
+			if err != nil {
+				result.Error = err.Error()
+				var untrusted *replUntrustedHostKey
+				if errors.As(err, &untrusted) {
+					result.HostKey, result.Changed = untrusted.Fingerprint, untrusted.Changed
+				}
+				a.replLog(host + ": " + err.Error())
+			}
+			results = append(results, result)
+		}
+		a.mu.Lock()
+		a.repl.pushing, a.repl.cancel, a.repl.pushDone, a.repl.update.Running = false, nil, results, ""
+		a.repl.serial++
+		a.mu.Unlock()
+		a.replLog("Finished installing agents.")
+	}()
+	writeJSON(response, http.StatusAccepted, map[string]any{"ok": true, "deferred": deferred})
 }
 
 func (a *application) handleReplAgent(response http.ResponseWriter, request *http.Request) {
@@ -420,7 +795,7 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 			}
 			err = replSSHUninstallAgent(ctx, replSSHTarget{Host: host, Port: record.SSHPort, User: strings.TrimSpace(input.User), Password: input.Password, HostKey: hostKey})
 		} else {
-			err = replUninstallOne(host, strings.TrimSpace(input.User), input.Password)
+			err = a.replUninstallOne(ctx, host, strings.TrimSpace(input.User), input.Password)
 		}
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The agent was not removed from "+host+": "+err.Error())
@@ -528,12 +903,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 				a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 				return
 			}
+			link.Then = input.Spec.Receiver.Then // a hop from this computer's receiver
 			input.Spec.Receiver = link
 		}
 		view, err := client.SaveJob(ctx, *input.Spec)
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 			return
+		}
+		if input.Spec.FilesOnly {
+			// Every drive now goes as files: the virtual disk copy of the
+			// system drive is no longer needed (rule 226).
+			go a.vsReclaimSystemCopy(input.Spec.ID)
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": view})
 	case "log":
@@ -563,6 +944,18 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		if (input.Action != "schedule" || input.At != nil) && !strings.EqualFold(strings.TrimSpace(input.Typed), name) {
 			a.replFail(response, http.StatusBadRequest, "Type the job's name, "+name+", to confirm.")
 			return
+		}
+		if input.Action == "cutover" {
+			// A live target move: the whole cutover runs on this computer
+			// (livecut_windows.go), the job's final round first.
+			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan); err != nil {
+					a.replFail(response, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
+				return
+			}
 		}
 		if input.Action == "schedule" {
 			err = client.Schedule(ctx, input.ID, input.At)

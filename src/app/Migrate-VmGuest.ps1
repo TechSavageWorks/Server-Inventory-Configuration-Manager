@@ -62,7 +62,7 @@ machine being moved.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup', 'RoleCheck', 'SqlMemory', 'SqlMemoryRestart')]
+    [ValidateSet('Capture', 'Status', 'ApplyNetwork', 'UndoNetwork', 'RemoveGhostNics', 'RemoveVmwareTools', 'OnlineDisks', 'SaveBitLocker', 'Activate', 'AutoFixup', 'RoleCheck', 'ReplicaCheck', 'SqlMemory', 'SqlMemoryRestart')]
     [string]$Mode,
     [Parameter(Mandatory = $true)][string]$WorkPath,
     [Parameter(Mandatory = $true)][string]$ResultPath,
@@ -1231,6 +1231,47 @@ function Get-WorkAccountStep {
     return [pscustomobject]@{ Status = 'warning'; Message = ('This computer is ' + $kind + ', but its device keys were in the old virtual TPM, so Entra ID accounts and PINs cannot sign in (' + ($problems -join ', ') + '). ' + $fix + ' Then delete the old device entry in the Entra admin center.') }
 }
 
+# The source computer's own static IP settings, read from this Windows'
+# registry for the network adapters it had before the move: they are not
+# present on this hardware, so Windows starts the new adapters with DHCP.
+# Used when the copy was switched to on a running target (Switch-ToCopy),
+# where nothing recorded the source's settings beforehand. Only read.
+function New-GhostCapture {
+    $netClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
+    $tcpip = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
+    $ghosts = @{}
+    foreach ($g in @(Get-GhostAdapters)) { $ghosts[([string]$g.InstanceId).ToUpperInvariant()] = $g }
+    $adapters = @()
+    foreach ($key in @(Get-ChildItem -LiteralPath $netClass -ErrorAction SilentlyContinue)) {
+        $conn = Join-Path $key.PSPath 'Connection'
+        $pnp = [string](Get-RegistryValue $conn 'PnPInstanceId')
+        if (-not $pnp -or -not $ghosts.ContainsKey($pnp.ToUpperInvariant())) { continue }
+        $guid = $key.PSChildName
+        $ifKey = Join-Path $tcpip $guid
+        if (-not (Test-Path -LiteralPath $ifKey)) { continue }
+        if ([int](Get-RegistryValue $ifKey 'EnableDHCP') -ne 0) { continue }
+        $ips = @(@(Get-RegistryValue $ifKey 'IPAddress') | Where-Object { $_ -and $_ -ne '0.0.0.0' })
+        $masks = @(Get-RegistryValue $ifKey 'SubnetMask')
+        if ($ips.Count -eq 0) { continue }
+        $addresses = @()
+        for ($i = 0; $i -lt $ips.Count; $i++) {
+            $prefix = 0
+            if ($i -lt $masks.Count) { foreach ($octet in ([string]$masks[$i]).Split('.')) { $prefix += ([Convert]::ToString([int]$octet, 2) -replace '0', '').Length } }
+            $addresses += [pscustomobject]@{ Address = [string]$ips[$i]; PrefixLength = $prefix; Family = 'IPv4'; Origin = 'Manual' }
+        }
+        $gateways = @(@(Get-RegistryValue $ifKey 'DefaultGateway') | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ NextHop = [string]$_; Metric = 0; Family = 'IPv4' } })
+        $dns = @(([string](Get-RegistryValue $ifKey 'NameServer')) -split '[,\s]+' | Where-Object { $_ })
+        $adapters += [pscustomobject]@{
+            Name = [string](Get-RegistryValue $conn 'Name'); Description = [string]$ghosts[$pnp.ToUpperInvariant()].Description; MacAddress = ''
+            InterfaceIndex = 0; Status = 'NotPresent'; Dhcp = $false; Static = $true; Addresses = $addresses; Gateways = $gateways; DnsServers = $dns
+            DnsSuffix = [string](Get-RegistryValue $ifKey 'Domain'); RegisterInDns = $true; UseSuffixInDns = $false
+            WinsPrimary = ''; WinsSecondary = ''; NetbiosOption = 0; VlanId = ''; JumboPacket = ''
+        }
+    }
+    Write-GuestLog ('Read the static IP settings of ' + $adapters.Count + ' adapter(s) the source computer had.')
+    return [pscustomobject]@{ Schema = 1; EngineVersion = $script:EngineVersion; Source = 'Source registry'; CapturedAt = (Get-Date).ToString('o'); State = [pscustomobject]@{ Platform = [pscustomobject]@{ Name = 'Source' }; Adapters = $adapters } }
+}
+
 function Invoke-AutoFixup {
     $platform = Get-Platform
     if ($platform.Name -eq 'VMware') { throw 'This computer still runs on VMware. The automatic fix-up runs only on the new VM after the cutover.' }
@@ -1244,6 +1285,15 @@ function Invoke-AutoFixup {
     $oldPlatform = 'VMware'
     $ghostPattern = 'vmxnet|VMware|E1000|82574L|PRO/1000'
     if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Hyper-V') { $oldPlatform = 'Hyper-V'; $ghostPattern = 'Hyper-V Network Adapter|21140-Based PCI Fast Ethernet' }
+    # 'Other': the copy of a physical or other computer, switched to on a
+    # running target. Every adapter the source had is hidden here, and its
+    # static settings are read from this Windows before they are removed.
+    if ($plan -and $plan.auto -and [string]$plan.auto.oldPlatform -eq 'Other') {
+        $oldPlatform = 'source computer'; $ghostPattern = '.'
+        if (-not (Get-Capture)) {
+            try { Write-JsonFile (Join-Path $WorkPath $script:CaptureName) (New-GhostCapture) } catch { Write-GuestLog ('The source computer''s IP settings could not be read: ' + $_.Exception.Message) 'WARN' }
+        }
+    }
     $steps = New-Object System.Collections.ArrayList
     $step = { param($Name, $Status, $Message) [void]$steps.Add([pscustomobject]@{ Step = $Name; Status = $Status; Message = $Message }); Write-GuestLog ($Name + ': ' + $Message) $(if ($Status -eq 'failed') { 'ERROR' } elseif ($Status -eq 'warning') { 'WARN' } else { 'INFO' }) }
     $restart = $false
@@ -1799,6 +1849,93 @@ function Invoke-RoleCheck {
     return $result
 }
 
+# Invoke-ReplicaCheck reads, inside an isolated test VM of a replica, what a
+# scheduled replica check judges (AGENTS rule 216): automatic services not
+# running, the services the operator listed, a domain controller's services
+# and shares, pings to the addresses listed, and the operator's own check
+# script. It changes nothing.
+function Invoke-ReplicaCheck {
+    $plan = $null
+    if ($PlanPath -and (Test-Path -LiteralPath $PlanPath)) { $plan = Read-JsonFile $PlanPath }
+    $os = Get-WmiObject -Class Win32_OperatingSystem
+    $uptime = 0
+    try { $uptime = [int]((Get-Date) - $os.ConvertToDateTime($os.LastBootUpTime)).TotalMinutes } catch { }
+    $services = @(Get-WmiObject -Class Win32_Service -ErrorAction SilentlyContinue)
+    $stopped = @()
+    foreach ($svc in $services) {
+        if ([string]$svc.StartMode -eq 'Auto' -and [string]$svc.State -ne 'Running') {
+            $stopped += [pscustomobject]@{ name = [string]$svc.Name; display = [string]$svc.DisplayName; state = [string]$svc.State; startMode = [string]$svc.StartMode; found = $true }
+        }
+    }
+    $requested = @()
+    if ($plan) {
+        foreach ($asked in @($plan.services)) {
+            if (-not $asked) { continue }
+            $hit = $null
+            foreach ($svc in $services) {
+                if ([string]$svc.Name -ieq [string]$asked -or [string]$svc.DisplayName -ieq [string]$asked) { $hit = $svc; break }
+            }
+            if ($hit) {
+                $requested += [pscustomobject]@{ name = [string]$hit.Name; display = [string]$hit.DisplayName; state = [string]$hit.State; startMode = [string]$hit.StartMode; found = $true; asked = [string]$asked }
+            } else {
+                $requested += [pscustomobject]@{ name = [string]$asked; found = $false; asked = [string]$asked }
+            }
+        }
+    }
+    $dc = $null
+    if ($plan -and $plan.dc) {
+        $dcServices = @()
+        foreach ($name in @('NTDS', 'Netlogon', 'Kdc', 'DNS', 'DFSR')) {
+            $hit = $null
+            foreach ($svc in $services) { if ([string]$svc.Name -ieq $name) { $hit = $svc; break } }
+            if ($hit) { $dcServices += [pscustomobject]@{ name = $name; state = [string]$hit.State; found = $true } }
+            elseif ($name -ne 'DFSR' -and $name -ne 'DNS') { $dcServices += [pscustomobject]@{ name = $name; state = 'Not installed'; found = $false } }
+        }
+        $shares = @()
+        try { $shares = @(Get-WmiObject -Class Win32_Share -ErrorAction Stop | ForEach-Object { [string]$_.Name }) } catch { }
+        $dc = [pscustomobject]@{ services = $dcServices; sysvol = ($shares -contains 'SYSVOL'); netlogon = ($shares -contains 'NETLOGON') }
+    }
+    $pings = @()
+    if ($plan) {
+        foreach ($target in @($plan.ping)) {
+            if (-not $target) { continue }
+            $entry = [pscustomobject]@{ target = [string]$target; ok = $false; ms = 0; error = '' }
+            try {
+                $reply = @(Test-Connection -ComputerName ([string]$target) -Count 2 -ErrorAction Stop)
+                if ($reply.Count -gt 0) { $entry.ok = $true; $entry.ms = [int]($reply | Measure-Object -Property ResponseTime -Average).Average }
+            } catch { $entry.error = [string]$_.Exception.Message }
+            $pings += $entry
+        }
+    }
+    $scriptResult = $null
+    if ($plan -and $plan.script) {
+        $scriptResult = [pscustomobject]@{ ran = $false; failed = $false; warn = ''; output = ''; error = '' }
+        try {
+            $block = [scriptblock]::Create([string]$plan.script)
+            $scriptResult.ran = $true
+            $lines = @()
+            $values = @(& $block 2>&1)
+            foreach ($value in $values) {
+                if ($value -is [System.Management.Automation.ErrorRecord]) { $scriptResult.failed = $true; $scriptResult.error = [string]$value.Exception.Message; $lines += ('Error: ' + [string]$value); continue }
+                if ($value -is [bool] -and -not $value) { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = 'The script returned $false.' } }
+                $text = [string]$value
+                if ($text -match '^\s*FAIL\b') { $scriptResult.failed = $true; if (-not $scriptResult.error) { $scriptResult.error = $text.Trim() } }
+                elseif ($text -match '^\s*WARN\b' -and -not $scriptResult.warn) { $scriptResult.warn = $text.Trim() }
+                $lines += $text
+            }
+            $out = ($lines -join "`r`n")
+            if ($out.Length -gt 4000) { $out = $out.Substring(0, 4000) }
+            $scriptResult.output = $out
+        } catch {
+            $scriptResult.ran = $true
+            $scriptResult.failed = $true
+            $scriptResult.error = [string]$_.Exception.Message
+        }
+    }
+    Write-GuestLog ('Replica check read on ' + $env:COMPUTERNAME + '.')
+    return [pscustomobject]@{ computer = $env:COMPUTERNAME; uptimeMinutes = $uptime; stopped = $stopped; requested = $requested; dc = $dc; pings = $pings; script = $scriptResult }
+}
+
 $exitCode = 0
 $result = $null
 try {
@@ -1817,6 +1954,7 @@ try {
         'Activate' { $result = Invoke-Activate }
         'AutoFixup' { $result = Invoke-AutoFixup }
         'RoleCheck' { $result = Invoke-RoleCheck }
+        'ReplicaCheck' { $result = Invoke-ReplicaCheck }
         'SqlMemory' { $result = Invoke-SqlMemory }
         'SqlMemoryRestart' { $result = Invoke-SqlMemoryRestart }
     }
