@@ -61,17 +61,19 @@ func (h *cxPlanHooks) BeforeCutover(ctx context.Context, plan *mbPlan, vm *mbVM,
 // cxStart records a VM's actions as its cutover begins.
 func (a *application) cxStart(plan *mbPlan, m vmMachine, inPre bool) {
 	s := plan.Settings.CutoverActions
-	actions := s.cxFor(m.ID)
-	own := cxVM{VMID: m.ID, Name: m.Name}
-	if actions != nil {
-		own = *actions
+	own, reip := cxResolve(s, m)
+	if reip.From == "rule" {
+		a.vmwareLogFor(m.Name, "Re-IP rule %s: adapter %d moves from %s to %s.", reip.Rule, reip.NIC, ipMaskText(reip.Old), ipMaskText(reip.New))
+	} else if reip.Why != "" && s.ReIP != nil {
+		a.vmwareLogFor(m.Name, "The re-IP rules leave its address as it is: %s.", reip.Why)
 	}
 	dropped := lxIsLinux(m) && cxDropWindowsOnly(&own)
 	snapshot := *s
 	snapshot.VMs = []cxVM{own}
+	snapshot.ReIP = nil
 	status := cxStatus{VM: m.Name, VMID: m.ID, PlanID: plan.ID, Plan: plan.Name, Host: plan.Settings.Node, Settings: snapshot, Steps: cxStepsFor(s, own, inPre)}
 	if dropped {
-		status.Steps = append([]cxStep{{Key: cxStepGuest, Title: "New address, services and command", State: cxSkipped, Message: cxLinuxNote, At: time.Now().UTC()}}, status.Steps...)
+		status.Steps = append([]cxStep{{Key: cxStepGuest, Title: "Services and command", State: cxSkipped, Message: cxLinuxNote, At: time.Now().UTC()}}, status.Steps...)
 		a.vmwareLogFor(m.Name, "%s", cxLinuxNote)
 	}
 	if snapshot.DNS.Enabled && own.Address != "" {
@@ -106,6 +108,19 @@ func (a *application) cxAddresses(name string, m vmMachine) (string, string) {
 	}
 	old := cxBareIP(cxOldAddress(m, 1))
 	return old, old
+}
+
+// cxNewAddressFor is the new address a VM's cutover recorded (typed or from
+// a re-IP rule), for the Linux fix-up.
+func (a *application) cxNewAddressFor(vm vmMachine) cxVM {
+	entry := a.cutovers.Get(vm.Name)
+	if entry == nil {
+		return cxVM{}
+	}
+	if own := entry.Settings.cxFor(vm.ID); own != nil {
+		return *own
+	}
+	return cxVM{}
 }
 
 // cxGuestExtra is the fix-up's part of a VM's actions (a new address,
@@ -294,7 +309,15 @@ func (a *application) cxAttachRollback(hyperVID, name, file string) {
 }
 
 // RestoreDNS puts back what a cutover's DNS changes did (rollback.go).
-func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(string)) (int, error) {
+func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(string)) (count int, err error) {
+	// A replication job's DNS change the application stopped during leaves
+	// its record without results; settle it against the DNS server first,
+	// or nothing would be put back.
+	release, err := o.a.jdSettleRecord(rec.DNSRecord)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { release(err == nil) }()
 	data, err := os.ReadFile(rec.DNSRecord)
 	if err != nil {
 		return 0, err
@@ -308,7 +331,6 @@ func (o *rbWindowsOps) RestoreDNS(ctx context.Context, rec *rbRecord, log func(s
 		return 0, nil
 	}
 	applied, err := o.a.cxApplyChanges(record.Server, undo)
-	count := 0
 	for _, c := range applied {
 		if c.State == "done" {
 			count++
@@ -475,6 +497,7 @@ func (a *application) handleCutoverActions(response http.ResponseWriter, request
 		Action  string        `json:"action"`
 		Server  string        `json:"server"`
 		DNS     cxDNSSettings `json:"dns"`
+		ReIP    *cxReIP       `json:"reip"`
 		VMs     []cxVM        `json:"vms"`
 		VM      string        `json:"vm"`
 		Hash    string        `json:"hash"`
@@ -486,7 +509,7 @@ func (a *application) handleCutoverActions(response http.ResponseWriter, request
 	capital := func(err error) string { t := err.Error(); return strings.ToUpper(t[:1]) + t[1:] + "." }
 	switch input.Action {
 	case "preview":
-		settings := cxSettings{DNS: input.DNS, VMs: input.VMs}
+		settings := cxSettings{DNS: input.DNS, VMs: input.VMs, ReIP: input.ReIP}
 		settings.DNS.Enabled = true
 		if err := cxCheck(&settings); err != nil {
 			fail(http.StatusBadRequest, capital(err))
@@ -515,7 +538,8 @@ func (a *application) handleCutoverActions(response http.ResponseWriter, request
 				previews = append(previews, cxDNSPreview{Key: vm.VMID, VM: vm.Name, Block: "it was not found in the server shown in Discovery", Changes: []cxDNSChange{}})
 				continue
 			}
-			item, why := cxDNSItemFor(*m, &vm, settings.DNS)
+			own, _ := cxResolve(&settings, *m)
+			item, why := cxDNSItemFor(*m, &own, settings.DNS)
 			if why != "" {
 				previews = append(previews, cxDNSPreview{Key: vm.VMID, VM: m.Name, Notes: []string{"Nothing to change: " + why + "."}, Changes: []cxDNSChange{}})
 				continue

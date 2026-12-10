@@ -249,6 +249,9 @@ func (a *application) handleOutputTidy(response http.ResponseWriter, request *ht
 		a.mu.Lock()
 		a.vmware.remapFolders(oldPath, newPath)
 		a.hvBuild.folder = outputTidyRemap(a.hvBuild.folder, oldPath, newPath)
+		for kind, path := range a.discoveryReportPaths {
+			a.discoveryReportPaths[kind] = outputTidyRemap(path, oldPath, newPath)
+		}
 		a.mu.Unlock()
 		_ = a.discoveryLastStore().Remap(oldPath, newPath)
 	})

@@ -181,14 +181,16 @@ rule_name_for_mac() {
 
 NET_DIRS="/etc/NetworkManager/system-connections /etc/sysconfig/network-scripts /etc/sysconfig/network /etc/netplan /etc/network"
 
-# config_with text: the first network configuration file that holds text.
+# config_with address: the first network configuration file that holds the
+# whole address (10.0.0.15 never matches 10.0.0.150).
 config_with() {
+	re="(^|[^0-9.])$(printf '%s' "$1" | sed 's/\./\\./g')([^0-9.]|$)"
 	for d in $NET_DIRS; do
 		[ -d "$R$d" ] || continue
-		f=$(grep -rlsF -- "$1" "$R$d" 2>/dev/null | grep -v '\.simm-' | head -n 1)
+		f=$(grep -rlsE -- "$re" "$R$d" 2>/dev/null | grep -v '\.simm-' | head -n 1)
 		[ -n "$f" ] && { printf '%s' "${f#$R}"; return 0; }
 	done
-	[ -f "$R/etc/network/interfaces" ] && grep -qsF -- "$1" "$R/etc/network/interfaces" && printf '%s' /etc/network/interfaces
+	[ -f "$R/etc/network/interfaces" ] && grep -qsE -- "$re" "$R/etc/network/interfaces" && printf '%s' /etc/network/interfaces
 	return 0
 }
 
@@ -330,9 +332,31 @@ ip_settings() {
 		gw=$(nic_field "$nic" 4)
 		dns=$(nic_field "$nic" 5)
 		suffix=$(nic_field "$nic" 6)
+		reipfrom=$(nic_field "$nic" 7)
+		oldgw=$(nic_field "$nic" 8)
+		olddns=$(nic_field "$nic" 9)
 		[ -n "$addrs" ] || continue
 		first=${addrs%%,*}
 		first=${first%%/*}
+		if [ -n "$reipfrom" ]; then
+			fromip=${reipfrom%%/*}
+			file=$(config_with "$fromip")
+			if [ -n "$file" ]; then
+				if [ "$SIMM_MODE" = check ] || [ "$SIMM_MODE" = prepare ]; then
+					report="$report $fromip in $file becomes $first after the cutover;"
+					continue
+				fi
+				if reip_config "$file" "$reipfrom" "${addrs%%,*}" "$oldgw" "$gw" "$olddns" "$dns"; then
+					report="$report $fromip changed to $first in $file$REIPNOTE, used from the restart;"
+					[ -n "$REIPNOTE" ] && [ "$result" = done ] && result=warning
+					RESTART=1
+				else
+					report="$report $fromip could not be changed to $first in $file: $REIPNOTE;"
+					result=failed
+				fi
+				continue
+			fi
+		fi
 		file=$(config_with "$first")
 		if [ -n "$file" ]; then
 			report="$report $first is set in $file;"
@@ -360,6 +384,157 @@ $SIMM_NICS
 EOF
 	[ -n "$report" ] || { step "IP settings" skipped "No static IP settings were recorded for this VM."; return; }
 	step "IP settings" "$result" "${report# }"
+}
+
+# esc text: text with dots escaped for sed -E.
+esc() { printf '%s' "$1" | sed 's/\./\\./g'; }
+
+# reip_config file old/prefix new/prefix oldgw newgw olddns newdns: rewrites
+# the configuration file that holds the old address (address, prefix or
+# mask, gateway and DNS servers in the same file) and checks the result.
+# Sets REIPNOTE to what was left to do by hand, or why it failed.
+reip_config() {
+	file=$1 from=$2 to=$3 ogw=$4 ngw=$5 odns=$6 ndns=$7
+	REIPNOTE=""
+	oip=${from%%/*} op=${from##*/} nip=${to%%/*} np=${to##*/}
+	[ -f "$R$file" ] || { REIPNOTE="the file is gone"; return 1; }
+	b='(^|[^0-9.])' e='([^0-9.]|$)'
+	if [ "$op" = "$from" ]; then
+		# No old prefix was recorded: read it from the file, never assume.
+		op=$(old_prefix_in "$R$file" "$oip")
+		if [ -z "$op" ]; then
+			op=$np
+			REIPNOTE="; the old subnet mask was not found there, so check that the mask is $(mask_of "$np") (/$np)"
+		fi
+	fi
+	omask=$(mask_of "$op") nmask=$(mask_of "$np")
+	# Every old value is first replaced by a placeholder, then each
+	# placeholder by its new value, so a new value that equals another old
+	# one (DNS servers swapped in order) is never rewritten twice.
+	n=0 pre="" post=""
+	# An old DNS server that is the old address itself cannot be told apart
+	# from the address in the text: the address change also changes it.
+	selfdns=""
+	case ",$odns," in *",$oip,"*) selfdns=$oip ;; esac
+	sub() { pre="$pre;s#$1#\\1@@SIMMREIP$n@@\\2#g"; post="$post;s#@@SIMMREIP$n@@#$2#g"; n=$((n + 1)); }
+	sub "${b}$(esc "$oip")/$op$e" "$nip/$np"
+	if [ "$op" != "$np" ]; then
+		count=$(grep -cE "${b}$(esc "$omask")$e|^[[:space:]]*PREFIX[0-9]*=[\"']?$op[\"']?[[:space:]]*$" "$R$file")
+		if [ "$count" -gt 1 ]; then
+			REIPNOTE="the subnet mask $omask appears more than once there, so it is not changed for one adapter; change it by hand"
+			return 1
+		fi
+		sub "${b}$(esc "$omask")$e" "$nmask"
+		pre="$pre;s#^([[:space:]]*PREFIX[0-9]*=[\"']?)$op([\"']?[[:space:]]*)\$#\\1@@SIMMREIP$n@@\\2#"; post="$post;s#@@SIMMREIP$n@@#$np#g"; n=$((n + 1))
+	fi
+	sub "${b}$(esc "$oip")$e" "$nip"
+	# A value the old gateway and an old DNS server share cannot be told
+	# apart in the text, so neither is changed and both are left to do by hand.
+	shared=""
+	case ",$odns," in *",$ogw,"*) [ -n "$ogw" ] && shared=$ogw ;; esac
+	if [ -n "$shared" ] && { [ "$ngw" != "$ogw" ] || [ -n "$ndns" ]; }; then
+		REIPNOTE="$REIPNOTE; $shared is both the gateway and a DNS server there, so set the gateway ${ngw:-$ogw} and the DNS servers ${ndns:-$odns} by hand"
+		ngw="" ndns=""
+	fi
+	# No new gateway means none, as on Windows; a gateway line is not removed
+	# from a file whose format this does not know, so it is named instead.
+	if [ -z "$shared" ] && [ -z "$ngw" ] && [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
+		REIPNOTE="$REIPNOTE; the new address has no gateway, so remove the old gateway $ogw by hand"
+	fi
+	if [ -n "$ngw" ] && [ "$ngw" != "$ogw" ]; then
+		if [ -n "$ogw" ] && [ "$(grep -cE "${b}$(esc "$ogw")$e" "$R$file")" -gt 1 ]; then
+			REIPNOTE="$REIPNOTE; the gateway $ogw appears more than once there (another adapter?), so set the gateway $ngw by hand"
+		elif [ -n "$ogw" ] && grep -qE "${b}$(esc "$ogw")$e" "$R$file"; then
+			sub "${b}$(esc "$ogw")$e" "$ngw"
+		else
+			REIPNOTE="$REIPNOTE; add the gateway $ngw by hand"
+		fi
+	fi
+	if [ -n "$ndns" ]; then
+		rest=$ndns rold=$odns
+		while [ -n "$rest" ]; do
+			d=${rest%%,*}; [ "$rest" = "$d" ] && rest="" || rest=${rest#*,}
+			o=""; if [ -n "$rold" ]; then o=${rold%%,*}; [ "$rold" = "$o" ] && rold="" || rold=${rold#*,}; fi
+			[ "$o" = "$d" ] && continue
+			if [ -n "$o" ] && [ "$o" = "$selfdns" ]; then
+				[ "$d" = "$nip" ] || REIPNOTE="$REIPNOTE; $oip was both the address and a DNS server there, so that DNS entry now reads $nip: set the DNS server $d by hand"
+				continue
+			fi
+			# A server listed more than once in the file may belong to
+			# another adapter too; it is never changed for both.
+			if [ -n "$o" ] && [ "$(grep -cE "${b}$(esc "$o")$e" "$R$file")" -gt 1 ]; then
+				REIPNOTE="$REIPNOTE; the DNS server $o appears more than once there (another adapter?), so set the DNS server $d by hand"
+			elif [ -n "$o" ] && grep -qE "${b}$(esc "$o")$e" "$R$file"; then
+				sub "${b}$(esc "$o")$e" "$d"
+			else
+				REIPNOTE="$REIPNOTE; add the DNS server $d by hand"
+			fi
+		done
+		# Old DNS servers past the end of the new list are not removed from
+		# the text (each format lists them differently); they are named.
+		while [ -n "$rold" ]; do
+			o=${rold%%,*}; [ "$rold" = "$o" ] && rold="" || rold=${rold#*,}
+			case ",$ndns," in *",$o,"*) continue ;; esac
+			if [ "$o" = "$selfdns" ]; then
+				case ",$ndns," in *",$nip,"*) ;; *) REIPNOTE="$REIPNOTE; remove the DNS server $nip (was the old address $oip) by hand" ;; esac
+				continue
+			fi
+			grep -qE "${b}$(esc "$o")$e" "$R$file" && REIPNOTE="$REIPNOTE; remove the old DNS server $o by hand"
+		done
+	elif [ -n "$selfdns" ]; then
+		REIPNOTE="$REIPNOTE; $oip was both the address and a DNS server there, so that DNS entry now reads $nip: check it"
+	fi
+	REIPNOTE=${REIPNOTE#; }
+	[ -n "$REIPNOTE" ] && REIPNOTE=" ($REIPNOTE)"
+	fmode=$(stat -c %a "$R$file" 2>/dev/null || echo 600)
+	rtext=$(sed -E "${pre#;}" "$R$file" | sed -E "${post#;}") || { REIPNOTE="sed could not read it"; return 1; }
+	printf '%s\n' "$rtext" | write_file "$file" "$fmode" || { REIPNOTE="it could not be written"; return 1; }
+	# The old address must be gone unless only the mask changed; a changed
+	# mask must show in the file as the new prefix or the new mask.
+	bad=""
+	grep -qE "${b}$(esc "$nip")$e" "$R$file" || bad=1
+	[ "$oip" != "$nip" ] && grep -qE "${b}$(esc "$oip")$e" "$R$file" && bad=1
+	grep -q '@@SIMMREIP' "$R$file" && bad=1
+	if [ "$op" != "$np" ] && ! grep -qE "${b}$(esc "$nip")/$np$e|${b}$(esc "$nmask")$e|^[[:space:]]*PREFIX[0-9]*=[\"']?$np[\"']?[[:space:]]*\$" "$R$file"; then
+		bad=1
+	fi
+	if [ -n "$bad" ]; then
+		cp -p "$R$BACKUP/files$file" "$R$file" 2>/dev/null
+		REIPNOTE="the rewritten file did not hold the new address alone, so it was put back"
+		return 1
+	fi
+	return 0
+}
+
+# old_prefix_in file address: the prefix the file gives that address
+# (address/prefix, or one PREFIX= or NETMASK=/netmask line), else nothing.
+old_prefix_in() {
+	f=$1 a=$(esc "$2")
+	p=$(grep -oE "(^|[^0-9.])$a/[0-9]{1,2}([^0-9]|$)" "$f" | head -n 1 | sed -E 's#.*/([0-9]{1,2}).*#\1#')
+	if [ -z "$p" ]; then
+		[ "$(grep -cE '^[[:space:]]*PREFIX[0-9]*=' "$f")" = 1 ] && p=$(grep -E '^[[:space:]]*PREFIX[0-9]*=' "$f" | sed -E 's#.*=["'"'"']?([0-9]{1,2}).*#\1#')
+	fi
+	if [ -z "$p" ]; then
+		m=""
+		[ "$(grep -cE '^[[:space:]]*(NETMASK[0-9]*=|netmask[[:space:]])' "$f")" = 1 ] && m=$(grep -E '^[[:space:]]*(NETMASK[0-9]*=|netmask[[:space:]])' "$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+		[ -n "$m" ] && p=$(prefix_of "$m")
+	fi
+	case "$p" in ''|*[!0-9]*) return ;; esac
+	[ "$p" -ge 1 ] && [ "$p" -le 32 ] && printf '%s' "$p"
+}
+
+# prefix_of dotted-mask: its prefix length, or nothing for a mask that is
+# not contiguous.
+prefix_of() {
+	p=0 seen0=""
+	for o in $(printf '%s' "$1" | tr '.' ' '); do
+		bit=128
+		while [ $bit -ge 1 ]; do
+			if [ $((o & bit)) -ne 0 ]; then [ -n "$seen0" ] && return; p=$((p + 1)); else seen0=1; fi
+			bit=$((bit / 2))
+		done
+	done
+	printf '%s' "$p"
 }
 
 mask_of() {

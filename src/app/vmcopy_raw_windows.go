@@ -45,6 +45,7 @@ type vmWindowsDiskInfo struct {
 	Offline    bool   `json:"offline"`
 	Blank      bool   `json:"blank"`
 	Protected  string `json:"protected,omitempty"`
+	TableID    string `json:"tableId,omitempty"`
 }
 
 func (d vmWindowsDiskInfo) Label() string {
@@ -105,6 +106,31 @@ func vmCString(buffer []byte, offset uint32) string {
 	return strings.TrimSpace(string(buffer[offset:end]))
 }
 
+// vmDiskDescriptor is what STORAGE_DEVICE_DESCRIPTOR says about a disk.
+type vmDiskDescriptor struct {
+	Vendor, Product, Serial string
+	Removable               bool
+	Bus                     string
+}
+
+// vmStorageDescriptor reads a disk's vendor, product, serial number, bus
+// and whether it is removable (IOCTL_STORAGE_QUERY_PROPERTY, read only).
+func vmStorageDescriptor(handle windows.Handle) (vmDiskDescriptor, bool) {
+	query := make([]byte, 12) // StorageDeviceProperty, PropertyStandardQuery
+	descriptor := make([]byte, 1024)
+	if _, err := vmDeviceIoControl(handle, ioctlStorageQueryProperty, query, descriptor); err != nil {
+		return vmDiskDescriptor{}, false
+	}
+	d := vmDiskDescriptor{
+		Vendor:  vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[12:16])),
+		Product: vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[16:20])),
+		Serial:  vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[24:28])),
+		Bus:     replWindowsBusName(binary.LittleEndian.Uint32(descriptor[28:32])),
+	}
+	d.Removable = descriptor[10] != 0 || replRemovableBus(d.Bus)
+	return d, true
+}
+
 func vmQueryDiskInfo(handle windows.Handle, number int) (vmWindowsDiskInfo, error) {
 	info := vmWindowsDiskInfo{Number: number}
 	length := make([]byte, 8)
@@ -119,12 +145,8 @@ func vmQueryDiskInfo(handle windows.Handle, number int) (vmWindowsDiskInfo, erro
 	if info.SectorSize <= 0 {
 		info.SectorSize = 512
 	}
-	query := make([]byte, 12) // StorageDeviceProperty, PropertyStandardQuery
-	descriptor := make([]byte, 1024)
-	if _, err := vmDeviceIoControl(handle, ioctlStorageQueryProperty, query, descriptor); err == nil {
-		info.Vendor = vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[12:16]))
-		info.Product = vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[16:20]))
-		info.Serial = vmCString(descriptor, binary.LittleEndian.Uint32(descriptor[24:28]))
+	if d, ok := vmStorageDescriptor(handle); ok {
+		info.Vendor, info.Product, info.Serial = d.Vendor, d.Product, d.Serial
 	}
 	attributes := make([]byte, 16)
 	if _, err := vmDeviceIoControl(handle, ioctlDiskGetDiskAttributes, nil, attributes); err == nil {
@@ -209,6 +231,7 @@ func vmListPhysicalDisks(records string) []vmWindowsDiskInfo {
 		if err == nil {
 			device := &vmWindowsDisk{file: os.NewFile(uintptr(handle), fmt.Sprintf("%s%d", vmPhysicalDiskPath, number)), info: info}
 			info.Blank, _ = vmDeviceIsBlank(device)
+			info.TableID = vmReadDiskIdentity(device.file)
 			info.Protected = protected[number]
 			disks = append(disks, info)
 			device.file.Close()
@@ -295,7 +318,7 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 		}
 		number := number
 		disks = append(disks, vmReceiverDisk{
-			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number],
+			Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
 			open: func() (vmBlockDevice, error) { return openVMPhysicalDisk(number, records) },
 		})
 	}

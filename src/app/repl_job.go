@@ -98,6 +98,9 @@ type replReceiverLink struct {
 	// in order with the same pinned thumbprint and code, and the first that
 	// answers becomes Address.
 	Alternates []string `json:"alternates,omitempty"`
+	// Then is the receiver this one passes its finished copies on to
+	// (cascading, rule 221); nil keeps them here only.
+	Then *replReceiverLink `json:"then,omitempty"`
 }
 
 // replMaxAlternates limits how many other addresses a job keeps.
@@ -133,6 +136,11 @@ func replCleanAlternates(primary string, list []string) ([]string, error) {
 type replDiskMap struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
+	// Size and Serial are the disk the job was saved with (filled by the
+	// agent from its own list). A round leaves a disk out when the number
+	// or name now belongs to a different disk (replDiskPresence).
+	Size   int64  `json:"size,omitempty"`
+	Serial string `json:"serial,omitempty"`
 }
 
 type replJobSpec struct {
@@ -140,6 +148,10 @@ type replJobSpec struct {
 	Name     string           `json:"name"`
 	Disks    []replDiskMap    `json:"disks"`
 	Receiver replReceiverLink `json:"receiver"`
+	// Also are other receivers each round sends the same disks to (one to
+	// many, rule 221, repl_fanout.go). Cut over and test failover use
+	// Receiver; the others keep copies of the same recovery point.
+	Also []replExtraTarget `json:"also,omitempty"`
 	// IntervalMinutes is the time from the start of one round to the
 	// start of the next; 0 starts the next round a minute after one ends
 	// (continuous).
@@ -163,6 +175,11 @@ type replJobSpec struct {
 	// disks with the source (a failback onto disks holding an older copy).
 	RescanFirst bool       `json:"rescanFirst,omitempty"`
 	CutoverAt   *time.Time `json:"cutoverAt,omitempty"`
+	// FilesOnly is a live target move (rule 215) whose every drive, the
+	// system drive included, is copied as files by the console: the job
+	// sends no disk blocks and its rounds only keep the schedule, the
+	// cutover and the old server's shutdown. Older agents refuse it.
+	FilesOnly bool `json:"filesOnly,omitempty"`
 	// Space keeps free space on the server's own volumes: a round waits
 	// rather than take its shadow copies (or LVM snapshots) when a volume it
 	// reads would keep less (prodguard.go). nil uses replDefaultSpace;
@@ -262,6 +279,17 @@ type replDiskStatus struct {
 	WorkTotal int64  `json:"workTotal,omitempty"`
 	WorkDone  int64  `json:"workDone,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Identity is the source disk's partition table identity as the last
+	// round read it (rule 224): the console keeps it so failback writes
+	// only the disks this job copied.
+	Identity string `json:"identity,omitempty"`
+	// Forward is how the receiver last passed this copy on (cascading).
+	Forward *vmForwardStatus `json:"forward,omitempty"`
+	// ResumedAt is where this round resumed an interrupted full pass (rule
+	// 213), and DiskSize the source disk's size, so the bar shows the
+	// whole disk's progress after an update or a save, never 0%.
+	ResumedAt int64 `json:"resumedAt,omitempty"`
+	DiskSize  int64 `json:"diskSize,omitempty"`
 }
 
 type replJobStatus struct {
@@ -307,6 +335,8 @@ type replJobStatus struct {
 	CutoverAttempt int `json:"cutoverAttempt,omitempty"`
 	// LogFolder is where the agent keeps this job's log on its computer.
 	LogFolder string `json:"logFolder,omitempty"`
+	// Also is how each other target is doing (repl_fanout.go).
+	Also []replTargetStatus `json:"also,omitempty"`
 }
 
 type replAlert struct {
@@ -330,6 +360,9 @@ type replJobView struct {
 	// IdleSeconds is how long the running round has gone without reading
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
+	// FailedOverAt is when this console saw the job finish its cutover,
+	// shown when the new machine's agent cannot report it (rule 224).
+	FailedOverAt time.Time `json:"failedOverAt,omitempty"`
 }
 
 // replOpenedDisks are the snapshots of one round.
@@ -345,7 +378,14 @@ type replOpenedDisks struct {
 	// disk's result, so change tracking can move its marker forward. It
 	// may be nil.
 	Commit func(results map[string]*vmCopyResult) error
-	Close  func()
+	// Reached, when set, is told how far from the start of a disk the
+	// receiver has saved this round's chunks, so an interrupted full
+	// pass resumes there next round (rule 213).
+	Reached func(disk string, offset int64)
+	// Resumed is where each disk resumed an interrupted full pass, so the
+	// job shows the whole disk's progress rather than starting at 0%.
+	Resumed map[string]int64
+	Close   func()
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -370,11 +410,19 @@ type replPlatform interface {
 }
 
 type replDiskInfo struct {
-	ID      string           `json:"id"`
-	Size    int64            `json:"size"`
-	Model   string           `json:"model,omitempty"`
-	System  bool             `json:"system"`
-	Volumes []replVolumeInfo `json:"volumes"`
+	ID     string `json:"id"`
+	Size   int64  `json:"size"`
+	Model  string `json:"model,omitempty"`
+	Serial string `json:"serial,omitempty"`
+	System bool   `json:"system"`
+	// Removable is a USB, FireWire, SD or other removable disk; Bus names
+	// how it is attached (USB, SATA, SAS, NVMe, iSCSI, ...), when known.
+	Removable bool             `json:"removable,omitempty"`
+	Bus       string           `json:"bus,omitempty"`
+	Volumes   []replVolumeInfo `json:"volumes"`
+	// Identity is the disk's partition table identity (vmReadDiskIdentity),
+	// which failback matches to the original disks (rule 215).
+	Identity string `json:"identity,omitempty"`
 }
 
 type replVolumeInfo struct {
@@ -383,6 +431,27 @@ type replVolumeInfo struct {
 	FileSystem string   `json:"fileSystem"`
 	Length     int64    `json:"length"`
 	Kind       string   `json:"kind,omitempty"` // simple, spanned, striped, mirrored, lvm
+	// Used is the data the mounted volume holds (its size less its free
+	// space), for the job's estimate (rule 223); 0 when not known.
+	Used int64 `json:"used,omitempty"`
+}
+
+// replNoteUsed fills each mounted volume's used data from its free space.
+func replNoteUsed(disks []replDiskInfo, free func(string) (uint64, uint64, bool)) {
+	if free == nil {
+		return
+	}
+	for i := range disks {
+		for j := range disks[i].Volumes {
+			v := &disks[i].Volumes[j]
+			if v.Used > 0 || len(v.Mounts) == 0 {
+				continue
+			}
+			if left, total, ok := free(v.Mounts[0]); ok && total > 0 && left <= total {
+				v.Used = int64(total - left)
+			}
+		}
+	}
 }
 
 type replJob struct {
@@ -523,6 +592,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.interrupted = true
 				job.status.NextRun = time.Time{}
 			}
+			job.status.Also = replTargetStatuses(job.spec, job.status.Also)
 			job.logs = replTailFile(a.logPath(item.Spec.ID), 100)
 			a.jobs[item.Spec.ID] = job
 		}
@@ -649,7 +719,7 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	if spec.Name == "" || len(spec.Name) > 80 {
 		return errors.New("give the job a name of up to 80 characters")
 	}
-	if len(spec.Disks) == 0 || len(spec.Disks) > 32 {
+	if len(spec.Disks) > 32 || (len(spec.Disks) == 0 && !spec.FilesOnly) {
 		return errors.New("choose from 1 to 32 disks to replicate")
 	}
 	sources, targets := map[string]bool{}, map[string]bool{}
@@ -687,6 +757,9 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	}
 	if len(vmNormalizePairingCode(spec.Receiver.Code)) != 20 {
 		return errors.New("enter the receiver's 20-character pairing code")
+	}
+	if err := replCleanFanout(spec, existing); err != nil {
+		return err
 	}
 	if spec.IntervalMinutes < 0 || spec.IntervalMinutes > 24*60 {
 		return errors.New("the interval must be from 0 (continuous) to 1440 minutes")
@@ -739,7 +812,8 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 		spec = *job.pending
 	}
 	view := replJobView{Spec: spec, Status: job.status, HasCode: spec.Receiver.Code != ""}
-	view.Spec.Receiver.Code = ""
+	replHideCodes(&view.Spec)
+	view.Status.Also = append([]replTargetStatus(nil), job.status.Also...)
 	view.Spec.StopServices = append([]string(nil), spec.StopServices...)
 	view.Spec.Disks = append([]replDiskMap(nil), spec.Disks...)
 	view.Status.Disks = append([]replDiskStatus(nil), job.status.Disks...)
@@ -780,6 +854,9 @@ func (a *replAgent) Log(id string) ([]string, error) {
 // new round starts with the new settings (unless the job is paused), so the
 // operator never has to pause first or save twice.
 func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
+	// The disk list is read before the lock (it reads the disks); a list
+	// that cannot be read leaves the disks as given.
+	listed, listErr := a.platform.ListDisks()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var existing *replJob
@@ -806,6 +883,11 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	if err := validateReplSpec(&spec, previous); err != nil {
 		return replJobView{}, err
 	}
+	if listErr == nil {
+		if err := replFillDiskIdentity(&spec, previous, listed); err != nil {
+			return replJobView{}, err
+		}
+	}
 	for id, other := range a.jobs {
 		if id == spec.ID || other.status.State == replStateCutDone {
 			continue
@@ -820,7 +902,11 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	}
 	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
 		// Nothing the running round copies changed (schedule, alerts,
-		// cutover settings): keep the round and apply the rest now.
+		// cutover settings): keep the round and apply the rest now. The disks
+		// keep their saved order, because the running round writes each
+		// disk's progress by its place in that list; a save that only lists
+		// the same disks in another order must not swap their results.
+		spec.Disks = append([]replDiskMap(nil), existing.spec.Disks...)
 		a.applySpecLocked(existing, spec)
 		if err := a.saveLocked(); err != nil {
 			return replJobView{}, err
@@ -837,7 +923,7 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		a.logLocked(existing, "A change was saved during a round; the round is being stopped so the change can be applied.")
 		view := a.viewLocked(existing, a.now())
 		view.Spec = pending
-		view.Spec.Receiver.Code = ""
+		replHideCodes(&view.Spec)
 		view.HasCode = pending.Receiver.Code != ""
 		return view, nil
 	}
@@ -852,11 +938,108 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 // copies or how it sends it, so the round must stop to apply it. Schedule,
 // RPO, cutover and service settings apply without stopping the round.
 func replSpecChangesCopy(old, next replJobSpec) bool {
-	return !reflect.DeepEqual(old.Disks, next.Disks) ||
-		!reflect.DeepEqual(old.Receiver, next.Receiver) ||
+	if !replSameDisks(old.Disks, next.Disks) || !replSameReceiver(old.Receiver, next.Receiver) ||
+		!replSameExtraTargets(old.Also, next.Also) ||
 		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
 		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
-		!reflect.DeepEqual(old.Throttle, next.Throttle) || !reflect.DeepEqual(old.Space, next.Space)
+		!reflect.DeepEqual(old.Throttle, next.Throttle) {
+		return true
+	}
+	return !reflect.DeepEqual(replSpaceOrDefault(old.Space), replSpaceOrDefault(next.Space))
+}
+
+// replSpaceOrDefault is the space setting a round actually uses.
+func replSpaceOrDefault(s *replSpace) replSpace {
+	if s == nil {
+		return replDefaultSpace
+	}
+	return *s
+}
+
+// replSameDisks says whether two disk lists copy the same disks to the same
+// targets, whatever their order or letter case. The page sends the disks in
+// the order it draws them, which a Change save may differ in (3.5.43: a save
+// of C: alone stopped its round at 89%).
+func replSameDisks(a, b []replDiskMap) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	key := func(d replDiskMap) string {
+		return strings.ToLower(strings.TrimSpace(d.Source)) + "\x00" + strings.ToLower(strings.TrimSpace(d.Target))
+	}
+	seen := make(map[string]int, len(a))
+	for _, d := range a {
+		seen[key(d)]++
+	}
+	for _, d := range b {
+		k := key(d)
+		if seen[k] == 0 {
+			return false
+		}
+		seen[k]--
+	}
+	return true
+}
+
+// replSameReceiver says whether two links name the same receiver. A Change
+// save of a job to this computer fills the receiver again (its addresses
+// and alternates may come back in another order), and a page that does not
+// show the pairing code sends it empty, so the link is the same receiver
+// when the thumbprint matches, the code matches or the new one is empty,
+// and the two share an address.
+func replSameReceiver(a, b replReceiverLink) bool {
+	if replThumbHex(a.Thumbprint) != replThumbHex(b.Thumbprint) {
+		return false
+	}
+	if b.Code != "" && a.Code != b.Code {
+		return false
+	}
+	shared := false
+	for _, addr := range append([]string{b.Address}, b.Alternates...) {
+		if addr != "" && replLinkHasAddress(a, addr) {
+			shared = true
+			break
+		}
+	}
+	if !shared && !(a.Address == "" && b.Address == "") {
+		return false
+	}
+	if (a.Then == nil) != (b.Then == nil) {
+		return false
+	}
+	if a.Then != nil {
+		return replSameReceiver(*a.Then, *b.Then)
+	}
+	return true
+}
+
+// replThumbHex is a thumbprint's hex digits in upper case.
+func replThumbHex(t string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(t) {
+		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'F') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// replSameExtraTargets compares other targets by ID, in any order.
+func replSameExtraTargets(a, b []replExtraTarget) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	byID := make(map[string]replExtraTarget, len(a))
+	for _, t := range a {
+		byID[t.ID] = t
+	}
+	for _, t := range b {
+		o, ok := byID[t.ID]
+		if !ok || !replSameReceiver(o.Receiver, t.Receiver) {
+			return false
+		}
+	}
+	return true
 }
 
 // applySpecLocked stores spec as the job's settings, creating the job when
@@ -878,6 +1061,7 @@ func (a *replAgent) applySpecLocked(existing *replJob, spec replJobSpec) {
 	}
 	existing.throttle = newVMThrottle(spec.Throttle)
 	existing.status.Disks = replDiskStatuses(spec, existing.status.Disks)
+	existing.status.Also = replTargetStatuses(spec, existing.status.Also)
 	if existing.status.State == replStateError {
 		existing.status.NextRun = time.Time{} // try the new settings now
 	}
@@ -1266,8 +1450,28 @@ func (a *replAgent) jobLog(job *replJob) func(string) {
 // every disk. It returns whether the round succeeded.
 func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec, rescan, final bool) bool {
 	log := a.jobLog(job)
+	// Disks no longer attached, or whose number now belongs to another
+	// disk, are left out of this round (rule 196); a cutover copies every
+	// disk or fails.
+	absent := map[string]string{}
+	if listed, err := a.platform.ListDisks(); err == nil {
+		a.mu.Lock()
+		copied := map[string]int64{}
+		for _, d := range job.status.Disks {
+			copied[d.Source] = d.Size
+		}
+		a.mu.Unlock()
+		for _, miss := range replDiskPresence(listed, spec.Disks, copied) {
+			absent[miss.Source] = miss.Reason
+		}
+	}
 	sources := []string{}
+	leftOut := []string{}
 	for _, disk := range spec.Disks {
+		if reason, gone := absent[disk.Source]; gone {
+			leftOut = append(leftOut, reason)
+			continue
+		}
 		sources = append(sources, disk.Source)
 	}
 	started := a.now()
@@ -1315,12 +1519,51 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				err = a.recordPanic(job, r)
 			}
 		}()
+		if len(spec.Disks) == 0 {
+			// Every drive goes as files (FilesOnly): nothing to send here.
+			activity("copying")
+			a.mu.Lock()
+			if !live() {
+				a.mu.Unlock()
+				return errReplStalled
+			}
+			job.status.RecoveryPoint = a.now().UTC()
+			job.status.LastRead, job.status.LastSent = 0, 0
+			a.mu.Unlock()
+			return nil
+		}
+		if len(leftOut) > 0 {
+			if final {
+				return fmt.Errorf("the cutover needs every disk of the job: %s", strings.Join(leftOut, " "))
+			}
+			if len(sources) == 0 {
+				return &pgHoldError{Reason: "None of this job's disks is attached to this server now. " + strings.Join(leftOut, " ")}
+			}
+			for _, reason := range leftOut {
+				log(reason)
+			}
+		}
 		if !final {
 			if err := a.checkSpace(spec, sources); err != nil {
 				return err
 			}
 		}
 		spec.Receiver = a.reachReceiver(roundCtx, job, spec.Receiver, log)
+		if listed, err := a.platform.ListDisks(); err == nil {
+			identities := map[string]string{}
+			for _, d := range listed {
+				if d.Identity != "" {
+					identities[d.ID] = d.Identity
+				}
+			}
+			a.mu.Lock()
+			for index := range job.status.Disks {
+				if id := identities[job.status.Disks[index].Source]; id != "" {
+					job.status.Disks[index].Identity = id
+				}
+			}
+			a.mu.Unlock()
+		}
 		opened, err := a.platform.OpenDisks(roundCtx, spec.ID, sources, spec.AllowLive, func(line string) {
 			activity("opening")
 			log(line)
@@ -1335,12 +1578,15 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			a.mu.Unlock()
 			return errReplStalled
 		}
-		job.status.Notes = opened.Notes
+		job.status.Notes = append(append([]string{}, opened.Notes...), leftOut...)
 		// The job row's progress bar starts each round at zero; the last
 		// round's numbers would show it already done.
 		for index := range job.status.Disks {
 			d := &job.status.Disks[index]
 			d.Done, d.Read, d.Sent, d.Changed, d.Error = 0, 0, 0, 0, ""
+			if reason, gone := absent[d.Source]; gone {
+				d.Error = reason
+			}
 			if size := opened.Sources[d.Source]; size != nil && d.Chunks == 0 {
 				d.Chunks = int((size.Size() + vmCopyChunkSize - 1) / vmCopyChunkSize)
 			}
@@ -1352,6 +1598,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		var read, sent int64
 		results := map[string]*vmCopyResult{}
 		for index, disk := range spec.Disks {
+			if _, gone := absent[disk.Source]; gone {
+				continue
+			}
 			source := opened.Sources[disk.Source]
 			if source == nil {
 				return fmt.Errorf("disk %s was not opened", disk.Source)
@@ -1367,6 +1616,8 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				// activity, so the stall watch never stops a working rescan.
 				remote.RescanProgress = func(done, total int) { activity("rescanning") }
 				remote.Level = vmCompressFlateLevel(spec.CompressLevel)
+				remote.Forward = replForwardFor(spec.Receiver.Then)
+				remote.Waiting = func(string) { activity("waiting for the receiver to pass the last copy on") }
 			}
 			if rescan {
 				log(fmt.Sprintf("Disk %s: rescanning %s on the receiver.", disk.Source, disk.Target))
@@ -1380,6 +1631,15 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			round := spec.ID + "@" + opened.Snapshot.UTC().Format(time.RFC3339)
 			machine := replMachineInfo()
+			a.mu.Lock()
+			if live() && index < len(job.status.Disks) {
+				d := &job.status.Disks[index]
+				d.ResumedAt, d.DiskSize = 0, source.Size()
+				if !rescan && !final && opened.Resumed != nil {
+					d.ResumedAt = opened.Resumed[disk.Source]
+				}
+			}
+			a.mu.Unlock()
 			options := vmCopyOptions{Verify: final, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
@@ -1388,14 +1648,24 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
 				}
 				a.mu.Unlock()
+				if opened.Reached != nil && p.SavedBytes > 0 {
+					opened.Reached(disk.Source, p.SavedBytes)
+				}
 			}}
 			if !rescan {
 				options.Work = opened.Used[disk.Source]
 			}
 			result, err := vmCopyTo(roundCtx, source, sink, options)
+			if remote, ok := sink.(*vmRemoteSink); ok && spec.Receiver.Then != nil && remote.ForwardIgnored {
+				log("The receiver did not take the request to pass its copies on (its version is older); update it to pass copies on.")
+			}
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
 				d := &job.status.Disks[index]
+				d.Forward = nil
+				if remote, ok := sink.(*vmRemoteSink); ok {
+					d.Forward = remote.ForwardStatus
+				}
 				d.Error = ""
 				if err != nil {
 					d.Error = err.Error()
@@ -1419,6 +1689,11 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		a.mu.Unlock()
 		if !owned {
 			return errReplStalled
+		}
+		if len(spec.Also) > 0 {
+			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.Ranges, opened.Used, opened.Snapshot, rescan, final, live, activity, log); err != nil {
+				return err
+			}
 		}
 		if opened.Commit != nil {
 			if err := opened.Commit(results); err != nil {
@@ -1457,7 +1732,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	case err == nil:
 		job.status.Rounds++
 		job.status.Failures, job.status.LastError = 0, ""
-		if job.status.InitialCopyAt.IsZero() {
+		if job.status.InitialCopyAt.IsZero() && len(leftOut) == 0 {
 			job.status.InitialCopyAt = a.now().UTC()
 			a.noteLocked(job, "seeded", fmt.Sprintf("Initial copy of %s is complete: the copy is whole and ready for a test failover or cutover. Changes keep replicating.", job.spec.Name))
 		}
@@ -1469,7 +1744,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		if !job.status.RecoveryPoint.IsZero() && a.now().Sub(job.status.RecoveryPoint) <= time.Duration(spec.RPOMinutes)*time.Minute {
 			a.clearAlertsLocked(job, "rpo")
 		}
-		job.status.Consistent = true
+		// A disk left out still holds an older round, so the receiver's
+		// disks are not one recovery point.
+		job.status.Consistent = len(leftOut) == 0
 		if !final && job.status.PauseAfterRound {
 			job.status.State, job.status.PauseAfterRound = replStatePaused, false
 			job.status.Message = fmt.Sprintf("Paused at the recovery point of %s UTC. Resume to replicate again.", job.status.RecoveryPoint.Format("2006-01-02 15:04:05"))
@@ -1482,6 +1759,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			job.status.NextRun = next.UTC()
 			job.status.Message = fmt.Sprintf("Up to date as of %s UTC. Next round at %s UTC.", job.status.RecoveryPoint.Format("15:04:05"), job.status.NextRun.Format("15:04"))
+			if len(leftOut) > 0 {
+				job.status.Message += fmt.Sprintf(" Left out: %d disk%s no longer attached or changed; see the disks below.", len(leftOut), map[bool]string{true: "", false: "s"}[len(leftOut) == 1])
+			}
 		}
 		a.logLocked(job, "Round %d finished in %s; recovery point %s UTC.", job.status.Rounds, replAge(a.now().Sub(started)), job.status.RecoveryPoint.Format("2006-01-02 15:04:05"))
 	case errors.Is(err, errVMReceiverHeld) && !final:
@@ -1494,6 +1774,17 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		a.clearAlertsLocked(job, "rpo")
 		if job.status.LastError != err.Error() {
 			a.logLocked(job, "The receiver holds the copy for a VM started from it; rounds resume when it is released.")
+		}
+		job.status.LastError = err.Error()
+	case replReceiverFull(err) && !final:
+		// The receiving computer's drive is almost full: not a failure. The
+		// receiver refused the write before the drive filled, and the round
+		// resumes where it stopped once space is freed there (rule 226).
+		job.status.State = replStateIdle
+		job.status.NextRun = a.now().Add(5 * time.Minute).UTC()
+		job.status.Message = err.Error() + " Next try at " + job.status.NextRun.Format("15:04") + " UTC."
+		if job.status.LastError != err.Error() {
+			a.logLocked(job, "%s", err.Error())
 		}
 		job.status.LastError = err.Error()
 	case pgHeld(err) && !final:

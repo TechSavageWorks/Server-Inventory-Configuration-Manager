@@ -547,3 +547,42 @@ func TestAllServersRowsCarryDetectedRoles(t *testing.T) {
 		}
 	}
 }
+
+func TestAllServersGroupsAgentsMovesTasksAndInheritedJobs(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	in := asInput{
+		Now: now,
+		Agents: []replAgentRow{
+			{ID: "ag1", Name: "APP01", Address: "app01.example.com:44390", Live: replAgentLive{Reachable: true}},
+			{ID: "ag2", Name: "SQL02", Address: "sql02.example.com:44390", Live: replAgentLive{Reachable: true, Jobs: []replJobView{{
+				Spec:   replJobSpec{ID: "j2", Name: "SQL02", RPOMinutes: 15},
+				Status: replJobStatus{State: replStateIdle, Rounds: 1, InitialCopyAt: now.Add(-time.Hour), RecoveryPoint: now.Add(-time.Minute)},
+			}}}},
+		},
+		Transfers: []vmTransfer{
+			{ID: "move-vm-5|disk0", Kind: "move", Source: "FILE05 (Hard disk 1)", Target: "Proxmox", State: "done", Finished: now.Add(-5 * time.Minute)},
+		},
+		Tasks: []asRow{
+			{Key: "task:shares", Kind: asKindTask, Method: "Move file shares", Name: "FS01", State: asRunning, StateText: asStateText[asRunning]},
+		},
+		Groups: planGroupFile{
+			Groups: []planGroup{{ID: "rp-1", Name: "Cutover weekend", Created: now}},
+			Members: map[string]string{
+				"agent:ag1":   "rp-1",
+				"agent:ag2":   "rp-1",
+				"move:vm-5":   "rp-1",
+				"task:shares": "rp-1",
+			},
+		},
+	}
+	rows, summary := asBuild(in)
+	if len(summary.Plans) != 1 || summary.Plans[0].Count != 4 {
+		t.Fatalf("summary.Plans = %+v", summary.Plans)
+	}
+	byName := asByName(rows)
+	for _, name := range []string{"APP01", "SQL02", "FILE05", "FS01"} {
+		if byName[name].Group != "rp-1" || byName[name].GroupName != "Cutover weekend" {
+			t.Fatalf("%s group = %q (%q), want rp-1", name, byName[name].Group, byName[name].GroupName)
+		}
+	}
+}

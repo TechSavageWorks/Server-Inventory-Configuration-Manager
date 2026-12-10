@@ -44,7 +44,14 @@ func (a *application) handleRestartAdmin(response http.ResponseWriter, request *
 		return
 	}
 	args := []string{elevateWaitArg, fmt.Sprint(os.Getpid())}
+	a.mu.Lock()
+	a.elevationPending = true
+	a.mu.Unlock()
 	code, err := relaunchElevatedWith(strings.Join(args, " "))
+	a.mu.Lock()
+	a.elevationPending = false
+	a.lastClientActivity = time.Now()
+	a.mu.Unlock()
 	if err != nil {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": elevateRefusedText(code, err)})
 		return

@@ -392,6 +392,8 @@ func (r *mbRunner) BeginLeftoverCleanup(id, vmID string) error {
 		err = errors.New(vm.Name + " is copying; try again when the round ends")
 	case mbVerifyRunning(vm):
 		err = errors.New(vm.Name + "'s copies are being verified; try again when that ends")
+	case mbSeedRunning(vm):
+		err = errors.New(vm.Name + " is starting from a restored copy; try again when that ends")
 	default:
 		if why := mbCanCutOver(vm); why != "" {
 			err = errors.New(why)

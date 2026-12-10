@@ -109,6 +109,19 @@ $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-occupied-overwrite'
 Assert ($sync.code -eq 0 -and $sync.result.shares[0].status -eq 'succeeded') 'Mirror copy to explicitly approved occupied destination succeeds'
 Assert (-not (Test-Path -LiteralPath (Join-Path $occupied 'keep.txt')) -and (Test-Path -LiteralPath (Join-Path $occupied 'Budget.txt'))) 'Approved mirror removes destination-only files and copies source files'
 
+# --- Negative controls: a junction or an alias spelling never reaches a protected folder ---
+$junction = Join-Path $root 'Link'
+New-Item -ItemType Junction -Path $junction -Target $env:windir | Out-Null
+Write-Plan $plan (Join-Path $junction 'Temp\SICM') $false $false $true
+$check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck-junction'
+Assert ($check.code -eq 0 -and -not $check.result.shares[0].ok -and ($check.result.shares[0].problems -join ' ') -match 'junction or link') 'Check refuses a new folder reached through a junction'
+$sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-junction'
+Assert ($sync.code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $env:windir 'Temp\SICM'))) 'Copy refuses a junction into the Windows folder and writes nothing there'
+[IO.Directory]::Delete($junction)
+Write-Plan $plan ($env:windir.Substring(0, 3) + 'Windows.\Temp\SICM') $false $false $true
+$check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck-alias'
+Assert ($check.code -eq 0 -and -not $check.result.shares[0].ok -and ($check.result.shares[0].problems -join ' ') -match 'plain form|protects') 'Check refuses a trailing-dot spelling of the Windows folder'
+
 # --- Check, copy, change, copy again -----------------------------------------
 Write-Plan $plan $newFolder $false $false
 $check = Invoke-Engine 'Precheck' @{ PlanPath = $plan } 'precheck'
@@ -139,9 +152,26 @@ Assert ($sync.code -eq 0) 'Second copy succeeds'
 Assert ((Get-Content -LiteralPath (Join-Path $newFolder 'Budget.txt') -Raw) -match 'version 2' -and (Test-Path -LiteralPath (Join-Path $newFolder 'New-Plan.txt'))) 'Second copy brings over changed and new files'
 Assert (-not (Test-Path -LiteralPath (Join-Path $newFolder 'Remove-Me.txt'))) 'Second copy removes files deleted on the old server'
 Assert ([int]$sync.result.shares[0].files[1] -eq 2) 'Second copy copies only what changed'
+$check2 = $sync.result.shares[0].verify
+Assert ($check2.result -eq 'pass' -and [int]$check2.expected -eq 43 -and [int]$check2.inNew -eq 43 -and [int]$check2.copied -eq 2 -and [int]$check2.removed -eq 1) ('Each copy checks itself: every file of the old share is counted in the new folder (' + ($check2 | ConvertTo-Json -Compress) + ')')
+Assert ($sync.log -match '"verify":\{') 'The copy result reaches the screen with its check'
 $rootAfter = Get-Acl -LiteralPath $newFolder
 $rootAfterSids = @($rootAfter.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value })
 Assert ($rootAfter.AreAccessRulesProtected -and $rootAfterSids -contains 'S-1-5-32-555') 'After a later copy the top folder still has its own protected permissions'
+
+# A file another program holds open cannot be copied: the result names it
+# and Windows' reason, so nobody reads the Robocopy log to find it (rule 205).
+$lockedPath = Join-Path $old 'Locked-Report.txt'
+Set-Content -LiteralPath $lockedPath -Value 'held open'
+$lock = [IO.File]::Open($lockedPath, 'Open', 'ReadWrite', 'None')
+try { $sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-locked' } finally { $lock.Dispose() }
+$lockedCheck = $sync.result.shares[0].verify
+Assert ($sync.result.shares[0].status -eq 'failed' -and $lockedCheck.result -eq 'fail' -and [int]$lockedCheck.failed -ge 1) ('A file held open fails the check: ' + ($lockedCheck | ConvertTo-Json -Compress -Depth 4))
+Assert (@($lockedCheck.failedFiles | Where-Object { ([string]$_.path) -like '*Locked-Report.txt' -and [string]$_.error }).Count -eq 1) ('The check names the file that was not copied and why: ' + (($lockedCheck.failedFiles | ConvertTo-Json -Compress)))
+Assert ($sync.result.shares[0].message -notmatch 'see the log') 'The result never sends the operator to the log'
+Remove-Item -LiteralPath $lockedPath
+$sync = Invoke-Engine 'Sync' @{ PlanPath = $plan } 'sync-after-locked'
+Assert ($sync.code -eq 0 -and $sync.result.shares[0].verify.result -eq 'pass') 'The next copy passes once the file is free'
 
 $cancel = Join-Path $OutputDirectory 'stop'
 Set-Content -LiteralPath $cancel -Value 'stop'
@@ -152,6 +182,7 @@ Remove-Item -LiteralPath $cancel
 # --- Cutover -------------------------------------------------------------------
 $cut = Invoke-Engine 'Cutover' @{ PlanPath = $plan } 'cutover'
 Assert ($cut.code -eq 0 -and -not $cut.result.failed) 'Cutover completes'
+Assert ($cut.log -match '"kind":"cutover"' -and $cut.log -match '"result":"pass"') 'Cutover reports its own check of the new share'
 $created = Get-SmbShare -Name $newName -ErrorAction SilentlyContinue
 Assert ([bool]$created -and $created.Path -eq $newFolder) 'Cutover creates the new share for the new folder'
 Assert ($created.FolderEnumerationMode -eq 'AccessBased' -and $created.CachingMode -eq 'None' -and $created.Description -eq 'Synthetic finance share') 'The new share keeps the old share settings'

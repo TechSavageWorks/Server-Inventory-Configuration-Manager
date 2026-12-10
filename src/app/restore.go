@@ -543,6 +543,10 @@ func (a *application) handleRestoreStart(response http.ResponseWriter, request *
 			return
 		}
 	}
+	if a.fileJobsBusy() {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "A file server failover or its undo is running. Wait for it to finish before restoring."})
+		return
+	}
 	if !a.beginCriticalOperation() {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "An update is being installed."})
 		return

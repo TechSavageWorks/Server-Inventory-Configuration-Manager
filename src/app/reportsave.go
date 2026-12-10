@@ -26,6 +26,7 @@ var reportCopyFilters = map[string]reportCopyKind{
 	".docx": {"Word document", "Word documents (*.docx)\x00*.docx\x00All files (*.*)\x00*.*\x00\x00", "docx"},
 	".pdf":  {"PDF", "PDF files (*.pdf)\x00*.pdf\x00All files (*.*)\x00*.*\x00\x00", "pdf"},
 	".csv":  {"CSV", "CSV files (*.csv)\x00*.csv\x00All files (*.*)\x00*.*\x00\x00", "csv"},
+	".xlsx": {"Excel", "Excel workbooks (*.xlsx)\x00*.xlsx\x00All files (*.*)\x00*.*\x00\x00", "xlsx"},
 	".txt":  {"Text", "Text files (*.txt)\x00*.txt\x00All files (*.*)\x00*.*\x00\x00", "txt"},
 }
 
@@ -38,7 +39,10 @@ func reportCopyAllowed(kind string) bool {
 		"vmwarereport", "vmwarediscovery", "vmwarereportdocx", "vmwarereportpdf", "vmwarerunbook", "vmwarerunbookdocx", "vmwarerunbookpdf", "replrunbook", "replrunbookdocx", "replrunbookpdf", "hvcheckreport", "hvcheckreportdocx", "hvcheckreportpdf", "comparereport", "comparereportdocx", "comparereportpdf", "asreport":
 		return true
 	}
-	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") {
+	if strings.HasPrefix(kind, discoveryReportKind) {
+		return !strings.HasSuffix(kind, ":folder")
+	}
+	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") || strings.HasPrefix(kind, "replicacheck") {
 		return true
 	}
 	return false

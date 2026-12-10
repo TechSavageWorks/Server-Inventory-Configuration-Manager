@@ -56,13 +56,16 @@ func vmMigratedNote(name, target string, at time.Time) string {
 
 // vmMarkRecord is the JSON record saved before the old VM is marked.
 type vmMarkRecord struct {
-	VM            string    `json:"vm"`
-	ID            string    `json:"id"`
-	Action        string    `json:"action"`
-	Time          time.Time `json:"time"`
-	Annotation    string    `json:"annotation"`
-	NewName       string    `json:"newName"`
-	NewAnnotation string    `json:"newAnnotation"`
+	VM            string             `json:"vm"`
+	ID            string             `json:"id"`
+	Source        string             `json:"source,omitempty"`
+	Node          string             `json:"node,omitempty"`
+	Action        string             `json:"action"`
+	Time          time.Time          `json:"time"`
+	Annotation    string             `json:"annotation"`
+	NewName       string             `json:"newName"`
+	NewAnnotation string             `json:"newAnnotation"`
+	Adapters      []kvmAdapterRecord `json:"adapters,omitempty"`
 }
 
 // vmMarkPlan works out the new name and note, or says why the VM is left.
