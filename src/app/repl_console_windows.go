@@ -253,24 +253,91 @@ func (a *application) replAgentScript(ctx context.Context, mode, host, user, pas
 	command := exec.CommandContext(ctx, a.powerShellPath, arguments...)
 	command.Stdin = bytes.NewReader(input)
 	var answer string
+	connected := false
 	runErr := a.runEngineProcess(command, func(line string) {
 		if rest, ok := strings.CutPrefix(line, replAgentAnswerPrefix); ok {
 			answer = rest
 			return
 		}
 		if strings.TrimSpace(line) != "" {
+			low := strings.ToLower(line)
+			if strings.Contains(low, ": found an agent") ||
+				strings.Contains(low, ": found the agent") ||
+				strings.Contains(low, ": sending the agent") ||
+				strings.Contains(low, ": checking the copy") ||
+				strings.Contains(low, ": removing the agent") {
+				connected = true
+			}
 			log(line)
 		}
 	}, func(*exec.Cmd) {})
 	if answer == "" {
 		if runErr != nil {
-			return reply, fmt.Errorf("the setup on %s did not finish: %v", host, runErr)
+			err := fmt.Errorf("the setup on %s did not finish: %v", host, runErr)
+			if connected {
+				return reply, &replPostConnectError{err: err}
+			}
+			return reply, err
 		}
-		return reply, errors.New("the setup on " + host + " returned nothing")
+		err := errors.New("the setup on " + host + " returned nothing")
+		if connected {
+			return reply, &replPostConnectError{err: err}
+		}
+		return reply, err
 	}
 	reply, err = replParseAgentAnswer(answer)
 	answer = ""
+	if err != nil && connected {
+		return reply, &replPostConnectError{err: err}
+	}
 	return reply, err
+}
+
+// replDirectUpdateOne updates an already-paired Windows agent (3.5.54+) by
+// streaming this console's signed executable directly over its pinned TLS +
+// API-key connection and waiting for SCM to restart the service into appVersion.
+func (a *application) replDirectUpdateOne(ctx context.Context, console *replConsole, agentID, host string, log func(string)) error {
+	if console == nil || agentID == "" {
+		return errReplAgentNoDirectUpdate
+	}
+	rawClient, err := console.Client(agentID)
+	if err != nil {
+		return err
+	}
+	client, ok := rawClient.(*replAgentClient)
+	if !ok {
+		return errReplAgentNoDirectUpdate
+	}
+	selfPath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := client.UpdateAgent(ctx, selfPath, appVersion, log); err != nil {
+		return err
+	}
+	if log != nil {
+		log(fmt.Sprintf("%s: the verified update is staged; waiting for the agent service to restart into %s.", host, appVersion))
+	}
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		hello, err := client.Hello(callCtx)
+		cancel()
+		if err == nil && strings.EqualFold(strings.TrimSpace(hello.Version), strings.TrimSpace(appVersion)) {
+			console.RefreshOne(ctx, agentID)
+			if log != nil {
+				log(fmt.Sprintf("%s: the agent is updated to %s.", host, hello.Version))
+			}
+			return nil
+		}
+	}
+	console.RefreshOne(ctx, agentID)
+	return fmt.Errorf("the agent on %s restarted for the update but did not answer with %s within 90 seconds", host, appVersion)
 }
 
 // replPushOne installs or updates the agent on one server through
@@ -482,13 +549,13 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	if driveAgent, driveUser, driveSource := a.vsDriveAccount(); driveUser != "" {
 		state["driveAccount"] = map[string]string{"agent": driveAgent, "user": driveUser, "source": driveSource}
 	}
-	if remembered := replRememberedPushAccounts(a.vcRememberStore()); len(remembered) > 0 {
-		state["rememberedAccounts"] = remembered
-	}
 	a.mu.Unlock()
 	rows, summary := []replAgentRow{}, replSummary{}
 	if console != nil {
 		rows, summary = console.Rows()
+	}
+	if remembered := replRememberedPushAccountsForRows(a.vcRememberStore(), rows, os.Getenv("COMPUTERNAME"), appVersion); len(remembered) > 0 {
+		state["rememberedAccounts"] = remembered
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
 	state["monitors"] = a.rmViews(rows)
@@ -617,8 +684,9 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 	// account is reached with that account, so Pair again and Update agent
 	// ask for nothing (James, 2026-12-09).
 	type replHostMeta struct {
-		id       string
-		computer string
+		id           string
+		computer     string
+		directUpdate bool
 	}
 	hostMeta := map[string]replHostMeta{}
 	var rows []replAgentRow
@@ -626,7 +694,8 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		rows, _ = console.Rows()
 		for _, host := range hosts {
 			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok {
-				hostMeta[host] = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+				canDirect := row.Live.Reachable && row.Live.DirectUpdate && replAgentOlder(row.Live.Version, appVersion) && !strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux")
+				hostMeta[host] = replHostMeta{id: row.ID, computer: replAgentComputer(row), directUpdate: canDirect}
 			}
 		}
 	}
@@ -654,9 +723,18 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			}
 		}
 	}
-	if !linux && input.Held && user == "" && len(accounts) != len(hosts) {
-		a.replFail(response, http.StatusBadRequest, "The saved account password is no longer held for this server. Type the account and password again.")
-		return
+	if !linux && input.Held && user == "" {
+		missing := false
+		for _, host := range hosts {
+			if _, ok := accounts[host]; !ok && !hostMeta[host].directUpdate {
+				missing = true
+				break
+			}
+		}
+		if missing {
+			a.replFail(response, http.StatusBadRequest, "The saved account password is no longer held for this server. Type the account and password again.")
+			return
+		}
 	}
 	accountFor := func(host string) (string, string) {
 		if held, ok := accounts[host]; ok {
@@ -698,6 +776,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 				Port:          port,
 				Remember:      input.Remember && hu == user && user != "" && password != "",
 				Typed:         user != "" && hu == user,
+				DirectUpdate:  meta.directUpdate,
 				AgentComputer: meta.computer,
 				At:            time.Now().UTC(),
 			}
@@ -760,42 +839,56 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 			if linux {
 				err = a.replPushLinux(ctx, replSSHTarget{Host: host, Port: sshPort, User: user, Password: password, HostKey: input.HostKeys[host]}, linuxAgent, linuxMissing, port, a.replLog)
 			} else {
-				hu, hp := accountFor(host)
-				if _, held := accounts[host]; held {
-					if remKeys[host] != "" {
-						a.replLog(host + ": using remembered account " + hu + ".")
-					} else {
-						a.replLog(host + ": using " + hu + ", the account its drive copies use.")
-					}
-				}
 				mode := "Install"
 				if modes[host] == "Pair" {
 					mode = "Pair"
-					a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
 				}
-				err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
-				if err == nil {
-					if meta.id == "" || meta.computer == "" {
-						rowsAfter, _ := console.Rows()
-						if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
-							meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+				usedDirect := false
+				if mode == "Install" && meta.directUpdate && meta.id != "" {
+					a.replLog(host + ": updating the agent directly over its paired TLS connection (no Windows password needed).")
+					err = a.replDirectUpdateOne(ctx, console, meta.id, host, a.replLog)
+					if err == nil || !errors.Is(err, errReplAgentNoDirectUpdate) {
+						usedDirect = true
+					} else if hu, hp := accountFor(host); hu == "" && hp == "" && replSignInIsLocal(os.Getenv("USERDOMAIN"), computer) {
+						usedDirect = true
+					}
+				}
+				if !usedDirect {
+					hu, hp := accountFor(host)
+					if _, held := accounts[host]; held {
+						if remKeys[host] != "" {
+							a.replLog(host + ": using remembered account " + hu + ".")
+						} else {
+							a.replLog(host + ": using " + hu + ", the account its drive copies use.")
 						}
 					}
-					if hu == user && user != "" && password != "" {
-						store := a.vcRememberStore()
-						if input.Remember && store.SetEnabled(true) == nil && !rememberLogged {
-							rememberLogged = true
-							a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
-						}
-						if store.Enabled() {
-							replRememberPushAccount(store, host, hu, hp, computer, time.Now())
-						}
+					if mode == "Pair" {
+						a.replLog(host + ": pairing its agent again without reinstalling or restarting it, so its jobs carry on.")
 					}
-					if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {
-						a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+					err = a.replPushOneMode(ctx, mode, host, hu, hp, port, a.replLog)
+					if err == nil {
+						if meta.id == "" || meta.computer == "" {
+							rowsAfter, _ := console.Rows()
+							if row, ok := replAgentForHost(ctx, rowsAfter, host, replLookupHost); ok {
+								meta = replHostMeta{id: row.ID, computer: replAgentComputer(row)}
+							}
+						}
+						if hu != "" && hp != "" {
+							store := a.vcRememberStore()
+							if hu == user && user != "" && password != "" && input.Remember && store.SetEnabled(true) == nil && !rememberLogged {
+								rememberLogged = true
+								a.replLog("Remember sign-ins is on, so the password typed for " + hu + " is kept encrypted for this Windows account and an update never asks for it again.")
+							}
+							if store.Enabled() {
+								replRememberPushAccount(store, host, hu, hp, computer, time.Now())
+							}
+						}
+						if hu == user && a.vsOfferAgentPassword(host, meta.id, meta.computer, hu, hp) {
+							a.replLog(host + ": the drive copies use " + hu + " too, so they have its password now.")
+						}
+					} else if rk := remKeys[host]; rk != "" && replPushAuthRefused(err) {
+						_ = a.vcRememberStore().Forget(rk, "The remembered account "+hu+" for "+host+" was refused, so it was forgotten. Type the account again.")
 					}
-				} else if rk := remKeys[host]; rk != "" && replPushAuthRefused(err) {
-					_ = a.vcRememberStore().Forget(rk, "The remembered account "+hu+" for "+host+" was refused, so it was forgotten. Type the account again.")
 				}
 			}
 			if meta.id != "" {

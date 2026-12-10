@@ -105,6 +105,13 @@ func (t *replSnapTable) reapLocked(now time.Time) {
 	}
 }
 
+func (t *replSnapTable) activeCount() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.reapLocked(time.Now())
+	return len(t.sessions)
+}
+
 func (t *replSnapTable) open(drive string) (string, error) {
 	if !replSnapDrive.MatchString(drive) {
 		return "", fmt.Errorf("%q is not a drive letter", drive)

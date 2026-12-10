@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -97,11 +98,19 @@ func (r *vcRemember) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
 		return err
 	}
-	tmp := r.path + ".tmp"
+	tmp := fmt.Sprintf("%s.%d.tmp", r.path, time.Now().UnixNano())
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, r.path)
+	var renameErr error
+	for attempt := 0; attempt < 15; attempt++ {
+		if renameErr = os.Rename(tmp, r.path); renameErr == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = os.Remove(tmp)
+	return renameErr
 }
 
 // Enabled says whether sign-ins are remembered.

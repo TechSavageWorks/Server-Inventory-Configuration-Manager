@@ -23,12 +23,17 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.repl.update.Errors = map[string]string{}
 	}
 	// An update asked for by hand while a round copied runs first, with
-	// the account given then, once the agent no longer copies.
+	// the account given then (or directly over TLS when supported), once
+	// the agent no longer copies.
 	if id, ok := replDeferredReady(rows, a.repl.update.Waiting); ok {
 		wait := a.repl.update.Waiting[id]
 		delete(a.repl.update.Waiting, id)
 		a.repl.serial++
 		a.mu.Unlock()
+		if wait.DirectUpdate {
+			a.replRunDirectUpdate(console, id, wait.Host, "the round ended, so the update you asked for runs now directly over its paired TLS connection")
+			return
+		}
 		a.replRunPushOpt("Install", id, wait.Host, wait.User, wait.Password, wait.Port, wait.Remember, wait.Typed, wait.AgentComputer, "", "the round ended, so the update you asked for runs now")
 		return
 	}
@@ -86,6 +91,16 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.mu.Unlock()
 		return
 	}
+	// A paired Windows agent (3.5.54+) that advertises directUpdate can receive
+	// this console's signed binary directly over its pinned TLS + API-key
+	// channel with zero WinRM or Windows password needed, even from a workgroup
+	// target VM with Remember sign-ins turned off.
+	if row.Live.DirectUpdate {
+		a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
+		a.mu.Unlock()
+		a.replRunDirectUpdate(console, row.ID, replAgentHost(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it directly over its paired TLS connection (no Windows password needed)", row.Live.Version, appVersion))
+		return
+	}
 	if replSignInIsLocal(os.Getenv("USERDOMAIN"), computer) {
 		// The drive copies of a live target move hold the old server's
 		// domain account in memory, or the operator chose Remember for this
@@ -116,6 +131,46 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	a.repl.update.Tried[row.ID+"|"+row.Live.Version] = time.Now()
 	a.mu.Unlock()
 	a.replRunUpdate(row.ID, replAgentHost(row.Address), "", "", replRegisterPortFrom(row.Address), fmt.Sprintf("its agent is %s and this console is %s; updating it with your sign-in", row.Live.Version, appVersion))
+}
+
+// replRunDirectUpdate updates one paired agent over its pinned TLS channel in
+// the background without WinRM or a Windows password.
+func (a *application) replRunDirectUpdate(console *replConsole, id, host, why string) {
+	if !a.beginCriticalOperation() {
+		return
+	}
+	a.mu.Lock()
+	if a.repl.pushing || a.closing {
+		a.mu.Unlock()
+		a.endCriticalOperation()
+		return
+	}
+	if a.repl.update.Errors == nil {
+		a.repl.update.Errors = map[string]string{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	a.repl.pushing, a.repl.cancel = true, cancel
+	a.repl.update.Running = id
+	a.repl.serial++
+	a.mu.Unlock()
+	a.replLog(fmt.Sprintf("%s: %s. Its jobs carry on after the update.", host, why))
+	go func() {
+		defer a.endCriticalOperation()
+		defer cancel()
+		err := a.replDirectUpdateOne(ctx, console, id, host, a.replLog)
+		a.mu.Lock()
+		a.repl.pushing, a.repl.cancel, a.repl.update.Running = false, nil, ""
+		if err != nil {
+			a.repl.update.Errors[id] = err.Error()
+		} else {
+			delete(a.repl.update.Errors, id)
+		}
+		a.repl.serial++
+		a.mu.Unlock()
+		if err != nil {
+			a.replLog(fmt.Sprintf("%s: the agent was not updated: %v.", host, err))
+		}
+	}()
 }
 
 // replRunUpdate pushes this console's version to one agent in the
@@ -159,15 +214,15 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 		defer a.endCriticalOperation()
 		defer cancel()
 		err := a.replPushOneMode(ctx, mode, host, user, password, port, a.replLog)
-		if err == nil && typed && user != "" && password != "" {
+		if err == nil && user != "" && password != "" {
 			store := a.vcRememberStore()
-			if remember && store.SetEnabled(true) == nil {
+			if typed && remember && store.SetEnabled(true) == nil {
 				a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
 			}
 			if store.Enabled() {
 				replRememberPushAccount(store, host, user, password, os.Getenv("COMPUTERNAME"), time.Now())
 			}
-			if a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
+			if typed && a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
 				a.replLog(host + ": the drive copies use " + user + " too, so they have its password now.")
 			}
 		} else if err != nil && remKey != "" && replPushAuthRefused(err) {
