@@ -82,11 +82,20 @@ func replServeSnapLinks(w http.ResponseWriter, request *http.Request) bool {
 	return true
 }
 
-func replSkipLinkScanDir(depth int, name string) bool {
-	if depth != 0 {
+func replSkipLinkScanDir(rel string) bool {
+	clean := strings.Trim(strings.ReplaceAll(rel, "/", `\`), `\`)
+	if clean == "" {
 		return false
 	}
-	return strings.EqualFold(name, "System Volume Information") || strings.EqualFold(name, "$RECYCLE.BIN")
+	if strings.EqualFold(clean, "System Volume Information") || strings.EqualFold(clean, "$RECYCLE.BIN") {
+		return true
+	}
+	for _, excluded := range vsSystemExcludeDirs {
+		if strings.EqualFold(clean, excluded) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseNTFSReparseBuffer decodes an MS-FSCC REPARSE_DATA_BUFFER returned by
@@ -315,6 +324,7 @@ func vsApplySnapLinks(stageRoot string, links []replSnapLink, cacheFile string) 
 	if stageRoot == "" {
 		return 0, errors.New("stage path is empty")
 	}
+	vsEnableBackupRestorePrivileges()
 	sorted := make([]replSnapLink, 0, len(links))
 	wanted := map[string]bool{}
 	for _, link := range links {
@@ -356,27 +366,41 @@ func vsApplySnapLinks(stageRoot string, links []replSnapLink, cacheFile string) 
 		}
 	}
 	applied := 0
+	var errs []string
+	staged := make([]replSnapLink, 0, len(sorted))
 	for _, link := range sorted {
 		dst, err := vsEnsureRealStageAncestors(stageRoot, link.Path)
 		if err != nil {
-			return applied, err
+			errs = append(errs, err.Error())
+			continue
+		}
+		if vsStageLinkMatches(dst, link) {
+			applied++
+			staged = append(staged, link)
+			continue
 		}
 		if err := vsRemoveStageLinkTarget(dst); err != nil {
-			return applied, err
+			errs = append(errs, err.Error())
+			continue
 		}
 		if err := vsCreateStageLink(dst, link); err != nil {
-			return applied, err
+			errs = append(errs, err.Error())
+			continue
 		}
 		applied++
+		staged = append(staged, link)
 	}
 	if cacheFile != "" {
 		_ = os.MkdirAll(filepath.Dir(cacheFile), 0700)
-		if raw, err := json.Marshal(sorted); err == nil {
+		if raw, err := json.Marshal(staged); err == nil {
 			tmp := cacheFile + ".tmp"
 			if os.WriteFile(tmp, raw, 0600) == nil {
 				_ = os.Rename(tmp, cacheFile)
 			}
 		}
+	}
+	if len(errs) > 0 {
+		return applied, fmt.Errorf("%d of %d Windows link(s) could not be staged (first: %s)", len(errs), len(sorted), errs[0])
 	}
 	return applied, nil
 }

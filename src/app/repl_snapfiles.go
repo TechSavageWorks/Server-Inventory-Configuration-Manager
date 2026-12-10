@@ -690,11 +690,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return 0, err
 	}
-	file, err := os.OpenFile(dest, os.O_RDWR|os.O_CREATE, 0666)
-	if err != nil && os.IsPermission(err) {
-		os.Chmod(dest, 0666) // robocopy carries the read-only attribute
-		file, err = os.OpenFile(dest, os.O_RDWR|os.O_CREATE, 0666)
-	}
+	file, err := vsOpenSnapDestFile(dest)
 	if err != nil {
 		return 0, err
 	}

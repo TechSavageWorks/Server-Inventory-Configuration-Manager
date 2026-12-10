@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -23,9 +25,10 @@ func winLongPath(path string) string {
 }
 
 func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error) {
+	vsEnableBackupRestorePrivileges()
 	var links []replSnapLink
-	var walk func(absDir, relPrefix string, depth int) error
-	walk = func(absDir, relPrefix string, depth int) error {
+	var walk func(absDir, relPrefix string) error
+	walk = func(absDir, relPrefix string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -47,39 +50,41 @@ func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error)
 				return ctx.Err()
 			}
 			name := windows.UTF16ToString(data.FileName[:])
-			if name != "." && name != ".." && !replSkipLinkScanDir(depth, name) {
-				full := strings.TrimRight(absDir, `\`) + `\` + name
+			if name != "." && name != ".." {
 				rel := name
 				if relPrefix != "" {
 					rel = relPrefix + `\` + name
 				}
-				isDir := (data.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) != 0
-				isReparse := (data.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
-				if isReparse {
-					// Never recurse into a reparse directory; read only the
-					// link record itself from the shadow copy.
-					tag := data.Reserved0
-					if tag == ntfsReparseTagMountPoint || tag == ntfsReparseTagSymlink || tag == 0 {
-						link, keep, err := readWinReparseLink(full, rel, isDir, data.FileAttributes)
-						if err == nil && keep {
-							links = append(links, link)
+				if !replSkipLinkScanDir(rel) {
+					full := strings.TrimRight(absDir, `\`) + `\` + name
+					isDir := (data.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) != 0
+					isReparse := (data.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
+					if isReparse {
+						// Never recurse into a reparse directory; read only the
+						// link record itself from the shadow copy.
+						tag := data.Reserved0
+						if tag == ntfsReparseTagMountPoint || tag == ntfsReparseTagSymlink || tag == 0 {
+							link, keep, err := readWinReparseLink(full, rel, isDir, data.FileAttributes)
+							if err == nil && keep {
+								links = append(links, link)
+							}
 						}
-					}
-				} else if isDir {
-					if err := walk(full, rel, depth+1); err != nil {
-						return err
+					} else if isDir {
+						if err := walk(full, rel); err != nil {
+							return err
+						}
 					}
 				}
 			}
 			if err := windows.FindNextFile(handle, &data); err != nil {
-				if err == windows.ERROR_NO_MORE_FILES {
+				if err == windows.ERROR_NO_MORE_FILES || err == windows.ERROR_ACCESS_DENIED {
 					return nil
 				}
 				return err
 			}
 		}
 	}
-	if err := walk(root, "", 0); err != nil {
+	if err := walk(root, ""); err != nil {
 		return nil, err
 	}
 	return links, nil
@@ -121,45 +126,94 @@ func readWinReparseLink(fullPath, rel string, isDir bool, attrs uint32) (replSna
 func vsStageEntryInfo(path string) (reparse, isDir, exists bool, err error) {
 	p, err := windows.UTF16PtrFromString(winLongPath(path))
 	if err != nil {
-		return false, false, false, err
+		return false, false, false, fmt.Errorf("inspect %s: %w", path, err)
 	}
 	attrs, err := windows.GetFileAttributes(p)
 	if err != nil {
 		if err == windows.ERROR_FILE_NOT_FOUND || err == windows.ERROR_PATH_NOT_FOUND {
 			return false, false, false, nil
 		}
-		return false, false, false, err
+		return false, false, false, fmt.Errorf("inspect %s: %w", path, err)
 	}
 	return (attrs & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0, (attrs & windows.FILE_ATTRIBUTE_DIRECTORY) != 0, true, nil
 }
 
-func vsRemoveStageLinkTarget(dst string) error {
+func vsStageLinkMatches(dst string, want replSnapLink) bool {
 	p, err := windows.UTF16PtrFromString(winLongPath(dst))
 	if err != nil {
+		return false
+	}
+	attrs, err := windows.GetFileAttributes(p)
+	if err != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return false
+	}
+	isDir := (attrs & windows.FILE_ATTRIBUTE_DIRECTORY) != 0
+	got, keep, err := readWinReparseLink(dst, want.Path, isDir, attrs)
+	if err != nil || !keep {
+		return false
+	}
+	return got.Kind == want.Kind && got.Dir == want.Dir && got.Relative == want.Relative && strings.EqualFold(got.Target, want.Target)
+}
+
+func vsDeleteWithBackupSemantics(p *uint16) error {
+	vsEnableBackupRestorePrivileges()
+	h, err := windows.CreateFile(
+		p,
+		windows.DELETE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT,
+		0,
+	)
+	if err != nil {
 		return err
+	}
+	defer windows.CloseHandle(h)
+	type fileDispositionInfo struct {
+		DeleteFile byte
+	}
+	info := fileDispositionInfo{DeleteFile: 1}
+	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+}
+
+func vsRemoveStageLinkTarget(dst string) error {
+	longDst := winLongPath(dst)
+	p, err := windows.UTF16PtrFromString(longDst)
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", dst, err)
 	}
 	attrs, err := windows.GetFileAttributes(p)
 	if err != nil {
 		if err == windows.ERROR_FILE_NOT_FOUND || err == windows.ERROR_PATH_NOT_FOUND {
 			return nil
 		}
-		return err
+		return fmt.Errorf("remove %s: %w", dst, err)
 	}
 	if attrs&windows.FILE_ATTRIBUTE_READONLY != 0 {
 		_ = windows.SetFileAttributes(p, attrs&^windows.FILE_ATTRIBUTE_READONLY)
 	}
 	isDir := (attrs & windows.FILE_ATTRIBUTE_DIRECTORY) != 0
 	isReparse := (attrs & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
-	if isDir {
-		if isReparse {
-			return windows.RemoveDirectory(p)
-		}
-		return os.Remove(winLongPath(dst))
+	var remErr error
+	if isDir && isReparse {
+		remErr = windows.RemoveDirectory(p)
+	} else {
+		remErr = os.Remove(longDst)
 	}
-	return os.Remove(winLongPath(dst))
+	if remErr != nil && (errors.Is(remErr, windows.ERROR_ACCESS_DENIED) || os.IsPermission(remErr)) {
+		if berr := vsDeleteWithBackupSemantics(p); berr == nil {
+			return nil
+		}
+	}
+	if remErr != nil {
+		return fmt.Errorf("remove %s: %w", dst, remErr)
+	}
+	return nil
 }
 
 func vsCreateStageLink(dst string, link replSnapLink) error {
+	vsEnableBackupRestorePrivileges()
 	longDst := winLongPath(dst)
 	switch link.Kind {
 	case "junction":
