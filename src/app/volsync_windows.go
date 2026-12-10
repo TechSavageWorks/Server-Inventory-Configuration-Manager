@@ -651,7 +651,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		vsPrepareStageLinksForRobocopy(p.Dest, linksCachePath)
 	}
 	// Source and destination are passed as robocopy arguments, never through a shell.
-	args := vsRobocopyArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreadsFor(p))
+	args := vsRobocopyArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, vsThreadsFor(p), p.System)
 	command := exec.CommandContext(ctx, robocopyPath(), args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
@@ -676,7 +676,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		// Windows ran short of resources for some files: copy again, slower
 		// and unbuffered, which sends only what is still missing.
 		a.vmwareLog("Data drives: %s: some files failed for lack of system resources (error 1450); copying them again more slowly.", p.Letter+":")
-		retry := exec.CommandContext(ctx, robocopyPath(), vsRetryArgs(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links)...)
+		retry := exec.CommandContext(ctx, robocopyPath(), vsRetryArgsFor(strings.TrimSuffix(source, `\`), strings.TrimSuffix(p.Dest, `\`), final, links, p.System)...)
 		retry.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 		var again bytes.Buffer
 		retry.Stdout, retry.Stderr = &again, &again
@@ -693,25 +693,6 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
 	failedDetails := vsFailedFileDetails(judged, 100)
-	if len(failedDetails) > 0 && ctx.Err() == nil && code >= 0 {
-		deadline := time.Now().Add(time.Second)
-		for i := 0; i < len(failedDetails) && i < 50; i++ {
-			if time.Now().After(deadline) {
-				break
-			}
-			if st, serr := os.Stat(failedDetails[i].Path); serr == nil && !st.IsDir() {
-				failedDetails[i].Size = st.Size()
-			}
-		}
-	}
-	var failed []string
-	if n := minInt(len(failedDetails), 20); n > 0 {
-		failed = make([]string, n)
-		for i := 0; i < n; i++ {
-			d := failedDetails[i]
-			failed[i] = d.Path + ": " + d.Reason + " (error " + d.Code + ")"
-		}
-	}
 	// Files a program holds open (SQL Server databases) and, when robocopy
 	// cannot copy them, the system drive's junctions and symbolic links come
 	// from a shadow copy the old server's agent takes (rules 208, 236).
@@ -785,8 +766,30 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}
+	rawFailed := summary.Files[4]
+	if snapTried && snap.Err == nil {
+		failedDetails, rawFailed = vsFilterResolvedFailures(source, failedDetails, snap, rawFailed)
+	}
+	if len(failedDetails) > 0 && ctx.Err() == nil && code >= 0 {
+		deadline := time.Now().Add(time.Second)
+		for i := 0; i < len(failedDetails) && i < 50; i++ {
+			if time.Now().After(deadline) {
+				break
+			}
+			if st, serr := os.Stat(failedDetails[i].Path); serr == nil && !st.IsDir() {
+				failedDetails[i].Size = st.Size()
+			}
+		}
+	}
+	var failed []string
+	if n := minInt(len(failedDetails), 20); n > 0 {
+		failed = make([]string, n)
+		for i := 0; i < n; i++ {
+			failed[i] = vsFormatFailedFile(failedDetails[i])
+		}
+	}
 	covered := snapTried && vsSnapCovered(inUse, snap)
-	missed := ((len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil)) || (linksNeed && !linksOK)) && ctx.Err() == nil
+	missed := ((len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil || len(snap.Failed) > 0)) || (linksNeed && !linksOK)) && ctx.Err() == nil
 	missDown := missed && !a.vsAgentAnswers()
 	select {
 	case <-done:
@@ -798,11 +801,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		q.LastPass, q.LastFinal = time.Now().UTC(), final
 		if summary.Found {
-			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], summary.Files[4]
+			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], rawFailed
 		}
 		q.FailedFiles, q.FailedDetails, q.SnapError, q.Note = failed, failedDetails, "", ""
 		if snapWhy != "" {
 			q.SnapError = snapWhy
+		} else if snapTried && snap.Err == nil && len(snap.Failed) > 0 {
+			q.SnapError = snap.Failed[0]
 		} else if linksNeed && !linksOK && linksErr != "" {
 			q.SnapError = linksErr
 		}
@@ -837,8 +842,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		case !vsPassOK(code):
 			q.State = "failed"
 			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
-			if len(failed) > 0 {
-				q.Error = strconv.FormatInt(vsMax64(q.Failed, int64(len(failed))), 10) + " file(s) not copied, for example " + failed[0] + "."
+			if blk, ok := vsFirstBlockingFailure(failedDetails); ok {
+				q.Error = strconv.FormatInt(vsMax64(q.Failed, int64(len(failedDetails))), 10) + " file(s) not copied, for example " + vsFormatFailedFile(blk) + "."
 			}
 			if final {
 				q.Error += " Stop whatever still uses them on the old server and run the final copy again."

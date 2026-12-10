@@ -570,3 +570,39 @@ func TestChoosingFilesMethodNeverTouchesRunningDataDrivePairs(t *testing.T) {
 		t.Fatalf("expected C: size refresh and job preservation, got %+v", finalized)
 	}
 }
+
+func TestApplySnapLinksContinuesPastBlockedLinkAndReusesMatchingLinks(t *testing.T) {
+	stage := t.TempDir()
+	cacheFile := filepath.Join(t.TempDir(), "links.json")
+	// Pre-populate a non-empty real directory at BlockedDir so replacing it with a link fails,
+	// while ValidLink1 and ValidLink2 must still be staged cleanly.
+	if err := os.MkdirAll(filepath.Join(stage, "BlockedDir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "BlockedDir", "keep.txt"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	links := []replSnapLink{
+		{Path: "ValidLink1", Kind: "symlink", Target: `C:\Users`, Dir: true},
+		{Path: "BlockedDir", Kind: "symlink", Target: `C:\Other`, Dir: true},
+		{Path: `Sub\ValidLink2`, Kind: "symlink", Target: `../ProgramData`, Dir: true, Relative: true},
+	}
+	applied, err := vsApplySnapLinks(stage, links, cacheFile)
+	if err == nil || !strings.Contains(err.Error(), "1 of 3") || !strings.Contains(err.Error(), "BlockedDir") {
+		t.Fatalf("expected clear partial-failure error naming BlockedDir, got applied=%d err=%v", applied, err)
+	}
+	if applied != 2 {
+		t.Fatalf("expected both accessible links to be staged despite BlockedDir failing, got applied=%d", applied)
+	}
+	if got, rerr := os.Readlink(filepath.Join(stage, "ValidLink1")); rerr != nil || got != `C:\Users` {
+		t.Fatalf("ValidLink1 not staged: got=%q err=%v", got, rerr)
+	}
+	if got, rerr := os.Readlink(filepath.Join(stage, "Sub", "ValidLink2")); rerr != nil || got != `../ProgramData` {
+		t.Fatalf("ValidLink2 not staged: got=%q err=%v", got, rerr)
+	}
+	// Idempotent second pass with just the valid links keeps existing matching links cleanly.
+	applied2, err2 := vsApplySnapLinks(stage, []replSnapLink{links[0], links[2]}, cacheFile)
+	if err2 != nil || applied2 != 2 {
+		t.Fatalf("idempotent link pass failed: applied=%d err=%v", applied2, err2)
+	}
+}
