@@ -893,6 +893,9 @@ type dxRunner struct {
 	fixNote map[string]string
 	account func() string
 	looks   map[string]dxLookCache
+	// bg counts reads and changes running in the background, so a caller
+	// (tests) can wait for every one to end before removing their folders.
+	bg sync.WaitGroup
 	// keep and drop pass a typed account on to rule 25's remembered
 	// sign-ins (Windows wires them; nil keeps passwords in memory only).
 	keep func(s dxSource, user, password string)
@@ -1188,7 +1191,8 @@ func (r *dxRunner) Read(id string) error {
 	cred := r.creds[id]
 	r.saveLocked()
 	r.mu.Unlock()
-	go r.readOne(ctx, src, cred, run)
+	r.bg.Add(1)
+	go func() { defer r.bg.Done(); r.readOne(ctx, src, cred, run) }()
 	return nil
 }
 
@@ -1233,14 +1237,18 @@ func (r *dxRunner) readOne(ctx context.Context, src dxSource, cred dxCred, run *
 		if err == nil {
 			if src.Kind == dxKindAD {
 				var ad dxAD
-				if e := json.Unmarshal(raw, &ad); e != nil {
+				left, e := dxDecodeRead(raw, &ad)
+				result.Warnings = append(result.Warnings, left...)
+				if e != nil {
 					err = fmt.Errorf("the domain's answer could not be read: %v", e)
 				} else {
 					result.AD, result.ReadAs = &ad, ad.ReadAs
 				}
 			} else {
 				var ex dxExchange
-				if e := json.Unmarshal(raw, &ex); e != nil {
+				left, e := dxDecodeRead(raw, &ex)
+				result.Warnings = append(result.Warnings, left...)
+				if e != nil {
 					err = fmt.Errorf("Exchange's answer could not be read: %v", e)
 				} else {
 					result.Exchange, result.ReadAs = &ex, ex.ReadAs
@@ -1462,6 +1470,9 @@ func (r *dxRunner) Folder(id string) (string, error) {
 	}
 	return s.Folder, nil
 }
+
+// Wait returns once every background read and change has ended.
+func (r *dxRunner) Wait() { r.bg.Wait() }
 
 // Busy says whether any read runs.
 func (r *dxRunner) Busy() bool {
