@@ -507,6 +507,9 @@ async function fixture(browser,old=false){
     send(400,{error:'unknown'});return;}
    if(action==='dryrun'){if(!(data.disks||[]).length){send(400,{ok:false,error:'Choose the disks to replicate first.'});return;}send(200,{ok:true,dryRun:{vms:data.disks.map(id=>({id,name:'Disk '+id,usedBytes:64424509440,seedSeconds:3600,changePerDay:1932735283,syncSeconds:20,cutoverSeconds:300})),rate:104857600,rateMeasured:false,limitMbps:data.throttle.limitMbps,concurrency:1,seedBytes:64424509440*data.disks.length,seedSeconds:3600*data.disks.length,syncBytesPerDay:1932735283*data.disks.length,syncMbps:0.4,longestCutover:420,copyNeed:68719476736,copyFree:-1,copyOk:true,datastores:[],assumptions:['The server is taken to change 3% of its used data a day; its first rounds replace that with what changed.'],warnings:[]}});return;}
    if(action==='push'){const host0=String(data.hosts||'').split(/[\s,;]+/)[0]||'';const hit=(repl.agents||[]).find(a=>String(a.address||'').split(':')[0].toLowerCase()===host0.toLowerCase()||(a.name||'').toLowerCase()===host0.toLowerCase());Object.assign(repl,{pushing:true,agentUpdates:Object.assign({},repl.agentUpdates,{running:hit?hit.id:''}),pushLog:['14:02:10  Installing the agent on 2 servers.','14:02:11  app01.example.com: sending the agent through PowerShell remoting.']});send(202,{ok:true});return;}
+   if(action==='agent'&&data.action==='uninstall'){repl.uninstall={id:data.id,name:'APP01',target:'app01.example.com',running:true,started:new Date().toISOString(),log:['2:02:10 PM  Removing the agent from app01.example.com through PowerShell remoting.']};send(202,{ok:true,started:true});return;}
+   if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
+   if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
@@ -5566,6 +5569,66 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
+ await check('Replicate servers: Install the agent on this server is one click and gives the details to paste in the console',async()=>{const f=await fixture(browser);try{
+  Object.assign(f.repl,{computer:'SRC01.example.com',here:{installed:false,running:false}});
+  await goTool(f,'replicate');const p=f.page;
+  await p.waitForFunction(()=>(document.querySelector('#rpHereText')?.textContent||'').includes('SRC01.example.com: no agent installed'));
+  // Hovering anywhere in the pane never gives a box of controls a tooltip of its whole text (3.5.28).
+  await p.setViewportSize({width:1008,height:690});
+  for(const sel of ['#rpHereText','#rpHereOpen','#tabReplication']){const b=await p.locator(sel).first().boundingBox();if(b){await p.mouse.move(b.x+5,b.y+5);}}
+  await p.evaluate(()=>{document.querySelectorAll('#tabReplication *').forEach(n=>n.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));});
+  const big=await p.evaluate(()=>[...document.querySelectorAll('[data-auto-title]')].filter(n=>n.title.length>400||n.querySelector('input,select,textarea,button')).map(n=>(n.id||n.className)+': '+n.title.slice(0,60)));
+  if(big.length){throw new Error('panel-wide tooltips: '+big.join(' | '));}
+  await p.setViewportSize({width:1350,height:690});
+  await p.locator('#rpHereOpen').click();
+  await p.waitForFunction(()=>!document.querySelector('#rpHereForm').classList.contains('hidden'));
+  assert((await p.locator('#rpHereTitle').textContent()).includes('SRC01.example.com'));
+  assert(await p.locator('#rpHereGo').isDisabled(),'the install waits for the confirmation');
+  await p.locator('#rpHereTyped').fill('SRC01.example.com');
+  assert(!await p.locator('#rpHereGo').isDisabled());
+  f.repl.installHereFail=true;await p.locator('#rpHereGo').click();
+  await p.waitForFunction(()=>document.querySelector('#rpHereResult [data-msg-fix="retry"]'));
+  assert((await p.locator('#rpHereResult').textContent()).includes('was not installed'));
+  delete f.repl.installHereFail;await p.locator('#rpHereResult [data-msg-fix="retry"]').click();
+  await p.waitForFunction(()=>document.querySelector('[data-rp-here="agent key"]'));
+  const call=f.replCalls.filter(c=>c.action==='agent'&&c.body.action==='install-here');assert.equal(call.length,2);assert(!('port' in call[0].body));
+  assert.equal(await p.locator('[data-rp-here="server"]').textContent(),'SRC01.example.com');
+  assert.equal(await p.locator('[data-rp-here="agent key"]').textContent(),'k3y-ABCDEFGHIJKLMNOP');
+  assert(await p.locator('#rpHereCopyAll').isVisible());
+  // Copy all's block, pasted into the console's Server field, fills all three fields.
+  await p.locator('#rpHereClose').click();
+  await p.evaluate(()=>{document.querySelector('#rpSetupFold').open=true;document.querySelector('#rpSetup').open=true;document.querySelector('#rpAddForm')&&(document.querySelector('#rpAddForm').open=true);document.querySelectorAll('#rpSetup details').forEach(d=>d.open=true);});
+  await p.evaluate(()=>{const dt=new DataTransfer();dt.setData('text/plain','Server: SRC01.example.com\nCertificate thumbprint: 3F9A11223344556677889900AABBCCDDEEFF0011\nAgent key: k3y-ABCDEFGHIJKLMNOP');document.querySelector('#rpAddAddress').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));});
+  assert.equal(await p.locator('#rpAddAddress').inputValue(),'SRC01.example.com');assert.equal(await p.locator('#rpAddKey').inputValue(),'k3y-ABCDEFGHIJKLMNOP');
+  await p.waitForFunction(()=>(document.querySelector('#rpHereText')?.textContent||'').includes('the agent runs here'));
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: Uninstall agent opens its own window, shows live steps and ends with a plain result or a fix',async()=>{const f=await fixture(browser);try{
+  await goTool(f,'replicate');
+  await f.page.evaluate(()=>{document.querySelector('#rpSetupFold').open=true;document.querySelector('#rpSetup').open=true;document.querySelector('#rpWindowsSetup').open=true;document.querySelector('#rpLinuxSetup').open=true;});
+  for(const id of ['rpWindowsCommand','rpLinuxCommand']){const c=await f.page.evaluate(i=>{const e=document.getElementById(i);return {sw:e.scrollWidth,cw:e.clientWidth}},id);assert(c.sw<=c.cw+1,id+' wraps instead of being cut off: '+c.sw+' > '+c.cw);}
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'192.0.2.20:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:true,version:'3.5.26',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await f.page.waitForFunction(()=>document.querySelector('[data-rp-uninstall="ag1"]'));
+  await viaTask(f,'[data-rp-uninstall="ag1"]');
+  await f.page.waitForFunction(()=>!document.querySelector('#rpUnForm').classList.contains('hidden'));
+  assert((await f.page.locator('#rpUnTitle').textContent()).includes('APP01'));
+  assert(await f.page.locator('#rpUnGo').isDisabled(),'nothing starts before the confirmation');
+  assert((await f.page.locator('#rpUnWhy').textContent()).length>0,'the window says why Uninstall is off');
+  await f.page.locator('#rpUnTyped').fill('APP01');await f.page.locator('#rpUnGo').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpUnProgress').classList.contains('hidden'));
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='agent'&&c.body.action==='uninstall').map(c=>c.body),[{action:'uninstall',id:'ag1'}],'the current sign-in sends no account');
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnStep').textContent.includes('PowerShell remoting'));
+  // A refused account: plain words and the fix buttons, raw text under Details.
+  Object.assign(f.repl.uninstall,{running:false,ended:new Date().toISOString(),ok:false,say:'Windows refused the account on APP01.',do:'Use an account that is an administrator on APP01.',fix:'account',details:'Access is denied.'});
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnResult').textContent.includes('refused the account'),null,{timeout:8000});
+  const res=await f.page.locator('#rpUnResult').textContent();
+  for(const b of ['Try again','Use a different account','Remove from list only']){assert(res.includes(b),'failure offers '+b);}
+  // Success: the agent leaves the list.
+  Object.assign(f.repl.uninstall,{ok:true,say:'',do:'',fix:'',details:''});f.repl.agents=[];f.repl.summary.agents=0;
+  await f.page.waitForFunction(()=>document.querySelector('#rpUnResult').textContent.includes('was removed from APP01'),null,{timeout:8000});
+  assert(await f.page.locator('#rpUnGo').isHidden(),'nothing more to start');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replication tab: Refresh disks drops a disk that is no longer attached, and USB and new disks start unticked',async()=>{const f=await fixture(browser);try{
   await goTool(f,'replicate');
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',thumbprint:'3F:9A',os:'Windows',live:{reachable:true,version:'3.5.25',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});

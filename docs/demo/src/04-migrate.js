@@ -325,7 +325,7 @@ tickers.push(function(){if(!rbRun){return;}var r=rbRun.r;rbRun.t++;if(rbRun.t%2)
  s.state='ok';s.at=iso();s.message={name:'Renamed the old VM back to '+r.name+' and took out the migrated note.',stop:'Shut down through the integration services.',check:'The new VM is off.',network:'Put 1 adapter back as recorded.',start:'Started the old VM in vSphere.'}[s.key]||'Done.';RB.serial++;rbRun.i++;});
 
 /* ---------- Replicate servers (agents and jobs) ---------- */
-var REPL={ok:true,pushing:false,pushLog:[],pushResults:null,serial:1,isAdministrator:true,defaultPort:44390,agents:[]};X.REPL=REPL;
+var REPL={ok:true,pushing:false,pushLog:[],pushResults:null,serial:1,isAdministrator:true,defaultPort:44390,computer:"ADMIN01.example.com",here:{installed:false,running:false},agents:[]};X.REPL=REPL;
 function job(id,name,disks,o){var t=now();var j={spec:{id:id,name:name,disks:disks.map(function(d,i){return {source:String(i),target:name+'-disk'+i+'.vhdx'};}),receiver:{address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E'},intervalMinutes:0,throttle:{limitMbps:0},compress:true,allowLive:false,rpoMinutes:15,stopServices:[],shutdownAfterCutover:true,fullReadAtCutover:false},
  status:{state:'idle',message:'',rounds:0,recoveryPoint:X.ZERO,initialCopyAt:X.ZERO,lastStart:X.ZERO,lastEnd:X.ZERO,nextRun:iso(t+60000),lastDurationSeconds:0,lastRead:0,lastSent:0,totalSent:0,failures:0,disks:disks.map(function(sz,i){return {source:String(i),target:name+'-disk'+i+'.vhdx',size:sz,passes:0,verified:false,chunks:Math.ceil(sz/4194304),done:0,read:0,sent:0,changed:0};}),rescanNext:false,consistent:false},rpoSeconds:0,hasCode:true,_used:disks.map(function(sz){return sz*0.45;})};
  return Object.assign(j,o||{});}
@@ -379,7 +379,13 @@ on('/api/repl/push',function(q){var rawHosts=q.data.hosts!=null?q.data.hosts:q.d
 on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
  if(d.action==='disks'){return ok({disks:[{id:'0',size:GB(80),system:true,serial:'DEMO-0001',bus:'SAS',volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(79.9)}]},{id:'1',size:GB(400),system:false,serial:'DEMO-0002',bus:'SAS',volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]},{id:'2',size:GB(1000),system:false,serial:'DEMO-USB1',bus:'USB',removable:true,model:'Example Backup Drive',volumes:[{name:'v4',mounts:['F:\\'],fileSystem:'NTFS',length:GB(999.9)}]}]});}
  if(d.action==='receiverdisks'){return ok({from:'agent',address:d.address,folder:true,disks:[]});}
- if(d.action==='forget'||d.action==='uninstall'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
+ if(d.action==='forget'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
+ if(d.action==='uninstall'){if(!a){return bad('That agent is no longer listed. Refresh the list.');}var nm=a.name,u={id:a.id,name:nm,target:nm,running:true,started:iso(),log:[]};REPL.uninstall=u;
+  var steps=[nm+': connecting through PowerShell remoting as this Windows account.',nm+': removing the agent.',nm+': the agent was removed and taken off the list.'],k=0;
+  var iv2=setInterval(function(){if(k<steps.length){u.log.push(hhmmss()+'  '+steps[k]);k++;return;}clearInterval(iv2);u.running=false;u.ok=true;u.ended=iso();REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;},900);
+  return J(202,{ok:true,started:true});}
+ if(d.action==='install-here'){REPL.here={installed:true,running:true,port:d.port||44390};return ok({computer:'SRC01.example.com',server:'SRC01.example.com'+(d.port?':'+d.port:''),address:'192.0.2.31',port:d.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'demo-key-not-real-0001'});}
+ if(d.action==='clear-uninstall'){if(REPL.uninstall&&!REPL.uninstall.running){REPL.uninstall=null;}return ok();}
  if(d.action==='add'){REPL.agents.push({id:'ag'+(REPL.agents.length+1),name:d.name||d.address,address:d.address,thumbprint:d.thumbprint||'',os:'windows',pushed:false,live:{reachable:true,checked:iso(),version:'3.3.0',computer:d.name||'',platform:'Windows Server 2022',jobs:[],alerts:[]}});REPL.serial++;return ok();}
  return ok();});
 // One to many and chains (rule 221): the demo keeps the targets without their
