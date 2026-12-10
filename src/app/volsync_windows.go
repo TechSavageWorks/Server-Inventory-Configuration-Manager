@@ -110,7 +110,7 @@ func (a *application) vsLoadLocked() *vsPlan {
 				// was kept sealed for this Windows user: an update or a
 				// restart then carries the copies on by itself.
 				if plan.User != "" && a.volsync.password == "" {
-					if u, pw, _, ok := a.vcRememberStore().Get(vsRememberKey(plan.Source)); ok && strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(plan.User)) {
+					if pw, ok := vsFindRememberedPassword(a.vcRememberStore(), plan.Source, plan.User); ok {
 						a.volsync.password = pw
 					}
 				}
@@ -154,7 +154,12 @@ func (a *application) vsOfferAgentPassword(host, agentID, agentComputer, user, p
 // vsKeepPasswordLocked keeps a typed password in memory and, with Remember
 // sign-ins on, sealed for next time; a waiting copy's note goes back.
 func (a *application) vsKeepPasswordLocked(password string) {
-	vsKeepPlanPassword(a.volsync.plan, &a.volsync.password, a.vcRememberStore(), password, time.Now())
+	now := time.Now()
+	store := a.vcRememberStore()
+	vsKeepPlanPassword(a.volsync.plan, &a.volsync.password, store, password, now)
+	if a.volsync.plan != nil && password != "" && store.Enabled() {
+		replRememberPushAccount(store, a.volsync.plan.Source, a.volsync.plan.User, password, os.Getenv("COMPUTERNAME"), now)
+	}
 }
 
 func (a *application) vsSaveLocked() {

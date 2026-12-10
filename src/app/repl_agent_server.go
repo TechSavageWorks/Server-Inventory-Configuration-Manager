@@ -206,9 +206,12 @@ type replAgentServer struct {
 	// configDir is the agent's data folder; agent.json is read again at most
 	// every two seconds, so a key set by --agent-pair works, and the old one
 	// stops working, without restarting the agent (rule 202).
-	configDir string
-	keyMu     sync.Mutex
-	reloaded  time.Time
+	configDir   string
+	keyMu       sync.Mutex
+	reloaded    time.Time
+	updateMu    sync.Mutex
+	updating    bool
+	requestStop func()
 }
 
 func startReplAgentServer(address string, agent *replAgent, config replAgentConfig, certificate tls.Certificate, thumbprint, version string) (*replAgentServer, error) {
@@ -280,6 +283,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	case "hello":
 		host, _ := os.Hostname()
 		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS}
+		if replSelfUpdateSupportedFn() {
+			answer["directUpdate"] = true
+		}
 		s.agent.mu.Lock()
 		if s.agent.lastStop != "" {
 			answer["lastStop"], answer["lastStopAt"] = s.agent.lastStop, s.agent.lastStopAt
@@ -353,6 +359,8 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]interface{}{"lines": lines})
+	case "update":
+		s.serveAgentUpdate(w, request)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
@@ -443,11 +451,12 @@ func (c *replAgentClient) call(ctx context.Context, method, action string, query
 }
 
 type replAgentHello struct {
-	App      string `json:"app"`
-	Version  string `json:"version"`
-	Computer string `json:"computer"`
-	Platform string `json:"platform"`
-	OS       string `json:"os"`
+	App          string `json:"app"`
+	Version      string `json:"version"`
+	Computer     string `json:"computer"`
+	Platform     string `json:"platform"`
+	OS           string `json:"os"`
+	DirectUpdate bool   `json:"directUpdate,omitempty"`
 	// LastStop says how the previous run ended when it did not stop
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
@@ -544,8 +553,11 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		return fmt.Errorf("the agent could not listen on port %d: %w", config.Port, err)
 	}
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
 	server.keyMu.Lock()
 	server.configDir = dir
+	server.requestStop = runCancel
 	server.keyMu.Unlock()
 	log(fmt.Sprintf("Replication agent %s listening on port %d, certificate %s.", version, server.Port(), thumbprint))
 	finder, err := startAgentFindResponder(fmt.Sprintf(":%d", agentFindPort), func() vmReceiverAnnouncement {
@@ -554,7 +566,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
-	agent.Run(ctx)
+	agent.Run(runCtx)
 	if finder != nil {
 		finder.Close()
 	}

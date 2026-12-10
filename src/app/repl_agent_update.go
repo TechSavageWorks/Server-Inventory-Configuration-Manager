@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"time"
@@ -40,6 +41,7 @@ type replDeferredUpdate struct {
 	Port          int       `json:"port"`
 	Remember      bool      `json:"-"`
 	Typed         bool      `json:"-"`
+	DirectUpdate  bool      `json:"-"`
 	AgentComputer string    `json:"-"`
 	At            time.Time `json:"at"`
 }
@@ -328,7 +330,9 @@ func replRememberPushAccount(store *vcRemember, host, user, password, computer s
 
 // replFindRememberedPushAccount looks up a remembered domain account for
 // pushing or updating a Windows agent on host (matching by host or reported
-// computer name via ffSameServer).
+// computer name via ffSameServer). It checks repl: agent entries first, then
+// falls back to volsync: drive-copy entries in the same store so one
+// remembered domain account serves both.
 func replFindRememberedPushAccount(store *vcRemember, host, agentComputer, computer string) (user, password, key string, ok bool) {
 	if store == nil || !store.Enabled() {
 		return "", "", "", false
@@ -345,44 +349,120 @@ func replFindRememberedPushAccount(store *vcRemember, host, agentComputer, compu
 		}
 		return false
 	}
-	for _, server := range store.Servers() {
-		eh := replPushRememberHost(server)
-		if !match(eh) {
-			continue
+	servers := store.Servers()
+	for _, extract := range []func(string) string{replPushRememberHost, vsRememberHost} {
+		for _, server := range servers {
+			eh := extract(server)
+			if !match(eh) {
+				continue
+			}
+			u, pw, _, found := store.Get(server)
+			if !found || pw == "" || !vsDomainAccount(u, host, computer) {
+				continue
+			}
+			return u, pw, server, true
 		}
-		u, pw, _, found := store.Get(server)
-		if !found || pw == "" || !vsDomainAccount(u, host, computer) {
-			continue
-		}
-		return u, pw, server, true
 	}
 	return "", "", "", false
 }
 
 // replRememberedPushAccounts returns the server and user name (never the
-// password) of every remembered agent push account for /api/repl/state.
+// password) of every remembered agent push account (and domain-account
+// drive-copy fallback) for /api/repl/state.
 func replRememberedPushAccounts(store *vcRemember) []map[string]string {
-	if store == nil {
-		return nil
-	}
+	return replRememberedPushAccountsForRows(store, nil, "", "")
+}
+
+// replRememberedPushAccountsForRows returns remembered push accounts enriched
+// with matched agent IDs (covering IP/short-name/FQDN variations) plus paired
+// direct-update capability for reachable older Windows agents so Update agent
+// never prompts for a password when the agent can update over its paired TLS
+// channel.
+func replRememberedPushAccountsForRows(store *vcRemember, rows []replAgentRow, computer, consoleVersion string) []map[string]string {
 	var out []map[string]string
-	for _, entry := range store.View().Entries {
-		if entry.Kind != "agent" {
+	seenHosts := []string{}
+	coveredAgents := map[string]bool{}
+	matchAgent := func(h string) string {
+		for _, row := range rows {
+			if ffSameServer(h, replAgentHost(row.Address)) || ffSameServer(h, replAgentComputer(row)) || ffSameServer(h, row.Name) {
+				return row.ID
+			}
+		}
+		return ""
+	}
+	addEntry := func(h, user string) {
+		if h == "" || strings.TrimSpace(user) == "" {
+			return
+		}
+		for _, prev := range seenHosts {
+			if ffSameServer(prev, h) {
+				return
+			}
+		}
+		seenHosts = append(seenHosts, h)
+		item := map[string]string{"source": h, "user": user}
+		if id := matchAgent(h); id != "" {
+			item["agent"] = id
+			coveredAgents[id] = true
+		}
+		out = append(out, item)
+	}
+	if store != nil {
+		entries := store.View().Entries
+		for _, entry := range entries {
+			if entry.Kind != "agent" {
+				continue
+			}
+			addEntry(replPushRememberHost(entry.Server), entry.User)
+		}
+		for _, entry := range entries {
+			if entry.Kind != "volsync" {
+				continue
+			}
+			h := vsRememberHost(entry.Server)
+			if h == "" || !vsDomainAccount(entry.User, h, computer) {
+				continue
+			}
+			addEntry(h, entry.User)
+		}
+	}
+	for _, row := range rows {
+		if coveredAgents[row.ID] || !row.Live.Reachable || !row.Live.DirectUpdate {
 			continue
 		}
-		h := replPushRememberHost(entry.Server)
-		if h == "" || strings.TrimSpace(entry.User) == "" {
+		if consoleVersion != "" && !replAgentOlder(row.Live.Version, consoleVersion) {
 			continue
 		}
-		out = append(out, map[string]string{"source": h, "user": entry.User})
+		if strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
+			continue
+		}
+		host := replAgentHost(row.Address)
+		if host == "" {
+			continue
+		}
+		out = append(out, map[string]string{"agent": row.ID, "source": host, "user": "its paired key"})
 	}
 	return out
 }
 
+// replPostConnectError wraps a push failure that happened after WinRM
+// authentication already succeeded (e.g. a remote file or service ACL error),
+// so a verified remembered password is never forgotten because of it.
+type replPostConnectError struct {
+	err error
+}
+
+func (e *replPostConnectError) Error() string { return e.err.Error() }
+func (e *replPostConnectError) Unwrap() error { return e.err }
+
 // replPushAuthRefused reports whether a Windows agent push error means the
-// remote server rejected the account or password.
+// remote server rejected the account or password before the session opened.
 func replPushAuthRefused(err error) bool {
 	if err == nil {
+		return false
+	}
+	var post *replPostConnectError
+	if errors.As(err, &post) {
 		return false
 	}
 	text := strings.ToLower(err.Error())
