@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.49"
-	collectorVersion   = "3.5.49"
+	appVersion         = "3.5.50"
+	collectorVersion   = "3.5.50"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -1695,6 +1695,50 @@ func (a *application) handleCurrentReport(response http.ResponseWriter, request 
 	_, _ = io.Copy(response, file)
 }
 
+func (a *application) reportsLibraryRoot() string {
+	a.mu.Lock()
+	root := strings.TrimSpace(a.defaultOutputRoot)
+	a.mu.Unlock()
+	if root == "" {
+		root = strings.TrimSpace(a.loadSavedOutputRoot())
+	}
+	if root == "" {
+		root = defaultOutputRoot()
+	}
+	return root
+}
+
+func (a *application) handleReportsList(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	serveReportsList(response, request, a.reportsLibraryRoot())
+}
+
+func (a *application) handleReportsOpen(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	serveReportsOpen(
+		response,
+		request,
+		a.reportsLibraryRoot(),
+		func(entry savedReportEntry) uint64 {
+			a.setLoadedReport(entry.HTMLPath, entry.Folder, entry.WordPath, entry.SummaryPath, entry.Title)
+			a.mu.Lock()
+			serial := a.loadedReportSerial
+			a.mu.Unlock()
+			return serial
+		},
+		func(target string, isFolder bool) error {
+			if isFolder {
+				return shellOpenFolder(target)
+			}
+			return shellOpen(target)
+		},
+	)
+}
+
 func (a *application) handleStart(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
@@ -2621,6 +2665,8 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/state", a.handleState)
 	mux.HandleFunc("/api/browse", a.handleBrowse)
 	mux.HandleFunc("/api/browse-report", a.handleBrowseReport)
+	mux.HandleFunc("/api/reports/list", a.handleReportsList)
+	mux.HandleFunc("/api/reports/open", a.handleReportsOpen)
 	mux.HandleFunc("/api/pick", a.handlePick)
 	mux.HandleFunc("/report/current", a.handleCurrentReport)
 	mux.HandleFunc("/api/start", a.handleStart)

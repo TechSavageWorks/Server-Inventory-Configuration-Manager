@@ -42,7 +42,7 @@ window.TOUR_STEPS = [
      [
       "#startButton",
       "Start collection",
-      "Runs the built-in Windows PowerShell collector. Progress and a filterable live log follow on the Collection tab."
+      "Runs the built-in Windows PowerShell collector. Progress and a filterable live log follow in Live collection inside Discovery → Servers."
      ]
     ]
    }
@@ -100,7 +100,7 @@ window.TOUR_STEPS = [
    }
   ],
   "say": [
-   "Open the report in the Report Viewer tab and search for a hotfix number or an IP address.",
+   "Open the report from the Saved reports library in the Reports pillar and search for a hotfix number or an IP address.",
    "Show Print all: printing includes every retained row.",
    "Mention it works fully offline: no external fonts or scripts."
   ],
@@ -111,16 +111,16 @@ window.TOUR_STEPS = [
  },
  {
   "id": "restore",
-  "group": "Discover",
-  "title": "Restore configuration",
-  "where": "Restore",
+  "group": "Move servers and data",
+  "title": "Restore & move roles",
+  "where": "Migration and replication → Restore & move roles",
   "runs": "the server receiving the configuration",
   "lede": "Put roles, IIS sites, website files, certificates, local accounts, shares, DNS, DHCP and other settings back from a package, onto the same or a new server, or move a running server's roles live. You choose what moves: nothing is ticked for you.",
   "shots": [
    {
     "name": "restore-package",
     "label": "From a package",
-    "screen": "Restore",
+    "screen": "Migration and replication → Restore & move roles",
     "pins": [
      [
       "#restoreWhat",
@@ -152,7 +152,7 @@ window.TOUR_STEPS = [
    {
     "name": "restore-live",
     "label": "Move a server live",
-    "screen": "Restore",
+    "screen": "Migration and replication → Restore & move roles",
     "pins": [
      [
       "#rlOld",
@@ -446,14 +446,14 @@ window.TOUR_STEPS = [
   "id": "wizard",
   "group": "Plan and migrate",
   "title": "New migration",
-  "where": "Migration and replication → New migration",
+  "where": "Migration and replication → + New migration",
   "runs": "the Hyper-V host, or an admin computer connected to it",
   "lede": "One sequence of screens: What, Where, How, When, Review, Status. Only the chosen method's options appear, and any fix a VM needs (snapshots, decryption, VDDK) is offered inside the step.",
   "shots": [
    {
     "name": "new-migration",
     "label": "What",
-    "screen": "Migration and replication → New migration",
+    "screen": "Migration and replication → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -490,7 +490,7 @@ window.TOUR_STEPS = [
    {
     "name": "new-migration-how",
     "label": "How",
-    "screen": "Migration and replication → New migration",
+    "screen": "Migration and replication → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -522,7 +522,7 @@ window.TOUR_STEPS = [
    {
     "name": "new-migration-review",
     "label": "Review",
-    "screen": "Migration and replication → New migration",
+    "screen": "Migration and replication → + New migration",
     "pins": [
      [
       "#nwStep h3, #nwStep h2",
@@ -562,14 +562,14 @@ window.TOUR_STEPS = [
   "id": "wizard-status",
   "group": "Plan and migrate",
   "title": "Watching a migration",
-  "where": "Migration and replication → New migration",
+  "where": "Migration and replication → + New migration",
   "runs": "the Hyper-V host",
   "lede": "After Start the same screen shows the migration live: tiles, waves, seeding progress, test and cutover.",
   "shots": [
    {
     "name": "new-migration-status",
     "label": "Status",
-    "screen": "Migration and replication → New migration",
+    "screen": "Migration and replication → + New migration",
     "pins": [
      [
       "#nwStepper",
@@ -1050,15 +1050,15 @@ window.TOUR_STEPS = [
  {
   "id": "shares",
   "group": "Move servers and data",
-  "title": "Move file shares",
-  "where": "Migration and replication → Move file shares",
+  "title": "Files & shares",
+  "where": "Migration and replication → Files & shares",
   "runs": "the new file server, or any admin computer",
-  "lede": "Move shares, files, NTFS permissions and share settings from an old file server. Copy while users keep working, then cut over with one final pass.",
+  "lede": "Move shares, files, NTFS permissions and share settings from an old file server, or keep folders continuously replicated. Copy while users keep working, then cut over with one final pass.",
   "shots": [
    {
     "name": "shares",
     "label": "Choose shares",
-    "screen": "Migration and replication → Move file shares",
+    "screen": "Migration and replication → Files & shares",
     "pins": [
      [
       "#migrateParent",
@@ -1159,7 +1159,7 @@ window.TOUR_STEPS = [
   "title": "All jobs and servers",
   "where": "Migration and replication → Plans",
   "runs": "your admin computer, or the Hyper-V host for plans and tests",
-  "lede": "One list of every server and job, whatever moves it: agent replication, migration plans, Move VMs copies, conversions, restores and file share moves, plus VMs that nothing moves yet. Tick many and act at once, or right-click a row for its actions; times show in local 12-hour format (Help > Settings switches to 24-hour).",
+  "lede": "One list of every server and job, whatever moves it: agent replication, migration plans, Move VMs copies, conversions, restores and file share moves, plus VMs that nothing moves yet. Tick many and act at once, or right-click a row for its actions; times show in local 12-hour format (Settings switches to 24-hour).",
   "shots": [
    {
     "name": "all-servers",
@@ -1169,7 +1169,7 @@ window.TOUR_STEPS = [
      [
       "#asSummary",
       "One state for every method",
-      "Everything, not configured, agent with no job, initial copy, in sync, cut over. Each tile filters the list."
+      "Six operational summary buckets (All, Active / Copying, Ready / In sync, Needs attention, Testing & Scheduled, Cut over / Done), plus the State dropdown for all 18 granular states."
      ],
      [
       "#asMethod",
