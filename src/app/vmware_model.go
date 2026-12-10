@@ -187,6 +187,9 @@ type vmDisk struct {
 	LocalPath  string `json:"localPath,omitempty"`
 	ParentPath string `json:"parentPath,omitempty"`
 	Format     string `json:"format,omitempty"`
+	// NoSnapshot says why a Proxmox VE or KVM disk cannot be snapshotted,
+	// so its running VM is copied only at its cutover (kvmsource.go).
+	NoSnapshot string `json:"noSnapshot,omitempty"`
 }
 
 type vmNIC struct {
@@ -291,6 +294,10 @@ type vmMachine struct {
 	IntegrationServices string `json:"integrationServices,omitempty"`
 	IntegrationVersion  string `json:"integrationVersion,omitempty"`
 	DynamicMemory       bool   `json:"dynamicMemory,omitempty"`
+	// CopyPath is how a HyperCore VM is copied without an agent
+	// ("export" when the cluster was read with an export share,
+	// kvmsource_resthost.go).
+	CopyPath string `json:"copyPath,omitempty"`
 	// Preflight is the last optional domain controller and SQL Server
 	// check (preflight.go); nil when it was never run.
 	Preflight *vmPreflight `json:"preflight,omitempty"`
@@ -490,7 +497,8 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		return result
 	}
 	hyperV := vm.Source == vmSourceHyperV
-	if role := vmInfrastructureRole(vm); role != "" && !hyperV {
+	kvm := kvmPlatformSource(vm.Source)
+	if role := vmInfrastructureRole(vm); role != "" && !hyperV && !kvm {
 		add(vmSeverityInfo, "vmware-infrastructure", "This is "+role+", part of the VMware environment itself.", "It is not migrated: it is retired with VMware. Leave it out of the plan and set up the new platform's own management instead.")
 		result.Status = vmStatusSkip
 		return result
@@ -745,7 +753,9 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 			age += " Made by backup software: " + strings.Join(backup, ", ") + "."
 			action = "Backup software normally deletes its own snapshot when the job ends; a leftover one means a job failed or is still running. Check the backup job, then delete the snapshot in vSphere before migrating."
 		}
-		if hyperV {
+		if kvm {
+			add(vmSeverityInfo, "snapshots", fmt.Sprintf("%d snapshot(s) on %s.", count, kvmPlatformWords(vm.Source)), "They stay with the old VM and do not move: each copy reads the VM as it is now. Remove old ones on the platform when they are no longer needed.")
+		} else if hyperV {
 			action = "Delete the checkpoints in Hyper-V Manager before migrating, which merges the .avhdx files into the disks. To copy without deleting them, convert the newest .avhdx with Convert disk images: it reads the whole chain."
 			if len(backup) > 0 {
 				action = "Backup software normally removes its own checkpoint when the job ends; a leftover one means a job failed or is still running. Check the backup job, then delete the checkpoint before migrating."
@@ -784,13 +794,15 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 		}
 		add(vmSeverityWarning, "serial", fmt.Sprintf("%d serial and %d parallel port(s).", vm.SerialPorts, vm.ParallelPorts), action)
 	}
-	if vm.Source != "hyperv" {
+	if vm.Source != "hyperv" && !kvm {
 		if idle := vmIdleMediaImages(vm); len(idle) > 0 {
 			add(vmSeverityWarning, "media-image", "A CD/DVD or floppy drive names an image file that is not connected: "+strings.Join(idle, ", ")+". The file may no longer exist, and vSphere's export of a running VM fails when it is missing.", "Tick Eject CD/DVD and floppy images in New migration's Review, the migration plan's settings or Move VMs: the copy then sets the drive to a client device, not connected (the VM's settings are recorded first).")
 		}
 	}
 	if len(vm.ConnectedMedia) > 0 {
-		if hyperV {
+		if kvm {
+			add(vmSeverityInfo, "media", "CD/DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Only the disks are copied; ISO files on "+kvmPlatformWords(vm.Source)+" do not move with the VM.")
+		} else if hyperV {
 			add(vmSeverityWarning, "media", "Connected DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Eject the media before migrating. ISO files on the Hyper-V host do not move with the VM.")
 		} else {
 			add(vmSeverityWarning, "media", "Connected CD/DVD media: "+strings.Join(vm.ConnectedMedia, ", ")+".", "Disconnect the media before migrating, or tick Eject CD/DVD and floppy images in New migration's Review, the migration plan's settings or Move VMs. ISO files on VMware datastores do not move with the VM.")
@@ -800,6 +812,10 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 	// VMware Tools and guest networking.
 	powered := strings.EqualFold(vm.PowerState, "poweredOn")
 	switch {
+	case kvm:
+		for _, finding := range kvmFindings(vm, target, os.Family == "windows") {
+			add(finding.Severity, finding.Code, finding.Message, finding.Action)
+		}
 	case hyperV:
 		switch {
 		case !powered:

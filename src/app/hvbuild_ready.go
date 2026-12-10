@@ -32,44 +32,10 @@ func hvBuildWaitsFor(plan hvBuildPlan, id string) string {
 	return ""
 }
 
-// hvBuildStepDepends lists the earlier steps a step needs applied first.
+// hvBuildStepDepends lists the earlier steps a step needs applied first,
+// from the step contracts.
 func hvBuildStepDepends(plan hvBuildPlan, id string) []string {
-	has := map[string]bool{}
-	for _, step := range hvBuildSteps(plan) {
-		has[step.ID] = true
-	}
-	return hvBuildDependsAmong(id, has)
-}
-
-func hvBuildDependsAmong(id string, has map[string]bool) []string {
-	pick := func(ids ...string) []string {
-		out := []string{}
-		for _, candidate := range ids {
-			if has[candidate] && candidate != id {
-				out = append(out, candidate)
-			}
-		}
-		return out
-	}
-	switch id {
-	case "restart":
-		return pick("roles")
-	case "network", "hostsettings":
-		return pick("roles", "restart")
-	case "storage":
-		return pick("roles", "restart", "network")
-	case "disks":
-		return pick("roles", "restart", "network", "storage")
-	case "validate":
-		return pick("localtools", "roles", "restart", "network", "storage", "disks")
-	case "cluster":
-		return pick("localtools", "roles", "restart", "network", "storage", "disks", "validate")
-	case "svmcerts":
-		return pick("localtools", "roles", "restart")
-	case "csv", "quorum", "clusternetworks":
-		return pick("localtools", "cluster")
-	}
-	return []string{}
+	return hvBuildDependsFor(hvBuildSteps(plan), id)
 }
 
 // hvBuildReadyScript is the PowerShell that blocks Validate and Join while a

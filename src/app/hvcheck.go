@@ -32,6 +32,10 @@ const (
 	hvCheckWarn = "warn"
 	hvCheckFail = "fail"
 	hvCheckSkip = "skip"
+	// hvCheckExpected is a finding expected at this point that never blocks
+	// (cluster validation's "expected before join", rule 191); it is
+	// checked again once the reason has passed.
+	hvCheckExpected = "expected"
 )
 
 // Check phases: pre runs before Apply (a Fail blocks it), post runs after
@@ -70,6 +74,24 @@ type hvCheckResult struct {
 	Evidence []string  `json:"evidence"`
 	FixID    string    `json:"fixId,omitempty"`
 	At       time.Time `json:"at"`
+	// Test and Section name the cluster validation test a finding comes
+	// from and its anchor in the report (check 14); Headline counts the
+	// whole report's findings by level and Caps compares the processor
+	// capability settings per computer.
+	Test     string        `json:"test,omitempty"`
+	Section  string        `json:"section,omitempty"`
+	Headline string        `json:"headline,omitempty"`
+	Caps     []hvValCapRow `json:"caps,omitempty"`
+	// Old says a finding comes from a validation run made before a node
+	// joined: shown greyed with the run time, never counted or blocking.
+	Old string `json:"old,omitempty"`
+	// Owner is the step whose apply makes this pass (hvcheck_owner.go);
+	// OwnerMet says what that step sets up is already in place, so the
+	// result grades even before the step runs. Waiting names the step a
+	// Waiting result waits for.
+	Owner    string `json:"owner,omitempty"`
+	OwnerMet bool   `json:"-"`
+	Waiting  string `json:"waiting,omitempty"`
 }
 
 // hvCheckGate names a step (or hvCheckStepRead) and the phase a check runs
@@ -99,6 +121,11 @@ type hvCheckInput struct {
 	// ValidationReport is the text of the latest cluster validation report
 	// (check 14).
 	ValidationReport string
+	// ValidationReportAt is when that report was written (the file's time).
+	ValidationReportAt time.Time
+	// ValidationStale says why the report no longer counts: it was made
+	// for other nodes than the plan holds now (hvValReportStale).
+	ValidationStale string
 	// LiveMigration is what the live migration test reported (check 16).
 	LiveMigration *hvCheckLMResult
 	Now           time.Time
@@ -114,6 +141,9 @@ type hvCheckDef struct {
 	// Needs lists the check sources it reads; the runner asks only for
 	// those, once per run.
 	Needs []string
+	// Owner is the step whose apply makes the check pass; a result may
+	// name another (hvCheckOwnedBy). Empty: a precondition no step fixes.
+	Owner string
 	Run   func(in *hvCheckInput) []hvCheckResult
 }
 
@@ -287,8 +317,11 @@ func hvRunChecks(defs []hvCheckDef, in *hvCheckInput) []hvCheckResult {
 			if result.Title == "" {
 				result.Title = def.Title
 			}
+			if result.Owner == "" {
+				result.Owner = def.Owner
+			}
 			switch result.Status {
-			case hvCheckPass, hvCheckWarn, hvCheckFail, hvCheckSkip:
+			case hvCheckPass, hvCheckWarn, hvCheckFail, hvCheckSkip, hvCheckExpected, hvCheckWait:
 			default:
 				result.Status = hvCheckFail
 				result.Evidence = append(result.Evidence, "The check gave no known status.")
@@ -318,10 +351,11 @@ func hvRunOneCheck(def hvCheckDef, in *hvCheckInput) (results []hvCheckResult) {
 }
 
 // hvCheckWorst is the worst status of the results: fail, then warn, then
-// pass; skip only when every result is skip or there are none.
+// pass; skip only when every result is skip or waiting, or there are none.
+// Waiting never makes a run worse: it is graded once its step runs.
 func hvCheckWorst(results []hvCheckResult) string {
 	worst := hvCheckSkip
-	rank := map[string]int{hvCheckSkip: 0, hvCheckPass: 1, hvCheckWarn: 2, hvCheckFail: 3}
+	rank := map[string]int{hvCheckSkip: 0, hvCheckExpected: 1, hvCheckPass: 2, hvCheckWarn: 3, hvCheckFail: 4}
 	for _, result := range results {
 		if rank[result.Status] > rank[worst] {
 			worst = result.Status

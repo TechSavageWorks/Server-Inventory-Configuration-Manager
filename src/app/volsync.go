@@ -1,0 +1,975 @@
+package main
+
+// Data drives of a running target (AGENTS.md rule 195). The old server's
+// system disk is replicated as a copy the target starts from; its other drives
+// are copied as files with Windows' own robocopy into volumes of the target
+// that only need room for the data in use, so a 10.9 TB drive with 3 TB used
+// fits a 4 TB disk and the target never holds the data twice. At Prepare the
+// copy is told to give each volume the old drive letter. This file holds the
+// rules; volsync_windows.go runs them.
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	vsMinEvery = 15
+	vsMaxEvery = 1440
+	vsGiB      = int64(1) << 30
+)
+
+// vsPair is one drive of the old server and where its files go here.
+type vsPair struct {
+	Letter      string    `json:"letter"` // the old server's drive letter, "D"
+	Label       string    `json:"label"`
+	FileSystem  string    `json:"fileSystem"`
+	Cluster     int64     `json:"cluster"`
+	UsedBytes   int64     `json:"usedBytes"`
+	TotalBytes  int64     `json:"totalBytes"`
+	Dest        string    `json:"dest"` // a volume of this computer: "X:\" or an access path folder
+	DestUsed    int64     `json:"destUsed"`
+	DestTotal   int64     `json:"destTotal"`
+	State       string    `json:"state"` // "", running, done, failed
+	Step        string    `json:"step,omitempty"`
+	LastPass    time.Time `json:"lastPass,omitempty"`
+	LastFinal   bool      `json:"lastFinal,omitempty"`
+	FinalAt     time.Time `json:"finalAt,omitempty"`
+	FinalOK     bool      `json:"finalOk,omitempty"`
+	Files       int64     `json:"files"`
+	Copied      int64     `json:"copied"`
+	Bytes       int64     `json:"bytes"`
+	Failed      int64     `json:"failed"`
+	FailedFiles []string  `json:"failedFiles,omitempty"`
+	Error       string    `json:"error,omitempty"`
+	Note        string    `json:"note,omitempty"`
+	RootACL     bool      `json:"rootAcl,omitempty"`
+	Resume      bool      `json:"resume,omitempty"`
+	// Full says the last pass stopped, or did not start, because the drive
+	// it copies into is almost full (rule 226). It copies again on its
+	// schedule and goes on by itself once space is freed.
+	Full bool `json:"full,omitempty"`
+	// System is the old server's system drive copied as files into a
+	// folder on this computer's own system drive (rule 215): Dest is that
+	// folder, and the restart at the cutover swaps it into place.
+	System bool `json:"system,omitempty"`
+	// Base is how much this computer's system drive held when staging
+	// began: a staging folder's volume is the whole system drive, so the
+	// copied amount is what the drive holds now less Base.
+	Base int64 `json:"base,omitempty"`
+	// Slow: the last pass still hit error 1450 or 1130 after its retry, so
+	// the next copies fewer files at once.
+	Slow bool `json:"slow,omitempty"`
+	// SnapFiles are files a program held open on the old server, copied
+	// from a shadow copy there; every later pass copies them again (rule 208).
+	SnapFiles []string  `json:"snapFiles,omitempty"`
+	SnapAt    time.Time `json:"snapAt,omitempty"`
+	// SnapMissed: files in use were left out because no shadow copy could
+	// be used; SnapMissDown says the agent did not answer then, so they are
+	// copied again as soon as it answers (a re-pair), not on the schedule.
+	SnapMissed   bool `json:"snapMissed,omitempty"`
+	SnapMissDown bool `json:"snapMissDown,omitempty"`
+	// SnapNow is the shadow copy of in-use files running now: which file
+	// of how many, and the bytes written since it began.
+	SnapNow *vsSnapNow `json:"snapNow,omitempty"`
+	// StartedAt is when the running copy began; SampledAt and Rate follow
+	// how fast this computer's volume fills, so the row can show speed and
+	// time left from what is really being written.
+	StartedAt time.Time `json:"startedAt,omitempty"`
+	SampledAt time.Time `json:"sampledAt,omitempty"`
+	Rate      int64     `json:"rate,omitempty"` // bytes a second
+	// Restored: Dest already held a restored copy of this drive when it was
+	// chosen (rule 222), and Compare is what a list-only robocopy found there.
+	Restored bool           `json:"restored,omitempty"`
+	Compare  *vsSeedCompare `json:"compare,omitempty"`
+}
+
+// vsSnapNow is a running shadow copy of a drive's in-use files.
+type vsSnapNow struct {
+	File      int       `json:"file"`
+	Files     int       `json:"files"`
+	Name      string    `json:"name"`
+	Sent      int64     `json:"sent"`
+	StartedAt time.Time `json:"startedAt"`
+}
+
+// vsSample notes the destination's used space and how fast it grows. The
+// rate is smoothed over samples; a shrinking volume resets it.
+func vsSample(q *vsPair, used, total int64, now time.Time) {
+	if !q.SampledAt.IsZero() && now.After(q.SampledAt) && used >= q.DestUsed {
+		secs := now.Sub(q.SampledAt).Seconds()
+		if secs >= 1 {
+			rate := float64(used-q.DestUsed) / secs
+			if q.Rate > 0 && used > q.DestUsed {
+				rate = 0.7*float64(q.Rate) + 0.3*rate
+			}
+			q.Rate = int64(rate)
+		}
+	} else if used < q.DestUsed {
+		q.Rate = 0
+	}
+	q.DestUsed, q.DestTotal, q.SampledAt = used, total, now
+}
+
+// vsPlan is the old server and its drives, saved without a password.
+type vsPlan struct {
+	Source string `json:"source"`
+	// Agent and Job tie the plan to the replication job of the same server:
+	// its Cut over makes the last copy of these drives too (livecut).
+	Agent string `json:"agent,omitempty"`
+	Job   string `json:"job,omitempty"`
+	// Shutdown shuts the old server down once every drive's last copy is
+	// done; Restart restarts this computer into the copy at the end.
+	Shutdown bool     `json:"shutdown,omitempty"`
+	Restart  bool     `json:"restart,omitempty"`
+	User     string   `json:"user,omitempty"`
+	Pairs    []vsPair `json:"pairs"`
+	Every    int      `json:"every"` // minutes between passes, 0 off
+	// SystemMethod is how the old server's system drive comes over:
+	// "files" (copied into a staging folder and swapped in at the restart)
+	// or "vhdx" (a block copy that starts as a virtual disk). SystemWhy
+	// says why; SystemSet is true when the person chose it.
+	SystemMethod string    `json:"systemMethod,omitempty"`
+	SystemWhy    string    `json:"systemWhy,omitempty"`
+	SystemSet    bool      `json:"systemSet,omitempty"`
+	ReadAt       time.Time `json:"readAt,omitempty"`
+	Updated      time.Time `json:"updated,omitempty"`
+	// DNS is set for the cutover when the job changes DNS records.
+	DNS bool `json:"-"`
+}
+
+// vsDest is a volume of this computer a drive can go to.
+type vsDest struct {
+	Path       string `json:"path"`
+	Label      string `json:"label"`
+	FileSystem string `json:"fileSystem"`
+	UsedBytes  int64  `json:"usedBytes"`
+	TotalBytes int64  `json:"totalBytes"`
+	Why        string `json:"why,omitempty"` // why it cannot take a drive
+	// HasFiles: the volume already holds files (rule 222), so it is never
+	// chosen by itself and is taken only as a drive's restored copy.
+	HasFiles bool `json:"hasFiles,omitempty"`
+}
+
+var vsLetterPattern = regexp.MustCompile(`^[D-Zd-z]$`)
+var vsHostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$`)
+
+// vsMinBytes is the smallest volume that holds a drive's data: what it uses,
+// a twentieth more for change and 1 GB.
+func vsMinBytes(used int64) int64 { return used + used/20 + vsGiB }
+
+// vsSuggestBytes is the size to give a new disk: a quarter more than in use,
+// at least 20 GB more, in whole GB.
+func vsSuggestBytes(used int64) int64 {
+	size := used + used/4
+	if size < used+20*vsGiB {
+		size = used + 20*vsGiB
+	}
+	return (size + vsGiB - 1) / vsGiB * vsGiB
+}
+
+// vsSuggest pairs each drive that has no volume with the smallest free
+// volume that holds it, largest drives first, never a volume twice.
+func vsSuggest(pairs []vsPair, dests []vsDest) []vsPair {
+	out := append([]vsPair(nil), pairs...)
+	taken := map[string]bool{}
+	for _, p := range out {
+		if p.Dest != "" {
+			taken[strings.ToLower(p.Dest)] = true
+		}
+	}
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return out[order[i]].UsedBytes > out[order[j]].UsedBytes })
+	free := append([]vsDest(nil), dests...)
+	sort.SliceStable(free, func(i, j int) bool { return free[i].TotalBytes < free[j].TotalBytes })
+	for _, i := range order {
+		if out[i].Dest != "" || out[i].System {
+			continue
+		}
+		for _, d := range free {
+			if d.Why != "" || d.HasFiles || taken[strings.ToLower(d.Path)] || d.TotalBytes < vsMinBytes(out[i].UsedBytes) {
+				continue
+			}
+			out[i].Dest = d.Path
+			taken[strings.ToLower(d.Path)] = true
+			break
+		}
+	}
+	return out
+}
+
+// vsDestProblem says why a volume cannot take a drive, or "".
+func vsDestProblem(p vsPair, d vsDest, taken map[string]string) string {
+	if d.Why != "" {
+		return d.Why
+	}
+	if other := taken[strings.ToLower(d.Path)]; other != "" && !strings.EqualFold(other, p.Letter) {
+		return d.Path + " already takes " + other + ":."
+	}
+	if !strings.EqualFold(d.FileSystem, "NTFS") {
+		return d.Path + " is " + d.FileSystem + ". Format it NTFS."
+	}
+	if d.TotalBytes < vsMinBytes(p.UsedBytes) {
+		return d.Path + " holds " + vsGB(d.TotalBytes) + "; " + p.Letter + ": uses " + vsGB(p.UsedBytes) + ", so it needs at least " + vsGB(vsMinBytes(p.UsedBytes)) + "."
+	}
+	return ""
+}
+
+func vsGB(b int64) string {
+	if b >= 1024*vsGiB {
+		return strconv.FormatFloat(float64(b)/float64(1024*vsGiB), 'f', 2, 64) + " TB"
+	}
+	return strconv.FormatFloat(float64(b)/float64(vsGiB), 'f', 1, 64) + " GB"
+}
+
+func vsCheckEvery(m int) error {
+	if m != 0 && (m < vsMinEvery || m > vsMaxEvery) {
+		return errors.New("copy every 15 to 1440 minutes, or turn it off")
+	}
+	return nil
+}
+
+// vsRobocopyArgs copies one drive: mirror with data, attributes, times and
+// permissions (never the owner or auditing records: a target outside the old
+// server's domain refuses its domain owners, and every such file then failed
+// with code 8, 2026-12-08), back-up semantics, folder dates; never the drive's system folders or page
+// files. A live pass tries a locked file once (the final pass, with the old
+// server's applications stopped, tries harder). Links are copied as links
+// when this robocopy can (/SJ /SL), else junctions are skipped.
+// vsIsOurRobocopy says a robocopy's command line copies exactly this
+// drive pair (source share and destination volume as this application
+// passes them), so a copy left from before a restart is told apart from
+// any other robocopy on the computer.
+func vsIsOurRobocopy(args []string, source, dest string) bool {
+	if len(args) < 3 {
+		return false
+	}
+	exe := strings.ToLower(args[0])
+	if i := strings.LastIndexAny(exe, `\/`); i >= 0 {
+		exe = exe[i+1:]
+	}
+	if exe != "robocopy.exe" && exe != "robocopy" {
+		return false
+	}
+	trim := func(v string) string { return strings.TrimRight(strings.TrimSpace(v), `\`) }
+	return strings.EqualFold(trim(args[1]), trim(source)) && strings.EqualFold(trim(args[2]), trim(dest))
+}
+
+// vsThreads is how many files a drive copies at once. Drives copy one after
+// another, so a pass is the only copy to that server; 3.5.35's 1450 came
+// from a copy left running from before a restart beside a new one, which
+// is now ended first. A drive whose last pass still hit 1450 or 1130 copies
+// vsSlowThreads at a time (rule 210).
+const (
+	vsThreads     = 16
+	vsSlowThreads = 8
+)
+
+// vsThreadsFor is how many files this drive's next pass copies at once.
+func vsThreadsFor(p vsPair) int {
+	if p.Slow {
+		return vsSlowThreads
+	}
+	return vsThreads
+}
+
+// vsArgsThreads reads robocopy's /MT:n from a command line (8 when /MT has
+// no number, 1 when it is not there), so a copy left from an older version
+// is told apart by how many files it copies at once.
+func vsArgsThreads(args []string) int {
+	for _, a := range args {
+		u := strings.ToUpper(a)
+		if u == "/MT" {
+			return 8
+		}
+		if strings.HasPrefix(u, "/MT:") {
+			if n, err := strconv.Atoi(u[4:]); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 1
+}
+
+// vsUpgradeLeftover: a copy of this drive left running from before a
+// restart copies fewer files at once than this version would, so it is
+// ended and copied again (only what is missing is sent).
+func vsUpgradeLeftover(p vsPair, leftoverThreads int) bool {
+	return leftoverThreads > 0 && leftoverThreads < vsThreadsFor(p) && p.Dest != "" && !p.FinalOK
+}
+
+func vsRobocopyArgs(source, dest string, final, links bool, threads int) []string {
+	if threads < 1 || threads > 64 {
+		threads = 16
+	}
+	args := []string{source, dest, "/MIR", "/B", "/COPY:DATS", "/DCOPY:DAT"}
+	if links {
+		args = append(args, "/SJ", "/SL")
+	} else {
+		args = append(args, "/XJ")
+	}
+	if final {
+		args = append(args, "/R:3", "/W:5")
+	} else {
+		args = append(args, "/R:1", "/W:1")
+	}
+	args = append(args, "/MT:"+strconv.Itoa(threads), "/XD", "System Volume Information", "$RECYCLE.BIN",
+		"/XF", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "/NP", "/NDL", "/NFL", "/BYTES")
+	return args
+}
+
+// vsRobocopySummary is robocopy's closing table, read by position because
+// its labels are localized: rows Dirs, Files, Bytes; columns Total, Copied,
+// Skipped, Mismatch, Failed, Extras.
+type vsRobocopySummary struct {
+	Dirs, Files, Bytes [6]int64
+	Found              bool
+}
+
+var vsSummaryRow = regexp.MustCompile(`^\s*[^:\d][^:]*:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$`)
+
+func vsParseSummary(text string) vsRobocopySummary {
+	var rows [][6]int64
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsSummaryRow.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		var row [6]int64
+		for i := 0; i < 6; i++ {
+			row[i], _ = strconv.ParseInt(m[i+1], 10, 64)
+		}
+		rows = append(rows, row)
+	}
+	var s vsRobocopySummary
+	if len(rows) >= 3 {
+		r := rows[len(rows)-3:]
+		s.Dirs, s.Files, s.Bytes, s.Found = r[0], r[1], r[2], true
+	}
+	return s
+}
+
+// vsErrorLine finds robocopy's per-file errors ("ERROR 32 (0x00000020) ...").
+// The line after it is Windows' own words for the error.
+var vsErrorLine = regexp.MustCompile(`ERROR\s+(\d+)\s+\(0x[0-9A-Fa-f]{8}\)\s+(.*)$`)
+
+// vsErrorMeanings says in plain words what the common errors mean.
+var vsErrorMeanings = map[string]string{
+	"32":   "in use by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"33":   "part of it is locked by a program on the old server; it is copied by the final copy, once that program is stopped",
+	"5":    "access denied: the account cannot read it",
+	"1307": "Windows here refused the old owner",
+	"1314": "this account lacks a right Windows needs to copy it",
+	"2":    "it was deleted on the old server while copying",
+	"3":    "its folder was removed on the old server while copying",
+	"64":   "the network connection to the old server dropped",
+	"53":   "the old server could not be reached",
+	"112":  "the drive it goes to is full",
+	"1920": "Windows could not open it (often a file held by security or backup software)",
+	"1450": "Windows ran short of system resources for a moment while copying it over the network; it is copied again by itself",
+	"1130": "the old server ran short of memory for file sharing for a moment; it is copied again by itself",
+}
+
+// vsTransientCodes are errors that pass when the file is tried again with
+// fewer files at once and unbuffered copying (robocopy /J): 1450 and 1130
+// come from the network file system running short of memory while many
+// large files copy at once (field, PCRODBROCNEW D: and E:, 2026-12-08).
+var vsTransientCodes = map[string]bool{"1450": true, "1130": true}
+
+// vsHasTransient: robocopy reported at least one error that a slower,
+// unbuffered pass usually gets past.
+func vsHasTransient(text string) bool {
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		if m := vsErrorLine.FindStringSubmatch(line); m != nil && vsTransientCodes[m[1]] {
+			return true
+		}
+	}
+	return false
+}
+
+// vsRetryArgs is the pass that follows one with transient errors: the same
+// copy (it sends only what is still missing) with 4 files at once and
+// unbuffered copying, which avoids the memory shortage behind 1450.
+func vsRetryArgs(source, dest string, final, links bool) []string {
+	return append(vsRobocopyArgs(source, dest, final, links, 4), "/J")
+}
+
+// vsFailedFiles lists the files robocopy could not copy, each with why.
+func vsFailedFiles(text string, limit int) []string {
+	var out []string
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	for i, line := range lines {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		what := strings.TrimSpace(m[2])
+		for _, verb := range []string{"Copying File ", "Copying NTFS Security to Destination File ", "Copying NTFS Security to Destination Directory ", "Scanning Source Directory ", "Scanning Destination Directory ", "Creating Destination Directory ", "Changing File Attributes ", "Deleting Extra File ", "Deleting Extra Directory "} {
+			if strings.HasPrefix(what, verb) {
+				what = strings.TrimSpace(strings.TrimPrefix(what, verb))
+				break
+			}
+		}
+		why := vsErrorMeanings[m[1]]
+		if why == "" && i+1 < len(lines) {
+			why = strings.TrimSuffix(strings.TrimSpace(lines[i+1]), ".")
+		}
+		if why == "" {
+			why = "error " + m[1]
+		}
+		out = append(out, what+": "+why+" (error "+m[1]+")")
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// vsOnlyRootFailed: every error robocopy reported is on the destination's
+// top folder itself (setting the old drive root's owner or permissions,
+// which Windows can refuse for a mounted volume's root, error 1307 on a
+// workgroup computer) and no file failed. Everything inside was copied.
+func vsOnlyRootFailed(text, dest string, s vsRobocopySummary) bool {
+	if !s.Found || s.Files[4] != 0 {
+		return false
+	}
+	root := strings.ToLower(strings.TrimRight(dest, `\`))
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		seen = true
+		msg := strings.ToLower(strings.TrimRight(strings.TrimSpace(m[2]), `\`))
+		if !strings.HasSuffix(msg, " "+root) {
+			return false
+		}
+	}
+	return seen
+}
+
+// vsOnlyInUse: every file robocopy could not copy was held open by a program
+// on the old server (errors 32 and 33), or failed for a moment for lack of
+// system resources even after the slower retry (vsTransientCodes), which the
+// next pass tries again. During live copies that is expected:
+// the final copy, run with the old server's applications stopped, takes them.
+func vsOnlyInUse(text string) bool {
+	seen := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		m := vsErrorLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if m[1] != "32" && m[1] != "33" && !vsTransientCodes[m[1]] {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
+// vsInUseNote explains a live pass whose only failures were files in use.
+func vsInUseNote(n int64, transient bool) string {
+	if transient {
+		return fmt.Sprintf("Copied, except %d file(s) Windows could not copy for a moment (in use, or short of system resources). The next copy tries them again, and the final copy at Cut over takes any left.", n)
+	}
+	return fmt.Sprintf("Copied, except %d file(s) a program on the old server holds open (often SQL Server databases). The final copy at Cut over takes them once the old server's applications are stopped: list those services in the job.", n)
+}
+
+// vsRootNote explains a pass whose only failure was the top folder.
+const vsRootNote = "Copied. Windows kept this computer's owner on the drive's top folder (it refused the old one); every file and folder inside has its own permissions."
+
+// vsInterruptedNote says a copy the application stopped (an update or a
+// restart) starts again by itself.
+const vsInterruptedNote = "The application stopped during the last copy, so it starts again by itself; only what is missing is sent."
+
+// vsPasswordNote replaces vsInterruptedNote while the copy cannot start
+// again by itself: the old server's account was typed and its password,
+// kept only in memory, went when the application restarted.
+func vsPasswordNote(user string) string {
+	return "Waiting for the password of " + user + ": the application restarted and keeps it only in memory. Choose Sync now and type it; with Remember sign-ins on in Help > Settings it is kept for next time."
+}
+
+// vsRememberKey is the drive copies' key in the remembered sign-ins.
+func vsRememberKey(host string) string { return "volsync:" + strings.ToLower(strings.TrimSpace(host)) }
+
+// vsDue: a drive whose last copy was interrupted copies again at once; others
+// when their schedule says so.
+func vsDue(p vsPair, every int, now time.Time) bool {
+	if p.Dest == "" || p.FinalOK {
+		return false
+	}
+	// A copy left running when the application restarted still fills the
+	// volume: wait for it rather than start a second one beside it.
+	if vsStillFilling(p, now) {
+		return false
+	}
+	if p.Resume {
+		return true
+	}
+	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute
+}
+
+// vsSnapRetryDue: a drive whose files in use were left out is copied
+// again once its agent answers: at once when the agent did not answer at
+// the miss (it was paired again), else after vsSnapRetryEvery.
+func vsSnapRetryDue(p vsPair, answers bool, now time.Time) bool {
+	if !p.SnapMissed || !answers || p.Dest == "" || p.FinalOK || p.State == "running" {
+		return false
+	}
+	return p.SnapMissDown || now.Sub(p.LastPass) >= vsSnapRetryEvery
+}
+
+const vsSnapRetryEvery = 10 * time.Minute
+
+// vsStillFilling says the destination grew at more than 1 MB a second at
+// its last sample, taken in the last two minutes.
+func vsStillFilling(p vsPair, now time.Time) bool {
+	return p.State != "running" && p.Rate > 1<<20 && !p.SampledAt.IsZero() && now.Sub(p.SampledAt) < 2*time.Minute
+}
+
+// vsPassOK: robocopy codes 0 to 7 mean done (8 and above: some failed).
+func vsPassOK(code int) bool { return code >= 0 && code < 8 }
+
+// vsReadyForPrepare says why the drives are not ready for the switch, or "".
+func vsReadyForPrepare(plan *vsPlan) string {
+	if plan == nil {
+		return ""
+	}
+	var missing []string
+	for _, p := range plan.Pairs {
+		if p.Dest == "" {
+			continue
+		}
+		if p.State == "running" {
+			return p.Letter + ": is being copied now. Wait for it to finish."
+		}
+		if !p.FinalOK {
+			missing = append(missing, p.Letter+":")
+		}
+	}
+	if len(missing) > 0 {
+		return "Run the final copy of " + strings.Join(missing, ", ") + " after the old server's applications are stopped."
+	}
+	return ""
+}
+
+// vsDriveLetters is what Prepare gives the copy: each old letter and the
+// volume of this computer that takes it.
+func vsDriveLetters(plan *vsPlan) []map[string]string {
+	var out []map[string]string
+	if plan == nil {
+		return out
+	}
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && !p.System && vsLetterPattern.MatchString(p.Letter) {
+			out = append(out, map[string]string{"letter": strings.ToUpper(p.Letter), "path": p.Dest})
+		}
+	}
+	return out
+}
+
+func vsMax64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// The system drive as files (rule 215).
+
+// vsStageFolderName is the folder on this computer's system drive that
+// holds the old server's system drive until the restart swaps it in.
+const vsStageFolderName = "Moved server"
+
+// vsStageRoot is the staging root on a system drive ("C:").
+func vsStageRoot(systemDrive string) string {
+	return strings.TrimRight(systemDrive, `\`) + `\` + vsStageFolderName
+}
+
+// vsStagePath is where the old server's drive letter is staged.
+func vsStagePath(systemDrive, letter string) string {
+	return vsStageRoot(systemDrive) + `\` + strings.ToUpper(letter) + `\`
+}
+
+// vsSystemFacts is what choosing the system drive's method needs.
+type vsSystemFacts struct {
+	Used      int64 // the old system drive's data in use
+	Free      int64 // free space on this computer's system drive
+	WinRE     bool  // a recovery image this computer can start for the swap
+	BitLocker bool  // this computer's system drive is encrypted
+	FromVHD   bool  // this computer already runs from a virtual disk
+	Block     string
+	// Reclaim is what the job's own virtual disk copy of the system drive
+	// holds on this computer's system drive: copying the files instead
+	// makes it unneeded, so it is removed once the job is saved with files.
+	Reclaim int64
+	// Explicit is true when the person chose files, so the copy may go.
+	Explicit bool
+}
+
+// vsSystemNeed is the room the staged system drive needs: its data, a
+// hundredth for changes while it stages (at least 1 GB; the space guard
+// pauses copies before the drive fills) and the swap reserve.
+func vsSystemNeed(used int64) int64 {
+	grow := used / 100
+	if grow < vsGiB {
+		grow = vsGiB
+	}
+	return used + grow + vsSwapReserve
+}
+
+// vsSwapReserve is room left on the system drive beyond the staged copy:
+// the swap image, its boot files and this computer's own Windows while
+// both are on the drive.
+const vsSwapReserve = 4 * vsGiB
+
+// vsChooseSystemMethod picks how the system drive comes over: as files
+// whenever this computer can swap them in, because the target then needs
+// only the data in use and the moved server runs from a real volume; as a
+// virtual disk otherwise, with the reason.
+func vsChooseSystemMethod(f vsSystemFacts) (string, string) {
+	need := vsSystemNeed(f.Used)
+	free := f.Free
+	if f.Explicit {
+		free += f.Reclaim
+	}
+	switch {
+	case f.Block != "":
+		return "vhdx", f.Block
+	case f.FromVHD:
+		return "vhdx", "This computer already starts from a virtual disk, so its system drive cannot take the files."
+	case f.BitLocker:
+		return "vhdx", "This computer's system drive uses BitLocker, so the files cannot be swapped in at the restart."
+	case !f.WinRE:
+		return "vhdx", "This computer has no Windows Recovery image to start for the swap."
+	case free < need && f.Free+f.Reclaim >= need:
+		return "vhdx", fmt.Sprintf("This computer's system drive has %s free and the virtual disk copy holds %s; copying the files needs %s. Choose its files to replace the virtual disk copy.", vsGB(f.Free), vsGB(f.Reclaim), vsGB(need))
+	case free < need:
+		return "vhdx", fmt.Sprintf("This computer's system drive has %s free; copying the files needs %s.", vsGB(free), vsGB(need))
+	}
+	if f.Explicit && f.Free < need {
+		return "files", fmt.Sprintf("Copied as files into this computer's system drive (%s free once the %s virtual disk copy is removed, needs %s) and swapped in at the restart.", vsGB(free), vsGB(f.Reclaim), vsGB(need))
+	}
+	return "files", fmt.Sprintf("Copied as files into this computer's system drive (%s free, needs %s) and swapped in at the restart.", vsGB(free), vsGB(need))
+}
+
+// vsSystemPair is the system drive's pair while it goes as files, or nil.
+func vsSystemPair(plan *vsPlan) *vsPair {
+	if plan == nil {
+		return nil
+	}
+	for i := range plan.Pairs {
+		if plan.Pairs[i].System {
+			return &plan.Pairs[i]
+		}
+	}
+	return nil
+}
+
+// vsFilesSystem: the plan copies the system drive as files.
+func vsFilesSystem(plan *vsPlan) bool {
+	p := vsSystemPair(plan)
+	return plan != nil && plan.SystemMethod == "files" && p != nil && p.Dest != ""
+}
+
+// vsLessBase takes away what the destination volume held before the old
+// system drive began staging into it, so a staged system drive counts only
+// its own copied data.
+func vsLessBase(p vsPair, used int64) int64 {
+	if !p.System || p.Base <= 0 {
+		return used
+	}
+	if used -= p.Base; used < 0 {
+		return 0
+	}
+	return used
+}
+
+// vsStagedFree is the free space for choosing the system drive's method:
+// once staging began, what the stage already holds still counts as free.
+func vsStagedFree(p *vsPair, free, used int64) int64 {
+	if p == nil || p.Base <= 0 || p.Dest == "" || used <= p.Base {
+		return free
+	}
+	return free + (used - p.Base)
+}
+
+// vsSystemDecision applies a method choice to a plan. want is "" (keep the
+// person's choice, else choose), "auto", "files" or "vhdx". It returns the
+// chosen method and a message only when the person's explicit choice cannot
+// be honoured.
+func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, string) {
+	explicit := f
+	explicit.Explicit = true
+	auto, why := vsChooseSystemMethod(f)
+	switch want {
+	case "files":
+		if auto != "files" {
+			if auto, why = vsChooseSystemMethod(explicit); auto != "files" {
+				return "", why
+			}
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "files", "You chose to copy it as files. "+why, true
+	case "vhdx":
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "You chose a virtual disk.", true
+	case "":
+		kept := auto == "files"
+		if !kept && plan.SystemMethod == "files" {
+			// A choice of files may count the copy it replaces.
+			if m, w := vsChooseSystemMethod(explicit); m == "files" {
+				kept, why = true, w
+			}
+		}
+		if plan.SystemSet && (plan.SystemMethod == "vhdx" || (plan.SystemMethod == "files" && kept)) {
+			if plan.SystemMethod == "files" {
+				plan.SystemWhy = "You chose to copy it as files. " + why
+			}
+			break
+		}
+		if plan.SystemSet && plan.SystemMethod == "files" {
+			why = "Your choice of files no longer fits: " + why
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = auto, why, false
+	default: // "auto"
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = auto, why, false
+	}
+	return plan.SystemMethod, ""
+}
+
+// vsSnapMissNote explains a live pass whose only failures were files in use
+// that did not all come from a shadow copy: it leads with why, because that
+// is what the person can act on (rule 208).
+func vsSnapMissNote(n int64, inUse []string, tried bool, why string, snap vsSnapResult, transient bool) string {
+	base := vsInUseNote(n, transient)
+	if len(inUse) == 0 {
+		return base
+	}
+	if why != "" {
+		return fmt.Sprintf("%d file(s) in use were not copied from a shadow copy on the old server: %s. %s", len(inUse), strings.TrimSuffix(why, "."), base)
+	}
+	if tried && len(snap.Failed) > 0 {
+		return fmt.Sprintf("%d of %d file(s) in use could not be copied from the shadow copy, for example %s. %s", len(snap.Failed), len(inUse), snap.Failed[0], base)
+	}
+	return base
+}
+
+// vsDomainAccount reports whether user is a domain account: DOMAIN\user
+// whose domain is neither the old server nor this computer, or user@domain.
+// A local account never reaches another computer by Kerberos (rule 211).
+func vsDomainAccount(user, source, computer string) bool {
+	user = strings.TrimSpace(user)
+	if i := strings.Index(user, "@"); i > 0 && i < len(user)-1 {
+		return strings.Contains(user[i+1:], ".")
+	}
+	i := strings.Index(user, `\`)
+	if i <= 0 || i == len(user)-1 {
+		return false
+	}
+	domain := user[:i]
+	short := strings.TrimSpace(source)
+	if j := strings.Index(short, "."); j > 0 {
+		short = short[:j]
+	}
+	if domain == "." || strings.EqualFold(domain, short) || strings.EqualFold(domain, strings.TrimSpace(computer)) || net.ParseIP(domain) != nil {
+		return false
+	}
+	return true
+}
+
+// vsReclaimCopies are the job's own finished-or-not virtual disk copies that
+// nothing uses now: not being written and not held (a test, a failover, a
+// boot entry).
+func vsReclaimCopies(copies []replCopyInfo, job string) []replCopyInfo {
+	var out []replCopyInfo
+	for _, c := range copies {
+		if c.Job != job || c.Busy || c.Held != "" || !strings.EqualFold(filepath.Ext(c.Name), ".vhdx") {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// vsPlanMatchesTarget reports whether a drive-copy plan uses user on the
+// pushed target server, matching by server name, paired agent ID, or the
+// agent's reported computer name so IP-addressed agents still match.
+func vsPlanMatchesTarget(plan *vsPlan, host, agentID, agentComputer, user string) bool {
+	if plan == nil {
+		return false
+	}
+	planUser := strings.TrimSpace(plan.User)
+	wantUser := strings.TrimSpace(user)
+	if planUser == "" || wantUser == "" || !strings.EqualFold(planUser, wantUser) {
+		return false
+	}
+	host = replAgentHost(host)
+	if ffSameServer(plan.Source, host) {
+		return true
+	}
+	if agentID != "" && plan.Agent != "" && plan.Agent == agentID {
+		return true
+	}
+	if agentComputer != "" && ffSameServer(plan.Source, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsHeldMatch reports whether a drive-copy held account belongs to an agent
+// target, matching by agent ID, server name, or the agent's computer name
+// even when heldAgent is empty on an unbound plan.
+func vsHeldMatch(heldAgent, heldUser, heldSource, host, agentID, agentComputer string) bool {
+	if strings.TrimSpace(heldUser) == "" {
+		return false
+	}
+	if agentID != "" && heldAgent != "" && agentID == heldAgent {
+		return true
+	}
+	host = replAgentHost(host)
+	if heldSource != "" && ffSameServer(heldSource, host) {
+		return true
+	}
+	if agentComputer != "" && heldSource != "" && ffSameServer(heldSource, agentComputer) {
+		return true
+	}
+	return false
+}
+
+// vsKeepPlanPassword updates the in-memory password, clears any waiting
+// password note on resuming drives, and seals the password into store when
+// Remember sign-ins is on.
+func vsKeepPlanPassword(plan *vsPlan, held *string, store *vcRemember, password string, now time.Time) {
+	if password == "" || plan == nil || plan.User == "" {
+		return
+	}
+	if held != nil {
+		*held = password
+	}
+	if store != nil {
+		_ = store.Remember(vsRememberKey(plan.Source), plan.User, password, "", now)
+	}
+	for i := range plan.Pairs {
+		if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
+			plan.Pairs[i].Note = vsInterruptedNote
+		}
+	}
+}
+
+// vsOfferPlanPassword gives a matching drive-copy plan a verified push
+// password and seals it when Remember sign-ins is on, even when an older or
+// unremembered password was already in memory.
+func vsOfferPlanPassword(plan *vsPlan, held *string, store *vcRemember, host, agentID, agentComputer, user, password string, now time.Time) bool {
+	if (strings.TrimSpace(host) == "" && agentID == "" && strings.TrimSpace(agentComputer) == "") || strings.TrimSpace(user) == "" || password == "" {
+		return false
+	}
+	if !vsPlanMatchesTarget(plan, host, agentID, agentComputer, user) {
+		return false
+	}
+	vsKeepPlanPassword(plan, held, store, password, now)
+	return true
+}
+
+// vsApplySystemChoiceToPlan copies only the system-drive decision and the
+// system pair onto current, leaving D:/E: data-drive pairs untouched.
+func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
+	if current == nil || updated == nil {
+		return
+	}
+	current.SystemMethod = updated.SystemMethod
+	current.SystemWhy = updated.SystemWhy
+	current.SystemSet = updated.SystemSet
+	if p, q := vsSystemPair(current), vsSystemPair(updated); p != nil && q != nil {
+		*p = *q
+	}
+}
+
+// vsMergeReadPlan builds an updated plan after reading the source server's
+// drives, preserving every matching drive's live copy state and options.
+func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair, readAt time.Time) *vsPlan {
+	pairs := append([]vsPair(nil), fresh...)
+	same := old != nil && ffSameServer(old.Source, host)
+	if same {
+		seen := map[string]bool{}
+		for i := range pairs {
+			seen[strings.ToLower(pairs[i].Letter)] = true
+			for _, o := range old.Pairs {
+				if strings.EqualFold(o.Letter, pairs[i].Letter) {
+					u, t := pairs[i].UsedBytes, pairs[i].TotalBytes
+					pairs[i] = o
+					pairs[i].UsedBytes, pairs[i].TotalBytes = u, t
+					break
+				}
+			}
+		}
+		for _, o := range old.Pairs {
+			if !seen[strings.ToLower(o.Letter)] && o.Dest != "" {
+				pairs = append(pairs, o)
+			}
+		}
+	}
+	plan := &vsPlan{
+		Source:   host,
+		User:     strings.TrimSpace(user),
+		Pairs:    pairs,
+		ReadAt:   readAt,
+		Agent:    agent,
+		Job:      job,
+		Shutdown: true,
+	}
+	if same {
+		plan.Every, plan.Shutdown, plan.Restart = old.Every, old.Shutdown, old.Restart
+		if plan.Agent == "" || (plan.Job == "" && strings.EqualFold(plan.Agent, old.Agent)) {
+			plan.Agent, plan.Job = old.Agent, old.Job
+		}
+		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+	}
+	return plan
+}
+
+// vsFinalizeReadPlan reconciles a newly read plan against the live locked plan
+// so any drive currently copying keeps its live pair state untouched.
+func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vsPlan {
+	if live == nil || next == nil || !ffSameServer(live.Source, next.Source) {
+		return next
+	}
+	liveByLetter := map[string]vsPair{}
+	for _, p := range live.Pairs {
+		liveByLetter[strings.ToLower(p.Letter)] = p
+	}
+	for i := range next.Pairs {
+		key := strings.ToLower(next.Pairs[i].Letter)
+		lp, ok := liveByLetter[key]
+		if !ok {
+			continue
+		}
+		if lp.System && next.Pairs[i].System && (active == nil || !active(lp.Letter)) {
+			continue
+		}
+		u, t := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes
+		suggestDest := next.Pairs[i].Dest
+		next.Pairs[i] = lp
+		if u > 0 || t > 0 {
+			next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes = u, t
+		}
+		if next.Pairs[i].Dest == "" && suggestDest != "" && (active == nil || !active(lp.Letter)) {
+			next.Pairs[i].Dest = suggestDest
+		}
+	}
+	next.Every, next.Shutdown, next.Restart = live.Every, live.Shutdown, live.Restart
+	if live.Agent != "" && (next.Agent == "" || (next.Job == "" && strings.EqualFold(next.Agent, live.Agent))) {
+		next.Agent, next.Job = live.Agent, live.Job
+	}
+	return next
+}

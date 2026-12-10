@@ -27,6 +27,7 @@ const (
 	hvFixRestart      = "restart"
 	hvFixUpdates      = "updates"
 	hvFixGuidance     = "guidance"
+	hvFixCPUMatch     = "cpumatch"
 )
 
 // hvHighPerformancePlan is Windows' High performance power plan.
@@ -44,6 +45,7 @@ func init() {
 		{ID: hvFixRestart, Title: "Preview Restart nodes that need it", Kind: "step", Step: "restart"},
 		{ID: hvFixUpdates, Title: "Install updates on this node", Kind: "step", Step: "updates:%s"},
 		{ID: hvFixGuidance, Title: "What to do", Kind: "guidance"},
+		{ID: hvFixCPUMatch, Title: "Match Windows settings on this node", Kind: "step", Step: "cpumatch:%s"},
 	} {
 		hvRegisterCheckFix(fix)
 	}
@@ -52,17 +54,17 @@ func init() {
 	hvRegisterCheck(hvCheckDef{ID: "identity", Number: 1, Title: "Computer identity", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"validate", hvCheckPre}, {"hostsettings", hvCheckPost}}, Run: hvCheckIdentityRun})
 	hvRegisterCheck(hvCheckDef{ID: "updates", Number: 2, Title: "Windows updates", Gates: []hvCheckGate{read, {"restart", hvCheckPre}, {"cluster", hvCheckPre}}, Run: hvCheckUpdatesRun})
 	hvRegisterCheck(hvCheckDef{ID: "iscsi-name", Number: 3, Title: "iSCSI initiator", Gates: []hvCheckGate{read, {"storage", hvCheckPre}}, Run: hvCheckISCSINameRun})
-	hvRegisterCheck(hvCheckDef{ID: "adapters", Number: 4, Title: "Network adapters", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"storage", hvCheckPost}, watch}, Run: hvCheckAdaptersRun})
-	hvRegisterCheck(hvCheckDef{ID: "management", Number: 6, Title: "Management network", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"cluster", hvCheckPre}, watch}, Run: hvCheckManagementRun})
-	hvRegisterCheck(hvCheckDef{ID: "jumbo", Number: 7, Title: "Jumbo frames end to end", Gates: []hvCheckGate{{"network", hvCheckPost}, {"storage", hvCheckPost}}, Run: hvCheckJumboRun})
-	hvRegisterCheck(hvCheckDef{ID: "iscsi-paths", Number: 8, Title: "iSCSI sessions and persistent logins", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Run: hvCheckISCSIPathsRun})
-	hvRegisterCheck(hvCheckDef{ID: "disks", Number: 9, Title: "Each SAN disk seen once", Gates: []hvCheckGate{{"storage", hvCheckPost}, {"csv", hvCheckPre}, watch}, Run: hvCheckDisksRun})
-	hvRegisterCheck(hvCheckDef{ID: "mpio", Number: 10, Title: "Multipath I/O", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Run: hvCheckMPIORun})
-	hvRegisterCheck(hvCheckDef{ID: "host-settings", Number: 12, Title: "Hyper-V host settings", Gates: []hvCheckGate{read, {"hostsettings", hvCheckPost}, {"cluster", hvCheckPre}}, Run: hvCheckHostSettingsRun})
-	hvRegisterCheck(hvCheckDef{ID: "svm-certs", Number: 13, Title: "Shielded VM local certificates", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"svmcerts", hvCheckPost}, watch}, Run: hvCheckSVMCertsRun})
-	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}}, Run: hvCheckValidationRun})
-	hvRegisterCheck(hvCheckDef{ID: "cluster-health", Number: 15, Title: "Cluster health", Gates: []hvCheckGate{{"cluster", hvCheckPost}, {"csv", hvCheckPost}, {"quorum", hvCheckPost}, {"clusternetworks", hvCheckPost}, watch}, Run: hvCheckClusterRun})
-	hvRegisterCheck(hvCheckDef{ID: "restart", Number: 17, Title: "Restart happened", Gates: []hvCheckGate{{"restart", hvCheckPost}}, Run: hvCheckRestartRun})
+	hvRegisterCheck(hvCheckDef{ID: "adapters", Number: 4, Title: "Network adapters", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"storage", hvCheckPost}, watch}, Owner: "network", Run: hvCheckAdaptersRun})
+	hvRegisterCheck(hvCheckDef{ID: "management", Number: 6, Title: "Management network", Gates: []hvCheckGate{read, {"network", hvCheckPost}, {"cluster", hvCheckPre}, watch}, Owner: "network", Run: hvCheckManagementRun})
+	hvRegisterCheck(hvCheckDef{ID: "jumbo", Number: 7, Title: "Jumbo frames end to end", Gates: []hvCheckGate{{"network", hvCheckPost}, {"storage", hvCheckPost}}, Owner: "network", Run: hvCheckJumboRun})
+	hvRegisterCheck(hvCheckDef{ID: "iscsi-paths", Number: 8, Title: "iSCSI sessions and persistent logins", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Owner: "storage", Run: hvCheckISCSIPathsRun})
+	hvRegisterCheck(hvCheckDef{ID: "disks", Number: 9, Title: "Each SAN disk seen once", Gates: []hvCheckGate{{"storage", hvCheckPost}, {"csv", hvCheckPre}, watch}, Owner: "storage", Run: hvCheckDisksRun})
+	hvRegisterCheck(hvCheckDef{ID: "mpio", Number: 10, Title: "Multipath I/O", Gates: []hvCheckGate{{"storage", hvCheckPost}, watch}, Owner: "storage", Run: hvCheckMPIORun})
+	hvRegisterCheck(hvCheckDef{ID: "host-settings", Number: 12, Title: "Hyper-V host settings", Gates: []hvCheckGate{read, {"hostsettings", hvCheckPost}, {"cluster", hvCheckPre}}, Owner: "hostsettings", Run: hvCheckHostSettingsRun})
+	hvRegisterCheck(hvCheckDef{ID: "svm-certs", Number: 13, Title: "Shielded VM local certificates", Gates: []hvCheckGate{read, {"cluster", hvCheckPre}, {"svmcerts", hvCheckPost}, watch}, Owner: "svmcerts", Run: hvCheckSVMCertsRun})
+	hvRegisterCheck(hvCheckDef{ID: "validation", Number: 14, Title: "Cluster validation", Gates: []hvCheckGate{{"validate", hvCheckPost}, {"cluster", hvCheckPost}}, Owner: "validate", Run: hvCheckValidationRun})
+	hvRegisterCheck(hvCheckDef{ID: "cluster-health", Number: 15, Title: "Cluster health", Gates: []hvCheckGate{{"cluster", hvCheckPost}, {"csv", hvCheckPost}, {"quorum", hvCheckPost}, {"clusternetworks", hvCheckPost}, watch}, Owner: "cluster", Run: hvCheckClusterRun})
+	hvRegisterCheck(hvCheckDef{ID: "restart", Number: 17, Title: "Restart happened", Gates: []hvCheckGate{{"restart", hvCheckPost}}, Owner: "restart", Run: hvCheckRestartRun})
 }
 
 // hvCheckKey is how computers are matched: the short name in lower case,
@@ -220,7 +222,7 @@ func hvCheckIdentityRun(in *hvCheckInput) []hvCheckResult {
 		}
 		// Time zone.
 		if wantZone != "" && id.TimeZone != "" && !strings.EqualFold(wantZone, id.TimeZone) {
-			out = append(out, hvCheckR(target, "Time zone", hvCheckWarn, wantZone, id.TimeZone, hvFixTimeZone, "The time zone on "+zoneFrom+" is "+wantZone+". Cluster validation warns about different time zones, and logs are harder to read side by side. The fix sets it with the Host settings step."))
+			out = append(out, hvCheckOwnedBy(hvCheckR(target, "Time zone", hvCheckWarn, wantZone, id.TimeZone, hvFixTimeZone, "The time zone on "+zoneFrom+" is "+wantZone+". Cluster validation warns about different time zones, and logs are harder to read side by side. The fix sets it with the Host settings step."), "hostsettings", false))
 		} else {
 			out = append(out, hvCheckR(target, "Time zone", hvCheckPass, hvCheckEmpty(wantZone, id.TimeZone), id.TimeZone, ""))
 		}
@@ -476,13 +478,25 @@ func hvCheckAdaptersRun(in *hvCheckInput) []hvCheckResult {
 			if nic.Jumbo > 0 {
 				actual += fmt.Sprintf(", jumbo %d", nic.Jumbo)
 			}
+			// iSCSI adapters get their address from Connect storage; an
+			// address already there (set outside the application) grades.
+			owner, met := "network", false
+			if want.Role == "storage" {
+				owner, met = "storage", want.IP != "" && hvCheckHasIP(nic, want.IP)
+			}
 			switch {
 			case len(problems) > 0:
-				out = append(out, hvCheckR(target, item, hvCheckFail, expected, actual, fix, append(evidence, problems...)...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, expected, actual, fix, append(evidence, problems...)...), owner, met))
 			case len(warns) > 0:
-				out = append(out, hvCheckR(target, item, hvCheckWarn, expected, actual, fix, append(evidence, warns...)...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckWarn, expected, actual, fix, append(evidence, warns...)...), owner, met))
 			default:
-				out = append(out, hvCheckR(target, item, hvCheckPass, expected, actual, "", evidence...))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, expected, actual, "", evidence...), owner, met))
+			}
+			// A switch member keeps no VLAN ID of its own: the switch's
+			// adapters carry their VLANs, and a tag on the port as well
+			// drops their traffic.
+			if want.Role == "switch" {
+				out = append(out, hvCheckPortVLAN(in.Plan, target, want.Switch, nic))
 			}
 		}
 		for sw, bySpeed := range speeds {
@@ -502,10 +516,34 @@ func hvCheckAdaptersRun(in *hvCheckInput) []hvCheckResult {
 			if used[hvCheckMAC(nic.MAC)] || nic.SwitchBound || len(nic.APIPA) == 0 || len(nic.IPs) > 0 {
 				continue
 			}
-			out = append(out, hvCheckR(target, nic.Name+" (not in the plan)", hvCheckWarn, "No address, or a planned one", "APIPA "+strings.Join(nic.APIPA, ", "), hvFixGuidance, "This port has link but got no DHCP answer. If it is meant to carry traffic, put it in the plan; otherwise leave it unplugged or turn DHCP off so it never registers in DNS."))
+			if nic.DHCP {
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, nic.Name+" (spare port)", hvCheckWarn, "DHCP off on a spare port", "DHCP on, APIPA "+strings.Join(nic.APIPA, ", "), hvFixHostSettings, "Spare port with DHCP on and no address. Step "+hvCheckStepNumber(in.Plan, "hostsettings")+" (Host settings) turns DHCP off.", "It has link but got no DHCP answer. If it should carry traffic, put it in the plan instead."), "hostsettings", false))
+				continue
+			}
+			out = append(out, hvCheckR(target, nic.Name+" (not in the plan)", hvCheckWarn, "No address, or a planned one", "APIPA "+strings.Join(nic.APIPA, ", "), hvFixGuidance, "This port has link and an automatic private address. If it is meant to carry traffic, put it in the plan; otherwise leave it unplugged."))
 		}
 	}
 	return out
+}
+
+// hvCheckPortVLAN checks that a switch member's own VLAN ID is 0 (or that
+// its driver has none): the switch's host and VM adapters carry the VLANs.
+func hvCheckPortVLAN(plan hvBuildPlan, target, switchName string, nic *hvCheckNIC) hvCheckResult {
+	item := nic.Name + " VLAN ID"
+	if nic.VLAN == 0 {
+		return hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, "0 (none on the port)", "0", ""), "network", false)
+	}
+	carries := "the switch's adapters carry their own VLANs"
+	for _, sw := range plan.Switches {
+		if strings.EqualFold(sw.Name, switchName) {
+			if number := hvBuildVLANNumber(sw); number > 0 {
+				carries = fmt.Sprintf("the management vNIC carries VLAN %d", number)
+			}
+		}
+	}
+	return hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, "0 (none on the port)", fmt.Sprintf("VLAN ID %d", nic.VLAN), hvFixNetwork,
+		fmt.Sprintf("VLAN ID %d is still set on %s's card. Set it to 0; %s.", nic.VLAN, nic.Name, carries),
+		"The network step sets it to 0 when it builds the switch; preview it again, or set the adapter's VLAN ID to 0 in its driver settings."), "network", false)
 }
 
 // --- 6. Management network ----------------------------------------------
@@ -597,15 +635,21 @@ func hvCheckJumboRun(in *hvCheckInput) []hvCheckResult {
 			any = true
 			item := "Path " + ping.From + " to " + ping.To
 			want := fmt.Sprintf("%d bytes, don't fragment", ping.Size)
+			// A path from an iSCSI address waits for Connect storage until
+			// that address is on the node.
+			owner, met := "network", hvCheckNodeHasIP(facts, ping.From)
+			if hvCheckIsStorageIP(in.Plan, ping.From) {
+				owner = "storage"
+			}
 			if ping.OK {
-				out = append(out, hvCheckR(target, item, hvCheckPass, want, "Answers", ""))
+				out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckPass, want, "Answers", ""), owner, met))
 				continue
 			}
 			advice := "A smaller ping may still pass: something on the path (the adapter, a switch port, the array port) has a lower MTU. Set jumbo frames on every hop, then verify again."
 			if ping.Size <= 1472 {
 				advice = "Even a standard ping does not answer: check the address, VLAN and cabling."
 			}
-			out = append(out, hvCheckR(target, item, hvCheckFail, want, "No answer", hvFixGuidance, ping.Note, fmt.Sprintf("ping.exe -f -l %d -S %s %s", ping.Size, ping.From, ping.To), advice))
+			out = append(out, hvCheckOwnedBy(hvCheckR(target, item, hvCheckFail, want, "No answer", hvFixGuidance, ping.Note, fmt.Sprintf("ping.exe -f -l %d -S %s %s", ping.Size, ping.From, ping.To), advice), owner, met))
 		}
 	}
 	if !any && len(out) == 0 {
@@ -738,7 +782,12 @@ func hvCheckDisksRun(in *hvCheckInput) []hvCheckResult {
 				numbers = append(numbers, fmt.Sprint(d.Number))
 			}
 			if len(disks) > 1 {
-				out = append(out, hvCheckR(target, item, hvCheckFail, "Seen once", fmt.Sprintf("Seen %d times (disks %s)", len(disks), strings.Join(numbers, ", ")), hvFixStorage, "Windows shows one disk per path, so MPIO is not claiming it. Connect storage installs MPIO and claims iSCSI disks with the Microsoft DSM (a restart may follow). Never bring both copies online.", "UniqueId "+key))
+				fix, why := hvFixStorage, "Windows shows one disk per path, so MPIO is not claiming it. Connect storage installs MPIO and claims iSCSI disks with the Microsoft DSM (a restart may follow). Never bring both copies online."
+				if waiting := hvCheckMPIOWaitsForRestart(in.Plan, facts); waiting {
+					fix, why = hvCheckRestartAdvice(plan.Name, facts)
+					why = "MPIO hasn't claimed the disks yet. " + why + " Never bring both copies online."
+				}
+				out = append(out, hvCheckR(target, item, hvCheckFail, "Seen once", fmt.Sprintf("Seen %d times (disks %s)", len(disks), strings.Join(numbers, ", ")), fix, why, "UniqueId "+key))
 				continue
 			}
 			state := "online"
@@ -752,6 +801,74 @@ func hvCheckDisksRun(in *hvCheckInput) []hvCheckResult {
 		}
 	}
 	return out
+}
+
+// hvCheckMPIOWaitsForRestart says whether the node's MPIO is set to claim
+// its SAN disks and only a restart is missing: Multipath-IO is installed
+// or waits to finish installing, and the claim is set: for iSCSI the
+// automatic claim is on, for Fibre Channel the array hardware is registered.
+func hvCheckMPIOWaitsForRestart(plan hvBuildPlan, facts *hvCheckNode) bool {
+	if !plan.Storage.MPIO {
+		return false
+	}
+	m := facts.MPIO
+	if m.PendingInstall {
+		return true
+	}
+	if !m.Installed {
+		return false
+	}
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return m.ClaimISCSI
+	case "fc":
+		// A Fibre Channel array must be registered with Microsoft DSM
+		// first; until then the storage step (not a restart) is the fix.
+		return m.ClaimFC
+	}
+	return true
+}
+
+// hvCheckSANDisksSeen says whether a disk of the plan's own SAN transport
+// (iSCSI for an iSCSI plan, Fibre Channel for a Fibre Channel plan), or a
+// disk the cluster already shares, shows on the node other than the boot or
+// system disk. Local data disks (SAS, SATA, NVMe, RAID) never count, because
+// a restart cannot bring LUNs the array does not present.
+func hvCheckSANDisksSeen(plan hvBuildPlan, facts *hvCheckNode) bool {
+	for _, disk := range facts.Disks {
+		if disk.Boot || disk.System {
+			continue
+		}
+		if disk.Clustered || hvCheckDiskOnPlanBus(plan, disk.Bus) {
+			return true
+		}
+	}
+	return false
+}
+
+// hvCheckDiskOnPlanBus says whether a disk's bus is the plan's SAN transport.
+func hvCheckDiskOnPlanBus(plan hvBuildPlan, bus string) bool {
+	bus = strings.ToLower(bus)
+	switch plan.Storage.Kind {
+	case "iscsi":
+		return bus == "iscsi"
+	case "fc":
+		return strings.Contains(bus, "fibre")
+	}
+	return false
+}
+
+// hvCheckRestartAdvice says whether a restart of the node is safe now and
+// offers the restart step only then: never for a cluster member that is
+// not paused with its virtual machine roles moved off.
+func hvCheckRestartAdvice(name string, facts *hvCheckNode) (string, string) {
+	if facts.Cluster == "" {
+		return hvFixRestart, "Restart " + name + " (not a cluster member yet, so a restart is safe)."
+	}
+	if strings.EqualFold(facts.ClusterNodeState, "Paused") && facts.ClusterVMRoles == 0 {
+		return hvFixRestart, "Restart " + name + " (it is paused and drained in cluster " + facts.Cluster + ", so a restart is safe)."
+	}
+	return hvFixGuidance, "Drain " + name + " in cluster " + facts.Cluster + " first (Failover Cluster Manager: Pause, Drain Roles), then restart it."
 }
 
 // --- 10. MPIO -------------------------------------------------------------
@@ -796,6 +913,11 @@ func hvCheckMPIORun(in *hvCheckInput) []hvCheckResult {
 			wantPaths = len(byPortal)
 		}
 		if len(m.Disks) == 0 {
+			if hvCheckMPIOWaitsForRestart(in.Plan, facts) && hvCheckSANDisksSeen(in.Plan, facts) {
+				fix, why := hvCheckRestartAdvice(plan.Name, facts)
+				out = append(out, hvCheckR(target, "MPIO disks", hvCheckFail, "Claimed disks", "None yet", fix, "MPIO hasn't claimed the disks yet. "+why))
+				continue
+			}
 			out = append(out, hvCheckR(target, "MPIO disks", hvCheckWarn, "Claimed disks", "None", hvFixStorage, "No disk is claimed by MPIO yet. If SAN disks show up twice, claim them through Connect storage."))
 			continue
 		}
@@ -876,6 +998,7 @@ func hvCheckHostSettingList(plan hvBuildSettings, host *hvCheckHost, ref *hvChec
 		{"NUMA spanning", pick(plan.NumaSpanning, r.NUMASpanning), host.NUMASpanning},
 		{"Enhanced session mode policy", pick(plan.EnhancedSession, r.EnhancedSession), host.EnhancedSession},
 		{"Power plan", power, hvCheckPowerText(host.PowerPlan)},
+		{"Remote Desktop", pick(plan.RemoteDesktop, r.RemoteDesktop), host.RemoteDesktop},
 	}
 }
 
@@ -999,35 +1122,161 @@ func hvCheckValidationRun(in *hvCheckInput) []hvCheckResult {
 	if strings.TrimSpace(report) == "" {
 		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckSkip, "", "No validation report yet", "")}
 	}
-	failed := false
-	for _, match := range hvBuildReportWarn.FindAllStringSubmatch(report, -1) {
-		if len(match) > 2 && !strings.EqualFold(match[2], "warn") {
-			failed = true
+	if in.ValidationStale != "" {
+		// A report made for other nodes never counts for this plan, and a
+		// read-only Verify never makes it count again: validate must run.
+		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckSkip, "A validation of the nodes in the plan now", in.ValidationStale, "")}
+	}
+	parsed := hvValParse(report)
+	ctx := hvValContextFor(in)
+	findings := hvValJudge(parsed, ctx)
+	if in.Step == "cluster" {
+		// After the join only the findings that were expected before it
+		// are checked again; the rest belong to the validation step.
+		kept := []hvValFinding{}
+		for _, finding := range findings {
+			if strings.HasPrefix(finding.Key, "cliusr") || strings.HasPrefix(finding.Key, "notmember") {
+				kept = append(kept, finding)
+			}
+		}
+		findings = kept
+		if len(findings) == 0 {
+			return nil
 		}
 	}
-	lines := hvBuildExplainValidation(report)
-	if len(lines) == 0 {
-		if failed {
-			return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckFail, "No failures", "Failures", hvFixGuidance, "Open the validation report for the failed test.")}
-		}
-		return []hvCheckResult{hvCheckR("cluster", "Report", hvCheckPass, "No warnings or failures", "Passed", "")}
+	if joined := hvValJoinedSince(findings, ctx); len(joined) > 0 && in.Step != "cluster" {
+		return hvValOldResults(findings, joined, in.ValidationReportAt)
+	}
+	headline := hvValHeadline(findings, parsed)
+	if len(findings) == 0 {
+		r := hvCheckR("cluster", "Report", hvCheckPass, "No warnings or failures", "Passed", "")
+		r.Headline = headline
+		return []hvCheckResult{r}
 	}
 	out := []hvCheckResult{}
-	status := hvCheckWarn
-	if failed {
-		status = hvCheckFail
-	}
-	for i, line := range lines {
-		item := fmt.Sprintf("Finding %d", i+1)
-		plain, said := line, ""
-		if at := strings.Index(line, " (The report says: "); at >= 0 {
-			plain, said = line[:at], strings.TrimSuffix(line[at+len(" (The report says: "):], ")")
+	for _, finding := range findings {
+		target := "cluster"
+		if len(finding.Nodes) > 0 {
+			target = strings.Join(finding.Nodes, ", ")
 		}
-		evidence := []string{plain}
-		if said != "" {
+		expected := "No finding"
+		if finding.Level == hvValLevelExpected {
+			expected = "Fixed by the join"
+		}
+		evidence := []string{}
+		if finding.Advice != "" {
+			evidence = append(evidence, finding.Advice)
+		}
+		for _, said := range finding.Said {
 			evidence = append(evidence, "The report says: "+said)
 		}
-		out = append(out, hvCheckR("cluster", item, status, "No finding", hvBuildClip(plain, 160), hvFixGuidance, evidence...))
+		evidence = append(evidence, finding.Details...)
+		fix := finding.Fix
+		if fix == "" && finding.Level != hvValLevelPass && finding.Level != hvValLevelExpected {
+			fix = hvFixGuidance
+		}
+		r := hvCheckR(target, finding.Title, hvValStatus(finding.Level), expected, finding.Title, fix, evidence...)
+		r.Node = finding.Node
+		r.Test = finding.Test
+		r.Section = finding.Anchor
+		r.Headline = headline
+		r.Caps = finding.Caps
+		out = append(out, r)
+	}
+	return out
+}
+
+// hvValContextFor builds the judge's view: the plan's nodes that are not in
+// the cluster are joining, the rest and the existing members are members.
+func hvValContextFor(in *hvCheckInput) hvValContext {
+	ctx := hvValContext{Facts: in.Nodes}
+	inCluster := map[string]bool{}
+	if in.Cluster != nil {
+		for _, node := range in.Cluster.Nodes {
+			inCluster[hvBuildShort(node.Name)] = true
+		}
+	}
+	ctx.Members = hvValAdd(ctx.Members, in.Members...)
+	for _, node := range hvBuildActive(in.Plan).Nodes {
+		if inCluster[hvBuildShort(node.Name)] {
+			ctx.Members = hvValAdd(ctx.Members, node.Name)
+		} else {
+			ctx.Joining = hvValAdd(ctx.Joining, node.Name)
+		}
+	}
+	if bios, ok := in.Sources[hvValBIOSSource].(map[string]map[string]string); ok {
+		ctx.BIOS = bios
+	}
+	return ctx
+}
+
+// hvValJoinedSince lists the nodes the report saw as joining (a CLIUSR or
+// "not a member" finding) that are cluster members now: the report was
+// written before they joined.
+func hvValJoinedSince(findings []hvValFinding, ctx hvValContext) []string {
+	out := []string{}
+	for _, finding := range findings {
+		// Only "not a member of the cluster" proves the node was outside the
+		// cluster when the report ran; a CLIUSR warning can also come from an
+		// existing member, so it never ages a report on its own.
+		if !strings.HasPrefix(finding.Key, "notmember:") {
+			continue
+		}
+		for _, node := range finding.Nodes {
+			if ctx.memberIs(node) {
+				out = hvValAdd(out, node)
+			}
+		}
+	}
+	return out
+}
+
+// hvValOldResults turns a pre-join report into rows that are kept for the
+// record but greyed out: none counts, none blocks, and the headline asks
+// for validation to be run again now that the node is a member. The
+// CLIUSR and membership rows are checked again from what Verify read.
+func hvValOldResults(findings []hvValFinding, joined []string, at time.Time) []hvCheckResult {
+	when := "the last run"
+	if !at.IsZero() {
+		when = "the run at " + uiWhen(at)
+	}
+	verb := "is a member"
+	if len(joined) > 1 {
+		verb = "are members"
+	}
+	old := "From the pre-join run (" + strings.TrimPrefix(when, "the ") + "). Run validation again now that " + strings.Join(joined, ", ") + " " + verb + "."
+	headline := "Pre-join results from " + when + ": run validation again now that " + strings.Join(joined, ", ") + " " + verb + "."
+	out := []hvCheckResult{}
+	for _, finding := range findings {
+		target := "cluster"
+		if len(finding.Nodes) > 0 {
+			target = strings.Join(finding.Nodes, ", ")
+		}
+		evidence := []string{}
+		if finding.Advice != "" {
+			evidence = append(evidence, finding.Advice)
+		}
+		for _, said := range finding.Said {
+			evidence = append(evidence, "The report says: "+said)
+		}
+		evidence = append(evidence, finding.Details...)
+		status := hvCheckSkip
+		r := hvCheckResult{}
+		rejoin := strings.HasPrefix(finding.Key, "cliusr:") || strings.HasPrefix(finding.Key, "notmember:")
+		if rejoin {
+			// Checked again now: these carry a live result.
+			status = hvValStatus(finding.Level)
+			r = hvCheckR(target, finding.Title, status, "Fixed by the join", finding.Title, "", evidence...)
+		} else {
+			r = hvCheckR(target, finding.Title, status, "", "Old: "+finding.Title, "", evidence...)
+			r.Old = old
+		}
+		r.Node = finding.Node
+		r.Test = finding.Test
+		r.Section = finding.Anchor
+		r.Headline = headline
+		r.Caps = finding.Caps
+		out = append(out, r)
 	}
 	return out
 }

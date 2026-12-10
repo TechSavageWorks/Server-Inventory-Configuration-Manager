@@ -253,6 +253,17 @@ func vmNutanixVMBody(cluster string, spec vmTargetVMSpec) (map[string]interface{
 			"device_properties":     map[string]interface{}{"device_type": "CDROM", "disk_address": map[string]interface{}{"adapter_type": cdromAdapter, "device_index": counts[cdromAdapter]}},
 			"data_source_reference": map[string]interface{}{"kind": "image", "uuid": spec.ISO},
 		})
+		counts[cdromAdapter]++
+	}
+	if spec.PairingISO != "" {
+		cdromAdapter := "SATA"
+		if spec.Firmware == "bios" {
+			cdromAdapter = "IDE"
+		}
+		disks = append(disks, map[string]interface{}{
+			"device_properties":     map[string]interface{}{"device_type": "CDROM", "disk_address": map[string]interface{}{"adapter_type": cdromAdapter, "device_index": counts[cdromAdapter]}},
+			"data_source_reference": map[string]interface{}{"kind": "image", "uuid": spec.PairingISO},
+		})
 	}
 	nics := []interface{}{}
 	for index, nic := range spec.NICs {

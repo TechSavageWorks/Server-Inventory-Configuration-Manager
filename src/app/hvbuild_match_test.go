@@ -112,7 +112,7 @@ func TestHVBuildComparesTheNodesBeforeValidateAndChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Win32_BIOS", "Win32_Processor", "Win32_QuickFixEngineering", "Win32_TimeZone", "'UBR'", "BIOS differs", "Update level differs", "Time zone differs", "Processors differ"} {
+	for _, want := range []string{"Win32_BIOS", "Win32_Processor", "Win32_QuickFixEngineering", "Win32_TimeZone", "'UBR'", "TimeZoneKeyName", "zoneId", hvBuildCompareFactsTag} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("compare script misses %q", want)
 		}
@@ -135,24 +135,25 @@ func TestHVBuildExplainsValidationFindingsInPlainWords(t *testing.T) {
 <div class="error">Something nobody has seen before &amp; more.</div>
 <div class="warn">Adding node HV-HOST03 would lower the processor virtualization capabilities of the cluster.</div>
 </body></html>`
-	lines := hvBuildExplainValidation(report)
+	lines := hvBuildExplainValidation(report, hvBuildPlan{})
 	text := strings.Join(lines, "\n")
 	for _, want := range []string{
-		"lower the processor features the cluster offers VMs",
-		"Install the same cumulative update on every node",
+		"Warning: Processor/virtualization capabilities differ",
+		"Warning: Software update levels differ",
 		"same Jumbo Packet value",
 		"DHCP on one node",
-		"CLIUSR is not in the local Users group on the new node. The cluster normally creates this account when the node joins",
-		"Something nobody has seen before & more. Open the validation report",
+		"Expected before join: CLIUSR is not in the local Users group",
+		"Needs fixing: Something nobody has seen before & more",
+		"Warning: Validate Network Communication. The report gives no sentence",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("findings miss %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "\nWarning") || strings.HasPrefix(text, "Warning") {
+	if strings.Contains(text, ": Warning.") || strings.Contains(text, ": Warning\n") {
 		t.Fatalf("status words are not findings:\n%s", text)
 	}
-	if strings.Count(text, "lower the processor features") != 1 {
+	if strings.Count(text, "Processor/virtualization capabilities differ") != 1 {
 		t.Fatalf("one explanation per kind of finding:\n%s", text)
 	}
 	kept := hvBuildKeepSpecificWarnings([]string{"Test Result: ClusterConditionallyApproved. Testing has completed for the tests you selected. You should review the warnings in the Report.", "A check after applying failed: x"})

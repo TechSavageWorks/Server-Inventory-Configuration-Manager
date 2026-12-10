@@ -65,6 +65,17 @@ type hvBuildNode struct {
 	// Later leaves the node out of reads and steps until it is ready: an
 	// ESXi host still running VMs in a rolling conversion.
 	Later bool `json:"later,omitempty"`
+	// Reach is the temporary IPv4 address a new node that is not in the
+	// domain yet is read and joined by (rule 189); LocalUser its local
+	// administrator account (the password stays in memory); JoinDomain the
+	// domain the step domainjoin:<node> joins it to. Empty for domain
+	// servers, which are always reached by name.
+	Reach      string `json:"reach,omitempty"`
+	LocalUser  string `json:"localUser,omitempty"`
+	JoinDomain string `json:"joinDomain,omitempty"`
+	// Trusted is the address the trustedhosts step added to this computer's
+	// TrustedHosts list, kept until the untrust step removes it.
+	Trusted string `json:"trusted,omitempty"`
 	// ExistingHost marks a node that already ran Hyper-V when the plan was
 	// matched to it.
 	ExistingHost bool `json:"existingHost,omitempty"`
@@ -238,6 +249,10 @@ type hvBuildSettings struct {
 	// PowerPlan is "high" (the High performance power plan) or "" (left as
 	// it is).
 	PowerPlan string `json:"powerPlan,omitempty"`
+	// RemoteDesktop is "on" (Remote Desktop allowed with Network Level
+	// Authentication and its Windows Firewall rules on) or "" (left as it
+	// is; plans saved before 3.5.20 have none).
+	RemoteDesktop string `json:"remoteDesktop,omitempty"`
 	// MACBase is the first four bytes (00-15-5D-0A) of a MAC address range
 	// per host, or "" to keep the range Hyper-V chose. Each host gets its
 	// own 256 addresses: the fifth byte is the host's place in the plan
@@ -247,6 +262,9 @@ type hvBuildSettings struct {
 	// tzutil /g shows it), or "" to leave each host's own. Verification
 	// fills it from the existing nodes when a node differs (rule 99).
 	TimeZone string `json:"timeZone,omitempty"`
+	// TimeZoneFrom names where a suggested TimeZone came from (the
+	// existing cluster, the ESXi hosts), shown as its reason.
+	TimeZoneFrom string `json:"timeZoneFrom,omitempty"`
 	// UpdatePackage is an .msu or .cab file on this computer that Install
 	// updates adds on a node behind the others (check 2's Fix).
 	UpdatePackage string `json:"updatePackage,omitempty"`
@@ -744,6 +762,9 @@ func hvBuildSuggestFor(inventory *vmInventory, cluster string, reuse bool, order
 	plan.Notes = append(plan.Notes, fmt.Sprintf("The %d ESXi hosts have %d cores and %s of memory in all. Plan and runbook sizes the new cluster against the VMs.", len(hosts), cores, vmFormatBytes(memory)))
 	plan.Settings = hvBuildRecommendedSettings()
 	plan.Suggested = append(plan.Suggested, hvBuildSettingKeys...)
+	if zone := hvBuildESXiTimeZone(hosts); zone != "" {
+		hvBuildSuggestTimeZone(&plan, zone, hvBuildESXiTimeZoneFrom(zone))
+	}
 	plan.Layouts, _ = hvBuildMergeLayouts(nil, hvBuildLayoutsFromInventory(inventory, cluster))
 	if cluster != "" {
 		plan.Name = hvBuildCleanName(cluster)

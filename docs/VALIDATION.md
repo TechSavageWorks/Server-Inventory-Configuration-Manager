@@ -1,6 +1,40 @@
+## Step Verify grades only its own checks (unreleased, AGENTS rule 99)
+
+From the MCHC field review of 8 December 2026 (HV-HOST03, 3.5.17): the network step's Verify failed six checks (iSCSI addresses and jumbo pings to the array) that Connect storage sets up. Every check now names the step that owns it; checks of a later step that has not run show as Waiting for that step, grey, with no Fix and not counted as failures, and Check every step groups them by step. A switch member's VLAN ID must be 0, and Host settings turns DHCP off on a spare port with only an APIPA address. Fixture-tested in `hvcheck_owner_test.go` (the MCHC case, an address set outside the application, VLAN 120 and 0, the spare port, grouping); not yet run on a real host.
+
+Same review, step order: steps now run in dependency order (Roles, Restart, Network, Storage, Disks, Host settings, Compare, Validate, Shielded VM certificates, Join, then the after-the-join steps), each declaring what it needs and provides, with a test that fails on a forward dependency. Host settings runs before Compare and Validate, so a time zone difference is fixed before validation; on a new cluster a VM folder on the cluster volume is set by a new after-the-join step instead of making a local C:\ClusterStorage folder. Compare's findings say whether they block Validate and name the node; a time zone or update difference has Fix on its row, which previews and applies the owning step and checks Compare again without leaving the page, and Validate says what it waits on. Projects saved under the old order keep their done steps (steps are kept by ID). Fixture-tested in `hvbuild_contracts_test.go` and the workspace check; not yet run on a real host.
+
 ## Release preparation for 3.5.5
 
 3.5.5 release preparation (2026-12-02). Write reports lists every report again (#554). Role badges come from a read-only check of what Windows reports, with automatic detection that Help > Settings can turn off (#552, rule 169). Tools in Customize toolbar, rolling stages and the wave board's waves are put in order by dragging a grip, with a drop line, or by the arrow keys on the focused grip; the up and down arrow buttons are gone (#551, rule 171). The published upgrade starts from the signed v3.5.4 executable, SHA-256 eaae3ab5e7dca96ab722a4cd6049fa44f15b04729619cdf666b29c8265beeb2d. Dragging with a real mouse and touch screen on Windows still needs field validation.
+
+## Release preparation for 3.5.25
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on the pull request. The WebView2 install path is covered by unit tests and a Windows test that an unsigned installer is refused; a real install on a server without WebView2 is not field-validated.
+
+## Release preparation for 3.5.24
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on the merged pull request (#658). Not field-validated on a real cluster read.
+
+## Release preparation for 3.5.23
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on the merged pull request (#641). Not field-validated beyond HV-HOST03's validation report.
+
+## Release preparation for 3.5.22
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on each merged pull request (#632, #646, #650). Not field-validated on a real array or cluster.
+
+## Release preparation for 3.5.21
+
+Release gate: quick core set (rule 183) on the signed build; the full suite ran in CI on each merged pull request (#637, #639, #640, #644, #645). Not field-validated on a real cluster.
+
+## Release preparation for 3.5.20
+
+Build Hyper-V hosts reads a node not in the domain yet at its temporary address with its local account and guides its domain join (#630, rule 189), and its built-in checks add checks 19 to 26: cluster VMs, checkpoints, integration services, node ports, SMB sessions, service accounts, the backup agent and endpoint protection (#631, rule 190). Reading a real workgroup node and the new checks on a real cluster still need field validation.
+
+## Release preparation for 3.5.19
+
+Build Hyper-V hosts gives a rebuilt ESXi host joining a cluster the cluster's port layout (#624), its next-host checklist reads what is already done (#625, rule 188), logs say what actually happens and checkpoint lookups follow the VM (#622, rule 187), and Remove buttons line up with their row (#626). The published upgrade starts from v3.5.8. Joining a real rebuilt host to MCHC-HVCL01 with these changes still needs field validation.
 
 ## Release preparation for 3.5.18
 

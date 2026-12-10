@@ -42,7 +42,7 @@ func reportCopyAllowed(kind string) bool {
 	if strings.HasPrefix(kind, discoveryReportKind) {
 		return !strings.HasSuffix(kind, ":folder")
 	}
-	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") {
+	if strings.HasPrefix(kind, "statusreport:") || strings.HasPrefix(kind, "planverify:") || strings.HasPrefix(kind, "planverifydocx:") || strings.HasPrefix(kind, "planverifypdf:") || strings.HasPrefix(kind, "replicacheck") {
 		return true
 	}
 	return false

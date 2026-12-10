@@ -314,13 +314,28 @@ func hvBuildFirstBootSuggest(plan hvBuildPlan, nodeName string, env hvBuildFirst
 		why["vlan"] = "The plan's management VLAN. The port is tagged at first boot so the node answers at once; the network step moves the tag to the switch's management adapter when it makes the switch."
 		delete(why, "vlanFrom")
 	}
+	// The answer ISO uses the plan's time zone (the existing cluster's, the
+	// ESXi hosts' or the one chosen in Host settings), and this computer's
+	// only when the plan has none.
+	zoneWhy := "This computer's time zone, because the plan has none: set it in Host settings to use another. Cluster nodes should all use the same one."
+	if plan.Settings.TimeZone != "" {
+		zoneWhy = "The plan's time zone"
+		if plan.Settings.TimeZoneFrom != "" {
+			zoneWhy += ", from " + plan.Settings.TimeZoneFrom
+		}
+		zoneWhy += ". Cluster nodes should all use the same one."
+	}
 	set("timeZone", fb.TimeZone == "", func() bool {
+		if hvBuildTimeZonePattern.MatchString(plan.Settings.TimeZone) {
+			fb.TimeZone = plan.Settings.TimeZone
+			return true
+		}
 		if hvBuildTimeZonePattern.MatchString(env.LocalTimeZone) {
 			fb.TimeZone = env.LocalTimeZone
 			return true
 		}
 		return false
-	}, "This computer's time zone. Cluster nodes should all use the same one.")
+	}, zoneWhy)
 	set("locale", fb.Locale == "", func() bool { fb.Locale = "en-US"; return true }, "English (United States) setup and keyboard.")
 	set("imageIndex", fb.ImageIndex == 0, func() bool { fb.ImageIndex = 4; return true }, "Datacenter with the Desktop Experience: unlimited Windows Server VMs on the host. Choose Standard if that is what you are licensed for.")
 	set("firmware", fb.Firmware == "", func() bool { fb.Firmware = "uefi"; return true }, "Servers that ran ESXi 7 or later boot with UEFI.")

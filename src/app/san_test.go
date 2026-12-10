@@ -84,6 +84,10 @@ func (f *sanFakeME) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(sanStatus("Success", f.session))
 		return
 	}
+	if path == "/api/exit" {
+		write(sanStatus("Success", "Logged out"))
+		return
+	}
 	if r.Header.Get("sessionKey") != f.session || r.Header.Get("datatype") != "json" {
 		write(sanStatus("Error", "Invalid sessionkey"))
 		return
@@ -93,7 +97,17 @@ func (f *sanFakeME) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u, _ := url.PathUnescape(p)
 		parts = append(parts, u)
 	}
+	if len(parts) < 2 {
+		write(sanStatus("Error", "Unrecognized command"))
+		return
+	}
 	switch strings.Join(parts[:2], "/") {
+	case "show/versions":
+		write(map[string]any{"versions": []map[string]any{{"bundle-version": "ME5.1.2.0.1"}}})
+	case "show/controllers":
+		write(map[string]any{"controllers": []map[string]any{{"controller-id": "A", "ip-address": "192.0.2.36", "status": "Operational", "sc-fw": "IN100R002"}, {"controller-id": "B", "ip-address": "192.0.2.37", "status": "Operational", "sc-fw": "IN100R002"}}})
+	case "show/ports":
+		write(map[string]any{"port": []map[string]any{{"port": "A0", "controller": "A", "media": "iSCSI", "target-id": "iqn.1988-11.com.dell:01.array.bc305b5e7d0c", "actual-speed": "10Gb", "status": "Up", "iscsi-port": []map[string]any{{"ip-address": "10.10.10.36"}}}}})
 	case "show/system":
 		write(map[string]any{"system": []map[string]any{{"system-name": "ME5-01", "product-id": "ME5024"}}, "status": sanStatus("Success", "")["status"]})
 	case "show/initiators":
@@ -176,6 +190,11 @@ func (f *sanFakeME) hostOfLocked(id string) string {
 		}
 	}
 	return ""
+}
+
+// sanChange says whether a path the fake saw changes the array.
+func sanChange(p string) bool {
+	return !strings.HasPrefix(p, "/api/show/") && !strings.HasPrefix(p, "/api/login") && p != "/api/exit"
 }
 
 func (f *sanFakeME) seen() []string {
@@ -269,7 +288,7 @@ func TestSANJoinsANewNodeInTheOrderTheArrayNeeds(t *testing.T) {
 	hash := answer.Preview.Hash
 	before := len(fake.seen())
 	for _, p := range fake.seen() {
-		if !strings.HasPrefix(p, "/api/show/") && !strings.HasPrefix(p, "/api/login") {
+		if sanChange(p) {
 			t.Fatalf("the preview changed the array: %s", p)
 		}
 	}
@@ -291,7 +310,7 @@ func TestSANJoinsANewNodeInTheOrderTheArrayNeeds(t *testing.T) {
 	}
 	changes := []string{}
 	for _, p := range fake.seen() {
-		if !strings.HasPrefix(p, "/api/show/") && !strings.HasPrefix(p, "/api/login") {
+		if sanChange(p) {
 			changes = append(changes, p)
 			if !sanAllowedCommand(p) {
 				t.Errorf("the array received %s", p)
@@ -360,5 +379,28 @@ func TestSANPlanRefusesAConflictingHost(t *testing.T) {
 	}
 	if _, err := sanPlanJoin(snap, sanJoinRequest{Node: "HV-HOST02", Reference: []string{"iqn.a"}, Initiators: []string{"iqn.b"}}); err == nil {
 		t.Fatal("a host name taken by other initiators was accepted")
+	}
+}
+
+// TestConnectorAnswersCarryTheStateThePageReads guards the 3.5.17 field
+// failure: the page reads data.state, and the server sent "connectors", so
+// every read looked like nothing (empty drop-downs, no log, no array row).
+func TestConnectorAnswersCarryTheStateThePageReads(t *testing.T) {
+	m := newConnManager("", &connMemoryStore{})
+	data, err := json.Marshal(m.serve(context.Background(), "/api/san/state", connRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		State struct {
+			Switch []map[string]any `json:"switchVendors"`
+			Array  []map[string]any `json:"arrayVendors"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(data, &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.State.Switch) == 0 || len(page.State.Array) == 0 {
+		t.Fatalf("the page would get no vendor lists from %s", data)
 	}
 }

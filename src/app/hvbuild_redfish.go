@@ -514,3 +514,47 @@ func (r *hvRedfish) Apply(ctx context.Context, view hvRedfishView, plan hvRedfis
 	}
 	return done, nil
 }
+
+// hvRedfishBIOSKeys maps the BIOS settings cluster validation's processor
+// comparison shows (rule 191) to the attribute names Dell iDRAC and HPE iLO
+// use for them.
+var hvRedfishBIOSKeys = map[string][]string{
+	"ProcVirtualization": {"ProcVirtualization"},
+	"ProcX2Apic":         {"ProcX2Apic", "ProcX2ApicMode"},
+	"SriovGlobalEnable":  {"SriovGlobalEnable", "Sriov"},
+	"IntelTxt":           {"IntelTxt", "IntelTXT"},
+	"LogicalProc":        {"LogicalProc", "ProcHyperthreading"},
+	"SysProfile":         {"SysProfile", "WorkloadProfile", "PowerProfile"},
+}
+
+// BIOSSettings reads the server's BIOS attributes (GET only) and returns
+// the settings of hvRedfishBIOSKeys that the controller lists.
+func (r *hvRedfish) BIOSSettings(ctx context.Context) (map[string]string, error) {
+	view, err := r.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	system, _, err := r.do(ctx, http.MethodGet, view.System, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	path := rfString(system, "Bios", "@odata.id")
+	if path == "" {
+		path = strings.TrimRight(view.System, "/") + "/Bios"
+	}
+	bios, _, err := r.do(ctx, http.MethodGet, path, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	attrs, _ := bios["Attributes"].(map[string]any)
+	out := map[string]string{}
+	for key, names := range hvRedfishBIOSKeys {
+		for _, name := range names {
+			if value, found := attrs[name]; found && value != nil {
+				out[key] = strings.TrimSpace(fmt.Sprint(value))
+				break
+			}
+		}
+	}
+	return out, nil
+}

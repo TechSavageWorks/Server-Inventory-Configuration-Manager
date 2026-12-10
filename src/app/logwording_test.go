@@ -63,7 +63,8 @@ func TestRemoteRunSaysCreatingTheVMOnlyWhenNewVMRuns(t *testing.T) {
 // Engine lines stamped in 24-hour time are shown in the chosen format, so one
 // pane uses one format.
 func TestEngineStampsFollowTheChosenTimeFormat(t *testing.T) {
-	defer setUITimeFormat(timeFormat24)
+	was := uiTime24.Load()
+	defer uiTime24.Store(was)
 	setUITimeFormat(timeFormat12)
 	when := time.Date(2026, 12, 7, 22, 1, 5, 0, time.Local)
 	got := vmLogLocalStamp("2026-12-07 22:01:05 Connecting to HV-HOST02.")

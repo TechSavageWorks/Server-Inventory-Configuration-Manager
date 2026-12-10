@@ -36,12 +36,12 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 <table>
   <tr>
-    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V, with live utilization.</td>
+    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V with live utilization, plus Proxmox VE, KVM, Nutanix AHV and Scale HyperCore.</td>
     <td width="33%" valign="top"><h3>📋 Collect and report</h3>Inventory and configuration exports in an offline HTML report that opens on an executive summary, plus Word and text.</td>
     <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
   </tr>
   <tr>
-    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware or Hyper-V to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE, KVM, Nutanix AHV or HyperCore to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
     <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
     <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
   </tr>
@@ -75,16 +75,33 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td width="50%" align="center"><b>New migration: pick the VMs, then where, how and when</b><br><img src="docs/images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory"></td>
-    <td width="50%" align="center"><b>Migration plans: every VM in sync, with cutover controls</b><br><img src="docs/images/migration-plans.png" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>The HTML report opens on an executive summary</b><br><img src="docs/images/report-executive-summary.png" alt="HTML report executive summary"></td>
-    <td align="center"><b>Browse vCenter, ESXi or Hyper-V like the vSphere Client</b><br><img src="docs/images/vmware-browse.png" alt="The inventory tree beside the vCenter's summary page"></td>
-  </tr>
-</table>
+<details>
+<summary>New migration: pick the VMs, then where, how and when</summary>
+
+<img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+
+</details>
+
+<details>
+<summary>Migration plans: every VM in sync, with cutover controls</summary>
+
+<img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+
+</details>
+
+<details>
+<summary>The HTML report opens on an executive summary</summary>
+
+<img src="docs/images/report-executive-summary.png" width="900" alt="HTML report executive summary">
+
+</details>
+
+<details>
+<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client</summary>
+
+<img src="docs/images/vmware-browse.png" width="900" alt="The inventory tree beside the vCenter's summary page">
+
+</details>
 
 More than forty more screenshots, one for each tool, are in the [user guide's screenshot gallery](docs/USER_GUIDE.md#screenshots).
 

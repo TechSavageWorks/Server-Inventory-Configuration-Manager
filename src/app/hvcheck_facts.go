@@ -29,10 +29,25 @@ type hvCheckNode struct {
 	// ClusterUser says whether the local CLIUSR account exists (a cluster
 	// member has it; a node before joining does not).
 	ClusterUser bool `json:"clusterUser"`
+	// ClusterUserInUsers says whether CLIUSR is in the local Users group;
+	// ClusterUserGroupRead says the group was read (otherwise unknown).
+	ClusterUserInUsers   bool `json:"clusterUserInUsers"`
+	ClusterUserGroupRead bool `json:"clusterUserGroupRead"`
 	// Tools are the Windows features check 18 (Management tools) reads.
-	Tools    hvCheckTools `json:"tools"`
-	Cluster  string       `json:"cluster"`
-	Warnings []string     `json:"warnings"`
+	Tools hvCheckTools `json:"tools"`
+	// Health facts (rule 190).
+	Guests   []hvCheckGuest   `json:"guests"`
+	SMB      hvCheckSMB       `json:"smb"`
+	Services []hvCheckService `json:"services"`
+	Ports    []hvCheckPort    `json:"ports"`
+	Cluster  string           `json:"cluster"`
+	// ClusterNodeState is this member's state (Up, Paused, Down) and
+	// ClusterVMRoles how many virtual machine roles it owns (-1 when the
+	// cluster could not be read), so a restart is offered only once it is
+	// drained.
+	ClusterNodeState string   `json:"clusterNodeState"`
+	ClusterVMRoles   int      `json:"clusterVMRoles"`
+	Warnings         []string `json:"warnings"`
 }
 
 type hvCheckIdentity struct {
@@ -68,6 +83,15 @@ type hvCheckIdentity struct {
 	// BootTime is the last boot, read through a WSMan CIM session
 	// (yyyy-MM-ddTHH:mm:ss, the computer's own time).
 	BootTime string `json:"bootTime"`
+	// Caps are the processor capability settings cluster validation's
+	// processor findings are compared on (rule 191): virtualization-based
+	// security, memory integrity, Credential Guard, the hypervisor
+	// scheduler, the speculation overrides, the Virtualization key and how
+	// many VMs use processor compatibility or nested virtualization. Read
+	// only; a value that could not be read is left out.
+	Caps map[string]string `json:"caps,omitempty"`
+	// Hotfixes are the installed update IDs, for comparing update levels.
+	Hotfixes []string `json:"hotfixes,omitempty"`
 }
 
 type hvCheckISCSI struct {
@@ -186,6 +210,14 @@ type hvCheckDisk struct {
 type hvCheckMPIO struct {
 	Installed bool   `json:"installed"`
 	Policy    string `json:"policy"`
+	// ClaimISCSI is Microsoft DSM's automatic claim for iSCSI;
+	// PendingInstall says Multipath-IO waits for a restart.
+	ClaimISCSI bool `json:"claimIscsi"`
+	// ClaimFC says array hardware other than Windows' own default entries
+	// is registered with Microsoft DSM (Get-MSDSMSupportedHW), which a
+	// Fibre Channel LUN needs before MPIO claims it.
+	ClaimFC        bool `json:"claimFc"`
+	PendingInstall bool `json:"pendingInstall"`
 	// Disks lists each MPIO disk as mpclaim -s -d and Get-MSDSM* report it.
 	Disks []hvCheckMPIODisk `json:"disks"`
 }
@@ -213,6 +245,8 @@ type hvCheckHost struct {
 	NUMASpanning    string   `json:"numaSpanning"`
 	EnhancedSession string   `json:"enhancedSession"`
 	PowerPlan       string   `json:"powerPlan"`
+	// RemoteDesktop is on, "on, firewall rule off" or off.
+	RemoteDesktop string `json:"remoteDesktop"`
 }
 
 // hvCheckCluster is the failover cluster as read from one member or this
@@ -245,6 +279,9 @@ type hvCheckClusterGroup struct {
 	Type  string `json:"type"`
 	State string `json:"state"`
 	Owner string `json:"owner"`
+	// MemoryMB is the VM's memory from its owner's read (0 when not read),
+	// so the live migration test can pick a small VM.
+	MemoryMB int64 `json:"memoryMB,omitempty"`
 }
 
 type hvCheckClusterCSV struct {
