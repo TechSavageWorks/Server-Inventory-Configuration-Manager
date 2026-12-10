@@ -369,8 +369,43 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	notes := []string{}
 	adapterRecord, nameRecord := "", ""
 	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName) }()
-	if disconnect && vm.Source != vmSourceHyperV {
-		changed, record, err := vmDisconnectSourceAdaptersRecord(ctx, options, vm.ID, vm.Name, recordFolder, log)
+	isKVM := kvmAgentless(vm.Source)
+	var kvmSession *kvmSession
+	var kvmHost *kvmSSHHost
+	kvmServer := options.Server
+	if isKVM && (disconnect || !keepName) {
+		if kvmServer == "" {
+			a.mu.Lock()
+			if inventory := a.vmware.inventoryHolding(vm.ID); inventory != nil {
+				kvmServer = inventory.Server
+			} else if a.vmware.inventory != nil {
+				kvmServer = a.vmware.inventory.Server
+			}
+			a.mu.Unlock()
+		}
+		if kvmServer != "" {
+			kvmSession = a.kvm.Get(kvmServer)
+		}
+		if kvmSession != nil {
+			kvmHost = newKVMSSHHost(kvmSession)
+			defer kvmHost.Close()
+		}
+	}
+	if disconnect && (vmIsVMwareSource(vm) || isKVM) {
+		var (
+			changed int
+			record  string
+			err     error
+		)
+		if isKVM {
+			if kvmHost == nil {
+				err = errors.New("read " + vmNonEmpty(kvmServer, kvmPlatformWords(vm.Source)) + " in Discovery again")
+			} else {
+				changed, record, err = kvmDisconnectSourceAdaptersRecord(ctx, kvmHost, vm.Source, vm.ID, vm.Name, recordFolder, log)
+			}
+		} else {
+			changed, record, err = vmDisconnectSourceAdaptersRecord(ctx, options, vm.ID, vm.Name, recordFolder, log)
+		}
 		adapterRecord = record
 		switch {
 		case err != nil && strings.Contains(err.Error(), "not powered off"):
@@ -382,7 +417,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 		}
 	}
 	holdName := ""
-	if !keepName && vm.Source != vmSourceHyperV {
+	if !keepName && (vmIsVMwareSource(vm) || isKVM) {
 		// A SQL Server or domain controller keeps its name until its role
 		// checks pass, and any VM until the plan's rollback window ends
 		// (rolecut_windows.go and movebatch_window.go rename it then).
@@ -390,12 +425,25 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 			notes = append(notes, holdName)
 		}
 	}
-	if !keepName && vm.Source != vmSourceHyperV && holdName == "" {
+	if !keepName && (vmIsVMwareSource(vm) || isKVM) && holdName == "" {
 		target := host
 		if target == "" {
 			target = "Hyper-V host " + a.computerName
 		}
-		newName, record, err := vmMarkSourceMigrated(ctx, options, vm.ID, vm.Name, target, recordFolder, log)
+		var (
+			newName string
+			record  string
+			err     error
+		)
+		if isKVM {
+			if kvmHost == nil {
+				err = errors.New("read " + vmNonEmpty(kvmServer, kvmPlatformWords(vm.Source)) + " in Discovery again")
+			} else {
+				newName, record, err = kvmMarkSourceMigrated(ctx, kvmHost, vm.Source, vm.ID, vm.Name, target, recordFolder, log)
+			}
+		} else {
+			newName, record, err = vmMarkSourceMigrated(ctx, options, vm.ID, vm.Name, target, recordFolder, log)
+		}
 		nameRecord = record
 		if err != nil && strings.Contains(err.Error(), "not powered off") {
 			if len(notes) == 0 || notes[len(notes)-1] != vmSourceRunningAgain {
@@ -445,7 +493,7 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	}
 	// The fix-up's own status (a.fixups, saved) says how it went; a note
 	// here would stay on the plan row after it finished.
-	if vm.Source == vmSourceHyperV {
+	if !vmIsVMwareSource(vm) {
 		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, activation).")
 	} else {
 		log("Fixing up " + vm.Name + " once Windows has started (IP settings, hidden adapters, disks, VMware Tools, activation).")

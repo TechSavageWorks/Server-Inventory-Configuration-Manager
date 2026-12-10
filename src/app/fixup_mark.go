@@ -26,7 +26,7 @@ func fxRenameCandidate(list []rbRecord, name string) (*rbRecord, string) {
 	if rec == nil {
 		return nil, "No cutover of " + name + " is recorded on this computer, so the old VM was not renamed MIGRATED - DO NOT POWER ON. Rename it by hand."
 	}
-	if (rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv") || rec.Source.VMID == "" || rec.Source.NameRecord != "" || rec.Source.KeepName || rec.State != rbStateReady {
+	if (rec.Source.Kind != "vmware" && rec.Source.Kind != "hyperv" && !kvmAgentless(rec.Source.Kind)) || rec.Source.VMID == "" || rec.Source.NameRecord != "" || rec.Source.KeepName || rec.State != rbStateReady {
 		return nil, ""
 	}
 	return rec, ""

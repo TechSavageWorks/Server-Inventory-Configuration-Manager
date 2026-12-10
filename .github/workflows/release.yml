@@ -190,7 +190,7 @@ jobs:
           # that release's signed copy (kept by its source SHA-256), so each
           # release signs only the scripts that changed: every signature costs
           # one of the account's monthly signatures.
-          $names='Restore-ServerConfiguration.ps1','Migrate-FileShares.ps1','Invoke-ShareMigrationRemote.ps1','Migrate-VmGuest.ps1','Build-ReceiverMedia.ps1','Move-HyperVVM.ps1','Read-HyperVHost.ps1','Repair-ConvertedDisk.ps1','Connect-HyperVTarget.ps1','Invoke-GuestRemote.ps1','Build-HyperVHost.ps1','Test-RolePreflight.ps1','Invoke-DcMigration.ps1','Update-CutoverDns.ps1','Connect-HyperVConsole.ps1','Read-ScreenText.ps1','Export-MigrationBundle.ps1','Invoke-ServerMoveRemote.ps1','Invoke-SqlMigration.ps1','Watch-HyperVPerformance.ps1','Invoke-RemoteDiscovery.ps1','Install-ReplicationAgent.ps1','Read-Directory.ps1','Set-Directory.ps1','Switch-ToCopy.ps1'
+          $names='Restore-ServerConfiguration.ps1','Migrate-FileShares.ps1','Invoke-ShareMigrationRemote.ps1','Invoke-FileFailover.ps1','Migrate-VmGuest.ps1','Build-ReceiverMedia.ps1','Move-HyperVVM.ps1','Read-HyperVHost.ps1','Repair-ConvertedDisk.ps1','Connect-HyperVTarget.ps1','Invoke-GuestRemote.ps1','Build-HyperVHost.ps1','Test-RolePreflight.ps1','Invoke-DcMigration.ps1','Update-CutoverDns.ps1','Connect-HyperVConsole.ps1','Read-ScreenText.ps1','Export-MigrationBundle.ps1','Invoke-ServerMoveRemote.ps1','Invoke-SqlMigration.ps1','Watch-HyperVPerformance.ps1','Invoke-RemoteDiscovery.ps1','Install-ReplicationAgent.ps1','Read-Directory.ps1','Set-Directory.ps1','Switch-ToCopy.ps1','MigrationManager.psm1','MigrationManager.psd1'
           $keep=Join-Path (Get-Location) 'build\signed-scripts'
           New-Item -ItemType Directory $keep -Force|Out-Null
           $tail='^(\r\n)?(# SIG # [^\r\n]*\r\n)+$'
@@ -255,6 +255,51 @@ jobs:
           if(-not $signature.TimeStamperCertificate){throw 'Executable signature has no timestamp'}
           Write-Output "Signed by: $($signature.SignerCertificate.Subject)"
           Write-Output "Timestamped by: $($signature.TimeStamperCertificate.Subject)"
+      - name: Restore the disk size calculator signed by an earlier release
+        id: calccache
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: build/signed-calculator
+          key: signed-calculator-${{ hashFiles('src/disksize/**', 'go.mod', 'go.sum', 'scripts/build_resources.py') }}
+      - name: Build and sign the standalone disk size calculator
+        shell: powershell
+        run: |
+          # AGENTS.md rule 226: the calculator is its own small signed EXE. Its
+          # source rarely changes, so a release reuses the copy an earlier
+          # release signed from the same source (one signature saved per release).
+          python .\scripts\build_resources.py --icon src/disksize/disksize.ico --version 1.0.0 --output src/disksize/disksize_windows_amd64.syso --description 'Disk Size Calculator' --internal Disk-Size-Calculator --product 'Disk Size Calculator' --manifest src/disksize/disksize.manifest
+          if($LASTEXITCODE -ne 0){throw 'Calculator resources failed'}
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o .\build\Disk-Size-Calculator.exe ./src/disksize
+          if($LASTEXITCODE -ne 0){throw 'Calculator build failed'}
+          $exe=(Resolve-Path .\build\Disk-Size-Calculator.exe).Path
+          if('${{ steps.signing.outputs.enabled }}' -eq 'true'){
+            $keep=Join-Path (Get-Location) 'build\signed-calculator'
+            New-Item -ItemType Directory $keep -Force|Out-Null
+            $cached=Join-Path $keep 'Disk-Size-Calculator.exe'
+            $reused=$false
+            if(Test-Path -LiteralPath $cached){
+              $sig=Get-AuthenticodeSignature -FilePath $cached
+              if($sig.Status -eq 'Valid' -and $sig.TimeStamperCertificate){Copy-Item -LiteralPath $cached -Destination $exe -Force;$reused=$true}
+            }
+            if(-not $reused){
+              sign code artifact-signing --artifact-signing-endpoint $env:SIGN_ENDPOINT --artifact-signing-account $env:SIGN_ACCOUNT --artifact-signing-certificate-profile $env:SIGN_PROFILE --azure-credential-type azure-cli --timestamp-url $env:SIGN_TIMESTAMP_URL --timestamp-digest SHA256 --file-digest SHA256 --description 'Disk Size Calculator' --description-url 'https://github.com/${{ github.repository }}' $exe
+              if($LASTEXITCODE -ne 0){throw 'Calculator signing failed'}
+              Copy-Item -LiteralPath $exe -Destination $cached -Force
+            }
+            $sig=Get-AuthenticodeSignature -FilePath $exe
+            if($sig.Status -ne 'Valid'){throw "Calculator signature is not valid: $($sig.Status) $($sig.StatusMessage)"}
+            if(-not $sig.TimeStamperCertificate){throw 'Calculator signature has no timestamp'}
+            Write-Output "Calculator signature reused from an earlier release: $reused"
+          }
+          $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path .\build) 'Disk-Size-Calculator.exe.sha256.txt'),"$hash  Disk-Size-Calculator.exe`n",(New-Object Text.UTF8Encoding($false)))
+      - name: Keep the signed disk size calculator for the next release
+        if: steps.signing.outputs.enabled == 'true' && steps.calccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/signed-calculator
+          key: signed-calculator-${{ hashFiles('src/disksize/**', 'go.mod', 'go.sum', 'scripts/build_resources.py') }}
       - name: Sign out of Azure
         if: always() && steps.signing.outputs.enabled == 'true'
         shell: powershell
@@ -287,6 +332,8 @@ jobs:
             build/report-validation/
             build/simm-agent-linux-amd64
             build/simm-agent-linux-amd64.sha256.txt
+            build/Disk-Size-Calculator.exe
+            build/Disk-Size-Calculator.exe.sha256.txt
           retention-days: 7
   tests:
     # The quick release set on the signed executable (AGENTS.md rule 183): its
@@ -355,7 +402,7 @@ jobs:
         shell: powershell
         run: |
           .\scripts\Build-ReleaseManifest.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ needs.build.outputs.version }}' -OutputDirectory .\dist
-          Copy-Item .\build\simm-agent-linux-amd64,.\build\simm-agent-linux-amd64.sha256.txt .\dist\
+          Copy-Item .\build\simm-agent-linux-amd64,.\build\simm-agent-linux-amd64.sha256.txt,.\build\Disk-Size-Calculator.exe,.\build\Disk-Size-Calculator.exe.sha256.txt .\dist\
       - name: Publish complete new release
         if: needs.build.outputs.dryrun != 'true'
         shell: powershell
@@ -363,7 +410,7 @@ jobs:
           $version='${{ needs.build.outputs.version }}';$tag="v$version"
           $title="Server Inventory and Migration Manager $version";$pre=@()
           if('${{ needs.build.outputs.test }}' -eq 'true'){$title+=' (test build)';$pre=@('--prerelease')}
-          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
+          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\dist\Disk-Size-Calculator.exe .\dist\Disk-Size-Calculator.exe.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
           if($LASTEXITCODE -ne 0){throw 'Release create failed'}
           if('${{ needs.build.outputs.test }}' -eq 'true'){
             # A prerelease never becomes GitHub's latest release, so the stable
