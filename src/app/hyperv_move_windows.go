@@ -185,6 +185,9 @@ func (a *application) runMoveRound(ctx context.Context, inventory *vmInventory, 
 			request.Points = a.pointOptionsFor(nil, log)
 		}
 	}
+	if kvmPlatformSource(vm.Source) {
+		return a.kvmMoveRoundFor(ctx, inventory, vm, request, log)
+	}
 	if vm.Source != vmSourceHyperV {
 		if !request.Cutover {
 			// While VMware Tools still answers, keep the guest's network

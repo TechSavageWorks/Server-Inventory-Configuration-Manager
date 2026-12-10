@@ -10,21 +10,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf16"
 )
 
 // A dynamic VHDX file written directly (MS-VHDX), so a copied disk can be
 // attached to a Hyper-V VM without converting it again. Only the parts the
-// copy engine needs are implemented: a fixed layout, a 32 MiB block size,
-// blocks allocated on first non-zero write, no parent disk and an empty log.
+// copy engine needs are implemented: a fixed layout, a per-file block size
+// recorded in metadata (4 MiB by default for new copies, while existing files
+// up to 256 MiB keep their own block size), blocks allocated on first non-zero
+// write, no parent disk and an empty log.
 // Unallocated blocks read as zeros. A fixed VHDX (createVHDXFixed) has every
 // block allocated in order when it is made and the LeaveBlockAllocated file
 // parameter set, as Hyper-V's own fixed disks do.
 
 const (
 	vhdxSignature        = "vhdxfile"
-	vhdxBlockSize        = 32 << 20
+	vhdxBlockSize        = 4 << 20
+	vhdxMinBlockSize     = 1 << 20
+	vhdxMaxBlockSize     = 256 << 20
 	vhdxLogicalSector    = 512
 	vhdxPhysicalSector   = 4096
 	vhdxMB               = 1 << 20
@@ -98,6 +103,12 @@ type vhdxFile struct {
 	logical           int64
 	dataGUID          [16]byte
 	metaOffset        int64
+	// free holds payload blocks of the file that no longer hold data: a
+	// block whose every byte was written back to zero is taken out of the
+	// block table and its place in the file is used again by the next block
+	// that gets data, so data that moves around on the source never makes
+	// the copy grow past the data it holds.
+	free []int64
 	// fixed is the LeaveBlockAllocated file parameter: every block was
 	// allocated when the file was made and stays where it is.
 	fixed bool
@@ -113,19 +124,50 @@ func vhdxBATEntries(size, blockSize int64) (blocks, entries, chunkRatio int64) {
 	return
 }
 
+func vhdxValidBlockSize(blockSize int64) bool {
+	return blockSize >= vhdxMinBlockSize && blockSize <= vhdxMaxBlockSize && blockSize&(blockSize-1) == 0
+}
+
+func vhdxBlockSizeForChunk(chunkSize int64) int64 {
+	if chunkSize <= 0 {
+		return vhdxBlockSize
+	}
+	if chunkSize <= vhdxMinBlockSize {
+		return vhdxMinBlockSize
+	}
+	if chunkSize > vhdxMaxBlockSize {
+		return vhdxBlockSize
+	}
+	b := int64(vhdxMinBlockSize)
+	for b < chunkSize && b < vhdxMaxBlockSize {
+		b <<= 1
+	}
+	return b
+}
+
 // createVHDX writes an empty dynamic VHDX of the given size.
 func createVHDX(path string, size int64) (*vhdxFile, error) {
-	return createVHDXWith(path, size, false)
+	return createVHDXWithBlockSize(path, size, vhdxBlockSize, false)
 }
 
 // createVHDXFixed writes a fixed VHDX: every payload block is allocated in
 // order straight after the block table and reads as zeros until written.
 // The file is never marked sparse, because Hyper-V refuses a sparse VHDX.
 func createVHDXFixed(path string, size int64) (*vhdxFile, error) {
-	return createVHDXWith(path, size, true)
+	return createVHDXWithBlockSize(path, size, vhdxBlockSize, true)
 }
 
 func createVHDXWith(path string, size int64, fixed bool) (*vhdxFile, error) {
+	return createVHDXWithBlockSize(path, size, vhdxBlockSize, fixed)
+}
+
+func createVHDXWithBlockSize(path string, size, blockSize int64, fixed bool) (*vhdxFile, error) {
+	if blockSize == 0 {
+		blockSize = vhdxBlockSize
+	}
+	if !vhdxValidBlockSize(blockSize) {
+		return nil, fmt.Errorf("a VHDX block size must be a power of 2 from 1 MB to 256 MB, not %d bytes", blockSize)
+	}
 	if size <= 0 || size%vhdxLogicalSector != 0 {
 		return nil, fmt.Errorf("a VHDX must be a whole number of 512-byte sectors, not %d bytes", size)
 	}
@@ -136,13 +178,13 @@ func createVHDXWith(path string, size int64, fixed bool) (*vhdxFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	blocks, entries, ratio := vhdxBATEntries(size, vhdxBlockSize)
+	blocks, entries, ratio := vhdxBATEntries(size, blockSize)
 	batLength := (entries*8 + vhdxMB - 1) / vhdxMB * vhdxMB
-	v := &vhdxFile{file: file, path: path, size: size, blockSize: vhdxBlockSize, batAt: vhdxBATOffset, chunkRatio: ratio, bat: make([]uint64, entries), end: vhdxBATOffset + batLength, fixed: fixed}
+	v := &vhdxFile{file: file, path: path, size: size, blockSize: blockSize, batAt: vhdxBATOffset, chunkRatio: ratio, bat: make([]uint64, entries), end: vhdxBATOffset + batLength, fixed: fixed}
 	if fixed {
 		for block := int64(0); block < blocks; block++ {
 			v.bat[v.batIndex(block)] = uint64(vhdxBlockFullPresent) | uint64(v.end/vhdxMB)<<20
-			v.end += vhdxBlockSize
+			v.end += blockSize
 		}
 	}
 	fail := func(err error) (*vhdxFile, error) {
@@ -178,7 +220,7 @@ func createVHDXWith(path string, size int64, fixed bool) (*vhdxFile, error) {
 			return fail(err)
 		}
 	}
-	if _, err := file.WriteAt(vhdxMetadata(size, fixed), vhdxMetadataOffset); err != nil {
+	if _, err := file.WriteAt(vhdxMetadata(size, blockSize, fixed), vhdxMetadataOffset); err != nil {
 		return fail(err)
 	}
 	if fixed {
@@ -196,7 +238,7 @@ func createVHDXWith(path string, size int64, fixed bool) (*vhdxFile, error) {
 	return v, nil
 }
 
-func vhdxMetadata(size int64, fixed bool) []byte {
+func vhdxMetadata(size, blockSize int64, fixed bool) []byte {
 	flags := uint32(0)
 	if fixed {
 		flags = 1 // LeaveBlockAllocated
@@ -209,7 +251,7 @@ func vhdxMetadata(size int64, fixed bool) []byte {
 		value []byte
 		flags uint32
 	}{
-		{vhdxMetaFile, vhdxUint32s(vhdxBlockSize, flags), 4},
+		{vhdxMetaFile, vhdxUint32s(uint32(blockSize), flags), 4},
 		{vhdxMetaSize, vhdxUint64(uint64(size)), 6},
 		{vhdxMetaDiskID, diskID[:], 6},
 		{vhdxMetaLogical, vhdxUint32s(vhdxLogicalSector), 6},
@@ -335,10 +377,17 @@ func (v *vhdxFile) load() error {
 	}
 	var batOffset, metaOffset int64
 	var batLength int64
+	reserved := int64(vhdxMB)
+	if logLength, logOffset := int64(binary.LittleEndian.Uint32(current[68:])), int64(binary.LittleEndian.Uint64(current[72:])); logOffset+logLength > reserved {
+		reserved = logOffset + logLength
+	}
 	for i := 0; i < int(binary.LittleEndian.Uint32(regions[8:])) && 16+i*32+32 <= len(regions); i++ {
 		entry := regions[16+i*32:]
 		var id [16]byte
 		copy(id[:], entry[:16])
+		if end := int64(binary.LittleEndian.Uint64(entry[16:])) + int64(binary.LittleEndian.Uint32(entry[24:])); end > reserved {
+			reserved = end
+		}
 		switch id {
 		case vhdxRegionBAT:
 			batOffset, batLength = int64(binary.LittleEndian.Uint64(entry[16:])), int64(binary.LittleEndian.Uint32(entry[24:]))
@@ -387,7 +436,7 @@ func (v *vhdxFile) load() error {
 			v.differencing = true
 		}
 	}
-	if v.blockSize < vhdxMB || v.blockSize&(v.blockSize-1) != 0 || v.size <= 0 || (logical != 512 && logical != 4096) {
+	if !vhdxValidBlockSize(v.blockSize) || v.size <= 0 || (logical != 512 && logical != 4096) {
 		return errors.New("the VHDX metadata has unsupported values")
 	}
 	v.chunkRatio = (int64(1) << 23) * logical / v.blockSize
@@ -410,7 +459,37 @@ func (v *vhdxFile) load() error {
 	}
 	v.end = (info.Size() + vhdxMB - 1) / vhdxMB * vhdxMB
 	v.batAt = batOffset
+	if !v.readOnly && !v.fixed && !v.differencing {
+		v.free = vhdxFreeBlocks(v.bat, reserved, v.end, v.blockSize)
+	}
 	return nil
+}
+
+// vhdxFreeBlocks lists the block-sized places between the reserved regions
+// and the end of the file that no block table entry uses.
+func vhdxFreeBlocks(bat []uint64, reserved, end, blockSize int64) []int64 {
+	var used []int64
+	for _, entry := range bat {
+		if at := int64(entry>>20) * vhdxMB; at != 0 {
+			used = append(used, at)
+		}
+	}
+	sort.Slice(used, func(i, j int) bool { return used[i] < used[j] })
+	start := (reserved + vhdxMB - 1) / vhdxMB * vhdxMB
+	var free []int64
+	next := 0
+	for at := start; at+blockSize <= end; {
+		for next < len(used) && used[next]+blockSize <= at {
+			next++
+		}
+		if next < len(used) && used[next] < at+blockSize {
+			at = used[next] + blockSize
+			continue
+		}
+		free = append(free, at)
+		at += blockSize
+	}
+	return free
 }
 
 func (v *vhdxFile) Size() int64 { return v.size }
@@ -480,12 +559,24 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 				p, off, total = p[n:], off+n, total+int(n)
 				continue
 			}
-			at = v.end
-			if err := v.file.Truncate(at + v.blockSize); err != nil {
-				return total, err
-			}
-			if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
-				return total, err
+			reused := len(v.free) > 0
+			if reused {
+				at = v.free[len(v.free)-1]
+				// The place held data once: write the whole block so what
+				// this write leaves untouched reads as zeros.
+				block := make([]byte, v.blockSize)
+				copy(block[inside:], p[:n])
+				if _, err := v.file.WriteAt(block, at); err != nil {
+					return total, err
+				}
+			} else {
+				at = v.end
+				if err := v.file.Truncate(at + v.blockSize); err != nil {
+					return total, err
+				}
+				if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
+					return total, err
+				}
 			}
 			entry := uint64(vhdxBlockFullPresent) | uint64(at/vhdxMB)<<20
 			index := v.batIndex(block)
@@ -493,7 +584,11 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 				return total, err
 			}
 			v.bat[index] = entry
-			v.end = at + v.blockSize
+			if reused {
+				v.free = v.free[:len(v.free)-1]
+			} else {
+				v.end = at + v.blockSize
+			}
 		} else if v.fixed {
 			// A fixed disk's blocks read as zeros until written, so zero
 			// runs that are still zero there need no write.
@@ -502,10 +597,34 @@ func (v *vhdxFile) WriteAt(p []byte, off int64) (int, error) {
 			}
 		} else if _, err := v.file.WriteAt(p[:n], at+inside); err != nil {
 			return total, err
+		} else if !v.differencing && vmIsZero(p[:n]) {
+			if err := v.releaseIfZero(block, at); err != nil {
+				return total, err
+			}
 		}
 		p, off, total = p[n:], off+n, total+int(n)
 	}
 	return total, nil
+}
+
+// releaseIfZero takes a block that now reads as zeros out of the block table
+// and keeps its place for the next block that gets data. The table entry is
+// cleared first, so a stop part way leaves a block that reads as zeros.
+func (v *vhdxFile) releaseIfZero(block, at int64) error {
+	data := make([]byte, v.blockSize)
+	if _, err := v.file.ReadAt(data, at); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if !vmIsZero(data) {
+		return nil
+	}
+	index := v.batIndex(block)
+	if _, err := v.file.WriteAt(vhdxUint64(uint64(vhdxBlockNotPresent)), v.batAt+index*8); err != nil {
+		return err
+	}
+	v.bat[index] = vhdxBlockNotPresent
+	v.free = append(v.free, at)
+	return nil
 }
 
 // AllocatedBytes is the space the payload blocks take.
@@ -564,8 +683,11 @@ func createDifferencingVHDX(path, parentPath, locator string) (*vhdxFile, error)
 	if err != nil {
 		return nil, err
 	}
-	size, linkage := parent.size, parent.dataGUID
+	size, blockSize, linkage := parent.size, parent.blockSize, parent.dataGUID
 	parent.Close()
+	if !vhdxValidBlockSize(blockSize) {
+		blockSize = vhdxBlockSize
+	}
 	if locator == "" {
 		locator = parentPath
 	}
@@ -573,11 +695,11 @@ func createDifferencingVHDX(path, parentPath, locator string) (*vhdxFile, error)
 	if err != nil {
 		return nil, err
 	}
-	blocks, _, ratio := vhdxBATEntries(size, vhdxBlockSize)
+	blocks, _, ratio := vhdxBATEntries(size, blockSize)
 	chunks := (blocks + ratio - 1) / ratio
 	entries := chunks * (ratio + 1)
 	batLength := (entries*8 + vhdxMB - 1) / vhdxMB * vhdxMB
-	v := &vhdxFile{file: file, path: path, size: size, blockSize: vhdxBlockSize, batAt: vhdxBATOffset, chunkRatio: ratio, bat: make([]uint64, entries), end: vhdxBATOffset + batLength,
+	v := &vhdxFile{file: file, path: path, size: size, blockSize: blockSize, batAt: vhdxBATOffset, chunkRatio: ratio, bat: make([]uint64, entries), end: vhdxBATOffset + batLength,
 		allowDifferencing: true, differencing: true, logical: vhdxLogicalSector, metaOffset: vhdxMetadataOffset}
 	fail := func(err error) (*vhdxFile, error) {
 		file.Close()
@@ -618,7 +740,7 @@ func createDifferencingVHDX(path, parentPath, locator string) (*vhdxFile, error)
 	if rel, err := filepath.Rel(filepath.Dir(path), parentPath); err == nil {
 		relative = strings.ReplaceAll(filepath.ToSlash(rel), "/", `\`)
 	}
-	meta, err := vhdxDifferencingMetadata(size, linkage, locator, relative)
+	meta, err := vhdxDifferencingMetadata(size, blockSize, linkage, locator, relative)
 	if err != nil {
 		return fail(err)
 	}
@@ -631,7 +753,7 @@ func createDifferencingVHDX(path, parentPath, locator string) (*vhdxFile, error)
 	return v, nil
 }
 
-func vhdxDifferencingMetadata(size int64, linkage [16]byte, absolute, relative string) ([]byte, error) {
+func vhdxDifferencingMetadata(size, blockSize int64, linkage [16]byte, absolute, relative string) ([]byte, error) {
 	pairs := [][2]string{
 		{"parent_linkage", "{" + strings.ToLower(vhdxGUIDText(linkage)) + "}"},
 		{"relative_path", relative},
@@ -663,7 +785,7 @@ func vhdxDifferencingMetadata(size int64, linkage [16]byte, absolute, relative s
 		value []byte
 		flags uint32
 	}{
-		{vhdxMetaFile, vhdxUint32s(vhdxBlockSize, 2), 4},
+		{vhdxMetaFile, vhdxUint32s(uint32(blockSize), 2), 4},
 		{vhdxMetaSize, vhdxUint64(uint64(size)), 6},
 		{vhdxMetaDiskID, diskID[:], 6},
 		{vhdxMetaLogical, vhdxUint32s(vhdxLogicalSector), 6},

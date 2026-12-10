@@ -94,7 +94,7 @@ func (replWindowsPlatform) ListDisks() ([]replDiskInfo, error) {
 	}
 	list := []replDiskInfo{}
 	for _, disk := range disks {
-		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, System: disk.System}
+		info := replDiskInfo{ID: strconv.Itoa(disk.Number), Size: disk.Size, System: disk.System, Identity: disk.Identity}
 		for _, volume := range disk.Volumes {
 			info.Volumes = append(info.Volumes, replVolumeInfo{Name: volume.Name, Mounts: volume.Mounts, FileSystem: volume.FileSystem, Length: volume.Length, Kind: volume.Kind})
 		}
@@ -406,7 +406,7 @@ func replInstallLocal(port int, out io.Writer) error {
 		return err
 	}
 	os.Remove(filepath.Join(dir, replUninstallTag))
-	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), Console: "local install"}); err != nil {
+	if err := saveReplAgentConfig(dir, replAgentConfig{Port: port, KeyHash: replKeyHash(key), KeyHashes: replKeptKeys(dir, replKeyHash(key)), Console: "local install"}); err != nil {
 		return err
 	}
 	_, thumbprint, err := replAgentCertificate(dir)

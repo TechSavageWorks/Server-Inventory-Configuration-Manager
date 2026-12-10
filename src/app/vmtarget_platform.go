@@ -75,6 +75,10 @@ type vmTargetVMSpec struct {
 	NICs    []vmTargetNIC  `json:"nics"`
 	// ISO is the platform's reference to the uploaded receiver media.
 	ISO string `json:"iso"`
+	// PairingISO is the platform's reference to this VM's own pairing media
+	// (vmpairing_media.go): a second CD-ROM that carries the receiver's
+	// certificate and one-time code. It is emptied at cutover and removed.
+	PairingISO string `json:"pairingIso,omitempty"`
 	// MachineType overrides the HyperCore machine type.
 	MachineType string `json:"machineType,omitempty"`
 }
@@ -154,7 +158,9 @@ func newVMTargetHTTP(connection vmTargetConnection, defaultPort, path string) (*
 		h.client = connection.client
 		return h, nil
 	}
-	host, _, _ := net.SplitHostPort(base.Host)
+	// Hostname works with or without a port in the address; the TLS
+	// check must always name the host asked for.
+	host := base.Hostname()
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		TLSClientConfig:       vmTLSConfig(strings.Trim(host, "[]"), vmNormalizeThumbprint(connection.Thumbprint), &h.certificate),

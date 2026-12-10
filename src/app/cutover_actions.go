@@ -38,6 +38,9 @@ type cxSettings struct {
 	// ScriptMinutes limits each script; 0 is cxScriptDefault.
 	ScriptMinutes int    `json:"scriptMinutes,omitempty"`
 	VMs           []cxVM `json:"vms,omitempty"`
+	// ReIP maps each VM's recorded address to a new one by subnet
+	// (reip_rules.go); a VM's own Address or KeepAddress wins.
+	ReIP *cxReIP `json:"reip,omitempty"`
 }
 
 type cxDNSSettings struct {
@@ -64,9 +67,12 @@ type cxVM struct {
 	NIC int `json:"nic,omitempty"`
 	// Address is the new IPv4 address with its prefix (address/prefix);
 	// empty keeps the recorded one.
-	Address    string   `json:"address,omitempty"`
-	Gateway    string   `json:"gateway,omitempty"`
-	DNSServers []string `json:"dnsServers,omitempty"`
+	Address string `json:"address,omitempty"`
+	// KeepAddress keeps the recorded address even when a re-IP rule
+	// matches it.
+	KeepAddress bool     `json:"keepAddress,omitempty"`
+	Gateway     string   `json:"gateway,omitempty"`
+	DNSServers  []string `json:"dnsServers,omitempty"`
 	// HostName is the DNS name to move (a short name or a full name);
 	// empty is the VM's guest host name.
 	HostName string `json:"hostName,omitempty"`
@@ -97,7 +103,7 @@ func cxEmpty(s *cxSettings) bool {
 	if s == nil {
 		return true
 	}
-	if s.DNS.Enabled || s.PreScript != "" || s.PostScript != "" {
+	if s.DNS.Enabled || s.PreScript != "" || s.PostScript != "" || (s.ReIP != nil && len(s.ReIP.Rules) > 0) {
 		return false
 	}
 	for _, vm := range s.VMs {
@@ -166,6 +172,14 @@ func cxCheck(s *cxSettings) error {
 			return errors.New("the DNS zone is not a valid name")
 		}
 	}
+	if s.ReIP != nil {
+		s.ReIP.Name = strings.TrimSpace(s.ReIP.Name)
+		if len(s.ReIP.Rules) == 0 {
+			s.ReIP = nil
+		} else if err := reipCheckRules(s.ReIP.Rules); err != nil {
+			return fmt.Errorf("re-IP rules: %v", err)
+		}
+	}
 	seen := map[string]bool{}
 	for index := range s.VMs {
 		vm := &s.VMs[index]
@@ -197,6 +211,9 @@ func cxCheck(s *cxSettings) error {
 				if gw == nil || subnet == nil || !subnet.Contains(gw) {
 					return fmt.Errorf("%s: the gateway %s is not in %s", label, vm.Gateway, ipMaskText(vm.Address))
 				}
+			}
+			if vm.KeepAddress {
+				return fmt.Errorf("%s: either type a new address or keep the recorded one, not both", label)
 			}
 		} else if vm.Gateway != "" || len(vm.DNSServers) > 0 {
 			return fmt.Errorf("%s: a new gateway or DNS servers need a new address", label)
@@ -330,6 +347,18 @@ func guestAutoFixPlanWith(vm vmMachine, options guestAutoFixOptions, extra cxGue
 // cxOldAddress is the VM's recorded IPv4 address on the chosen adapter
 // (with its prefix when the inventory has one).
 func cxOldAddress(vm vmMachine, nic int) string {
+	if address := cxAdapterAddress(vm, nic); address != "" {
+		return address
+	}
+	if ip := net.ParseIP(vm.IPAddress); ip != nil && ip.To4() != nil && nic <= 1 {
+		return vm.IPAddress
+	}
+	return ""
+}
+
+// cxAdapterAddress is the first IPv4 address recorded for one adapter only,
+// never the VM-wide address, which may belong to another adapter.
+func cxAdapterAddress(vm vmMachine, nic int) string {
 	index := nic - 1
 	if nic <= 0 {
 		index = 0
@@ -346,9 +375,6 @@ func cxOldAddress(vm vmMachine, nic int) string {
 				}
 			}
 		}
-	}
-	if ip := net.ParseIP(vm.IPAddress); ip != nil && ip.To4() != nil && nic <= 1 {
-		return vm.IPAddress
 	}
 	return ""
 }
@@ -626,16 +652,18 @@ func (s *cxStatus) step(key string) *cxStep {
 // left out (cxDropWindowsOnly).
 const cxStepGuest = "guest"
 
-// cxLinuxNote says why a Linux VM gets no new address, service restarts or
-// command: they run inside Windows through PowerShell Direct, and the Linux
-// fix-up over SSH (rule 120) puts the recorded address back.
-const cxLinuxNote = "Not available for Linux VMs: a new address, service restarts and a command run inside Windows. The Linux fix-up keeps the recorded address, so DNS records are not moved; the scripts still run."
+// cxLinuxNote says why a Linux VM gets no service restarts or command:
+// they run inside Windows through PowerShell Direct. A new address is put on
+// by the Linux fix-up over SSH (rule 120, rule 219).
+const cxLinuxNote = "Not available for Linux VMs: service restarts and a command run inside Windows. A new address is put on by the Linux fix-up over SSH; the scripts still run."
 
-// cxDropWindowsOnly clears a Linux VM's Windows-only actions (new address,
-// gateway, DNS servers, services, command) and says whether any were set.
+// cxDropWindowsOnly clears a Linux VM's Windows-only actions (services,
+// command) and says whether any were set. The new address, gateway and DNS
+// servers stay: the Linux fix-up rewrites the configuration that holds the
+// old address.
 func cxDropWindowsOnly(vm *cxVM) bool {
-	had := vm.Address != "" || vm.Gateway != "" || len(vm.DNSServers) > 0 || len(vm.Services) > 0 || vm.Command != ""
-	vm.NIC, vm.Address, vm.Gateway, vm.DNSServers, vm.Services, vm.Command, vm.CommandMinutes = 0, "", "", nil, nil, "", 0
+	had := len(vm.Services) > 0 || vm.Command != ""
+	vm.Services, vm.Command, vm.CommandMinutes = nil, "", 0
 	return had
 }
 

@@ -239,7 +239,30 @@ func TestOnlyThisDrivesRobocopyCountsAsLeftOver(t *testing.T) {
 			t.Fatalf("%v counted as this drive's copy", args)
 		}
 	}
-	if args := vsRobocopyArgs(`\\OLD\E$`, `E:`, false, false, vsThreads); !strings.Contains(strings.Join(args, " "), "/MT:8") {
+	if args := vsRobocopyArgs(`\\OLD\E$`, `E:`, false, false, vsThreadsFor(vsPair{})); !strings.Contains(strings.Join(args, " "), "/MT:16") {
 		t.Fatalf("threads: %v", args)
+	}
+	if vsThreadsFor(vsPair{Slow: true}) != 8 {
+		t.Fatal("a drive whose last pass hit 1450 copies 8 at a time")
+	}
+}
+
+func TestVolSyncRestartsALeftoverCopyThatCopiesFewerFiles(t *testing.T) {
+	old := []string{`C:\Windows\System32\Robocopy.exe`, `\\OLD\E$`, `E:`, "/MIR", "/MT:8"}
+	if vsArgsThreads(old) != 8 || vsArgsThreads([]string{"robocopy", "a", "b", "/mt"}) != 8 || vsArgsThreads([]string{"robocopy", "a", "b"}) != 1 {
+		t.Fatal("reading /MT")
+	}
+	p := vsPair{Letter: "E", Dest: `E:\`}
+	if !vsUpgradeLeftover(p, 8) {
+		t.Fatal("an 8-thread leftover should be copied again at 16")
+	}
+	if vsUpgradeLeftover(p, 16) || vsUpgradeLeftover(p, 0) {
+		t.Fatal("a leftover at 16, or none, is left alone")
+	}
+	if vsUpgradeLeftover(vsPair{Letter: "E", Dest: `E:\`, Slow: true}, 8) {
+		t.Fatal("a drive that hit 1450 keeps 8")
+	}
+	if vsUpgradeLeftover(vsPair{Letter: "E", Dest: `E:\`, FinalOK: true}, 8) {
+		t.Fatal("never after the final copy")
 	}
 }

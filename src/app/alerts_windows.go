@@ -155,6 +155,27 @@ func (a *application) handleAlerts(response http.ResponseWriter, request *http.R
 	case "/oauth/cancel":
 		m.CancelOAuth()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "/mib":
+		if !a.beginCriticalOperation() {
+			fail(http.StatusConflict, "An update is being installed.")
+			return
+		}
+		defer a.endCriticalOperation()
+		home, _ := os.UserHomeDir()
+		selected, ok, err := chooseSaveFile("Save the SNMP MIB file", "MIB files (*.txt;*.mib)\x00*.txt;*.mib\x00All files (*.*)\x00*.*\x00\x00", filepath.Join(home, "Documents"), "SERVER-INVENTORY-MIGRATION-MIB.txt", "txt")
+		if err != nil {
+			writeUserError(response, http.StatusInternalServerError, &userMsg{Say: "The Save as box could not open.", Do: "Try again in a moment.", Details: err.Error()})
+			return
+		}
+		if !ok {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+			return
+		}
+		if err := os.WriteFile(selected, []byte(snmpMIBText), 0o644); err != nil {
+			writeUserError(response, http.StatusInternalServerError, &userMsg{Say: "The MIB file was not saved.", Do: "Check you can write to that folder, then try again.", Details: err.Error()})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": selected})
 	case "/history/clear":
 		m.ClearHistory()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "alerts": m.View()})

@@ -970,7 +970,7 @@ func vmReplicaPlanDisk(disk vmReplicaDisk, cbt bool, previous *vmCopyState, stat
 			return "full", nil, false, why
 		}
 		return "seed", vmReplicaNonNil(areas), true, ""
-	case previous.Source != disk.file:
+	case previous.Source != disk.file && !vmIsSeedRecord(previous):
 		why = "the copy was made from " + previous.Source + " and the disk is now " + disk.file + " (moved or renamed), so it is read in full once"
 		log(disk.label + ": reading the whole disk because " + why + ".")
 		return "full", nil, false, why
@@ -1003,6 +1003,9 @@ func vmReplicaPlanDisk(disk vmReplicaDisk, cbt bool, previous *vmCopyState, stat
 			}
 		}
 		why = "the copy has no change ID yet (its first copy stopped part way, or it was made while tracking was off), so this round reads all used data once; later rounds read only changes"
+		if previous.Seed != nil && previous.Passes == 0 {
+			why = "the copy started from a restored copy (" + filepath.Base(previous.Seed.From) + "), so this round reads all used data once and sends only the chunks that differ; later rounds read only changes"
+		}
 		log(disk.label + ": " + why + ".")
 		return "seed", vmReplicaNonNil(vmMergeRanges(all)), true, why
 	}

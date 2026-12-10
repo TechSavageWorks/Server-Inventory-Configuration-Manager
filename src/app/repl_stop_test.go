@@ -115,7 +115,7 @@ func TestConsoleExplainsAnAgentThatIsNotListening(t *testing.T) {
 // must take shadow copies only through the VSS requester interface
 // (vss_windows.go) and start no PowerShell.
 func TestAgentCodeStartsNoPowerShellAndDeletesNoShadowCopies(t *testing.T) {
-	agentFiles := []string{"vmagent.go", "vmagent_windows.go", "vss_windows.go", "repl_agent_windows.go", "repl_agent_server.go", "repl_job.go", "repl_stop.go", "repl_track.go", "repl_track_windows.go", "repl_mft.go", "vmvolume_layout.go", "vmcopy_engine.go", "vmcopy_source.go", "vmcopy_raw_windows.go", "repl_machine.go", "repl_machine_windows.go", "vmreceiver_service_windows.go", "vmreceiver_identity.go", "prodguard.go", "prodguard_unix.go", "repl_lvm_track.go", "repl_lvm_track_linux.go", "repl_platform_linux.go", "repl_agent_linux.go", "agent_find.go", "repl_snapfiles.go", "repl_snapfiles_windows.go"}
+	agentFiles := []string{"vmagent.go", "vmagent_windows.go", "vss_windows.go", "repl_agent_windows.go", "repl_agent_server.go", "repl_job.go", "repl_stop.go", "repl_track.go", "repl_track_windows.go", "repl_mft.go", "vmvolume_layout.go", "vmcopy_engine.go", "vmcopy_source.go", "vmcopy_raw_windows.go", "repl_machine.go", "repl_machine_windows.go", "vmreceiver_service_windows.go", "vmreceiver_identity.go", "prodguard.go", "prodguard_unix.go", "repl_lvm_track.go", "repl_lvm_track_linux.go", "repl_platform_linux.go", "repl_agent_linux.go", "agent_find.go", "repl_snapfiles.go", "repl_snapfiles_windows.go", "repl_snaplinks.go", "repl_snaplinks_windows.go", "repl_snaplinks_other.go", "repl_fanout.go", "vmreceiver_forward.go"}
 	banned := []string{"vmRunPowerShell(", "powershellPath(", "Win32_ShadowCopy", "vssadmin", "DeleteSnapshots", "-EncodedCommand", "wmic"}
 	checked := 0
 	for _, name := range agentFiles {
@@ -219,4 +219,66 @@ func TestReplicationJobScheduleChangeKeepsTheRunningRound(t *testing.T) {
 	if view = replWaitIdle(t, agent, id); view.Status.Rounds != 1 || view.Spec.RPOMinutes != 120 {
 		t.Fatalf("the round should finish normally: %+v", view.Status)
 	}
+}
+
+// A Change save of an unchanged job re-sends the same receiver (filled again
+// with its addresses in another order and no code) and the same disks in
+// another order; the running round must keep going (3.5.43: C: went from
+// 89% back to 0% after such a save).
+func TestReplicationJobSaveOfTheSameDisksAndReceiverKeepsTheRound(t *testing.T) {
+	old := replJobSpec{
+		Disks:    []replDiskMap{{Source: "0", Target: "C.vhdx"}, {Source: "1", Target: "D.vhdx"}},
+		Receiver: replReceiverLink{Address: "172.16.2.200:44380", Thumbprint: "AA:BB", Code: "secret", Alternates: []string{"10.0.0.5:44380"}},
+	}
+	same := old
+	same.Disks = []replDiskMap{{Source: "1", Target: "d.vhdx"}, {Source: "0", Target: "C.VHDX"}}
+	same.Receiver = replReceiverLink{Address: "10.0.0.5:44380", Thumbprint: "aabb", Alternates: []string{"172.16.2.200:44380", "192.0.2.9:44380"}}
+	same.Space = &replDefaultSpace
+	if replSpecChangesCopy(old, same) {
+		t.Fatal("the same disks and receiver should not stop the round")
+	}
+	for name, change := range map[string]func(*replJobSpec){
+		"disk":       func(s *replJobSpec) { s.Disks = s.Disks[:1] },
+		"thumbprint": func(s *replJobSpec) { s.Receiver.Thumbprint = "CC" },
+		"code":       func(s *replJobSpec) { s.Receiver.Code = "other" },
+		"address":    func(s *replJobSpec) { s.Receiver.Address, s.Receiver.Alternates = "192.0.2.1:44380", nil },
+		"compress":   func(s *replJobSpec) { s.Compress = !s.Compress },
+	} {
+		next := same
+		next.Disks = append([]replDiskMap(nil), same.Disks...)
+		change(&next)
+		if !replSpecChangesCopy(old, next) {
+			t.Fatalf("a changed %s should stop the round", name)
+		}
+	}
+
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	platform.gate = make(chan struct{})
+	agent.Tick()
+	resend := view.Spec
+	resend.Receiver.Code = ""
+	resend.Receiver.Alternates = append([]string{"192.0.2.9:44380"}, resend.Receiver.Alternates...)
+	resend.Disks = []replDiskMap{view.Spec.Disks[1], view.Spec.Disks[0]}
+	if _, err = agent.SaveJob(resend); err != nil {
+		t.Fatal(err)
+	}
+	agent.mu.Lock()
+	running, pending := agent.jobs[id].running, agent.jobs[id].pending
+	kept := append([]replDiskMap(nil), agent.jobs[id].spec.Disks...)
+	agent.mu.Unlock()
+	if !running || pending != nil {
+		t.Fatalf("the round should keep running: running=%v pending=%v", running, pending != nil)
+	}
+	// The running round writes each disk's status by its place, so the
+	// saved order stays until the round ends.
+	if len(kept) != 2 || kept[0].Source != view.Spec.Disks[0].Source || kept[1].Source != view.Spec.Disks[1].Source {
+		t.Fatalf("a reordered save must keep the running round's disk order: %+v", kept)
+	}
+	close(platform.gate)
+	replWaitIdle(t, agent, id)
 }

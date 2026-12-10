@@ -87,12 +87,18 @@ func vmSealMachine(plain []byte) ([]byte, error) {
 // vmReceiverServiceStatus says whether the service is installed and running.
 // It asks only for status, so it works without administrator rights.
 func vmReceiverServiceStatus() (installed, running bool) {
+	return vmServiceStatus(vmReceiverServiceName)
+}
+
+// vmServiceStatus says whether a service of this name is installed and
+// running. It only asks for status.
+func vmServiceStatus(service string) (installed, running bool) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return false, false
 	}
 	defer windows.CloseServiceHandle(manager)
-	name, _ := windows.UTF16PtrFromString(vmReceiverServiceName)
+	name, _ := windows.UTF16PtrFromString(service)
 	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return false, false
@@ -355,7 +361,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
-	}}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }}
 	if config.Discoverable {
 		receiverConfig.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}

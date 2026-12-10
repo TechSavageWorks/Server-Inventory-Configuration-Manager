@@ -27,7 +27,7 @@ const (
 	mbOldVMCheckFor     = 30 * 24 * time.Hour
 )
 
-// vmOldVMRead is what vCenter says about an old VM now.
+// vmOldVMRead is what vCenter or the source host says about an old VM now.
 type vmOldVMRead struct {
 	Missing    bool
 	Name       string
@@ -36,6 +36,7 @@ type vmOldVMRead struct {
 	// connect when it starts or are connected now.
 	Adapters   int
 	Connecting int
+	Source     string
 }
 
 // mbOldVMLine is one line about the old VM on the plan row.
@@ -60,7 +61,14 @@ type mbOldVM struct {
 
 // vmOldVMRenamed says whether the old VM already carries a migrated name.
 func vmOldVMRenamed(name string) bool {
-	return strings.HasPrefix(name, vmMigratedPrefix) || vmAlreadyMovedPattern.MatchString(strings.ToLower(name))
+	return strings.HasPrefix(name, vmMigratedPrefix) || strings.HasPrefix(name, proxmoxMigratedPrefix) || vmAlreadyMovedPattern.MatchString(strings.ToLower(name))
+}
+
+func kvmMigratedLabel(source string) string {
+	if source == vmSourceProxmox {
+		return strings.TrimSuffix(proxmoxMigratedPrefix, "-")
+	}
+	return strings.TrimSuffix(vmMigratedPrefix, " - ")
 }
 
 // mbOldVMReport turns a reading into the row's lines and the fix it offers.
@@ -68,8 +76,13 @@ func vmOldVMRenamed(name string) bool {
 // is not offered for renaming.
 func mbOldVMReport(original string, settings mbSettings, read vmOldVMRead, now time.Time, holdName ...time.Time) mbOldVM {
 	out := mbOldVM{Checked: now.UTC(), Name: read.Name, PowerState: read.PowerState, Missing: read.Missing}
+	label := kvmMigratedLabel(read.Source)
 	if read.Missing {
-		out.Lines = []mbOldVMLine{{Text: "The old VM " + original + " is no longer in vCenter (deleted or removed from the inventory)."}}
+		missingText := "The old VM " + original + " is no longer in vCenter (deleted or removed from the inventory)."
+		if kvmAgentless(read.Source) {
+			missingText = "The old VM " + original + " is no longer on " + kvmPlatformWords(read.Source) + " (deleted or removed)."
+		}
+		out.Lines = []mbOldVMLine{{Text: missingText}}
 		return out
 	}
 	renamed := vmOldVMRenamed(read.Name)
@@ -85,7 +98,11 @@ func mbOldVMReport(original string, settings mbSettings, read vmOldVMRead, now t
 	wantDisconnect := settings.DisconnectSource && read.Connecting > 0
 	if read.PowerState != "poweredOff" {
 		out.Pending = true
-		text := "Warning: the old VM is running" + strings.Replace(called, " and called", " as", 1) + ". It was shut down for the cutover, but something started it again. Shut it down in vSphere now, before the new VM's addresses are used twice."
+		whereStop := "in vSphere"
+		if kvmAgentless(read.Source) {
+			whereStop = "on " + kvmPlatformWords(read.Source)
+		}
+		text := "Warning: the old VM is running" + strings.Replace(called, " and called", " as", 1) + ". It was shut down for the cutover, but something started it again. Shut it down " + whereStop + " now, before the new VM's addresses are used twice."
 		if wantRename || wantDisconnect {
 			text += " Then " + strings.ToLower(mbOldVMFixName(wantDisconnect, wantRename)) + " here."
 		}
@@ -94,7 +111,7 @@ func mbOldVMReport(original string, settings mbSettings, read vmOldVMRead, now t
 	}
 	out.Lines = append(out.Lines, mbOldVMLine{Text: "The old VM is powered off" + called + "."})
 	if read.Name != original && !renamed {
-		out.Lines = append(out.Lines, mbOldVMLine{Text: "It was renamed outside this application, so it is not renamed MIGRATED - DO NOT POWER ON."})
+		out.Lines = append(out.Lines, mbOldVMLine{Text: "It was renamed outside this application, so it is not renamed " + label + "."})
 	}
 	if settings.DisconnectSource {
 		switch {
@@ -106,10 +123,10 @@ func mbOldVMReport(original string, settings mbSettings, read vmOldVMRead, now t
 		}
 	}
 	if wantRename {
-		out.Lines = append(out.Lines, mbOldVMLine{Text: "It is not renamed MIGRATED - DO NOT POWER ON yet.", Warn: true})
+		out.Lines = append(out.Lines, mbOldVMLine{Text: "It is not renamed " + label + " yet.", Warn: true})
 	}
 	if held {
-		out.Lines = append(out.Lines, mbOldVMLine{Text: "It keeps its own name until " + uiWhen(holdName[0]) + ", the end of this plan's rollback window, so it stays the way back. It is renamed MIGRATED - DO NOT POWER ON then."})
+		out.Lines = append(out.Lines, mbOldVMLine{Text: "It keeps its own name until " + uiWhen(holdName[0]) + ", the end of this plan's rollback window, so it stays the way back. It is renamed " + label + " then."})
 	}
 	if wantRename || wantDisconnect {
 		out.Pending = true

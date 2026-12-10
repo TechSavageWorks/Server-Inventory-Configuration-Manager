@@ -115,16 +115,27 @@ func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck) (map[
 		return nil, nil
 	}
 	server := due[0].Server
-	options, ok := a.vSphereOptionsFor(server)
-	if !ok {
-		return nil, errMBOldVMNoSignIn
-	}
-	defer func() { options.Password = "" }()
-	ids := []string{}
+	ids := make([]string, 0, len(due))
 	for _, check := range due {
 		ids = append(ids, check.VMID)
 	}
-	reads, err := vmReadOldVMs(context.Background(), options, ids, nil)
+	var (
+		reads map[string]vmOldVMRead
+		err   error
+	)
+	if options, ok := a.vSphereOptionsFor(server); ok {
+		defer func() { options.Password = "" }()
+		reads, err = vmReadOldVMs(context.Background(), options, ids, nil)
+	} else if session := a.kvm.Get(server); session != nil {
+		if !kvmAgentless(session.Source) {
+			return nil, nil
+		}
+		host := newKVMSSHHost(session)
+		reads, err = kvmReadOldVMs(context.Background(), host, session.Source, ids)
+		host.Close()
+	} else {
+		return nil, errMBOldVMNoSignIn
+	}
 	for _, check := range due {
 		if read, found := reads[check.VMID]; found {
 			if setErr := runner.SetOldVM(check.Plan, check.VMID, read); setErr != nil {
@@ -160,10 +171,13 @@ func (a *application) checkPlanOldVM(planID, vmID string) (string, error) {
 	}
 	read, found := reads[vmID]
 	if !found {
+		if session := a.kvm.Get(target.Server); session != nil && !kvmAgentless(session.Source) {
+			return target.Name + ": checking the old VM is not used on " + kvmPlatformWords(session.Source) + ".", nil
+		}
 		return "", &userMsg{Say: target.Server + " gave no answer about " + target.Name + "'s old VM.", Do: "Check again in a minute."}
 	}
 	if read.Missing {
-		return target.Name + ": the old VM is no longer in " + target.Server + ".", nil
+		return target.Name + ": the old VM is no longer on " + target.Server + ".", nil
 	}
 	return target.Name + ": the old VM was read from " + target.Server + " just now.", nil
 }
@@ -181,11 +195,19 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 	if err != nil {
 		return err
 	}
-	options, ok := a.vSphereOptionsFor(target.Server)
-	if !ok {
-		return errors.New("sign in to " + target.Server + " in Discovery first")
+	options, haveVSphere := a.vSphereOptionsFor(target.Server)
+	var kvmSession *kvmSession
+	if !haveVSphere {
+		kvmSession = a.kvm.Get(target.Server)
+		if kvmSession == nil {
+			return errors.New("sign in to or read " + target.Server + " in Discovery first")
+		}
+		if !kvmAgentless(kvmSession.Source) {
+			return errors.New("old-VM disconnect and rename are not available for " + kvmPlatformWords(kvmSession.Source))
+		}
+	} else {
+		defer func() { options.Password = "" }()
 	}
-	defer func() { options.Password = "" }()
 	if !a.beginCriticalOperation() {
 		return errors.New("an update is being installed")
 	}
@@ -194,17 +216,33 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 	defer mbOldVMReading.Unlock()
 	log := func(text string) { a.vmwareLogFor(target.Name, "%s", text) }
 	ctx := context.Background()
-	reads, err := vmReadOldVMs(ctx, options, []string{vmID}, nil)
+	var (
+		kvmHost *kvmSSHHost
+		reads   map[string]vmOldVMRead
+	)
+	if kvmSession != nil {
+		kvmHost = newKVMSSHHost(kvmSession)
+		defer kvmHost.Close()
+		reads, err = kvmReadOldVMs(ctx, kvmHost, kvmSession.Source, []string{vmID})
+	} else {
+		reads, err = vmReadOldVMs(ctx, options, []string{vmID}, nil)
+	}
 	if err != nil {
 		return err
 	}
 	read := reads[vmID]
 	if read.Missing {
 		_ = runner.SetOldVM(planID, vmID, read)
+		if kvmSession != nil {
+			return errors.New("the old VM is no longer on " + kvmPlatformWords(kvmSession.Source))
+		}
 		return errors.New("the old VM is no longer in vCenter")
 	}
 	if read.PowerState != "poweredOff" {
 		_ = runner.SetOldVM(planID, vmID, read)
+		if kvmSession != nil {
+			return errors.New("the old VM is running; shut it down on " + kvmPlatformWords(kvmSession.Source) + " first")
+		}
 		return errors.New("the old VM is running; shut it down in vSphere first")
 	}
 	records := filepath.Join(a.vmwareRoot(), safeName(strings.ToLower(target.Server)), "Move")
@@ -217,7 +255,7 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 			return
 		}
 		for i := range list {
-			if list[i].Source.Kind == "vmware" && list[i].Source.VMID == vmID && strings.EqualFold(list[i].Source.Server, target.Server) {
+			if (list[i].Source.Kind == "vmware" || kvmAgentless(list[i].Source.Kind)) && list[i].Source.VMID == vmID && strings.EqualFold(list[i].Source.Server, target.Server) {
 				if _, err := store.Update(list[i].ID, func(r *rbRecord) error { update(r); return nil }); err == nil {
 					a.rbRefresh()
 				}
@@ -227,17 +265,28 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 	}
 	var failures []string
 	if target.Settings.DisconnectSource && read.Connecting > 0 {
-		changed, file, err := vmDisconnectSourceAdaptersRecord(ctx, options, vmID, read.Name, records, log)
-		switch {
-		case err != nil:
-			failures = append(failures, "the adapters were not disconnected: "+err.Error())
-		case changed > 0:
-			log("The old VM's network adapters were set to not connect.")
+		var (
+			changed int
+			file    string
+			err     error
+		)
+		if kvmHost != nil {
+			changed, file, err = kvmDisconnectSourceAdaptersRecord(ctx, kvmHost, kvmSession.Source, vmID, read.Name, records, log)
+		} else {
+			changed, file, err = vmDisconnectSourceAdaptersRecord(ctx, options, vmID, read.Name, records, log)
+		}
+		if file != "" {
 			note(func(r *rbRecord) {
 				if r.Source.AdapterRecord == "" {
 					r.Source.AdapterRecord = file
 				}
 			})
+		}
+		switch {
+		case err != nil:
+			failures = append(failures, "the adapters were not disconnected: "+err.Error())
+		case changed > 0:
+			log("The old VM's network adapters were set to not connect.")
 		}
 	}
 	held := runner.RenameWindowHold(target.Name)
@@ -252,22 +301,39 @@ func (a *application) fixPlanOldVM(planID, vmID string) error {
 		if where == "" {
 			where = "Hyper-V host " + a.computerName
 		}
-		newName, file, err := vmMarkSourceMigrated(ctx, options, vmID, target.Name, where, records, log)
-		if err != nil {
-			failures = append(failures, err.Error())
+		var (
+			newName string
+			file    string
+			err     error
+		)
+		if kvmHost != nil {
+			newName, file, err = kvmMarkSourceMigrated(ctx, kvmHost, kvmSession.Source, vmID, target.Name, where, records, log)
 		} else {
-			log("The old VM was renamed " + newName + " and given a note saying it was migrated.")
+			newName, file, err = vmMarkSourceMigrated(ctx, options, vmID, target.Name, where, records, log)
+		}
+		if file != "" {
 			note(func(r *rbRecord) {
 				if r.Source.NameRecord == "" {
 					r.Source.NameRecord = file
 				}
 			})
+		}
+		if err != nil {
+			failures = append(failures, err.Error())
+		} else {
+			log("The old VM was renamed " + newName + " and given a note saying it was migrated.")
 			if a.fixups.Get(target.Name) != nil {
 				a.fixups.NoteStep(target.Name, guestAutoFixStep{Step: fxRenameStep, Status: "done", Message: "The old VM was renamed " + newName + " and given a note saying it was migrated. Roll back renames it back."})
 			}
 		}
 	}
-	if again, err := vmReadOldVMs(ctx, options, []string{vmID}, nil); err == nil {
+	var again map[string]vmOldVMRead
+	if kvmHost != nil {
+		again, err = kvmReadOldVMs(ctx, kvmHost, kvmSession.Source, []string{vmID})
+	} else {
+		again, err = vmReadOldVMs(ctx, options, []string{vmID}, nil)
+	}
+	if err == nil {
 		_ = runner.SetOldVM(planID, vmID, again[vmID])
 	}
 	if len(failures) > 0 {
