@@ -4461,6 +4461,47 @@ dialog.cmd-dialog::backdrop {
 .rep-compare-host>.tool-pane.active{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 #tabCollection .collection-wrap{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 #tabCollection .collection-wrap>.card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+
+/* Phase 3: Step-pane hiding (attribute-based so legacy className writes never clobber it) */
+[data-step-hidden="1"] { display: none !important; }
+.wz-card-host { display: flex; flex-direction: column; gap: var(--s2); }
+.wz-card-host > .wz-nav.wz-foot { margin-top: var(--s2); border-radius: 0 0 8px 8px; }
+
+/* Phase 3: Compact horizontal rail adaptation on <=1100px (1024x768 & 800x600 consoles) */
+@media (max-width: 1100px) {
+  #migrationNav details.rail-more {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 6px;
+    border-top: 0;
+    border-left: 1px solid #dbe3ed;
+  }
+  #migrationNav details.rail-more > summary {
+    white-space: nowrap;
+    padding: 5px 8px;
+  }
+  #migrationNav details.rail-more[open] > .rail-more-list {
+    flex-direction: row;
+    margin-top: 0;
+    margin-left: 4px;
+    gap: 6px;
+  }
+}
+
+/* Phase 3: Plans #asStateFilter active state & sub-bucket KPI hint */
+#asStateFilter.has-filter {
+  background: #eff6ff;
+  border-color: #b9cdf2;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.kpi-tile[data-as-subactive="true"] {
+  border-style: dashed;
+  border-color: #2563eb;
+}
 </style>
 </head>
 <body>
@@ -4980,7 +5021,96 @@ dialog.cmd-dialog::backdrop {
     </section>
 
     <section class="tab-panel" id="tabMigration" role="tabpanel" aria-labelledby="tabButtonMigration">
-      <div class="tool-layout"><nav class="tool-nav" id="migrationNav" aria-label="Migration and replication tools"><div class="tool-group"><div class="tool-group-title">Start here</div><button class="tool-item tool-guide tool-wizard" type="button" data-tool="wizard" aria-pressed="false"><span class="tool-name">New migration</span><span class="tool-desc">Pick what you are moving, where it goes and when, on one set of screens. Start it and watch it here, or follow the steps for any other way.</span><span class="tool-runs"><b>Runs on</b> the Hyper-V host that will run the VMs</span></button><button class="tool-item" type="button" data-tool="servers" aria-pressed="false"><span class="tool-name">Plans<span class="tab-badge tool-badge hidden" id="serversBadge"></span><span class="tab-badge tool-badge hidden" id="plansBadge"></span></span><span class="tool-desc">Every migration and replication job, grouped by plan, with live status. Test and cut over a plan wave by wave.</span><span class="tool-runs"><b>Runs on</b> your admin computer, or the Hyper-V host for plans and tests</span></button></div><div class="tool-group"><div class="tool-group-title">Tools</div><button class="tool-item" type="button" data-tool="replicate" aria-pressed="false"><span class="tool-name">Replicate servers<span class="tab-badge tool-badge" id="replicationTabBadge">Ready</span></span><span class="tool-desc">Any Windows or Linux server, physical or virtual, kept in sync by an agent until cutover.</span><span class="tool-runs"><b>Runs on</b> your admin computer; agent on each source server</span></button><button class="tool-item" type="button" data-tool="movevms" aria-pressed="false"><span class="tool-name">Move VMs<span class="tab-badge tool-badge" id="movevmsBadge">Ready</span></span><span class="tool-desc">VMware or Hyper-V VMs, nothing installed in them. Copy, then cut over.</span><span class="tool-runs"><b>Runs on</b> the Hyper-V host or your admin computer</span></button></div><div class="tool-section-title" id="toolsAdvancedTitle">More tools</div><div class="tool-group"><div class="tool-group-title">After the move</div><button class="tool-item" type="button" data-tool="guest" aria-pressed="false"><span class="tool-name">Prepare and fix up</span><span class="tool-desc">Record settings before the move; fix the machine up after it, from outside.</span><span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer; nothing in the machine</span></button><button class="tool-item" type="button" data-tool="rollback" aria-pressed="false"><span class="tool-name">Roll back<span class="tab-badge tool-badge hidden" id="rollbackBadge"></span></span><span class="tool-desc">The migrated server does not work? Turn the new VM off and start the original again, or follow the steps for any other way of moving.</span><span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer that cut it over</span></button><button class="tool-item" type="button" data-tool="alerts" aria-pressed="false"><span class="tool-name">Alerts<span class="tab-badge tool-badge hidden" id="alertsBadge"></span></span><span class="tool-desc">E-mail, Teams, Slack or a webhook when a job fails, a copy falls behind, a cutover ends or an agent stops answering.</span><span class="tool-runs"><b>Runs on</b> the computer that runs the jobs and plans, while this application is open</span></button><button class="tool-item" type="button" data-tool="backups" aria-pressed="false"><span class="tool-name">Backups and identity<span class="tab-badge tool-badge hidden" id="backupsBadge"></span></span><span class="tool-desc">Is each migrated VM still backed up, and why does it show twice in Acronis or the RMM?</span><span class="tool-runs"><b>Runs on</b> your admin computer; reads Acronis and an RMM export</span></button></div><div class="tool-group"><div class="tool-group-title">Plan</div><button class="tool-item" type="button" data-tool="plan" aria-pressed="false"><span class="tool-name">Plan and runbook</span><span class="tool-desc">Waves, network map and the runbook (HTML and Word).</span><span class="tool-runs"><b>Runs on</b> your admin computer</span></button><button class="tool-item" type="button" data-tool="hvbuild" aria-pressed="false"><span class="tool-name">Build Hyper-V hosts<span class="tab-badge tool-badge hidden" id="hvbuildBadge"></span></span><span class="tool-desc">Build a standalone Windows host, create a failover cluster or add a node to one.</span><span class="tool-runs"><b>Runs on</b> your admin computer, changing the new Hyper-V nodes</span></button></div><div class="tool-group"><div class="tool-group-title">More ways to move</div><button class="tool-item" type="button" data-tool="failover" aria-pressed="false"><span class="tool-name">Start VMs from copies</span><span class="tool-desc">Test failover or the production VM on Hyper-V.</span><span class="tool-runs"><b>Runs on</b> the Hyper-V host receiving the copies</span></button><button class="tool-item" type="button" data-tool="diskcopy" aria-pressed="false"><span class="tool-name">Receive and send disks<span class="tab-badge tool-badge" id="diskcopyBadge">Ready</span></span><span class="tool-desc">The receiver every copy goes to, and Send by hand without the agent.</span><span class="tool-runs"><b>Runs on</b> the receiving computer; Send inside the source</span></button><button class="tool-item" type="button" data-tool="shares" aria-pressed="false"><span class="tool-name">Move file shares<span class="tab-badge tool-badge" id="migrateTabBadge">Ready</span></span><span class="tool-desc">Shares, files and permissions from an old file server.</span><span class="tool-runs"><b>Runs on</b> the new file server, or any admin computer</span></button><button class="tool-item" type="button" data-tool="files" aria-pressed="false"><span class="tool-name">Replicate folders<span class="tab-badge tool-badge hidden" id="filesBadge"></span></span><span class="tool-desc">Chosen folders and shares of a running server kept in sync, then fail over the shares, name and address.</span><span class="tool-runs"><b>Runs on</b> your admin computer or the new server; nothing installed on either</span></button><button class="tool-item" type="button" data-tool="sqlmove" aria-pressed="false"><span class="tool-name">Move SQL databases<span class="tab-badge tool-badge hidden" id="sqlBadge"></span></span><span class="tool-desc">Databases, logins and jobs to a new SQL Server: backup and restore, log shipping or a distributed availability group.</span><span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the SQL Servers</span></button><button class="tool-item" type="button" data-tool="dcmove" aria-pressed="false"><span class="tool-name">Move a domain controller<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span><span class="tool-desc">Build a new DC like the old one, promote it, move the FSMO roles and demote the old DC, with checks before every change.</span><span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the DCs</span></button><button class="tool-item" type="button" data-tool="convert" aria-pressed="false"><span class="tool-name">Convert disk images<span class="tab-badge tool-badge" id="convertTabBadge">Ready</span></span><span class="tool-desc">VMDK, VHD(X), qcow2, raw: convert, fix up drivers, send to a host, P2V.</span><span class="tool-runs"><b>Runs on</b> any Windows computer that reaches the files</span></button><button class="tool-item" type="button" data-tool="restore" aria-pressed="false"><span class="tool-name">Restore &amp; move roles<span class="tab-badge tool-badge" id="restoreTabBadge">Ready</span></span><span class="tool-desc">Restore configuration exports from an inventory package onto this server, or move a server's roles live from an old server to a new one.</span><span class="tool-runs"><b>Runs on</b> the new Windows server, or your admin computer for a live move</span></button></div></nav>
+      <div class="tool-layout"><nav class="tool-nav" id="migrationNav" aria-label="Migration and replication tools">
+  <div class="tool-group">
+    <div class="tool-group-title">Migration &amp; Replication</div>
+    <button class="tool-item tool-guide tool-wizard rail-primary" type="button" data-tool="wizard" aria-pressed="false">
+      <span class="tool-name">+ New migration</span>
+      <span class="tool-desc">Pick what you are moving, where it goes and when, on one set of screens. Start it and watch it here, or follow the steps for any other way.</span>
+      <span class="tool-runs"><b>Runs on</b> the Hyper-V host that will run the VMs</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="servers" aria-pressed="false">
+      <span class="tool-name">Plans<span class="tab-badge tool-badge hidden" id="serversBadge"></span><span class="tab-badge tool-badge hidden" id="plansBadge"></span></span>
+      <span class="tool-desc">Every migration and replication job, grouped by plan, with live status. Test and cut over a plan wave by wave.</span>
+      <span class="tool-runs"><b>Runs on</b> your admin computer, or the Hyper-V host for plans and tests</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="hvbuild" aria-pressed="false">
+      <span class="tool-name">Build Hyper-V hosts<span class="tab-badge tool-badge hidden" id="hvbuildBadge"></span></span>
+      <span class="tool-desc">Build a standalone Windows host, create a failover cluster or add a node to one.</span>
+      <span class="tool-runs"><b>Runs on</b> your admin computer, changing the new Hyper-V nodes</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="plan" aria-pressed="false">
+      <span class="tool-name">Plan and runbook</span>
+      <span class="tool-desc">Waves, network map and the runbook (HTML and Word).</span>
+      <span class="tool-runs"><b>Runs on</b> your admin computer</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="rollback" aria-pressed="false">
+      <span class="tool-name">Roll back<span class="tab-badge tool-badge hidden" id="rollbackBadge"></span></span>
+      <span class="tool-desc">The migrated server does not work? Turn the new VM off and start the original again, or follow the steps for any other way of moving.</span>
+      <span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer that cut it over</span>
+    </button>
+    <button class="tool-item" type="button" data-tool="backups" aria-pressed="false">
+      <span class="tool-name">Backups and identity<span class="tab-badge tool-badge hidden" id="backupsBadge"></span></span>
+      <span class="tool-desc">Is each migrated VM still backed up, and why does it show twice in Acronis or the RMM?</span>
+      <span class="tool-runs"><b>Runs on</b> your admin computer; reads Acronis and an RMM export</span>
+    </button>
+  </div>
+  <details class="rail-more" id="migMoreTools">
+    <summary><span class="rail-more-lead"><span class="rail-more-chev" aria-hidden="true">&#9656;</span><span>Manual &amp; specialized tools</span></span><span class="rail-more-count">10</span></summary>
+    <div class="rail-more-list">
+      <button class="tool-item" type="button" data-tool="replicate" aria-pressed="false">
+        <span class="tool-name">Replicate servers<span class="tab-badge tool-badge" id="replicationTabBadge">Ready</span></span>
+        <span class="tool-desc">Any Windows or Linux server, physical or virtual, kept in sync by an agent until cutover.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; agent on each source server</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="movevms" aria-pressed="false">
+        <span class="tool-name">Move VMs<span class="tab-badge tool-badge" id="movevmsBadge">Ready</span></span>
+        <span class="tool-desc">VMware or Hyper-V VMs, nothing installed in them. Copy, then cut over.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or your admin computer</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="restore" aria-pressed="false">
+        <span class="tool-name">Restore &amp; move roles<span class="tab-badge tool-badge" id="restoreTabBadge">Ready</span></span>
+        <span class="tool-desc">Restore a verified configuration package onto a new Windows server, or move roles live from an old server.</span>
+        <span class="tool-runs"><b>Runs on</b> the new Windows server, or your admin computer for live role moves</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="shares" aria-pressed="false">
+        <span class="tool-name">Files &amp; shares<span class="tab-badge tool-badge" id="migrateTabBadge">Ready</span><span class="tab-badge tool-badge hidden" id="filesBadge"></span></span>
+        <span class="tool-desc">Move file shares one time or replicate chosen folders and shares continuously, then fail over.</span>
+        <span class="tool-runs"><b>Runs on</b> the new file server, or any admin computer</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="sqlmove" aria-pressed="false">
+        <span class="tool-name">Move SQL databases<span class="tab-badge tool-badge hidden" id="sqlBadge"></span></span>
+        <span class="tool-desc">Databases, logins and jobs to a new SQL Server: backup and restore, log shipping or a distributed availability group.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the SQL Servers</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="dcmove" aria-pressed="false">
+        <span class="tool-name">Move a domain controller<span class="tab-badge tool-badge hidden" id="dcBadge"></span></span>
+        <span class="tool-desc">Build a new DC like the old one, promote it, move the FSMO roles and demote the old DC, with checks before every change.</span>
+        <span class="tool-runs"><b>Runs on</b> your admin computer; nothing installed on the DCs</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="guest" aria-pressed="false">
+        <span class="tool-name">Prepare and fix up</span>
+        <span class="tool-desc">Record settings before the move; fix the machine up after it, from outside.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host or admin computer; nothing in the machine</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="failover" aria-pressed="false">
+        <span class="tool-name">Start VMs from copies</span>
+        <span class="tool-desc">Test failover or the production VM on Hyper-V.</span>
+        <span class="tool-runs"><b>Runs on</b> the Hyper-V host receiving the copies</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="diskcopy" aria-pressed="false">
+        <span class="tool-name">Receive and send disks<span class="tab-badge tool-badge" id="diskcopyBadge">Ready</span></span>
+        <span class="tool-desc">The receiver every copy goes to, and Send by hand without the agent.</span>
+        <span class="tool-runs"><b>Runs on</b> the receiving computer; Send inside the source</span>
+      </button>
+      <button class="tool-item" type="button" data-tool="convert" aria-pressed="false">
+        <span class="tool-name">Convert disk images<span class="tab-badge tool-badge" id="convertTabBadge">Ready</span></span>
+        <span class="tool-desc">VMDK, VHD(X), qcow2, raw: convert, fix up drivers, send to a host, P2V.</span>
+        <span class="tool-runs"><b>Runs on</b> any Windows computer that reaches the files</span>
+      </button>
+    </div>
+  </details>
+</nav>
       <div class="tool-host" id="migrationHost"><div class="tool-current" id="migrationCurrent"></div>
     <div class="pg-banner hidden" id="pgBanner" role="status" aria-live="polite"><span id="pgBannerText"></span><button class="secondary-button" id="pgBannerOpen" type="button">Production protection settings</button></div>
     <section class="tool-pane" id="tabWizard" aria-labelledby="nwTitle">
@@ -5004,67 +5134,87 @@ dialog.cmd-dialog::backdrop {
         <div class="about-actions"><button class="primary-button hidden" id="nwSrvRun" type="button">Run</button><button class="primary-button hidden" id="nwCutNow" type="button">Cut over now</button><button class="secondary-button" id="nwActCancel" type="button">Cancel</button></div>
       </div></dialog>
     </section>
-    <section class="tool-pane" id="tabMigrate" aria-label="Move file shares">
+    <section class="tool-pane" id="tabMigrate" aria-label="Files and shares: move file shares">
+      <div class="srv-switch vm-views" role="group" aria-label="Files and shares">
+        <button type="button" class="vm-view active" data-fs-mode="shares" aria-pressed="true">One-time share migration</button>
+        <button type="button" class="vm-view" data-fs-mode="files" aria-pressed="false">Continuous folder replication</button>
+      </div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Move file shares</div><div class="card-subtitle">Copy shares, files and permissions from an old server to this computer or to another server, then switch users over. The old server is not changed unless you choose an optional step at the end.</div></div></div>
-        <div class="card-body" id="migrateBody">
-          <ol class="migrate-steps" id="migrateSteps" aria-label="Migration steps"><li data-step="1"><span class="step-num">1</span>Connect</li><li data-step="2"><span class="step-num">2</span>Choose shares</li><li data-step="3"><span class="step-num">3</span>Copy</li><li data-step="4"><span class="step-num">4</span>Cut over</li></ol>
-          <div class="restore-alert danger hidden" id="migrateAdminNotice"><strong>Run the application as administrator to move shares to this computer.</strong> Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move. <button class="secondary-button admin-restart" type="button" data-elevate>Restart as administrator</button></div>
-          <div class="restore-status" id="migrateMessage" role="status" aria-live="polite"></div>
-          <section class="migrate-section" id="migrateStepConnect" aria-labelledby="migrateConnectTitle">
-            <h3 class="migrate-section-title" id="migrateConnectTitle">1. Connect to the old and new servers</h3>
-            <p class="migrate-help">Type the name of the server the shares are on now, and choose the new server they go to.</p>
-            <div class="migrate-row"><input type="text" id="migrateSource" aria-label="Old server name" placeholder="Old server name, for example FS01" autocomplete="off" spellcheck="false"><button class="primary-button" id="migrateConnect" type="button" disabled>Connect</button><button class="secondary-button hidden" id="migrateReset" type="button">Start over</button></div>
-            <div class="migrate-account" id="migrateTargetMode" role="radiogroup" aria-labelledby="migrateTargetLabel"><span class="migrate-account-label" id="migrateTargetLabel">New server</span><label><input type="radio" name="migrateTargetMode" id="migrateTargetHere" value="here" checked><span id="migrateTargetHereText">This computer</span></label><label><input type="radio" name="migrateTargetMode" id="migrateTargetOther" value="other">Another server</label></div>
-            <div class="migrate-account-fields hidden" id="migrateTargetFields"><div class="migrate-row"><input type="text" id="migrateTarget" aria-label="New server name" placeholder="New server name, for example FS02" autocomplete="off" spellcheck="false" maxlength="253"></div>
-              <div class="migrate-target-how" id="migrateTargetHow"><strong>How this works:</strong> this computer only directs the move. The new server copies straight from the old one with Robocopy through PowerShell remoting, so files cross the network once, old server to new server, and never pass through this computer. Nothing is installed on either server: copy logs and the saved old share permissions are kept as data in ProgramData on the new server. Needs PowerShell remoting on the new server (on by default on Windows Server 2012 and later). Keep this application open here while copies run.</div>
-              <div class="migrate-account" id="migrateTargetAccount" role="radiogroup" aria-labelledby="migrateTargetAccountLabel"><span class="migrate-account-label" id="migrateTargetAccountLabel">New server account</span><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountSame" value="same" checked>The same as the old server's</label><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountCurrent" value="current"><span data-signin-name>My current sign-in</span></label><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountOther" value="other">A different account</label></div>
-              <div class="migrate-account-fields hidden" id="migrateTargetAccountFields"><div class="migrate-row"><input type="text" id="migrateTargetUser" aria-label="User name for the new server" placeholder="User name, for example DOMAIN\admin" autocomplete="off" spellcheck="false" maxlength="256"><input type="password" id="migrateTargetPassword" aria-label="Password for the new server" placeholder="Password" autocomplete="new-password" maxlength="256"></div></div>
-              <div class="migrate-detail">An administrator on the new server. Passwords are kept in memory until you close the application or start over, and are never saved.</div></div>
-            <div class="migrate-account" id="migrateAccount" role="radiogroup" aria-labelledby="migrateAccountLabel"><span class="migrate-account-label" id="migrateAccountLabel">Connect to the old server as</span><label id="migrateAccountCurrentLabel"><input type="radio" name="migrateAccountMode" id="migrateAccountCurrent" value="current" checked><span data-signin-name>My current sign-in</span></label><label><input type="radio" name="migrateAccountMode" id="migrateAccountOther" value="other">A different account</label></div>
-            <div class="migrate-help sign-in-why hidden" id="migrateAccountWhy">Your current sign-in cannot be used here: the new server reads the old one, and Windows cannot pass your sign-in on from one server to another without CredSSP, which this application never uses because security software flags it. Type an administrator of the old server.</div>
-            <div class="migrate-account-fields hidden" id="migrateAccountFields"><div class="migrate-row"><input type="text" id="migrateUser" aria-label="User name for the old server" placeholder="User name, for example DOMAIN\admin" autocomplete="off" spellcheck="false" maxlength="256"><input type="password" id="migratePassword" aria-label="Password for the old server" placeholder="Password" autocomplete="new-password" maxlength="256"></div><div class="migrate-detail" id="migrateAccountDetail">An administrator on the old server. Used only to reach the old server, for every step. The password is kept in memory until you close the application or start over, and is never saved.</div></div>
-            <div class="migrate-inline-status" id="migrateConnectStatus" role="status" aria-live="polite"></div>
-            <div class="restore-facts hidden" id="migrateFacts"><div><span class="restore-fact-label">Old server</span><span class="restore-fact-value" id="migrateFactSource"></span></div><div><span class="restore-fact-label">New server</span><span class="restore-fact-value" id="migrateFactTarget"></span></div><div><span class="restore-fact-label">Shares found</span><span class="restore-fact-value" id="migrateFactShares"></span></div><div><span class="restore-fact-label">Shares copied</span><span class="restore-fact-value" id="migrateFactCopies"></span></div></div>
-            <ul class="restore-warnings hidden" id="migrateSourceWarnings"></ul>
-          </section>
-          <section class="migrate-section inactive" id="migrateStepChoose" aria-labelledby="migrateChooseTitle">
-            <h3 class="migrate-section-title" id="migrateChooseTitle">2. Choose shares</h3>
-            <p class="migrate-help" id="migrateChooseHelp">Check the plan: it measures each share and checks free space and permissions. Nothing is copied yet.</p>
-            <div class="migrate-row hidden" id="migrateParentRow"><button class="secondary-button" id="migrateParent" type="button">Choose a folder for all&hellip;</button><span class="migrate-help">Puts each selected share in its own folder inside the folder you choose. Or use Browse on a share. New folders are created when copying starts.</span></div>
-            <div class="migrate-shares hidden" id="migrateShares"></div>
-            <div class="migrate-space hidden" id="migrateSpace"></div>
-            <div class="migrate-row"><button class="secondary-button" id="migrateCheck" type="button" disabled>Check plan</button><span class="migrate-help" id="migrateSelectionSummary"></span></div>
-            <div class="migrate-inline-status" id="migrateCheckStatus" role="status" aria-live="polite"></div>
-          </section>
-          <section class="migrate-section inactive" id="migrateStepCopy" aria-labelledby="migrateCopyTitle">
-            <h3 class="migrate-section-title" id="migrateCopyTitle">3. Copy</h3>
-            <p class="migrate-help">Users can keep working on the old server while you copy. Each copy after the first brings over only what changed, so copy again as often as you like.</p>
-            <div class="migrate-run hidden" id="migrateRun"></div>
-            <div class="migrate-row"><button class="primary-button" id="migrateCopy" type="button" disabled>Copy now</button></div>
-            <div class="migrate-row migrate-auto-row" id="migrateAutoRow"><label class="migrate-auto"><input type="checkbox" id="migrateAuto">Keep copying until cutover, every</label><select id="migrateAutoMinutes" aria-label="Time between automatic copies"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60" selected>hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">day</option></select><span class="migrate-help" id="migrateAutoNote"></span></div>
-            <div class="migrate-row migrate-auto-row hidden" id="migrateBwRow"><span class="migrate-auto">Limit copies to</span><input id="migrateBwBiz" type="text" inputmode="numeric" maxlength="6" value="0" aria-label="Limit during business hours in Mbps" class="migrate-bw"><span class="migrate-help">Mbps from</span><select id="migrateBwStart" aria-label="Business hours start"></select><span class="migrate-help">to</span><select id="migrateBwEnd" aria-label="Business hours end"></select><span class="migrate-help">on weekdays, and</span><input id="migrateBwOff" type="text" inputmode="numeric" maxlength="6" value="0" aria-label="Limit at other times in Mbps" class="migrate-bw"><span class="migrate-help">Mbps otherwise (0 for none)</span><button class="secondary-button" id="migrateBwSave" type="button">Save limit</button><span class="migrate-help" id="migrateBwNote"></span></div>
-            <div class="migrate-detail">Copies files, folders, timestamps and NTFS permissions with Robocopy. Files removed from the old share are also removed from the copy. Automatic copies keep the new server minutes behind the old one, so the cutover's final copy is short; they run while this application stays open.</div>
-          </section>
-          <section class="migrate-section inactive" id="migrateStepCutover" aria-labelledby="migrateCutoverTitle">
-            <h3 class="migrate-section-title" id="migrateCutoverTitle">4. Cut over</h3>
-            <p class="migrate-help">Ask users to stop using the old shares first. Cutover makes a final copy, creates the shares on the new server with the old share settings and permissions, and compares the old and new files.</p>
-            <div class="migrate-run hidden" id="migrateCutoverRun"></div>
-            <div class="migrate-row"><button class="primary-button danger-primary" id="migrateCutover" type="button" disabled>Cut over&hellip;</button></div>
-          </section>
-          <details class="migrate-after hidden" id="migrateAfter" open>
-            <summary>After cutover (optional)</summary>
-            <div class="migrate-cards">
-              <div class="migrate-card"><h4>Make the old shares read-only</h4><div id="migrateReadOnlyText">Stops anyone saving new files on the old server by mistake. The old permissions are saved so you can undo this.</div><div class="migrate-row"><button class="secondary-button" id="migrateReadOnly" type="button">Make read-only&hellip;</button><button class="secondary-button hidden" id="migrateReadOnlyUndo" type="button">Undo</button></div></div>
-              <div class="migrate-card"><h4>Find DFS links to update</h4><div>Lists DFS namespace links that still point at the old server, with the new path to use.</div><div class="migrate-row"><button class="secondary-button" id="migrateDfs" type="button">Find DFS links</button></div><div id="migrateDfsResult"></div></div>
-              <div class="migrate-card"><h4>Give the new server the old server's name</h4><div>Lets old paths that use the old server's name keep working. Only after the old server is shut down.</div><div class="migrate-row"><button class="secondary-button" id="migrateAliasCheck" type="button">Check</button><button class="secondary-button hidden" id="migrateAlias" type="button">Add name&hellip;</button></div><div id="migrateAliasResult"></div></div>
-            </div>
-            <div class="migrate-guidance">Then update mapped drives, logon scripts, Group Policy drive maps and shortcuts that use the old server's name, unless you gave the new server that name.</div>
-          </details>
-          <details class="migrate-log-block" id="migrateLogBlock">
-            <summary>Migration log</summary>
-            <div class="log-view migrate-log" id="migrateLog" tabindex="0" aria-label="Migration log"></div>
-          </details>
+        <div class="card-body wz-body" id="migrateBody">
+          <div class="wz-stepper-bar" id="migrateStepperBar">
+            <ol class="wz-stepper" id="migrateSteps" aria-label="Migration steps">
+              <li class="wz-stepper-item current" data-step="1"><button type="button" class="wz-stepper-button" data-migrate-step="0" aria-current="step"><span class="wz-stepper-num">1</span><span class="wz-stepper-words"><span>Connect</span></span></button></li>
+              <li class="wz-stepper-item" data-step="2"><button type="button" class="wz-stepper-button" data-migrate-step="1"><span class="wz-stepper-num">2</span><span class="wz-stepper-words"><span>Choose shares</span></span></button></li>
+              <li class="wz-stepper-item" data-step="3"><button type="button" class="wz-stepper-button" data-migrate-step="2"><span class="wz-stepper-num">3</span><span class="wz-stepper-words"><span>Copy</span></span></button></li>
+              <li class="wz-stepper-item" data-step="4"><button type="button" class="wz-stepper-button" data-migrate-step="3"><span class="wz-stepper-num">4</span><span class="wz-stepper-words"><span>Cut over</span></span></button></li>
+            </ol>
+          </div>
+          <div class="wz-step" id="migrateStepScroll">
+            <strong class="sr-only" id="migrateStepPlace" tabindex="-1"></strong>
+            <div class="restore-alert danger hidden" id="migrateAdminNotice"><strong>Run the application as administrator to move shares to this computer.</strong> Every step needs administrator rights here and on the old server. To move them to another server instead, choose Another server below: then this computer only directs the move. <button class="secondary-button admin-restart" type="button" data-elevate>Restart as administrator</button></div>
+            <div class="restore-status" id="migrateMessage" role="status" aria-live="polite"></div>
+            <section class="migrate-section" id="migrateStepConnect" data-step-pane="0" aria-labelledby="migrateConnectTitle">
+              <h3 class="migrate-section-title" id="migrateConnectTitle">1. Connect to the old and new servers</h3>
+              <p class="migrate-help">Type the name of the server the shares are on now, and choose the new server they go to.</p>
+              <div class="migrate-row"><input type="text" id="migrateSource" aria-label="Old server name" placeholder="Old server name, for example FS01" autocomplete="off" spellcheck="false"><button class="primary-button" id="migrateConnect" type="button" disabled>Connect</button><button class="secondary-button hidden" id="migrateReset" type="button">Start over</button></div>
+              <div class="migrate-account" id="migrateTargetMode" role="radiogroup" aria-labelledby="migrateTargetLabel"><span class="migrate-account-label" id="migrateTargetLabel">New server</span><label><input type="radio" name="migrateTargetMode" id="migrateTargetHere" value="here" checked><span id="migrateTargetHereText">This computer</span></label><label><input type="radio" name="migrateTargetMode" id="migrateTargetOther" value="other">Another server</label></div>
+              <div class="migrate-account-fields hidden" id="migrateTargetFields"><div class="migrate-row"><input type="text" id="migrateTarget" aria-label="New server name" placeholder="New server name, for example FS02" autocomplete="off" spellcheck="false" maxlength="253"></div>
+                <div class="migrate-target-how" id="migrateTargetHow"><strong>How this works:</strong> this computer only directs the move. The new server copies straight from the old one with Robocopy through PowerShell remoting, so files cross the network once, old server to new server, and never pass through this computer. Nothing is installed on either server: copy logs and the saved old share permissions are kept as data in ProgramData on the new server. Needs PowerShell remoting on the new server (on by default on Windows Server 2012 and later). Keep this application open here while copies run.</div>
+                <div class="migrate-account" id="migrateTargetAccount" role="radiogroup" aria-labelledby="migrateTargetAccountLabel"><span class="migrate-account-label" id="migrateTargetAccountLabel">New server account</span><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountSame" value="same" checked>The same as the old server's</label><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountCurrent" value="current"><span data-signin-name>My current sign-in</span></label><label><input type="radio" name="migrateTargetAccountMode" id="migrateTargetAccountOther" value="other">A different account</label></div>
+                <div class="migrate-account-fields hidden" id="migrateTargetAccountFields"><div class="migrate-row"><input type="text" id="migrateTargetUser" aria-label="User name for the new server" placeholder="User name, for example DOMAIN\admin" autocomplete="off" spellcheck="false" maxlength="256"><input type="password" id="migrateTargetPassword" aria-label="Password for the new server" placeholder="Password" autocomplete="new-password" maxlength="256"></div></div>
+                <div class="migrate-detail">An administrator on the new server. Passwords are kept in memory until you close the application or start over, and are never saved.</div></div>
+              <div class="migrate-account" id="migrateAccount" role="radiogroup" aria-labelledby="migrateAccountLabel"><span class="migrate-account-label" id="migrateAccountLabel">Connect to the old server as</span><label id="migrateAccountCurrentLabel"><input type="radio" name="migrateAccountMode" id="migrateAccountCurrent" value="current" checked><span data-signin-name>My current sign-in</span></label><label><input type="radio" name="migrateAccountMode" id="migrateAccountOther" value="other">A different account</label></div>
+              <div class="migrate-help sign-in-why hidden" id="migrateAccountWhy">Your current sign-in cannot be used here: the new server reads the old one, and Windows cannot pass your sign-in on from one server to another without CredSSP, which this application never uses because security software flags it. Type an administrator of the old server.</div>
+              <div class="migrate-account-fields hidden" id="migrateAccountFields"><div class="migrate-row"><input type="text" id="migrateUser" aria-label="User name for the old server" placeholder="User name, for example DOMAIN\admin" autocomplete="off" spellcheck="false" maxlength="256"><input type="password" id="migratePassword" aria-label="Password for the old server" placeholder="Password" autocomplete="new-password" maxlength="256"></div><div class="migrate-detail" id="migrateAccountDetail">An administrator on the old server. Used only to reach the old server, for every step. The password is kept in memory until you close the application or start over, and is never saved.</div></div>
+              <div class="migrate-inline-status" id="migrateConnectStatus" role="status" aria-live="polite"></div>
+              <div class="restore-facts hidden" id="migrateFacts"><div><span class="restore-fact-label">Old server</span><span class="restore-fact-value" id="migrateFactSource"></span></div><div><span class="restore-fact-label">New server</span><span class="restore-fact-value" id="migrateFactTarget"></span></div><div><span class="restore-fact-label">Shares found</span><span class="restore-fact-value" id="migrateFactShares"></span></div><div><span class="restore-fact-label">Shares copied</span><span class="restore-fact-value" id="migrateFactCopies"></span></div></div>
+              <ul class="restore-warnings hidden" id="migrateSourceWarnings"></ul>
+            </section>
+            <section class="migrate-section inactive" id="migrateStepChoose" data-step-pane="1" aria-labelledby="migrateChooseTitle">
+              <h3 class="migrate-section-title" id="migrateChooseTitle">2. Choose shares</h3>
+              <p class="migrate-help" id="migrateChooseHelp">Check the plan: it measures each share and checks free space and permissions. Nothing is copied yet.</p>
+              <div class="migrate-row hidden" id="migrateParentRow"><button class="secondary-button" id="migrateParent" type="button">Choose a folder for all&hellip;</button><span class="migrate-help">Puts each selected share in its own folder inside the folder you choose. Or use Browse on a share. New folders are created when copying starts.</span></div>
+              <div class="migrate-shares hidden" id="migrateShares"></div>
+              <div class="migrate-space hidden" id="migrateSpace"></div>
+              <div class="migrate-row"><button class="secondary-button" id="migrateCheck" type="button" disabled>Check plan</button><span class="migrate-help" id="migrateSelectionSummary"></span></div>
+              <div class="migrate-inline-status" id="migrateCheckStatus" role="status" aria-live="polite"></div>
+            </section>
+            <section class="migrate-section inactive" id="migrateStepCopy" data-step-pane="2" aria-labelledby="migrateCopyTitle">
+              <h3 class="migrate-section-title" id="migrateCopyTitle">3. Copy</h3>
+              <p class="migrate-help">Users can keep working on the old server while you copy. Each copy after the first brings over only what changed, so copy again as often as you like.</p>
+              <div class="migrate-run hidden" id="migrateRun"></div>
+              <div class="migrate-row"><button class="primary-button" id="migrateCopy" type="button" disabled>Copy now</button></div>
+              <div class="migrate-row migrate-auto-row" id="migrateAutoRow"><label class="migrate-auto"><input type="checkbox" id="migrateAuto">Keep copying until cutover, every</label><select id="migrateAutoMinutes" aria-label="Time between automatic copies"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60" selected>hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">day</option></select><span class="migrate-help" id="migrateAutoNote"></span></div>
+              <div class="migrate-row migrate-auto-row hidden" id="migrateBwRow"><span class="migrate-auto">Limit copies to</span><input id="migrateBwBiz" type="text" inputmode="numeric" maxlength="6" value="0" aria-label="Limit during business hours in Mbps" class="migrate-bw"><span class="migrate-help">Mbps from</span><select id="migrateBwStart" aria-label="Business hours start"></select><span class="migrate-help">to</span><select id="migrateBwEnd" aria-label="Business hours end"></select><span class="migrate-help">on weekdays, and</span><input id="migrateBwOff" type="text" inputmode="numeric" maxlength="6" value="0" aria-label="Limit at other times in Mbps" class="migrate-bw"><span class="migrate-help">Mbps otherwise (0 for none)</span><button class="secondary-button" id="migrateBwSave" type="button">Save limit</button><span class="migrate-help" id="migrateBwNote"></span></div>
+              <div class="migrate-detail">Copies files, folders, timestamps and NTFS permissions with Robocopy. Files removed from the old share are also removed from the copy. Automatic copies keep the new server minutes behind the old one, so the cutover's final copy is short; they run while this application stays open.</div>
+            </section>
+            <section class="migrate-section inactive" id="migrateStepCutover" data-step-pane="3" aria-labelledby="migrateCutoverTitle">
+              <h3 class="migrate-section-title" id="migrateCutoverTitle">4. Cut over</h3>
+              <p class="migrate-help">Ask users to stop using the old shares first. Cutover makes a final copy, creates the shares on the new server with the old share settings and permissions, and compares the old and new files.</p>
+              <div class="migrate-run hidden" id="migrateCutoverRun"></div>
+              <div class="migrate-row"><button class="primary-button danger-primary" id="migrateCutover" type="button" disabled>Cut over&hellip;</button></div>
+            </section>
+            <details class="migrate-after hidden" id="migrateAfter" data-step-pane="3" open>
+              <summary>After cutover (optional)</summary>
+              <div class="migrate-cards">
+                <div class="migrate-card"><h4>Make the old shares read-only</h4><div id="migrateReadOnlyText">Stops anyone saving new files on the old server by mistake. The old permissions are saved so you can undo this.</div><div class="migrate-row"><button class="secondary-button" id="migrateReadOnly" type="button">Make read-only&hellip;</button><button class="secondary-button hidden" id="migrateReadOnlyUndo" type="button">Undo</button></div></div>
+                <div class="migrate-card"><h4>Find DFS links to update</h4><div>Lists DFS namespace links that still point at the old server, with the new path to use.</div><div class="migrate-row"><button class="secondary-button" id="migrateDfs" type="button">Find DFS links</button></div><div id="migrateDfsResult"></div></div>
+                <div class="migrate-card"><h4>Give the new server the old server's name</h4><div>Lets old paths that use the old server's name keep working. Only after the old server is shut down.</div><div class="migrate-row"><button class="secondary-button" id="migrateAliasCheck" type="button">Check</button><button class="secondary-button hidden" id="migrateAlias" type="button">Add name&hellip;</button></div><div id="migrateAliasResult"></div></div>
+              </div>
+              <div class="migrate-guidance">Then update mapped drives, logon scripts, Group Policy drive maps and shortcuts that use the old server's name, unless you gave the new server that name.</div>
+            </details>
+            <details class="migrate-log-block" id="migrateLogBlock">
+              <summary>Migration log</summary>
+              <div class="log-view migrate-log" id="migrateLog" tabindex="0" aria-label="Migration log"></div>
+            </details>
+          </div>
+          <div class="wz-nav wz-foot" id="migrateWzFooter">
+            <button type="button" class="secondary-button hidden" id="migrateWzBack">Back</button>
+            <button type="button" class="secondary-button wz-all-toggle" id="migrateWzView" aria-pressed="false">Show all steps</button>
+            <span class="wz-why" id="migrateWzWhy" role="status" aria-live="polite"></span>
+            <button type="button" class="primary-button" id="migrateWzNext">Next: Choose shares</button>
+          </div>
         </div>
         <div class="action-bar setup-action-bar"><div class="scope-note"><span id="migrateFooter">The old server is not changed unless you choose an optional step.</span></div><div class="setup-actions"><button class="secondary-button hidden" id="migrateOpenPlans" type="button">Open in Plans</button><button class="secondary-button danger-button hidden" id="migrateStop" type="button">Stop</button><button class="secondary-button" id="migrateOpenLogs" type="button">Open logs folder</button></div></div>
       </div></div>
@@ -5725,6 +5875,10 @@ dialog.cmd-dialog::backdrop {
       </div></div>
     </section>
     <section class="tool-pane" id="tabFiles" aria-label="Replicate folders">
+      <div class="srv-switch vm-views" role="group" aria-label="Files and shares">
+        <button type="button" class="vm-view" data-fs-mode="shares" aria-pressed="false">One-time share migration</button>
+        <button type="button" class="vm-view active" data-fs-mode="files" aria-pressed="true">Continuous folder replication</button>
+      </div>
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Replicate folders</div><div class="card-subtitle">Keep chosen folders and shares of a running server copied to another server every few minutes, then fail over: the new server shares them under the same names, takes the old server's name or address, and the old one can be shut down. Undo puts everything back. Nothing is installed on either server; the new server pulls the files from the old one.</div></div></div>
         <div class="card-body ff-body dock-list">
@@ -5786,50 +5940,70 @@ dialog.cmd-dialog::backdrop {
             <div class="migrate-inline-status" id="sqCutStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="sqCutRun" type="button">Cut over now</button><button class="secondary-button" id="sqCutCancel" type="button">Cancel</button></div>
           </div></dialog>
-          <section class="migrate-card" id="sqNew" aria-labelledby="sqNewTitle" data-setup-form>
+          <section class="migrate-card wz-card-host" id="sqNew" aria-labelledby="sqNewTitle" data-setup-form>
             <h4 id="sqNewTitle">New SQL migration</h4>
-            <h5 class="mp-heading">1. Servers</h5>
-            <div class="sq-servers">
-              <div class="sq-server" id="sqSrcBox"><label class="vm-field">Old SQL Server<input id="sqSrc" type="text" maxlength="260" spellcheck="false" autocomplete="off" placeholder="OLDSQL or OLDSQL\INSTANCE"></label><div class="sq-auth" id="sqSrcAuth"></div></div>
-              <div class="sq-server" id="sqDstBox"><label class="vm-field">New SQL Server<input id="sqDst" type="text" maxlength="260" spellcheck="false" autocomplete="off" placeholder="NEWSQL or NEWSQL\INSTANCE"></label><div class="sq-auth" id="sqDstAuth"></div></div>
+            <div class="wz-stepper-bar" id="sqStepperBar">
+              <ol class="wz-stepper" id="sqStepper" aria-label="SQL migration steps"></ol>
             </div>
-            <div class="vm-move-actions"><button class="primary-button" id="sqRead" type="button">Read both servers</button><span class="migrate-inline-status sq-why" id="sqReadStatus" role="status"></span></div>
+            <strong class="sr-only" id="sqStepPlace" tabindex="-1"></strong>
+            <div class="wz-card-step" id="sqStepServers" data-step-pane="0">
+              <h5 class="mp-heading">1. Servers</h5>
+              <div class="sq-servers">
+                <div class="sq-server" id="sqSrcBox"><label class="vm-field">Old SQL Server<input id="sqSrc" type="text" maxlength="260" spellcheck="false" autocomplete="off" placeholder="OLDSQL or OLDSQL\INSTANCE"></label><div class="sq-auth" id="sqSrcAuth"></div></div>
+                <div class="sq-server" id="sqDstBox"><label class="vm-field">New SQL Server<input id="sqDst" type="text" maxlength="260" spellcheck="false" autocomplete="off" placeholder="NEWSQL or NEWSQL\INSTANCE"></label><div class="sq-auth" id="sqDstAuth"></div></div>
+              </div>
+              <div class="vm-move-actions"><button class="primary-button" id="sqRead" type="button">Read both servers</button><span class="migrate-inline-status sq-why" id="sqReadStatus" role="status"></span></div>
+            </div>
             <div id="sqRest" class="hidden">
               <div class="sq-facts" id="sqFacts"></div>
-              <h5 class="mp-heading">2. Databases</h5>
-              <div class="vm-table-wrap sq-db-wrap"><table class="vm-table sq-table"><thead><tr><th class="vm-pick-col"><input type="checkbox" id="sqPickAll" aria-label="Tick every database that can move"></th><th>Database</th><th>Size</th><th>Recovery</th><th>How it moves</th><th>Wave</th><th>Name on the new server</th><th>Why</th></tr></thead><tbody id="sqDbRows"></tbody></table></div>
-              <details class="sq-off" id="sqOff"><summary id="sqOffTitle">Databases that cannot move</summary><div id="sqOffList"></div></details>
-              <div class="vm-note sq-why" id="sqPickCount"></div>
-              <h5 class="mp-heading">3. Logins, jobs and other server objects</h5>
-              <div class="sq-objects" id="sqObjects"></div>
-              <h5 class="mp-heading">4. Copy and cutover</h5>
-              <label class="vm-field">Backup folder both SQL Servers can reach<input id="sqBackup" data-browse="folder" data-browse-title="Choose the backup folder both SQL Servers can reach" type="text" maxlength="240" spellcheck="false" autocomplete="off" placeholder="\\fileserver\share\SQLMove"></label>
-              <div class="vm-move-actions"><button class="secondary-button" id="sqCheckFolder" type="button">Check backup folder</button><span class="migrate-inline-status sq-why" id="sqFolderStatus" role="status"></span></div>
-              <div class="mp-three">
-                <label class="vm-field">Data files on the new server<input id="sqDataPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
-                <label class="vm-field">Log files on the new server<input id="sqLogPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
-                <label class="vm-field">Ship the log every<select id="sqSync"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15" selected>15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option></select></label>
+              <div class="wz-card-step" id="sqStepDatabases" data-step-pane="1">
+                <h5 class="mp-heading">2. Databases</h5>
+                <div class="vm-table-wrap sq-db-wrap"><table class="vm-table sq-table"><thead><tr><th class="vm-pick-col"><input type="checkbox" id="sqPickAll" aria-label="Tick every database that can move"></th><th>Database</th><th>Size</th><th>Recovery</th><th>How it moves</th><th>Wave</th><th>Name on the new server</th><th>Why</th></tr></thead><tbody id="sqDbRows"></tbody></table></div>
+                <details class="sq-off" id="sqOff"><summary id="sqOffTitle">Databases that cannot move</summary><div id="sqOffList"></div></details>
+                <div class="vm-note sq-why" id="sqPickCount"></div>
               </div>
-              <div class="mp-three">
-                <label class="vm-field">Databases copied at once<select id="sqConcurrency"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
-                <label class="vm-field">Start the first copies<select id="sqStartMode"><option value="now">Now</option><option value="at">At a time I choose</option></select></label>
-                <label class="vm-field hidden" id="sqStartAtField">Start at (this computer's time)<input id="sqStartAt" type="datetime-local"></label>
+              <div class="wz-card-step" id="sqStepObjects" data-step-pane="2">
+                <h5 class="mp-heading">3. Logins, jobs and other server objects</h5>
+                <div class="sq-objects" id="sqObjects"></div>
               </div>
-              <div class="vm-note sq-suggest" id="sqSuggestNote"></div>
-              <details class="sq-alias" id="sqAliasBox"><summary>Move a DNS alias at cutover (optional)</summary>
-                <p class="migrate-help">Applications that connect through an alias (a DNS CNAME such as sql-app) keep working without a change: the alias is pointed at the new server once every database is cut over, and Roll back points it back. The old server's own name is never changed.</p>
+              <div class="wz-card-step" id="sqStepCopy" data-step-pane="3">
+                <h5 class="mp-heading">4. Copy and cutover</h5>
+                <label class="vm-field">Backup folder both SQL Servers can reach<input id="sqBackup" data-browse="folder" data-browse-title="Choose the backup folder both SQL Servers can reach" type="text" maxlength="240" spellcheck="false" autocomplete="off" placeholder="\\fileserver\share\SQLMove"></label>
+                <div class="vm-move-actions"><button class="secondary-button" id="sqCheckFolder" type="button">Check backup folder</button><span class="migrate-inline-status sq-why" id="sqFolderStatus" role="status"></span></div>
                 <div class="mp-three">
-                  <label class="vm-field">Alias<input id="sqAliasName" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="sql-app"></label>
-                  <label class="vm-field">DNS zone<input id="sqAliasZone" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="corp.example.com"></label>
-                  <label class="vm-field">DNS server<input id="sqAliasDns" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="DC1"></label>
+                  <label class="vm-field">Data files on the new server<input id="sqDataPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+                  <label class="vm-field">Log files on the new server<input id="sqLogPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+                  <label class="vm-field">Ship the log every<select id="sqSync"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15" selected>15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option></select></label>
                 </div>
-                <label class="vm-check"><input type="checkbox" id="sqAliasSpn" checked><span>Move the alias's Kerberos names (SPNs) to the new server's account</span></label>
-                <label class="vm-check"><input type="checkbox" id="sqAliasAuto" checked><span>Move the alias when the last database is cut over</span></label>
-              </details>
-              <h5 class="mp-heading">5. Review and start</h5>
-              <label class="vm-field">Plan name<input id="sqName" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="Finance SQL to NEWSQL"></label>
-              <div class="sq-findings" id="sqFindings" aria-live="polite"></div>
-              <div class="vm-move-actions sq-start"><button class="secondary-button" id="sqCheck" type="button">Check the plan</button><input id="sqConfirm" type="text" maxlength="100" spellcheck="false" autocomplete="off" aria-label="Type the plan name to start it"><button class="primary-button" id="sqStart" type="button">Start</button><span class="migrate-inline-status sq-why" id="sqStartStatus" role="status"></span></div>
+                <div class="mp-three">
+                  <label class="vm-field">Databases copied at once<select id="sqConcurrency"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+                  <label class="vm-field">Start the first copies<select id="sqStartMode"><option value="now">Now</option><option value="at">At a time I choose</option></select></label>
+                  <label class="vm-field hidden" id="sqStartAtField">Start at (this computer's time)<input id="sqStartAt" type="datetime-local"></label>
+                </div>
+                <div class="vm-note sq-suggest" id="sqSuggestNote"></div>
+                <details class="sq-alias" id="sqAliasBox"><summary>Move a DNS alias at cutover (optional)</summary>
+                  <p class="migrate-help">Applications that connect through an alias (a DNS CNAME such as sql-app) keep working without a change: the alias is pointed at the new server once every database is cut over, and Roll back points it back. The old server's own name is never changed.</p>
+                  <div class="mp-three">
+                    <label class="vm-field">Alias<input id="sqAliasName" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="sql-app"></label>
+                    <label class="vm-field">DNS zone<input id="sqAliasZone" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="corp.example.com"></label>
+                    <label class="vm-field">DNS server<input id="sqAliasDns" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="DC1"></label>
+                  </div>
+                  <label class="vm-check"><input type="checkbox" id="sqAliasSpn" checked><span>Move the alias's Kerberos names (SPNs) to the new server's account</span></label>
+                  <label class="vm-check"><input type="checkbox" id="sqAliasAuto" checked><span>Move the alias when the last database is cut over</span></label>
+                </details>
+              </div>
+              <div class="wz-card-step" id="sqStepReview" data-step-pane="4">
+                <h5 class="mp-heading">5. Review and start</h5>
+                <label class="vm-field">Plan name<input id="sqName" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="Finance SQL to NEWSQL"></label>
+                <div class="sq-findings" id="sqFindings" aria-live="polite"></div>
+                <div class="vm-move-actions sq-start"><button class="secondary-button" id="sqCheck" type="button">Check the plan</button><input id="sqConfirm" type="text" maxlength="100" spellcheck="false" autocomplete="off" aria-label="Type the plan name to start it"><button class="primary-button" id="sqStart" type="button">Start</button><span class="migrate-inline-status sq-why" id="sqStartStatus" role="status"></span></div>
+              </div>
+            </div>
+            <div class="wz-nav wz-foot" id="sqWzFooter">
+              <button type="button" class="secondary-button hidden" id="sqWzBack">Back</button>
+              <button type="button" class="secondary-button wz-all-toggle" id="sqWzView" aria-pressed="false">Show all steps</button>
+              <span class="wz-why" id="sqWzWhy" role="status" aria-live="polite"></span>
+              <button type="button" class="primary-button hidden" id="sqWzNext">Next: Databases</button>
             </div>
           </section>
           <details class="sq-log"><summary>Activity</summary><pre class="log-view" id="sqLog"></pre></details>
@@ -5843,71 +6017,94 @@ dialog.cmd-dialog::backdrop {
         <div class="card-body sq-body dc-body">
           <div class="restore-alert danger hidden" id="dcError" role="alert"></div>
           <div class="sq-plans" id="dcPlans" aria-label="Domain controller plans"></div>
-          <section class="migrate-card" id="dcNewCard" aria-labelledby="dcNewTitle">
+          <section class="migrate-card wz-card-host" id="dcNewCard" aria-labelledby="dcNewTitle">
             <h4 id="dcNewTitle">New domain controller plan</h4>
             <div class="vm-note dc-editing hidden" id="dcEditing"><span id="dcEditingText"></span> <button class="link-button" id="dcCancelEdit" type="button">Stop changing it</button></div>
-            <h5 class="mp-heading">1. Servers and account</h5>
-            <div class="sq-servers">
-              <label class="vm-field">Domain controller you are replacing<input id="dcSrc" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC01 or dc01.corp.example.com"></label>
-              <label class="vm-field">New server (Windows Server 2016 or later, static address)<input id="dcDst" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC03"></label>
+            <div class="wz-stepper-bar" id="dcStepperBar">
+              <ol class="wz-stepper" id="dcStepper" aria-label="Domain controller migration steps"></ol>
             </div>
-            <div class="dc-auth" id="dcAuth"></div>
-            <div class="mp-three" id="dcAccount">
-              <label class="vm-field">Domain Admin account<input id="dcUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="CORP\admin"></label>
-              <label class="vm-field">Password<input id="dcPass" type="password" maxlength="256" autocomplete="new-password"></label>
+            <strong class="sr-only" id="dcStepPlace" tabindex="-1"></strong>
+            <div class="wz-card-step" id="dcStepServers" data-step-pane="0">
+              <h5 class="mp-heading">1. Servers and account</h5>
+              <div class="sq-servers">
+                <label class="vm-field">Domain controller you are replacing<input id="dcSrc" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC01 or dc01.corp.example.com"></label>
+                <label class="vm-field">New server (Windows Server 2016 or later, static address)<input id="dcDst" type="text" maxlength="255" spellcheck="false" autocomplete="off" placeholder="DC03"></label>
+              </div>
+              <div class="dc-auth" id="dcAuth"></div>
+              <div class="mp-three" id="dcAccount">
+                <label class="vm-field">Domain Admin account<input id="dcUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="CORP\admin"></label>
+                <label class="vm-field">Password<input id="dcPass" type="password" maxlength="256" autocomplete="new-password"></label>
+              </div>
+              <div class="vm-move-actions"><button class="primary-button" id="dcRead" type="button">Read both servers</button><span class="migrate-inline-status sq-why" id="dcReadStatus" role="status"></span></div>
             </div>
-            <div class="vm-move-actions"><button class="primary-button" id="dcRead" type="button">Read both servers</button><span class="migrate-inline-status sq-why" id="dcReadStatus" role="status"></span></div>
             <div id="dcRest" class="hidden">
               <div class="sq-facts" id="dcFacts"></div>
-              <h5 class="mp-heading">2. The new domain controller</h5>
-              <div class="mp-three">
-                <label class="vm-field"><span>Site <span data-dc-tag="site"></span></span><select id="dcSite"></select><span class="hb-why" data-dc-why="site"></span></label>
-                <label class="vm-field"><span>First copy of the directory from <span data-dc-tag="replicateFrom"></span></span><select id="dcReplFrom"></select><span class="hb-why" data-dc-why="replicateFrom"></span></label>
-              </div>
-              <label class="vm-check"><input type="checkbox" id="dcInstallDns"><span>Install DNS Server on it <span data-dc-tag="installDns"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="installDns"></div>
-              <label class="vm-check"><input type="checkbox" id="dcGc"><span>Make it a global catalog <span data-dc-tag="globalCatalog"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="globalCatalog"></div>
-              <div class="mp-three">
-                <label class="vm-field"><span>Database folder <span data-dc-tag="paths"></span></span><input id="dcDbPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
-                <label class="vm-field">Log folder<input id="dcLogPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
-                <label class="vm-field">SYSVOL folder<input id="dcSysvolPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
-              </div>
-              <div class="hb-why" data-dc-why="paths"></div>
-              <h5 class="mp-heading">3. FSMO roles, time and DNS forwarders</h5>
-              <div class="dc-roles" id="dcRoles" role="group" aria-label="FSMO roles to move"></div><span data-dc-tag="moveRoles"></span><div class="hb-why" data-dc-why="moveRoles"></div>
-              <div class="mp-three">
-                <label class="vm-field"><span>Time source for the new PDC emulator <span data-dc-tag="ntpServer"></span></span><input id="dcNtp" type="text" maxlength="200" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="ntpServer"></span></label>
-                <label class="vm-field"><span>DNS forwarders (comma between) <span data-dc-tag="forwarders"></span></span><input id="dcForwarders" type="text" maxlength="400" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="forwarders"></span></label>
-              </div>
-              <h5 class="mp-heading">4. Address and clients</h5>
-              <div class="migrate-account dc-ipmode" role="radiogroup" aria-labelledby="dcIpLabel"><span class="migrate-account-label" id="dcIpLabel">After the old DC is retired</span>
-                <label><input type="radio" name="dcIp" id="dcIpTakeover" value="takeover"><span>The new DC takes over the old DC's IP address</span></label>
-                <label><input type="radio" name="dcIp" id="dcIpRepoint" value="repoint"><span>The new DC keeps its own address</span></label>
-              </div>
-              <span data-dc-tag="ipMode"></span><div class="hb-why" data-dc-why="ipMode"></div>
-              <div class="migrate-help" id="dcIpNote"></div>
-              <div class="mp-three" id="dcSpare">
-                <label class="vm-field"><span>Spare address for the old server <span data-dc-tag="oldNewAddress"></span></span><input id="dcSpareAddr" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="192.0.2.250"></label>
-                <label class="vm-field">Subnet mask<input id="dcSparePrefix" type="text" maxlength="18" spellcheck="false" autocomplete="off" placeholder="255.255.255.0 or /24"></label>
-                <label class="vm-field">Gateway<input id="dcSpareGw" type="text" maxlength="15" spellcheck="false" autocomplete="off"></label>
-              </div>
-              <div class="hb-why" data-dc-why="oldNewAddress"></div>
-              <label class="vm-check"><input type="checkbox" id="dcRepoint"><span>Point DHCP scopes and the other DCs' DNS settings at the new DC <span data-dc-tag="repoint"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="repoint"></div>
-              <label class="vm-check"><input type="checkbox" id="dcOldDead"><span>The old DC is dead and will never start again (seize the roles and clean up its records instead of demoting it)</span></label>
-              <div id="dcJoin">
-                <h5 class="mp-heading">5. Join the new server to the domain</h5>
-                <p class="migrate-help" id="dcJoinWhy"></p>
+              <div class="wz-card-step" id="dcStepNewDc" data-step-pane="1">
+                <h5 class="mp-heading">2. The new domain controller</h5>
                 <div class="mp-three">
-                  <label class="vm-field">Local Administrator on the new server<input id="dcJoinUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="DC03\Administrator"></label>
-                  <label class="vm-field">Password<input id="dcJoinPass" type="password" maxlength="256" autocomplete="new-password"></label>
+                  <label class="vm-field"><span>Site <span data-dc-tag="site"></span></span><select id="dcSite"></select><span class="hb-why" data-dc-why="site"></span></label>
+                  <label class="vm-field"><span>First copy of the directory from <span data-dc-tag="replicateFrom"></span></span><select id="dcReplFrom"></select><span class="hb-why" data-dc-why="replicateFrom"></span></label>
+                </div>
+                <label class="vm-check"><input type="checkbox" id="dcInstallDns"><span>Install DNS Server on it <span data-dc-tag="installDns"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="installDns"></div>
+                <label class="vm-check"><input type="checkbox" id="dcGc"><span>Make it a global catalog <span data-dc-tag="globalCatalog"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="globalCatalog"></div>
+                <div class="mp-three">
+                  <label class="vm-field"><span>Database folder <span data-dc-tag="paths"></span></span><input id="dcDbPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+                  <label class="vm-field">Log folder<input id="dcLogPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+                  <label class="vm-field">SYSVOL folder<input id="dcSysvolPath" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+                </div>
+                <div class="hb-why" data-dc-why="paths"></div>
+              </div>
+              <div class="wz-card-step" id="dcStepFsmo" data-step-pane="2">
+                <h5 class="mp-heading">3. FSMO roles, time and DNS forwarders</h5>
+                <div class="dc-roles" id="dcRoles" role="group" aria-label="FSMO roles to move"></div><span data-dc-tag="moveRoles"></span><div class="hb-why" data-dc-why="moveRoles"></div>
+                <div class="mp-three">
+                  <label class="vm-field"><span>Time source for the new PDC emulator <span data-dc-tag="ntpServer"></span></span><input id="dcNtp" type="text" maxlength="200" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="ntpServer"></span></label>
+                  <label class="vm-field"><span>DNS forwarders (comma between) <span data-dc-tag="forwarders"></span></span><input id="dcForwarders" type="text" maxlength="400" spellcheck="false" autocomplete="off"><span class="hb-why" data-dc-why="forwarders"></span></label>
                 </div>
               </div>
-              <h5 class="mp-heading" id="dcReviewTitle">6. Review and save</h5>
-              <div class="mp-three">
-                <label class="vm-field">Plan name<input id="dcName" type="text" maxlength="80" spellcheck="false" autocomplete="off"></label>
-                <label class="vm-field">Wave<input id="dcWave" type="text" maxlength="2" spellcheck="false" autocomplete="off" value="0"></label>
+              <div class="wz-card-step" id="dcStepAddress" data-step-pane="3">
+                <h5 class="mp-heading">4. Address and clients</h5>
+                <div class="migrate-account dc-ipmode" role="radiogroup" aria-labelledby="dcIpLabel"><span class="migrate-account-label" id="dcIpLabel">After the old DC is retired</span>
+                  <label><input type="radio" name="dcIp" id="dcIpTakeover" value="takeover"><span>The new DC takes over the old DC's IP address</span></label>
+                  <label><input type="radio" name="dcIp" id="dcIpRepoint" value="repoint"><span>The new DC keeps its own address</span></label>
+                </div>
+                <span data-dc-tag="ipMode"></span><div class="hb-why" data-dc-why="ipMode"></div>
+                <div class="migrate-help" id="dcIpNote"></div>
+                <div class="mp-three" id="dcSpare">
+                  <label class="vm-field"><span>Spare address for the old server <span data-dc-tag="oldNewAddress"></span></span><input id="dcSpareAddr" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="192.0.2.250"></label>
+                  <label class="vm-field">Subnet mask<input id="dcSparePrefix" type="text" maxlength="18" spellcheck="false" autocomplete="off" placeholder="255.255.255.0 or /24"></label>
+                  <label class="vm-field">Gateway<input id="dcSpareGw" type="text" maxlength="15" spellcheck="false" autocomplete="off"></label>
+                </div>
+                <div class="hb-why" data-dc-why="oldNewAddress"></div>
+                <label class="vm-check"><input type="checkbox" id="dcRepoint"><span>Point DHCP scopes and the other DCs' DNS settings at the new DC <span data-dc-tag="repoint"></span></span></label><div class="hb-why dc-why-tick" data-dc-why="repoint"></div>
+                <label class="vm-check"><input type="checkbox" id="dcOldDead"><span>The old DC is dead and will never start again (seize the roles and clean up its records instead of demoting it)</span></label>
               </div>
-              <div class="sq-findings" id="dcPreview" aria-live="polite"></div>
-              <div class="vm-move-actions"><button class="primary-button" id="dcSave" type="button">Save the plan</button><span class="migrate-inline-status sq-why" id="dcSaveStatus" role="status"></span></div>
+              <div class="wz-card-step" id="dcStepJoin" data-step-pane="4">
+                <div id="dcJoin">
+                  <h5 class="mp-heading">5. Join the new server to the domain</h5>
+                  <p class="migrate-help" id="dcJoinWhy"></p>
+                  <div class="mp-three">
+                    <label class="vm-field">Local Administrator on the new server<input id="dcJoinUser" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="DC03\Administrator"></label>
+                    <label class="vm-field">Password<input id="dcJoinPass" type="password" maxlength="256" autocomplete="new-password"></label>
+                  </div>
+                </div>
+                <p class="migrate-help hidden" id="dcJoinSkippedNote">The new server is already joined to the domain. No local Administrator account is needed here; continue to Review and save.</p>
+              </div>
+              <div class="wz-card-step" id="dcStepReview" data-step-pane="5">
+                <h5 class="mp-heading" id="dcReviewTitle">6. Review and save</h5>
+                <div class="mp-three">
+                  <label class="vm-field">Plan name<input id="dcName" type="text" maxlength="80" spellcheck="false" autocomplete="off"></label>
+                  <label class="vm-field">Wave<input id="dcWave" type="text" maxlength="2" spellcheck="false" autocomplete="off" value="0"></label>
+                </div>
+                <div class="sq-findings" id="dcPreview" aria-live="polite"></div>
+                <div class="vm-move-actions"><button class="primary-button" id="dcSave" type="button">Save the plan</button><span class="migrate-inline-status sq-why" id="dcSaveStatus" role="status"></span></div>
+              </div>
+            </div>
+            <div class="wz-nav wz-foot" id="dcWzFooter">
+              <button type="button" class="secondary-button hidden" id="dcWzBack">Back</button>
+              <button type="button" class="secondary-button wz-all-toggle" id="dcWzView" aria-pressed="false">Show all steps</button>
+              <span class="wz-why" id="dcWzWhy" role="status" aria-live="polite"></span>
+              <button type="button" class="primary-button hidden" id="dcWzNext">Next: New DC</button>
             </div>
           </section>
           <details class="sq-log"><summary>Activity</summary><pre class="log-view" id="dcLog"></pre></details>
@@ -5924,14 +6121,45 @@ dialog.cmd-dialog::backdrop {
           <div class="mp-signin hidden" id="asHvConnect" data-hv-wait="as"></div>
           <div class="cp-banner hidden" data-cp-banner="as" role="status"></div>
           <div class="dock-top" id="asDock" aria-label="Summary and filters">
-            <div class="as-summary" id="asSummary" aria-label="Server summary"></div>
+            <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
             <div class="bw-host" id="asBwBox" data-bw="as"></div>
             <div class="as-customers hidden" id="asCustomers" aria-label="Customers and sites"></div>
-            <div class="as-toolbar">
+            <div class="as-toolbar" id="asToolbar">
+              <button class="primary-button" id="asNewMigration" type="button">+ New migration</button>
               <input id="asSearch" type="search" placeholder="Filter by name, address or state" aria-label="Filter servers" spellcheck="false" autocomplete="off">
+              <label class="as-inline">State<select id="asStateFilter" aria-label="Filter by state">
+                <option value="">All states</option>
+                <optgroup label="Summary groups">
+                  <option value="bucket:active">Active / Copying</option>
+                  <option value="bucket:ready">Ready / In sync</option>
+                  <option value="bucket:attention">Needs attention</option>
+                  <option value="bucket:testing">Testing &amp; Scheduled</option>
+                  <option value="bucket:done">Cut over / Done</option>
+                </optgroup>
+                <optgroup label="Granular states">
+                  <option value="notconfigured">Not configured</option>
+                  <option value="agent">Agent, no job</option>
+                  <option value="unreachable">Not answering</option>
+                  <option value="seeding">Initial copy</option>
+                  <option value="atcutover">Copies at cutover</option>
+                  <option value="insync">In sync</option>
+                  <option value="syncing">Syncing</option>
+                  <option value="behind">Behind</option>
+                  <option value="paused">Paused</option>
+                  <option value="testing">Testing</option>
+                  <option value="scheduled">Cutover scheduled</option>
+                  <option value="cuttingover">Cutting over</option>
+                  <option value="cutover">Cut over</option>
+                  <option value="rolledback">Rolled back</option>
+                  <option value="failed">Failed</option>
+                  <option value="running">Running</option>
+                  <option value="finished">Finished</option>
+                </optgroup>
+              </select></label>
               <label class="as-inline">Moved by<select id="asMethod"><option value="">Any method</option><option value="job">Agent replication</option><option value="plan">Migration plans</option><option value="move">Move VMs</option><option value="vm">Not configured</option><option value="task">Conversions, restores, shares, SQL and DC</option></select></label>
-              <label class="as-inline">Customer<select id="asCustomer"><option value="">All customers</option></select></label><button class="secondary-button" id="asColumns" type="button" title="Choose the columns this list shows">Columns&hellip;</button>
-              <label class="as-inline">Select<select id="asSelectBy"><option value="">Choose…</option></select></label>
+              <label class="as-inline">Customer<select id="asCustomer"><option value="">All customers</option></select></label>
+              <button class="secondary-button" id="asColumns" type="button" title="Choose the columns this list shows">Columns&hellip;</button>
+              <label class="as-inline">Select<select id="asSelectBy"><option value="">Choose&hellip;</option></select></label>
               <button class="secondary-button" id="asReport" type="button" aria-haspopup="dialog" title="Write status, cutover, risk and summary reports as an interactive web page, Word, PDF or CSV">Write reports&hellip;</button>
             </div>
             <div class="as-filter-bar hidden" id="asFilterBar"></div>
@@ -7081,7 +7309,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     others:{tab:'discovery',pane:'tabRemoteRead',nav:'server'},
     directory:{tab:'discovery',pane:'tabDirectory'},
     backups:{tab:'migration',pane:'tabBackups',legacy:'backups'},
-    files:{tab:'migration',pane:'tabFiles'},
+    files:{tab:'migration',pane:'tabFiles',nav:'shares'},
     alerts:{tab:'migration',pane:'tabAlerts',legacy:'alerts'},
     replicate:{tab:'migration',pane:'tabReplication',legacy:'replication'},
     plans:{tab:'migration',pane:'tabPlans',legacy:'plans',nav:'servers'},
@@ -7524,11 +7752,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         b.setAttribute('aria-pressed',b.getAttribute('data-srv-mode')===id?'true':'false');
       });
     }
-    if(navId==='shares'){
-      Array.prototype.forEach.call(document.querySelectorAll('[data-fs-mode]'),function(b){
-        b.setAttribute('aria-pressed',b.getAttribute('data-fs-mode')===id?'true':'false');
-      });
-    }
+    if(navId==='shares'){if(typeof fsSyncSwitch==='function'){fsSyncSwitch(id);}}
+    if(t.tab==='migration'&&typeof migMoreSyncForTool==='function'){migMoreSyncForTool(id);}
     var nav=byId(t.tab+'Nav');
     if(nav){
       var items=nav.querySelectorAll('[data-tool]');
@@ -11169,7 +11394,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var mig=busy?'Working':(/alert/.test(rpBadge)?rpBadge:(r.running?'Receiving':(/Replicating/.test(rpBadge)?'Replicating':'Ready')));
     byId('migrationTabBadge').textContent=mig;
   }
-  function setToolBadge(id,text){var b=byId(id);b.textContent=text||'';b.classList.toggle('hidden',!text);}
+  function setToolBadge(id,text){var b=byId(id);if(!b){return;}b.textContent=text||'';b.classList.toggle('hidden',!text);}
   function markIdleBadges(){var badges=document.querySelectorAll('.tab-badge');for(var i=0;i<badges.length;i++){var text=badges[i].textContent;if(text==='Ready'||text==='None'){badges[i].setAttribute('data-idle','');}else{badges[i].removeAttribute('data-idle');}}}
   // Roll back (rule 62): every cutover this computer made, and the steps for
   // every other way of moving. The dialog always opens, because it lists
@@ -13477,11 +13702,9 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     byId('migrateReadOnlyUndo').classList.toggle('hidden',!m.sourceReadOnly);byId('migrateReadOnlyUndo').disabled=locked;
     byId('migrateDfs').disabled=locked;byId('migrateAliasCheck').disabled=locked;
     var alias=byId('migrateAlias');alias.classList.toggle('hidden',!(m.alias&&m.alias.possible&&!m.aliasAdded));alias.disabled=locked;
-    var steps=[!!discovery,!!(m.prechecked&&m.canCopy&&!dirty),!!m.canCutover&&!dirty,anyCreated],current=-1,items=byId('migrateSteps').children;
-    for(var i=0;i<steps.length;i++){if(!steps[i]&&current<0){current=i;}}
-    for(var j=0;j<items.length;j++){items[j].className=steps[j]&&(current<0||j<current)?'done':(j===current?'current':'');if(j===current){items[j].setAttribute('aria-current','step');}else{items[j].removeAttribute('aria-current');}}
-    ['migrateStepChoose','migrateStepCopy','migrateStepCutover'].forEach(function(id,index){byId(id).className='migrate-section'+((index===0?!!discovery:(index===1?!!m.canCopy:!!m.canCutover))?'':' inactive');});
-    byId('migrateBody').className='card-body'+(locked&&!migrateIsRunning()&&migrateAdmin()?' locked':'');
+    ['migrateStepChoose','migrateStepCopy','migrateStepCutover'].forEach(function(id,index){byId(id).classList.toggle('inactive',!(index===0?!!discovery:(index===1?!!m.canCopy:!!m.canCutover)));});
+    byId('migrateBody').classList.toggle('locked',!!(locked&&!migrateIsRunning()&&migrateAdmin()));
+    if(typeof syncMigrateStepper==='function'){syncMigrateStepper(m,discovery,dirty,anyCreated);}
   }
   // Keep copying until cutover: the server runs a copy every N minutes while
   // this application is open, and says why when it waits.
@@ -16057,7 +16280,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(placeTimer!==null){window.clearTimeout(placeTimer);}
     placeTimer=window.setTimeout(function(){placeTimer=null;if(uiLifecycle!=='active'){return;}
       var keys=Object.keys(place.inv).sort(function(a,b){return (place.inv[b].at||0)-(place.inv[a].at||0);}),inv={};keys.slice(0,32).forEach(function(k){inv[k]=place.inv[k];});place.inv=inv;
-      var body={schema:1,top:activeTop,tools:activeTool,inv:inv,scroll:place.scroll,sort:place.sort,cols:place.cols,colw:place.colw,order:place.order,pick:place.pick,pane:place.pane,info:place.info,toolbar:place.toolbar,tbContext:place.tbContext,reports:place.reports,repLibCollapsed:place.repLibCollapsed?1:0},text=JSON.stringify(body);
+      var body={schema:1,top:activeTop,tools:activeTool,inv:inv,scroll:place.scroll,sort:place.sort,cols:place.cols,colw:place.colw,order:place.order,pick:place.pick,pane:place.pane,info:place.info,toolbar:place.toolbar,tbContext:place.tbContext,reports:place.reports,repLibCollapsed:place.repLibCollapsed?1:0,migMoreOpen:place.migMoreOpen?1:0},text=JSON.stringify(body);
       while(text.length>400000&&keys.length>1){delete inv[keys.pop()];text=JSON.stringify(body);}
       if(text===placeSent){return;}placeSent=text;
       request('POST','/api/ui-place',body,function(err){if(err){placeSent='';}});
@@ -16083,6 +16306,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
         // An inventory already drawn at its top goes to its remembered place.
         var back=placeKey&&place.inv[placeKey];if(back&&vmInventory){placeInvApply(back);vmInvTreeCache=null;renderVmTable();renderVmInvTree();renderVmDrawer(true,false);placeInvScroll(back);}
       }
+      if(typeof migMoreRestore==='function'){migMoreRestore(saved);}
       placeMoved=true;
     });
   }
@@ -18203,7 +18427,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     log.appendChild(fragment);if(follow){log.scrollTop=log.scrollHeight;}
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-diskrole]'),function(b){b.addEventListener('click',function(){setVmDiskRole(b.getAttribute('data-diskrole'));});});
-  Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-tool');if(id==='server'&&b.classList.contains('tool-item')&&activeTool.discovery!=='server'){id=srvLast;}if(id==='servers'&&b.classList.contains('tool-item')&&activeTool.migration!=='servers'){id=plansLast;}showTool(id);});});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'),function(b){b.addEventListener('click',function(){var id=b.getAttribute('data-tool');if(id==='server'&&b.classList.contains('tool-item')&&activeTool.discovery!=='server'){id=srvLast;}if(id==='servers'&&b.classList.contains('tool-item')&&activeTool.migration!=='servers'){id=plansLast;}if(id==='shares'&&b.classList.contains('tool-item')&&activeTool.migration!=='shares'){id=fsLast;}showTool(id);});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-srv-mode]'),function(b){b.addEventListener('click',function(){showTool(b.getAttribute('data-srv-mode'));});});
   Array.prototype.forEach.call(document.querySelectorAll('[data-plans-mode]'),function(b){b.addEventListener('click',function(){showTool(b.getAttribute('data-plans-mode'));});});
   // Start the receiver on the new computer from the job editor (rule 200).
@@ -21036,7 +21260,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   // even after its state moves on (Migrate again turns Rolled back into
   // Syncing), so a row never vanishes in the middle of its work.
   var asStick={filter:'',keys:{}};
-  function asTileMatch(r){if(asFilter==='scheduled'){return asScheduled(r);}return !asFilter||asFilter==='all'||r.state===asFilter;}
+  function asTileMatch(r){return asTileMatchV3(r);}
   function asMatches(r){
     if(!asTileMatch(r)&&!(asStick.filter===asFilter&&asStick.keys[r.key])){return false;}
     if(asMethodFilter&&(asMethodFilter==='job'?(r.kind!=='job'&&r.kind!=='agent'):r.kind!==asMethodFilter)){return false;}
@@ -21071,18 +21295,12 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     rows.forEach(function(r){keys[r.key]=true;});Object.keys(asChosen).forEach(function(k){if(!keys[k]){delete asChosen[k];}});
     asBadge();
     byId('asError').textContent=asState.error||'';byId('asError').classList.toggle('hidden',!asState.error);
-    var box=byId('asSummary');box.textContent='';
-    asTiles.forEach(function(t){
-      var n=t[0]==='all'?(sum.total||0):(t[0]==='scheduled'?(sum.scheduled||0):(states[t[0]]||0));
-      if(!n&&t[0]!=='all'&&asFilter!==t[0]){return;}
-      var c=el('button','as-stat'+(n&&t[2]?' '+t[2]:''));c.type='button';c.setAttribute('data-as-filter',t[0]);c.title=t[3];c.setAttribute('aria-pressed',(t[0]==='all'?!asFilter:asFilter===t[0])?'true':'false');
-      c.appendChild(el('strong','',formatCount(n)));c.appendChild(el('span','',t[1]));box.appendChild(c);
-    });
+    asRenderKpiSummary(rows,sum);
     if(asStick.filter!==asFilter){asStick={filter:asFilter,keys:{}};}
     if(asFilter){rows.forEach(function(r){if(asTileMatch(r)){asStick.keys[r.key]=true;}});}
     var shown=asShown(),bar=byId('asFilterBar');bar.textContent='';
     if(asFilter||asMethodFilter||asText||custFilterValue){
-      var label=asFilter?(asTiles.filter(function(t){return t[0]===asFilter;})[0]||[])[1]:(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
+      var label=asFilter?asFilterDisplayLabel(asFilter):(custFilterValue&&!asMethodFilter&&!asText?(custFilterValue===CUST_NONE?'No customer':custFilterValue):'Filtered');bar.appendChild(el('strong','',(label||'Filtered')+': '));
       bar.appendChild(document.createTextNode(vmPlural(shown.length,'server')+' of '+formatCount(rows.length)+'.'));
       var moved=shown.filter(function(r){return asFilter&&!asTileMatch(r);}).length;
       if(moved){bar.appendChild(el('span','as-sub',vmPlural(moved,'server')+' changed state since and '+(moved===1?'stays':'stay')+' in view.'));}
@@ -22554,7 +22772,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   byId('asJobFolder').addEventListener('input',asFormSync);
   byId('asSummary').addEventListener('click',function(e){var b=e.target.closest('[data-as-filter]');if(b){asSetFilter(b.getAttribute('data-as-filter'));}});
   byId('asSelCount').addEventListener('click',function(e){if(e.target.closest('[data-as-drophidden]')){asSelected().forEach(function(r){if(!asMatches(r)){delete asChosen[r.key];}});renderAs();}});
-  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';if(custFilterValue){custSetFilter('');}else{renderAs();}}});
+  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
   byId('asSearch').addEventListener('input',function(){asText=trimText(this.value);renderAs();});
   byId('asMethod').addEventListener('change',function(){asMethodFilter=this.value;renderAs();});
   byId('asSelectBy').addEventListener('change',function(){
@@ -27391,6 +27609,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var picked=sqPicked().length,name=trimText(byId('sqName').value);
     byId('sqCheck').disabled=sqBusy||!v||!picked;byId('sqCheckFolder').disabled=sqBusy||!v||!trimText(byId('sqBackup').value);
     byId('sqStart').disabled=sqBusy||!v||!picked||!name||!cfmOk(byId('sqConfirm'),name);
+    if(typeof syncSqlStepper==='function'){syncSqlStepper();}
   }
   // A database's track: Copy, In sync, Tested, Cut over (Fixed up does not apply).
   function sqTrack(d){
@@ -27672,6 +27891,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     }
     renderDcPlans(plans);
     var logs=vmArr(dcState.logs).join('\n');if(logs!==dcLogSig){dcLogSig=logs;byId('dcLog').textContent=logs;}
+    if(typeof syncDcStepper==='function'){syncDcStepper();}
   }
   byId('dcCancelEdit').addEventListener('click',function(){dcEdit='';dcFormKey='';renderDc();});
   byId('dcSave').addEventListener('click',function(){
@@ -28893,7 +29113,832 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     repLibApplyCollapsed();
     mbSync();
   }
+
+/* ==========================================================================
+   Phase 3 Workflows — Clean Vanilla ES5/ES2018 JS for src/app/index.html
+   --------------------------------------------------------------------------
+   - Chromium 109 / Edge WebView2 safe (ES5/ES2018, zero optional chaining /
+     nullish coalescing, zero external deps).
+   - Zero forbidden jargon strings (usermsg_test.go) and zero forbidden time
+     formatters (timefmt_test.go).
+   - Preserves 100% of existing form IDs, handlers, and validation rules.
+   See phase3_apply_notes.md for exact integration anchors in src/app/index.html.
+   ========================================================================== */
+
+  /* ------------------------------------------------------------------------
+     3A. Trimmed Migration Left Rail (#migMoreTools) persistence & auto-open
+     ------------------------------------------------------------------------ */
+  var MIG_MORE_TOOLS = [
+    'replicate', 'movevms', 'restore', 'shares', 'files',
+    'sqlmove', 'dcmove', 'guest', 'failover', 'diskcopy', 'convert'
+  ];
+  var migMoreSyncing = false;
+
+  function migMoreContains(toolId) {
+    if (!toolId) { return false; }
+    var navId = (typeof tools !== 'undefined' && tools[toolId] && tools[toolId].nav) ? tools[toolId].nav : toolId;
+    if (MIG_MORE_TOOLS.indexOf(toolId) >= 0 || MIG_MORE_TOOLS.indexOf(navId) >= 0) {
+      return true;
+    }
+    var more = byId('migMoreTools');
+    return !!(more && more.querySelector('[data-tool="' + String(navId).replace(/["\\]/g, '') + '"]'));
+  }
+
+  function migMoreSetOpen(open, persist) {
+    var more = byId('migMoreTools');
+    if (!more) { return; }
+    var want = !!open;
+    if (more.open !== want) {
+      migMoreSyncing = true;
+      more.open = want;
+      window.setTimeout(function () { migMoreSyncing = false; }, 0);
+    }
+    if (persist && typeof place !== 'undefined' && place) {
+      place.migMoreOpen = want ? 1 : 0;
+      if (typeof placeSave === 'function') { placeSave(); }
+    }
+  }
+
+  // Call from showToolPane(id) whenever a Migration tool is activated.
+  function migMoreSyncForTool(toolId) {
+    if (migMoreContains(toolId)) {
+      migMoreSetOpen(true, false);
+    }
+  }
+
+  // Call from placeLoad() after reading saved.migMoreOpen.
+  function migMoreRestore(saved) {
+    var want = !!(saved && (saved.migMoreOpen === 1 || saved.migMoreOpen === true));
+    if (typeof place !== 'undefined' && place) {
+      place.migMoreOpen = want ? 1 : 0;
+    }
+    var cur = (typeof activeTool !== 'undefined' && activeTool && activeTool.migration) ? activeTool.migration : '';
+    migMoreSetOpen(want || migMoreContains(cur), false);
+  }
+
+  function initMigMoreTools() {
+    var more = byId('migMoreTools');
+    if (!more || more.getAttribute('data-mig-more-init')) { return; }
+    more.setAttribute('data-mig-more-init', '1');
+    more.addEventListener('toggle', function () {
+      if (migMoreSyncing) { return; }
+      if (typeof place !== 'undefined' && place) {
+        place.migMoreOpen = more.open ? 1 : 0;
+        if (typeof placeSave === 'function') { placeSave(); }
+      }
+    });
+  }
+
+
+  /* ------------------------------------------------------------------------
+     3B. Unified "Files & shares" switcher (fsLast, data-fs-mode, files:{nav:'shares'})
+     ------------------------------------------------------------------------ */
+  var fsLast = 'shares';
+
+  // Sync the [One-time share migration | Continuous folder replication] switch
+  // on both #tabMigrate and #tabFiles (called from showToolPane(id)).
+  function fsSyncSwitch(id) {
+    if (id !== 'shares' && id !== 'files') { return; }
+    fsLast = id;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fs-mode]'), function (b) {
+      var on = b.getAttribute('data-fs-mode') === id;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.classList.toggle('active', on);
+    });
+  }
+
+  function initFilesSharesSwitch() {
+    if (typeof tools !== 'undefined' && tools && tools.files) {
+      tools.files.nav = 'shares';
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fs-mode]'), function (b) {
+      if (b.getAttribute('data-fs-wired')) { return; }
+      b.setAttribute('data-fs-wired', '1');
+      b.addEventListener('click', function () {
+        var mode = b.getAttribute('data-fs-mode');
+        if (mode && typeof showTool === 'function') { showTool(mode); }
+      });
+    });
+  }
+
+
+  /* ------------------------------------------------------------------------
+     3C. 1-Row 6-Bucket KPI Strip + #asStateFilter Granular Dropdown Sync
+     ------------------------------------------------------------------------ */
+  var AS_BUCKETS = [
+    {
+      id: 'all',
+      filter: 'all',
+      label: 'All',
+      tone: '',
+      states: [],
+      title: 'Show every server, VM and migration job'
+    },
+    {
+      id: 'active',
+      filter: 'bucket:active',
+      label: 'Active / Copying',
+      tone: 'tone-blue active',
+      states: ['seeding', 'syncing', 'cuttingover', 'running'],
+      title: 'Initial copy, syncing, cutting over, or running tasks'
+    },
+    {
+      id: 'ready',
+      filter: 'bucket:ready',
+      label: 'Ready / In sync',
+      tone: 'tone-good good',
+      states: ['insync', 'atcutover'],
+      title: 'In sync or copies at cutover, ready to test and cut over'
+    },
+    {
+      id: 'attention',
+      filter: 'bucket:attention',
+      label: 'Needs attention',
+      tone: 'tone-bad danger',
+      warnTone: 'tone-warn warning',
+      states: ['failed', 'unreachable', 'behind', 'rolledback', 'paused'],
+      title: 'Failed, not answering, behind, rolled back, or paused'
+    },
+    {
+      id: 'testing',
+      filter: 'bucket:testing',
+      label: 'Testing & Scheduled',
+      tone: 'tone-warn warning',
+      states: ['testing', 'scheduled'],
+      title: 'Test failover running or cutover scheduled'
+    },
+    {
+      id: 'done',
+      filter: 'bucket:done',
+      label: 'Cut over / Done',
+      tone: 'tone-good good',
+      states: ['cutover', 'finished'],
+      title: 'Cut over or finished tasks'
+    }
+  ];
+
+  // Maps any granular state string to its operational KPI bucket id
+  // ('all', 'active', 'ready', 'attention', 'testing', 'done', or '' for
+  // unconfigured/agent rows that appear in All and in #asStateFilter).
+  function asBucketFor(state) {
+    if (!state || state === 'all') { return 'all'; }
+    for (var i = 1; i < AS_BUCKETS.length; i++) {
+      if (AS_BUCKETS[i].states.indexOf(state) >= 0) {
+        return AS_BUCKETS[i].id;
+      }
+    }
+    return '';
+  }
+
+  function asBucketDef(id) {
+    for (var i = 0; i < AS_BUCKETS.length; i++) {
+      if (AS_BUCKETS[i].id === id || AS_BUCKETS[i].filter === id) {
+        return AS_BUCKETS[i];
+      }
+    }
+    return null;
+  }
+
+  function asBucketMatchesRow(bucketId, r) {
+    if (!bucketId || bucketId === 'all') { return true; }
+    if (bucketId === 'testing') {
+      return r.state === 'testing' || (typeof asScheduled === 'function' && asScheduled(r));
+    }
+    return asBucketFor(r.state) === bucketId;
+  }
+
+  function asBucketCount(bucketId, rows, sum) {
+    var states = (sum && sum.states) || {};
+    if (bucketId === 'all') {
+      return (sum && typeof sum.total === 'number') ? sum.total : rows.length;
+    }
+    if (rows && rows.length) {
+      var n = 0;
+      for (var i = 0; i < rows.length; i++) {
+        if (asBucketMatchesRow(bucketId, rows[i])) { n++; }
+      }
+      return n;
+    }
+    var def = asBucketDef(bucketId);
+    if (!def) { return 0; }
+    var total = 0;
+    for (var j = 0; j < def.states.length; j++) {
+      var st = def.states[j];
+      total += st === 'scheduled' ? (sum && sum.scheduled ? sum.scheduled : 0) : (states[st] || 0);
+    }
+    return total;
+  }
+
+  function asGranularCount(stateKey, rows, sum) {
+    if (!stateKey || stateKey === 'all') {
+      return (sum && typeof sum.total === 'number') ? sum.total : rows.length;
+    }
+    if (stateKey.indexOf('bucket:') === 0) {
+      return asBucketCount(stateKey.slice(7), rows, sum);
+    }
+    if (rows && rows.length) {
+      var n = 0;
+      for (var i = 0; i < rows.length; i++) {
+        if (stateKey === 'scheduled') {
+          if (typeof asScheduled === 'function' && asScheduled(rows[i])) { n++; }
+        } else if (rows[i].state === stateKey) {
+          n++;
+        }
+      }
+      return n;
+    }
+    var states = (sum && sum.states) || {};
+    return stateKey === 'scheduled' ? (sum && sum.scheduled ? sum.scheduled : 0) : (states[stateKey] || 0);
+  }
+
+  // Drop-in replacement for asTileMatch(r) supporting both 6-bucket filters
+  // ('bucket:active', etc.) and all 18 granular state keys.
+  function asTileMatchV3(r) {
+    if (!asFilter || asFilter === 'all') { return true; }
+    if (asFilter.indexOf('bucket:') === 0) {
+      return asBucketMatchesRow(asFilter.slice(7), r);
+    }
+    if (asFilter === 'scheduled') {
+      return typeof asScheduled === 'function' && asScheduled(r);
+    }
+    return r.state === asFilter;
+  }
+
+  function asFilterDisplayLabel(filter) {
+    if (!filter || filter === 'all') { return 'All'; }
+    if (filter.indexOf('bucket:') === 0) {
+      var bd = asBucketDef(filter.slice(7));
+      return bd ? bd.label : 'Filtered';
+    }
+    if (typeof asTiles !== 'undefined' && Array.isArray(asTiles)) {
+      for (var i = 0; i < asTiles.length; i++) {
+        if (asTiles[i][0] === filter) { return asTiles[i][1]; }
+      }
+    }
+    return filter;
+  }
+
+  // Renders the 1-row 6-bucket KPI strip into #asSummary and syncs #asStateFilter.
+  function asRenderKpiSummary(rows, sum) {
+    var box = byId('asSummary');
+    if (!box) { return; }
+    box.className = 'as-summary kpi-strip';
+    box.textContent = '';
+
+    var failedCount = asGranularCount('failed', rows, sum);
+    var activeGranularBucket = (asFilter && asFilter.indexOf('bucket:') !== 0) ? asBucketFor(asFilter) : '';
+
+    for (var i = 0; i < AS_BUCKETS.length; i++) {
+      var b = AS_BUCKETS[i];
+      var count = asBucketCount(b.id, rows, sum);
+      var tone = '';
+      if (count > 0) {
+        if (b.id === 'attention') {
+          tone = failedCount > 0 ? b.tone : b.warnTone;
+        } else {
+          tone = b.tone;
+        }
+      }
+      var selected = b.id === 'all' ? !asFilter : (asFilter === b.filter);
+      var subActive = !selected && !!activeGranularBucket && activeGranularBucket === b.id;
+
+      var btn = el('button', 'kpi-tile' + (tone ? ' ' + tone : '') + (selected ? ' is-selected' : ''));
+      btn.type = 'button';
+      btn.setAttribute('data-as-bucket', b.id);
+      btn.setAttribute('data-as-filter', b.filter);
+      btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      if (subActive) { btn.setAttribute('data-as-subactive', 'true'); }
+      btn.title = b.title;
+
+      var num = el('strong', 'kpi-val', formatCount(count));
+      var lbl = el('span', 'kpi-lbl', b.label);
+      btn.appendChild(num);
+      btn.appendChild(lbl);
+      box.appendChild(btn);
+    }
+
+    asSyncStateFilter(rows, sum);
+  }
+
+  function asSyncStateFilter(rows, sum) {
+    var sel = byId('asStateFilter');
+    if (!sel) { return; }
+    var opts = sel.options;
+    for (var i = 0; i < opts.length; i++) {
+      var opt = opts[i];
+      var base = opt.getAttribute('data-base-label');
+      if (!base) {
+        base = opt.textContent;
+        opt.setAttribute('data-base-label', base);
+      }
+      var val = opt.value;
+      if (!val) {
+        var total = asBucketCount('all', rows, sum);
+        opt.textContent = total ? base + ' (' + formatCount(total) + ')' : base;
+      } else {
+        var n = asGranularCount(val, rows, sum);
+        opt.textContent = n ? base + ' (' + formatCount(n) + ')' : base;
+      }
+    }
+    var want = asFilter || '';
+    if (sel.value !== want) {
+      sel.value = want;
+    }
+    sel.classList.toggle('has-filter', !!want);
+  }
+
+  function initAsKpiControls() {
+    var sel = byId('asStateFilter');
+    if (sel && !sel.getAttribute('data-as-wired')) {
+      sel.setAttribute('data-as-wired', '1');
+      sel.addEventListener('change', function () {
+        var v = sel.value || '';
+        asFilter = (v === 'all') ? '' : v;
+        renderAs();
+      });
+    }
+    var newBtn = byId('asNewMigration');
+    if (newBtn && !newBtn.getAttribute('data-as-wired')) {
+      newBtn.setAttribute('data-as-wired', '1');
+      newBtn.addEventListener('click', function () {
+        if (typeof nwStartWith === 'function') {
+          nwStartWith('');
+        } else if (typeof showTool === 'function') {
+          showTool('wizard');
+        }
+      });
+    }
+  }
+
+
+  /* ------------------------------------------------------------------------
+     3D. Reusable initCardStepper(cfg) — Universal .wz-stepper + Show All Steps
+     Used by Move file shares (#tabMigrate), Move SQL databases (#tabSql #sqNew),
+     and Move a domain controller (#tabDc #dcNewCard).
+     Hides inactive panes via [data-step-hidden="1"] so existing className or
+     .hidden writes never conflict with guided stepping.
+     ------------------------------------------------------------------------ */
+  function initCardStepper(cfg) {
+    var state = {
+      step: 0,
+      showAll: false,
+      lastMilestone: 0,
+      userPicked: false
+    };
+
+    var steps = cfg.steps || [];
+    var lastIdx = Math.max(0, steps.length - 1);
+
+    function isSkipped(i) {
+      return !!(cfg.isSkipped && cfg.isSkipped(i));
+    }
+
+    function isDisabled(i) {
+      return !!(cfg.isDisabled && cfg.isDisabled(i));
+    }
+
+    function isDone(i) {
+      return !!(cfg.isDone && cfg.isDone(i, state.step));
+    }
+
+    function findNextStep(from) {
+      for (var i = from + 1; i <= lastIdx; i++) {
+        if (!isSkipped(i) && !isDisabled(i)) { return i; }
+      }
+      return -1;
+    }
+
+    function findPrevStep(from) {
+      for (var i = from - 1; i >= 0; i--) {
+        if (!isSkipped(i) && !isDisabled(i)) { return i; }
+      }
+      return -1;
+    }
+
+    function clampStep(i) {
+      var n = Math.max(0, Math.min(i, lastIdx));
+      if (isDisabled(n)) {
+        for (var k = n - 1; k >= 0; k--) {
+          if (!isDisabled(k) && !isSkipped(k)) { return k; }
+        }
+        return 0;
+      }
+      return n;
+    }
+
+    function renderPills() {
+      var box = cfg.stepper;
+      if (!box) { return; }
+      box.textContent = '';
+      for (var i = 0; i < steps.length; i++) {
+        (function (idx) {
+          var s = steps[idx];
+          var cur = idx === state.step;
+          var done = isDone(idx);
+          var dis = isDisabled(idx);
+          var sum = cfg.summary ? (cfg.summary(idx) || '') : '';
+
+          var li = el('li', 'wz-stepper-item' + (cur ? ' current' : '') + (done ? ' done' : ''));
+          if (cfg.stepAttr) { li.setAttribute(cfg.stepAttr, s.attrVal || String(idx + 1)); }
+
+          var b = el('button', 'wz-stepper-button');
+          b.type = 'button';
+          if (cfg.btnAttr) { b.setAttribute(cfg.btnAttr, String(idx)); }
+          b.disabled = dis;
+          if (cur) { b.setAttribute('aria-current', 'step'); }
+
+          b.appendChild(el('span', 'wz-stepper-num', String(idx + 1)));
+          var words = el('span', 'wz-stepper-words');
+          words.appendChild(el('span', '', s.label));
+          if (sum) {
+            words.appendChild(el('span', 'wz-stepper-sum', sum));
+            b.title = s.label + ': ' + sum;
+          }
+          b.appendChild(words);
+
+          b.addEventListener('click', function () {
+            if (!b.disabled) { api.go(idx, true, true); }
+          });
+
+          li.appendChild(b);
+          box.appendChild(li);
+        })(i);
+      }
+    }
+
+    function syncPanes() {
+      if (!cfg.root) { return; }
+      var panes = cfg.root.querySelectorAll('[data-step-pane]');
+      for (var i = 0; i < panes.length; i++) {
+        var p = panes[i];
+        var idx = Number(p.getAttribute('data-step-pane'));
+        var hide = !state.showAll && idx !== state.step;
+        if (hide) {
+          p.setAttribute('data-step-hidden', '1');
+        } else {
+          p.removeAttribute('data-step-hidden');
+        }
+      }
+      cfg.root.classList.toggle('wz-show-all', state.showAll);
+    }
+
+    function syncChrome() {
+      if (cfg.stepperBar) {
+        cfg.stepperBar.hidden = state.showAll;
+      } else if (cfg.stepper) {
+        cfg.stepper.hidden = state.showAll;
+      }
+
+      if (cfg.placeEl) {
+        cfg.placeEl.textContent = state.showAll
+          ? 'All setup steps'
+          : 'Step ' + (state.step + 1) + ' of ' + steps.length + ': ' + (steps[state.step] ? steps[state.step].label : '');
+      }
+
+      if (cfg.viewBtn) {
+        cfg.viewBtn.textContent = state.showAll ? 'Use guided setup' : 'Show all steps';
+        cfg.viewBtn.setAttribute('aria-pressed', state.showAll ? 'true' : 'false');
+        cfg.viewBtn.classList.toggle('is-on', state.showAll);
+      }
+
+      var prevIdx = findPrevStep(state.step);
+      var nextIdx = findNextStep(state.step);
+
+      if (cfg.backBtn) {
+        cfg.backBtn.classList.toggle('hidden', state.showAll || prevIdx < 0);
+        cfg.backBtn.disabled = prevIdx < 0;
+      }
+
+      if (cfg.nextBtn) {
+        var hideLast = cfg.hideNextOnLast !== false;
+        var atEnd = state.step >= lastIdx || (nextIdx < 0 && state.step < lastIdx && !cfg.showDisabledNext);
+        var canGoNext = nextIdx >= 0 && (!cfg.canNext || !!cfg.canNext(state.step));
+        var nextTargetIdx = nextIdx >= 0 ? nextIdx : (state.step + 1 <= lastIdx ? state.step + 1 : -1);
+
+        if (state.showAll || (hideLast && state.step >= lastIdx) || (atEnd && !cfg.showDisabledNext)) {
+          cfg.nextBtn.classList.add('hidden');
+        } else {
+          cfg.nextBtn.classList.remove('hidden');
+          cfg.nextBtn.disabled = !canGoNext;
+          if (nextTargetIdx >= 0 && steps[nextTargetIdx]) {
+            cfg.nextBtn.textContent = cfg.nextLabel
+              ? cfg.nextLabel(nextTargetIdx, steps[nextTargetIdx].label)
+              : 'Next: ' + steps[nextTargetIdx].label;
+          }
+        }
+      }
+
+      if (cfg.whyEl) {
+        var whyText = cfg.hint ? (cfg.hint(state.step, state.showAll) || '') : '';
+        if (typeof wzWhy === 'function') {
+          wzWhy(cfg.whyEl, whyText, false);
+        } else {
+          cfg.whyEl.textContent = whyText;
+        }
+      }
+    }
+
+    var api = {
+      step: function () { return state.step; },
+      isShowAll: function () { return state.showAll; },
+      sync: function () {
+        state.step = clampStep(state.step);
+        renderPills();
+        syncPanes();
+        syncChrome();
+        if (cfg.afterSync) { cfg.afterSync(api); }
+      },
+      go: function (index, focus, userInitiated) {
+        var next = clampStep(index);
+        state.step = next;
+        if (userInitiated) { state.userPicked = true; }
+        api.sync();
+        if (focus) {
+          if (cfg.scrollEl) { cfg.scrollEl.scrollTop = 0; }
+          if (cfg.placeEl) {
+            try { cfg.placeEl.focus({ preventScroll: true }); } catch (e) {}
+          }
+        }
+      },
+      setShowAll: function (on, focus) {
+        state.showAll = !!on;
+        api.sync();
+        if (focus && cfg.viewBtn) {
+          try { cfg.viewBtn.focus({ preventScroll: true }); } catch (e) {}
+        }
+      },
+      // Automatically tracks workflow milestones (e.g. Connect -> Choose -> Copy -> Cut over
+      // or Read servers -> Configure) without fighting deliberate Back/Next navigation.
+      syncMilestone: function (milestone) {
+        var m = Math.max(0, Math.min(milestone, lastIdx));
+        if (m === 0 && state.lastMilestone > 0) {
+          state.step = 0;
+          state.userPicked = false;
+        } else if (m > state.lastMilestone && !state.showAll) {
+          state.step = m;
+          state.userPicked = false;
+        }
+        state.lastMilestone = m;
+        api.sync();
+      }
+    };
+
+    if (cfg.backBtn) {
+      cfg.backBtn.addEventListener('click', function () {
+        var prev = findPrevStep(state.step);
+        if (prev >= 0) { api.go(prev, true, true); }
+      });
+    }
+    if (cfg.nextBtn) {
+      cfg.nextBtn.addEventListener('click', function () {
+        if (cfg.beforeNext && cfg.beforeNext(state.step) === false) { return; }
+        var next = findNextStep(state.step);
+        if (next >= 0) { api.go(next, true, true); }
+      });
+    }
+    if (cfg.viewBtn) {
+      cfg.viewBtn.addEventListener('click', function () {
+        api.setShowAll(!state.showAll, true);
+      });
+    }
+
+    api.sync();
+    return api;
+  }
+
+
+  /* ------------------------------------------------------------------------
+     3E. Stepper instances for Move file shares, Move SQL, and Move a DC
+     ------------------------------------------------------------------------ */
+  var migrateStepper = null;
+  var migrateStepState = { discovery: false, checked: false, copied: false, cutover: false, dirty: false };
+
+  function initMigrateStepper() {
+    var root = byId('tabMigrate');
+    var ol = byId('migrateSteps');
+    if (!root || !ol || migrateStepper) { return; }
+    migrateStepper = initCardStepper({
+      id: 'migrate',
+      root: root,
+      stepperBar: byId('migrateStepperBar'),
+      stepper: ol,
+      scrollEl: byId('migrateStepScroll'),
+      placeEl: byId('migrateStepPlace'),
+      backBtn: byId('migrateWzBack'),
+      viewBtn: byId('migrateWzView'),
+      nextBtn: byId('migrateWzNext'),
+      whyEl: byId('migrateWzWhy'),
+      stepAttr: 'data-step',
+      btnAttr: 'data-migrate-step',
+      showDisabledNext: true,
+      steps: [
+        { label: 'Connect', attrVal: '1' },
+        { label: 'Choose shares', attrVal: '2' },
+        { label: 'Copy', attrVal: '3' },
+        { label: 'Cut over', attrVal: '4' }
+      ],
+      isDone: function (i) {
+        if (i === 0) { return migrateStepState.discovery; }
+        if (i === 1) { return migrateStepState.checked; }
+        if (i === 2) { return migrateStepState.copied; }
+        if (i === 3) { return migrateStepState.cutover; }
+        return false;
+      },
+      isDisabled: function (i) {
+        return i > 0 && !migrateStepState.discovery;
+      },
+      canNext: function () {
+        return migrateStepState.discovery;
+      },
+      hint: function (step, showAll) {
+        if (showAll) { return 'All four steps are open on one page.'; }
+        if (step === 0 && !migrateStepState.discovery) { return 'Type the old server name and select Connect to continue.'; }
+        if (step === 1 && !migrateStepState.checked) { return 'Choose shares and select Check plan before copying.'; }
+        if (step === 2 && !migrateStepState.copied) { return 'Run Copy now at least once before cutting over.'; }
+        if (step === 3 && !migrateStepState.cutover) { return 'Ask users to stop using the old shares, then select Cut over.'; }
+        if (step === 3 && migrateStepState.cutover) { return 'Cutover finished. Optional after-cutover steps are listed above.'; }
+        return '';
+      }
+    });
+  }
+
+  // Call at the end of syncMigrateButtons() replacing L9970-L9972.
+  function syncMigrateStepper(m, discovery, dirty, anyCreated) {
+    if (!migrateStepper) { initMigrateStepper(); }
+    if (!migrateStepper) { return; }
+    migrateStepState.discovery = !!discovery;
+    migrateStepState.checked = !!(m && m.prechecked && m.canCopy && !dirty);
+    migrateStepState.copied = !!(m && m.canCutover && !dirty);
+    migrateStepState.cutover = !!anyCreated;
+    migrateStepState.dirty = !!dirty;
+
+    var milestone = 0;
+    if (migrateStepState.discovery) { milestone = 1; }
+    if (migrateStepState.discovery && migrateStepState.checked) { milestone = 2; }
+    if (migrateStepState.discovery && migrateStepState.copied) { milestone = 3; }
+    migrateStepper.syncMilestone(milestone);
+  }
+
+  var sqlStepper = null;
+
+  function initSqlStepper() {
+    var root = byId('sqNew');
+    var ol = byId('sqStepper');
+    if (!root || !ol || sqlStepper) { return; }
+    sqlStepper = initCardStepper({
+      id: 'sql',
+      root: root,
+      stepperBar: byId('sqStepperBar'),
+      stepper: ol,
+      scrollEl: root.closest('.card-body'),
+      placeEl: byId('sqStepPlace'),
+      backBtn: byId('sqWzBack'),
+      viewBtn: byId('sqWzView'),
+      nextBtn: byId('sqWzNext'),
+      whyEl: byId('sqWzWhy'),
+      stepAttr: 'data-step',
+      btnAttr: 'data-sq-step',
+      showDisabledNext: true,
+      steps: [
+        { label: 'Servers', attrVal: '1' },
+        { label: 'Databases', attrVal: '2' },
+        { label: 'Server objects', attrVal: '3' },
+        { label: 'Copy and cutover', attrVal: '4' },
+        { label: 'Review and start', attrVal: '5' }
+      ],
+      isDisabled: function (i) {
+        return i > 0 && !(typeof sqView === 'function' && sqView());
+      },
+      isDone: function (i, curStep) {
+        var hasView = !!(typeof sqView === 'function' && sqView());
+        if (!hasView) { return false; }
+        if (i === 0) { return true; }
+        if (i === 1) { return typeof sqPicked === 'function' && sqPicked().length > 0; }
+        if (i === 2) { return curStep > 2; }
+        if (i === 3) { return !!trimText(byId('sqBackup').value) && curStep > 3; }
+        return false;
+      },
+      summary: function (i) {
+        if (i === 1 && typeof sqView === 'function' && sqView() && typeof sqPicked === 'function') {
+          var n = sqPicked().length;
+          return n ? n + ' chosen' : '';
+        }
+        return '';
+      },
+      canNext: function () {
+        return !!(typeof sqView === 'function' && sqView());
+      },
+      hint: function (step, showAll) {
+        if (showAll) { return 'All five steps are open on one page.'; }
+        var hasView = !!(typeof sqView === 'function' && sqView());
+        if (!hasView) { return 'Enter both SQL Servers and select Read both servers to continue.'; }
+        if (step === 1 && typeof sqPicked === 'function' && !sqPicked().length) { return 'Tick at least one database to move.'; }
+        if (step === 3 && !trimText(byId('sqBackup').value)) { return 'Enter a shared backup folder both SQL Servers can reach.'; }
+        if (step === 4) { return 'Check the plan, type the plan name to confirm, then select Start.'; }
+        return '';
+      }
+    });
+  }
+
+  // Call at the end of renderSql() and syncSqButtons().
+  function syncSqlStepper() {
+    if (!sqlStepper) { initSqlStepper(); }
+    if (!sqlStepper) { return; }
+    var hasView = !!(typeof sqView === 'function' && sqView());
+    sqlStepper.syncMilestone(hasView ? 1 : 0);
+  }
+
+  var dcStepper = null;
+
+  function initDcStepper() {
+    var root = byId('dcNewCard');
+    var ol = byId('dcStepper');
+    if (!root || !ol || dcStepper) { return; }
+    dcStepper = initCardStepper({
+      id: 'dc',
+      root: root,
+      stepperBar: byId('dcStepperBar'),
+      stepper: ol,
+      scrollEl: root.closest('.card-body'),
+      placeEl: byId('dcStepPlace'),
+      backBtn: byId('dcWzBack'),
+      viewBtn: byId('dcWzView'),
+      nextBtn: byId('dcWzNext'),
+      whyEl: byId('dcWzWhy'),
+      stepAttr: 'data-step',
+      btnAttr: 'data-dc-step',
+      showDisabledNext: true,
+      steps: [
+        { label: 'Servers and account', attrVal: '1' },
+        { label: 'New DC', attrVal: '2' },
+        { label: 'FSMO, time and DNS', attrVal: '3' },
+        { label: 'Address and clients', attrVal: '4' },
+        { label: 'Join domain', attrVal: '5' },
+        { label: 'Review and save', attrVal: '6' }
+      ],
+      isDisabled: function (i) {
+        return i > 0 && !(typeof dcFormSource === 'function' && dcFormSource());
+      },
+      isSkipped: function (i) {
+        if (i !== 4) { return false; }
+        var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+        return !!(f && f.tgt && f.tgt.domainJoined);
+      },
+      isDone: function (i, curStep) {
+        var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+        if (!f) { return false; }
+        if (i === 0) { return true; }
+        if (i === 4 && f.tgt && f.tgt.domainJoined) { return true; }
+        return i < curStep;
+      },
+      summary: function (i) {
+        if (i === 4) {
+          var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+          if (f && f.tgt && f.tgt.domainJoined) { return 'Already joined'; }
+        }
+        return '';
+      },
+      canNext: function () {
+        return !!(typeof dcFormSource === 'function' && dcFormSource());
+      },
+      hint: function (step, showAll) {
+        if (showAll) { return 'All six steps are open on one page.'; }
+        var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+        if (!f) { return 'Enter the old DC and the new server, then select Read both servers.'; }
+        if (step === 5) { return 'Review the checks and select Save the plan.'; }
+        return '';
+      },
+      afterSync: function () {
+        var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+        var joined = !!(f && f.tgt && f.tgt.domainJoined);
+        var note = byId('dcJoinSkippedNote');
+        if (note) { note.classList.toggle('hidden', !joined); }
+      }
+    });
+  }
+
+  // Call at the end of renderDc().
+  function syncDcStepper() {
+    if (!dcStepper) { initDcStepper(); }
+    if (!dcStepper) { return; }
+    var f = typeof dcFormSource === 'function' ? dcFormSource() : null;
+    dcStepper.syncMilestone(f ? 1 : 0);
+  }
+
+
+  /* ------------------------------------------------------------------------
+     3F. Phase 3 Bootstrap — call once after DOM & base scripts are defined
+     ------------------------------------------------------------------------ */
+  function initPhase3Workflows() {
+    initMigMoreTools();
+    initFilesSharesSwitch();
+    initAsKpiControls();
+    initMigrateStepper();
+    initSqlStepper();
+    initDcStepper();
+  }
   phase2Init();
+  initPhase3Workflows();
 }());
 </script>
 </body>
