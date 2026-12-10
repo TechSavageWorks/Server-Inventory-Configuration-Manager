@@ -54,6 +54,9 @@ type replLinuxDisk struct {
 	Device     string
 	Size       int64
 	Model      string
+	Serial     string
+	Removable  bool
+	Bus        string
 	Partitions []replLinuxPartition
 }
 
@@ -67,6 +70,14 @@ func replLinuxReadDisk(name string) (replLinuxDisk, error) {
 		return replLinuxDisk{}, fmt.Errorf("disk %s not found", name)
 	}
 	disk := replLinuxDisk{Name: name, Device: replSysRead(filepath.Join(base, "dev")), Size: sectors * 512, Model: replSysRead(filepath.Join(base, "device", "model"))}
+	disk.Serial = replSysRead(filepath.Join(base, "device", "serial"))
+	if disk.Serial == "" {
+		disk.Serial = replSysRead(filepath.Join(base, "device", "wwid"))
+	}
+	if target, err := filepath.EvalSymlinks(base); err == nil {
+		disk.Bus = replLinuxBus(target)
+	}
+	disk.Removable = replSysRead(filepath.Join(base, "removable")) == "1" || replRemovableBus(disk.Bus)
 	entries, _ := os.ReadDir(base)
 	for _, entry := range entries {
 		dir := filepath.Join(base, entry.Name())
@@ -242,7 +253,7 @@ func (replLinuxPlatform) ListDisks() ([]replDiskInfo, error) {
 		if err != nil {
 			continue
 		}
-		info := replDiskInfo{ID: name, Size: disk.Size, Model: disk.Model}
+		info := replDiskInfo{ID: name, Size: disk.Size, Model: disk.Model, Serial: disk.Serial, Removable: disk.Removable, Bus: disk.Bus}
 		single := map[string]replLinuxDisk{name: disk}
 		for _, partition := range disk.Partitions {
 			volume := replVolumeInfo{Name: "/dev/" + partition.Name, Length: partition.Size, Kind: "simple"}
