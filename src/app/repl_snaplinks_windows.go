@@ -24,39 +24,81 @@ func winLongPath(path string) string {
 	return path
 }
 
+const (
+	winFindExInfoBasic       = 1
+	winFindExSearchNameMatch = 0
+	winFindFirstExLargeFetch = 2
+	replSnapLinksMaxDepth    = 128
+)
+
+var (
+	snapLinksKernel32    = windows.NewLazySystemDLL("kernel32.dll")
+	procFindFirstFileExW = snapLinksKernel32.NewProc("FindFirstFileExW")
+)
+
+func winFindFirstFast(pattern *uint16, data *windows.Win32finddata) (windows.Handle, error) {
+	if procFindFirstFileExW.Find() == nil {
+		r1, _, e1 := procFindFirstFileExW.Call(
+			uintptr(unsafe.Pointer(pattern)),
+			uintptr(winFindExInfoBasic),
+			uintptr(unsafe.Pointer(data)),
+			uintptr(winFindExSearchNameMatch),
+			0,
+			uintptr(winFindFirstExLargeFetch),
+		)
+		h := windows.Handle(r1)
+		if h != windows.InvalidHandle {
+			return h, nil
+		}
+		if e1 != windows.ERROR_INVALID_PARAMETER {
+			return windows.InvalidHandle, e1
+		}
+	}
+	return windows.FindFirstFile(pattern, data)
+}
+
 func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error) {
 	vsEnableBackupRestorePrivileges()
+	type scanFrame struct {
+		abs   string
+		rel   string
+		depth int
+	}
+	stack := []scanFrame{{abs: root, rel: "", depth: 0}}
 	var links []replSnapLink
-	var walk func(absDir, relPrefix string) error
-	walk = func(absDir, relPrefix string) error {
+	for len(stack) > 0 {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		pattern, err := windows.UTF16PtrFromString(winLongPath(strings.TrimRight(absDir, `\`)) + `\*`)
+		frame := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		pattern, err := windows.UTF16PtrFromString(winLongPath(strings.TrimRight(frame.abs, `\`)) + `\*`)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var data windows.Win32finddata
-		handle, err := windows.FindFirstFile(pattern, &data)
+		handle, err := winFindFirstFast(pattern, &data)
 		if err != nil {
-			if err == windows.ERROR_FILE_NOT_FOUND || err == windows.ERROR_NO_MORE_FILES || err == windows.ERROR_ACCESS_DENIED {
-				return nil
+			if err == windows.ERROR_FILE_NOT_FOUND || err == windows.ERROR_NO_MORE_FILES || err == windows.ERROR_ACCESS_DENIED || err == windows.ERROR_PATH_NOT_FOUND {
+				continue
 			}
-			return err
+			return nil, err
 		}
-		defer windows.FindClose(handle)
+		var subdirs []scanFrame
+		var scanErr error
 		for {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				scanErr = ctx.Err()
+				break
 			}
 			name := windows.UTF16ToString(data.FileName[:])
 			if name != "." && name != ".." {
 				rel := name
-				if relPrefix != "" {
-					rel = relPrefix + `\` + name
+				if frame.rel != "" {
+					rel = frame.rel + `\` + name
 				}
 				if !replSkipLinkScanDir(rel) {
-					full := strings.TrimRight(absDir, `\`) + `\` + name
+					full := strings.TrimRight(frame.abs, `\`) + `\` + name
 					isDir := (data.FileAttributes & windows.FILE_ATTRIBUTE_DIRECTORY) != 0
 					isReparse := (data.FileAttributes & windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
 					if isReparse {
@@ -69,23 +111,25 @@ func replScanSnapLinks(ctx context.Context, root string) ([]replSnapLink, error)
 								links = append(links, link)
 							}
 						}
-					} else if isDir {
-						if err := walk(full, rel); err != nil {
-							return err
-						}
+					} else if isDir && frame.depth < replSnapLinksMaxDepth {
+						subdirs = append(subdirs, scanFrame{abs: full, rel: rel, depth: frame.depth + 1})
 					}
 				}
 			}
 			if err := windows.FindNextFile(handle, &data); err != nil {
-				if err == windows.ERROR_NO_MORE_FILES || err == windows.ERROR_ACCESS_DENIED {
-					return nil
+				if err != windows.ERROR_NO_MORE_FILES && err != windows.ERROR_ACCESS_DENIED {
+					scanErr = err
 				}
-				return err
+				break
 			}
 		}
-	}
-	if err := walk(root, ""); err != nil {
-		return nil, err
+		_ = windows.FindClose(handle)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		for i := len(subdirs) - 1; i >= 0; i-- {
+			stack = append(stack, subdirs[i])
+		}
 	}
 	return links, nil
 }
