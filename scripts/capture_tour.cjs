@@ -28,7 +28,16 @@ function serve(){return new Promise(res=>{const types={'.html':'text/html','.js'
 
 // ---------- helpers used by the recipes ----------
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function tool(p,id){const disc=['server','environment','hosts','others','directory'];await p.keyboard.press(disc.includes(id)?'Alt+1':'Alt+5');if(id==='server'||id==='others'){await p.locator('#discoveryNav [data-tool="server"]').click();await p.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();}else if(id==='servers'||id==='plans'){await p.locator('#migrationNav [data-tool="servers"]').click();await p.locator('.tool-pane.active [data-plans-mode="'+id+'"]').click();}else{await p.locator('[data-tool="'+id+'"]').click();}await sleep(900);}
+async function tool(p,id){
+ const disc=['server','environment','hosts','others','directory','collection'];
+ if(id==='compare'){await p.keyboard.press('Alt+3');await p.locator('#repSubtabs [data-rep-view="compare"]').click();await sleep(900);return;}
+ await p.keyboard.press(disc.includes(id)?'Alt+1':'Alt+2');
+ if(id==='server'||id==='others'||id==='collection'){await p.locator('#discoveryNav [data-tool="server"]').click();await p.locator('.tool-pane.active [data-srv-mode="'+id+'"]').click();}
+ else if(id==='servers'||id==='plans'){await p.locator('#migrationNav [data-tool="servers"]').click();await p.locator('.tool-pane.active [data-plans-mode="'+id+'"]').click();}
+ else if(id==='shares'||id==='files'){await p.evaluate(()=>{var d=document.getElementById('migMoreTools');if(d&&!d.open){d.open=true;}});await p.locator('#migrationNav [data-tool="shares"]').click();await p.locator('.tool-pane.active [data-fs-mode="'+id+'"]').click();}
+ else{if(!disc.includes(id)){await p.evaluate(t=>{var d=document.getElementById('migMoreTools');if(d&&!d.open&&d.querySelector('[data-tool="'+t+'"]')){d.open=true;}},id);}await p.locator('[data-tool="'+id+'"]').click();}
+ await sleep(900);
+}
 async function tab(p,n){await p.keyboard.press('Alt+'+n);await sleep(700);}
 async function click(p,sel){await p.locator(sel).first().click();await sleep(700);}
 async function openVm(p,id){await p.locator('#vmInvTree li[data-inv-id="vm:'+id+'"] > .vm-inv-row').click();await sleep(700);}
@@ -57,9 +66,9 @@ function appScreen(){
 const R={};
 R['this-server']={go:async p=>{await tool(p,'server');}};
 R['server-report']={doc:'demo/report.html',screen:'Server report (HTML, also Word and text)',go:async p=>{}};
-R['restore-package']={go:async p=>{await tab(p,4);await quiet(p);await click(p,'#restoreUseLatest');await sleep(2500);
+R['restore-package']={go:async p=>{await tool(p,'restore');await quiet(p);await click(p,'#restoreUseLatest');await sleep(2500);
  for(const t of ['IIS sites, bindings and app pools','Website files with their permissions','File shares and permissions']){await p.locator('#restoreCats label').filter({hasText:t}).locator('input').first().check();await sleep(400);}}};
-R['restore-live']={go:async p=>{await tab(p,4);await quiet(p);await click(p,'#restoreFromLive');await p.fill('#rlOld','web01.example.com');await click(p,'#rlLook');await sleep(4500);
+R['restore-live']={go:async p=>{await tool(p,'restore');await quiet(p);await click(p,'#restoreFromLive');await p.fill('#rlOld','web01.example.com');await click(p,'#rlLook');await sleep(4500);
  for(const t of ['IIS sites, bindings and app pools','Website files with their permissions','Certificates with private keys']){await p.locator('#restoreCats label').filter({hasText:t}).locator('input').first().check();await sleep(400);}}};
 R['vmware-host']={go:async p=>{await tool(p,'environment');await openTree(p,'esx01.example.com');}};
 R['vmware-vm']={go:async p=>{await tool(p,'environment');await openTree(p,'APP01');}};
@@ -88,8 +97,8 @@ R['replicate']={go:async p=>{await tool(p,'replicate');await sleep(300);}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};
-R['shares']={go:async p=>{await quiet(p);await tool(p,'shares');await p.fill('#migrateSource','FS-OLD-07');await click(p,'#migrateConnect');await sleep(3500);await click(p,'#migrateCheck');await sleep(4500);await scrollTo(p,'#migrateStepChoose',true);}};
-R['settings-production']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpSettings');await sleep(800);await scrollTo(p,'#pgSettings',true);}};
+R['shares']={go:async p=>{await quiet(p);await tool(p,'shares');await p.fill('#migrateSource','FS-OLD-07');await click(p,'#migrateConnect');await sleep(3500);await click(p,'#migrateCheck');await sleep(4500);if(await p.locator('#migrateSteps [data-migrate-step="1"]').count()){await click(p,'#migrateSteps [data-migrate-step="1"]');}await scrollTo(p,'#migrateStepChoose',true);}};
+R['settings-production']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpSettings');await sleep(400);if(await p.locator('[data-set-tab="production"]').count()){await click(p,'[data-set-tab="production"]');}await sleep(400);await scrollTo(p,'#pgSettings',true);}};
 R['console']={go:async p=>{await tool(p,'plans');const rows=p.locator('#mpRows tr[data-dp-id]');for(let i=0,n=await rows.count();i<n;i++){const b=p.locator('#mpPane .dp-tasks .dp-task[data-label^="New VM console"]');if(await b.count()){await b.first().click();break;}await rows.nth(i).locator('td').nth(1).click();await sleep(300);}await sleep(3000);},settle:400};
 R['about']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpAbout');await sleep(800);}};
 
@@ -101,7 +110,8 @@ async function capture(names,check){
  const list=names.length?wanted.filter(w=>names.includes(w.shot.name)):wanted;
  const missing=list.filter(w=>!R[w.shot.name]);if(missing.length){throw new Error('No recipe for '+missing.map(w=>w.shot.name).join(', '));}
  const server=await serve(),base='http://127.0.0.1:'+server.address().port+'/';
- const browser=await chromium.launch();const problems=[];
+ const exe=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+ const browser=await chromium.launch(exe?{executablePath:exe}:{});const problems=[];
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
  for(const w of list){
