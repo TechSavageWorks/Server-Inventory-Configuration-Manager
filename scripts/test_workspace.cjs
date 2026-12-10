@@ -4658,6 +4658,32 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(f.planCalls.some(c=>c.body.action==='checkOldVM'),'Check again reads it again');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A cut-over Proxmox VM shows its old VM renamed MIGRATED-DO-NOT-POWER-ON',async()=>{const f=await fixture(browser);try{
+  f.plans.plans=[{id:'p9',name:'Proxmox wave',server:'pve1.example.com',paused:false,settings:{disconnectSource:true},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[
+   {id:'100',name:'APP01',wave:1,state:'done',seeded:true,failures:0,hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',cutOver:'2026-12-09T03:30:00Z',
+    oldVM:{checked:'2026-12-09T04:00:00Z',name:'MIGRATED-DO-NOT-POWER-ON-APP01',powerState:'poweredOff',pending:false,lines:[{text:'The old VM is powered off and called MIGRATED-DO-NOT-POWER-ON-APP01.'},{text:'Its network adapters are set to not connect.'}]}}]}];
+  await vmwareConnected(f);f.state.vmware.fixups=[];
+  Object.assign(f.vm.inventory,{server:'pve1.example.com',serverType:'Proxmox VE'});
+  Object.assign(f.vm.inventory.vms[0],{id:'100',name:'MIGRATED-DO-NOT-POWER-ON-APP01',source:'proxmox',host:'pve1',powerState:'poweredOff'});
+  f.state.vmware.inventorySerial=2;
+  await goTool(f,'environment');
+  await f.page.waitForFunction(()=>/MIGRATED-DO-NOT-POWER-ON-APP01/.test((document.querySelector('#vmTableBody')||{}).textContent||''));
+  await openVm(f,'100');
+  await f.page.locator('#vmObjActions #vmPlanRowButton').waitFor({timeout:10000});
+  await f.page.locator('#vmObjActions #vmPlanRowButton').click();
+  await f.page.waitForSelector('#mpPane [data-ac-step="oldvm"]');
+  const row=f.page.locator('#mpPane');
+  assert.equal(await row.locator('[data-ac-step="oldvm"]').getAttribute('data-ac-state'),'ok');
+  const text=await row.locator('[data-ac-step="oldvm"]').textContent();
+  assert(text.includes('called MIGRATED-DO-NOT-POWER-ON-APP01')&&text.includes('set to not connect'),text);
+  await row.locator('details.ac-details > summary').click();
+  const checkBtn=row.locator('[data-mp-oldcheck="100"]');
+  assert((await checkBtn.getAttribute('title')).includes('Proxmox VE'),'tooltip names Proxmox VE');
+  await checkBtn.click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='checkOldVM');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='checkOldVM'&&c.body.id==='p9'&&c.body.vmIds[0]==='100'),'Check old VM runs against the Proxmox plan');
+  assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Move VMs selection: select-all takes only the VMs shown, hidden selected VMs are counted and named, and VMs already moved are flagged and left out',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p0',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:1,failed:0},vms:[{id:'vm-web02',name:'WEB02',wave:1,state:'done',seeded:true,failures:0}]}];
   await vmwareConnected(f);

@@ -11207,19 +11207,19 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     var v=vmwareState()||{},t=v.target||{},made=t.created&&t.created[vm.id];
     if(made&&made.vm&&made.vm.id){box.appendChild(consoleButton({platform:made.platform,id:made.vm.id,name:made.vm.name||vm.name,host:''},'Console on '+cnPlatformName(made.platform)));}
     if(v.move&&v.move.vm===vm.name&&v.move.hyperVId){box.appendChild(consoleButton({platform:'hyperv',id:v.move.hyperVId,name:vm.name,host:v.move.host||''},'Console of the new VM'));}
-    // A VMware VM a migration plan cut over (renamed MIGRATED) opens the
+    // A migrated VM a migration plan cut over (renamed MIGRATED) opens the
     // console of the Hyper-V VM it became, on the node that runs it now
     // (the console asks the cluster, rule 160), and its plan row.
     var moved=vmNewVMOf(vm);
     if(moved){var nb=consoleButton({platform:'hyperv',id:moved.v.hyperVId,name:moved.v.name,host:moved.host},'Open new VM console');nb.id='vmNewConsoleButton';nb.setAttribute('data-va','console-new');box.appendChild(nb);
       var pr=vmActionButton('Show in Migration plans','Open '+moved.v.name+'\u2019s row in migration plan \u201c'+moved.plan.name+'\u201d',function(){mpOpenRow(moved.plan.id,moved.v.id);});pr.id='vmPlanRowButton';pr.setAttribute('data-va','open-plans');box.appendChild(pr);}
-    else if(!mpState&&!vmNewVMAsked&&/^MIGRATED - DO NOT POWER ON - /.test(vm.name||'')){vmNewVMAsked=true;request('GET','/api/plans',null,function(err,data){if(!err&&data&&!mpState){mpState=data;}if(vmSelectedVM===vm.id){renderVmDrawer(true,false);}});}
+    else if(!mpState&&!vmNewVMAsked&&/^MIGRATED(?: - DO NOT POWER ON - |-DO-NOT-POWER-ON-)/.test(vm.name||'')){vmNewVMAsked=true;request('GET','/api/plans',null,function(err,data){if(!err&&data&&!mpState){mpState=data;}if(vmSelectedVM===vm.id){renderVmDrawer(true,false);}});}
   }
   var vmNewVMAsked=false;
-  // The plan VM a VMware VM was cut over to: by its ID in a plan of this
+  // The plan VM a VM was cut over to: by its ID in a plan of this
   // server, else by the name it had before it was renamed MIGRATED.
   function vmNewVMOf(vm){
-    var plans=vmArr(mpState&&mpState.plans),server=String((vmInventory&&vmInventory.server)||'').toLowerCase(),base=String(vm.name||'').replace(/^MIGRATED - DO NOT POWER ON - /,'').toLowerCase(),best=null;
+    var plans=vmArr(mpState&&mpState.plans),server=String((vmInventory&&vmInventory.server)||'').toLowerCase(),base=String(vm.name||'').replace(/^MIGRATED(?: - DO NOT POWER ON - |-DO-NOT-POWER-ON-)/,'').toLowerCase(),best=null;
     plans.forEach(function(pl){vmArr(pl.vms).forEach(function(v){if(!v.hyperVId||v.rolledBack){return;}
       var same=v.id===vm.id&&(!server||!pl.server||String(pl.server).toLowerCase()===server),byName=!same&&base!==String(vm.name||'').toLowerCase()&&String(v.name||'').toLowerCase()===base;
       if(!same&&!byName){return;}var set=pl.settings||{},cand={plan:pl,v:v,host:v.startedOn||set.node||set.remoteHost||''};if(!best||same){best=cand;}});});
@@ -21588,17 +21588,29 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(f.state==='warning'){it.state='warn';it.text='Finished; '+check+' step'+(check===1?'':'s')+' to check.';it.action=acAct('Show the steps','data-ac-steps',c.name,function(){c.openDetails(true);},'Opens Details at the fix-up\'s steps');return it;}
     it.state=f.state==='failed'?'fail':'todo';it.text=acFirst(f.message)||'Not fixed up.';it.action=next(f.state==='failed'?'Fix up again':'Fix up now');return it;
   }
+  function acOldWhere(inv,plan,o){
+    var src=(inv&&inv.source)||'';
+    if(!src&&plan&&vmInventory&&String(vmInventory.server||'').toLowerCase()===String(plan.server||'').toLowerCase()){
+      var st=String(vmInventory.serverType||'').toLowerCase();
+      if(st==='proxmox ve'){src='proxmox';}else if(st==='kvm host'){src='kvm';}else if(st==='nutanix ahv'){src='nutanix';}else if(st==='scale hypercore'){src='hypercore';}
+    }
+    if(src==='proxmox'){return 'Proxmox VE';}
+    if(src==='kvm'){return 'the KVM host';}
+    if(o&&(/MIGRATED-DO-NOT-POWER-ON-/.test(o.name||'')||vmArr(o.lines).some(function(l){return /MIGRATED-DO-NOT-POWER-ON-|Proxmox VE/.test(l.text);}))){return 'Proxmox VE';}
+    if(o&&vmArr(o.lines).some(function(l){return /the KVM host/.test(l.text);})){return 'the KVM host';}
+    return 'vCenter';
+  }
   function acOldItem(c){
-    var it={key:'oldvm',label:'Old VM retired'},o=c.pv&&c.pv.oldVM;
-    if(o){var warn=vmArr(o.lines).filter(function(l){return l.warn;}),check=acAct('Check the old VM again','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from vCenter again; changes nothing');check.busy='Reading vCenter…';
-      if(o.powerState==='poweredOn'){it.state='fail';it.text='The old VM is powered on again. Turn it off in vCenter so the two never run together.';it.action=check;return it;}
-      if(o.fix){it.state='warn';it.text=warn.length?warn[0].text:'Not finished yet.';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({title:o.fix+'?',text:['Changes the powered-off old VMware VM of '+c.name+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:o.fix},function(){acPlanPost(c,{action:'oldvm'});});},'Does what this plan chose for the old VM: its network adapters set to not connect and the MIGRATED - DO NOT POWER ON name, with records saved first so Roll back puts them back');return it;}
+    var it={key:'oldvm',label:'Old VM retired'},o=c.pv&&c.pv.oldVM,ow=c.oldWhere||acOldWhere(null,null,o),vc=ow==='vCenter',onWhere=vc?'in vCenter':'on '+ow,migLabel=ow==='Proxmox VE'?'MIGRATED-DO-NOT-POWER-ON':'MIGRATED - DO NOT POWER ON';
+    if(o){var warn=vmArr(o.lines).filter(function(l){return l.warn;}),check=acAct('Check the old VM again','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+' again; changes nothing');check.busy='Reading '+ow+'\u2026';
+      if(o.powerState==='poweredOn'){it.state='fail';it.text='The old VM is powered on again. Turn it off '+onWhere+' so the two never run together.';it.action=check;return it;}
+      if(o.fix){it.state='warn';it.text=warn.length?warn[0].text:'Not finished yet.';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({title:o.fix+'?',text:['Changes the powered-off old '+(vc?'VMware VM':'VM '+onWhere)+' of '+c.name+' as this plan chose: its network adapters are set to not connect and it is renamed '+migLabel+'. Records are saved first, so Roll back puts them back.'],button:o.fix},function(){acPlanPost(c,{action:'oldvm'});});},'Does what this plan chose for the old VM: its network adapters set to not connect and the '+migLabel+' name, with records saved first so Roll back puts them back');return it;}
       if(warn.length){it.state='warn';it.text=warn[0].text;it.action=check;return it;}
       it.state='ok';it.text=vmArr(o.lines).length?o.lines.map(function(l){return l.text;}).join(' '):'It is off.';return it;}
     var s=c.fx&&vmArr(c.fx.steps).filter(function(x){return x.step==='Old VM';})[0];
-    if(s){if(s.status==='warning'&&(c.fx.state==='done'||c.fx.state==='warning')){it.state='warn';it.text=acFirst(s.message);it.action=acAct('Rename the old VM','data-vm-fixup-rename',c.name,function(){vmPost('/api/vmware/guest-auto/rename-source',{vm:c.name},null);},'Renames the old VM MIGRATED - DO NOT POWER ON and adds a note. It must be powered off. Roll back renames it back.');return it;}
+    if(s){if(s.status==='warning'&&(c.fx.state==='done'||c.fx.state==='warning')){it.state='warn';it.text=acFirst(s.message);it.action=acAct('Rename the old VM','data-vm-fixup-rename',c.name,function(){vmPost('/api/vmware/guest-auto/rename-source',{vm:c.name},null);},'Renames the old VM '+migLabel+' and adds a note. It must be powered off. Roll back renames it back.');return it;}
       it.state=s.status==='failed'?'fail':(s.status==='warning'?'warn':'ok');it.text=acFirst(s.message);return it;}
-    if(c.planId&&c.vmware){it.state='todo';it.text='Not checked in vCenter yet.';it.action=acAct('Check the old VM','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from vCenter; changes nothing');it.action.busy='Reading vCenter…';return it;}
+    if(c.planId&&c.vmware){it.state='todo';it.text='Not checked '+onWhere+' yet.';it.action=acAct('Check the old VM','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+'; changes nothing');it.action.busy='Reading '+ow+'\u2026';return it;}
     return null;
   }
   function acHAItem(c){
@@ -21766,8 +21778,8 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     if(!ul.querySelector('[data-vm-fixup-mark]')&&(!c.fx||(c.fx.state!=='done'&&c.fx.state!=='running'&&c.fx.state!=='waiting'&&c.fx.state!=='warning'))){more.appendChild(fxMarkButton(c.name,c.hyperVId,c.host||''));}
     fixSec.appendChild(more);
     if(vmArr(c.pv&&c.pv.roles).length||rcStatusOf(c.name)){rcDetails(sec('Role checks'),c);}
-    var o=c.pv&&c.pv.oldVM;if(o||(c.planId&&c.vmware)){var os=sec('Old VM');if(o){vmArr(o.lines).forEach(function(l){os.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});}
-      var oca=acAct('Check the old VM again','data-mp-oldcheck',c.vmId,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from vCenter again; changes nothing'+(o?' (checked '+(mpTime(o.checked)||'never')+')':''));oca.busy='Reading vCenter…';var oc=acButton(oca,false);var or=el('div','mp-row-actions');or.appendChild(oc);os.appendChild(or);}
+    var o=c.pv&&c.pv.oldVM,ow=c.oldWhere||acOldWhere(null,null,o);if(o||(c.planId&&c.vmware)){var os=sec('Old VM');if(o){vmArr(o.lines).forEach(function(l){os.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});}
+      var oca=acAct('Check the old VM again','data-mp-oldcheck',c.vmId,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+' again; changes nothing'+(o?' (checked '+(mpTime(o.checked)||'never')+')':''));oca.busy='Reading '+ow+'\u2026';var oc=acButton(oca,false);var or=el('div','mp-row-actions');or.appendChild(oc);os.appendChild(or);}
     if(c.cluster&&c.planId){var hs=sec('Failover cluster'),hh=c.pv&&c.pv.ha;if(hh&&hh.message){hs.appendChild(el('div','vm-note',hh.message));}if(hh&&hh.detail){detailFold(hs,hh.detail,'acha:'+c.key);}
       var hr=el('div','mp-row-actions');hr.appendChild(acButton(acAct('Check the cluster again','data-mp-hacheck',c.vmId,function(){acPlanPost(c,{action:'checkHA'});},'Reads the failover cluster for '+c.name+'\'s role; changes nothing'+(hh&&hh.at?' (checked '+mpTime(hh.at)+')':'')),false));hs.appendChild(hr);}
     var cs=sec('Copy');if(c.pv&&c.pv.verify){var vb=mpVerifyBox(c.pv);cs.appendChild(vb);}else if(c.moveList){cs.appendChild(c.moveList);}else{cs.appendChild(el('div','vm-note','The cutover copied the last changes with the source shut down and read every disk back against its record before the VM was created.'));}
@@ -21785,7 +21797,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function mpDoneCell(td,v){
     var p=mpPlanOfVM(v)||{},st=p.settings||{},inv=vmInventory&&vmArr(vmInventory.vms).filter(function(x){return x.id===v.id;})[0];
     var tr=planTrack(v,p);var nx=tr.querySelector('.vm-track-next');if(nx){nx.remove();}td.appendChild(tr);
-    td.appendChild(acPanel({name:v.name,key:'mp:'+v.id,hyperVId:v.hyperVId,host:acHostOf(v.notes)||st.node||(v.ha&&v.ha.owner)||'',planId:p.id,vmId:v.id,pv:v,cluster:!!st.cluster,fixOff:st.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:!(inv&&inv.source==='hyperv'),notes:v.notes,error:v.error,
+    td.appendChild(acPanel({name:v.name,key:'mp:'+v.id,hyperVId:v.hyperVId,host:acHostOf(v.notes)||st.node||(v.ha&&v.ha.owner)||'',planId:p.id,vmId:v.id,pv:v,cluster:!!st.cluster,fixOff:st.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:!(inv&&(inv.source==='hyperv'||inv.source==='nutanix'||inv.source==='hypercore')),oldWhere:acOldWhere(inv,p,v.oldVM),notes:v.notes,error:v.error,
       refresh:function(){if(typeof mpLoad==='function'){mpLoad();}},extra:function(row){mpConsoleButtons(row,v);}}));
     if(mpDiagOffered(v)&&p.id){td.appendChild(mpDiagBox(v,p.id,function(){if(typeof mpLoad==='function'){mpLoad();}}));}
     return td;
@@ -21800,7 +21812,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
     // The step strip, the Usable copy pill, the row's quick actions and its
     // consoles stay (Tasks lists them); the messages give way to the checklist.
     st.textContent='';var acts=keep.filter(function(n){return n.classList.contains('dp-actions');});keep.forEach(function(n){if(acts.indexOf(n)<0){st.appendChild(n);}});
-    st.appendChild(acPanel({name:r.name,key:'as:'+r.key,hyperVId:pv?pv.hyperVId:'',host:pv?(acHostOf(pv.notes)||s.node||''):'',planId:p?p.id:'',vmId:pv?pv.id:'',pv:pv,cluster:!!s.cluster,fixOff:s.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:r.kind==='plan',notes:pv?pv.notes:[],
+    st.appendChild(acPanel({name:r.name,key:'as:'+r.key,hyperVId:pv?pv.hyperVId:'',host:pv?(acHostOf(pv.notes)||s.node||''):'',planId:p?p.id:'',vmId:pv?pv.id:'',pv:pv,cluster:!!s.cluster,fixOff:s.fixUp===false,cutovers:(mpState||{}).cutovers,vmware:r.kind==='plan',oldWhere:acOldWhere(null,p,pv&&pv.oldVM),notes:pv?pv.notes:[],
       refresh:function(){asLoad();if(typeof mpLoad==='function'&&mpState){mpLoad();}},extra:function(row){row.appendChild(rbOnlySlot(r.name));}}));
     if(pv&&p&&mpDiagOffered(pv)){st.appendChild(mpDiagBox(pv,p.id,function(){if(typeof mpLoad==='function'){mpLoad();}asLoad();}));}
     acts.forEach(function(n){st.appendChild(n);});
@@ -21810,7 +21822,7 @@ sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-butt
   function acMoveSlot(section,vm,last,list){
     if(!acMoveCut(vm,last)){vmFixupStatus(section,vm.name);section.appendChild(rbSlot(vm.name));section.appendChild(vmLogButton(vm.name));return;}
     var cr=last.hyperV&&last.hyperV.clusterResult;
-    section.appendChild(acPanel({name:vm.name,key:'mv:'+vm.id,hyperVId:last.hyperVId,host:last.node||'',cluster:!!cr,clusterResult:cr||undefined,disks:last.round?vmArr(last.round.disks):[],moveList:list,notes:[],vmware:vmIsVMwareVM(vm),
+    section.appendChild(acPanel({name:vm.name,key:'mv:'+vm.id,hyperVId:last.hyperVId,host:last.node||'',cluster:!!cr,clusterResult:cr||undefined,disks:last.round?vmArr(last.round.disks):[],moveList:list,notes:[],vmware:vmIsVMwareVM(vm)||(vm&&(vm.source==='proxmox'||vm.source==='kvm')),oldWhere:acOldWhere(vm),
       extra:function(row){row.appendChild(vmLogButton(vm.name));row.appendChild(rbOnlySlot(vm.name));}}));
   }
   // Consoles of a plan VM: the source while it runs, the new Hyper-V VM and a test VM.
