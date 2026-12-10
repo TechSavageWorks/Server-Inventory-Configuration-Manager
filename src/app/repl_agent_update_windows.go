@@ -13,6 +13,12 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 	rows, _ := console.Rows()
 	// Read before a.mu: the drive copies keep their own lock.
 	heldAgent, heldUser, heldPassword, heldSource := a.vsHeldInfo()
+	vsBusy := map[string]bool{}
+	for _, r := range rows {
+		if a.vsRunningForAgent(r.ID, replAgentHost(r.Address), replAgentComputer(r)) {
+			vsBusy[r.ID] = true
+		}
+	}
 	a.mu.Lock()
 	if a.repl.pushing || a.closing {
 		a.mu.Unlock()
@@ -87,7 +93,7 @@ func (a *application) replAutoUpdateAgents(console *replConsole) {
 		a.mu.Unlock()
 		return
 	}
-	if _, waiting := a.repl.update.Waiting[row.ID]; waiting {
+	if _, waiting := a.repl.update.Waiting[row.ID]; waiting || vsBusy[row.ID] {
 		a.mu.Unlock()
 		return
 	}
@@ -213,15 +219,32 @@ func (a *application) replRunPushOpt(mode, id, host, user, password string, port
 	go func() {
 		defer a.endCriticalOperation()
 		defer cancel()
-		err := a.replPushOneMode(ctx, mode, host, user, password, port, a.replLog)
-		if err == nil && user != "" && password != "" {
+		saveCreds := func() {
+			if user == "" || password == "" {
+				return
+			}
 			store := a.vcRememberStore()
-			if typed && remember && store.SetEnabled(true) == nil {
-				a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+			if typed && remember {
+				if serr := store.SetEnabled(true); serr != nil {
+					a.replLog(host + ": Remember sign-ins could not be enabled: " + serr.Error())
+				}
 			}
 			if store.Enabled() {
-				replRememberPushAccount(store, host, user, password, os.Getenv("COMPUTERNAME"), time.Now())
+				if replRememberPushAccount(store, host, user, password, os.Getenv("COMPUTERNAME"), time.Now()) {
+					if typed && remember {
+						a.replLog("Remember sign-ins is on, so the password typed for " + user + " is kept encrypted for this Windows account and an update never asks for it again.")
+					}
+				} else if typed && remember {
+					if !vsDomainAccount(user, host, os.Getenv("COMPUTERNAME")) {
+						a.replLog(host + ": " + user + " was not remembered because only domain accounts (DOMAIN\\user or user@domain.tld) are saved for remote pushes.")
+					} else {
+						a.replLog(host + ": the remembered sign-in for " + user + " could not be saved to Settings\\vcenter-signins.json.")
+					}
+				}
 			}
+		}
+		err := a.replPushOneModeAuth(ctx, mode, host, user, password, port, a.replLog, saveCreds)
+		if err == nil && user != "" && password != "" {
 			if typed && a.vsOfferAgentPassword(host, id, agentComputer, user, password) {
 				a.replLog(host + ": the drive copies use " + user + " too, so they have its password now.")
 			}
