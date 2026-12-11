@@ -5089,6 +5089,39 @@ dialog.drawer-dialog.drive-insp-dialog {
   color: #52647c;
 }
 .drive-insp-diag-extra:empty { display: none; }
+.drive-insp-verify {
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  background: #ffffff;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.drive-insp-vrow {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.drive-insp-vlabel {
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 600;
+  color: #52647c;
+}
+.drive-insp-vval {
+  font-size: max(11.5px, calc(12.5 * var(--fz)));
+  line-height: 1.4;
+  color: #101828;
+  font-variant-numeric: tabular-nums;
+}
+.drive-insp-vnote {
+  margin: 2px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid #e4e8ef;
+  font-size: max(11px, calc(12 * var(--fz)));
+  line-height: 1.45;
+  color: #52647c;
+}
 .drive-insp-sec {
   display: flex;
   flex-direction: column;
@@ -7777,6 +7810,12 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       <div class="drive-insp-diag-title" id="rpDriveDiagTitle"></div>
       <p class="drive-insp-diag-text" id="rpDriveDiagText"></p>
       <div class="drive-insp-diag-extra hidden" id="rpDriveDiagExtra"></div>
+    </section>
+    <section class="drive-insp-sec hidden" id="rpDriveVerifySec">
+      <div class="drive-insp-sec-head">
+        <span class="drive-insp-sec-title">Copy verification</span>
+      </div>
+      <div class="drive-insp-verify" id="rpDriveVerifyBox"></div>
     </section>
     <section class="drive-insp-sec hidden" id="rpDriveErrSec">
       <div class="drive-insp-sec-head">
@@ -20008,6 +20047,21 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var jobs=vmArr(a.live&&a.live.jobs);if(pl.job!==jobId&&jobs.length!==1){return null;}
     return pl;
   }
+  function vsPairHasCleanCopy(p){
+    return !!(p&&(rpTime(p.lastOk)||p.finalOk));
+  }
+  function vsPairExpectedBytes(p){
+    if(!p){return 0;}
+    var sb=Number(p.sourceBytes)||0;
+    return sb>0?sb:(Number(p.usedBytes)||0);
+  }
+  function vsSnapPct(sn){
+    if(!sn||!(Number(sn.files)>0)){return 0;}
+    var f=Math.max(1,Number(sn.file)||1),n=Number(sn.files);
+    var fs=Number(sn.fileSize)||0,fd=Number(sn.fileDone)||0;
+    var frac=fs>0?Math.min(1,Math.max(0,fd)/fs):0;
+    return Math.max(0,Math.min(99,Math.round(((f-1+frac)/n)*100)));
+  }
   function rpPlanDriveSummary(pl,st){
     st=st||{};
     var pairs=pl?vmArr(pl.pairs).filter(function(p){return !!p.dest;}):[];
@@ -20015,7 +20069,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(!pairs.length){return out;}
     var allClean=true,oldestMs=Infinity;
     pairs.forEach(function(p){
-      var u=Number(p.usedBytes)||0,there=Math.min(Number(p.destUsed)||0,u||Infinity);
+      var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
+      var there=expected>0?Math.min(destUsed,expected):destUsed;
+      var sbSynced=Number(p.syncedBytes)||0;
       var live=p.state==='running'||(p.state!=='failed'&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
       var files=driveParseFiles(p),failNum=Math.max(Number(p.failed)||0,files.length);
       var ek=driveFileErrorKind(files);
@@ -20025,9 +20081,15 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       var isInUsePending=!live&&!isHardFailed&&failNum>0;
       var cleanDone=!!p.finalOk||(p.state==='done'&&!isHardFailed&&!isInUsePending);
       var okAt=rpTime(p.lastOk)||(cleanDone?rpTime(p.lastPass):'');
-      var hasClean=cleanDone||(live&&!!rpTime(p.lastOk)&&failNum===0&&!p.snapMissed);
-      out.used+=u;
-      out.copied+=(cleanDone&&!live&&u>0&&there===0)?u:there;
+      var hasClean=cleanDone||((live||p.state==='waiting')&&vsPairHasCleanCopy(p)&&failNum===0&&!p.snapMissed&&!p.full);
+      out.used+=expected;
+      if(hasClean&&!isHardFailed&&!isInUsePending){
+        out.copied+=(sbSynced>0?sbSynced:expected);
+      }else if(cleanDone&&!live&&expected>0&&there===0){
+        out.copied+=expected;
+      }else{
+        out.copied+=there;
+      }
       if(live){out.runningCount++;out.rate+=Number(p.rate)||0;}
       else if(p.state==='waiting'&&!p.full){out.waitingCount++;}
       if(isHardFailed){
@@ -20440,9 +20502,28 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   // builds sort before their release; unknown versions are never older.
   function rpVerParts(v){var m=String(v||'').match(/^(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?/);return m?[+m[1],+m[2],+m[3],m[4]?+m[4]:1e9]:null;}
   function rpOlder(v){var a=rpVerParts(v),b=rpVerParts((latestState&&latestState.appVersion)||'');if(!a||!b){return false;}for(var i=0;i<4;i++){if(a[i]!==b[i]){return a[i]<b[i];}}return false;}
-  // rpUpdateButton updates an older Windows agent through the ordinary
-  // install (rule 123), which keeps its port, key and jobs.
-  function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
+  function rpCanDirectUpdate(a){
+    if(!a){return false;}
+    var live=a.live||{};
+    if(/linux/i.test(String(live.platform||'')+' '+String(a.os||''))){return false;}
+    return !!(a.directUpdate||live.directUpdate);
+  }
+  function rpDirectUpdateFor(agentId,host){
+    if(agentId){
+      var byIdAgent=rpAgent(agentId);
+      if(byIdAgent){return rpCanDirectUpdate(byIdAgent);}
+    }
+    if(!host){return false;}
+    var h=String(host).replace(/:\d+$/,'');
+    return rpAgents().some(function(a){
+      var ad=String(a.address||'').replace(/:\d+$/,'');
+      return (rpSameName(ad,h)||rpSameName(a.name||'',h)||rpSameName((a.live&&a.live.computer)||'',h))&&rpCanDirectUpdate(a);
+    });
+  }
+  // rpUpdateButton updates an older Windows agent directly over its paired
+  // connection when supported (3.5.54+), or through the ordinary install
+  // (rule 123), keeping its port, key and jobs.
+  function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');var direct=rpCanDirectUpdate(a);if(direct){b.setAttribute('data-rp-direct','1');}b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+(direct?' over its paired connection (no Windows password needed)':'')+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
   function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   function rpRepairButton(a){var live=a.live||{},found=rpFoundFor(a),addr=String(a.address||''),pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',addr.replace(/:\d+$/,''));pb.setAttribute('data-port',(addr.match(/:(\d+)$/)||[])[1]||'');pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));return pb;}
   function rpFoundFor(a){var h=String(a.address||'').replace(/:\d+$/,'').toLowerCase(),t=String(a.thumbprint||'').toLowerCase();return rpFound.filter(function(f){var fh=String(f.host||'').toLowerCase();return (t&&String(f.thumbprint||'').toLowerCase()===t)||(h&&(fh===h||fh.split('.')[0]===h.split('.')[0]));})[0]||null;}
@@ -20456,6 +20537,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var host=b.getAttribute('data-host'),port=b.getAttribute('data-port'),os=b.getAttribute('data-os')==='linux'?'linux':'windows';if(!host){return;}
     var mode=b.hasAttribute('data-rp-update')?'update':'pair',agentId=b.getAttribute('data-rp-repair')||'';
     if(os!=='linux'){
+      if(mode==='update'&&(b.hasAttribute('data-rp-direct')||rpDirectUpdateFor(agentId,host))){
+        rpPairPushDirect(host,port,agentId);return;
+      }
       var held=rpHeldFor(host);
       if(held){rpPairPushHeld(host,port,held,mode,agentId);return;}
       var du=rpDriveAccountFor(host)||rpDriveUserFor(host)||rpLastDomainAccount(host);
@@ -20520,6 +20604,20 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     vmSetStatus('rpPushStatus',msg,false);notice(msg,false);
     if(rpState){rpState.pushing=true;if(agentId){rpState.agentUpdates=rpState.agentUpdates||{};rpState.agentUpdates.running=agentId;}}
     renderRp();
+  }
+  function rpPairPushDirect(host,port,agentId){
+    var startMsg='Updating the agent on '+host+' over its paired connection\u2026';
+    vmSetStatus('rpPushStatus',startMsg,false);
+    rpPost('/api/repl/push',rpPairBody(host,port,'','',false,false),'rpPushStatus',function(err,data){
+      if(err){
+        if(/no longer held|not hold|password|credentials|account|direct update/i.test(String(err))){
+          var du=rpDriveAccountFor(host)||rpDriveUserFor(host)||rpLastDomainAccount(host);
+          rpPairOpen(host,port,du,'update',agentId);return;
+        }
+        notice(String(err),true);return;
+      }
+      rpMarkPushStarted(host,'update',agentId,'',data&&data.deferred,'');
+    });
   }
   function rpPairPushHeld(host,port,user,mode,agentId){
     mode=mode||'pair';
@@ -20926,7 +21024,11 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(fErr){
         fLine=(fHard?'Failed':'Files in use')+(fs.firstError?': '+fs.firstError:'')+(fs.runningCount>0?' ('+vmPlural(fs.runningCount,'other drive')+' copying, '+fs.pct+'%)':'');
       }else if(fRun){
-        fLine=(!fs.seeded?'Initial copy: ':'Copying drives: ')+fs.pct+'%, '+formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'');
+        if(fs.seeded){
+          fLine=(fs.rate>=1024?'Syncing changes: ':'Checking changes: ')+formatBytesShort(fs.copied)+' verified'+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'');
+        }else{
+          fLine='Initial copy: '+fs.pct+'%, '+formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'');
+        }
       }else if(fs.seeded){
         fLine='All '+vmPlural(fs.count,'drive')+' copied. Ready to cut over.';
       }else{
@@ -20934,8 +21036,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       }
       if(short){
         var fCell=el('div','dp-cell');fBar.classList.add('rp-bar-thin');fCell.appendChild(fBar);
-        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':'Copying drives'):(fs.seeded?'Ready to cut over':'Waiting for the first copy'));
-        var fKeep=[];if(fRun){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used));}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}}
+        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fs.seeded?'Ready to cut over':'Waiting for the first copy'));
+        var fKeep=[];if(fRun){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}}
         fCell.appendChild(el('span','rp-progress-text',fWord));fCell.appendChild(dpPct(fKeep));td.appendChild(fCell);td.title=fLine;return td;
       }
       td.appendChild(fBar);td.appendChild(el('div','rp-progress-text',fLine));
@@ -21130,17 +21232,42 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     return '';
   }
   function drivePairMetrics(p,agentErr){
-    var s=vsStateText(p),used=Number(p.usedBytes)||0,destUsed=Math.min(Number(p.destUsed)||0,used||Infinity);
-    var live=s.cls==='run';
-    var copied=live?destUsed:((p.state==='done'||p.finalOk)?used:(destUsed>0?destUsed:(Number(p.bytes)>0?Math.min(Number(p.bytes),used||Infinity):0)));
-    var pct=s.pct!==undefined?Math.floor(s.pct):((p.state==='done'||p.finalOk)?100:(used>0&&copied>0?Math.min(99,Math.round(100*copied/used)):0));
+    var s=vsStateText(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
+    var destUsed=Number(p.destUsed)||0,destShown=expected>0?Math.min(destUsed,expected):destUsed;
+    var live=s.cls==='run',isDelta=vsPairHasCleanCopy(p);
+    var srcBytes=Number(p.sourceBytes)||0,sbSynced=Number(p.syncedBytes)||0,sfSynced=Number(p.syncedFiles)||0;
     var files=driveParseFiles(p),waitingCount=Number(p.failed)||files.length;
     var errKind=driveFileErrorKind(files),hasErr32=errKind.hasInUse;
+    var rate=Number(p.rate)||0;
+    var verifiedBytes=sbSynced>0?sbSynced:(srcBytes>0&&!waitingCount?srcBytes:(destShown>0?destShown:expected));
+    var copied;
+    if(live&&p.state!=='waiting'){
+      copied=isDelta?verifiedBytes:destShown;
+    }else if(p.state==='done'||p.finalOk){
+      if(sbSynced>0||srcBytes>0){copied=sbSynced>0?sbSynced:(waitingCount>0?destShown:srcBytes);}
+      else{copied=used;}
+    }else if(isDelta&&!waitingCount){
+      copied=verifiedBytes;
+    }else{
+      copied=destShown>0?destShown:(Number(p.bytes)>0?Math.min(Number(p.bytes),expected||Infinity):0);
+    }
+    var pct;
+    if(s.pct!==undefined){
+      pct=Math.floor(s.pct);
+    }else if(p.state==='done'||p.finalOk){
+      pct=(waitingCount>0&&expected>0&&sbSynced>0)?Math.min(99,Math.round(100*sbSynced/expected)):100;
+    }else if(isDelta&&p.state==='waiting'&&!waitingCount){
+      pct=100;
+    }else{
+      pct=expected>0&&copied>0?Math.min(99,Math.round(100*copied/expected)):0;
+    }
+    var isSnap=!!(p.state==='running'&&p.snapNow&&Number(p.snapNow.files)>0);
     var badgeTone='muted',badgeText=p.dest?'Not copied yet':'Pick destination';
     if(live){
       badgeTone='active';
-      if(p.state==='running'&&p.snapNow&&Number(p.snapNow.files)>0){badgeText='Shadow copy '+pct+'%';}
+      if(isSnap){badgeText='Shadow copy '+pct+'%';}
       else if(p.state==='waiting'){badgeText='Copies soon';}
+      else if(isDelta){badgeText=(p.step==='final copy'?'Final copy':(rate>0?'Syncing changes':'Checking changes'))+(waitingCount>0?' \u00b7 '+formatCount(waitingCount)+(errKind.allInUse?' in use':' skipped'):'');}
       else{badgeText=(p.step==='final copy'?'Final copy ':'Copying ')+pct+'%'+(waitingCount>0?' \u00b7 '+formatCount(waitingCount)+(errKind.allInUse?' in use':' skipped'):'');}
     }else if(p.state==='failed'){
       badgeTone='danger';
@@ -21158,9 +21285,28 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       }else if(p.snapMissed){badgeTone='warning';badgeText='Shadow copy pending';}
       else{badgeTone='good';badgeText='In sync';}
     }
-    var metricText=s.detail||(used>0?(formatBytesShort(copied)+' of '+formatBytesShort(used)+' copied'):(Number(p.bytes)>0?(formatBytesShort(p.bytes)+' copied'):(p.dest?'Waiting for first copy':'Destination not chosen')));
+    var excludedBytes=(srcBytes>0&&used>srcBytes+1073741824)?(used-srcBytes):0;
+    var metricText=s.detail||'';
+    if(!metricText){
+      if(p.state==='done'||p.finalOk){
+        if(sbSynced>0||srcBytes>0){
+          var vb=sbSynced>0?sbSynced:srcBytes;
+          var vf=sfSynced>0?sfSynced:(waitingCount===0?(Number(p.files)||0):0);
+          metricText=formatBytesShort(vb)+' synced'+(vf>0?' ('+formatCount(vf)+' files verified)':'');
+        }else if(used>0){
+          metricText=formatBytesShort(copied)+' of '+formatBytesShort(used)+' copied';
+        }else{
+          metricText=Number(p.bytes)>0?(formatBytesShort(p.bytes)+' copied'):'In sync';
+        }
+      }else if(expected>0){
+        metricText=formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied';
+      }else{
+        metricText=Number(p.bytes)>0?(formatBytesShort(p.bytes)+' copied'):(p.dest?'Waiting for first copy':'Destination not chosen');
+      }
+    }
     var name=p.letter+':'+(p.label?' '+p.label:'');
-    var where='Goes to '+(p.dest||'not chosen yet')+(used?' \u00b7 '+bhGB(used)+' used':'');
+    var where='Goes to '+(p.dest||'not chosen yet')+(srcBytes>0?(' \u00b7 '+formatBytesShort(srcBytes)+' files'+(excludedBytes>0?' ('+formatBytesShort(excludedBytes)+' excluded)':'')):(used?' \u00b7 '+bhGB(used)+' used':''));
+    var whereTitle=excludedBytes>0?('Goes to '+(p.dest||'not chosen yet')+' \u00b7 '+formatBytesShort(srcBytes)+' of copyable files ('+formatBytesShort(excludedBytes)+' excluded system, shadow-copy, or recycle space on '+formatBytesShort(used)+' source drive)'):where;
     var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
     var techError=driveTechError(p,agentErr);
     var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||!!(p.note&&!/^(Copied\.|The agent answers again)/.test(p.note))||!!p.restored||waitingCount>0;
@@ -21168,10 +21314,10 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
     else if(hasIssue){cueText='Details \u25b8';cueCls='cue-warn';}
     else if(badgeTone!=='good'){cueText='Details \u25b8';cueCls='cue-muted';}
-    var swSuffix=waitingCount>0?(p.state==='failed'||errKind.hasNonInUse?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(pct+'%'):badgeText)));
+    var swSuffix=waitingCount>0?(p.state==='failed'||errKind.hasNonInUse?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(isDelta&&!isSnap?badgeText:(pct+'%')):badgeText)));
     return {
       key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,
-      name:name,how:'Files',where:where,pct:pct,metricText:metricText,lastText:lastText,
+      name:name,how:'Files',where:where,whereTitle:whereTitle,pct:pct,metricText:metricText,lastText:lastText,
       badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
       switchLabel:name+' \u00b7 '+swSuffix,waitingCount:waitingCount,files:files,
       hasErr32:hasErr32,errKind:errKind,techError:techError,running:!!(p.state==='running'||live),
@@ -21248,7 +21394,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     id.appendChild(el('span','rp-card-how',item.how));head.appendChild(id);
     var badge=el('span','rp-card-badge tone-'+item.badgeTone,item.badgeText);badge.title=item.badgeText;head.appendChild(badge);
     top.appendChild(head);
-    var w=el('p','rp-card-where',item.where);w.title=item.where;top.appendChild(w);
+    var w=el('p','rp-card-where',item.where);w.title=item.whereTitle||item.where;top.appendChild(w);
     var barRow=el('div','rp-card-bar'),bar=el('div','dp-bar tone-'+item.badgeTone),fill=el('span','');
     fill.style.width=Math.max(0,Math.min(100,item.pct||0))+'%';bar.appendChild(fill);
     bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(Math.max(0,Math.min(100,item.pct||0))));
@@ -21369,10 +21515,15 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
         };
       }
       if(item.badgeTone==='active'){
-        return {tone:'',title:'Copying '+item.name,text:item.metricText||'Copying drive files to this computer.'};
+        var actTitle='Copying '+item.name;
+        if(p.state==='running'&&p.snapNow&&Number(p.snapNow.files)>0){actTitle='Shadow copy running on '+item.name;}
+        else if(vsPairHasCleanCopy(p)){actTitle=(Number(p.rate)>0?'Syncing changes on ':'Checking changes on ')+item.name;}
+        return {tone:'',title:actTitle,text:item.metricText||'Copying drive files to this computer.'};
       }
       if(item.badgeTone==='good'){
-        return {tone:'good',title:item.name+' is in sync and healthy',text:p.note||'Every file matches '+srv+' as of the latest copy.'};
+        var vfCount=Number(p.syncedFiles)||Number(p.files)||0,vfBytes=Number(p.syncedBytes)||Number(p.sourceBytes)||0;
+        var goodText=p.note||(vfCount>0&&vfBytes>0?(formatCount(vfCount)+' files ('+formatBytesShort(vfBytes)+') match '+srv+' as of the latest copy.'):('Every file matches '+srv+' as of the latest copy.'));
+        return {tone:'good',title:item.name+' is in sync and healthy',text:goodText};
       }
       return {tone:'',title:item.name+' is waiting for its first copy',text:p.note||(p.dest?'Ready to copy files to '+p.dest+'.':'Pick a destination volume in the job settings first.')};
     }
@@ -21387,6 +21538,49 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       return {tone:'good',title:'Disk '+d.source+' is healthy and up to date',text:'All replicated blocks are current as of the latest recovery point.'};
     }
     return {tone:'',title:'Disk '+d.source+' waiting to start',text:'The first round has not copied blocks for this disk yet.'};
+  }
+  function renderDriveInspectorVerify(item){
+    var sec=byId('rpDriveVerifySec'),box=byId('rpDriveVerifyBox');
+    if(!sec||!box){return;}
+    box.textContent='';
+    if(!item||item.kind!=='file'){sec.classList.add('hidden');return;}
+    var p=item.raw||{};
+    var totalFiles=Number(p.files)||0,srcBytes=Number(p.sourceBytes)||0;
+    var syncedFiles=Number(p.syncedFiles)||0,syncedBytes=Number(p.syncedBytes)||0;
+    var copiedFiles=Number(p.copied)||0,copiedBytes=Number(p.bytes)||0;
+    var skippedFiles=Number(p.skippedFiles)||0,skippedBytes=Number(p.skippedBytes)||0;
+    var snapFiles=vmArr(p.snapFiles),snapBytes=Number(p.snapBytes)||0;
+    var usedBytes=Number(p.usedBytes)||0,destUsed=Number(p.destUsed)||0;
+    var hasPass=!!(rpTime(p.lastPass)||rpTime(p.lastOk)||p.finalOk);
+    var addRow=function(label,val){
+      var r=el('div','drive-insp-vrow');
+      r.appendChild(el('span','drive-insp-vlabel',label));
+      r.appendChild(el('span','drive-insp-vval',val));
+      box.appendChild(r);
+    };
+    if(totalFiles>0||srcBytes>0){
+      var srcText=totalFiles>0&&srcBytes>0?(formatCount(totalFiles)+' '+(totalFiles===1?'file':'files')+' ('+formatBytesShort(srcBytes)+')'):(totalFiles>0?(formatCount(totalFiles)+' '+(totalFiles===1?'file':'files')):formatBytesShort(srcBytes));
+      addRow('Copyable files on source',srcText);
+    }
+    if(syncedFiles>0||syncedBytes>0||(hasPass&&(totalFiles>0||srcBytes>0)&&destUsed>0)){
+      var vParts=[];
+      if(syncedFiles>0&&totalFiles>0){vParts.push(formatCount(syncedFiles)+' of '+formatCount(totalFiles)+' files'+(syncedBytes>0?' ('+formatBytesShort(syncedBytes)+')':''));}
+      else if(syncedFiles>0){vParts.push(formatCount(syncedFiles)+' '+(syncedFiles===1?'file':'files')+(syncedBytes>0?' ('+formatBytesShort(syncedBytes)+')':''));}
+      else if(syncedBytes>0){vParts.push(formatBytesShort(syncedBytes));}
+      if(destUsed>0){vParts.push(formatBytesShort(destUsed)+' used on drive');}
+      if(vParts.length){addRow('Verified on this computer',vParts.join(', '));}
+    }
+    if(hasPass&&(copiedFiles>0||copiedBytes>0||skippedFiles>0||skippedBytes>0||snapFiles.length>0||snapBytes>0)){
+      var lp=[formatCount(copiedFiles)+' '+(copiedFiles===1?'file':'files')+' changed'+(copiedBytes>0?' ('+formatBytesShort(copiedBytes)+')':'')];
+      if(skippedFiles>0||skippedBytes>0){lp.push(formatCount(skippedFiles)+' already up to date');}
+      if(snapFiles.length>0||snapBytes>0){lp.push(formatCount(snapFiles.length)+' open '+(snapFiles.length===1?'file':'files')+' from shadow copy'+(snapBytes>0?' ('+formatBytesShort(snapBytes)+')':''));}
+      addRow('Last pass',lp.join(', '));
+    }
+    if(srcBytes>0&&usedBytes>srcBytes+1073741824){
+      var diff=usedBytes-srcBytes;
+      box.appendChild(el('p','drive-insp-vnote','Source drive uses '+formatBytesShort(usedBytes)+' total; '+formatBytesShort(diff)+' is excluded system, shadow-copy, or recycle data that is not copied.'));
+    }
+    sec.classList.toggle('hidden',!box.childNodes.length);
   }
   // Which service usually holds a waiting file open, from its path alone.
   var DRIVE_HOLDER_OTHER='Other open files';
@@ -21485,6 +21679,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(item.raw.forward){extra.appendChild(rpForwardLine('Next receiver',item.raw.forward));}
     }
     extra.classList.toggle('hidden',!extra.childNodes.length);
+    renderDriveInspectorVerify(item);
     var errSec=byId('rpDriveErrSec'),errBox=byId('rpDriveErrBox');
     errSec.classList.toggle('hidden',!item.techError);
     if(item.techError){
@@ -21625,7 +21820,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(fs){
       if(fs.state==='error'){
         msgText=fs.failedCount>0?('One or more drives failed to copy.'+(fs.runningCount>0?' Another drive is still copying.':'')):'Some files held open on the old server could not be copied yet.';
-      }else if(fs.state==='syncing'){msgText='Copying drives as files on this computer.';}
+      }else if(fs.state==='syncing'){msgText=fs.seeded?(fs.rate>=1024?'Syncing changed files on this computer.':'Checking drives for changes on this computer.'):'Copying drives as files on this computer.';}
       else if(fs.seeded){msgText='Every drive finished its first copy.';}
       else{msgText='Waiting for the drives to copy as files.';}
     }else{msgText=stall||st.message||'';}
@@ -21891,7 +22086,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(kind==='rp'){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var st=j.status||{},spec=j.spec||{},running=st.state==='syncing'||st.state==='cutting-over';
       vmArr(st.disks).forEach(function(d){var k='rp|'+spec.id+'|'+d.source,sent=running?bwRate(k,d.sent)*8:0,read=running?bwRate(k+'|read',d.read)*8:0;
         rows.push([d.source+' to '+(d.target||'the receiver'),sent,!sent&&read>0?'Comparing '+bwBits(read)+', only changes travel':'']);});
-      var pl=rpLivePlan();if(pl){vmArr(pl.pairs).forEach(function(p){var r=Number(p.rate)||0,busy=p.state==='running'||(r>0&&/copying/i.test(vsStateText(p).text||''));rows.push([p.letter+': files to '+(p.dest||'this computer'),busy?r*8:0]);});}return rows;}
+      var pl=rpLivePlan();if(pl){vmArr(pl.pairs).forEach(function(p){var r=Number(p.rate)||0,busy=p.state==='running'||(r>0&&vsStateText(p).cls==='run');rows.push([p.letter+': files to '+(p.dest||'this computer'),busy?r*8:0]);});}return rows;}
     if(kind==='as'){if(!asState){return null;}vmArr(asState.rows).forEach(function(r){if(r.phase==='verify'){return;}var bps=Number(r.bytesPerSecond)||(r.bytesRead?bwRate('as|'+r.key,r.bytesRead):0);if(bps>0){rows.push([r.name+(r.planName?' ('+r.planName+')':''),bps*8]);}});return rows;}
     if(kind==='mp'){if(!mpState){return null;}vmArr(mpState.plans).forEach(function(p){if(!mpIsAll()&&p.id!==mpSelected){return;}vmArr(p.vms).forEach(function(v){var l=v.live,bps=l&&l.phase!=='verify'&&Number(l.bytesPerSecond)||0;if(bps>0){rows.push([v.name+(mpIsAll()?' ('+p.name+')':''),bps*8]);}});});return rows;}
     return null;}
@@ -22193,6 +22388,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var b=e.target.closest('[data-rp-pair]');if(!b||b.disabled){return;}
     var host=b.getAttribute('data-rp-pair'),port=b.getAttribute('data-port');if(!host){return;}
     var os=b.getAttribute('data-os')==='linux'?'linux':'windows';
+    if(os!=='linux'&&b.hasAttribute('data-rp-update')&&rpDirectUpdateFor('',host)){
+      rpPairPushDirect(host,port,'');return;
+    }
     if(byId('rpPlatform').value!==os){byId('rpPlatform').value=os;syncRpPlatform();}
     if(port){byId('rpPort').value=port;}
     byId('rpHosts').value=host;
@@ -22573,15 +22771,44 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   byId('ivCopy').addEventListener('click',function(){copyText(byId('ivDialog')._ivText||'',function(ok){vmSetStatus('ivStatus',ok===false?'Could not copy. Select the text and press Ctrl+C.':'Copied.',ok===false);});});
   function vsStateText(p){
     var live=p.state==='running'||(p.state!=='failed'&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
-    if(live){var used=Number(p.usedBytes)||0,there=Math.min(Number(p.destUsed)||0,used||Infinity),pct=used>0?Math.min(100,Math.round(100*there/used)):0,rate=Number(p.rate)||0;
-      var bits=[formatBytesShort(there)+' of '+formatBytesShort(used)+' copied'];if(rate>0){bits.push(formatBytesShort(rate)+'/s');var left=used>there?(used-there)/rate:0;if(left>0){bits.push(xferDuration(left)+' left');}}else{bits.push('measuring speed');}
+    if(live){
+      var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
+      var there=expected>0?Math.min(destUsed,expected):destUsed,rate=Number(p.rate)||0;
+      var isDelta=vsPairHasCleanCopy(p);
       var sn=p.state==='running'&&p.snapNow;
-      if(sn&&Number(sn.files)>0){var secs=(Date.now()-Date.parse(sn.startedAt||''))/1000,sent=Number(sn.sent)||0,sr=secs>5?sent/secs:0;
-        var sb=['file '+Math.max(1,Number(sn.file)||1)+' of '+sn.files+(sn.name?' ('+String(sn.name).split('\\').pop()+')':''),formatBytesShort(sent)+' read so far'];
-        if(sr>=1024){sb.push(formatBytesShort(sr)+'/s');}else{sb.push('measuring speed');}
-        sb.push(formatBytesShort(there)+' of '+formatBytesShort(used)+' on this computer');
-        return {cls:'run',text:'Copying '+sn.files+' file(s) in use from a shadow copy',pct:pct,detail:sb.join(', '),title:'The old server holds these files open (often SQL Server databases), so they are read from a shadow copy there. The first time reads them whole; later copies send only the parts that changed.'};}
-      return {cls:'run',text:(p.state==='running'?(p.step==='final copy'?'Final copy':'Copying'):'Copying')+' '+pct+'%',pct:pct,detail:bits.join(', ')};}
+      if(sn&&Number(sn.files)>0){
+        var spct=vsSnapPct(sn);
+        var secs=(Date.now()-Date.parse(sn.startedAt||''))/1000,sent=Number(sn.sent)||0,sr=secs>5?sent/secs:0;
+        var fDone=Number(sn.fileDone)||0,fSize=Number(sn.fileSize)||0;
+        var sb=['file '+Math.max(1,Number(sn.file)||1)+' of '+sn.files+(sn.name?' ('+String(sn.name).split('\\').pop()+')':'')];
+        if(fSize>0){sb.push(formatBytesShort(fDone)+' of '+formatBytesShort(fSize));}
+        else{sb.push(formatBytesShort(sent)+' read so far');}
+        if(sr>=1024){sb.push(formatBytesShort(sr)+'/s');}
+        else{sb.push('checking file');}
+        if(destUsed>0){sb.push(formatBytesShort(destUsed)+' on this computer');}
+        return {cls:'run',text:'Shadow copy '+spct+'%',pct:spct,detail:sb.join(', '),title:'The old server holds these files open (often SQL Server databases), so they are read from a shadow copy there. The first time reads them whole; later copies send only the parts that changed.'};
+      }
+      if(isDelta){
+        var failNum=Number(p.failed)||vmArr(p.failedFiles).length;
+        var sbSynced=Number(p.syncedBytes)||0,verifiedFiles=Number(p.syncedFiles)||0;
+        var verifiedBytes=sbSynced>0?sbSynced:(destUsed>0?destUsed:expected);
+        var dpct=(failNum>0&&expected>0)?Math.max(0,Math.min(99,Math.round(100*(sbSynced>0?sbSynced:there)/expected))):100;
+        var actionText=p.step==='final copy'?'Final copy':(rate>0?'Syncing changes':'Checking changes');
+        var dhead=(verifiedBytes>0?formatBytesShort(verifiedBytes)+' verified':'Verified')+(verifiedFiles>0?' ('+formatCount(verifiedFiles)+' files)':'');
+        var dtail=rate>0?('Syncing changes at '+formatBytesShort(rate)+'/s'):(p.step==='final copy'?'Running final copy':'Checking for changes');
+        return {cls:'run',text:actionText,pct:dpct,detail:dhead+' \u00b7 '+dtail};
+      }
+      var pct=expected>0?Math.min(99,Math.round(100*there/expected)):0;
+      var bits=[formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'];
+      if(rate>0){
+        bits.push(formatBytesShort(rate)+'/s');
+        var left=expected>there?(expected-there)/rate:0;
+        if(left>0){bits.push(xferDuration(left)+' left');}
+      }else{
+        bits.push(destUsed>0?'scanning files':'checking drive');
+      }
+      return {cls:'run',text:(p.state==='running'?(p.step==='final copy'?'Final copy':'Copying'):'Copying')+' '+pct+'%',pct:pct,detail:bits.join(', ')};
+    }
     if(p.state==='failed'){return {cls:'fail',text:'Failed'+(p.error?': '+p.error:'')};}
     if(p.state==='waiting'&&p.full){return {cls:'warn',text:'Waiting: the drive is almost full',title:p.note||''};}
     if(p.state==='waiting'){return {cls:'run',text:'Copies again in a moment'};}

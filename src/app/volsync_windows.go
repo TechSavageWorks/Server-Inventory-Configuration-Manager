@@ -766,7 +766,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
 						a.vsSetPair(p.Letter, func(q *vsPair) {
-							q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, StartedAt: started}
+							q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
 						})
 					})
 				}
@@ -855,9 +855,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		now := time.Now().UTC()
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		q.LastPass, q.LastFinal = now, final
-		if summary.Found {
-			q.Files, q.Copied, q.Bytes = summary.Files[0], summary.Files[1], summary.Bytes[1]
-		}
+		vsApplyPassCounts(q, summary, snap, outcome)
 		q.State = outcome.State
 		q.Error = outcome.Error
 		q.Note = outcome.Note
@@ -1109,11 +1107,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			}
 		}
 		if !strings.EqualFold(pair.Dest, input.Dest) {
-			pair.Dest, pair.State, pair.FinalOK, pair.RootACL, pair.Error = input.Dest, "", false, false, ""
-			pair.LastPass, pair.LastOK, pair.FinalAt = time.Time{}, time.Time{}, time.Time{}
-			pair.Failed, pair.FailedFiles, pair.FailedDetails, pair.SnapError = 0, nil, nil, ""
-			pair.SnapMissed, pair.SnapMissDown, pair.SnapFiles = false, false, nil
-			pair.Restored, pair.Compare = false, nil
+			vsResetPairProgress(pair, input.Dest)
 			for _, d := range dests {
 				if input.Dest != "" && strings.EqualFold(d.Path, input.Dest) && d.HasFiles {
 					pair.Restored = true
@@ -1337,10 +1331,7 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 	}
 	dest := strings.TrimRight(result.Path, `\`) + `\`
 	a.vsSetPair(pair.Letter, func(q *vsPair) {
-		q.Dest, q.State, q.FinalOK, q.RootACL, q.Error = dest, "", false, false, ""
-		q.LastPass, q.LastOK, q.FinalAt = time.Time{}, time.Time{}, time.Time{}
-		q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
-		q.SnapMissed, q.SnapMissDown, q.SnapFiles = false, false, nil
+		vsResetPairProgress(q, dest)
 	})
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": dest})
 }

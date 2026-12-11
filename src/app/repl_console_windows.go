@@ -707,7 +707,7 @@ func (a *application) handleReplPush(response http.ResponseWriter, request *http
 		rows, _ = console.Rows()
 		for _, host := range hosts {
 			if row, ok := replAgentForHost(request.Context(), rows, host, replLookupHost); ok {
-				canDirect := row.Live.Reachable && row.Live.DirectUpdate && replAgentOlder(row.Live.Version, appVersion) && !strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux")
+				canDirect := replAgentSupportsDirectUpdate(row) && replAgentOlder(row.Live.Version, appVersion)
 				hostMeta[host] = replHostMeta{id: row.ID, computer: replAgentComputer(row), directUpdate: canDirect}
 			}
 		}

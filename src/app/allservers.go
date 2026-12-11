@@ -312,6 +312,11 @@ type asDriveSummary struct {
 	issueCount       int
 	fullCount        int
 	snapMissedCount  int
+	snapRunningCount int
+	snapRunningFile  int
+	snapRunningFiles int
+	snapRunningName  string
+	finalRunning     bool
 	failedFilesTotal int64
 	seeded           bool
 	oldestPass       time.Time
@@ -394,7 +399,10 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 			continue
 		}
 		out.count++
-		u := p.UsedBytes
+		u := p.SourceBytes
+		if u <= 0 {
+			u = p.UsedBytes
+		}
 		if u < 0 {
 			u = 0
 		}
@@ -423,9 +431,17 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 			okAt = p.LastPass
 		}
 		hasClean := cleanDone || (live && !p.LastOK.IsZero() && failNum == 0 && !p.SnapMissed)
+		hasVerified := !isHardFailed && !isInUsePending && (cleanDone || !p.LastOK.IsZero())
 		out.used += u
-		if cleanDone && !live && u > 0 && there == 0 {
-			out.copied += u
+		if hasVerified {
+			verified := p.SyncedBytes
+			if verified <= 0 {
+				verified = u
+			}
+			if u > 0 && verified > u {
+				verified = u
+			}
+			out.copied += verified
 		} else {
 			out.copied += there
 		}
@@ -439,6 +455,17 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 			out.runningCount++
 			if p.Rate > 0 {
 				out.rate += p.Rate
+			}
+			if p.Step == "final copy" {
+				out.finalRunning = true
+			}
+			if p.SnapNow != nil && p.SnapNow.Files > 0 {
+				out.snapRunningCount++
+				if out.snapRunningName == "" && p.SnapNow.Name != "" {
+					out.snapRunningFile = p.SnapNow.File
+					out.snapRunningFiles = p.SnapNow.Files
+					out.snapRunningName = p.SnapNow.Name
+				}
 			}
 		} else if p.State == "waiting" && !p.Full {
 			out.waitingCount++
@@ -498,6 +525,26 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 		out.pct = 100
 	}
 	return out
+}
+
+func asDriveSyncingReason(vs asDriveSummary) string {
+	switch {
+	case vs.snapRunningCount > 0:
+		if vs.snapRunningCount == 1 && vs.snapRunningFile > 0 && vs.snapRunningFiles > 0 && vs.snapRunningName != "" {
+			base := vs.snapRunningName
+			if idx := strings.LastIndexAny(base, `\/`); idx >= 0 && idx+1 < len(base) {
+				base = base[idx+1:]
+			}
+			return fmt.Sprintf("Copying open files from a shadow copy (file %d of %d: %s). A whole copy already exists.", vs.snapRunningFile, vs.snapRunningFiles, base)
+		}
+		return "Copying open files from a shadow copy to bring the copies up to date. A whole copy already exists."
+	case vs.finalRunning:
+		return "Running the final copy of drives as files."
+	case vs.rate > 0:
+		return "Copying changes to keep the drive copies up to date. A whole copy already exists."
+	default:
+		return "Checking drives for changes to keep the copies up to date. A whole copy already exists."
+	}
 }
 
 func asDriveIssueReason(vs asDriveSummary) string {
@@ -627,7 +674,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		if !seeded {
 			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
 		} else {
-			row.State, row.Reason = asSyncing, "Drives are copying changes as files to bring the copies up to date."
+			row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
 			if row.LagSeconds > int64(limit)*60 {
 				row.Overdue = true
 			}
@@ -670,7 +717,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 				}
 			case vs.runningCount > 0 || vs.waitingCount > 0:
 				if row.State == asInSync || row.State == asBehind {
-					row.State, row.Reason = asSyncing, "Drives are copying changes as files to bring the copies up to date."
+					row.State, row.Reason = asSyncing, asDriveSyncingReason(vs)
 					if row.Percent < 0 {
 						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
 					}

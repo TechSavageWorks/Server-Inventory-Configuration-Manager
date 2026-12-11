@@ -678,3 +678,176 @@ func TestVolSyncNormalizeLoadedPlanLastOKSemantics(t *testing.T) {
 		t.Fatalf("H: FinalOK pair should backfill LastOK=%v, got %v", t2, plan.Pairs[5].LastOK)
 	}
 }
+
+func TestVolSyncApplyPassCountsAndReset(t *testing.T) {
+	const (
+		used368 = int64(3687 * (vsGiB / 10))
+		src99   = int64(998 * (vsGiB / 10))
+		skip08  = int64(8 * (vsGiB / 10))
+		snap99  = int64(990 * (vsGiB / 10))
+		snap90  = int64(900 * (vsGiB / 10))
+	)
+	copied20 := make([]string, 20)
+	for i := range copied20 {
+		copied20[i] = "SQL\\db" + string(rune('a'+i)) + ".mdf"
+	}
+
+	// 1. Clean D: field-report pass: 368.7 GiB volume usage, 99.8 GiB copyable,
+	// 14,190 files skipped by robocopy, 20 open SQL files copied from shadow copy.
+	pair := vsPair{Letter: "D", Label: "Data", UsedBytes: used368, Dest: `D:\`, DestUsed: src99}
+	summary := vsRobocopySummary{
+		Found: true,
+		Files: [6]int64{14210, 0, 14190, 0, 20, 0},
+		Bytes: [6]int64{src99, 0, skip08, 0, snap99, 0},
+	}
+	snap := vsSnapResult{Copied: copied20, Bytes: 2 << 30, TotalBytes: snap99}
+	outcome := vsPassResult{State: "done", Failed: 0}
+	vsApplyPassCounts(&pair, summary, snap, outcome)
+	if pair.Files != 14210 || pair.SourceBytes != src99 || pair.SyncedFiles != 14210 || pair.SyncedBytes != src99 ||
+		pair.SkippedFiles != 14190 || pair.SkippedBytes != skip08 || pair.SnapBytes != snap99 {
+		t.Fatalf("clean D: counts = %+v", pair)
+	}
+	if note := vsSnapNote(snap); !strings.Contains(note, "20 locked or restricted file(s)") || !strings.Contains(note, "2.0 GB changed") {
+		t.Fatalf("vsSnapNote should keep changed bytes: %q", note)
+	}
+
+	// 2. Partial pass: 19 of 20 shadow-copy files succeeded, 1 failed.
+	partial := vsPair{Letter: "D", UsedBytes: used368, Dest: `D:\`}
+	snap19 := vsSnapResult{Copied: copied20[:19], Failed: []string{"SQL\\dbt.mdf: read error"}, Bytes: 4 << 20, TotalBytes: snap90}
+	vsApplyPassCounts(&partial, summary, snap19, vsPassResult{State: "failed", Failed: 1})
+	if partial.SourceBytes != src99 || partial.SyncedFiles != 14209 || partial.SyncedBytes != skip08+snap90 || partial.SnapBytes != snap90 {
+		t.Fatalf("partial D: counts = %+v", partial)
+	}
+
+	// 3. Overlap clamping: prevSnap files re-verified after robocopy already skipped them
+	// must never report SyncedFiles > Total - Failed or SyncedBytes > SourceBytes.
+	overlap := vsPair{Letter: "D", UsedBytes: used368, Dest: `D:\`}
+	overlapSum := vsRobocopySummary{
+		Found: true,
+		Files: [6]int64{100, 0, 99, 0, 1, 0},
+		Bytes: [6]int64{100 << 30, 0, 95 << 30, 0, 5 << 30, 0},
+	}
+	overlapSnap := vsSnapResult{Copied: copied20[:5], TotalBytes: 50 << 30}
+	vsApplyPassCounts(&overlap, overlapSum, overlapSnap, vsPassResult{State: "failed", Failed: 1})
+	if overlap.SyncedFiles != 99 || overlap.SyncedBytes != 100<<30 {
+		t.Fatalf("overlap clamp failed: syncedFiles=%d syncedBytes=%d", overlap.SyncedFiles, overlap.SyncedBytes)
+	}
+
+	// 4. Missing summary (canceled mid-pass) preserves prior verified counts.
+	prevPair := pair
+	vsApplyPassCounts(&pair, vsRobocopySummary{Found: false}, vsSnapResult{}, vsPassResult{State: "failed"})
+	if pair.SourceBytes != prevPair.SourceBytes || pair.SyncedFiles != prevPair.SyncedFiles || pair.SyncedBytes != prevPair.SyncedBytes {
+		t.Fatalf("missing summary overwrote prior counts: got %+v want %+v", pair, prevPair)
+	}
+
+	// 5. JSON contract + legacy volsync.json backward compatibility.
+	pair.SnapNow = &vsSnapNow{File: 19, Files: 20, Name: `SQL\P_ROD.mdf`, Sent: 78 << 30, FileDone: 78 << 30, FileSize: 90 << 30}
+	raw, err := json.Marshal(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, key := range []string{`"sourceBytes"`, `"syncedFiles"`, `"syncedBytes"`, `"skippedFiles"`, `"skippedBytes"`, `"snapBytes"`, `"fileDone"`, `"fileSize"`} {
+		if !strings.Contains(text, key) {
+			t.Fatalf("marshaled JSON missing %s: %s", key, text)
+		}
+	}
+	legacyJSON := `{"letter":"D","label":"Data","usedBytes":395888664576,"dest":"D:\\","destUsed":107159437312,"state":"done","files":14210,"copied":0,"bytes":0}`
+	var legacy vsPair
+	if err := json.Unmarshal([]byte(legacyJSON), &legacy); err != nil {
+		t.Fatalf("legacy unmarshal failed: %v", err)
+	}
+	if legacy.Letter != "D" || legacy.SourceBytes != 0 || legacy.SyncedFiles != 0 || legacy.SyncedBytes != 0 {
+		t.Fatalf("unexpected legacy decode: %+v", legacy)
+	}
+
+	// 6. Destination reset clears every verified count and prior pass field cleanly.
+	pair.LastOK = time.Date(2026, 12, 10, 18, 0, 0, 0, time.UTC)
+	pair.FinalOK = true
+	pair.State = "done"
+	vsResetPairProgress(&pair, `E:\`)
+	if pair.Dest != `E:\` || pair.State != "" || !pair.LastOK.IsZero() || pair.FinalOK ||
+		pair.Files != 0 || pair.Copied != 0 || pair.Bytes != 0 ||
+		pair.SourceBytes != 0 || pair.SyncedFiles != 0 || pair.SyncedBytes != 0 ||
+		pair.SkippedFiles != 0 || pair.SkippedBytes != 0 || pair.SnapBytes != 0 || pair.SnapNow != nil {
+		t.Fatalf("vsResetPairProgress left stale fields: %+v", pair)
+	}
+}
+
+func TestVolSyncSnapMissNoteNeverExceedsTotal(t *testing.T) {
+	inUse := make([]string, 117)
+	for i := range inUse {
+		inUse[i] = `SQL\live` + string(rune('a'+(i%26))) + `.mdf`
+	}
+	failed := make([]string, 587)
+	for i := range failed {
+		failed[i] = `SQL\f.mdf: the shadow copy was closed`
+	}
+	copied := make([]string, 13)
+	for i := range copied {
+		copied[i] = `SQL\ok.mdf`
+	}
+	snap := vsSnapResult{Copied: copied, Failed: failed}
+	note := vsSnapMissNote(587, inUse, true, "", snap, false)
+	if !strings.HasPrefix(note, "587 of 600 file(s) in use could not be copied from the shadow copy") {
+		t.Fatalf("unexpected snap miss note: %q", note)
+	}
+	if strings.Contains(note, "587 of 117") {
+		t.Fatalf("snap miss note must never report failed > total: %q", note)
+	}
+
+	// Verify vsJudgePass also updates res.Failed to at least len(snap.Failed).
+	judged := "2026/12/10 20:00:01 ERROR 32 (0x00000020) Copying File \\\\SRV\\D$\\SQL\\livea.mdf\r\nThe process cannot access the file because it is being used by another process.\r\n"
+	out := vsJudgePass(vsPassInput{
+		Letter:    "D",
+		Source:    `\\SRV\D$\`,
+		Dest:      `D:\`,
+		Code:      8,
+		Judged:    judged,
+		InUse:     inUse,
+		SnapTried: true,
+		Snap:      snap,
+		RawFailed: 117,
+	})
+	if out.State != "failed" || out.Failed != 587 || !strings.HasPrefix(out.Error, "587 of 600 file(s) in use") {
+		t.Fatalf("vsJudgePass failed-count/message = %+v", out)
+	}
+}
+
+func TestReplConsoleRowsExposeDirectUpdate(t *testing.T) {
+	c := &replConsole{
+		agents: []*replAgentRecord{
+			{ID: "a1", Name: "WIN-3555", Address: "win1:44390", OS: "windows"},
+			{ID: "a2", Name: "WIN-3554-NOFLAG", Address: "win2:44390", OS: "windows"},
+			{ID: "a3", Name: "WIN-OLD", Address: "win3:44390", OS: "windows"},
+			{ID: "a4", Name: "LIN-3555", Address: "lin1:44390", OS: "linux"},
+			{ID: "a5", Name: "WIN-DOWN", Address: "win4:44390", OS: "windows"},
+		},
+		live: map[string]*replAgentLive{
+			"a1": {Reachable: true, Version: "3.5.55", Platform: "windows", DirectUpdate: true},
+			"a2": {Reachable: true, Version: "3.5.54", Platform: "windows", DirectUpdate: false},
+			"a3": {Reachable: true, Version: "3.5.53", Platform: "windows", DirectUpdate: false},
+			"a4": {Reachable: true, Version: "3.5.55", Platform: "linux", DirectUpdate: true},
+			"a5": {Reachable: false, Version: "3.5.55", Platform: "windows", DirectUpdate: true},
+		},
+	}
+	rows, _ := c.Rows()
+	byName := map[string]replAgentRow{}
+	for _, r := range rows {
+		byName[r.Name] = r
+	}
+	if !byName["WIN-3555"].DirectUpdate || !byName["WIN-3555"].Live.DirectUpdate {
+		t.Fatalf("WIN-3555 should expose directUpdate=true: %+v", byName["WIN-3555"])
+	}
+	if !byName["WIN-3554-NOFLAG"].DirectUpdate || !byName["WIN-3554-NOFLAG"].Live.DirectUpdate {
+		t.Fatalf("WIN-3554-NOFLAG (>=3.5.54) should expose directUpdate=true: %+v", byName["WIN-3554-NOFLAG"])
+	}
+	if byName["WIN-OLD"].DirectUpdate || byName["LIN-3555"].DirectUpdate || byName["WIN-DOWN"].DirectUpdate {
+		t.Fatalf("old, linux, or unreachable agents must not expose directUpdate=true: old=%v lin=%v down=%v",
+			byName["WIN-OLD"].DirectUpdate, byName["LIN-3555"].DirectUpdate, byName["WIN-DOWN"].DirectUpdate)
+	}
+	raw, err := json.Marshal(byName["WIN-3555"])
+	if err != nil || !strings.Contains(string(raw), `"directUpdate":true`) {
+		t.Fatalf("marshaled row missing directUpdate: %s (err=%v)", raw, err)
+	}
+}
