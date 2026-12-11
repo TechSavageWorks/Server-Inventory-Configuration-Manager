@@ -360,11 +360,72 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]interface{}{"lines": lines})
+	case "vss":
+		s.serveAgentVSS(w, request)
+	case "vsscap":
+		s.serveAgentVSSCap(w, request)
 	case "update":
 		s.serveAgentUpdate(w, request)
 	default:
 		vmReceiverError(w, http.StatusNotFound, "not found")
 	}
+}
+
+var errReplAgentNoVSSAudit = errors.New("this replication agent version does not support shadow copy inspection yet")
+
+func (s *replAgentServer) serveAgentVSS(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "GET is required")
+		return
+	}
+	if replAgentVSSAuditFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	report, err := replAgentVSSAuditFn()
+	if err != nil {
+		vmReceiverError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	vmReceiverJSON(w, report)
+}
+
+func (s *replAgentServer) serveAgentVSSCap(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "POST is required")
+		return
+	}
+	if replAgentVSSSetCapFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body struct {
+		Volume      string `json:"volume"`
+		MaxBytes    int64  `json:"maxBytes"`
+		VolumeTotal int64  `json:"volumeTotal"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, 1<<20)).Decode(&body); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, err := vssNormalizeCapBytes(body.MaxBytes, body.VolumeTotal); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := replAgentVSSSetCapFn(body.Volume, body.MaxBytes); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if replAgentVSSAuditFn == nil {
+		vmReceiverJSON(w, map[string]interface{}{"ok": true})
+		return
+	}
+	report, err := replAgentVSSAuditFn()
+	if err != nil {
+		vmReceiverJSON(w, map[string]interface{}{"ok": true})
+		return
+	}
+	vmReceiverJSON(w, map[string]interface{}{"ok": true, "report": report})
 }
 
 // replPinnedClient trusts only the certificate with the given thumbprint.
@@ -527,6 +588,36 @@ func (c *replAgentClient) CheckReceiver(ctx context.Context, link replReceiverLi
 		err = errReplAgentNoReceiverCheck
 	}
 	return answer, err
+}
+
+func (c *replAgentClient) VSSAudit(ctx context.Context) (*vssAuditReport, error) {
+	var answer vssAuditReport
+	err := c.call(ctx, http.MethodGet, "vss", nil, nil, &answer)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil, errReplAgentNoVSSAudit
+		}
+		return nil, err
+	}
+	return &answer, nil
+}
+
+func (c *replAgentClient) VSSSetCap(ctx context.Context, volume string, maxBytes int64) (*vssAuditReport, error) {
+	var answer struct {
+		OK     bool            `json:"ok"`
+		Report *vssAuditReport `json:"report,omitempty"`
+	}
+	err := c.call(ctx, http.MethodPost, "vsscap", nil, map[string]interface{}{
+		"volume":   volume,
+		"maxBytes": maxBytes,
+	}, &answer)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return nil, errReplAgentNoVSSAudit
+		}
+		return nil, err
+	}
+	return answer.Report, nil
 }
 
 func (c *replAgentClient) Log(ctx context.Context, id string) ([]string, error) {
