@@ -130,6 +130,42 @@ async function fixture(browser,old=false){
  const dcFix=dcFixture();
  const sqlFix=sqlFixture();
  const reverse={record:null}; const boothere={record:null,last:null}; const volsync={plan:null,running:false}; const jobDns={};
+ const vss=(()=>{
+  const G=1073741824;
+  return {
+   openUiCalls:0,applyCalls:[],sourceNote:'',targetError:'',computer:'NEWSRV',
+   source:{
+    computer:'PCRODBROCNEW',checkedAt:'2026-12-11T14:00:00Z',
+    volumes:[
+     {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-333344440001}\\',label:'System',fileSystem:'NTFS',totalBytes:500*G,freeBytes:80*G,diffArea:{diffVolume:'C:',usedBytes:2*G,maxBytes:50*G,unbounded:false},shadows:{total:0},sviFeatures:{}},
+     {letter:'D',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',label:'Data',fileSystem:'NTFS',totalBytes:400*G,freeBytes:31*G,diffArea:{diffVolume:'D:',usedBytes:269*G,unbounded:true},shadows:{total:7,previousVersions:5,persistentBackup:2,providers:[{providerId:'{b5946137-7b9f-4925-af80-51abd60b20d5}',providerName:'Microsoft Software Shadow Copy provider 1.0',category:'previous_versions',count:5},{providerId:'{22222222-3333-4444-5555-666677778888}',providerName:'Veeam VSS Provider',category:'persistent_backup',count:2}]},schedule:{taskName:'ShadowCopyVolume{aaaa1111-bbbb-2222-cccc-333344445555}',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1},{kind:'weekly',time:'12:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM, 12:00 PM',rawXml:'<Task><Triggers><CalendarTrigger/></Triggers><Settings><Enabled>true</Enabled></Settings><Actions><Exec><Command>%systemroot%\\system32\\vssadmin.exe</Command><Arguments>Create Shadow /For=\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\</Arguments></Exec></Actions></Task>'},sviFeatures:{dedup:true}}
+    ]
+   },
+   target:{
+    computer:'NEWSRV',checkedAt:'2026-12-11T14:05:00Z',
+    volumes:[
+     {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-999900000001}\\',label:'System',fileSystem:'NTFS',totalBytes:500*G,freeBytes:120*G,diffArea:{diffVolume:'C:',usedBytes:0,maxBytes:50*G,unbounded:false},shadows:{total:0},sviFeatures:{}},
+     {letter:'D',volumeGuid:'\\\\?\\Volume{99991111-bbbb-2222-cccc-333344445555}\\',label:'Data',fileSystem:'NTFS',totalBytes:400*G,freeBytes:300*G,diffArea:{diffVolume:'D:',usedBytes:0,unbounded:true},shadows:{total:0},sviFeatures:{}}
+    ],
+    orphanTasks:[{taskName:'ShadowCopyVolume{11111111-2222-3333-4444-555555555555}',volumeGuid:'\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\',enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM'}]
+   },
+   buildPlan(src,tgt){
+    const tByL={};((tgt&&tgt.volumes)||[]).forEach(v=>{tByL[v.letter]=v;});
+    const vols=((src&&src.volumes)||[]).map(sv=>{
+     const tv=tByL[sv.letter]||null,tot=(tv&&tv.totalBytes)||sv.totalBytes||80*G,free=(tv&&tv.freeBytes)||sv.freeBytes||30*G;
+     const rec=sv.letter==='D',bounded=!!(tv&&tv.diffArea&&!tv.diffArea.unbounded&&tv.diffArea.maxBytes>=320*1048576),schedOk=!!(tv&&tv.schedule&&tv.schedule.enabled);
+     const sug=(sv.diffArea&&!sv.diffArea.unbounded)?sv.diffArea.maxBytes:Math.round(tot*0.1);
+     const ver=tv?(rec?(bounded&&schedOk):bounded):false;
+     const note=tv?(ver?('Capped at '+Math.round(tv.diffArea.maxBytes/G)+' GB'+(schedOk?'; Previous Versions active.':'.')):(rec?'Needs bounded shadow storage limit and Previous Versions schedule.':'Shadow storage is unbounded.')):'Check the target server to verify this drive\'s live settings.';
+     return {letter:sv.letter,volumeGuid:(tv&&tv.volumeGuid)||sv.volumeGuid,totalBytes:tot,freeBytes:free,source:sv,target:tv,recommended:rec||!!(tv&&tv.diffArea&&tv.diffArea.unbounded),reason:rec?'Unbounded shadow storage and active Previous Versions schedule were present on the old drive.':'Matches the source volume\'s 50 GB shadow storage limit.',suggestedCapBytes:sug,suggestedCapPct:10,enableSchedule:rec,scheduleSummary:(sv.schedule&&sv.schedule.summary)||'',verified:ver,verifyNote:note};
+    });
+    const orphans=JSON.parse(JSON.stringify((tgt&&tgt.orphanTasks)||[]));
+    const need=vols.filter(v=>v.recommended&&!v.verified).length,actOrph=orphans.filter(o=>o.enabled).length;
+    const summary=tgt?(need===0&&actOrph===0?'Verified: all 1 recommended drive(s) on the new server have bounded shadow copy storage and active schedules.':need+' drive(s) need bounded shadow storage or schedule binding on the new server'+(actOrph?', and '+actOrph+' old-volume scheduled task(s) can be disabled':'')+'.'):'1 drive(s) had shadow copies or unbounded shadow storage on the old server. Check the target server to verify live settings.';
+    return {relevant:true,summary,volumes:vols,orphanTasks:orphans,reminders:[{kind:'backup',title:'Re-point backup jobs on D:',detail:'Persistent backup snapshots (Veeam VSS Provider) were found on the old server.',drives:['D:']},{kind:'dedup',title:'Data Deduplication on D:',detail:'Data Deduplication was active on the old volume.',drives:['D:']}]};
+   }
+  };
+ })();
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
@@ -519,6 +555,35 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
+   if(action==='vss'){
+    const tgtName=req.method==='GET'?(url.searchParams.get('target')||''):(data.target||'');
+    if(req.method==='POST'&&data.action==='open-ui'){vss.openUiCalls++;send(200,{ok:true});return;}
+    const useTgt=!!tgtName||(req.method==='POST'&&data.action==='apply');
+    if(req.method==='POST'&&data.action==='apply'){
+     if(String(data.confirmText||'').toLowerCase()!==vss.target.computer.toLowerCase()){send(400,{ok:false,error:'Type '+vss.target.computer+' to confirm.'});return;}
+     const caps=[],tasks=[],orphans=[];
+     for(const c of data.setCaps||[]){
+      if(!(c.maxBytes>=320*1048576)){send(400,{ok:false,error:'Windows requires at least 320 MB.'});return;}
+      const tv=vss.target.volumes.find(x=>x.letter===String(c.letter||'').toUpperCase());
+      if(tv){tv.diffArea={diffVolume:tv.letter+':',usedBytes:0,maxBytes:c.maxBytes,unbounded:false};caps.push(tv.letter+':');}
+     }
+     for(const t of data.createTasks||[]){
+      const tv=vss.target.volumes.find(x=>x.letter===String(t.letter||'').toUpperCase());
+      if(tv){tv.schedule={taskName:'ShadowCopyVolume{'+tv.volumeGuid.slice(11,47)+'}',volumeGuid:tv.volumeGuid,enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM'};tasks.push(tv.schedule.taskName);}
+     }
+     for(const o of data.disableOrphans||[]){
+      const ot=vss.target.orphanTasks.find(x=>x.taskName===o);
+      if(ot){ot.enabled=false;orphans.push(o);}
+     }
+     vss.applyCalls.push(data);
+     const tgtOut=JSON.parse(JSON.stringify(vss.target));
+     send(200,{ok:true,source:vss.source,sourceUpdated:vss.source.checkedAt,sourceNote:vss.sourceNote,target:tgtOut,targetError:vss.targetError,plan:vss.buildPlan(vss.source,tgtOut),computer:vss.computer,administrator:true,canOpenWindowsUI:true,result:{computer:vss.target.computer,capsApplied:caps,tasksRegistered:tasks,orphansDisabled:orphans}});
+     return;
+    }
+    const tgtOut=useTgt?JSON.parse(JSON.stringify(vss.target)):null;
+    send(200,{ok:true,source:vss.source,sourceUpdated:vss.source.checkedAt,sourceNote:vss.sourceNote,target:tgtOut,targetError:vss.targetError,plan:vss.buildPlan(vss.source,tgtOut),computer:vss.computer,administrator:true,canOpenWindowsUI:true});
+    return;
+   }
    send(200,{ok:true});return;
   }
   if(url.pathname.startsWith('/api/convert/')){
@@ -709,7 +774,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
- return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+ return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -9634,6 +9699,107 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.setViewportSize({width:1440,height:900});
   await f.page.locator('#statusTheme').click();
   await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Automated source VSS/SVI inspection in Drive Inspector and Post-Cutover Shadow Copies Assistant (#rpVssDialog)',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='typed';
+  const G=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.62',computer:'PCRODBROCNEW',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[]},rpoSeconds:0,status:{state:'idle',rounds:0,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,plan:{source:'PCRODBROCNEW',agent:'ag1',job:'j-files',every:5,pairs:[
+   {letter:'C',label:'System',system:true,usedBytes:80*G,sourceBytes:78*G,dest:'C:\\Moved server\\C\\',state:'done',lastOk:'2026-12-11T14:00:00Z',syncedFiles:12000,syncedBytes:78*G},
+   {letter:'D',label:'Data',usedBytes:369*G,sourceBytes:100*G,dest:'D:\\',state:'done',lastOk:'2026-12-11T14:00:00Z',syncedFiles:14210,syncedBytes:100*G}
+  ]}});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-amount');
+  // Rule 245: .rp-card stays clean without Shadow Copy/SVI prose or tags pushed onto cards.
+  const cardTxt=await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').textContent();
+  assert(!cardTxt.includes('Unbounded cap')&&!cardTxt.includes('Veeam VSS Provider')&&!cardTxt.includes('Data Deduplication'),'drive card must stay uncluttered: '+cardTxt);
+  // Drive Inspector drawer shows automated VSS/SVI findings for D:.
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpDriveVssSec').classList.contains('hidden'));
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveVssBox').textContent.includes('Unbounded limit'));
+  const inspVss=await f.page.locator('#rpDriveVssBox').textContent();
+  for(const want of ['Unbounded limit','269 GB used','5 Previous Versions, 2 backup snapshots','Veeam VSS Provider','Mon\u2013Fri at 07:00, 12:00','Unbounded cap','Previous Versions','Backup snapshots','Data Deduplication']){
+   assert(inspVss.includes(want),'Drive Inspector VSS missing '+want+' in '+inspVss);
+  }
+  const contrastOf=sel=>f.page.evaluate(s=>{
+   const el=document.querySelector(s);if(!el){return 0;}
+   const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c||'');if(!m){return null;}const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+   const lum=c=>{const fn=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*fn(c.r)+0.7152*fn(c.g)+0.0722*fn(c.b);};
+   let layers=[];for(let n=el;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=0.95){break;}}}
+   let base={r:255,g:255,b:255};if(layers.length&&layers[layers.length-1].a<0.95){base=rgb(getComputedStyle(document.body).backgroundColor)||base;}
+   for(let i=layers.length-1;i>=0;i--){const l=layers[i];base={r:l.r*l.a+base.r*(1-l.a),g:l.g*l.a+base.g*(1-l.a),b:l.b*l.a+base.b*(1-l.a)};}
+   const fg=rgb(getComputedStyle(el).color);if(!fg){return 0;}
+   const a=lum(fg),b=lum(base);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+  },sel);
+  assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-v'))>=4.5,'light mode Drive Inspector VSS contrast');
+  assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-tag'))>=4.5,'light mode Drive Inspector VSS tag contrast');
+
+  // Open Post-Cutover Shadow Copies Assistant from Drive Inspector.
+  await f.page.locator('#rpDriveVssSetup').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes .vss-vol[data-vss-vol="D"]'));
+  await f.page.locator('#rpVssTarget').fill('local');
+  await f.page.locator('#rpVssCheckTarget').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpVssVolumes [data-vss-vol="D"] .vss-badge')?.textContent==='Needs attention');
+  const dlgText=await f.page.locator('#rpVssDialog').textContent();
+  for(const want of ['ShadowCopyVolume{11111111-2222-3333-4444-555555555555}','Re-point backup jobs on D:','Data Deduplication on D:']){
+   assert(dlgText.includes(want),'dialog missing '+want);
+  }
+  assert(await f.page.locator('#rpVssApply').isDisabled(),'Apply stays disabled until confirmation is typed');
+  // Custom cap 0 is rejected inline and keeps Apply disabled even with valid confirmation.
+  await f.page.locator('#rpVssTyped').fill('NEWSRV');
+  await f.page.locator('#rpVssVolumes [data-vss-cap-select="D"]').selectOption('custom');
+  await f.page.locator('#rpVssVolumes [data-vss-cap-custom="D"]').fill('0');
+  assert(await f.page.locator('#rpVssApply').isDisabled(),'Apply refuses custom cap 0 GB');
+  assert((await f.page.locator('#rpVssWhy').textContent()).includes('320 MB'));
+  await f.page.locator('#rpVssVolumes [data-vss-cap-select="D"]').selectOption('rec');
+  assert(await f.page.locator('#rpVssApply').isEnabled(),'Apply enables once valid bounded cap and confirmation exist');
+  assert((await contrastOf('#rpVssSummary'))>=4.5,'light mode dialog summary contrast');
+  assert((await contrastOf('#rpVssVolumes [data-vss-vol="D"] .vss-badge'))>=4.5,'light mode dialog badge contrast');
+
+  // Apply and verify transitions to Verified + disabled orphan task.
+  await f.page.locator('#rpVssApply').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpVssVolumes [data-vss-vol="D"] .vss-badge')?.textContent==='Verified');
+  assert(await f.page.locator('#rpVssOrphanList [data-vss-orphan="ShadowCopyVolume{11111111-2222-3333-4444-555555555555}"]').isDisabled(),'orphan task disabled after apply');
+  assert.equal(f.vss.applyCalls.length,1);
+  assert(f.vss.applyCalls[0].setCaps.length===1&&f.vss.applyCalls[0].setCaps[0].maxBytes>0,'sent bounded cap');
+  assert(f.vss.applyCalls[0].createTasks.length===1&&f.vss.applyCalls[0].createTasks[0].sourceXml.includes('vssadmin.exe'),'sent sourceXml to rebind');
+  await f.page.locator('#rpVssWinUi').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpVssStatus').textContent.includes('Opened Windows Shared Folders'));
+  assert.equal(f.vss.openUiCalls,1,'open-ui endpoint invoked');
+
+  // Verify dark mode contrast in both Drive Inspector and dialog, then close.
+  await f.page.locator('#rpVssClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&document.querySelector('#rpDriveVssBox').textContent.includes('Unbounded limit'));
+  assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-v'))>=4.5,'dark mode Drive Inspector VSS contrast');
+  assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-tag'))>=4.5,'dark mode Drive Inspector VSS tag contrast');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await viaTask(f,'#rpVssOpen');
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
+  assert((await contrastOf('#rpVssSummary'))>=4.5,'dark mode dialog summary contrast');
+  assert((await contrastOf('#rpVssVolumes [data-vss-vol="D"] .vss-badge'))>=4.5,'dark mode dialog badge contrast');
+  await f.page.locator('#rpVssClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+
+  // Also verify entry point from Failover / Make this computer the moved server (#bhVssOpen).
+  await vmwareConnected(f);await goTool(f,'failover');
+  await f.page.waitForSelector('#bhVssOpen:visible',{timeout:10000});
+  await f.page.locator('#bhVssOpen').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
+  await f.page.locator('#rpVssClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';
