@@ -586,3 +586,160 @@ func TestAllServersGroupsAgentsMovesTasksAndInheritedJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestAllServersFilesOnlyAndHybridVolSyncHonestState(t *testing.T) {
+	now := time.Date(2026, 12, 10, 18, 45, 0, 0, time.UTC)
+	passAt := now.Add(-6 * time.Minute)
+	filesOnlyAgent := func() replAgentRow {
+		return replAgentRow{
+			ID:      "ag1",
+			Name:    "PCRODBROCNEW",
+			Address: "pcrodbrocnew.example.com:44390",
+			Live: replAgentLive{
+				Reachable: true,
+				Computer:  "PCRODBROCNEW",
+				Platform:  "Windows",
+				Jobs: []replJobView{{
+					Spec:      replJobSpec{ID: "job-files", Name: "PCRODBROCNEW", FilesOnly: true, RPOMinutes: 15},
+					RPOSecond: 10,
+					Status: replJobStatus{
+						State:         replStateIdle,
+						Rounds:        682,
+						InitialCopyAt: now.Add(-48 * time.Hour),
+						RecoveryPoint: passAt,
+					},
+				}},
+			},
+		}
+	}
+
+	// 1. Field report scenario: C: failed (4 access-denied error 5) + D: shadow-copying,
+	// both with LastPass from an earlier failed pass and no LastOK.
+	in := asInput{
+		Now:    now,
+		Agents: []replAgentRow{filesOnlyAgent()},
+		VolSync: &vsPlan{
+			Source:       "PCRODBROCNEW",
+			Agent:        "ag1",
+			Job:          "job-files",
+			SystemMethod: "files",
+			Pairs: []vsPair{
+				{
+					Letter: "C", System: true, Dest: `C:\Moved server\C\`,
+					UsedBytes: 422 << 30, DestUsed: 398 << 30,
+					State: "failed", LastPass: passAt, Failed: 4,
+					Error: "4 file(s) not copied, for example C:\\Windows\\file (error 5).",
+					FailedDetails: []vsFailedFile{
+						{Path: `C:\Windows\file1`, Reason: "access denied: the account cannot read it", Code: "5"},
+					},
+				},
+				{
+					Letter: "D", Label: "Data", Dest: `D:\`,
+					UsedBytes: 3000 << 30, DestUsed: 2700 << 30,
+					State: "running", LastPass: passAt, Rate: 111 << 20, SampledAt: now,
+					SnapNow: &vsSnapNow{File: 19, Files: 20, Name: "P_ROD.mdf", Sent: 78 << 30, StartedAt: now.Add(-10 * time.Minute)},
+				},
+			},
+		},
+	}
+	rows, summary := asBuild(in)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	r := rows[0]
+	if r.State != asFailed {
+		t.Fatalf("failed+running FilesOnly state = %q (%q), want %q", r.State, r.StateText, asFailed)
+	}
+	if summary.States[asFailed] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("summary = %+v, want failed=1 insync=0", summary.States)
+	}
+	if !r.UsableAt.IsZero() {
+		t.Fatalf("failed FilesOnly must not expose UsableAt, got %v", r.UsableAt)
+	}
+	if asHas(r, asActCutover) || asHas(r, asActTest) {
+		t.Fatalf("failed FilesOnly must not offer cutover or test: %v", r.Actions)
+	}
+	if !strings.Contains(r.Reason, "still copying") {
+		t.Fatalf("reason should note other drive still copying: %q", r.Reason)
+	}
+
+	// 2. C: cleanly done, D: running its first pass (no LastOK, even with old LastPass).
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 150 << 30, State: "running", LastPass: passAt, Rate: 100 << 20, SampledAt: now},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asSeeding || summary.States[asSeeding] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("initial copy running: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+	if !rows[0].UsableAt.IsZero() || asHas(rows[0], asActCutover) {
+		t.Fatalf("initial copy running must not be usable or cutover-ready: %+v", rows[0])
+	}
+
+	// 3. Both drives have LastOK, D: is running a delta pass -> Syncing (Active), not In sync (Ready).
+	in.VolSync.Pairs[1].LastOK = passAt
+	rows, summary = asBuild(in)
+	if rows[0].State != asSyncing || summary.States[asSyncing] != 1 || summary.States[asInSync] != 0 {
+		t.Fatalf("delta copy running: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+
+	// 4. SnapMissed == true or Failed > 0 on a "done" drive -> Failed / Needs attention, not In sync.
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 500 << 30, State: "done", LastPass: passAt, SnapMissed: true},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("snapMissed drive must be failed and not usable: %+v %+v", rows[0], summary.States)
+	}
+
+	in.VolSync.Pairs[1].SnapMissed = false
+	in.VolSync.Pairs[1].Failed = 7
+	in.VolSync.Pairs[1].FailedDetails = []vsFailedFile{{Path: `D:\SQL\db.mdf`, Code: "32"}}
+	rows, summary = asBuild(in)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("drive with Failed>0 must not report In sync: %+v %+v", rows[0], summary.States)
+	}
+
+	// 5. FilesOnly with no volsync plan at all -> Seeding, never In sync.
+	inNoPlan := asInput{Now: now, Agents: []replAgentRow{filesOnlyAgent()}}
+	rows, summary = asBuild(inNoPlan)
+	if rows[0].State != asSeeding || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() {
+		t.Fatalf("FilesOnly without volsync plan must not be In sync: %+v %+v", rows[0], summary.States)
+	}
+
+	// 6. All drives cleanly done within RPO -> In sync, UsableAt = oldest LastOK, Cutover offered (no Test).
+	olderOK := now.Add(-10 * time.Minute)
+	in.VolSync.Pairs = []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 100 << 30, DestUsed: 100 << 30, State: "done", LastPass: passAt, LastOK: passAt},
+		{Letter: "D", Dest: `D:\`, UsedBytes: 500 << 30, DestUsed: 500 << 30, State: "done", LastPass: olderOK, LastOK: olderOK},
+	}
+	rows, summary = asBuild(in)
+	if rows[0].State != asInSync || summary.States[asInSync] != 1 {
+		t.Fatalf("clean FilesOnly: state=%q summary=%+v", rows[0].State, summary.States)
+	}
+	if !rows[0].UsableAt.Equal(olderOK) || !asHas(rows[0], asActCutover) || asHas(rows[0], asActTest) {
+		t.Fatalf("clean FilesOnly actions/usable: usable=%v actions=%v", rows[0].UsableAt, rows[0].Actions)
+	}
+
+	// 7. Hybrid job (block disk idle + local volsync data drive failed) -> Failed, not In sync.
+	hybrid := asInput{
+		Now: now,
+		Agents: []replAgentRow{{
+			ID: "ag2", Name: "SQLHYBRID", Address: "sqlhybrid.example.com:44390",
+			Live: replAgentLive{Reachable: true, Computer: "SQLHYBRID", Jobs: []replJobView{{
+				Spec:      replJobSpec{ID: "j-hyb", Name: "SQLHYBRID", RPOMinutes: 15, Disks: []replDiskMap{{Source: "0", Target: "SQLHYBRID-disk0.vhdx"}}},
+				RPOSecond: 60,
+				Status:    replJobStatus{State: replStateIdle, Rounds: 5, InitialCopyAt: now.Add(-2 * time.Hour), RecoveryPoint: passAt},
+			}}},
+		}},
+		VolSync: &vsPlan{
+			Source: "SQLHYBRID", Agent: "ag2", Job: "j-hyb",
+			Pairs: []vsPair{{Letter: "D", Dest: `D:\`, UsedBytes: 400 << 30, DestUsed: 380 << 30, State: "failed", LastPass: passAt, Failed: 2, Error: "access denied"}},
+		},
+	}
+	rows, summary = asBuild(hybrid)
+	if rows[0].State != asFailed || summary.States[asInSync] != 0 || !rows[0].UsableAt.IsZero() || asHas(rows[0], asActCutover) {
+		t.Fatalf("hybrid with failed drive must be failed: %+v %+v", rows[0], summary.States)
+	}
+}

@@ -367,3 +367,314 @@ func TestVolSyncVanishedLiveFilesAndResolvedShadowCopies(t *testing.T) {
 		t.Fatalf("unexpected filtered failures: remaining=%+v count=%d", remaining, count)
 	}
 }
+
+func TestVolSyncError5RoutesToShadowCopyAndClearsWhenCopied(t *testing.T) {
+	// Error 5 on any drive (data drive D: or system drive C:) routes file copies
+	// into the shadow-copy fallback, while directory scan errors stay excluded.
+	dataLog := `
+2026/12/10 11:00:01 ERROR 5 (0x00000005) Copying File \\SRV\D$\Restricted\system-only.dat
+Access is denied.
+2026/12/10 11:00:02 ERROR 5 (0x00000005) Copying File \\SRV\D$\Restricted\system-only.dat
+Access is denied.
+2026/12/10 11:00:03 ERROR 32 (0x00000020) Copying File \\SRV\D$\SQL\app.mdf
+The process cannot access the file because it is being used by another process.
+2026/12/10 11:00:04 ERROR 2 (0x00000002) Copying File \\SRV\D$\Temp\vanished.tmp
+The system cannot find the file specified.
+               Total    Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :        10         0        10         0         0         0
+   Files :       100        97         0         0         3         0
+   Bytes :   1000000    970000         0         0     30000         0
+`
+	source := `\\SRV\D$\`
+	inUse := vsInUsePaths(dataLog, source)
+	if len(inUse) != 2 || inUse[0] != `Restricted\system-only.dat` || inUse[1] != `SQL\app.mdf` {
+		t.Fatalf("expected error 5 + error 32 in shadow-copy fallback list, got %v", inUse)
+	}
+	details := vsFailedFileDetails(dataLog, 100)
+	if len(details) != 3 {
+		t.Fatalf("expected repeated retry line deduplicated to 3 entries, got %d: %+v", len(details), details)
+	}
+	summary := vsParseSummary(dataLog)
+	snap := vsSnapResult{
+		Copied: []string{`Restricted\system-only.dat`, `SQL\app.mdf`},
+		Bytes:  20000,
+	}
+	rem, rawFailed := vsFilterResolvedFailures(source, details, snap, summary.Files[4])
+	outcome := vsJudgePass(vsPassInput{
+		Letter:        "D",
+		Source:        source,
+		Dest:          `D:\`,
+		Code:          8,
+		Judged:        dataLog,
+		Summary:       summary,
+		InUse:         inUse,
+		SnapTried:     true,
+		Snap:          snap,
+		FailedDetails: rem,
+		RawFailed:     rawFailed,
+	})
+	if outcome.State != "done" || outcome.Error != "" || outcome.Failed != 0 || len(outcome.FailedDetails) != 0 || outcome.SnapMissed {
+		t.Fatalf("expected clean pass after shadow copy resolved error 5 + error 32, got %+v", outcome)
+	}
+	if !strings.Contains(outcome.Note, "copied from a shadow copy") {
+		t.Fatalf("expected shadow-copy note, got %q", outcome.Note)
+	}
+
+	// Pure error 5 on a data drive, all copied from shadow copy.
+	pureErr5 := `
+2026/12/10 11:05:01 ERROR 5 (0x00000005) Copying File \\SRV\E$\Archive\svc.key
+Access is denied.
+               Total    Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :         5         0         5         0         0         0
+   Files :        50        49         0         0         1         0
+   Bytes :    500000    499000         0         0      1000         0
+`
+	eInUse := vsInUsePaths(pureErr5, `\\SRV\E$\`)
+	if len(eInUse) != 1 || eInUse[0] != `Archive\svc.key` {
+		t.Fatalf("E: error 5 not routed to shadow copy: %v", eInUse)
+	}
+	eSummary := vsParseSummary(pureErr5)
+	eSnap := vsSnapResult{Copied: []string{`Archive\svc.key`}, Bytes: 1000}
+	eRem, eRaw := vsFilterResolvedFailures(`\\SRV\E$\`, vsFailedFileDetails(pureErr5, 100), eSnap, eSummary.Files[4])
+	eOut := vsJudgePass(vsPassInput{
+		Letter:        "E",
+		Source:        `\\SRV\E$\`,
+		Dest:          `E:\`,
+		Code:          8,
+		Judged:        pureErr5,
+		Summary:       eSummary,
+		InUse:         eInUse,
+		SnapTried:     true,
+		Snap:          eSnap,
+		FailedDetails: eRem,
+		RawFailed:     eRaw,
+	})
+	if eOut.State != "done" || eOut.Failed != 0 || eOut.Error != "" || len(eOut.FailedDetails) != 0 {
+		t.Fatalf("expected clean E: pass, got %+v", eOut)
+	}
+
+	// Error 5 on a source directory is NOT routed to snapfile and must keep the pass failed.
+	withDirErr := pureErr5 + "2026/12/10 11:05:02 ERROR 5 (0x00000005) Scanning Source Directory \\\\SRV\\E$\\LockedDir\\\nAccess is denied.\n"
+	dirInUse := vsInUsePaths(withDirErr, `\\SRV\E$\`)
+	if len(dirInUse) != 1 || dirInUse[0] != `Archive\svc.key` {
+		t.Fatalf("directory scan error must not be queued as a snap file: %v", dirInUse)
+	}
+	dirRem, dirRaw := vsFilterResolvedFailures(`\\SRV\E$\`, vsFailedFileDetails(withDirErr, 100), eSnap, 1)
+	dirOut := vsJudgePass(vsPassInput{
+		Letter:        "E",
+		Source:        `\\SRV\E$\`,
+		Dest:          `E:\`,
+		Code:          8,
+		Judged:        withDirErr,
+		Summary:       eSummary,
+		InUse:         dirInUse,
+		SnapTried:     true,
+		Snap:          eSnap,
+		FailedDetails: dirRem,
+		RawFailed:     dirRaw,
+	})
+	if dirOut.State != "failed" || dirOut.Failed != 1 || len(dirOut.FailedDetails) != 1 {
+		t.Fatalf("unresolved directory error 5 must fail the pass: %+v", dirOut)
+	}
+}
+
+func TestVolSyncError5RemainingFailedUsesHonestNonInUseMessage(t *testing.T) {
+	cLog := `
+2026/12/10 12:00:01 ERROR 5 (0x00000005) Copying File \\SRV\C$\ProgramData\Vendor\Protected\a.bin
+Access is denied.
+2026/12/10 12:00:02 ERROR 5 (0x00000005) Copying File \\SRV\C$\ProgramData\Vendor\Protected\b.bin
+Access is denied.
+               Total    Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :       100         0       100         0         0         0
+   Files :      1000       998         0         0         2         0
+   Bytes :  10000000   9990000         0         0     10000         0
+`
+	source := `\\SRV\C$\`
+	summary := vsParseSummary(cLog)
+	details := vsFailedFileDetails(cLog, 100)
+	inUse := vsInUsePaths(cLog, source)
+	snap := vsSnapResult{
+		Failed: []string{
+			`ProgramData\Vendor\Protected\a.bin: Access is denied.`,
+			`ProgramData\Vendor\Protected\b.bin: Access is denied.`,
+		},
+	}
+	rem, rawFailed := vsFilterResolvedFailures(source, details, snap, summary.Files[4])
+	liveOut := vsJudgePass(vsPassInput{
+		Letter:        "C",
+		Source:        source,
+		Dest:          `C:\Moved server\C\`,
+		Final:         false,
+		Code:          8,
+		Judged:        cLog,
+		Summary:       summary,
+		InUse:         inUse,
+		SnapTried:     true,
+		Snap:          snap,
+		FailedDetails: rem,
+		RawFailed:     rawFailed,
+	})
+	if liveOut.State != "failed" || liveOut.Failed != 2 || len(liveOut.FailedDetails) != 2 {
+		t.Fatalf("expected failed pass with 2 error-5 files, got %+v", liveOut)
+	}
+	if liveOut.SnapMissed {
+		t.Fatal("permanent shadow-copy access-denied error-5 failures should not trigger 10-minute SnapMissed retry loop")
+	}
+	if strings.Contains(liveOut.Error, "Files in use are copied by the final copy") || strings.Contains(liveOut.Error, "applications are stopped") {
+		t.Fatalf("error-5 failure must not claim files are in use: %q", liveOut.Error)
+	}
+	if !strings.Contains(liveOut.Error, "Windows also denied access from the shadow copy") || !strings.Contains(liveOut.Error, "(error 5)") {
+		t.Fatalf("expected honest shadow-copy access-denied message, got %q", liveOut.Error)
+	}
+
+	// Final copy with error 5 must not say "Stop whatever still uses them".
+	finalOut := vsJudgePass(vsPassInput{
+		Letter:        "C",
+		Source:        source,
+		Dest:          `C:\Moved server\C\`,
+		Final:         true,
+		Code:          8,
+		Judged:        cLog,
+		Summary:       summary,
+		InUse:         inUse,
+		SnapTried:     true,
+		Snap:          snap,
+		FailedDetails: rem,
+		RawFailed:     rawFailed,
+	})
+	if strings.Contains(finalOut.Error, "Stop whatever still uses them") || !strings.Contains(finalOut.Error, "Windows also denied access from the shadow copy") {
+		t.Fatalf("unexpected final error-5 message: %q", finalOut.Error)
+	}
+
+	// Shadow copy unavailable (e.g. agent down) marks SnapMissed=true and mentions why without in-use wording.
+	noSnapOut := vsJudgePass(vsPassInput{
+		Letter:        "C",
+		Source:        source,
+		Dest:          `C:\Moved server\C\`,
+		Final:         false,
+		Code:          8,
+		Judged:        cLog,
+		Summary:       summary,
+		InUse:         inUse,
+		SnapTried:     false,
+		SnapWhy:       "the old server's agent did not answer",
+		FailedDetails: details,
+		RawFailed:     summary.Files[4],
+	})
+	if !noSnapOut.SnapMissed || strings.Contains(noSnapOut.Error, "Files in use are copied by the final copy") || !strings.Contains(noSnapOut.Error, "shadow copy on the old server could not be used") {
+		t.Fatalf("unexpected no-shadow-copy error-5 outcome: %+v", noSnapOut)
+	}
+
+	// Mixed error 5 + error 32 keeps the in-use sentence alongside the access-denied explanation.
+	mixedDetails := []vsFailedFile{
+		{Path: `\\SRV\C$\ProgramData\Vendor\Protected\a.bin`, Code: "5", Reason: vsErrorMeanings["5"]},
+		{Path: `\\SRV\C$\SQL\db.mdf`, Code: "32", Reason: vsErrorMeanings["32"]},
+	}
+	mixedMsg := vsFailureErrorMessage(8, 2, mixedDetails, false, true, "", snap)
+	if !strings.Contains(mixedMsg, "Windows also denied access from the shadow copy") || !strings.Contains(mixedMsg, "Files in use are copied by the final copy") {
+		t.Fatalf("mixed error 5 + 32 message should explain both: %q", mixedMsg)
+	}
+
+	// Pure non-in-use error (e.g. error 64 network drop) must not claim files are in use.
+	netDetails := []vsFailedFile{{Path: `\\SRV\D$\big.iso`, Code: "64", Reason: vsErrorMeanings["64"]}}
+	netMsg := vsFailureErrorMessage(8, 1, netDetails, false, false, "", vsSnapResult{})
+	if strings.Contains(netMsg, "Files in use are copied by the final copy") {
+		t.Fatalf("error 64 message must not mention in-use files: %q", netMsg)
+	}
+}
+
+func TestVolSyncSystemDriveExclusionsCoverDefenderAndAcronisOnlyOnSystemDrives(t *testing.T) {
+	sysArgs := strings.Join(vsRobocopyArgsFor(`\\SRV\C$`, `C:\Moved server\C`, false, true, 16, true), " ")
+	for _, want := range []string{
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender\Scans`,
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender\Support`,
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender\Quarantine`,
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender\LocalCopy`,
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender Advanced Threat Protection\Cache`,
+		`\\SRV\C$\ProgramData\Microsoft\Windows Defender Advanced Threat Protection\DataCollection`,
+		`\\SRV\C$\ProgramData\Acronis\ArchivePersistentCache`,
+		`\\SRV\C$\ProgramData\Acronis\ActiveProtection`,
+		`\\SRV\C$\ProgramData\Bitdefender`,
+		`\\SRV\C$\ProgramData\ESET`,
+	} {
+		if !strings.Contains(sysArgs, want) {
+			t.Fatalf("system-drive robocopy args missing %s: %s", want, sysArgs)
+		}
+	}
+	// Never exclude Defender service platform binaries or Acronis BackupAndRecovery metadata.
+	for _, mustKeep := range []string{
+		`Windows Defender\Platform`,
+		`Acronis\BackupAndRecovery`,
+	} {
+		if strings.Contains(sysArgs, mustKeep) {
+			t.Fatalf("system-drive args must not exclude %s: %s", mustKeep, sysArgs)
+		}
+	}
+	// Data drives must NEVER receive any system-drive exclusion.
+	dataArgs := strings.Join(vsRobocopyArgsFor(`\\SRV\D$`, `D:\`, false, true, 16, false), " ")
+	for _, unwanted := range []string{
+		`Windows Defender\Support`,
+		`ArchivePersistentCache`,
+		`ActiveProtection`,
+		`Bitdefender`,
+		`ESET`,
+	} {
+		if strings.Contains(dataArgs, unwanted) {
+			t.Fatalf("data-drive args must not contain system exclusion %s: %s", unwanted, dataArgs)
+		}
+	}
+	if !replSkipLinkScanDir(`ProgramData\Microsoft\Windows Defender\Support`) || !replSkipLinkScanDir(`ProgramData\Acronis\ArchivePersistentCache`) {
+		t.Fatal("replSkipLinkScanDir must skip Defender Support and Acronis ArchivePersistentCache")
+	}
+	// Filtering stale SnapFiles on system drives drops excluded paths without touching real files.
+	filtered := vsFilterSystemSnapPaths([]string{
+		`ProgramData\Microsoft\Windows Defender\Support\MpWppUpdateLogging-20260610-103254.bin`,
+		`ProgramData\Acronis\ArchivePersistentCache\2abc.bin`,
+		`ProgramData\Acronis\BackupAndRecovery\plan.xml`,
+		`ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe`,
+		`Windows\NTDS\ntds.dit`,
+		`MEMORY.DMP`,
+	})
+	if len(filtered) != 3 ||
+		filtered[0] != `ProgramData\Acronis\BackupAndRecovery\plan.xml` ||
+		filtered[1] != `ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe` ||
+		filtered[2] != `Windows\NTDS\ntds.dit` {
+		t.Fatalf("unexpected filtered system snap paths: %v", filtered)
+	}
+}
+
+func TestVolSyncNormalizeLoadedPlanLastOKSemantics(t *testing.T) {
+	t1 := time.Date(2026, 12, 10, 18, 39, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 10, 19, 0, 0, 0, time.UTC)
+	plan := &vsPlan{
+		Source: "SRV",
+		Pairs: []vsPair{
+			// Clean done pair without LastOK (upgraded from older volsync.json) -> backfills LastOK.
+			{Letter: "C", Dest: `C:\Moved server\C\`, State: "done", LastPass: t1},
+			// Failed pair with non-zero LastPass -> LastOK must stay zero!
+			{Letter: "D", Dest: `D:\`, State: "failed", Failed: 4, LastPass: t1},
+			// Done pair with Failed > 0 or SnapMissed -> LastOK must stay zero!
+			{Letter: "E", Dest: `E:\`, State: "done", Failed: 1, LastPass: t1},
+			{Letter: "F", Dest: `F:\`, State: "done", SnapMissed: true, LastPass: t1},
+			// Running pair that never succeeded cleanly -> becomes waiting/Resume, LastOK stays zero!
+			{Letter: "G", Dest: `G:\`, State: "running", LastPass: t1},
+			// FinalOK pair -> backfills LastOK from FinalAt.
+			{Letter: "H", Dest: `H:\`, State: "done", FinalOK: true, FinalAt: t2, LastPass: t1},
+		},
+	}
+	vsNormalizeLoadedPlan(plan)
+	if !plan.Pairs[0].LastOK.Equal(t1) {
+		t.Fatalf("C: clean done pair should backfill LastOK=%v, got %v", t1, plan.Pairs[0].LastOK)
+	}
+	for _, idx := range []int{1, 2, 3, 4} {
+		if !plan.Pairs[idx].LastOK.IsZero() {
+			t.Fatalf("%s: uncleaned pair must keep LastOK zero, got %v", plan.Pairs[idx].Letter, plan.Pairs[idx].LastOK)
+		}
+	}
+	if plan.Pairs[4].State != "waiting" || !plan.Pairs[4].Resume {
+		t.Fatalf("G: running pair should become waiting+Resume, got %+v", plan.Pairs[4])
+	}
+	if !plan.Pairs[5].LastOK.Equal(t2) {
+		t.Fatalf("H: FinalOK pair should backfill LastOK=%v, got %v", t2, plan.Pairs[5].LastOK)
+	}
+}

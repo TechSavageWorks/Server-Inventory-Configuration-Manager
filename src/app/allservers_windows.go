@@ -120,6 +120,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 		in.Transfers = board.List()
 	}
 	in.Testing = a.asTestingJobs(console)
+	in.VolSync = a.vsPlanCopy()
 	in.Tasks = tasks
 	if fr := a.fileJobsRunner(); fr != nil {
 		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)

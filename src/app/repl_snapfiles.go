@@ -1000,14 +1000,16 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 }
 
 // vsInUsePaths lists the files robocopy could not open because they were in
-// use (or Windows was short of resources), as paths inside the drive.
+// use, denied access over file sharing (error 5), or hit a transient resource
+// limit, as paths inside the drive. The paired agent reads them from a shadow
+// copy as LocalSystem with backup privileges.
 func vsInUsePaths(text, source string) []string {
 	root := strings.ToLower(strings.TrimRight(source, `\`)) + `\`
 	seen := map[string]bool{}
 	var out []string
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
 		m := vsErrorLine.FindStringSubmatch(line)
-		if m == nil || (m[1] != "32" && m[1] != "33" && !vsTransientCodes[m[1]]) {
+		if m == nil || (m[1] != "32" && m[1] != "33" && m[1] != "5" && !vsTransientCodes[m[1]]) {
 			continue
 		}
 		what := strings.TrimSpace(m[2])
@@ -1155,5 +1157,8 @@ func vsSnapList(previous, inUse []string, result vsSnapResult) []string {
 }
 
 func vsSnapNote(result vsSnapResult) string {
-	return fmt.Sprintf("Copied. %d file(s) a program holds open on the old server (often SQL Server databases) were copied from a shadow copy there (%s changed).", len(result.Copied), vmFormatBytes(result.Bytes))
+	if len(result.Copied) == 0 && len(result.Gone) > 0 {
+		return fmt.Sprintf("Copied. %d file(s) that could not be read earlier are no longer on the old server.", len(result.Gone))
+	}
+	return fmt.Sprintf("Copied. %d locked or restricted file(s) on the old server were copied from a shadow copy there (%s changed).", len(result.Copied), vmFormatBytes(result.Bytes))
 }
