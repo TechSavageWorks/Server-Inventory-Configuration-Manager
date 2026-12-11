@@ -895,8 +895,8 @@ window.TOUR_STEPS = [
      ],
      [
       "#rpHereOpen",
-      "Install on this server",
-      "Open the application on a source server and install its agent in one click. The key and thumbprint show once, with Copy buttons."
+      "This server",
+      "Shows this server's local role and opens a slide-over drawer to install the replication agent here in one click. The key and thumbprint show once, with Copy buttons."
      ],
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",
