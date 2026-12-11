@@ -121,6 +121,9 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
+	if targets := a.replTargets(); targets != nil {
+		in.VolSyncs = targets.VolSyncPlans()
+	}
 	in.Tasks = tasks
 	if fr := a.fileJobsRunner(); fr != nil {
 		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)

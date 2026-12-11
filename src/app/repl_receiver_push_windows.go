@@ -98,8 +98,16 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 		reply.Port = port
 	}
 	a.replLog(host + ": the receiver is running and ready for the job.")
+	targetID := ""
+	if targets := a.replTargets(); targets != nil {
+		if rec, uErr := targets.Upsert(address, reply.Thumbprint, reply.Code, reply.Computer, reply.Folder, true, nil); uErr == nil && rec != nil {
+			targetID = rec.ID
+			go targets.RefreshOne(context.Background(), rec.ID)
+		}
+	}
 	writeJSON(response, http.StatusOK, map[string]any{
 		"ok":         true,
+		"targetId":   targetID,
 		"computer":   reply.Computer,
 		"address":    address,
 		"addresses":  reply.Addresses,

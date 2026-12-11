@@ -1,0 +1,691 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Paired Target Services registry (Double-Take-style Console -> Target
+// management). An Admin Console keeps paired Windows Target Services (and
+// Hyper-V host receivers) in Replication\targets.json, sealing each pairing
+// code with DPAPI so nothing secret is ever written in plain text or exposed
+// to the page.
+
+type replTargetRecord struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Address    string    `json:"address"`
+	Thumbprint string    `json:"thumbprint"`
+	SealedCode string    `json:"sealedCode"`
+	Folder     string    `json:"folder,omitempty"`
+	Added      time.Time `json:"added"`
+	Pushed     bool      `json:"pushed,omitempty"`
+	code       string
+}
+
+type replTargetInfo struct {
+	OK              bool               `json:"ok"`
+	Computer        string             `json:"computer"`
+	OS              string             `json:"os,omitempty"`
+	Version         string             `json:"version,omitempty"`
+	IsHyperV        bool               `json:"isHyperV"`
+	RunningFromVHD  bool               `json:"runningFromVhd,omitempty"`
+	Folder          string             `json:"folder,omitempty"`
+	Capabilities    []string           `json:"capabilities,omitempty"`
+	VolSyncRunning  bool               `json:"volSyncRunning,omitempty"`
+	LiveCutRunning  bool               `json:"liveCutRunning,omitempty"`
+	BootHereRunning bool               `json:"bootHereRunning,omitempty"`
+	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
+	LiveCut         *lcView            `json:"liveCut,omitempty"`
+	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`
+	PermanentRecord *bhPermanentRecord `json:"permanentRecord,omitempty"`
+	FailoverCount   int                `json:"failoverCount,omitempty"`
+}
+
+type replTargetLive struct {
+	Reachable bool            `json:"reachable"`
+	Error     string          `json:"error,omitempty"`
+	Checked   time.Time       `json:"checked,omitempty"`
+	Info      *replTargetInfo `json:"info,omitempty"`
+}
+
+// replTargetRow is the safe view of a paired Target Service sent to the UI.
+// It never carries the pairing code or sealed bytes.
+type replTargetRow struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Address    string         `json:"address"`
+	Thumbprint string         `json:"thumbprint"`
+	Folder     string         `json:"folder,omitempty"`
+	Pushed     bool           `json:"pushed,omitempty"`
+	Live       replTargetLive `json:"live"`
+}
+
+type replTargetAPI interface {
+	Info(ctx context.Context) (replTargetInfo, error)
+	Proxy(ctx context.Context, method, subPath, rawQuery string, body []byte) (status int, contentType string, respBody []byte, err error)
+	UpsertSourceLink(ctx context.Context, link targetSourceLink) error
+	StartLiveCutover(ctx context.Context, req targetLiveCutRequest) (status int, respBody []byte, err error)
+}
+
+type replTargetClient struct {
+	address    string
+	thumbprint string
+	code       string
+	client     *http.Client
+}
+
+func newReplTargetClient(address, thumbprint, code string) (*replTargetClient, error) {
+	addr, err := vmReceiverAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	pinned := vmNormalizeThumbprint(thumbprint)
+	if pinned == "" {
+		return nil, errors.New("enter the target service's certificate thumbprint (64 hexadecimal characters)")
+	}
+	if len(vmNormalizePairingCode(code)) != 20 {
+		return nil, errors.New("enter the target service's 20-character pairing code")
+	}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		IdleConnTimeout:       45 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
+		MaxIdleConnsPerHost:   4,
+		TLSClientConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, // replaced by exact SHA-256 thumbprint pinning below
+			VerifyConnection: func(state tls.ConnectionState) error {
+				if len(state.PeerCertificates) == 0 {
+					return errors.New("the target service sent no certificate")
+				}
+				sum := sha256.Sum256(state.PeerCertificates[0].Raw)
+				if got := vmNormalizeThumbprint(hex.EncodeToString(sum[:])); got != pinned {
+					return fmt.Errorf("the target service's certificate thumbprint is %s, not the one recorded", got)
+				}
+				return nil
+			},
+		},
+	}
+	return &replTargetClient{
+		address:    addr,
+		thumbprint: pinned,
+		code:       code,
+		client:     &http.Client{Transport: transport},
+	}, nil
+}
+
+func (c *replTargetClient) do(ctx context.Context, method, path, rawQuery string, body []byte) (int, string, []byte, error) {
+	u := url.URL{Scheme: "https", Host: c.address, Path: path, RawQuery: rawQuery}
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.code)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return resp.StatusCode, resp.Header.Get("Content-Type"), nil, err
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "application/json; charset=utf-8"
+	}
+	return resp.StatusCode, ct, raw, nil
+}
+
+func (c *replTargetClient) Info(ctx context.Context) (replTargetInfo, error) {
+	var info replTargetInfo
+	status, _, raw, err := c.do(ctx, http.MethodGet, vmReceiverAPI+"target/info", "", nil)
+	if err != nil {
+		return info, err
+	}
+	if status != http.StatusOK {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &problem)
+		if problem.Error == "" {
+			problem.Error = fmt.Sprintf("HTTP %d", status)
+		}
+		return info, errors.New(problem.Error)
+	}
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return info, errors.New("the target service's answer could not be read")
+	}
+	return info, nil
+}
+
+func (c *replTargetClient) Proxy(ctx context.Context, method, subPath, rawQuery string, body []byte) (int, string, []byte, error) {
+	subPath = strings.TrimLeft(subPath, "/")
+	return c.do(ctx, method, vmReceiverAPI+"target/"+subPath, rawQuery, body)
+}
+
+func (c *replTargetClient) UpsertSourceLink(ctx context.Context, link targetSourceLink) error {
+	raw, err := json.Marshal(link)
+	if err != nil {
+		return err
+	}
+	status, _, resp, err := c.do(ctx, http.MethodPost, vmReceiverAPI+"target/source-link", "", raw)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(resp, &problem)
+		if problem.Error == "" {
+			problem.Error = fmt.Sprintf("HTTP %d", status)
+		}
+		return errors.New(problem.Error)
+	}
+	return nil
+}
+
+func (c *replTargetClient) StartLiveCutover(ctx context.Context, req targetLiveCutRequest) (int, []byte, error) {
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	status, _, resp, err := c.do(ctx, http.MethodPost, vmReceiverAPI+"target/livecut", "", raw)
+	return status, resp, err
+}
+
+type replTargetConsole struct {
+	mu        sync.Mutex
+	path      string
+	targets   []*replTargetRecord
+	live      map[string]*replTargetLive
+	seal      func([]byte) ([]byte, error)
+	unseal    func([]byte) ([]byte, error)
+	newClient func(record *replTargetRecord) (replTargetAPI, error)
+	describe  func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
+	refreshMu sync.Mutex
+	liveSaved time.Time
+}
+
+func replTargetLiveCachePath(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path)) + "-live.json"
+}
+
+func newReplTargetConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*replTargetConsole, error) {
+	c := &replTargetConsole{
+		path:     path,
+		live:     map[string]*replTargetLive{},
+		seal:     seal,
+		unseal:   unseal,
+		describe: vmReceiverDescribe,
+	}
+	c.newClient = func(record *replTargetRecord) (replTargetAPI, error) {
+		return newReplTargetClient(record.Address, record.Thumbprint, record.code)
+	}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return c, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var saved struct {
+		Targets []*replTargetRecord `json:"targets"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %w", path, err)
+	}
+	for _, record := range saved.Targets {
+		if record == nil {
+			continue
+		}
+		sealed, dErr := base64.StdEncoding.DecodeString(record.SealedCode)
+		if dErr == nil {
+			if plain, uErr := unseal(sealed); uErr == nil {
+				record.code = string(plain)
+			} else {
+				dErr = uErr
+			}
+		}
+		if dErr != nil {
+			c.live[record.ID] = &replTargetLive{Error: "The target pairing code could not be read for this Windows user; add or push the target again."}
+		}
+		c.targets = append(c.targets, record)
+	}
+	c.loadLiveCache()
+	return c, nil
+}
+
+func (c *replTargetConsole) loadLiveCache() {
+	raw, err := vmReadRecordFile(replTargetLiveCachePath(c.path))
+	if err != nil {
+		return
+	}
+	var saved map[string]*replTargetLive
+	if json.Unmarshal(raw, &saved) != nil {
+		return
+	}
+	for _, record := range c.targets {
+		cached := saved[record.ID]
+		if cached == nil {
+			continue
+		}
+		if existing := c.live[record.ID]; existing != nil {
+			existing.Info = cached.Info
+			continue
+		}
+		cached.Reachable = false
+		cached.Error = "Not checked since this application started; showing the last known status."
+		c.live[record.ID] = cached
+	}
+}
+
+func (c *replTargetConsole) saveLiveCacheLocked(force bool) {
+	if !force && time.Since(c.liveSaved) < 30*time.Second {
+		return
+	}
+	keep := map[string]*replTargetLive{}
+	for _, record := range c.targets {
+		if live := c.live[record.ID]; live != nil && live.Info != nil {
+			keep[record.ID] = live
+		}
+	}
+	raw, err := json.Marshal(keep)
+	if err != nil {
+		return
+	}
+	if vmReplaceRecord(replTargetLiveCachePath(c.path), raw) == nil {
+		c.liveSaved = time.Now()
+	}
+}
+
+func (c *replTargetConsole) saveLocked() error {
+	saved := struct {
+		Targets []*replTargetRecord `json:"targets"`
+	}{c.targets}
+	raw, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(c.path), 0700); err != nil {
+		return err
+	}
+	tmp := c.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, c.path)
+}
+
+func targetHostMatches(a, b string) bool {
+	ha := strings.ToLower(strings.TrimSpace(asHostOf(a)))
+	hb := strings.ToLower(strings.TrimSpace(asHostOf(b)))
+	if ha == "" || hb == "" {
+		return false
+	}
+	if ha == hb {
+		return true
+	}
+	if net.ParseIP(ha) != nil || net.ParseIP(hb) != nil {
+		return false
+	}
+	return asShortName(ha) == asShortName(hb)
+}
+
+func targetPortOf(address string) string {
+	_, port, err := net.SplitHostPort(strings.TrimSpace(address))
+	if err != nil || port == "" {
+		return strconv.Itoa(vmReceiverDefaultPort)
+	}
+	return port
+}
+
+func (c *replTargetConsole) Add(ctx context.Context, address, thumbprint, code, name string, pushed bool) (*replTargetRecord, error) {
+	addr, err := vmReceiverAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	pinned := vmNormalizeThumbprint(thumbprint)
+	if pinned == "" {
+		return nil, errors.New("enter the target service's certificate thumbprint (64 characters)")
+	}
+	if len(vmNormalizePairingCode(code)) != 20 {
+		return nil, errors.New("enter the target service's 20-character pairing code")
+	}
+	record := &replTargetRecord{
+		ID:         replNewID(),
+		Name:       strings.TrimSpace(name),
+		Address:    addr,
+		Thumbprint: pinned,
+		Added:      time.Now().UTC(),
+		Pushed:     pushed,
+		code:       code,
+	}
+	client, err := c.newClient(record)
+	if err != nil {
+		return nil, err
+	}
+	var liveInfo *replTargetInfo
+	info, infoErr := client.Info(ctx)
+	if infoErr == nil {
+		liveInfo = &info
+		if info.Computer != "" {
+			record.Name = info.Computer
+		}
+		record.Folder = info.Folder
+	} else if c.describe != nil {
+		// Fall back to /v1/disks for older receivers or boot-media receivers that lack /v1/target/info.
+		folderMode, _, dErr := c.describe(ctx, addr, pinned, code)
+		if dErr != nil {
+			return nil, fmt.Errorf("the target receiver did not answer: %w", dErr)
+		}
+		liveInfo = &replTargetInfo{
+			OK:       true,
+			Computer: strings.TrimSpace(name),
+			IsHyperV: false,
+		}
+		if !folderMode {
+			liveInfo.Capabilities = []string{}
+		}
+	} else {
+		return nil, fmt.Errorf("the target service did not answer: %w", infoErr)
+	}
+	if record.Name == "" {
+		record.Name = asHostOf(addr)
+	}
+	sealed, err := c.seal([]byte(code))
+	if err != nil {
+		return nil, fmt.Errorf("the target pairing code could not be protected: %w", err)
+	}
+	record.SealedCode = base64.StdEncoding.EncodeToString(sealed)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, existing := range c.targets {
+		sameHostPort := targetHostMatches(existing.Address, addr) && targetPortOf(existing.Address) == targetPortOf(addr)
+		if existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) || sameHostPort {
+			record.ID = existing.ID
+			if !pushed && existing.Pushed {
+				record.Pushed = true
+			}
+			c.targets[i] = record
+			c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+			c.saveLiveCacheLocked(true)
+			return record, c.saveLocked()
+		}
+	}
+	c.targets = append(c.targets, record)
+	c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: liveInfo}
+	c.saveLiveCacheLocked(true)
+	return record, c.saveLocked()
+}
+
+func (c *replTargetConsole) Upsert(address, thumbprint, code, name, folder string, pushed bool, info *replTargetInfo) (*replTargetRecord, error) {
+	addr, err := vmReceiverAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	pinned := vmNormalizeThumbprint(thumbprint)
+	if pinned == "" {
+		return nil, errors.New("enter the target service's certificate thumbprint (64 characters)")
+	}
+	if len(vmNormalizePairingCode(code)) != 20 {
+		return nil, errors.New("enter the target service's 20-character pairing code")
+	}
+	sealed, err := c.seal([]byte(code))
+	if err != nil {
+		return nil, fmt.Errorf("the target pairing code could not be protected: %w", err)
+	}
+	cleanName := strings.TrimSpace(name)
+	if info != nil && info.Computer != "" {
+		cleanName = info.Computer
+	}
+	if cleanName == "" {
+		cleanName = asHostOf(addr)
+	}
+	if folder == "" && info != nil {
+		folder = info.Folder
+	}
+	record := &replTargetRecord{
+		ID:         replNewID(),
+		Name:       cleanName,
+		Address:    addr,
+		Thumbprint: pinned,
+		SealedCode: base64.StdEncoding.EncodeToString(sealed),
+		Folder:     folder,
+		Added:      time.Now().UTC(),
+		Pushed:     pushed,
+		code:       code,
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, existing := range c.targets {
+		sameHostPort := targetHostMatches(existing.Address, addr) && targetPortOf(existing.Address) == targetPortOf(addr)
+		if existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) || sameHostPort {
+			record.ID = existing.ID
+			if !pushed && existing.Pushed {
+				record.Pushed = true
+			}
+			c.targets[i] = record
+			if info != nil {
+				c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+				c.saveLiveCacheLocked(true)
+			}
+			return record, c.saveLocked()
+		}
+	}
+	c.targets = append(c.targets, record)
+	if info != nil {
+		c.live[record.ID] = &replTargetLive{Reachable: true, Checked: time.Now().UTC(), Info: info}
+		c.saveLiveCacheLocked(true)
+	}
+	return record, c.saveLocked()
+}
+
+func (c *replTargetConsole) Remove(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, record := range c.targets {
+		if record.ID == id {
+			c.targets = append(c.targets[:i], c.targets[i+1:]...)
+			delete(c.live, id)
+			return c.saveLocked()
+		}
+	}
+	return errors.New("that target service is not listed")
+}
+
+func (c *replTargetConsole) Record(id string) (replTargetRecord, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, record := range c.targets {
+		if record.ID == id {
+			return *record, true
+		}
+	}
+	return replTargetRecord{}, false
+}
+
+func (c *replTargetConsole) Client(id string) (replTargetAPI, error) {
+	c.mu.Lock()
+	var found *replTargetRecord
+	for _, record := range c.targets {
+		if record.ID == id {
+			copy := *record
+			found = &copy
+			break
+		}
+	}
+	c.mu.Unlock()
+	if found == nil {
+		return nil, errors.New("that target service is not listed")
+	}
+	if found.code == "" {
+		return nil, errors.New("the target pairing code could not be read; add or install the target service again")
+	}
+	return c.newClient(found)
+}
+
+func (c *replTargetConsole) Refresh(ctx context.Context) {
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	c.mu.Lock()
+	ids := make([]string, 0, len(c.targets))
+	for _, record := range c.targets {
+		if record.code != "" {
+			ids = append(ids, record.ID)
+		}
+	}
+	c.mu.Unlock()
+	limit := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			c.RefreshOne(ctx, id)
+		}(id)
+	}
+	wg.Wait()
+}
+
+func (c *replTargetConsole) RefreshOne(ctx context.Context, id string) {
+	live := &replTargetLive{Checked: time.Now().UTC()}
+	client, err := c.Client(id)
+	if err == nil {
+		callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		var info replTargetInfo
+		info, err = client.Info(callCtx)
+		cancel()
+		if err == nil {
+			live.Reachable = true
+			live.Info = &info
+		}
+	}
+	if err != nil {
+		live.Error = err.Error()
+		c.mu.Lock()
+		if prev := c.live[id]; prev != nil && prev.Info != nil {
+			live.Info = prev.Info
+		}
+		c.mu.Unlock()
+	}
+	c.mu.Lock()
+	if live.Reachable && live.Info != nil {
+		for _, record := range c.targets {
+			if record.ID == id {
+				changed := false
+				if live.Info.Computer != "" && record.Name != live.Info.Computer {
+					record.Name = live.Info.Computer
+					changed = true
+				}
+				if live.Info.Folder != "" && record.Folder != live.Info.Folder {
+					record.Folder = live.Info.Folder
+					changed = true
+				}
+				if changed {
+					_ = c.saveLocked()
+				}
+				break
+			}
+		}
+	}
+	c.live[id] = live
+	if live.Reachable {
+		c.saveLiveCacheLocked(false)
+	}
+	c.mu.Unlock()
+}
+
+func (c *replTargetConsole) List() []replTargetRow {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rows := make([]replTargetRow, 0, len(c.targets))
+	for _, record := range c.targets {
+		row := replTargetRow{
+			ID:         record.ID,
+			Name:       record.Name,
+			Address:    record.Address,
+			Thumbprint: record.Thumbprint,
+			Folder:     record.Folder,
+			Pushed:     record.Pushed,
+		}
+		if live := c.live[record.ID]; live != nil {
+			row.Live = *live
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		return strings.ToLower(rows[i].Name) < strings.ToLower(rows[j].Name)
+	})
+	return rows
+}
+
+func (c *replTargetConsole) FindByReceiver(address, thumbprint string) (replTargetRow, bool) {
+	rows := c.List()
+	pinned := vmNormalizeThumbprint(thumbprint)
+	if pinned != "" {
+		for _, row := range rows {
+			if row.Thumbprint == pinned {
+				return row, true
+			}
+		}
+	}
+	if strings.TrimSpace(address) == "" {
+		return replTargetRow{}, false
+	}
+	wantPort := targetPortOf(address)
+	for _, row := range rows {
+		if targetHostMatches(row.Address, address) && targetPortOf(row.Address) == wantPort {
+			return row, true
+		}
+	}
+	return replTargetRow{}, false
+}
+
+func (c *replTargetConsole) VolSyncPlans() []*vsPlan {
+	rows := c.List()
+	var plans []*vsPlan
+	for _, row := range rows {
+		if row.Live.Info != nil && row.Live.Info.VolSyncPlan != nil {
+			p := *row.Live.Info.VolSyncPlan
+			p.Pairs = append([]vsPair(nil), row.Live.Info.VolSyncPlan.Pairs...)
+			plans = append(plans, &p)
+		}
+	}
+	return plans
+}
