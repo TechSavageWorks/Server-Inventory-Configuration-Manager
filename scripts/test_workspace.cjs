@@ -9873,7 +9873,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    assert(await f.page.locator('#rpDock .rp-toolbar #rpBwBox details > summary').isVisible(),'#rpBwBox visible at '+vp.width+'x'+vp.height);
    const pre=await f.page.evaluate(()=>({a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),p:document.querySelector('#rpPane').getBoundingClientRect().toJSON()}));
    await f.page.locator('#rpDock .rp-toolbar #rpBwBox details > summary').click();
-   await f.page.waitForSelector('#rpDock .rp-toolbar #rpBwBox details[open] .bw-body svg.bw-spark');
+   await f.page.waitForSelector('#rpDock.bw-has-open .rp-toolbar #rpBwBox details[open] .bw-body svg.bw-spark');
    const openInfo=await f.page.evaluate(()=>({
     a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),
     p:document.querySelector('#rpPane').getBoundingClientRect().toJSON(),
