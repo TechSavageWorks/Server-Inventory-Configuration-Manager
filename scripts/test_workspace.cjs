@@ -9164,5 +9164,46 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const ban of ['Type passwords…','Forget passwords','Resume','Undo failover…','Stop']){assert(!ffTasks.includes(ban),'Replicate folders excludes '+ban+' in '+JSON.stringify(ffTasks));}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers and Plans: FilesOnly job with failed error-5 drive and shadow-copying drive never reports Up to date, Complete, Ready, or locked-by-services wording',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString();
+  const st={state:'idle',rounds:682,lastSent:0,totalSent:0,recoveryPoint:now,initialCopyAt:now,disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.55',computer:'PCRODBROCNEW',platform:'Windows',jobs:[{spec:{id:'job-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,disks:[]},rpoSeconds:5,status:st}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'PCRODBROCNEW',agent:'ag1',job:'job-files',systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:422*1073741824,destUsed:398*1073741824,state:'failed',lastPass:now,failed:4,error:'4 file(s) not copied, for example C:\\Windows\\file1 (error 5).',failedFiles:['C:\\Windows\\file1: access denied: the account cannot read it (error 5)'],failedDetails:[{path:'C:\\Windows\\file1',reason:'access denied: the account cannot read it',code:'5',size:1024},{path:'C:\\Windows\\file2',reason:'access denied: the account cannot read it',code:'5',size:2048}]},
+   {letter:'D',label:'Data',dest:'D:\\',usedBytes:3000*1073741824,destUsed:2700*1073741824,state:'running',lastPass:now,rate:111*1048576,sampledAt:now,snapNow:{file:19,files:20,name:'P_ROD.mdf',sent:78*1073741824,startedAt:now}}
+  ]};
+  await goTool(f,'replicate');
+  await f.page.waitForFunction(()=>document.querySelector('#rpSummary [data-rp-filter="failing"] strong')?.textContent==='1'&&document.querySelector('#rpSummary [data-rp-filter="healthy"] strong')?.textContent==='0',null,{timeout:15000});
+  const row=f.page.locator('#rpAgents tr[data-rp-row="ag1|job-files"]');
+  assert.equal(await row.locator('.vm-track-step.done').count(),0,'failed FilesOnly row must not light up green Copy or In sync steps');
+  assert.equal(await row.locator('[data-rp-goto-cutover="ag1|job-files"]').count(),0,'failed FilesOnly row hides Cut over');
+  await row.locator('td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"]');
+  const tilesText=await f.page.locator('#rpHeroTiles').textContent();
+  assert(!tilesText.includes('Complete'),'Initial copy tile must not say Complete while C: is failed: '+tilesText);
+  assert(!tilesText.includes('Ready'),'Cutover tile must not say Ready while C: is failed: '+tilesText);
+  assert(tilesText.includes('Not ready'),'Cutover tile says Not ready while C: is failed: '+tilesText);
+  // Open Drive Inspector for C: (error 5 access denied).
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  const diagText=await f.page.locator('#rpDriveDiag').textContent();
+  assert(/access denied/i.test(diagText),'error 5 diagnostic mentions access denied: '+diagText);
+  assert(!/locked by active Windows services|automatically copied during the final copy at Cut over/i.test(diagText),'error 5 diagnostic must not falsely blame locked services: '+diagText);
+  assert.equal(await f.page.locator('#rpDriveFilesTitle').textContent(),'Files Not Copied (4)','error 5 list header says Files Not Copied (4)');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  // Plans view with failed row hides Usable copy and shows "files not copied".
+  f.servers.rows=[{key:'job:ag1|job-files',kind:'job',method:'Agent replication',name:'PCRODBROCNEW',agent:'ag1',job:'job-files',state:'failed',stateText:'Failed',reason:'C: 4 file(s) not copied. 1 other drive is still copying.',percent:88,lagSeconds:-1,limitMinutes:15,wave:0,lastSync:now,usableAt:now,actions:['sync','pause','wave'],jobStatus:st,detail:''}];
+  f.servers.summary={total:1,states:{failed:1},plans:[]};
+  await goTool(f,'servers');
+  const asPane=await asPick(f,'job:ag1|job-files');
+  await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
+  assert.equal(await asPane.locator('[data-usable]').count(),0,'Plans hides Usable copy badge when a drive is failed');
+  assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

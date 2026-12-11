@@ -244,7 +244,11 @@ type asInput struct {
 	// Monitors are the jobs' failover monitoring (repl_monitor.go), keyed
 	// agent|job.
 	Monitors map[string]rmView
-	Now      time.Time
+	// VolSync is this computer's local drive-copy plan (volsync.go), so
+	// FilesOnly and hybrid live-target jobs reflect each drive's real copy
+	// state rather than the agent's 0-disk heartbeat.
+	VolSync *vsPlan
+	Now     time.Time
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -295,6 +299,237 @@ func asShortName(name string) string {
 	return name
 }
 
+type asDriveSummary struct {
+	count            int
+	used             int64
+	copied           int64
+	rate             int64
+	pct              int
+	runningCount     int
+	waitingCount     int
+	failedCount      int
+	inUseDriveCount  int
+	issueCount       int
+	fullCount        int
+	snapMissedCount  int
+	failedFilesTotal int64
+	seeded           bool
+	oldestPass       time.Time
+	latestPass       time.Time
+	firstError       string
+}
+
+func asVolSyncForJob(plan *vsPlan, agent replAgentRow, job replJobView, allAgents []replAgentRow) *vsPlan {
+	if plan == nil || agent.ID == "" || job.Spec.ID == "" {
+		return nil
+	}
+	if plan.Job != "" && plan.Job == job.Spec.ID && (plan.Agent == "" || plan.Agent == agent.ID) {
+		return plan
+	}
+	if len(plan.Pairs) == 0 {
+		return nil
+	}
+	if plan.Agent != "" && plan.Job != "" {
+		for _, a := range allAgents {
+			if a.ID != plan.Agent {
+				continue
+			}
+			for _, j := range a.Live.Jobs {
+				if j.Spec.ID == plan.Job {
+					return nil
+				}
+			}
+		}
+	}
+	src := strings.TrimSpace(plan.Source)
+	if src == "" {
+		return nil
+	}
+	matched := false
+	for _, candidate := range []string{agent.Name, asHostOf(agent.Address), agent.Live.Computer} {
+		if candidate != "" && ffSameServer(src, candidate) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil
+	}
+	if plan.Job != job.Spec.ID && len(agent.Live.Jobs) != 1 {
+		return nil
+	}
+	return plan
+}
+
+func asPairFileErrorAllInUse(p vsPair) bool {
+	if len(p.FailedDetails) > 0 {
+		for _, d := range p.FailedDetails {
+			code := strings.TrimSpace(d.Code)
+			if code != "32" && code != "33" {
+				return false
+			}
+		}
+		return true
+	}
+	if len(p.FailedFiles) > 0 {
+		for _, f := range p.FailedFiles {
+			low := strings.ToLower(strings.TrimSpace(f))
+			if !strings.HasSuffix(low, "(error 32)") && !strings.HasSuffix(low, "(error 33)") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
+	var out asDriveSummary
+	if plan == nil {
+		return out
+	}
+	allClean := true
+	for _, p := range plan.Pairs {
+		if strings.TrimSpace(p.Dest) == "" {
+			continue
+		}
+		out.count++
+		u := p.UsedBytes
+		if u < 0 {
+			u = 0
+		}
+		there := p.DestUsed
+		if there < 0 {
+			there = 0
+		}
+		if u > 0 && there > u {
+			there = u
+		}
+		live := p.State == "running" || (p.State != "failed" && p.Rate > 1<<20 && !p.SampledAt.IsZero() && now.Sub(p.SampledAt) < 2*time.Minute)
+		failNum := p.Failed
+		if int64(len(p.FailedDetails)) > failNum {
+			failNum = int64(len(p.FailedDetails))
+		}
+		if int64(len(p.FailedFiles)) > failNum {
+			failNum = int64(len(p.FailedFiles))
+		}
+		inUseOnly := failNum > 0 && asPairFileErrorAllInUse(p) && !p.SnapMissed && !p.Full && p.Error == "" && p.SnapError == "" && p.State != "failed"
+		isFull := !live && p.State == "waiting" && p.Full
+		isHardFailed := !live && (p.State == "failed" || isFull || p.SnapMissed || (failNum > 0 && !inUseOnly))
+		isInUsePending := !live && !isHardFailed && failNum > 0
+		cleanDone := p.FinalOK || (p.State == "done" && !isHardFailed && !isInUsePending)
+		okAt := p.LastOK
+		if okAt.IsZero() && cleanDone {
+			okAt = p.LastPass
+		}
+		hasClean := cleanDone || (live && !p.LastOK.IsZero() && failNum == 0 && !p.SnapMissed)
+		out.used += u
+		if cleanDone && !live && u > 0 && there == 0 {
+			out.copied += u
+		} else {
+			out.copied += there
+		}
+		if !p.LastPass.IsZero() && p.LastPass.After(out.latestPass) {
+			out.latestPass = p.LastPass
+		}
+		if !okAt.IsZero() && okAt.After(out.latestPass) {
+			out.latestPass = okAt
+		}
+		if live {
+			out.runningCount++
+			if p.Rate > 0 {
+				out.rate += p.Rate
+			}
+		} else if p.State == "waiting" && !p.Full {
+			out.waitingCount++
+		}
+		if isHardFailed {
+			out.failedCount++
+			out.issueCount++
+			out.failedFilesTotal += failNum
+			if isFull {
+				out.fullCount++
+			}
+			if p.SnapMissed {
+				out.snapMissedCount++
+			}
+			if out.firstError == "" {
+				switch {
+				case p.Error != "":
+					out.firstError = p.Letter + ": " + p.Error
+				case p.SnapError != "":
+					out.firstError = p.Letter + ": " + p.SnapError
+				case isFull:
+					out.firstError = firstNonEmpty(p.Note, "Destination drive for "+p.Letter+": is almost full.")
+				case p.SnapMissed:
+					out.firstError = p.Letter + ": shadow copy could not read open files or Windows links."
+				case failNum > 0:
+					out.firstError = fmt.Sprintf("%s: %s not copied.", p.Letter+":", vmPlural(int(failNum), "file", "files"))
+				default:
+					out.firstError = p.Letter + ": drive copy failed."
+				}
+			}
+		} else if isInUsePending {
+			out.inUseDriveCount++
+			out.issueCount++
+			out.failedFilesTotal += failNum
+			if out.firstError == "" {
+				out.firstError = fmt.Sprintf("%s: %s held open on the old server.", p.Letter+":", vmPlural(int(failNum), "file", "files"))
+			}
+		}
+		if !hasClean {
+			allClean = false
+		} else if !okAt.IsZero() && (out.oldestPass.IsZero() || okAt.Before(out.oldestPass)) {
+			out.oldestPass = okAt
+		}
+	}
+	out.seeded = out.count > 0 && allClean && out.issueCount == 0
+	if out.used > 0 {
+		pct := int(out.copied * 100 / out.used)
+		if out.seeded {
+			if pct > 100 {
+				pct = 100
+			}
+		} else if pct > 99 {
+			pct = 99
+		}
+		out.pct = pct
+	} else if out.seeded {
+		out.pct = 100
+	}
+	return out
+}
+
+func asDriveIssueReason(vs asDriveSummary) string {
+	base := strings.TrimSpace(vs.firstError)
+	if base == "" {
+		if vs.fullCount > 0 {
+			base = "A destination drive is almost full."
+		} else if vs.snapMissedCount > 0 {
+			base = "Shadow copy could not read open files or Windows links on one or more drives."
+		} else if vs.failedFilesTotal > 0 {
+			base = fmt.Sprintf("%s not copied across %s.", vmPlural(int(vs.failedFilesTotal), "file", "files"), vmPlural(vs.issueCount, "drive", "drives"))
+		} else {
+			base = "One or more drives did not finish copying."
+		}
+	}
+	base = strings.TrimSuffix(base, ".") + "."
+	if vs.runningCount > 0 {
+		return base + " " + vmPlural(vs.runningCount, "other drive is", "other drives are") + " still copying."
+	}
+	return base + " Open the job to inspect the drives."
+}
+
+func asRemoveAction(actions []string, target string) []string {
+	out := actions[:0]
+	for _, a := range actions {
+		if a != target {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // asJobRow is one agent replication job.
 func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	name := agent.Name
@@ -302,6 +537,11 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		name = agent.Address
 	}
 	st := job.Status
+	filesOnly := job.Spec.FilesOnly && len(job.Spec.Disks) == 0
+	vsPlan := asVolSyncForJob(in.VolSync, agent, job, in.Agents)
+	vs := asVolSyncSummary(vsPlan, in.Now)
+	hasDrives := filesOnly || vs.count > 0
+
 	row := asRow{Key: asKey(asKindJob, agent.ID, job.Spec.ID), Kind: asKindJob, Name: name, Detail: "Job " + job.Spec.Name + " on " + agent.Address,
 		Agent: agent.ID, Job: job.Spec.ID, Host: asHostOf(agent.Address), OS: agent.Live.Platform, Percent: -1, LagSeconds: -1,
 		LimitMins: job.Spec.RPOMinutes, Wave: in.JobWaves[agent.ID+"|"+job.Spec.ID], NextSync: st.NextRun, LastSync: st.RecoveryPoint,
@@ -310,23 +550,47 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.CutoverAt = *job.Spec.CutoverAt
 	}
 	seeded := asSeeded(st)
-	if st.State == replStateCutDone {
-		row.UsableAt = time.Time{}
-	}
-	if !st.RecoveryPoint.IsZero() {
-		row.LagSeconds = job.RPOSecond
-	}
-	if st.State == replStateSyncing || st.State == replStateCutover {
-		chunks, done := 0, 0
-		for _, d := range st.Disks {
-			chunks += d.Chunks
-			done += d.Done
-			row.BytesRead += d.Read
-			row.BytesTotal += d.Size
+	if filesOnly {
+		seeded = vs.seeded
+		row.LastSync, row.LagSeconds, row.UsableAt = time.Time{}, -1, time.Time{}
+		if vs.seeded && !vs.oldestPass.IsZero() {
+			row.LastSync = vs.oldestPass
+			lag := int64(in.Now.Sub(vs.oldestPass).Seconds())
+			if lag < 0 {
+				lag = 0
+			}
+			row.LagSeconds = lag
+			if st.State != replStateCutDone && vs.issueCount == 0 {
+				row.UsableAt = vs.oldestPass
+			}
+		} else if !vs.latestPass.IsZero() {
+			row.LastSync = vs.latestPass
 		}
-		row.Percent = 0
-		if chunks > 0 {
-			row.Percent = done * 100 / chunks
+		if vs.runningCount > 0 {
+			row.Percent = vs.pct
+			row.BytesRead = vs.copied
+			row.BytesTotal = vs.used
+			row.BytesPerSecond = vs.rate
+		}
+	} else {
+		if st.State == replStateCutDone {
+			row.UsableAt = time.Time{}
+		}
+		if !st.RecoveryPoint.IsZero() {
+			row.LagSeconds = job.RPOSecond
+		}
+		if st.State == replStateSyncing || st.State == replStateCutover {
+			chunks, done := 0, 0
+			for _, d := range st.Disks {
+				chunks += d.Chunks
+				done += d.Done
+				row.BytesRead += d.Read
+				row.BytesTotal += d.Size
+			}
+			row.Percent = 0
+			if chunks > 0 {
+				row.Percent = done * 100 / chunks
+			}
 		}
 	}
 	status := st
@@ -351,12 +615,29 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	case st.State == replStatePaused:
 		row.State, row.Reason = asPaused, "Paused by an operator. Resume to carry on."
 	case st.State == replStateError:
-		row.State = asFailed
+		row.State, row.UsableAt = asFailed, time.Time{}
 		row.Reason = "The last round failed"
 		if st.LastError != "" {
 			row.Reason += ": " + st.LastError
 		}
 		row.Reason += ". It retries on its own; check that the receiver is running and reachable from " + name + "."
+	case filesOnly && vs.issueCount > 0:
+		row.State, row.UsableAt, row.Reason = asFailed, time.Time{}, asDriveIssueReason(vs)
+	case filesOnly && (vs.runningCount > 0 || vs.waitingCount > 0):
+		if !seeded {
+			row.State, row.Reason = asSeeding, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
+		} else {
+			row.State, row.Reason = asSyncing, "Drives are copying changes as files to bring the copies up to date."
+			if row.LagSeconds > int64(limit)*60 {
+				row.Overdue = true
+			}
+		}
+	case filesOnly && !seeded:
+		row.State, row.Reason = asSeeding, "Waiting for the first file copy of the drives to finish."
+	case filesOnly && row.LagSeconds > int64(limit)*60:
+		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit), true
+	case filesOnly:
+		row.State, row.Reason = asInSync, "Every drive finished copying cleanly and stays current. Cut over when ready."
 	case !seeded:
 		row.State, row.Reason = asSeeding, "The first full copy is running. It cannot be tested or cut over until it finishes."
 		if st.State == replStateNeverRun || (st.State == replStateIdle && st.Rounds == 0) {
@@ -372,6 +653,42 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute RPO. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
 		row.State, row.Reason = asInSync, "A whole copy exists and stays current. Test it, then cut over."
+	}
+	if !filesOnly && hasDrives {
+		switch row.State {
+		case asCutOver, asCuttingOver, asUnreachable, asTesting, asRolledBack, asPaused:
+		default:
+			switch {
+			case vs.issueCount > 0:
+				row.State, row.UsableAt, row.Reason = asFailed, time.Time{}, asDriveIssueReason(vs)
+			case !vs.seeded:
+				if row.State != asFailed {
+					row.State, row.UsableAt, row.Reason = asSeeding, time.Time{}, "Drives are copying as files. It cannot be cut over until every drive finishes a clean first copy."
+					if vs.runningCount > 0 && row.Percent < 0 {
+						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
+					}
+				}
+			case vs.runningCount > 0 || vs.waitingCount > 0:
+				if row.State == asInSync || row.State == asBehind {
+					row.State, row.Reason = asSyncing, "Drives are copying changes as files to bring the copies up to date."
+					if row.Percent < 0 {
+						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
+					}
+				}
+			case !vs.oldestPass.IsZero():
+				if !row.UsableAt.IsZero() && vs.oldestPass.Before(row.UsableAt) {
+					row.UsableAt = vs.oldestPass
+				}
+				vsLag := int64(in.Now.Sub(vs.oldestPass).Seconds())
+				if vsLag > row.LagSeconds {
+					row.LagSeconds = vsLag
+				}
+				if row.State == asInSync && row.LagSeconds > int64(limit)*60 {
+					row.State, row.Overdue = asBehind, true
+					row.Reason = fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit)
+				}
+			}
+		}
 	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
@@ -391,12 +708,20 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			acts = append(acts, asActPause)
 		}
 		if seeded && row.State != asTesting {
-			acts = append(acts, asActTest, asActCutover)
+			if !filesOnly {
+				acts = append(acts, asActTest)
+			}
+			if !hasDrives || (vs.seeded && vs.issueCount == 0 && row.State != asFailed) {
+				acts = append(acts, asActCutover)
+			}
 		}
 		if in.Testing[job.Spec.ID] {
 			acts = append(acts, asActEndTest)
 		}
 		acts = append(acts, asActWave)
+	}
+	if hasDrives && (vs.issueCount > 0 || !vs.seeded) {
+		acts = asRemoveAction(acts, asActCutover)
 	}
 	if !row.CutoverAt.IsZero() && row.State != asCutOver {
 		acts = append(acts, asActCancelCut)
