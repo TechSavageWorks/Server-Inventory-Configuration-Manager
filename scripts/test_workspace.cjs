@@ -4991,7 +4991,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,
    planCopy:{plans:['Wave 1'],servers:['vc01.example.com'],vms:4,cutover:false}});
-  await goTool(f,'environment');await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Plan copying');
+  await goTool(f,'environment');await f.page.waitForFunction(()=>document.querySelector('#vmwareTabBadge').textContent==='Copying');
   // Every server reads into its own tab (rule 102): nothing waits for the copy.
   assert(await f.page.locator('#vmReadNotice').isHidden(),'no notice says reading waits for the plan');
   await openReads(f);await f.page.locator('#vmServer').fill('vc01.example.com');await f.page.locator('#vmUser').fill('readonly@vsphere.local');
@@ -9084,7 +9084,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goTool(f,'servers');const asPane=await asPick(f,'job:ag1|j1');
   await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
   const asMeta=await asPane.locator('.as-meta-strip').textContent();
-  for(const want of ['Wave','1','Moved by','Agent replication','Rounds','14','Sent']){assert(asMeta.includes(want),want+' in '+asMeta);}
+  for(const want of ['Rounds','14','Sent']){assert(asMeta.includes(want),want+' in '+asMeta);}
+  for(const gone of ['Wave','Moved by']){assert(!asMeta.includes(gone),'the strip does not repeat '+gone+': '+asMeta);}
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('303 files waiting for cutover'));
   const asCards=await asPane.locator('.rp-card').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:Math.round(r.top),height:Math.round(r.height),btns:n.querySelectorAll('button').length,txt:n.textContent};}));
   assert.equal(asCards.length,3,'Plans shows all 3 equal-height drive cards');
