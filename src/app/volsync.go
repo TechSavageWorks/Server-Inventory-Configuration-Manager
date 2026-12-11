@@ -47,6 +47,12 @@ type vsPair struct {
 	Files         int64          `json:"files"`
 	Copied        int64          `json:"copied"`
 	Bytes         int64          `json:"bytes"`
+	SourceBytes   int64          `json:"sourceBytes,omitempty"`
+	SyncedFiles   int64          `json:"syncedFiles,omitempty"`
+	SyncedBytes   int64          `json:"syncedBytes,omitempty"`
+	SkippedFiles  int64          `json:"skippedFiles,omitempty"`
+	SkippedBytes  int64          `json:"skippedBytes,omitempty"`
+	SnapBytes     int64          `json:"snapBytes,omitempty"`
 	Failed        int64          `json:"failed"`
 	FailedFiles   []string       `json:"failedFiles,omitempty"`
 	FailedDetails []vsFailedFile `json:"failedDetails,omitempty"`
@@ -108,6 +114,8 @@ type vsSnapNow struct {
 	Files     int       `json:"files"`
 	Name      string    `json:"name"`
 	Sent      int64     `json:"sent"`
+	FileDone  int64     `json:"fileDone,omitempty"`
+	FileSize  int64     `json:"fileSize,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
 }
 
@@ -975,6 +983,9 @@ func vsJudgePass(in vsPassInput) vsPassResult {
 		res.Failed = vsMax64(in.RawFailed, int64(len(in.Snap.Failed)))
 		res.Error = fmt.Sprintf("%d file(s) could not be copied from the shadow copy, for example %s.", len(in.Snap.Failed), in.Snap.Failed[0])
 	case !vsPassOK(in.Code) && !in.Final && vsOnlyRemainingInUse(in.Judged, in.Source, in.Snap):
+		if len(in.Snap.Failed) > 0 {
+			res.Failed = vsMax64(res.Failed, int64(len(in.Snap.Failed)))
+		}
 		if in.SnapWhy != "" || in.Snap.Err != nil || len(in.Snap.Failed) > 0 {
 			res.State = "failed"
 			res.Error = vsSnapMissNote(res.Failed, in.InUse, in.SnapTried, in.SnapWhy, in.Snap, vsHasTransient(in.Judged))
@@ -999,6 +1010,86 @@ func vsJudgePass(in vsPassInput) vsPassResult {
 		}
 	}
 	return res
+}
+
+// vsSnapVerifiedBytes returns the total verified size of files copied from a
+// shadow copy, preferring TotalBytes and falling back to Bytes when only
+// Bytes was supplied.
+func vsSnapVerifiedBytes(snap vsSnapResult) int64 {
+	if snap.TotalBytes > 0 {
+		return snap.TotalBytes
+	}
+	if len(snap.Copied) > 0 && snap.Bytes > 0 {
+		return snap.Bytes
+	}
+	return 0
+}
+
+// vsApplyPassCounts updates a drive pair's copyable totals, skipped counts,
+// shadow-copy verified bytes, and verified synced counts from a completed pass.
+// When robocopy did not emit a closing summary (for example, stopped mid-pass),
+// the previous pass's verified counts are preserved.
+func vsApplyPassCounts(q *vsPair, summary vsRobocopySummary, snap vsSnapResult, outcome vsPassResult) {
+	if q == nil || !summary.Found {
+		return
+	}
+	q.Files = summary.Files[0]
+	q.Copied = summary.Files[1]
+	q.Bytes = summary.Bytes[1]
+	q.SourceBytes = summary.Bytes[0]
+	q.SkippedFiles = summary.Files[2]
+	q.SkippedBytes = summary.Bytes[2]
+	snapBytes := vsSnapVerifiedBytes(snap)
+	q.SnapBytes = snapBytes
+	clean := outcome.State == "done" && outcome.Failed == 0 && !outcome.SnapMissed && !outcome.Full
+	if clean {
+		q.SyncedFiles = summary.Files[0]
+		q.SyncedBytes = summary.Bytes[0]
+		return
+	}
+	syncedFiles := summary.Files[1] + summary.Files[2] + int64(len(snap.Copied))
+	if syncedFiles < 0 {
+		syncedFiles = 0
+	}
+	if syncedFiles > summary.Files[0] {
+		syncedFiles = summary.Files[0]
+	}
+	if outcome.Failed > 0 {
+		maxFiles := summary.Files[0] - outcome.Failed
+		if maxFiles < 0 {
+			maxFiles = 0
+		}
+		if syncedFiles > maxFiles {
+			syncedFiles = maxFiles
+		}
+	}
+	syncedBytes := summary.Bytes[1] + summary.Bytes[2] + snapBytes
+	if syncedBytes < 0 {
+		syncedBytes = 0
+	}
+	if syncedBytes > summary.Bytes[0] {
+		syncedBytes = summary.Bytes[0]
+	}
+	q.SyncedFiles = syncedFiles
+	q.SyncedBytes = syncedBytes
+}
+
+// vsResetPairProgress clears a drive pair's copy history and verified counts
+// when its destination volume changes or is newly created.
+func vsResetPairProgress(q *vsPair, dest string) {
+	if q == nil {
+		return
+	}
+	q.Dest = dest
+	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
+	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
+	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
+	q.StartedAt, q.SampledAt, q.Resume, q.Full, q.Slow = time.Time{}, time.Time{}, false, false, false
+	q.Files, q.Copied, q.Bytes = 0, 0, 0
+	q.SourceBytes, q.SyncedFiles, q.SyncedBytes, q.SkippedFiles, q.SkippedBytes, q.SnapBytes = 0, 0, 0, 0, 0, 0
+	q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
+	q.SnapMissed, q.SnapMissDown, q.SnapFiles, q.SnapNow = false, false, nil, nil
+	q.Restored, q.Compare = false, nil
 }
 
 // vsNormalizeLoadedPlan upgrades loaded pair state from older versions:
@@ -1298,14 +1389,19 @@ func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, strin
 // is what the person can act on (rule 208).
 func vsSnapMissNote(n int64, inUse []string, tried bool, why string, snap vsSnapResult, transient bool) string {
 	base := vsInUseNote(n, transient)
-	if len(inUse) == 0 {
+	attempted := len(snap.Copied) + len(snap.Gone) + len(snap.Failed)
+	total := len(inUse)
+	if attempted > total {
+		total = attempted
+	}
+	if total == 0 {
 		return base
 	}
 	if why != "" {
-		return fmt.Sprintf("%d file(s) in use were not copied from a shadow copy on the old server: %s. %s", len(inUse), strings.TrimSuffix(why, "."), base)
+		return fmt.Sprintf("%d file(s) in use were not copied from a shadow copy on the old server: %s. %s", total, strings.TrimSuffix(why, "."), base)
 	}
 	if tried && len(snap.Failed) > 0 {
-		return fmt.Sprintf("%d of %d file(s) in use could not be copied from the shadow copy, for example %s. %s", len(snap.Failed), len(inUse), snap.Failed[0], base)
+		return fmt.Sprintf("%d of %d file(s) in use could not be copied from the shadow copy, for example %s. %s", len(snap.Failed), total, snap.Failed[0], base)
 	}
 	return base
 }
