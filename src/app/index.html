@@ -8223,7 +8223,12 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(/^background/.test(prop)){var bp=themeParse(val);if(bp&&bp[3]>0.5){var bl=themeHSL(bp[0],bp[1],bp[2]);if(bl[2]>0.28&&bl[2]<0.62&&bl[1]>0.25){bgMid=true;}if(bl[2]<0.25){bgDark=true;}}}}
     // A box already dark in the light look (log views) keeps its colours.
     if(bgDark){return '';}
+    var lightOnMid=bgMid&&!!light&&themeHSL(light[0],light[1],light[2])[2]>0.88;
     for(var j=0;j<st.length;j++){var pr=st[j],v=st.getPropertyValue(pr);if(!v||!/#|rgb|white|black/.test(v)){continue;}
+      // A vibrant fill with white text (a "now" or "failed" step, a badge)
+      // keeps both as they are, restated under the dark selector so the
+      // darkened base rule for the same element cannot paint over it.
+      if(bgMid&&lightOnMid&&(pr==='color'||/^background/.test(pr))){decl.push(pr+':'+v+(st.getPropertyPriority(pr)?' !important':''));continue;}
       if(pr==='color'&&bgMid&&light&&themeHSL(light[0],light[1],light[2])[2]>0.88){continue;}
       if(/^background/.test(pr)&&bgMid){continue;}
       var kind=/shadow/.test(pr)?'shadow':(pr==='color'||pr==='caret-color'||pr==='-webkit-text-fill-color'||pr==='fill')?'text':'fill';
