@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -224,6 +225,8 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 
 			app.volsync.mu.Lock()
 			vsRunning := app.volsync.running
+			loadedPlan := app.vsLoadLocked()
+			hasCreds := vsServiceCanRunPlan(true, loadedPlan, app.volsync.password)
 			app.volsync.mu.Unlock()
 
 			app.boothere.mu.Lock()
@@ -250,6 +253,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				VolSyncRunning:  vsRunning,
 				LiveCutRunning:  lcRunning,
 				BootHereRunning: bhRunning,
+				VolSyncHasCreds: hasCreds,
 				VolSyncPlan:     app.vsPlanCopy(),
 				LiveCut:         lc,
 				BootHereRecord:  app.bhLoadRecord(),
@@ -283,6 +287,53 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+		case "volsync-creds":
+			if req.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST is required."})
+				return
+			}
+			var creds struct {
+				Source   string `json:"source"`
+				User     string `json:"user"`
+				Password string `json:"password"`
+				Remember bool   `json:"remember"`
+			}
+			dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64*1024))
+			if err := dec.Decode(&creds); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The drive-copy account request was invalid."})
+				return
+			}
+			defer func() { creds.Password = "" }()
+			srcHost := strings.TrimSpace(creds.Source)
+			srcUser := strings.TrimSpace(creds.User)
+			if srcHost == "" || srcUser == "" || creds.Password == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The source server, account, or password is missing."})
+				return
+			}
+			if creds.Remember && app.serviceMode {
+				if store := app.vcRememberStore(); store != nil {
+					_ = store.SetEnabled(true)
+					_ = store.Remember(vsRememberKey(srcHost), srcUser, creds.Password, "", time.Now())
+				}
+			}
+			app.volsync.mu.Lock()
+			if plan := app.vsLoadLocked(); plan != nil && ffSameServer(plan.Source, srcHost) {
+				if strings.TrimSpace(plan.User) == "" {
+					plan.User = srcUser
+				}
+				if strings.EqualFold(strings.TrimSpace(plan.User), srcUser) {
+					app.volsync.password = creds.Password
+					for i := range plan.Pairs {
+						if plan.Pairs[i].Resume && plan.Pairs[i].Note == vsPasswordNote(plan.User) {
+							plan.Pairs[i].Note = vsInterruptedNote
+						}
+					}
+					app.vsSaveLocked()
+				}
+			}
+			app.volsync.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 		case "volsync":
@@ -407,9 +458,160 @@ func (a *application) syncReplicationStateToService() {
 	if a == nil || a.update.appDataRoot == "" || a.serviceMode {
 		return
 	}
+	serviceDir := vmReceiverServiceDataDir()
 	src := filepath.Join(a.update.appDataRoot, "Replication")
-	dst := filepath.Join(vmReceiverServiceDataDir(), "Replication")
+	dst := filepath.Join(serviceDir, "Replication")
 	a.syncReplicationStateBetween(src, dst)
+	a.syncAgentsToServiceDir(serviceDir)
+	a.syncVolSyncCredsToServiceDir(serviceDir)
+}
+
+func (a *application) syncAgentsToServiceDir(serviceDir string) {
+	if a == nil || serviceDir == "" {
+		return
+	}
+	console := a.replConsole()
+	if console == nil {
+		return
+	}
+	records := console.Records()
+	var withKeys []replAgentRecord
+	for _, rec := range records {
+		if rec.key != "" && strings.TrimSpace(rec.Address) != "" && vmNormalizeThumbprint(rec.Thumbprint) != "" {
+			withKeys = append(withKeys, rec)
+		}
+	}
+	if len(withKeys) == 0 {
+		return
+	}
+	svcConsole, err := newReplConsole(filepath.Join(serviceDir, "Replication", "agents.json"), vmSealMachine, replUnseal)
+	if err != nil {
+		return
+	}
+	for i := range withKeys {
+		rec := withKeys[i]
+		_ = svcConsole.UpsertLink(rec.ID, rec.Name, rec.Address, rec.Thumbprint, rec.key)
+		withKeys[i].key = ""
+	}
+}
+
+func (a *application) syncVolSyncCredsToServiceDir(serviceDir string) {
+	if a == nil || serviceDir == "" {
+		return
+	}
+	type credEntry struct {
+		server string
+		user   string
+		pw     string
+	}
+	var entries []credEntry
+	if store := a.vcRememberStore(); store != nil && store.Enabled() {
+		for _, srv := range store.Servers() {
+			low := strings.ToLower(strings.TrimSpace(srv))
+			if !strings.HasPrefix(low, "volsync:") && !strings.HasPrefix(low, replPushRememberPrefix) {
+				continue
+			}
+			u, pw, _, ok := store.Get(srv)
+			u = strings.TrimSpace(u)
+			if ok && u != "" && pw != "" {
+				entries = append(entries, credEntry{server: srv, user: u, pw: pw})
+			}
+		}
+	}
+	a.volsync.mu.Lock()
+	plan := a.vsLoadLocked()
+	memPW := a.volsync.password
+	a.volsync.mu.Unlock()
+	if plan != nil && strings.TrimSpace(plan.Source) != "" && strings.TrimSpace(plan.User) != "" && memPW != "" {
+		entries = append(entries, credEntry{
+			server: vsRememberKey(plan.Source),
+			user:   strings.TrimSpace(plan.User),
+			pw:     memPW,
+		})
+	}
+	if len(entries) == 0 {
+		return
+	}
+	svcStore := newVCRemember(filepath.Join(serviceDir, "Settings", "vcenter-signins.json"), vmSealMachine, replUnseal)
+	if svcStore == nil {
+		for i := range entries {
+			entries[i].pw = ""
+		}
+		return
+	}
+	_ = svcStore.SetEnabled(true)
+	now := time.Now()
+	for i := range entries {
+		_ = svcStore.Remember(entries[i].server, entries[i].user, entries[i].pw, "", now)
+		entries[i].pw = ""
+	}
+}
+
+func (a *application) syncLocalServiceLinksAndCreds(client replTargetAPI, remotePlan *vsPlan) {
+	if a == nil || client == nil || a.serviceMode {
+		return
+	}
+	if console := a.replConsole(); console != nil {
+		for _, rec := range console.Records() {
+			if rec.key == "" || strings.TrimSpace(rec.Address) == "" || vmNormalizeThumbprint(rec.Thumbprint) == "" {
+				continue
+			}
+			link := targetSourceLink{
+				ID:         rec.ID,
+				Name:       rec.Name,
+				Address:    rec.Address,
+				Thumbprint: rec.Thumbprint,
+				Key:        rec.key,
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = client.UpsertSourceLink(ctx, link)
+			cancel()
+			link.Key = ""
+		}
+	}
+	plan := remotePlan
+	if plan == nil {
+		plan = a.vsPlanCopy()
+	}
+	if plan == nil || strings.TrimSpace(plan.Source) == "" {
+		return
+	}
+	var user, pw string
+	a.volsync.mu.Lock()
+	guiPlan := a.vsLoadLocked()
+	if strings.TrimSpace(plan.User) != "" && guiPlan != nil && ffSameServer(guiPlan.Source, plan.Source) && strings.EqualFold(strings.TrimSpace(guiPlan.User), strings.TrimSpace(plan.User)) && a.volsync.password != "" {
+		user, pw = strings.TrimSpace(plan.User), a.volsync.password
+	}
+	a.volsync.mu.Unlock()
+	if pw == "" {
+		store := a.vcRememberStore()
+		if strings.TrimSpace(plan.User) != "" {
+			if foundPW, ok := vsFindRememberedPassword(store, plan.Source, plan.User); ok {
+				user, pw = strings.TrimSpace(plan.User), foundPW
+			}
+		} else if foundUser, foundPW, ok := vsFindRememberedAccountForSource(store, plan.Source); ok {
+			user, pw = foundUser, foundPW
+		}
+	}
+	if user == "" || pw == "" {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"source":   plan.Source,
+		"user":     user,
+		"password": pw,
+		"remember": true,
+	})
+	pw = ""
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_, _, _, _ = client.Proxy(ctx, http.MethodPost, "volsync-creds", "", payload)
+	cancel()
+	for i := range payload {
+		payload[i] = 0
+	}
 }
 
 func (a *application) syncReplicationStateFromService() {

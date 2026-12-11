@@ -131,10 +131,12 @@ func (a *application) vssFetchSourceProfile(ctx context.Context, agentID, server
 			note := "The replication agent on " + vmNonEmpty(resolvedHost, "this server") + " is an older version without automatic Shadow Copy inspection. Update the agent to inspect automatically."
 			return cached, note, nil
 		}
+		hostLabel := vmNonEmpty(resolvedHost, "the old server")
+		friendly := vssFriendlyFetchError(hostLabel, err)
 		if cached != nil {
-			return cached, "Could not refresh from " + vmNonEmpty(resolvedHost, "the old server") + " just now (" + err.Error() + "). Showing the last saved inspection.", nil
+			return cached, friendly + " Showing the last saved inspection.", nil
 		}
-		return nil, "Could not read Shadow Copy settings from " + vmNonEmpty(resolvedHost, "the old server") + ": " + err.Error(), nil
+		return nil, friendly, nil
 	}
 	if report != nil {
 		if saveErr := store.Save(resolvedID, vmNonEmpty(resolvedHost, report.Computer), report); saveErr != nil {
@@ -170,14 +172,14 @@ func (a *application) vssRefreshSourceAsync(agentID, server string) {
 			delete(vssSyncInflight, key)
 			vssSyncMu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		_, _, _ = a.vssFetchSourceProfile(ctx, resolvedID, resolvedHost, true)
 	}()
 }
 
 func (a *application) vssWriteResponse(response http.ResponseWriter, agentID, server, targetHost, user, password string, forceSource, auditTarget bool, result *vssApplyResult) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
 	srcRec, sourceNote, _ := a.vssFetchSourceProfile(ctx, agentID, server, forceSource)

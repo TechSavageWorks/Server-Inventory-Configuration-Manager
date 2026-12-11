@@ -613,6 +613,36 @@ func vsFirstBlockingFailure(details []vsFailedFile) (vsFailedFile, bool) {
 	return details[0], true
 }
 
+// vsIsRootShareAccessDenied reports whether Robocopy failed with ERROR 5 at
+// the root source administrative share itself (0 files scanned) so callers do
+// not run a secondary shadow-copy step whose error masks the share denial.
+func vsIsRootShareAccessDenied(failedDetails []vsFailedFile, source string, summary vsRobocopySummary) bool {
+	if summary.Files[0] != 0 {
+		return false
+	}
+	wantRoot := strings.TrimSuffix(strings.TrimSpace(source), `\`)
+	if wantRoot == "" {
+		return false
+	}
+	for _, d := range failedDetails {
+		if d.Code != "5" {
+			continue
+		}
+		cleaned := strings.TrimSpace(d.Path)
+		for _, prefix := range []string{"Accessing Source Directory ", "Scanning Source Directory "} {
+			if len(cleaned) >= len(prefix) && strings.EqualFold(cleaned[:len(prefix)], prefix) {
+				cleaned = strings.TrimSpace(cleaned[len(prefix):])
+				break
+			}
+		}
+		cleaned = strings.TrimSuffix(cleaned, `\`)
+		if strings.EqualFold(cleaned, wantRoot) {
+			return true
+		}
+	}
+	return false
+}
+
 // vsFilterResolvedFailures removes files that the shadow copy subsequently
 // copied or confirmed gone from the robocopy failure list and count.
 func vsFilterResolvedFailures(source string, details []vsFailedFile, snap vsSnapResult, rawFailed int64) ([]vsFailedFile, int64) {
@@ -1528,6 +1558,78 @@ func vsFindRememberedPassword(store *vcRemember, source, user string) (string, b
 		}
 	}
 	return "", false
+}
+
+// vsFindRememberedAccountForSource returns the remembered username and password
+// for a drive-copy source server when the plan itself has no explicit user,
+// checking volsync: entries before repl: agent-push entries and preferring
+// domain-qualified accounts (DOMAIN\user or user@domain).
+func vsFindRememberedAccountForSource(store *vcRemember, source string) (user, password string, ok bool) {
+	if store == nil || !store.Enabled() {
+		return "", "", false
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return "", "", false
+	}
+	if u, pw, _, hit := store.Get(vsRememberKey(source)); hit && strings.TrimSpace(u) != "" && pw != "" {
+		if strings.Contains(u, `\`) || strings.Contains(u, "@") {
+			return strings.TrimSpace(u), pw, true
+		}
+		user, password, ok = strings.TrimSpace(u), pw, true
+	}
+	for _, prefix := range []string{"volsync:", replPushRememberPrefix} {
+		var fallbackUser, fallbackPW string
+		var domainUser, domainPW string
+		for _, server := range store.Servers() {
+			low := strings.ToLower(strings.TrimSpace(server))
+			if !strings.HasPrefix(low, prefix) {
+				continue
+			}
+			host := strings.TrimSpace(low[len(prefix):])
+			if host == "" || !ffSameServer(host, source) {
+				continue
+			}
+			u, pw, _, hit := store.Get(server)
+			u = strings.TrimSpace(u)
+			if !hit || u == "" || pw == "" {
+				continue
+			}
+			if strings.Contains(u, `\`) || strings.Contains(u, "@") {
+				if domainUser == "" {
+					domainUser, domainPW = u, pw
+				}
+			} else if fallbackUser == "" {
+				fallbackUser, fallbackPW = u, pw
+			}
+		}
+		if domainUser != "" {
+			return domainUser, domainPW, true
+		}
+		if prefix == "volsync:" && ok && (strings.Contains(user, `\`) || strings.Contains(user, "@")) {
+			return user, password, true
+		}
+		if fallbackUser != "" && !ok {
+			return fallbackUser, fallbackPW, true
+		}
+		if prefix == "volsync:" && ok {
+			return user, password, true
+		}
+	}
+	return user, password, ok
+}
+
+// vsServiceCanRunPlan reports whether this runtime can run the drive-copy plan
+// safely: the LocalSystem service requires explicit credentials with a password
+// and must never fall back to NT AUTHORITY\SYSTEM SMB access.
+func vsServiceCanRunPlan(serviceMode bool, plan *vsPlan, password string) bool {
+	if plan == nil {
+		return false
+	}
+	if serviceMode {
+		return strings.TrimSpace(plan.User) != "" && password != ""
+	}
+	return strings.TrimSpace(plan.User) == "" || password != ""
 }
 
 // vsKeepPlanPassword updates the in-memory password, clears any waiting
