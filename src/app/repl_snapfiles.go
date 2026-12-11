@@ -261,9 +261,15 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 	return file, info, nil
 }
 
+var vsJournalHandler http.HandlerFunc
+
 // replServeSnap answers snapopen, snapfile, snaplinks and snapclose. It
 // returns false for any other action.
 func replServeSnap(w http.ResponseWriter, request *http.Request, action string) bool {
+	if action == "filejournal" && vsJournalHandler != nil {
+		vsJournalHandler(w, request)
+		return true
+	}
 	if action == "snaplinks" {
 		return replServeSnapLinks(w, request)
 	}
