@@ -444,8 +444,50 @@ func (a *application) resumeVMReceiver() {
 			info, infoErr := client.Info(ctx)
 			cancel()
 			if infoErr == nil && (info.VolSyncRunning || info.LiveCutRunning || info.BootHereRunning || info.VolSyncPlan != nil) {
-				a.vmwareLog("The receiver service keeps running because target replication or cutover state is active on this computer; this window manages it through the service.")
-				return
+				canServiceRunPlan := info.VolSyncPlan == nil || info.VolSyncHasCreds
+				guiHasCredsForSource := false
+				if !canServiceRunPlan && info.VolSyncPlan != nil && strings.TrimSpace(info.VolSyncPlan.Source) != "" {
+					plan := info.VolSyncPlan
+					a.volsync.mu.Lock()
+					guiPlan := a.vsLoadLocked()
+					if strings.TrimSpace(plan.User) != "" && guiPlan != nil && ffSameServer(guiPlan.Source, plan.Source) && strings.EqualFold(strings.TrimSpace(guiPlan.User), strings.TrimSpace(plan.User)) && a.volsync.password != "" {
+						guiHasCredsForSource = true
+					}
+					a.volsync.mu.Unlock()
+					if !guiHasCredsForSource {
+						store := a.vcRememberStore()
+						if strings.TrimSpace(plan.User) != "" {
+							_, guiHasCredsForSource = vsFindRememberedPassword(store, plan.Source, plan.User)
+						} else {
+							_, _, guiHasCredsForSource = vsFindRememberedAccountForSource(store, plan.Source)
+						}
+					}
+				}
+				if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && info.VolSyncPlan != nil && !canServiceRunPlan && !guiHasCredsForSource && isAdministrator() {
+					a.vmwareLog("The receiver service had a drive-copy plan without a saved source account; handing over to this window so it can use your current sign-in.")
+				} else {
+					if !info.VolSyncRunning && !info.LiveCutRunning && !info.BootHereRunning && isAdministrator() {
+						if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
+							if stopErr := vmControlReceiverService(false); stopErr == nil {
+								vmReceiverServiceStatusReset()
+								a.syncReplicationStateFromService()
+								a.syncReplicationStateToService()
+								if copyErr := replCopyFile(self, vmReceiverServiceBinary()); copyErr != nil {
+									a.vmwareLog("The receiver service keeps its older program: %v", copyErr)
+								} else {
+									a.vmwareLog("Updated the background receiver service to %s.", appVersion)
+								}
+								if startErr := vmControlReceiverService(true); startErr != nil {
+									a.vmwareLog("The receiver service could not restart after updating (%v).", startErr)
+								}
+								vmReceiverServiceStatusReset()
+							}
+						}
+					}
+					go a.syncLocalServiceLinksAndCreds(client, info.VolSyncPlan)
+					a.vmwareLog("The receiver service keeps running because target replication or cutover state is active on this computer; this window manages it through the service.")
+					return
+				}
 			}
 		}
 		if !isAdministrator() {
@@ -458,6 +500,9 @@ func (a *application) resumeVMReceiver() {
 		}
 		vmReceiverServiceStatusReset()
 		a.syncReplicationStateFromService()
+		if self, err := os.Executable(); err == nil && !vmSameFileContent(self, vmReceiverServiceBinary()) {
+			_ = replCopyFile(self, vmReceiverServiceBinary())
+		}
 		a.vmwareLog("The receiver service handed receiving over to this window; it takes over again when the application closes.")
 	}
 	data, err := os.ReadFile(a.vmReceiverStartPath())

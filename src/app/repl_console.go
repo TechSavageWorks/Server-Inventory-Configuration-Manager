@@ -525,6 +525,20 @@ func (c *replConsole) Record(id string) (replAgentRecord, bool) {
 	return replAgentRecord{}, false
 }
 
+// Records returns a copy of every listed agent record.
+func (c *replConsole) Records() []replAgentRecord {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]replAgentRecord, 0, len(c.agents))
+	for _, record := range c.agents {
+		out = append(out, *record)
+	}
+	return out
+}
+
 // Client connects to one listed agent.
 func (c *replConsole) Client(id string) (replAgentAPI, error) {
 	c.mu.Lock()

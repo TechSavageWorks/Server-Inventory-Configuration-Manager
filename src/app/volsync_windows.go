@@ -130,6 +130,11 @@ func (a *application) vsLoadLocked() *vsPlan {
 					if pw, ok := vsFindRememberedPassword(a.vcRememberStore(), plan.Source, plan.User); ok {
 						a.volsync.password = pw
 					}
+				} else if a.serviceMode && strings.TrimSpace(plan.User) == "" && a.volsync.password == "" {
+					if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+						plan.User = u
+						a.volsync.password = pw
+					}
 				}
 				if plan.User != "" && a.volsync.password == "" {
 					for i := range plan.Pairs {
@@ -772,7 +777,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	var snap vsSnapResult
 	snapTried, snapWhy := false, ""
 	linksOK, linksErr := !linksNeed, ""
-	if (len(want) > 0 || linksNeed) && ctx.Err() == nil {
+	if (len(want) > 0 || linksNeed) && ctx.Err() == nil && !vsIsRootShareAccessDenied(failedDetails, source, summary) {
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
@@ -951,6 +956,11 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 		if stopCtx.Err() != nil {
 			return
 		}
+		if !a.serviceMode {
+			if _, running := a.localTargetServiceClient(); running {
+				continue
+			}
+		}
 		a.vsRebindToJob()
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
@@ -970,7 +980,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			}
 			a.vsSaveLocked()
 		}
-		if plan != nil && (plan.User == "" || a.volsync.password != "") {
+		if vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) {
 			for i, p := range plan.Pairs {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
@@ -1266,8 +1276,26 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	case "sync", "final":
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
+		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
+			if strings.TrimSpace(input.User) != "" && input.Password != "" {
+				plan.User = strings.TrimSpace(input.User)
+				a.vsKeepPasswordLocked(input.Password)
+			} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+				plan.User = u
+				a.volsync.password = pw
+				a.vsSaveLocked()
+			} else {
+				srcName := plan.Source
+				a.volsync.mu.Unlock()
+				fail(http.StatusBadRequest, &userMsg{
+					Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
+					Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
+				})
+				return
+			}
+		}
 		running, idle := a.volsync.running, 0
-		needPass := plan != nil && plan.User != "" && a.volsync.password == "" && input.Password == ""
+		needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
 		if input.Password != "" {
 			a.vsKeepPasswordLocked(input.Password)
 		}
