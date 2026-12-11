@@ -168,6 +168,7 @@ async function fixture(browser,old=false){
  })();
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
+ const netuse={calls:[],targetsView:null,byTarget:{},local:null};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
  const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10');
  const server=http.createServer(async(req,res)=>{
@@ -742,7 +743,22 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/open'){let body='';for await(const chunk of req)body+=chunk;opens.push(JSON.parse(body).kind);send(200,{ok:true});return;}
   if(url.pathname==='/api/netuse'){
    const now=Date.now(),hist=[0,1,2,3,4,5].map(i=>({at:new Date(now-(5-i)*5000).toISOString(),inBits:(420+i*45)*1e6,outBits:(18+i*5)*1e6}));
-   send(200,{at:new Date(now).toISOString(),adapters:[{name:'Ethernet',linkBits:10000000000,inBits:645e6,outBits:43e6,percent:6.45}],inBits:645e6,outBits:43e6,linkBits:10000000000,history:hist});return;
+   const scope=url.searchParams.get('scope')||'',tid=url.searchParams.get('target')||'';
+   netuse.calls.push({scope,target:tid});
+   if(tid){
+    if(netuse.byTarget[tid]){send(200,typeof netuse.byTarget[tid]==='function'?netuse.byTarget[tid](now,hist):netuse.byTarget[tid]);return;}
+    const t=(repl.targets||[]).find(x=>x.id===tid);
+    send(200,{at:new Date(now).toISOString(),scope:'target',targetId:tid,targetName:(t&&(t.name||t.address))||'Target',adapters:[{name:'Ethernet 10Gb',linkBits:10000000000,inBits:645e6,outBits:43e6,percent:6.45}],inBits:645e6,outBits:43e6,linkBits:10000000000,history:hist});return;
+   }
+   if(scope==='targets'){
+    if(netuse.targetsView){send(200,typeof netuse.targetsView==='function'?netuse.targetsView(now,hist):netuse.targetsView);return;}
+    const list=(repl.targets||[]).map((t,idx)=>({id:t.id,name:t.name||t.address,address:t.address,linkBits:10000000000,inBits:idx===0?645e6:210e6,outBits:43e6,percent:idx===0?6.45:2.1,adaptersCount:1,busiestAdapter:'Ethernet 10Gb',reachable:!(t.live&&t.live.reachable===false),error:(t.live&&t.live.reachable===false)?(t.live.error||'Unreachable'):''}));
+    const rep=list.filter(x=>x.reachable);
+    const inBits=rep.reduce((s,x)=>s+x.inBits,0),outBits=rep.reduce((s,x)=>s+x.outBits,0),linkBits=rep.reduce((s,x)=>s+x.linkBits,0);
+    send(200,{at:new Date(now).toISOString(),scope:'targets',targets:list,inBits,outBits,linkBits,history:hist.map(p=>({at:p.at,inBits:Math.round(p.inBits*Math.max(1,rep.length)),outBits:p.outBits*Math.max(1,rep.length)}))});return;
+   }
+   if(netuse.local){send(200,typeof netuse.local==='function'?netuse.local(now,hist):netuse.local);return;}
+   send(200,{at:new Date(now).toISOString(),scope:'local',adapters:[{name:'Ethernet',linkBits:10000000000,inBits:645e6,outBits:43e6,percent:6.45}],inBits:645e6,outBits:43e6,linkBits:10000000000,history:hist});return;
   }
   if(url.pathname==='/api/reports/list'){
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
@@ -774,7 +790,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
- return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+  return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -5719,7 +5735,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('#rpSetupClose').click();
   await p.waitForFunction(()=>(document.querySelector('#rpHereText')?.textContent||'').includes('the agent runs here'));
   assert.equal(await p.locator('#rpHereOpen').getAttribute('data-here-state'),'running');
-  assert.equal((await p.locator('#rpHereTag').textContent()).trim(),'Agent OK');
+  assert(await p.locator('#rpHereTag').evaluate(e=>e.classList.contains('hidden'))&&!(await p.locator('#rpHereTag').textContent()).trim());
+  assert((await p.locator('#roleChipText').textContent()).includes('Source agent'));
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Replicate servers: Uninstall agent opens its own window, shows live steps and ends with a plain result or a fix',async()=>{const f=await fixture(browser);try{
@@ -9699,15 +9716,19 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(tipBox.left>=0&&tipBox.top>=0&&tipBox.right<=tipBox.vw&&tipBox.bottom<=tipBox.vh,'popover stays inside viewport: '+JSON.stringify(tipBox));
   await f.page.keyboard.press('Escape');
   await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
-  // 3. Summary tile info trigger opens the aggregate modern popover across all drives.
-  const sumBtn=f.page.locator('#rpHeroTiles [data-summary-excluded="1"]');
-  assert.equal(await sumBtn.count(),1,'Copied drives tile includes modern excluded-space info button');
+  // 3. Summary tile info trigger inside Job details drawer opens the aggregate modern popover in modal top layer.
+  await viaTask(f,'#rpFactsOpen');
+  await f.page.waitForFunction(()=>!!document.querySelector('#ivDialog[open]')&&!!document.querySelector('#ivDialog #rpHeroTiles [data-summary-excluded="1"]'));
+  const sumBtn=f.page.locator('#ivDialog #rpHeroTiles [data-summary-excluded="1"]');
+  assert.equal(await sumBtn.count(),1,'Copied drives tile inside Job details includes modern excluded-space info button');
   await sumBtn.focus();
-  await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
-  const sumTip=await f.page.locator('#simmTip').textContent();
+  await f.page.waitForSelector('#ivDialog #simmTip.is-open',{timeout:5000});
+  const sumTip=await f.page.locator('#ivDialog #simmTip').textContent();
   assert(sumTip.includes('Why source totals are larger')&&sumTip.includes('Volume Shadow Copies (not copied)')&&sumTip.includes('518 GB'),'summary tile popover aggregates VSS bytes across drives: '+sumTip);
   await f.page.keyboard.press('Escape');
-  await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
+  await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open')&&!!document.querySelector('#ivDialog[open]'));
+  await f.page.locator('#ivClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#ivDialog[open]'));
   // 4. Clicking D: opens Drive Inspector with visual Source vs. Target comparison bars and exact VSS wording.
   await f.page.locator('#rpPane [data-drive-key="file:D"]').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!!document.querySelector('#rpDriveVerifyBox [data-drive-cmp="D"]'));
@@ -9868,6 +9889,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const pre=await f.page.evaluate(()=>({a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),p:document.querySelector('#rpPane').getBoundingClientRect().toJSON()}));
    await f.page.locator('#rpDock .rp-toolbar #rpBwBox details > summary').click();
    await f.page.waitForSelector('#rpDock .rp-toolbar #rpBwBox details[open] .bw-body svg.bw-spark');
+   await f.page.waitForFunction(()=>document.querySelector('#rpDock').classList.contains('bw-has-open'));
    const openInfo=await f.page.evaluate(()=>({
     a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),
     p:document.querySelector('#rpPane').getBoundingClientRect().toJSON(),
@@ -9878,7 +9900,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     vw:innerWidth
    }));
    assert(openInfo.sparkLines>=1,'#rpBwBox renders SVG sparkline at '+vp.width+'x'+vp.height);
-   assert(openInfo.dockHasOpen&&openInfo.dockZ>=35,'#rpDock elevates z-index via .bw-has-open when popover opens');
+   assert(openInfo.dockHasOpen&&openInfo.dockZ>=35,'#rpDock elevates z-index via .bw-has-open when popover opens: '+JSON.stringify(openInfo));
    assert(Math.abs(openInfo.a.top-pre.a.top)<=1&&Math.abs(openInfo.p.top-pre.p.top)<=1&&Math.abs(openInfo.p.height-pre.p.height)<=1,'#rpBwBox never shifts layout at '+vp.width+'x'+vp.height);
    assert(openInfo.pop.left>=0&&openInfo.pop.right<=openInfo.vw+1,'#rpBwBox popover clamped inside viewport at '+vp.width+'x'+vp.height+': '+JSON.stringify(openInfo.pop));
    await f.page.keyboard.press('Escape');
@@ -9890,10 +9912,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const roleCases=[
    {here:{installed:false,running:false},local:{computer:'SRV01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'none',wantTag:''},
    {here:{installed:false,running:false},local:{computer:'HV01',hyperV:true,running:false},recv:{running:false,serviceRunning:false},wantState:'hyperv',wantTag:'Hyper-V'},
-   {here:{installed:false,running:false},local:{computer:'TGT01',hyperV:false,running:true,port:44380,folder:'C:\\Received'},recv:{running:true,serviceRunning:true,port:44380},wantState:'target',wantTag:'Target'},
-   {here:{installed:true,running:true,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'running',wantTag:'Agent OK'},
+   {here:{installed:false,running:false},local:{computer:'TGT01',hyperV:false,running:true,port:44380,folder:'C:\\Received'},recv:{running:true,serviceRunning:true,port:44380},wantState:'target',wantTag:''},
+   {here:{installed:true,running:true,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'running',wantTag:''},
    {here:{installed:true,running:false,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'stopped',wantTag:'Agent stopped'},
-   {here:{installed:true,running:true,port:44390},local:{computer:'BOTH01',hyperV:false,running:true,port:44380},recv:{running:true,serviceRunning:true,port:44380},wantState:'both',wantTag:'Source & target'}
+   {here:{installed:true,running:true,port:44390},local:{computer:'BOTH01',hyperV:false,running:true,port:44380},recv:{running:true,serviceRunning:true,port:44380},wantState:'both',wantTag:''}
   ];
   for(const rc of roleCases){
    f.repl.computer=rc.local.computer;f.repl.here=rc.here;f.repl.local=rc.local;
@@ -10065,6 +10087,128 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Admin console multi-target network visualizer, clean bottom header verbiage, and right-hand Job details cards',async()=>{const f=await fixture(browser);try{
+  const GiB=1073741824,now=new Date().toISOString();
+  f.state.computerName='ADMIN01';
+  f.repl.computer='ADMIN01';
+  const hist=[0,1,2,3,4,5].map(i=>({at:new Date(Date.now()-(5-i)*5000).toISOString(),inBits:(1200+i*100)*1e6,outBits:(30+i*5)*1e6}));
+  f.repl.targets=[
+   {id:'tg1',name:'SCALE-VM01',address:'172.16.2.201:44380',thumbprint:'AAAA1111',folder:'C:\\Received',live:{reachable:true,info:{ok:true,computer:'SCALE-VM01',isHyperV:false,volSyncRunning:true,capabilities:['volsync','boothere','livecut','permanent','netuse'],volSyncPlan:{source:'SQL01',agent:'ag1',job:'j1',systemMethod:'files',pairs:[
+    {letter:'C',system:true,usedBytes:100*GiB,sourceBytes:85*GiB,destUsed:40*GiB,dest:'C:\\Moved server\\C\\',state:'running',rate:62500000,sampledAt:now},
+    {letter:'D',label:'Data',usedBytes:200*GiB,sourceBytes:180*GiB,destUsed:180*GiB,dest:'D:\\',state:'done',lastOk:now,lastPass:now,syncedFiles:400,syncedBytes:180*GiB}
+   ]}}}},
+   {id:'tg2',name:'HV-02',address:'172.16.2.202:44380',thumbprint:'BBBB2222',folder:'D:\\Replicas',live:{reachable:true,info:{ok:true,computer:'HV-02',isHyperV:true,volSyncRunning:true,capabilities:['volsync','boothere','livecut','permanent','failover','netuse'],volSyncPlan:{source:'APP02',agent:'ag2',job:'j2',systemMethod:'files',pairs:[
+    {letter:'E',label:'Apps',usedBytes:300*GiB,sourceBytes:280*GiB,destUsed:140*GiB,dest:'E:\\',state:'running',rate:312500000,sampledAt:now}
+   ]}}}},
+   {id:'tg3',name:'LEGACY-TGT03',address:'172.16.2.203:44380',thumbprint:'CCCC3333',folder:'C:\\Received',live:{reachable:true,info:{ok:true,computer:'LEGACY-TGT03',isHyperV:false,capabilities:['volsync','boothere']}}}
+  ];
+  f.netuse.targetsView={
+   at:now,scope:'targets',inBits:3000e6,outBits:60e6,linkBits:35000000000,history:hist,
+   targets:[
+    {id:'tg2',name:'HV-02',address:'172.16.2.202:44380',linkBits:25000000000,inBits:2500e6,outBits:40e6,percent:10,adaptersCount:1,busiestAdapter:'Mellanox 25Gb',reachable:true},
+    {id:'tg1',name:'SCALE-VM01',address:'172.16.2.201:44380',linkBits:10000000000,inBits:500e6,outBits:20e6,percent:5,adaptersCount:1,busiestAdapter:'Ethernet 10Gb',reachable:true},
+    {id:'tg3',name:'LEGACY-TGT03',address:'172.16.2.203:44380',reachable:true,unsupported:true,error:'Update this target service before it can share live network adapter counters.'}
+   ]
+  };
+  f.netuse.byTarget={
+   tg1:{at:now,scope:'target',targetId:'tg1',targetName:'SCALE-VM01',inBits:500e6,outBits:20e6,linkBits:10000000000,adapters:[{name:'Ethernet 10Gb',linkBits:10000000000,inBits:500e6,outBits:20e6,percent:5}],history:hist},
+   tg2:{at:now,scope:'target',targetId:'tg2',targetName:'HV-02',inBits:2500e6,outBits:40e6,linkBits:25000000000,adapters:[{name:'Mellanox 25Gb',linkBits:25000000000,inBits:2500e6,outBits:40e6,percent:10}],history:hist},
+   tg3:{at:now,scope:'target',targetId:'tg3',targetName:'LEGACY-TGT03',unsupported:true,error:'Update this target service before it can share live network adapter counters.',adapters:[],history:[]}
+  };
+  Object.assign(f.repl,{serial:2,here:{installed:false,running:false},local:{computer:'ADMIN01',hyperV:false,running:false},
+   agents:[
+    {id:'ag1',name:'SQL01',address:'172.16.1.10:44390',os:'Windows',live:{reachable:true,version:'3.5.65',computer:'SQL01',platform:'Windows Server 2019',jobs:[{spec:{id:'j1',name:'SQL01',filesOnly:true,rpoMinutes:15,receiver:{address:'172.16.2.201:44380',thumbprint:'AAAA1111'},disks:[]},rpoSeconds:30,status:{state:'idle',rounds:0,disks:[]}}],alerts:[]}},
+    {id:'ag2',name:'APP02',address:'172.16.1.11:44390',os:'Windows',live:{reachable:true,version:'3.5.65',computer:'APP02',platform:'Windows Server 2022',jobs:[{spec:{id:'j2',name:'APP02',filesOnly:true,rpoMinutes:15,receiver:{address:'172.16.2.202:44380',thumbprint:'BBBB2222'},disks:[]},rpoSeconds:30,status:{state:'idle',rounds:0,disks:[]}}],alerts:[]}}
+   ],
+   summary:{agents:2,unreachable:0,jobs:2,healthy:0,behind:2,failing:0,paused:0,cutOver:0,alerts:0}});
+  await f.page.setViewportSize({width:1440,height:900});
+  await goTool(f,'replicate');
+  await f.page.waitForSelector('#rpAgents tr[data-rp-row="ag1|j1"]');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"]');
+
+  // 1. Clean bottom header/body and single top-right role chip without redundant banners.
+  const cleanUi=await f.page.evaluate(()=>({
+   roleChip:document.querySelector('#roleChipText').textContent,
+   hereTagHidden:document.querySelector('#rpHereTag').classList.contains('hidden'),
+   paneTitle:document.querySelector('#rpPane .dp-title').textContent,
+   headMsg:(document.querySelector('#rpHeadMsg')||{}).textContent||'',
+   bodyHasRole:!!document.querySelector('#rpPane .dp-body #rpDetailsRole')?.offsetParent,
+   bodyHasServerFacts:document.querySelectorAll('#rpPane .dp-body .rp-server-facts').length,
+   bodyHasHeroTiles:!!document.querySelector('#rpPane .dp-body #rpHeroTiles')?.offsetParent,
+   cutSubheads:[...document.querySelectorAll('#rpPane .rp-subhead')].filter(e=>e.offsetParent!==null&&e.textContent.trim()==='Cut over').length
+  }));
+  assert(cleanUi.roleChip.includes('Admin console'),'top-right roleChip identifies Admin console: '+cleanUi.roleChip);
+  assert(cleanUi.hereTagHidden,'redundant #rpHereTag pill stays hidden when #roleChip already shows role');
+  assert(cleanUi.paneTitle.includes('SCALE-VM01'),'panel header identifies target server in Admin console mode: '+cleanUi.paneTitle);
+  assert.equal(cleanUi.headMsg,'Copying drives as files on SCALE-VM01.','bottom panel header displays target-aware drive-copy message');
+  assert(!cleanUi.bodyHasRole&&cleanUi.bodyHasServerFacts===0&&!cleanUi.bodyHasHeroTiles&&cleanUi.cutSubheads===0,'bottom panel body omits redundant role banner, bottom server tiles, hero card, and stray Cut over heading: '+JSON.stringify(cleanUi));
+
+  // 2. Right-hand Job details drawer hosts overview KPIs, Source & target card, and Configuration & transfer facts cleanly + safely re-parks.
+  await viaTask(f,'#rpFactsOpen');
+  await f.page.waitForFunction(()=>!!document.querySelector('#ivDialog[open]')&&!!document.querySelector('#ivDialog #rpJobOverviewCards'));
+  const ivData=await f.page.evaluate(()=>({
+   cardsInDialog:document.querySelectorAll('#ivDialog #rpJobOverviewCards .iv-card').length,
+   roleText:document.querySelector('#ivDialog #rpDetailsRoleText').textContent,
+   tilesText:document.querySelector('#ivDialog #rpHeroTiles').textContent,
+   factsText:document.querySelector('#ivDialog .iv-facts-card').textContent,
+   srvTiles:document.querySelector('#ivDialog #rpJobServerTiles').textContent
+  }));
+  assert(ivData.cardsInDialog>=2&&ivData.roleText.includes('Admin console')&&ivData.roleText.includes('SCALE-VM01'),'Job details drawer contains Source & target card: '+ivData.roleText);
+  assert(ivData.tilesText.includes('Initial copy')&&ivData.tilesText.includes('Recovery point'),'Job details drawer contains Status & progress KPI tiles: '+ivData.tilesText);
+  assert(ivData.srvTiles.includes('SCALE-VM01')&&ivData.factsText.includes('172.16.2.201:44380'),'Job details drawer displays target server and config facts');
+  await f.context.grantPermissions(['clipboard-read','clipboard-write']);
+  await f.page.locator('#ivCopy').click();
+  await f.page.waitForFunction(()=>document.querySelector('#ivStatus').textContent.includes('Copied'));
+  const copiedJob=await f.page.evaluate(()=>navigator.clipboard.readText());
+  assert(copiedJob.includes('Admin console')&&copiedJob.includes('Initial copy:'),'Copy all copies full Job details overview and facts');
+  await f.page.locator('#ivClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#ivDialog[open]')&&document.querySelector('#rpJobOverviewHome').contains(document.querySelector('#rpJobOverviewCards')));
+  // Switching jobs still updates overview nodes accurately without orphan mounts.
+  await f.page.locator('#rpAgents tr[data-rp-row="ag2|j2"] td:first-child').click();
+  await f.page.waitForFunction(()=>(document.querySelector('#rpHeadMsg')||{}).textContent==='Copying drives as files on HV-02.');
+
+  // 3. Multi-server Admin Console Network visualizer: aggregates targets, per-target link %, clickable drill-down, All active jobs, and legacy fallback.
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await f.page.waitForFunction(()=>(document.querySelector('#rpBwBox .bw-scope-tag')||{}).textContent==='3 targets');
+  await f.page.locator('#rpDock .rp-toolbar #rpBwBox details > summary').click();
+  await f.page.waitForSelector('#rpDock .rp-toolbar #rpBwBox details[open] .bw-targets [data-bw-target="tg2"]');
+  const aggText=await f.page.evaluate(()=>({
+   total:document.querySelector('#rpBwBox .bw-total').textContent,
+   link:document.querySelector('#rpBwBox .bw-link').textContent,
+   targets:[...document.querySelectorAll('#rpBwBox .bw-target-btn')].map(b=>b.textContent),
+   rows:[...document.querySelectorAll('#rpBwBox .bw-list li')].map(li=>li.textContent)
+  }));
+  assert(aggText.total.includes('3.0 Gbit/s')&&aggText.link.includes('35.0 Gbit/s'),'aggregates reachable paired targets cleanly: '+JSON.stringify(aggText));
+  assert(aggText.targets.some(t=>t.includes('HV-02')&&t.includes('10%'))&&aggText.targets.some(t=>t.includes('LEGACY-TGT03')&&t.includes('Update target service')),'lists every target with status or throughput: '+JSON.stringify(aggText.targets));
+  assert(aggText.rows.some(r=>r.includes('C: files')&&r.includes('5%'))&&aggText.rows.some(r=>r.includes('APP02 \u2192 HV-02')&&r.includes('10%')),'calculates per-row % against each job\'s matched target NIC speed: '+JSON.stringify(aggText.rows));
+
+  // Click HV-02 row inside .bw-targets to drill into that single target while keeping popover open.
+  await f.page.locator('#rpBwBox .bw-target-btn[data-bw-target="tg2"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpBwBox details').open&&document.querySelector('#rpBwBox .bw-scope-tag').textContent==='HV-02'&&document.querySelector('#rpBwBox .bw-total').textContent.includes('2.5 Gbit/s'));
+
+  // Select older legacy target (404/unsupported) -> graceful fallback sparkline + upgrade guidance, never hides #rpBwBox.
+  await f.page.locator('#rpBwBox .bw-scope-sel').selectOption('target:tg3');
+  await f.page.waitForFunction(()=>document.querySelector('#rpBwBox details').open&&document.querySelector('#rpBwBox .bw-link').textContent==='Target update needed'&&document.querySelector('#rpBwBox svg.bw-spark'));
+
+  // Select All active jobs -> combined active transfer graph.
+  await f.page.locator('#rpBwBox .bw-scope-sel').selectOption('jobs');
+  await f.page.waitForFunction(()=>document.querySelector('#rpBwBox details').open&&document.querySelector('#rpBwBox .bw-scope-tag').textContent==='All jobs'&&document.querySelector('#rpBwBox .bw-total').textContent.includes('Active '));
+
+  // Verify Light/Dark and small viewport geometry remain overflow-free and uncluttered.
+  await f.page.locator('#rpBwBox .bw-scope-sel').selectOption('targets');
+  await f.page.waitForFunction(()=>document.querySelector('#rpBwBox .bw-scope-tag').textContent==='3 targets');
+  for(const theme of ['light','dark']){
+   const isDark=await f.page.evaluate(()=>document.documentElement.getAttribute('data-theme')==='dark');
+   if((theme==='dark')!==isDark){await f.page.locator('#statusTheme').click();await f.page.waitForFunction(t=>document.documentElement.getAttribute('data-theme')===t,theme);}
+   for(const vp of [{width:1440,height:900},{width:784,height:522}]){
+    await f.page.setViewportSize(vp);await f.page.waitForTimeout(80);
+    const pop=await f.page.evaluate(()=>({r:document.querySelector('#rpBwBox .bw-body').getBoundingClientRect().toJSON(),vw:innerWidth,ov:document.documentElement.scrollWidth>innerWidth}));
+    assert(!pop.ov&&pop.r.left>=0&&pop.r.right<=pop.vw+1,theme+' Admin Console popover fits at '+vp.width+'x'+vp.height+': '+JSON.stringify(pop));
+   }
+  }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';
