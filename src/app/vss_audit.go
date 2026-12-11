@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -1094,3 +1095,26 @@ var (
 	replAgentVSSAuditFn  = vssInspectLocal
 	replAgentVSSSetCapFn = vssSetDiffAreaCapLocal
 )
+
+// vssFriendlyFetchError converts low-level HTTP, TLS, timeout, or connection
+// errors into plain-English guidance suitable for Drive Inspector and dialogs.
+func vssFriendlyFetchError(host string, err error) string {
+	if err == nil {
+		return ""
+	}
+	who := strings.TrimSpace(host)
+	if who == "" {
+		who = "the old server"
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return "Reading Shadow Copy settings on " + who + " took longer than expected because the server has many snapshots. Click Check now to try again."
+	}
+	low := strings.ToLower(err.Error())
+	if strings.Contains(low, "deadline exceeded") || strings.Contains(low, "client.timeout") || strings.Contains(low, "timed out") {
+		return "Reading Shadow Copy settings on " + who + " took longer than expected because the server has many snapshots. Click Check now to try again."
+	}
+	if strings.Contains(low, "actively refused") || strings.Contains(low, "connection refused") || strings.Contains(low, "connectex") || strings.Contains(low, "eof") || strings.Contains(low, "forcibly closed") || strings.Contains(low, "connection reset") {
+		return "The replication agent on " + who + " is restarting or not reachable right now. Click Check now in a moment."
+	}
+	return "Shadow Copy settings on " + who + " could not be read right now. Click Check now to try again."
+}

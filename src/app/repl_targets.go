@@ -53,6 +53,7 @@ type replTargetInfo struct {
 	VolSyncRunning  bool               `json:"volSyncRunning,omitempty"`
 	LiveCutRunning  bool               `json:"liveCutRunning,omitempty"`
 	BootHereRunning bool               `json:"bootHereRunning,omitempty"`
+	VolSyncHasCreds bool               `json:"volSyncHasCreds,omitempty"`
 	VolSyncPlan     *vsPlan            `json:"volSyncPlan,omitempty"`
 	LiveCut         *lcView            `json:"liveCut,omitempty"`
 	BootHereRecord  *bhRecord          `json:"bootHereRecord,omitempty"`

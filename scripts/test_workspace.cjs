@@ -137,7 +137,7 @@ async function fixture(browser,old=false){
    source:{
     computer:'PCRODBROCNEW',checkedAt:'2026-12-11T14:00:00Z',
     volumes:[
-     {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-333344440001}\\',label:'System',fileSystem:'NTFS',totalBytes:500*G,freeBytes:80*G,diffArea:{diffVolume:'C:',usedBytes:2*G,maxBytes:50*G,unbounded:false},shadows:{total:0},sviFeatures:{}},
+     {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-333344440001}\\',label:'System',fileSystem:'NTFS',totalBytes:500*G,freeBytes:80*G,diffArea:{diffVolume:'C:',allocatedBytes:4*G,usedBytes:2*G,maxBytes:50*G,unbounded:false},shadows:{total:0},sviFeatures:{}},
      {letter:'D',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',label:'Data',fileSystem:'NTFS',totalBytes:400*G,freeBytes:31*G,diffArea:{diffVolume:'D:',usedBytes:269*G,unbounded:true},shadows:{total:7,previousVersions:5,persistentBackup:2,providers:[{providerId:'{b5946137-7b9f-4925-af80-51abd60b20d5}',providerName:'Microsoft Software Shadow Copy provider 1.0',category:'previous_versions',count:5},{providerId:'{22222222-3333-4444-5555-666677778888}',providerName:'Veeam VSS Provider',category:'persistent_backup',count:2}]},schedule:{taskName:'ShadowCopyVolume{aaaa1111-bbbb-2222-cccc-333344445555}',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1},{kind:'weekly',time:'12:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM, 12:00 PM',rawXml:'<Task><Triggers><CalendarTrigger/></Triggers><Settings><Enabled>true</Enabled></Settings><Actions><Exec><Command>%systemroot%\\system32\\vssadmin.exe</Command><Arguments>Create Shadow /For=\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\</Arguments></Exec></Actions></Task>'},sviFeatures:{dedup:true}}
     ]
    },
@@ -9984,6 +9984,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const want of ['Unbounded limit','269 GB used','5 Previous Versions, 2 backup snapshots','Veeam VSS Provider','Mon\u2013Fri at 07:00, 12:00','Unbounded cap','Previous Versions','Backup snapshots','Data Deduplication']){
    assert(inspVss.includes(want),'Drive Inspector VSS missing '+want+' in '+inspVss);
   }
+  await f.page.locator('#rpDriveSwitch [data-drive-switch="file:C"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveVssBox').textContent.includes('4.0 GB allocated'));
+  const inspVssC=await f.page.locator('#rpDriveVssBox').textContent();
+  assert(inspVssC.includes('Max 50.0 GB (4.0 GB allocated, 2.0 GB used)'),'Drive Inspector C: VSS allocated/used mismatch: '+inspVssC);
+  await f.page.locator('#rpDriveSwitch [data-drive-switch="file:D"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveVssBox').textContent.includes('Unbounded limit'));
   const contrastOf=sel=>f.page.evaluate(s=>{
    const el=document.querySelector(s);if(!el){return 0;}
    const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c||'');if(!m){return null;}const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};

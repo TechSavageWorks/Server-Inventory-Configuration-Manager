@@ -121,6 +121,14 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	in.Testing = a.asTestingJobs(console)
 	in.VolSync = a.vsPlanCopy()
+	if loc, ok := a.localTargetServiceClient(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		info, infoErr := loc.Info(ctx)
+		cancel()
+		if infoErr == nil && info.VolSyncPlan != nil {
+			in.VolSync = info.VolSyncPlan
+		}
+	}
 	if targets := a.replTargets(); targets != nil {
 		in.VolSyncs = targets.VolSyncPlans()
 	}
