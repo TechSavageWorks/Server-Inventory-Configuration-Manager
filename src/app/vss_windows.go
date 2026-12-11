@@ -454,8 +454,8 @@ type vssMgmtObjectProp struct {
 // replShadowStorageAllocated queries Windows VSS read-only through COM
 // (IVssSnapshotMgmt -> IVssDifferentialSoftwareSnapshotMgmt::QueryDiffAreasOnVolume)
 // and returns the allocated shadow-copy storage bytes physically held on each
-// requested volume. Never spawns vssadmin, wmic, or PowerShell, and fails soft
-// (returning an empty map) when VSS is unavailable or has no shadow storage.
+// requested volume. Uses direct COM without starting any child process, and
+// fails soft (returning an empty map) when VSS is unavailable or has no shadow storage.
 func replShadowStorageAllocated(volumes []string) map[string]int64 {
 	if len(volumes) == 0 {
 		return nil
