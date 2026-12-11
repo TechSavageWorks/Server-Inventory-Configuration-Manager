@@ -851,3 +851,52 @@ func TestReplConsoleRowsExposeDirectUpdate(t *testing.T) {
 		t.Fatalf("marshaled row missing directUpdate: %s (err=%v)", raw, err)
 	}
 }
+
+func TestVolSyncApplyAgentVolumesAndShadowStoragePreservation(t *testing.T) {
+	plan := &vsPlan{
+		Source: "PCRODBROCNEW",
+		Agent:  "agent-1",
+		Pairs: []vsPair{
+			{Letter: "C", System: true, Dest: `C:\Moved server\C\`, UsedBytes: 420 << 30, TotalBytes: 2000 << 30, SourceBytes: 376 << 30},
+			{Letter: "D", Dest: `D:\`, UsedBytes: 369 << 30, TotalBytes: 5580 << 30, SourceBytes: 100 << 30},
+			{Letter: "E", Dest: `E:\`, UsedBytes: 3100 << 30, TotalBytes: 11000 << 30, SourceBytes: 2800 << 30},
+		},
+	}
+	disks := []replDiskInfo{
+		{ID: "0", Volumes: []replVolumeInfo{{Mounts: []string{`C:\`}, Used: 589 << 30, ShadowStorageBytes: 222 << 30}}},
+		{ID: "1", Volumes: []replVolumeInfo{{Mounts: []string{`d:\`}, Used: 396 << 30, ShadowStorageBytes: 296 << 30}}},
+		{ID: "2", Volumes: []replVolumeInfo{{Mounts: []string{`E:\`}, Used: 2922 << 30, ShadowStorageBytes: 122 << 30}}},
+	}
+	if !vsApplyAgentVolumes(plan, disks) {
+		t.Fatal("expected vsApplyAgentVolumes to update plan")
+	}
+	if plan.Pairs[0].ShadowStorageBytes != 222<<30 || plan.Pairs[0].UsedBytes != 589<<30 {
+		t.Fatalf("C: unexpected metrics: %+v", plan.Pairs[0])
+	}
+	if plan.Pairs[1].ShadowStorageBytes != 296<<30 || plan.Pairs[1].UsedBytes != 396<<30 {
+		t.Fatalf("D: unexpected metrics: %+v", plan.Pairs[1])
+	}
+	if plan.Pairs[2].ShadowStorageBytes != 122<<30 || plan.Pairs[2].UsedBytes != 2922<<30 {
+		t.Fatalf("E: unexpected metrics: %+v", plan.Pairs[2])
+	}
+	// Repeating with identical data reports no change.
+	if vsApplyAgentVolumes(plan, disks) {
+		t.Fatal("expected second identical vsApplyAgentVolumes call to report changed=false")
+	}
+
+	// Re-reading via SMB (which reports ShadowStorageBytes=0) preserves the known shadow storage.
+	fresh := []vsPair{
+		{Letter: "C", System: true, UsedBytes: 590 << 30, TotalBytes: 2000 << 30},
+		{Letter: "D", UsedBytes: 397 << 30, TotalBytes: 5580 << 30},
+	}
+	merged := vsMergeReadPlan(plan, "PCRODBROCNEW", "", "agent-1", "job-1", fresh, time.Now().UTC())
+	if merged.Pairs[0].ShadowStorageBytes != 222<<30 || merged.Pairs[1].ShadowStorageBytes != 296<<30 {
+		t.Fatalf("vsMergeReadPlan lost ShadowStorageBytes: %+v", merged.Pairs)
+	}
+	// Finalizing against a live plan with fresh shadow storage keeps the newer value.
+	merged.Pairs[1].ShadowStorageBytes = 300 << 30
+	finalized := vsFinalizeReadPlan(plan, merged, nil)
+	if finalized.Pairs[1].ShadowStorageBytes != 300<<30 {
+		t.Fatalf("vsFinalizeReadPlan did not take fresher ShadowStorageBytes: %+v", finalized.Pairs[1])
+	}
+}

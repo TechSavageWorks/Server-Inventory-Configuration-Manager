@@ -434,6 +434,9 @@ type replVolumeInfo struct {
 	// Used is the data the mounted volume holds (its size less its free
 	// space), for the job's estimate (rule 223); 0 when not known.
 	Used int64 `json:"used,omitempty"`
+	// ShadowStorageBytes is the disk space allocated on this volume for
+	// Windows Volume Shadow Copies (System Volume Information), when known.
+	ShadowStorageBytes int64 `json:"shadowStorageBytes,omitempty"`
 }
 
 // replNoteUsed fills each mounted volume's used data from its free space.
@@ -449,6 +452,63 @@ func replNoteUsed(disks []replDiskInfo, free func(string) (uint64, uint64, bool)
 			}
 			if left, total, ok := free(v.Mounts[0]); ok && total > 0 && left <= total {
 				v.Used = int64(total - left)
+			}
+		}
+	}
+}
+
+// replNoteShadowStorage fills each volume's allocated shadow-copy storage
+// bytes when the platform reports them (Windows VSS diff areas).
+func replNoteShadowStorage(disks []replDiskInfo, query func([]string) map[string]int64) {
+	if query == nil {
+		return
+	}
+	var keys []string
+	seen := map[string]bool{}
+	addKey := func(k string) {
+		k = strings.TrimSpace(k)
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		keys = append(keys, k)
+	}
+	for i := range disks {
+		for j := range disks[i].Volumes {
+			v := &disks[i].Volumes[j]
+			if v.ShadowStorageBytes > 0 {
+				continue
+			}
+			if len(v.Mounts) > 0 {
+				addKey(v.Mounts[0])
+			} else if v.Name != "" {
+				addKey(v.Name)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	got := query(keys)
+	if len(got) == 0 {
+		return
+	}
+	for i := range disks {
+		for j := range disks[i].Volumes {
+			v := &disks[i].Volumes[j]
+			if v.ShadowStorageBytes > 0 {
+				continue
+			}
+			if len(v.Mounts) > 0 {
+				if n := got[strings.TrimSpace(v.Mounts[0])]; n > 0 {
+					v.ShadowStorageBytes = n
+					continue
+				}
+			}
+			if v.Name != "" {
+				if n := got[strings.TrimSpace(v.Name)]; n > 0 {
+					v.ShadowStorageBytes = n
+				}
 			}
 		}
 	}
@@ -497,9 +557,12 @@ type replAgent struct {
 	// spaceFree reads a mounted volume's free and total bytes for the
 	// space check; nil skips it.
 	spaceFree func(mount string) (free, total uint64, ok bool)
-	notify    func(replAlert)
-	wg        sync.WaitGroup
-	stopping  bool
+	// shadowStorage reads allocated VSS shadow-copy storage bytes per volume;
+	// nil skips it (non-Windows or tests).
+	shadowStorage func(volumes []string) map[string]int64
+	notify        func(replAlert)
+	wg            sync.WaitGroup
+	stopping      bool
 	// lastStop says how the agent's previous run ended when that was not
 	// a clean stop (see replCheckPreviousStop); empty otherwise.
 	lastStop   string
@@ -567,6 +630,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	// a snapshot the group cannot hold, so the file system is not checked.
 	if runtime.GOOS == "windows" {
 		a.spaceFree = pgMountFree
+		a.shadowStorage = replShadowStorageAllocated
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "jobs.json"))
 	switch {

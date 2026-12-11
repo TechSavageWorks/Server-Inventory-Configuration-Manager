@@ -409,3 +409,170 @@ func vssVolumeMountPath(volume string) string {
 	}
 	return ""
 }
+
+var (
+	vssOle32            = windows.NewLazySystemDLL("ole32.dll")
+	vssCoCreateInstance = vssOle32.NewProc("CoCreateInstance")
+	vssCoTaskMemFree    = vssOle32.NewProc("CoTaskMemFree")
+)
+
+// VSS management COM identifiers (vsmgmt.h).
+var (
+	vssCLSIDSnapshotMgmt = windows.GUID{Data1: 0x0b5a2c52, Data2: 0x3eb9, Data3: 0x470a, Data4: [8]byte{0x96, 0xe2, 0x6c, 0x6d, 0x45, 0x70, 0xe4, 0x0f}}
+	vssIIDSnapshotMgmt   = windows.GUID{Data1: 0xfa7df749, Data2: 0x66e7, Data3: 0x4986, Data4: [8]byte{0xa2, 0x7f, 0xe2, 0xf0, 0x4a, 0xe5, 0x37, 0x72}}
+	vssIIDDiffMgmt       = windows.GUID{Data1: 0x214a0f28, Data2: 0xb737, Data3: 0x4026, Data4: [8]byte{0xb8, 0x47, 0x4f, 0x9e, 0x37, 0xd7, 0x95, 0x29}}
+)
+
+const (
+	vssClsCtxInprocAndLocal = 0x5 // CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER
+	// IVssSnapshotMgmt vtable slot.
+	vssMgmtGetProviderMgmtInterface = 3
+	// IVssDifferentialSoftwareSnapshotMgmt vtable slot.
+	vssDiffQueryDiffAreasOnVolume = 7
+	// IVssEnumMgmtObject vtable slot.
+	vssEnumNext = 3
+	// VSS_MGMT_OBJECT_DIFF_AREA.
+	vssMgmtObjectDiffArea = 3
+)
+
+// vssDiffAreaProp matches VSS_DIFF_AREA_PROP in vsmgmt.h (40 bytes on amd64).
+type vssDiffAreaProp struct {
+	VolumeName         *uint16
+	DiffAreaVolumeName *uint16
+	MaximumDiffSpace   int64
+	AllocatedDiffSpace int64
+	UsedDiffSpace      int64
+}
+
+// vssMgmtObjectProp matches VSS_MGMT_OBJECT_PROP in vsmgmt.h (48 bytes on amd64).
+type vssMgmtObjectProp struct {
+	Type int32
+	_    int32
+	Diff vssDiffAreaProp
+}
+
+// replShadowStorageAllocated queries Windows VSS read-only through COM
+// (IVssSnapshotMgmt -> IVssDifferentialSoftwareSnapshotMgmt::QueryDiffAreasOnVolume)
+// and returns the allocated shadow-copy storage bytes physically held on each
+// requested volume. Uses direct COM without starting any child process, and
+// fails soft (returning an empty map) when VSS is unavailable or has no shadow storage.
+func replShadowStorageAllocated(volumes []string) map[string]int64 {
+	if len(volumes) == 0 {
+		return nil
+	}
+	out := make(chan map[string]int64, 1)
+	go func() {
+		runtime.LockOSThread()
+		if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && !errors.Is(err, syscall.Errno(1)) {
+			out <- nil
+			return
+		}
+		defer windows.CoUninitialize()
+
+		var mgmt unsafe.Pointer
+		hr, _, _ := vssCoCreateInstance.Call(
+			uintptr(unsafe.Pointer(&vssCLSIDSnapshotMgmt)),
+			0,
+			vssClsCtxInprocAndLocal,
+			uintptr(unsafe.Pointer(&vssIIDSnapshotMgmt)),
+			uintptr(unsafe.Pointer(&mgmt)),
+		)
+		if int32(hr) < 0 || mgmt == nil {
+			out <- nil
+			return
+		}
+		defer vssReleaseObject(mgmt)
+
+		provider := vssMicrosoftProvider
+		var diffMgmt unsafe.Pointer
+		if err := vssCall(
+			mgmt,
+			"opening shadow copy storage info",
+			vssMgmtGetProviderMgmtInterface,
+			uintptr(unsafe.Pointer(&provider)),
+			uintptr(unsafe.Pointer(&vssIIDDiffMgmt)),
+			uintptr(unsafe.Pointer(&diffMgmt)),
+		); err != nil || diffMgmt == nil {
+			out <- nil
+			return
+		}
+		defer vssReleaseObject(diffMgmt)
+
+		result := map[string]int64{}
+		for _, raw := range volumes {
+			vol := strings.TrimSpace(raw)
+			if vol == "" {
+				continue
+			}
+			if !strings.HasSuffix(vol, `\`) {
+				vol += `\`
+			}
+			allocated := vssQueryDiffAreaBytesOnVolume(diffMgmt, vol)
+			if allocated == 0 {
+				if alt := vssVolumeMountPath(vol); alt != "" && !strings.EqualFold(alt, vol) {
+					allocated = vssQueryDiffAreaBytesOnVolume(diffMgmt, alt)
+				}
+			}
+			if allocated > 0 {
+				result[raw] = allocated
+			}
+		}
+		out <- result
+	}()
+	return <-out
+}
+
+func vssQueryDiffAreaBytesOnVolume(diffMgmt unsafe.Pointer, volume string) int64 {
+	name, err := windows.UTF16PtrFromString(volume)
+	if err != nil {
+		return 0
+	}
+	var enumObj unsafe.Pointer
+	if err := vssCall(
+		diffMgmt,
+		"reading shadow copy storage for "+volume,
+		vssDiffQueryDiffAreasOnVolume,
+		uintptr(unsafe.Pointer(name)),
+		uintptr(unsafe.Pointer(&enumObj)),
+	); err != nil || enumObj == nil {
+		return 0
+	}
+	defer vssReleaseObject(enumObj)
+
+	var total int64
+	vtable := *(*unsafe.Pointer)(enumObj)
+	nextFn := *(*uintptr)(unsafe.Add(vtable, vssEnumNext*int(unsafe.Sizeof(uintptr(0)))))
+	for i := 0; i < 1024; i++ {
+		var prop vssMgmtObjectProp
+		var fetched uint32
+		hr, _, _ := syscall.SyscallN(
+			nextFn,
+			uintptr(enumObj),
+			1,
+			uintptr(unsafe.Pointer(&prop)),
+			uintptr(unsafe.Pointer(&fetched)),
+		)
+		if int32(hr) < 0 {
+			break
+		}
+		if fetched > 0 {
+			if prop.Type == vssMgmtObjectDiffArea {
+				if prop.Diff.AllocatedDiffSpace > 0 {
+					total += prop.Diff.AllocatedDiffSpace
+				} else if prop.Diff.UsedDiffSpace > 0 {
+					total += prop.Diff.UsedDiffSpace
+				}
+			}
+			if prop.Diff.VolumeName != nil {
+				vssCoTaskMemFree.Call(uintptr(unsafe.Pointer(prop.Diff.VolumeName)))
+			}
+			if prop.Diff.DiffAreaVolumeName != nil {
+				vssCoTaskMemFree.Call(uintptr(unsafe.Pointer(prop.Diff.DiffAreaVolumeName)))
+			}
+		}
+		if hr != 0 || fetched == 0 {
+			break
+		}
+	}
+	return total
+}

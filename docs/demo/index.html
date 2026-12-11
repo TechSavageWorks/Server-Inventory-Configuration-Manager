@@ -4936,6 +4936,196 @@ td > .empty-state.empty-modern { margin: 8px auto; padding: 14px 18px; }
 .rp-card-cue.cue-warn { color: #74551f; }
 .rp-card-cue.cue-good { color: #1d6b43; }
 .rp-card-cue.cue-muted { color: #52647c; }
+.rp-card-where.has-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  cursor: help;
+}
+.rp-card-where.has-tip:hover { color: #1d4ed8; }
+.rp-card-excluded {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 2px 7px 2px 5px;
+  border-radius: 99px;
+  border: 1px solid #e4e8ef;
+  background: #f6f8fc;
+  color: #52647c;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.rp-card-excluded:hover,
+.rp-card-excluded:focus-visible {
+  background: #edf3fe;
+  border-color: #93b4f5;
+  color: #1d4ed8;
+  outline: none;
+}
+.rp-card-excluded svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  opacity: .85;
+}
+.rp-card-excluded span {
+  min-width: 0;
+  white-space: normal;
+}
+.rp-tile-label-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.rp-tile-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 99px;
+  border: 1px solid #d6dce5;
+  background: #f6f8fc;
+  color: #52647c;
+  cursor: help;
+  flex: 0 0 auto;
+  padding: 0;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.rp-tile-info:hover,
+.rp-tile-info:focus-visible {
+  background: #edf3fe;
+  border-color: #93b4f5;
+  color: #1d4ed8;
+  outline: none;
+}
+.rp-tile-info svg { width: 10px; height: 10px; }
+
+/* Modern floating detail popover */
+.simm-tip {
+  position: fixed;
+  z-index: 1200;
+  width: 324px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border: 1px solid #d6dce5;
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #101828;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease, visibility .12s ease;
+}
+.simm-tip.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.simm-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.simm-tip-title {
+  font-size: max(11.5px, calc(12.5 * var(--fz)));
+  font-weight: 700;
+  color: #101828;
+  line-height: 1.3;
+}
+.simm-tip-pill {
+  flex: 0 0 auto;
+  font-size: max(10px, calc(10.5 * var(--fz)));
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #f6f8fc;
+  border: 1px solid #e4e8ef;
+  color: #52647c;
+  white-space: nowrap;
+}
+.simm-tip-bar {
+  height: 8px;
+  border-radius: 99px;
+  overflow: hidden;
+  display: flex;
+  gap: 1px;
+  background: #f0f3f8;
+  border: 1px solid #e4e8ef;
+}
+.simm-tip-bar > span {
+  height: 100%;
+  min-width: 3px;
+  display: block;
+}
+.simm-tip-bar .seg-copy { background: #1d8a52; }
+.simm-tip-bar .seg-copy.is-active { background: #2563eb; }
+.simm-tip-bar .seg-vss { background: #d08a14; }
+.simm-tip-bar .seg-sys { background: #94a3b8; }
+.simm-tip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: max(11px, calc(11.5 * var(--fz)));
+  font-variant-numeric: tabular-nums;
+}
+.simm-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #344054;
+}
+.simm-tip-row.is-sep {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid #e4e8ef;
+}
+.simm-tip-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.simm-tip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+.simm-tip-dot.seg-copy { background: #1d8a52; }
+.simm-tip-dot.seg-copy.is-active { background: #2563eb; }
+.simm-tip-dot.seg-vss { background: #d08a14; }
+.simm-tip-dot.seg-sys { background: #94a3b8; }
+.simm-tip-dot.seg-src { background: #cbd5e1; }
+.simm-tip-v {
+  font-weight: 600;
+  color: #101828;
+  white-space: nowrap;
+}
+.simm-tip-foot {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid #e4e8ef;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  line-height: 1.4;
+  color: #52647c;
+}
 
 /* Pinned Network Now strip inside .dp-foot */
 .dp-foot .bw-panel {
@@ -5161,6 +5351,68 @@ dialog.drawer-dialog.drive-insp-dialog {
   font-size: max(11px, calc(12 * var(--fz)));
   line-height: 1.45;
   color: #52647c;
+}
+.drive-insp-cmp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #e4e8ef;
+}
+.drive-insp-cmp-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.drive-insp-cmp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: max(10.5px, calc(11.5 * var(--fz)));
+  font-variant-numeric: tabular-nums;
+}
+.drive-insp-cmp-name {
+  font-weight: 600;
+  color: #344054;
+}
+.drive-insp-cmp-total {
+  font-weight: 600;
+  color: #101828;
+  white-space: nowrap;
+}
+.drive-insp-cmp-track {
+  height: 10px;
+  border-radius: 99px;
+  background: #f0f3f8;
+  border: 1px solid #e4e8ef;
+  overflow: hidden;
+  display: flex;
+  gap: 1px;
+}
+.drive-insp-cmp-track > span {
+  height: 100%;
+  display: block;
+  min-width: 3px;
+}
+.drive-insp-cmp-track .seg-copy { background: #1d8a52; }
+.drive-insp-cmp-track .seg-copy.is-active { background: #2563eb; }
+.drive-insp-cmp-track .seg-vss { background: #d08a14; }
+.drive-insp-cmp-track .seg-sys { background: #94a3b8; }
+.drive-insp-cmp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  color: #52647c;
+  font-variant-numeric: tabular-nums;
+}
+.drive-insp-cmp-leg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 .drive-insp-sec {
   display: flex;
@@ -5473,7 +5725,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.59. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.60. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -7607,7 +7859,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.59</strong> · Collector <strong>v3.5.59</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.60</strong> · Collector <strong>v3.5.60</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -8295,8 +8547,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.59 · Collector v3.5.59</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.59.</div></div>
+    <div class="about-versions">Interface v3.5.60 · Collector v3.5.60</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.60.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -20172,16 +20424,46 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var frac=fs>0?Math.min(1,Math.max(0,fd)/fs):0;
     return Math.max(0,Math.min(99,Math.round(((f-1+frac)/n)*100)));
   }
+  function vsExcludedBreakdown(p){
+    if(!p){return null;}
+    var used=Number(p.usedBytes)||0,src=Number(p.sourceBytes)||0,destUsed=Number(p.destUsed)||0;
+    var synced=Number(p.syncedBytes)||0,rawVss=Number(p.shadowStorageBytes)||0;
+    var gib=1073741824;
+    var excluded=0;
+    if(src>0&&used>src+gib){excluded=used-src;}
+    else if(rawVss>=gib&&used>rawVss){excluded=rawVss;}
+    if(excluded<gib){return null;}
+    var vss=rawVss>=gib?Math.min(rawVss,excluded):0;
+    var other=excluded>vss?(excluded-vss):0;
+    if(vss>0&&other<gib){vss=excluded;other=0;}
+    var copyable=src>0?src:Math.max(0,used-excluded);
+    var verified=synced>0?synced:(destUsed>0?Math.min(destUsed,copyable||destUsed):0);
+    var showOnCard=used>0&&(excluded/used>=0.05||vss>=gib);
+    var cardLabel='';
+    if(vss>=gib&&other<gib){cardLabel='+ '+formatBytesShort(vss)+' shadow copies not copied';}
+    else if(vss>=gib){cardLabel='+ '+formatBytesShort(excluded)+' shadow & system not copied';}
+    else{cardLabel='+ '+formatBytesShort(excluded)+' shadow/system not copied';}
+    var detailNote='';
+    if(vss>=gib&&other>=gib){
+      detailNote='Source drive uses '+formatBytesShort(used)+' total: '+formatBytesShort(vss)+' in Windows Volume Shadow Copies (System Volume Information) and '+formatBytesShort(other)+' in excluded system, paging, or recycle data that is not copied.';
+    }else if(vss>=gib){
+      detailNote='Source drive uses '+formatBytesShort(used)+' total; '+formatBytesShort(vss)+' is Windows Volume Shadow Copy storage (System Volume Information) that stays on the old server and is not copied.';
+    }else{
+      detailNote='Source drive uses '+formatBytesShort(used)+' total; '+formatBytesShort(excluded)+' is excluded system, shadow-copy, or recycle data that is not copied.';
+    }
+    return {used:used,src:src,copyable:copyable,destUsed:destUsed,verified:verified,excluded:excluded,vss:vss,other:other,showOnCard:showOnCard,cardLabel:cardLabel,detailNote:detailNote};
+  }
   function rpPlanDriveSummary(pl,st){
     st=st||{};
     var pairs=pl?vmArr(pl.pairs).filter(function(p){return !!p.dest;}):[];
-    var out={plan:pl,pairs:pairs,count:pairs.length,seeded:false,state:'waiting',pct:0,used:0,copied:0,rate:0,writeRate:0,oldestPass:'',oldestSec:-1,runningCount:0,waitingCount:0,failedCount:0,inUseDriveCount:0,issueCount:0,failedFilesTotal:0,allInUseOnly:true,firstError:''};
+    var out={plan:pl,pairs:pairs,count:pairs.length,seeded:false,state:'waiting',pct:0,used:0,rawUsed:0,excludedBytes:0,vssBytes:0,otherExcludedBytes:0,copied:0,destUsed:0,rate:0,writeRate:0,oldestPass:'',oldestSec:-1,runningCount:0,waitingCount:0,failedCount:0,inUseDriveCount:0,issueCount:0,failedFilesTotal:0,allInUseOnly:true,firstError:''};
     if(!pairs.length){return out;}
     var allClean=true,oldestMs=Infinity;
     pairs.forEach(function(p){
       var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
       var there=expected>0?Math.min(destUsed,expected):destUsed;
       var sbSynced=Number(p.syncedBytes)||0;
+      var ex=vsExcludedBreakdown(p);
       var live=p.state==='running'||(p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
       var files=driveParseFiles(p),failNum=Math.max(Number(p.failed)||0,files.length);
       var ek=driveFileErrorKind(files);
@@ -20193,6 +20475,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       var okAt=rpTime(p.lastOk)||(cleanDone?rpTime(p.lastPass):'');
       var hasClean=cleanDone||((live||p.state==='waiting')&&vsPairHasCleanCopy(p)&&failNum===0&&!p.snapMissed&&!p.full);
       out.used+=expected;
+      out.rawUsed+=(Number(p.usedBytes)||expected);
+      out.destUsed+=destUsed;
+      if(ex){out.excludedBytes+=ex.excluded;out.vssBytes+=ex.vss;out.otherExcludedBytes+=ex.other;}
       if(hasClean&&!isHardFailed&&!isInUsePending){
         out.copied+=(sbSynced>0?sbSynced:expected);
       }else if(cleanDone&&!live&&expected>0&&there===0){
@@ -21396,7 +21681,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       }else if(p.snapMissed){badgeTone='warning';badgeText='Shadow copy pending';}
       else{badgeTone='good';badgeText='In sync';}
     }
-    var excludedBytes=(srcBytes>0&&used>srcBytes+1073741824)?(used-srcBytes):0;
+    var excluded=vsExcludedBreakdown(p),excludedBytes=excluded?excluded.excluded:0;
     var amountText='',rateText='',rateMuted=false,etaText='',ctxText='',ctxTitle='';
     if(copying){
       amountText=s.amountText||(expected>0?(formatBytesShort(destShown)+' of '+formatBytesShort(expected)+' copied'):'Copying files');
@@ -21437,7 +21722,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var metricText=[amountText,rateText,etaText,ctxText].filter(Boolean).join(' \u00b7 ');
     var name=p.letter+':'+(p.label?' '+p.label:'');
     var where='Goes to '+(p.dest||'not chosen yet');
-    var whereTitle=excludedBytes>0?('Goes to '+(p.dest||'not chosen yet')+' \u00b7 '+formatBytesShort(srcBytes)+' of copyable files ('+formatBytesShort(excludedBytes)+' excluded system, shadow-copy, or recycle space on '+formatBytesShort(used)+' source drive)'):where;
+    var whereTitle=excluded?(where+' \u00b7 '+excluded.detailNote):where;
     var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
     var inspectorSub=where+(srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
     var techError=driveTechError(p,agentErr);
@@ -21464,7 +21749,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,
       name:name,how:'Files',where:where,whereTitle:whereTitle,inspectorSub:inspectorSub,pct:pct,
       amountText:amountText,rateText:rateText,rateMuted:rateMuted,etaText:etaText,ctxText:ctxText,ctxTitle:ctxTitle,
-      metricText:metricText,lastText:lastText,liveInfo:liveInfo,
+      metricText:metricText,lastText:lastText,liveInfo:liveInfo,excluded:excluded,
       badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
       switchLabel:name+' \u00b7 '+swSuffix,waitingCount:waitingCount,files:files,
       hasErr32:hasErr32,errKind:errKind,techError:techError,running:!!(p.state==='running'||copying),
@@ -21562,6 +21847,109 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||''));});}
     return items;
   }
+  function simmInfoSvg(){
+    var s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('aria-hidden','true');
+    var c=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx','8');c.setAttribute('cy','8');c.setAttribute('r','6.5');c.setAttribute('stroke','currentColor');c.setAttribute('stroke-width','1.4');
+    var p=document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d','M8 7.2v3.6M8 4.9v.2');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.6');p.setAttribute('stroke-linecap','round');
+    s.appendChild(c);s.appendChild(p);return s;
+  }
+  var simmTipState={el:null,anchor:null,timer:0,wired:false};
+  function simmTipNode(){
+    if(simmTipState.el&&simmTipState.el.parentNode){return simmTipState.el;}
+    var n=el('div','simm-tip');n.id='simmTip';n.setAttribute('role','tooltip');n.setAttribute('aria-hidden','true');
+    n.addEventListener('mouseenter',function(){if(simmTipState.timer){clearTimeout(simmTipState.timer);simmTipState.timer=0;}});
+    n.addEventListener('mouseleave',function(){simmTipHideSoon();});
+    document.body.appendChild(n);
+    simmTipState.el=n;
+    if(!simmTipState.wired){
+      simmTipState.wired=true;
+      window.addEventListener('scroll',simmTipHide,true);
+      window.addEventListener('resize',simmTipHide);
+      document.addEventListener('keydown',function(ev){if(ev.key==='Escape'){simmTipHide();}});
+    }
+    return n;
+  }
+  function simmTipHide(){
+    if(simmTipState.timer){clearTimeout(simmTipState.timer);simmTipState.timer=0;}
+    if(simmTipState.anchor){simmTipState.anchor.removeAttribute('aria-describedby');simmTipState.anchor=null;}
+    if(simmTipState.el){simmTipState.el.classList.remove('is-open');simmTipState.el.setAttribute('aria-hidden','true');}
+  }
+  function simmTipHideSoon(){
+    if(simmTipState.timer){clearTimeout(simmTipState.timer);}
+    simmTipState.timer=setTimeout(simmTipHide,90);
+  }
+  function simmTipPosition(anchor,tip){
+    var r=anchor.getBoundingClientRect();
+    var vw=window.innerWidth||document.documentElement.clientWidth||1200;
+    var vh=window.innerHeight||document.documentElement.clientHeight||800;
+    var tw=tip.offsetWidth||324,th=tip.offsetHeight||160,pad=12,gap=8;
+    var left=r.left+(r.width/2)-(tw/2);
+    if(left<pad){left=pad;}
+    if(left+tw>vw-pad){left=Math.max(pad,vw-pad-tw);}
+    var top=r.top-th-gap;
+    if(top<pad){top=r.bottom+gap;}
+    if(top+th>vh-pad){top=Math.max(pad,vh-pad-th);}
+    tip.style.left=Math.round(left)+'px';
+    tip.style.top=Math.round(top)+'px';
+  }
+  function simmRenderExcludedTip(spec){
+    var frag=document.createDocumentFragment();
+    var head=el('div','simm-tip-head');
+    head.appendChild(el('span','simm-tip-title',spec.title||'Why source drive size differs'));
+    if(spec.pill){head.appendChild(el('span','simm-tip-pill',spec.pill));}
+    frag.appendChild(head);
+    var total=Math.max(1,spec.used||0);
+    var bar=el('div','simm-tip-bar');
+    var addSeg=function(cls,bytes){
+      if(!(bytes>0)){return;}
+      var s=el('span',cls);s.style.width=(bytes*100/total).toFixed(2)+'%';bar.appendChild(s);
+    };
+    addSeg('seg-copy'+(spec.active?' is-active':''),spec.copyable);
+    addSeg('seg-vss',spec.vss);
+    addSeg('seg-sys',spec.other);
+    if(bar.childNodes.length){frag.appendChild(bar);}
+    var rows=el('div','simm-tip-rows');
+    var addRow=function(dotCls,label,val,sep){
+      var row=el('div','simm-tip-row'+(sep?' is-sep':''));
+      var k=el('span','simm-tip-k');
+      if(dotCls){k.appendChild(el('span','simm-tip-dot '+dotCls));}
+      k.appendChild(el('span','',label));
+      row.appendChild(k);
+      row.appendChild(el('span','simm-tip-v',val));
+      rows.appendChild(row);
+    };
+    if(spec.used>0){addRow('seg-src',spec.usedLabel||'Source drive used',formatBytesShort(spec.used),false);}
+    if(spec.copyable>0){addRow('seg-copy'+(spec.active?' is-active':''),'Copyable files',formatBytesShort(spec.copyable),false);}
+    if(spec.vss>0){addRow('seg-vss','Volume Shadow Copies (not copied)',formatBytesShort(spec.vss),false);}
+    if(spec.other>0){addRow('seg-sys',spec.vss>0?'Other excluded system / recycle':'Excluded shadow, system / recycle',formatBytesShort(spec.other),false);}
+    if(spec.verified>0){addRow('',spec.verifiedLabel||'Verified on this computer',formatBytesShort(spec.verified),true);}
+    frag.appendChild(rows);
+    if(spec.foot){frag.appendChild(el('p','simm-tip-foot',spec.foot));}
+    return frag;
+  }
+  function simmBindTip(trigger,specFn){
+    if(!trigger||typeof specFn!=='function'){return;}
+    var show=function(){
+      if(simmTipState.timer){clearTimeout(simmTipState.timer);simmTipState.timer=0;}
+      var spec=specFn();if(!spec){simmTipHide();return;}
+      var tip=simmTipNode();
+      tip.textContent='';
+      tip.appendChild(simmRenderExcludedTip(spec));
+      if(simmTipState.anchor&&simmTipState.anchor!==trigger){simmTipState.anchor.removeAttribute('aria-describedby');}
+      simmTipState.anchor=trigger;
+      trigger.setAttribute('aria-describedby','simmTip');
+      tip.setAttribute('aria-hidden','false');
+      tip.classList.add('is-open');
+      simmTipPosition(trigger,tip);
+    };
+    trigger.addEventListener('mouseenter',show);
+    trigger.addEventListener('focus',show);
+    trigger.addEventListener('mouseleave',simmTipHideSoon);
+    trigger.addEventListener('blur',simmTipHideSoon);
+  }
   function buildDriveCard(item,opts){
     opts=opts||{};
     var selected=driveInsp.open&&driveInsp.selectedKey===item.key&&driveInsp.contextKey===opts.contextKey;
@@ -21579,7 +21967,23 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     id.appendChild(el('span','rp-card-how',item.how));head.appendChild(id);
     var badge=el('span','rp-card-badge tone-'+item.badgeTone,item.badgeText);badge.title=item.badgeText;head.appendChild(badge);
     top.appendChild(head);
-    var w=el('p','rp-card-where',item.where);w.title=item.whereTitle||item.where;top.appendChild(w);
+    var w=el('p','rp-card-where'+(item.excluded?' has-tip':''),item.where);
+    var makeExTipSpec=item.excluded?function(){
+      var ex=item.excluded;
+      return {
+        title:'Why source drive size differs',
+        pill:item.name,
+        used:ex.used,
+        copyable:ex.copyable,
+        vss:ex.vss,
+        other:ex.other,
+        verified:ex.verified,
+        active:item.badgeTone==='active',
+        foot:ex.vss>0?'Windows Volume Shadow Copies (System Volume Information) stay on the old server and do not carry over. Click the card for full details.':'Excluded system, shadow-copy, and recycle data stay on the old server. Click the card for full details.'
+      };
+    }:null;
+    if(makeExTipSpec){simmBindTip(w,makeExTipSpec);}else{w.title=item.whereTitle||item.where;}
+    top.appendChild(w);
     var barRow=el('div','rp-card-bar'),bar=el('div','dp-bar tone-'+item.badgeTone),fill=el('span','');
     fill.style.width=pctVal+'%';bar.appendChild(fill);
     bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pctVal));
@@ -21598,6 +22002,15 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(item.etaText){sec.appendChild(el('span','rp-card-eta',item.etaText));}
       if(item.ctxText){var cx=el('span','rp-card-ctx',item.ctxText);if(item.ctxTitle){cx.title=item.ctxTitle;}sec.appendChild(cx);}
       met.appendChild(sec);
+    }
+    if(item.excluded&&item.excluded.showOnCard){
+      var exPill=el('span','rp-card-excluded');
+      exPill.setAttribute('tabindex','0');
+      exPill.setAttribute('data-excluded-cue',item.letter||'');
+      exPill.appendChild(simmInfoSvg());
+      exPill.appendChild(el('span','',item.excluded.cardLabel));
+      simmBindTip(exPill,makeExTipSpec);
+      met.appendChild(exPill);
     }
     top.appendChild(met);
     c.appendChild(top);
@@ -21751,6 +22164,53 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var snapFiles=vmArr(p.snapFiles),snapBytes=Number(p.snapBytes)||0;
     var usedBytes=Number(p.usedBytes)||0,destUsed=Number(p.destUsed)||0;
     var hasPass=!!(rpTime(p.lastPass)||rpTime(p.lastOk)||p.finalOk);
+    var ex=vsExcludedBreakdown(p);
+    if(ex&&ex.used>0){
+      var cmp=el('div','drive-insp-cmp');
+      cmp.setAttribute('data-drive-cmp',p.letter||'');
+      var maxScale=Math.max(ex.used,destUsed,ex.verified,1);
+      var activeCls=item.badgeTone==='active'?' is-active':'';
+      var addTrack=function(name,totalText,segs){
+        var it=el('div','drive-insp-cmp-item');
+        var hd=el('div','drive-insp-cmp-head');
+        hd.appendChild(el('span','drive-insp-cmp-name',name));
+        hd.appendChild(el('span','drive-insp-cmp-total',totalText));
+        it.appendChild(hd);
+        var tr=el('div','drive-insp-cmp-track');
+        segs.forEach(function(sg){
+          if(!(sg.bytes>0)){return;}
+          var sp=el('span',sg.cls);
+          sp.style.width=Math.max(1.5,Math.min(100,(sg.bytes*100/maxScale))).toFixed(2)+'%';
+          tr.appendChild(sp);
+        });
+        it.appendChild(tr);
+        cmp.appendChild(it);
+      };
+      addTrack('Source '+(p.letter?p.letter+':':'drive'),formatBytesShort(ex.used)+' used',[
+        {cls:'seg-copy'+activeCls,bytes:ex.copyable},
+        {cls:'seg-vss',bytes:ex.vss},
+        {cls:'seg-sys',bytes:ex.other}
+      ]);
+      var tgtBytes=destUsed>0?destUsed:ex.verified;
+      if(tgtBytes>0||hasPass){
+        var tgtLabel=destUsed>0?(formatBytesShort(destUsed)+' used'):(ex.verified>0?(formatBytesShort(ex.verified)+' verified'):'0 B');
+        addTrack('This computer'+(p.dest?' ('+p.dest+')':''),tgtLabel,[
+          {cls:'seg-copy'+activeCls,bytes:tgtBytes}
+        ]);
+      }
+      var leg=el('div','drive-insp-cmp-legend');
+      var addLeg=function(dotCls,txt){
+        var lg=el('span','drive-insp-cmp-leg');
+        lg.appendChild(el('span','simm-tip-dot '+dotCls));
+        lg.appendChild(el('span','',txt));
+        leg.appendChild(lg);
+      };
+      if(ex.copyable>0){addLeg('seg-copy'+activeCls,'Copyable files '+formatBytesShort(ex.copyable));}
+      if(ex.vss>0){addLeg('seg-vss','Volume Shadow Copies '+formatBytesShort(ex.vss));}
+      if(ex.other>0){addLeg('seg-sys',(ex.vss>0?'Other excluded ':'Excluded shadow / system ')+formatBytesShort(ex.other));}
+      if(leg.childNodes.length){cmp.appendChild(leg);}
+      box.appendChild(cmp);
+    }
     var addRow=function(label,val){
       var r=el('div','drive-insp-vrow');
       r.appendChild(el('span','drive-insp-vlabel',label));
@@ -21775,9 +22235,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(snapFiles.length>0||snapBytes>0){lp.push(formatCount(snapFiles.length)+' open '+(snapFiles.length===1?'file':'files')+' from shadow copy'+(snapBytes>0?' ('+formatBytesShort(snapBytes)+')':''));}
       addRow('Last pass',lp.join(', '));
     }
-    if(srcBytes>0&&usedBytes>srcBytes+1073741824){
-      var diff=usedBytes-srcBytes;
-      box.appendChild(el('p','drive-insp-vnote','Source drive uses '+formatBytesShort(usedBytes)+' total; '+formatBytesShort(diff)+' is excluded system, shadow-copy, or recycle data that is not copied.'));
+    if(ex){
+      box.appendChild(el('p','drive-insp-vnote',ex.detailNote));
     }
     sec.classList.toggle('hidden',!box.childNodes.length);
   }
@@ -21928,6 +22387,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(byId('rpDriveFilter')){byId('rpDriveFilter').value='';}
     vmSetStatus('rpDriveStatus','',false);
     driveInsp.open=true;
+    simmTipHide();
     renderDriveInspector();
     var dlg=byId('rpDriveDrawer');
     actShow(dlg,true,function(){driveInsp.open=false;driveInsp.selectedKey='';syncDriveCardSelection();});
@@ -22069,7 +22529,35 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     else{initVal='Not finished';initTone='';}
     tiles.appendChild(rpTile('Initial copy',initVal,initTone,seeded?rpSeededLine(j):''));
     tiles.appendChild(rpTile('Recovery point',hasRP?rpAge(rpSec)+' old':'None yet',hasRP?(rpJobBucket(j)==='behind'?'warning':'good'):'',hasRP?rpWhen(rpAt)+', alert after '+spec.rpoMinutes+' minutes':''));
-    tiles.appendChild(rpTile(fs?('Copied · '+vmPlural(fs.count,'drive')):('Rounds · '+formatCount(st.rounds||0)),fs?(fs.used?formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used):'0 B'):(st.totalSent?formatBytesShort(st.totalSent):formatCount(st.rounds||0)),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):''));
+    var copyTile=rpTile(fs?('Copied · '+vmPlural(fs.count,'drive')):('Rounds · '+formatCount(st.rounds||0)),fs?(fs.used?formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used):'0 B'):(st.totalSent?formatBytesShort(st.totalSent):formatCount(st.rounds||0)),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):'');
+    if(fs&&fs.excludedBytes>=1073741824&&fs.rawUsed>fs.used){
+      var lbl=copyTile.querySelector('.rp-tile-label');
+      if(lbl){
+        lbl.classList.add('rp-tile-label-row');
+        var infoBtn=el('button','rp-tile-info');
+        infoBtn.type='button';
+        infoBtn.setAttribute('aria-label','Why source drive totals are larger than copied files');
+        infoBtn.setAttribute('data-summary-excluded','1');
+        infoBtn.appendChild(simmInfoSvg());
+        var sumSpec=function(){
+          return {
+            title:'Why source totals are larger',
+            pill:vmPlural(fs.count,'drive'),
+            used:fs.rawUsed,
+            usedLabel:'Source drives used',
+            copyable:fs.used,
+            vss:fs.vssBytes,
+            other:fs.otherExcludedBytes,
+            verified:fs.copied,
+            active:fs.runningCount>0,
+            foot:fs.vssBytes>=1073741824?'Windows Volume Shadow Copies (System Volume Information) and excluded system files stay on the old server and do not carry over. Click any drive card for per-drive bars.':'Excluded system, shadow-copy, and recycle data stay on the old server and do not carry over. Click any drive card for per-drive bars.'
+          };
+        };
+        simmBindTip(infoBtn,sumSpec);
+        lbl.appendChild(infoBtn);
+      }
+    }
+    tiles.appendChild(copyTile);
     var cutVal,cutTone='',cutTitle='';
     if(st.state==='cut-over'){cutVal='Done';cutTone='good';}
     else if(spec.cutoverAt){cutVal=rpWhen(spec.cutoverAt);}
