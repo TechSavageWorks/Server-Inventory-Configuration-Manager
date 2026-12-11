@@ -179,3 +179,49 @@ func TestVSJournalLargeFile(t *testing.T) {
 		t.Fatal(counts, err, fake.sent)
 	}
 }
+
+// Exercise actual NTFS records on a dedicated disposable disk, never the
+// runner's OS volume. Only this synthetic volume gets a journal created.
+func TestVSJournalOnNTFS(t *testing.T) {
+	_, root, detach := replTestNTFSDisk(t, 1<<30)
+	defer detach()
+	vmPowerShell(t, "fsutil usn createjournal m=33554432 a=4194304 "+root[:2]+" | Out-Null")
+	ctx := context.Background()
+	req := vsJournalRequest{Drive: root[:1]}
+	dir := filepath.Join(root, "fixture")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "old.txt")
+	if err := os.WriteFile(old, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	seed, err := vsReadChanges(ctx, req)
+	if err != nil || seed.Incremental || seed.Cursor.Next <= 0 {
+		t.Fatal("baseline", err, seed.Cursor)
+	}
+	req.Since = seed.Cursor
+	if err = os.Rename(old, filepath.Join(dir, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "other.txt"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := vsReadChanges(ctx, req)
+	if err != nil || !out.Incremental {
+		t.Fatal("expected journal selection", err, out.Cursor)
+	}
+	found := map[string]bool{}
+	for _, v := range out.Changes {
+		found[strings.ToLower(v.Path)] = true
+	}
+	for _, name := range []string{"old.txt", "new.txt", "other.txt"} {
+		if !found[filepath.Join("fixture", name)] {
+			t.Fatalf("missing %s in %v", name, out.Changes)
+		}
+	}
+	req.Since.ID = "replaced"
+	if reset, e := vsReadChanges(ctx, req); e != nil || reset.Incremental {
+		t.Fatal("journal reset not detected", e)
+	}
+}
