@@ -743,3 +743,96 @@ func TestAllServersFilesOnlyAndHybridVolSyncHonestState(t *testing.T) {
 		t.Fatalf("hybrid with failed drive must be failed: %+v %+v", rows[0], summary.States)
 	}
 }
+
+func TestAllServersVolSyncDeltaPassKeepsVerifiedProgressAndHonestStatus(t *testing.T) {
+	now := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
+	passAt := now.Add(-4 * time.Minute)
+	agent := replAgentRow{
+		ID:      "ag1",
+		Name:    "PCRODBROCNEW",
+		Address: "pcrodbrocnew.example.com:44390",
+		Live: replAgentLive{
+			Reachable: true,
+			Computer:  "PCRODBROCNEW",
+			Platform:  "Windows",
+			Jobs: []replJobView{{
+				Spec:      replJobSpec{ID: "job-files", Name: "PCRODBROCNEW", FilesOnly: true, RPOMinutes: 15},
+				RPOSecond: 240,
+				Status:    replJobStatus{State: replStateIdle, Rounds: 400, InitialCopyAt: now.Add(-48 * time.Hour), RecoveryPoint: passAt},
+			}},
+		},
+	}
+
+	// 1. Field report: C:/D:/E: all already synced (LastOK set), D: starts a scheduled delta check.
+	// Source volume usage is inflated by excluded VSS/system space, while SourceBytes/SyncedBytes reflect real files.
+	plan := &vsPlan{
+		Source:       "PCRODBROCNEW",
+		Agent:        "ag1",
+		Job:          "job-files",
+		SystemMethod: "files",
+		Pairs: []vsPair{
+			{
+				Letter: "C", System: true, Dest: `C:\Moved server\C\`,
+				UsedBytes: 422 << 30, SourceBytes: 350 << 30, DestUsed: 350 << 30, SyncedBytes: 350 << 30,
+				State: "done", LastPass: passAt, LastOK: passAt,
+			},
+			{
+				Letter: "D", Label: "Data", Dest: `D:\`,
+				UsedBytes: 369 << 30, SourceBytes: 100 << 30, DestUsed: 100 << 30, SyncedBytes: 100 << 30,
+				State: "running", Step: "copy", LastPass: passAt, LastOK: passAt, Rate: 0, SampledAt: now,
+			},
+			{
+				Letter: "E", Label: "Images", Dest: `E:\`,
+				UsedBytes: 3163 << 30, SourceBytes: 3000 << 30, DestUsed: 3000 << 30, SyncedBytes: 3000 << 30,
+				State: "done", LastPass: passAt, LastOK: passAt,
+			},
+		},
+	}
+	rows, _ := asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	wantTotal := int64(3450) << 30
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || rows[0].BytesRead != wantTotal || rows[0].BytesTotal != wantTotal {
+		t.Fatalf("delta check must keep 100%% verified progress on copyable totals: %+v", rows[0])
+	}
+	if !strings.Contains(rows[0].Reason, "Checking drives for changes") {
+		t.Fatalf("delta check reason = %q, want plain-English checking summary", rows[0].Reason)
+	}
+
+	// 2. Active delta write (Rate > 0) reports copying changes without reverting progress.
+	plan.Pairs[1].Rate = 60 << 20
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || !strings.Contains(rows[0].Reason, "Copying changes") {
+		t.Fatalf("active delta copy = %+v", rows[0])
+	}
+
+	// 3. Shadow-copy phase on D: reports file X of Y in plain English and keeps verified progress.
+	plan.Pairs[1].SnapNow = &vsSnapNow{
+		File: 19, Files: 20, Name: `SQL\P_ROD.mdf`,
+		Sent: 78 << 30, FileDone: 78 << 30, FileSize: 90 << 30, StartedAt: now.Add(-10 * time.Minute),
+	}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: plan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 || !strings.Contains(rows[0].Reason, "file 19 of 20: P_ROD.mdf") {
+		t.Fatalf("shadow-copy delta = %+v", rows[0])
+	}
+
+	// 4. Legacy volsync.json (SourceBytes=0, SyncedBytes=0) with LastOK set still stays at 100% during delta pass.
+	legacyPlan := &vsPlan{
+		Source: "PCRODBROCNEW", Agent: "ag1", Job: "job-files",
+		Pairs: []vsPair{
+			{Letter: "D", Dest: `D:\`, UsedBytes: 369 << 30, DestUsed: 100 << 30, State: "running", LastPass: passAt, LastOK: passAt},
+		},
+	}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: legacyPlan})
+	if rows[0].State != asSyncing || rows[0].Percent != 100 {
+		t.Fatalf("legacy delta pass reverted progress: %+v", rows[0])
+	}
+
+	// 5. Initial copy (no LastOK) still reports actual DestUsed / effectiveTotal progress (27%).
+	legacyPlan.Pairs[0].LastOK = time.Time{}
+	rows, _ = asBuild(asInput{Now: now, Agents: []replAgentRow{agent}, VolSync: legacyPlan})
+	if rows[0].State != asSeeding || rows[0].Percent != 27 {
+		t.Fatalf("initial copy progress = %+v, want seeding at 27%%", rows[0])
+	}
+}

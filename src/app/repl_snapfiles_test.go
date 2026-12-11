@@ -713,3 +713,277 @@ func TestSnapOpenAndSnapLinksStreamKeepalivesDuringLongOperations(t *testing.T) 
 		t.Fatalf("links = %+v", links)
 	}
 }
+
+func TestShadowCopyReportsPerFileProgressAndVerifiedTotalBytes(t *testing.T) {
+	source, destDir, cache := t.TempDir(), t.TempDir(), t.TempDir()
+	aData := make([]byte, 3*replSnapChunk)
+	for i := range aData {
+		aData[i] = byte((i/replSnapChunk)*17 + i%251)
+	}
+	bData := make([]byte, 2*replSnapChunk+123)
+	for i := range bData {
+		bData[i] = byte((i/replSnapChunk)*29 + i%241)
+	}
+	if err := os.MkdirAll(filepath.Join(source, "SQL"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	aSrc := filepath.Join(source, "SQL", "a.mdf")
+	bSrc := filepath.Join(source, "SQL", "b.ldf")
+	if err := os.WriteFile(aSrc, aData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bSrc, bData, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	prevOpener := replSnapOpener
+	replSnapOpener = func(drive string) (string, func(), error) { return source, func() {}, nil }
+	t.Cleanup(func() { replSnapOpener = prevOpener })
+
+	var stopAfter atomic.Int64
+	prevOpenFile := replSnapOpenFile
+	replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error) {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		info, err := f.Stat()
+		if err != nil || info.IsDir() {
+			f.Close()
+			if err == nil {
+				err = errors.New("not a file")
+			}
+			return nil, nil, err
+		}
+		return &trackingSourceFile{File: f, stopAfter: stopAfter.Load()}, info, nil
+	}
+	t.Cleanup(func() { replSnapOpenFile = prevOpenFile })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.TrimPrefix(r.URL.Path, replAgentPath)
+		if !replServeSnap(w, r, action) {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	client := &replAgentClient{address: u.Host, key: "test-key", client: srv.Client()}
+
+	ctx := context.Background()
+	files := []string{`SQL\a.mdf`, `SQL\b.ldf`}
+	wantTotal := int64(len(aData) + len(bData))
+
+	// 1. Initial copy: FileDone/FileSize reported for each file and TotalBytes == sum of both sizes.
+	var seen []vsSnapProgress
+	res1 := vsSnapCopyProgress(ctx, client, "D", destDir, cache, files, func(string) {}, func(p vsSnapProgress) {
+		seen = append(seen, p)
+	})
+	if res1.Err != nil || len(res1.Copied) != 2 || len(res1.Failed) != 0 {
+		t.Fatalf("initial copy failed: %+v", res1)
+	}
+	if res1.TotalBytes != wantTotal || res1.Bytes != wantTotal {
+		t.Fatalf("initial bytes: TotalBytes=%d Bytes=%d, want %d", res1.TotalBytes, res1.Bytes, wantTotal)
+	}
+	var sawASize, sawBComplete bool
+	for _, p := range seen {
+		if p.File == 1 && p.Files == 2 && p.FileSize == int64(len(aData)) && p.FileDone == int64(len(aData)) {
+			sawASize = true
+		}
+		if p.File == 2 && p.Files == 2 && p.FileSize == int64(len(bData)) && p.FileDone == int64(len(bData)) {
+			sawBComplete = true
+		}
+	}
+	if !sawASize || !sawBComplete {
+		t.Fatalf("missing per-file progress completion events: %+v", seen)
+	}
+
+	// 2. Delta copy: only 1 chunk of a.mdf changed, 0 bytes of b.ldf changed.
+	// Bytes tracks delta transferred (1 chunk), while TotalBytes still equals full verified size of both files.
+	aData[replSnapChunk+5] ^= 0xff
+	if err := os.WriteFile(aSrc, aData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	res2 := vsSnapCopyProgress(ctx, client, "D", destDir, cache, files, func(string) {}, func(p vsSnapProgress) {
+		seen = append(seen, p)
+	})
+	if res2.Err != nil || len(res2.Copied) != 2 || res2.Bytes != replSnapChunk || res2.TotalBytes != wantTotal {
+		t.Fatalf("delta copy = %+v, want Bytes=%d TotalBytes=%d", res2, replSnapChunk, wantTotal)
+	}
+	if last := seen[len(seen)-1]; last.File != 2 || last.FileSize != int64(len(bData)) || last.FileDone != int64(len(bData)) {
+		t.Fatalf("delta final progress = %+v, want FileDone==FileSize==%d", last, len(bData))
+	}
+
+	// 3. Resumed transfer: interrupt a fresh 5-chunk file after 2 chunks (8 MiB), then resume.
+	bigData := make([]byte, 5*replSnapChunk)
+	for i := range bigData {
+		bigData[i] = byte((i/replSnapChunk)*13 + i%239)
+	}
+	bigSrc := filepath.Join(source, "SQL", "big.mdf")
+	if err := os.WriteFile(bigSrc, bigData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const cutAt = int64(2 * replSnapChunk)
+	stopAfter.Store(cutAt)
+	snapID, err := client.SnapOpen(ctx, "D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.SnapClose(ctx, snapID)
+	bigDest := replSnapJoin(destDir, `SQL\big.mdf`)
+	if _, err := vsSnapCopyFile(ctx, client, snapID, `SQL\big.mdf`, bigDest, cache); err == nil {
+		t.Fatal("expected interrupted transfer before resume")
+	}
+
+	stopAfter.Store(0)
+	seen = nil
+	res3 := vsSnapCopyWithID(ctx, client, snapID, destDir, cache, []string{`SQL\big.mdf`}, func(string) {}, func(p vsSnapProgress) {
+		seen = append(seen, p)
+	})
+	if res3.Err != nil || len(res3.Copied) != 1 || res3.Bytes != int64(len(bigData))-cutAt || res3.TotalBytes != int64(len(bigData)) {
+		t.Fatalf("resumed copy = %+v, want Bytes=%d TotalBytes=%d", res3, int64(len(bigData))-cutAt, len(bigData))
+	}
+	var sawResumeHeader, sawResumeDone bool
+	for _, p := range seen {
+		if p.FileSize == int64(len(bigData)) && p.FileDone == cutAt && p.Sent == 0 {
+			sawResumeHeader = true
+		}
+		if p.FileSize == int64(len(bigData)) && p.FileDone == int64(len(bigData)) && p.Sent == int64(len(bigData))-cutAt {
+			sawResumeDone = true
+		}
+	}
+	if !sawResumeHeader || !sawResumeDone {
+		t.Fatalf("resumed progress missing header offset (%v) or completion (%v): %+v", sawResumeHeader, sawResumeDone, seen)
+	}
+}
+
+func TestSnapTableEvictsIdleSameDriveAndReapsUnlocked(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	released := map[string]int{}
+	order := []string{}
+	seq := 0
+	prevOpener := replSnapOpener
+	replSnapOpener = func(drive string) (string, func(), error) {
+		mu.Lock()
+		seq++
+		tag := drive + "#" + strconv.Itoa(seq)
+		order = append(order, "open:"+tag)
+		mu.Unlock()
+		return root, func() {
+			mu.Lock()
+			released[tag]++
+			order = append(order, "release:"+tag)
+			mu.Unlock()
+		}, nil
+	}
+	t.Cleanup(func() { replSnapOpener = prevOpener })
+
+	tbl := &replSnapTable{}
+
+	// 1. Open D#1 and C#2 (both idle), then open D again -> D#1 must be released BEFORE D#3 opens,
+	// while C#2 stays open.
+	idD1, err := tbl.open("D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idC2, err := tbl.open("C")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idD3, err := tbl.open("d") // case-insensitive drive match
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if released["D#1"] != 1 || released["C#2"] != 0 || released["D#3"] != 0 {
+		mu.Unlock()
+		t.Fatalf("expected D#1 evicted and C#2 kept, got released=%v order=%v", released, order)
+	}
+	var relIdx, open3Idx = -1, -1
+	for i, ev := range order {
+		if ev == "release:D#1" {
+			relIdx = i
+		}
+		if ev == "open:D#3" {
+			open3Idx = i
+		}
+	}
+	mu.Unlock()
+	if relIdx < 0 || open3Idx < 0 || relIdx > open3Idx {
+		t.Fatalf("idle D#1 must be released before D#3 opens: order=%v", order)
+	}
+	if _, done := tbl.take(idD1); done != nil {
+		t.Fatal("evicted D#1 session should no longer be retrievable")
+	}
+
+	// 2. A busy session on D#3 must NOT be evicted when another open("D") runs.
+	sess, doneD3 := tbl.take(idD3)
+	if sess == nil {
+		t.Fatal("D#3 missing")
+	}
+	idD4, err := tbl.open("D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if released["D#3"] != 0 {
+		mu.Unlock()
+		t.Fatalf("busy D#3 was evicted prematurely: released=%v", released)
+	}
+	mu.Unlock()
+	doneD3()
+
+	// 3. Reap must call release() OUTSIDE t.mu (re-entering tbl.activeCount inside release must not deadlock).
+	var reentered atomic.Bool
+	tbl.mu.Lock()
+	tbl.sessions[idC2].used = time.Now().Add(-replSnapIdle - time.Minute)
+	tbl.sessions[idC2].release = func() {
+		_ = tbl.activeCount() // would deadlock if t.mu were held during release!
+		reentered.Store(true)
+	}
+	tbl.mu.Unlock()
+
+	tbl.reap(time.Now())
+	if !reentered.Load() {
+		t.Fatal("expired C#2 session was not reaped")
+	}
+	if got := tbl.activeCount(); got != 2 {
+		t.Fatalf("activeCount after reaping C#2 = %d, want 2 (D#3, D#4)", got)
+	}
+
+	// 4. closeAll releases every remaining session outside t.mu.
+	_ = idD4
+	tbl.closeAll()
+	if got := tbl.activeCount(); got != 0 {
+		t.Fatalf("activeCount after closeAll = %d, want 0", got)
+	}
+	mu.Lock()
+	if released["D#3"] != 1 || released["D#4"] != 1 {
+		mu.Unlock()
+		t.Fatalf("closeAll did not release remaining sessions: %v", released)
+	}
+	mu.Unlock()
+}
+
+func TestSnapStreamHonorsContextCancel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "big.bin")
+	data := bytes.Repeat([]byte("a"), 3*replSnapChunk)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	info, _ := f.Stat()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // already canceled before first chunk read
+	rec := httptest.NewRecorder()
+	replSnapStreamCtx(ctx, rec, f, info, 0, 0, nil, true)
+	if rec.Body.Len() != 0 {
+		t.Fatalf("canceled stream wrote %d body bytes, want 0", rec.Body.Len())
+	}
+}

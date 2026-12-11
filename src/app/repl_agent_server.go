@@ -581,6 +581,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		finder.Close()
 	}
 	server.Stop()
+	replSnaps.closeAll()
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
 	return nil

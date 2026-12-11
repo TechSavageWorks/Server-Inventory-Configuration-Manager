@@ -9204,5 +9204,108 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: delta passes keep 100% verified progress, shadow copy tracks real file progress, and Drive Inspector shows Copy verification and excluded volume space',async()=>{const f=await fixture(browser);try{
+  const GiB=1073741824,now=new Date().toISOString();
+  const st={state:'idle',rounds:120,lastSent:0,totalSent:0,recoveryPoint:now,initialCopyAt:now,disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'PCRODBROCNEW-Target',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.57',computer:'PCRODBROCNEW',platform:'Windows',jobs:[{spec:{id:'job-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,disks:[]},rpoSeconds:20,status:st}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'PCRODBROCNEW',agent:'ag1',job:'job-files',systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',usedBytes:Math.round(421.9*GiB),sourceBytes:350*GiB,destUsed:350*GiB,files:195400,syncedFiles:195400,syncedBytes:350*GiB,skippedFiles:195400,skippedBytes:350*GiB,state:'done',lastOk:now,lastPass:now,failed:0},
+   {letter:'D',label:'Data',dest:'D:\\',usedBytes:Math.round(368.7*GiB),sourceBytes:Math.round(99.8*GiB),destUsed:Math.round(99.8*GiB),files:14210,syncedFiles:14210,syncedBytes:Math.round(99.8*GiB),copied:0,bytes:0,skippedFiles:14210,skippedBytes:Math.round(99.8*GiB),state:'running',rate:0,sampledAt:now,lastOk:now,lastPass:now,failed:0},
+   {letter:'E',label:'Images',dest:'E:\\',usedBytes:Math.round(3163.2*GiB),sourceBytes:3072*GiB,destUsed:3072*GiB,files:482100,syncedFiles:482100,syncedBytes:3072*GiB,skippedFiles:482100,skippedBytes:3072*GiB,state:'running',rate:50*1048576,sampledAt:now,lastOk:now,lastPass:now,failed:0}
+  ]};
+  await f.page.setViewportSize({width:1440,height:900});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|job-files"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');
+  // 1. Live delta pass: D: shows Checking changes at 100% (never Copying 27% or measuring speed), E: shows Syncing changes at 100%, and top tile/row stay at 100%.
+  const deltaSnap=await f.page.evaluate(()=>{
+   const dCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');
+   const eCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:E"]');
+   const heights=[...document.querySelectorAll('#rpPane #rpCardsGrid .rp-card')].map(c=>Math.round(c.getBoundingClientRect().height));
+   return {
+    dBadge:dCard.querySelector('.rp-card-badge').textContent,
+    dPct:dCard.querySelector('.dp-pct').textContent,
+    dVal:dCard.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'),
+    dLine:dCard.querySelector('.rp-card-line').textContent,
+    eBadge:eCard.querySelector('.rp-card-badge').textContent,
+    ePct:eCard.querySelector('.dp-pct').textContent,
+    eLine:eCard.querySelector('.rp-card-line').textContent,
+    rowPct:document.querySelector('#rpAgents tr[data-rp-row="ag1|job-files"] [role="progressbar"]').getAttribute('aria-valuenow'),
+    tiles:document.querySelector('#rpHeroTiles').textContent,
+    heights
+   };
+  });
+  assert.equal(deltaSnap.dBadge,'Checking changes','D: delta badge says Checking changes, not Copying 27%');
+  assert.equal(deltaSnap.dPct,'100%','D: delta pass keeps 100% progress');
+  assert.equal(deltaSnap.dVal,'100','D: delta pass aria-valuenow stays 100');
+  assert(deltaSnap.dLine.includes('99.8 GB verified (14,210 files)')&&deltaSnap.dLine.includes('Checking for changes'),'D: delta metric shows verified files and Checking for changes: '+deltaSnap.dLine);
+  assert(!deltaSnap.dLine.includes('measuring speed')&&!deltaSnap.dLine.includes('27%')&&!deltaSnap.dLine.includes('369 GB'),'D: delta metric never says measuring speed, 27%, or 369 GB: '+deltaSnap.dLine);
+  assert.equal(deltaSnap.eBadge,'Syncing changes','E: delta badge with rate > 0 says Syncing changes');
+  assert.equal(deltaSnap.ePct,'100%','E: delta pass keeps 100% progress');
+  assert(deltaSnap.eLine.includes('Syncing changes at 50.0 MB/s'),'E: delta metric shows live sync speed: '+deltaSnap.eLine);
+  assert.equal(deltaSnap.rowPct,'100','job row progress stays at 100% during delta passes');
+  assert(deltaSnap.tiles.includes('3.4 TB of 3.4 TB'),'Copied hero tile stays at verified copyable total during delta passes: '+deltaSnap.tiles);
+  assert(Math.max(...deltaSnap.heights)-Math.min(...deltaSnap.heights)<=1,'drive cards keep equal heights: '+deltaSnap.heights.join(','));
+  // 2. Shadow-copy phase on D:: tracks real open-file progress (file 19 of 20, 78.6 GB of 90.0 GB -> 94%, never 27%).
+  Object.assign(f.volsync.plan.pairs[1],{snapNow:{file:19,files:20,name:'SQL\\P_ROD.mdf',fileDone:Math.round(78.6*GiB),fileSize:90*GiB,sent:Math.round(78.6*GiB),startedAt:now}});
+  await f.page.waitForFunction(()=>document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-badge')?.textContent==='Shadow copy 94%',null,{timeout:15000});
+  const snapState=await f.page.evaluate(()=>{
+   const dCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');
+   return {badge:dCard.querySelector('.rp-card-badge').textContent,pct:dCard.querySelector('.dp-pct').textContent,line:dCard.querySelector('.rp-card-line').textContent};
+  });
+  assert.equal(snapState.badge,'Shadow copy 94%','shadow copy badge reflects real open-file progress');
+  assert.equal(snapState.pct,'94%','shadow copy bar shows 94%, not 27%');
+  assert(snapState.line.includes('file 19 of 20 (P_ROD.mdf)')&&snapState.line.includes('78.6 GB of 90.0 GB')&&snapState.line.includes('99.8 GB on this computer'),'shadow copy detail shows real current file progress: '+snapState.line);
+  assert(!snapState.line.includes('measuring speed'),'shadow copy detail never says measuring speed: '+snapState.line);
+  // 3. In sync (done): shows real verified count (never 369 GB of 369 GB), and Drive Inspector shows Copy verification + excluded space explanation.
+  f.volsync.running=false;
+  Object.assign(f.volsync.plan.pairs[1],{state:'done',rate:0,snapNow:null,copied:3,bytes:12*1048576,skippedFiles:14207,skippedBytes:Math.round(97.8*GiB),snapFiles:['D:\\SQL\\P_ROD.mdf'],snapBytes:2*GiB});
+  Object.assign(f.volsync.plan.pairs[2],{state:'done',rate:0});
+  await f.page.waitForFunction(()=>document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-badge')?.textContent==='In sync',null,{timeout:15000});
+  const doneLine=await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-line').textContent();
+  assert.equal(doneLine,'99.8 GB synced (14,210 files verified)','In sync card shows verified copyable total and file count');
+  assert(!doneLine.includes('369 GB'),'In sync card never fakes 369 GB of 369 GB');
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]'));
+  assert(!await f.page.locator('#rpDriveVerifySec').evaluate(e=>e.classList.contains('hidden')),'Copy verification section is visible in Drive Inspector');
+  const verifyText=await f.page.locator('#rpDriveVerifyBox').textContent();
+  assert(verifyText.includes('14,210 files (99.8 GB)'),'Copy verification lists source copyable files: '+verifyText);
+  assert(verifyText.includes('14,210 of 14,210 files (99.8 GB), 99.8 GB used on drive'),'Copy verification lists verified files and target drive usage: '+verifyText);
+  assert(verifyText.includes('3 files changed (12.0 MB), 14,207 already up to date, 1 open file from shadow copy (2.0 GB)'),'Copy verification lists last pass summary: '+verifyText);
+  assert(verifyText.includes('Source drive uses 369 GB total; 269 GB is excluded system, shadow-copy, or recycle data that is not copied.'),'Copy verification explains excluded volume space: '+verifyText);
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: Update agent on a directUpdate agent updates directly over paired TLS without opening #rpPairDialog on a workgroup console',async()=>{const f=await fixture(browser);try{
+  f.state.appVersion='3.5.57';f.state.computerName='PCRODBROCNEW-Target';f.state.signedInAccount='PCRODBROCNEW-Target\\Administrator';
+  Object.assign(f.repl,{serial:1,local:{computer:'PCRODBROCNEW-Target',hyperV:false,running:false},
+   agents:[
+    {id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,directUpdate:true,live:{reachable:true,version:'3.5.55',computer:'PCRODBROCNEW',platform:'Windows',directUpdate:true,jobs:[],alerts:[]}},
+    {id:'ag2',name:'LEGACY01',address:'legacy01.example.com:44390',thumbprint:'9C:1B',os:'Windows',pushed:true,directUpdate:false,live:{reachable:true,version:'3.5.53',computer:'LEGACY01',platform:'Windows',directUpdate:false,jobs:[],alerts:[]}}
+   ],
+   summary:{agents:2,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');
+  await f.page.waitForSelector('[data-rp-repair="ag1"][data-rp-update="1"]',{timeout:15000});
+  await f.page.locator('[data-rp-repair="ag1"][data-rp-update="1"]').first().click();
+  await f.page.waitForFunction(()=>!!document.querySelector('[data-rp-updating="ag1"]'),null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpPairDialog').evaluate(d=>!!d.open),false,'directUpdate agent must not open #rpPairDialog asking for credentials');
+  assert.equal(await f.page.locator('[data-rp-updating="ag1"]').textContent(),'Updating agent\u2026','shows live Updating agent chip immediately');
+  const pushCall=f.replCalls.filter(c=>c.action==='push').at(-1);
+  assert(pushCall,'called /api/repl/push directly');
+  assert.deepEqual(pushCall.body,{hosts:'pcrodbrocnew.example.com',user:'',password:'',remember:false,port:44390},'sends passwordless push with string hosts');
+  // Older <= 3.5.53 agent without directUpdate or held account still opens #rpPairDialog.
+  Object.assign(f.repl,{pushing:false,serial:2,agentUpdates:{running:''},pushResults:[{host:'pcrodbrocnew.example.com',ok:true}]});
+  await f.page.waitForSelector('[data-rp-repair="ag2"][data-rp-update="1"]',{timeout:15000});
+  await f.page.locator('[data-rp-repair="ag2"][data-rp-update="1"]').first().click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpPairDialog').open,null,{timeout:15000});
+  assert.equal(await f.page.locator('#rpPairTitle').textContent(),'Update agent on legacy01.example.com','older agent without directUpdate still asks for credentials');
+  await f.page.locator('#rpPairCancel').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPairDialog').open);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

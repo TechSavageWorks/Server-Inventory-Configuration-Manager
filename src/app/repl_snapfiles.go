@@ -96,46 +96,71 @@ type replSnapTable struct {
 
 var replSnaps = &replSnapTable{}
 
-func (t *replSnapTable) reapLocked(now time.Time) {
+func (t *replSnapTable) detachExpiredLocked(now time.Time, evictIdleDrive string) []*replSnapSession {
+	var expired []*replSnapSession
 	for id, s := range t.sessions {
-		if s.busy == 0 && now.Sub(s.used) > replSnapIdle {
-			s.release()
+		if s.busy != 0 {
+			continue
+		}
+		if now.Sub(s.used) > replSnapIdle || (evictIdleDrive != "" && strings.EqualFold(s.drive, evictIdleDrive)) {
+			expired = append(expired, s)
 			delete(t.sessions, id)
+		}
+	}
+	return expired
+}
+
+func releaseSnapSessions(sessions []*replSnapSession) {
+	for _, s := range sessions {
+		if s != nil && s.release != nil {
+			s.release()
 		}
 	}
 }
 
+func (t *replSnapTable) reap(now time.Time) {
+	t.mu.Lock()
+	expired := t.detachExpiredLocked(now, "")
+	t.mu.Unlock()
+	releaseSnapSessions(expired)
+}
+
 func (t *replSnapTable) activeCount() int {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.reapLocked(time.Now())
-	return len(t.sessions)
+	expired := t.detachExpiredLocked(time.Now(), "")
+	n := len(t.sessions)
+	t.mu.Unlock()
+	releaseSnapSessions(expired)
+	return n
 }
 
 func (t *replSnapTable) open(drive string) (string, error) {
 	if !replSnapDrive.MatchString(drive) {
 		return "", fmt.Errorf("%q is not a drive letter", drive)
 	}
+	drive = strings.ToUpper(drive)
 	if replSnapOpener == nil {
 		return "", errors.New("this server cannot take a shadow copy of its drives")
 	}
 	t.ticker.Do(func() {
 		go func() {
 			for range time.Tick(time.Minute) {
-				t.mu.Lock()
-				t.reapLocked(time.Now())
-				t.mu.Unlock()
+				t.reap(time.Now())
 			}
 		}()
 	})
+	// Evict expired sessions and any idle orphan session for this same drive
+	// (e.g. left behind when a console restarted mid-pass) outside t.mu before
+	// opening a fresh shadow copy.
 	t.mu.Lock()
-	t.reapLocked(time.Now())
-	if len(t.sessions) >= replSnapMaxSessions {
-		t.mu.Unlock()
+	expired := t.detachExpiredLocked(time.Now(), drive)
+	tooMany := len(t.sessions) >= replSnapMaxSessions
+	t.mu.Unlock()
+	releaseSnapSessions(expired)
+	if tooMany {
 		return "", errors.New("too many shadow copies are open on this server; try again in a few minutes")
 	}
-	t.mu.Unlock()
-	root, release, err := replSnapOpener(strings.ToUpper(drive))
+	root, release, err := replSnapOpener(drive)
 	if err != nil {
 		return "", err
 	}
@@ -143,11 +168,21 @@ func (t *replSnapTable) open(drive string) (string, error) {
 	rand.Read(raw)
 	id := hex.EncodeToString(raw)
 	t.mu.Lock()
+	moreExpired := t.detachExpiredLocked(time.Now(), drive)
+	if len(t.sessions) >= replSnapMaxSessions {
+		t.mu.Unlock()
+		releaseSnapSessions(moreExpired)
+		if release != nil {
+			release()
+		}
+		return "", errors.New("too many shadow copies are open on this server; try again in a few minutes")
+	}
 	if t.sessions == nil {
 		t.sessions = map[string]*replSnapSession{}
 	}
-	t.sessions[id] = &replSnapSession{drive: strings.ToUpper(drive), root: root, release: release, used: time.Now()}
+	t.sessions[id] = &replSnapSession{drive: drive, root: root, release: release, used: time.Now()}
 	t.mu.Unlock()
+	releaseSnapSessions(moreExpired)
 	return id, nil
 }
 
@@ -173,9 +208,20 @@ func (t *replSnapTable) close(id string) {
 	s := t.sessions[id]
 	delete(t.sessions, id)
 	t.mu.Unlock()
-	if s != nil {
+	if s != nil && s.release != nil {
 		s.release()
 	}
+}
+
+func (t *replSnapTable) closeAll() {
+	t.mu.Lock()
+	var all []*replSnapSession
+	for id, s := range t.sessions {
+		all = append(all, s)
+		delete(t.sessions, id)
+	}
+	t.mu.Unlock()
+	releaseSnapSessions(all)
 }
 
 // replSnapRequest asks for one file; Hashes are the SHA-256 of each chunk
@@ -240,9 +286,10 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 			return true
 		}
 		replSnaps.mu.Lock()
-		replSnaps.reapLocked(time.Now())
+		expired := replSnaps.detachExpiredLocked(time.Now(), strings.ToUpper(body.Drive))
 		tooMany := len(replSnaps.sessions) >= replSnapMaxSessions
 		replSnaps.mu.Unlock()
+		releaseSnapSessions(expired)
 		if tooMany {
 			vmReceiverError(w, http.StatusConflict, "too many shadow copies are open on this server; try again in a few minutes")
 			return true
@@ -277,8 +324,9 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 			case res := <-ch:
 				if res.err != nil {
 					_ = json.NewEncoder(w).Encode(map[string]string{"error": res.err.Error()})
-				} else {
-					_ = json.NewEncoder(w).Encode(map[string]string{"id": res.id})
+				} else if encErr := json.NewEncoder(w).Encode(map[string]string{"id": res.id}); encErr != nil || request.Context().Err() != nil {
+					replSnaps.close(res.id)
+					return true
 				}
 				if flusher != nil {
 					flusher.Flush()
@@ -354,16 +402,20 @@ func replServeSnap(w http.ResponseWriter, request *http.Request, action string) 
 				startOffset = body.Offset
 			}
 		}
-		replSnapStreamAt(w, file, info, startOffset, hashBaseIndex, have, body.Skips)
+		replSnapStreamCtx(request.Context(), w, file, info, startOffset, hashBaseIndex, have, body.Skips)
 	}
 	return true
 }
 
 func replSnapStream(w http.ResponseWriter, file io.Reader, info os.FileInfo, have []byte, skips bool) {
-	replSnapStreamAt(w, file, info, 0, 0, have, skips)
+	replSnapStreamCtx(context.Background(), w, file, info, 0, 0, have, skips)
 }
 
 func replSnapStreamAt(w http.ResponseWriter, file io.Reader, info os.FileInfo, startOffset int64, hashBaseIndex int, have []byte, skips bool) {
+	replSnapStreamCtx(context.Background(), w, file, info, startOffset, hashBaseIndex, have, skips)
+}
+
+func replSnapStreamCtx(ctx context.Context, w http.ResponseWriter, file io.Reader, info os.FileInfo, startOffset int64, hashBaseIndex int, have []byte, skips bool) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Snap-Size", strconv.FormatInt(info.Size(), 10))
 	w.Header().Set("X-Snap-Modified", info.ModTime().UTC().Format(time.RFC3339Nano))
@@ -400,6 +452,9 @@ func replSnapStreamAt(w http.ResponseWriter, file io.Reader, info os.FileInfo, s
 	}
 	startIndex := int(startOffset / replSnapChunk)
 	for index := startIndex; ; index++ {
+		if ctx != nil && ctx.Err() != nil {
+			return
+		}
 		n, err := io.ReadFull(file, buffer)
 		if n > 0 {
 			matched := false
@@ -804,17 +859,38 @@ func vsSnapCopyFile(ctx context.Context, reader replSnapReader, id, rel, dest, c
 // vsSnapCopyFileProgress is vsSnapCopyFile that reports each chunk it
 // writes (its length) to progress, so the drive's row can show it moving.
 func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel, dest, cacheDir string, progress func(int64)) (int64, error) {
+	var detailed func(vsSnapFileProgress)
+	if progress != nil {
+		detailed = func(fp vsSnapFileProgress) {
+			if fp.Delta > 0 {
+				progress(fp.Delta)
+			}
+		}
+	}
+	sent, _, err := vsSnapCopyFileDetailed(ctx, reader, id, rel, dest, cacheDir, detailed)
+	return sent, err
+}
+
+// vsSnapFileProgress reports per-file shadow-copy advancement, including both
+// the bytes advanced in this step and the file's overall position/size.
+type vsSnapFileProgress struct {
+	Delta    int64
+	FileDone int64
+	FileSize int64
+}
+
+func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel, dest, cacheDir string, progress func(vsSnapFileProgress)) (int64, int64, error) {
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	file, err := vsOpenSnapDestFile(dest)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var cachePath, partPath string
 	if cacheDir != "" {
@@ -838,7 +914,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 				if info.Size() > resumeOffset {
 					hashes, err = vsHashFileFromFn(file, resumeOffset)
 					if err != nil {
-						return 0, err
+						return 0, 0, err
 					}
 				}
 			}
@@ -853,7 +929,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 		}
 		if hashes == nil && info.Size() > 0 {
 			if hashes, err = vsHashFile(file); err != nil {
-				return 0, err
+				return 0, 0, err
 			}
 		}
 	}
@@ -861,10 +937,15 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	updated = append(updated, hashes...)
 
 	var sent, checkpointed, confirmed int64
+	var fileDone, fileSize int64
 	var streamMeta replSnapStreamMeta
 	var writeFailed bool
 	confirmed = resumeOffset
 	checkpointed = resumeOffset
+	fileDone = resumeOffset
+	if srcSize > 0 {
+		fileSize = srcSize
+	}
 
 	savePartial := func() {
 		if partPath == "" || writeFailed {
@@ -904,11 +985,16 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	applyChunk := func(offset int64, data []byte) error {
 		if data == nil {
 			// The agent read -offset bytes that were already the same here.
-			if progress != nil && offset < 0 {
-				progress(-offset)
-			}
 			if offset < 0 {
-				confirmed += -offset
+				delta := -offset
+				fileDone += delta
+				if fileSize > 0 && fileDone > fileSize {
+					fileDone = fileSize
+				}
+				if progress != nil {
+					progress(vsSnapFileProgress{Delta: delta, FileDone: fileDone, FileSize: fileSize})
+				}
+				confirmed += delta
 				if confirmed-checkpointed >= replSnapSkipEvery {
 					savePartial()
 				}
@@ -919,9 +1005,17 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 			writeFailed = true
 			return err
 		}
-		sent += int64(len(data))
+		delta := int64(len(data))
+		sent += delta
+		fileDone += delta
+		if end := offset + delta; end > fileDone {
+			fileDone = end
+		}
+		if fileSize > 0 && fileDone > fileSize {
+			fileDone = fileSize
+		}
 		if progress != nil {
-			progress(int64(len(data)))
+			progress(vsSnapFileProgress{Delta: delta, FileDone: fileDone, FileSize: fileSize})
 		}
 		at := int(offset/replSnapChunk) * sha256.Size
 		for len(updated) < at+sha256.Size {
@@ -930,7 +1024,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 		sum := sha256.Sum256(data)
 		copy(updated[at:], sum[:])
 		if offset == confirmed {
-			confirmed += int64(len(data))
+			confirmed += delta
 			if confirmed-checkpointed >= replSnapSkipEvery {
 				savePartial()
 			}
@@ -943,11 +1037,19 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	if supportsOffset {
 		onHeader := func(meta replSnapStreamMeta) {
 			streamMeta = meta
+			fileSize = meta.Size
 			if meta.StartOffset == 0 && resumeOffset > 0 {
 				confirmed = 0
 				checkpointed = 0
-			} else if meta.StartOffset > confirmed {
-				confirmed = meta.StartOffset
+				fileDone = 0
+			} else {
+				if meta.StartOffset > confirmed {
+					confirmed = meta.StartOffset
+				}
+				fileDone = meta.StartOffset
+			}
+			if progress != nil {
+				progress(vsSnapFileProgress{Delta: 0, FileDone: fileDone, FileSize: fileSize})
 			}
 		}
 		streamMeta, err = offsetReader.SnapFileAt(ctx, id, rel, resumeOffset, srcSize, srcModified, hashes, onHeader, applyChunk)
@@ -955,9 +1057,10 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 			resumeOffset = 0
 			confirmed = 0
 			checkpointed = 0
+			fileDone = 0
 			hashes, hErr := vsHashFile(file)
 			if hErr != nil {
-				return sent, hErr
+				return sent, fileSize, hErr
 			}
 			updated = append([]byte(nil), hashes...)
 			streamMeta, err = offsetReader.SnapFileAt(ctx, id, rel, 0, 0, time.Time{}, hashes, onHeader, applyChunk)
@@ -966,22 +1069,25 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 	} else {
 		size, modified, err = reader.SnapFile(ctx, id, rel, hashes, applyChunk)
 	}
+	if size > 0 {
+		fileSize = size
+	}
 	if err != nil {
 		if cachePath != "" {
 			os.Remove(cachePath) // incomplete whole-file hash; keep confirmed partial offset
 		}
 		savePartial()
-		return sent, err
+		return sent, fileSize, err
 	}
 	if err := file.Truncate(size); err != nil {
-		return sent, err
+		return sent, fileSize, err
 	}
 	chunks := int((size + replSnapChunk - 1) / replSnapChunk)
 	if len(updated) > chunks*sha256.Size {
 		updated = updated[:chunks*sha256.Size]
 	}
 	if err := file.Close(); err != nil {
-		return sent, err
+		return sent, fileSize, err
 	}
 	if !modified.IsZero() {
 		os.Chtimes(dest, modified, modified)
@@ -996,7 +1102,7 @@ func vsSnapCopyFileProgress(ctx context.Context, reader replSnapReader, id, rel,
 			os.WriteFile(cachePath, raw, 0600)
 		}
 	}
-	return sent, nil
+	return sent, size, nil
 }
 
 // vsInUsePaths lists the files robocopy could not open because they were in
@@ -1032,11 +1138,12 @@ func vsInUsePaths(text, source string) []string {
 
 // vsSnapResult is what a snapshot copy of a drive's in-use files did.
 type vsSnapResult struct {
-	Copied []string // copied from the shadow copy
-	Gone   []string // no longer on the old server
-	Failed []string // "path: why"
-	Bytes  int64
-	Err    error // the shadow copy could not be opened
+	Copied     []string // copied from the shadow copy
+	Gone       []string // no longer on the old server
+	Failed     []string // "path: why"
+	Bytes      int64    // changed bytes transferred over the wire
+	TotalBytes int64    // total verified size of every file in Copied
+	Err        error    // the shadow copy could not be opened
 }
 
 // vsSnapCopy copies files of one drive from a shadow copy on the old server.
@@ -1045,11 +1152,14 @@ func vsSnapCopy(ctx context.Context, reader replSnapReader, letter, dest, cacheD
 }
 
 // vsSnapProgress is how far a shadow copy of in-use files has come: the
-// file being copied (1-based) of all, and the bytes written so far.
+// file being copied (1-based) of all, cumulative bytes read/sent across
+// files, and current-file progress (FileDone of FileSize).
 type vsSnapProgress struct {
 	File, Files int
 	Name        string
 	Sent        int64
+	FileDone    int64 `json:"fileDone,omitempty"`
+	FileSize    int64 `json:"fileSize,omitempty"`
 }
 
 // vsSnapCopyProgress is vsSnapCopy that reports its progress as it goes.
@@ -1077,23 +1187,35 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		if progress != nil {
 			progress(at)
 		}
-		var report func(int64)
+		var report func(vsSnapFileProgress)
 		if progress != nil {
 			var last time.Time
-			report = func(n int64) {
-				total += n
-				if now := time.Now(); now.Sub(last) >= time.Second {
+			var lastSize int64
+			report = func(fp vsSnapFileProgress) {
+				total += fp.Delta
+				at.Sent = total
+				at.FileDone = fp.FileDone
+				at.FileSize = fp.FileSize
+				now := time.Now()
+				sizeChanged := fp.FileSize > 0 && fp.FileSize != lastSize
+				completed := fp.FileSize > 0 && fp.FileDone >= fp.FileSize
+				if sizeChanged || completed || now.Sub(last) >= time.Second {
 					last = now
-					at.Sent = total
+					lastSize = fp.FileSize
 					progress(at)
 				}
 			}
 		}
 		var sent int64
+		var fileSize int64
 		var ferr error
+		destPath := replSnapJoin(dest, rel)
 		for attempt := 0; attempt < 2; attempt++ {
-			n, copyErr := vsSnapCopyFileProgress(ctx, reader, id, rel, replSnapJoin(dest, rel), cacheDir, report)
+			n, sz, copyErr := vsSnapCopyFileDetailed(ctx, reader, id, rel, destPath, cacheDir, report)
 			sent += n
+			if sz > 0 {
+				fileSize = sz
+			}
 			ferr = copyErr
 			if ferr == nil || ctx.Err() != nil || errors.Is(ferr, errReplSnapGone) || n == 0 {
 				break
@@ -1110,6 +1232,18 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 			result.Failed = append(result.Failed, rel+": "+ferr.Error())
 			log(fmt.Sprintf("%s: %v", rel, ferr))
 		default:
+			if fileSize <= 0 {
+				if st, serr := os.Stat(destPath); serr == nil && !st.IsDir() {
+					fileSize = st.Size()
+				}
+			}
+			result.TotalBytes += fileSize
+			if progress != nil && (at.FileSize != fileSize || at.FileDone < fileSize) {
+				at.Sent = total
+				at.FileSize = fileSize
+				at.FileDone = fileSize
+				progress(at)
+			}
 			result.Copied = append(result.Copied, rel)
 			log(fmt.Sprintf("%s: copied from the shadow copy (%s changed).", rel, vmFormatBytes(sent)))
 		}

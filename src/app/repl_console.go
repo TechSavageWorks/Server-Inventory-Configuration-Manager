@@ -58,13 +58,35 @@ type replAgentLive struct {
 
 // replAgentRow is one agent as the console page sees it (no key).
 type replAgentRow struct {
-	ID         string        `json:"id"`
-	Name       string        `json:"name"`
-	Address    string        `json:"address"`
-	Thumbprint string        `json:"thumbprint"`
-	OS         string        `json:"os"`
-	Pushed     bool          `json:"pushed"`
-	Live       replAgentLive `json:"live"`
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Address      string        `json:"address"`
+	Thumbprint   string        `json:"thumbprint"`
+	OS           string        `json:"os"`
+	Pushed       bool          `json:"pushed"`
+	DirectUpdate bool          `json:"directUpdate,omitempty"`
+	Live         replAgentLive `json:"live"`
+}
+
+// replAgentSupportsDirectUpdate reports whether a reachable non-Linux agent
+// can be updated directly over its paired TLS connection without Windows
+// credentials (explicitly advertised via /hello or version 3.5.54+).
+func replAgentSupportsDirectUpdate(row replAgentRow) bool {
+	if !row.Live.Reachable {
+		return false
+	}
+	if strings.Contains(strings.ToLower(row.Live.Platform+" "+row.OS), "linux") {
+		return false
+	}
+	if row.Live.DirectUpdate {
+		return true
+	}
+	ver := strings.TrimSpace(row.Live.Version)
+	if ver == "" {
+		return false
+	}
+	order, err := compareVersions(ver, "3.5.54")
+	return err == nil && order >= 0
 }
 
 type replSummary struct {
@@ -121,7 +143,7 @@ func (c *replConsole) loadLiveCache() {
 			continue
 		}
 		if existing := c.live[record.ID]; existing != nil {
-			existing.Jobs, existing.Alerts, existing.Version, existing.Computer, existing.Platform = cached.Jobs, cached.Alerts, cached.Version, cached.Computer, cached.Platform
+			existing.Jobs, existing.Alerts, existing.Version, existing.Computer, existing.Platform, existing.DirectUpdate = cached.Jobs, cached.Alerts, cached.Version, cached.Computer, cached.Platform, cached.DirectUpdate
 			continue
 		}
 		cached.Reachable = false
@@ -337,12 +359,12 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || same[existing.ID] {
 			record.ID = existing.ID
 			c.agents[i] = record
-			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
+			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
 			return record, c.saveLocked()
 		}
 	}
 	c.agents = append(c.agents, record)
-	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform}
+	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
 	return record, c.saveLocked()
 }
 
@@ -505,7 +527,7 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		c.mu.Lock()
 		if previous := c.live[id]; previous != nil {
 			// Keep the last known jobs so the page still shows them.
-			live.Jobs, live.Alerts, live.Version, live.Computer, live.Platform = previous.Jobs, previous.Alerts, previous.Version, previous.Computer, previous.Platform
+			live.Jobs, live.Alerts, live.Version, live.Computer, live.Platform, live.DirectUpdate = previous.Jobs, previous.Alerts, previous.Version, previous.Computer, previous.Platform, previous.DirectUpdate
 		}
 		c.mu.Unlock()
 	}
@@ -528,6 +550,10 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		row := replAgentRow{ID: record.ID, Name: record.Name, Address: record.Address, Thumbprint: record.Thumbprint, OS: record.OS, Pushed: record.Pushed}
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
+		}
+		row.DirectUpdate = replAgentSupportsDirectUpdate(row)
+		if row.DirectUpdate {
+			row.Live.DirectUpdate = true
 		}
 		if row.Live.Jobs == nil {
 			row.Live.Jobs = []replJobView{}
