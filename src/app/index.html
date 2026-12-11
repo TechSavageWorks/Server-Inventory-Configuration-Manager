@@ -22993,10 +22993,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(aid){
         var j=rpJob(aid,jid);
         openRpEditor(aid,j);
-        setTimeout(function(){
-          var sv=byId('rpServices');
-          if(sv){if(sv.scrollIntoView){sv.scrollIntoView({block:'center'});}sv.focus();}
-        },30);
+        var sv=byId('rpServices');
+        if(sv){if(sv.scrollIntoView){sv.scrollIntoView({block:'center'});}sv.focus();}
       }
     });
     byId('rpCardsGrid').addEventListener('click',function(e){
