@@ -9469,5 +9469,66 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Drive transfer cards: VSS shadow-copy storage shows subtle on-card cue, modern styled detail popover, summary breakdown, and Drive Inspector visual Source vs. Target bars',async()=>{const f=await fixture(browser);try{
+  f.uiPlace.saved={cols:{},sort:{},pane:{},pick:{},group:{}};
+  const now=new Date().toISOString(),GiB=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'PCRODBROCNEW-Target',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.60',computer:'PCRODBROCNEW',platform:'Windows',jobs:[{spec:{id:'j-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,receiver:{address:'pcrodbrocnew-target:44380'},disks:[]},rpoSeconds:300,status:{state:'idle',rounds:1,recoveryPoint:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,dests:[],plan:{source:'PCRODBROCNEW',agent:'ag1',job:'j-files',every:15,pairs:[
+   {letter:'C',label:'',system:true,dest:'C:\\Moved server\\C\\',usedBytes:622*GiB,totalBytes:2000*GiB,shadowStorageBytes:222*GiB,sourceBytes:376*GiB,destUsed:376*GiB,files:312827,syncedFiles:312827,syncedBytes:376*GiB,state:'done',lastPass:now,lastOk:now},
+   {letter:'D',label:'Data',dest:'D:\\',usedBytes:396*GiB,totalBytes:5580*GiB,shadowStorageBytes:296*GiB,sourceBytes:Math.round(99.6*GiB),destUsed:Math.round(99.8*GiB),files:701,syncedFiles:701,syncedBytes:Math.round(99.6*GiB),state:'done',lastPass:now,lastOk:now},
+   {letter:'F',label:'Clean',dest:'F:\\',usedBytes:50*GiB,totalBytes:500*GiB,shadowStorageBytes:0,sourceBytes:50*GiB,destUsed:50*GiB,files:120,syncedFiles:120,syncedBytes:50*GiB,state:'done',lastPass:now,lastOk:now}
+  ]}});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] [data-excluded-cue="D"]',{timeout:15000});
+  // 1. Subtle on-card cues appear for D: (exact VSS) and C: (VSS + other), never for clean F:.
+  assert.equal((await f.page.locator('#rpPane [data-drive-key="file:D"] [data-excluded-cue="D"]').textContent()).trim(),'+ 296 GB shadow copies not copied');
+  assert.equal((await f.page.locator('#rpPane [data-drive-key="file:C"] [data-excluded-cue="C"]').textContent()).trim(),'+ 246 GB shadow & system not copied');
+  assert.equal(await f.page.locator('#rpPane [data-drive-key="file:F"] [data-excluded-cue]').count(),0,'clean drive without excluded space shows no excluded cue');
+  // 2. Modern floating popover replaces native title tooltip on .rp-card-where.has-tip and opens on hover/focus without clipping.
+  const whereD=f.page.locator('#rpPane [data-drive-key="file:D"] .rp-card-where');
+  assert.equal(await whereD.getAttribute('title'),null,'native browser title removed when modern popover handles destination line');
+  await whereD.hover();
+  await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
+  const tipText=await f.page.locator('#simmTip').textContent();
+  assert(tipText.includes('Why source drive size differs')&&tipText.includes('396 GB')&&tipText.includes('99.6 GB')&&tipText.includes('Volume Shadow Copies (not copied)')&&tipText.includes('296 GB'),'modern popover shows structured VSS breakdown: '+tipText);
+  assert.equal(await f.page.locator('#simmTip .simm-tip-bar > span').count(),2,'popover bar renders copyable and VSS segments');
+  const tipBox=await f.page.locator('#simmTip').evaluate(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,vw:window.innerWidth,vh:window.innerHeight};});
+  assert(tipBox.left>=0&&tipBox.top>=0&&tipBox.right<=tipBox.vw&&tipBox.bottom<=tipBox.vh,'popover stays inside viewport: '+JSON.stringify(tipBox));
+  await f.page.keyboard.press('Escape');
+  await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
+  // 3. Summary tile info trigger opens the aggregate modern popover across all drives.
+  const sumBtn=f.page.locator('#rpHeroTiles [data-summary-excluded="1"]');
+  assert.equal(await sumBtn.count(),1,'Copied drives tile includes modern excluded-space info button');
+  await sumBtn.focus();
+  await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
+  const sumTip=await f.page.locator('#simmTip').textContent();
+  assert(sumTip.includes('Why source totals are larger')&&sumTip.includes('Volume Shadow Copies (not copied)')&&sumTip.includes('518 GB'),'summary tile popover aggregates VSS bytes across drives: '+sumTip);
+  await f.page.keyboard.press('Escape');
+  await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
+  // 4. Clicking D: opens Drive Inspector with visual Source vs. Target comparison bars and exact VSS wording.
+  await f.page.locator('#rpPane [data-drive-key="file:D"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!!document.querySelector('#rpDriveVerifyBox [data-drive-cmp="D"]'));
+  const cmpText=await f.page.locator('#rpDriveVerifyBox [data-drive-cmp="D"]').textContent();
+  assert(cmpText.includes('Source D:')&&cmpText.includes('396 GB used')&&cmpText.includes('This computer (D:\\)')&&cmpText.includes('99.8 GB used')&&cmpText.includes('Volume Shadow Copies 296 GB'),'Drive Inspector renders aligned Source vs Target bars and legend: '+cmpText);
+  const vNote=await f.page.locator('#rpDriveVerifyBox .drive-insp-vnote').textContent();
+  assert(vNote.includes('Windows Volume Shadow Copy storage (System Volume Information)')&&vNote.includes('296 GB'),'Drive Inspector note attributes exact VSS storage: '+vNote);
+  // 5. Dark mode keeps popover and comparison bars readable with zero errors; essential amounts never clip across narrow viewports.
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  for(const vp of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(vp);await f.page.waitForTimeout(80);
+   const clip=await f.page.locator('#rpPane [data-drive-key="file:D"] .rp-card-amount').evaluate(e=>e.scrollWidth>e.clientWidth+2);
+   assert(!clip,'D: primary amount never clips at '+vp.width+'x'+vp.height);
+  }
+  await f.page.setViewportSize({width:1440,height:900});
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

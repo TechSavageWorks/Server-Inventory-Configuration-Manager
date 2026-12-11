@@ -299,6 +299,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		replNoteUsed(disks, s.agent.spaceFree)
+		replNoteShadowStorage(disks, s.agent.shadowStorage)
 		vmReceiverJSON(w, map[string]interface{}{"disks": disks})
 	case "receiver":
 		// Check receiver from this agent: which of the receiver's addresses

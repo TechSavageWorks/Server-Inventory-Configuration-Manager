@@ -28,39 +28,40 @@ const (
 
 // vsPair is one drive of the old server and where its files go here.
 type vsPair struct {
-	Letter        string         `json:"letter"` // the old server's drive letter, "D"
-	Label         string         `json:"label"`
-	FileSystem    string         `json:"fileSystem"`
-	Cluster       int64          `json:"cluster"`
-	UsedBytes     int64          `json:"usedBytes"`
-	TotalBytes    int64          `json:"totalBytes"`
-	Dest          string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
-	DestUsed      int64          `json:"destUsed"`
-	DestTotal     int64          `json:"destTotal"`
-	State         string         `json:"state"` // "", running, done, failed
-	Step          string         `json:"step,omitempty"`
-	LastPass      time.Time      `json:"lastPass,omitempty"`
-	LastOK        time.Time      `json:"lastOk,omitempty"`
-	LastFinal     bool           `json:"lastFinal,omitempty"`
-	FinalAt       time.Time      `json:"finalAt,omitempty"`
-	FinalOK       bool           `json:"finalOk,omitempty"`
-	Files         int64          `json:"files"`
-	Copied        int64          `json:"copied"`
-	Bytes         int64          `json:"bytes"`
-	SourceBytes   int64          `json:"sourceBytes,omitempty"`
-	SyncedFiles   int64          `json:"syncedFiles,omitempty"`
-	SyncedBytes   int64          `json:"syncedBytes,omitempty"`
-	SkippedFiles  int64          `json:"skippedFiles,omitempty"`
-	SkippedBytes  int64          `json:"skippedBytes,omitempty"`
-	SnapBytes     int64          `json:"snapBytes,omitempty"`
-	Failed        int64          `json:"failed"`
-	FailedFiles   []string       `json:"failedFiles,omitempty"`
-	FailedDetails []vsFailedFile `json:"failedDetails,omitempty"`
-	SnapError     string         `json:"snapError,omitempty"`
-	Error         string         `json:"error,omitempty"`
-	Note          string         `json:"note,omitempty"`
-	RootACL       bool           `json:"rootAcl,omitempty"`
-	Resume        bool           `json:"resume,omitempty"`
+	Letter             string         `json:"letter"` // the old server's drive letter, "D"
+	Label              string         `json:"label"`
+	FileSystem         string         `json:"fileSystem"`
+	Cluster            int64          `json:"cluster"`
+	UsedBytes          int64          `json:"usedBytes"`
+	TotalBytes         int64          `json:"totalBytes"`
+	ShadowStorageBytes int64          `json:"shadowStorageBytes,omitempty"`
+	Dest               string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
+	DestUsed           int64          `json:"destUsed"`
+	DestTotal          int64          `json:"destTotal"`
+	State              string         `json:"state"` // "", running, done, failed
+	Step               string         `json:"step,omitempty"`
+	LastPass           time.Time      `json:"lastPass,omitempty"`
+	LastOK             time.Time      `json:"lastOk,omitempty"`
+	LastFinal          bool           `json:"lastFinal,omitempty"`
+	FinalAt            time.Time      `json:"finalAt,omitempty"`
+	FinalOK            bool           `json:"finalOk,omitempty"`
+	Files              int64          `json:"files"`
+	Copied             int64          `json:"copied"`
+	Bytes              int64          `json:"bytes"`
+	SourceBytes        int64          `json:"sourceBytes,omitempty"`
+	SyncedFiles        int64          `json:"syncedFiles,omitempty"`
+	SyncedBytes        int64          `json:"syncedBytes,omitempty"`
+	SkippedFiles       int64          `json:"skippedFiles,omitempty"`
+	SkippedBytes       int64          `json:"skippedBytes,omitempty"`
+	SnapBytes          int64          `json:"snapBytes,omitempty"`
+	Failed             int64          `json:"failed"`
+	FailedFiles        []string       `json:"failedFiles,omitempty"`
+	FailedDetails      []vsFailedFile `json:"failedDetails,omitempty"`
+	SnapError          string         `json:"snapError,omitempty"`
+	Error              string         `json:"error,omitempty"`
+	Note               string         `json:"note,omitempty"`
+	RootACL            bool           `json:"rootAcl,omitempty"`
+	Resume             bool           `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
@@ -1588,9 +1589,12 @@ func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair,
 			seen[strings.ToLower(pairs[i].Letter)] = true
 			for _, o := range old.Pairs {
 				if strings.EqualFold(o.Letter, pairs[i].Letter) {
-					u, t := pairs[i].UsedBytes, pairs[i].TotalBytes
+					u, t, ss := pairs[i].UsedBytes, pairs[i].TotalBytes, pairs[i].ShadowStorageBytes
 					pairs[i] = o
 					pairs[i].UsedBytes, pairs[i].TotalBytes = u, t
+					if ss > 0 {
+						pairs[i].ShadowStorageBytes = ss
+					}
 					break
 				}
 			}
@@ -1639,11 +1643,14 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 		if lp.System && next.Pairs[i].System && (active == nil || !active(lp.Letter)) {
 			continue
 		}
-		u, t := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes
+		u, t, ss := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes, next.Pairs[i].ShadowStorageBytes
 		suggestDest := next.Pairs[i].Dest
 		next.Pairs[i] = lp
 		if u > 0 || t > 0 {
 			next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes = u, t
+		}
+		if ss > 0 {
+			next.Pairs[i].ShadowStorageBytes = ss
 		}
 		if next.Pairs[i].Dest == "" && suggestDest != "" && (active == nil || !active(lp.Letter)) {
 			next.Pairs[i].Dest = suggestDest
@@ -1654,4 +1661,49 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 		next.Agent, next.Job = live.Agent, live.Job
 	}
 	return next
+}
+
+// vsApplyAgentVolumes updates each matching drive pair's VSS shadow-storage
+// bytes (and refreshes source volume totals when reported) from the paired
+// source agent's /agent/v1/disks reply. Returns true if any pair changed.
+func vsApplyAgentVolumes(plan *vsPlan, disks []replDiskInfo) bool {
+	if plan == nil || len(plan.Pairs) == 0 || len(disks) == 0 {
+		return false
+	}
+	byLetter := map[string]replVolumeInfo{}
+	for _, d := range disks {
+		for _, v := range d.Volumes {
+			for _, m := range v.Mounts {
+				m = strings.TrimSpace(m)
+				if len(m) >= 2 && m[1] == ':' && ((m[0] >= 'A' && m[0] <= 'Z') || (m[0] >= 'a' && m[0] <= 'z')) {
+					byLetter[strings.ToUpper(m[:1])] = v
+					break
+				}
+			}
+		}
+	}
+	if len(byLetter) == 0 {
+		return false
+	}
+	changed := false
+	for i := range plan.Pairs {
+		p := &plan.Pairs[i]
+		v, ok := byLetter[strings.ToUpper(strings.TrimSpace(p.Letter))]
+		if !ok {
+			continue
+		}
+		if v.ShadowStorageBytes != p.ShadowStorageBytes && (v.ShadowStorageBytes > 0 || p.ShadowStorageBytes > 0) {
+			p.ShadowStorageBytes = v.ShadowStorageBytes
+			changed = true
+		}
+		if v.Used > 0 && v.Used != p.UsedBytes {
+			p.UsedBytes = v.Used
+			changed = true
+		}
+		if v.Length > 0 && p.TotalBytes <= 0 {
+			p.TotalBytes = v.Length
+			changed = true
+		}
+	}
+	return changed
 }
