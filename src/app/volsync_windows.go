@@ -924,6 +924,14 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.FinalAt, q.FinalOK = now, q.State == "done"
 		}
 	})
+	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
+		for _, pair := range plan.Pairs {
+			if strings.EqualFold(pair.Letter, p.Letter) && pair.UsedBytes > pair.SourceBytes+(1<<30) {
+				a.vssRefreshSourceAsync(plan.Agent, plan.Source)
+				break
+			}
+		}
+	}
 	a.vmwareLog("Data drives: %s: robocopy code %d, %d files copied, %d failed (%d remaining).", p.Letter+":", code, summary.Files[1], summary.Files[4], outcome.Failed)
 }
 
@@ -1111,11 +1119,14 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.vsSaveLocked()
 		a.volsync.mu.Unlock()
-		if plan.Agent != "" {
+		if plan != nil && plan.Agent != "" {
 			a.vsRefreshSourceShadowStorage(request.Context())
 			if refreshed := a.vsPlanCopy(); refreshed != nil {
 				plan = refreshed
 			}
+		}
+		if plan != nil && (plan.Agent != "" || plan.Source != "") {
+			a.vssRefreshSourceAsync(plan.Agent, plan.Source)
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
 	case "set":

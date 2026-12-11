@@ -613,7 +613,7 @@ func (a *application) handleReplRunbook(response http.ResponseWriter, request *h
 	}
 	rows, _ := console.Rows()
 	folder := a.vmwareOutputFolder("Replication")
-	htmlPath, docxPath, err := writeReplRunbook(folder, rows, time.Now(), appVersion)
+	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), time.Now(), appVersion)
 	if err != nil {
 		a.replFail(response, http.StatusBadRequest, "The runbook could not be written: "+err.Error()+".")
 		return
