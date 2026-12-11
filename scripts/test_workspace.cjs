@@ -6421,7 +6421,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const meta=await pane.locator('.as-meta-strip').textContent();
   for(const want of ['Rounds','3','Recovery point','Sent','100 GB']){assert(meta.includes(want),want+' in '+meta);}
   const t=await pane.locator('[data-as-disks]').textContent();
-  for(const want of ['APP01-disk0.vhdx','50%','50.0 GB checked of 100 GB','APP01-disk1.vhdx','Failed','0%']){assert(t.includes(want),want+' in '+t);}
+  for(const want of ['APP01-disk0.vhdx','50%','50.0 GB of 100 GB checked','APP01-disk1.vhdx','Failed','0%']){assert(t.includes(want),want+' in '+t);}
   const card1Text=await pane.locator('[data-rp-disk="1"]').textContent();
   assert(!card1Text.includes('The receiver did not answer.'),'raw error text must stay out of drive card: '+card1Text);
   await pane.locator('[data-rp-disk="1"]').click();
@@ -8554,7 +8554,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpLiveBox').classList.contains('hidden')&&document.querySelector('#rpLiveDrives').textContent.includes('Archive'),null,{timeout:15000});
   // A drive being copied shows what is there of its used data, the speed and the time left, read from this computer's volume.
   Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'running',step:'copy',destUsed:188978561024,rate:104857600,sampledAt:new Date().toISOString(),note:'The application stopped during the last copy, so it starts again by itself; only what is missing is sent.'});
-  await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');return n&&/176 GB of 3\.0 TB copied, 100 MB\/s, about \d+ h/.test(n.textContent);},null,{timeout:15000});
+  await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');if(!n){return false;}const amt=n.querySelector('.rp-card-amount'),rate=n.querySelector('.rp-card-rate'),eta=n.querySelector('.rp-card-eta');return !!(amt&&rate&&eta&&amt.textContent.includes('176 GB of 3.0 TB copied')&&rate.textContent.includes('100 MB/s')&&/About \d+ h.*left/.test(eta.textContent));},null,{timeout:15000});
   assert(!(await f.page.locator('#rpLiveDrives').textContent()).includes('starts again by itself'),'a copy that is running hides the restart note');
   Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'',rate:0,note:''});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
@@ -9020,14 +9020,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert((await f.page.locator('#rpPane .dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')).join('|'))).includes('Cut over'));
   // Drag grip upward to grow #rpPane, then verify Dock right / Dock bottom & Hide details.
-  const hBefore=await f.page.locator('#rpPane').evaluate(e=>e.getBoundingClientRect().height);
-  await f.page.mouse.move(rpLayout.grip.left+rpLayout.grip.width/2,rpLayout.grip.top+rpLayout.grip.height/2);
+  await f.page.waitForTimeout(60);
+  const dragStart=await f.page.evaluate(()=>{const p=document.querySelector('#rpPane'),g=document.querySelector('#rpPane > .dp-grip').getBoundingClientRect();return {h:p.getBoundingClientRect().height,x:g.left+g.width/2,y:g.top+g.height/2};});
+  await f.page.mouse.move(dragStart.x,dragStart.y);
   await f.page.mouse.down();
-  await f.page.mouse.move(rpLayout.grip.left+rpLayout.grip.width/2,rpLayout.grip.top+rpLayout.grip.height/2-60,{steps:4});
+  await f.page.mouse.move(dragStart.x,dragStart.y-60,{steps:4});
   await f.page.mouse.up();
   await f.page.waitForTimeout(80);
   const hAfter=await f.page.locator('#rpPane').evaluate(e=>e.getBoundingClientRect().height);
-  assert(hAfter>hBefore+20,'dragging top grip resizes #rpPane ('+hBefore+' -> '+hAfter+')');
+  assert(hAfter>dragStart.h+20,'dragging top grip resizes #rpPane ('+dragStart.h+' -> '+hAfter+')');
   await f.page.locator('#rpPane .dp-dock-btn').click();
   await f.page.waitForSelector('#tabReplication .dock-list.dp-dock-right');
   const rightGrip=await f.page.locator('#rpPane > .dp-grip').evaluate(e=>e.getBoundingClientRect());
@@ -9226,14 +9227,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const dCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');
    const eCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:E"]');
    const heights=[...document.querySelectorAll('#rpPane #rpCardsGrid .rp-card')].map(c=>Math.round(c.getBoundingClientRect().height));
+   const tx=(c,s)=>((c.querySelector(s)||{}).textContent||'').trim();
    return {
-    dBadge:dCard.querySelector('.rp-card-badge').textContent,
-    dPct:dCard.querySelector('.dp-pct').textContent,
+    dBadge:tx(dCard,'.rp-card-badge'),
+    dPct:tx(dCard,'.dp-pct'),
     dVal:dCard.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'),
-    dLine:dCard.querySelector('.rp-card-line').textContent,
-    eBadge:eCard.querySelector('.rp-card-badge').textContent,
-    ePct:eCard.querySelector('.dp-pct').textContent,
-    eLine:eCard.querySelector('.rp-card-line').textContent,
+    dAmount:tx(dCard,'.rp-card-amount'),
+    dRate:tx(dCard,'.rp-card-rate'),
+    dSec:tx(dCard,'.rp-card-secondary'),
+    dMetrics:tx(dCard,'.rp-card-metrics'),
+    eBadge:tx(eCard,'.rp-card-badge'),
+    ePct:tx(eCard,'.dp-pct'),
+    eAmount:tx(eCard,'.rp-card-amount'),
+    eRate:tx(eCard,'.rp-card-rate'),
+    eMetrics:tx(eCard,'.rp-card-metrics'),
     rowPct:document.querySelector('#rpAgents tr[data-rp-row="ag1|job-files"] [role="progressbar"]').getAttribute('aria-valuenow'),
     tiles:document.querySelector('#rpHeroTiles').textContent,
     heights
@@ -9242,31 +9249,43 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(deltaSnap.dBadge,'Checking changes','D: delta badge says Checking changes, not Copying 27%');
   assert.equal(deltaSnap.dPct,'100%','D: delta pass keeps 100% progress');
   assert.equal(deltaSnap.dVal,'100','D: delta pass aria-valuenow stays 100');
-  assert(deltaSnap.dLine.includes('99.8 GB verified (14,210 files)')&&deltaSnap.dLine.includes('Checking for changes'),'D: delta metric shows verified files and Checking for changes: '+deltaSnap.dLine);
-  assert(!deltaSnap.dLine.includes('measuring speed')&&!deltaSnap.dLine.includes('27%')&&!deltaSnap.dLine.includes('369 GB'),'D: delta metric never says measuring speed, 27%, or 369 GB: '+deltaSnap.dLine);
+  assert(deltaSnap.dAmount.includes('99.8 GB verified (14,210 files)'),'D: delta amount shows verified files: '+deltaSnap.dAmount);
+  assert(deltaSnap.dSec.includes('Checking for changes'),'D: delta secondary shows Checking for changes: '+deltaSnap.dSec);
+  assert.equal(deltaSnap.dRate,'','D: idle delta check shows no Measuring speed rate');
+  assert(!/measuring speed/i.test(deltaSnap.dMetrics)&&!deltaSnap.dMetrics.includes('27%')&&!deltaSnap.dMetrics.includes('369 GB'),'D: delta metric never says measuring speed, 27%, or 369 GB: '+deltaSnap.dMetrics);
   assert.equal(deltaSnap.eBadge,'Syncing changes','E: delta badge with rate > 0 says Syncing changes');
   assert.equal(deltaSnap.ePct,'100%','E: delta pass keeps 100% progress');
-  assert(deltaSnap.eLine.includes('Syncing changes at 50.0 MB/s'),'E: delta metric shows live sync speed: '+deltaSnap.eLine);
+  assert(deltaSnap.eAmount.includes('3.0 TB verified (482,100 files)'),'E: delta amount shows verified total: '+deltaSnap.eAmount);
+  assert(deltaSnap.eRate.includes('50.0 MB/s'),'E: delta rate shows live sync speed: '+deltaSnap.eRate);
   assert.equal(deltaSnap.rowPct,'100','job row progress stays at 100% during delta passes');
   assert(deltaSnap.tiles.includes('3.4 TB of 3.4 TB'),'Copied hero tile stays at verified copyable total during delta passes: '+deltaSnap.tiles);
   assert(Math.max(...deltaSnap.heights)-Math.min(...deltaSnap.heights)<=1,'drive cards keep equal heights: '+deltaSnap.heights.join(','));
-  // 2. Shadow-copy phase on D:: tracks real open-file progress (file 19 of 20, 78.6 GB of 90.0 GB -> 94%, never 27%).
+  // 2. Shadow-copy phase on D:: tracks real open-file progress (file 19 of 20, 78.6 GB of 90.0 GB -> 94%, never 27%), keeps raw filename off the card, and shows full path + per-file progress in Drive Inspector.
   Object.assign(f.volsync.plan.pairs[1],{snapNow:{file:19,files:20,name:'SQL\\P_ROD.mdf',fileDone:Math.round(78.6*GiB),fileSize:90*GiB,sent:Math.round(78.6*GiB),startedAt:now}});
-  await f.page.waitForFunction(()=>document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-badge')?.textContent==='Shadow copy 94%',null,{timeout:15000});
+  await f.page.waitForFunction(()=>{const c=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');return !!(c&&c.querySelector('.rp-card-badge')?.textContent==='Shadow copy'&&c.querySelector('.dp-pct')?.textContent==='94%');},null,{timeout:15000});
   const snapState=await f.page.evaluate(()=>{
    const dCard=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');
-   return {badge:dCard.querySelector('.rp-card-badge').textContent,pct:dCard.querySelector('.dp-pct').textContent,line:dCard.querySelector('.rp-card-line').textContent};
+   const tx=s=>((dCard.querySelector(s)||{}).textContent||'').trim();
+   return {badge:tx('.rp-card-badge'),pct:tx('.dp-pct'),amount:tx('.rp-card-amount'),rate:tx('.rp-card-rate'),ctx:tx('.rp-card-ctx'),metrics:tx('.rp-card-metrics'),txt:dCard.textContent};
   });
-  assert.equal(snapState.badge,'Shadow copy 94%','shadow copy badge reflects real open-file progress');
+  assert.equal(snapState.badge,'Shadow copy','shadow copy badge has no duplicate %');
   assert.equal(snapState.pct,'94%','shadow copy bar shows 94%, not 27%');
-  assert(snapState.line.includes('file 19 of 20 (P_ROD.mdf)')&&snapState.line.includes('78.6 GB of 90.0 GB')&&snapState.line.includes('99.8 GB on this computer'),'shadow copy detail shows real current file progress: '+snapState.line);
-  assert(!snapState.line.includes('measuring speed'),'shadow copy detail never says measuring speed: '+snapState.line);
+  assert(snapState.amount.includes('99.8 GB on this computer'),'shadow copy amount shows verified target data: '+snapState.amount);
+  assert(snapState.ctx.includes('In-use 19 of 20 \u00b7 78.6 GB of 90.0 GB'),'shadow copy context shows real current file progress: '+snapState.ctx);
+  assert(!/measuring speed/i.test(snapState.metrics),'shadow copy detail never says measuring speed: '+snapState.metrics);
+  assert(!snapState.txt.includes('P_ROD.mdf'),'raw open filename stays off drive card: '+snapState.txt);
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpDriveLiveSec').classList.contains('hidden'));
+  assert((await f.page.locator('#rpDriveCurFile .drive-insp-curpath').textContent()).includes('SQL\\P_ROD.mdf'),'Drive Inspector shows exact open file path');
+  assert((await f.page.locator('#rpDriveLiveGrid').textContent()).includes('78.6 GB of 90.0 GB'),'Drive Inspector live grid shows current file byte progress');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   // 3. In sync (done): shows real verified count (never 369 GB of 369 GB), and Drive Inspector shows Copy verification + excluded space explanation.
   f.volsync.running=false;
   Object.assign(f.volsync.plan.pairs[1],{state:'done',rate:0,snapNow:null,copied:3,bytes:12*1048576,skippedFiles:14207,skippedBytes:Math.round(97.8*GiB),snapFiles:['D:\\SQL\\P_ROD.mdf'],snapBytes:2*GiB});
   Object.assign(f.volsync.plan.pairs[2],{state:'done',rate:0});
   await f.page.waitForFunction(()=>document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-badge')?.textContent==='In sync',null,{timeout:15000});
-  const doneLine=await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-line').textContent();
+  const doneLine=await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-amount').textContent();
   assert.equal(doneLine,'99.8 GB synced (14,210 files verified)','In sync card shows verified copyable total and file count');
   assert(!doneLine.includes('369 GB'),'In sync card never fakes 369 GB of 369 GB');
   await f.page.locator('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]').click();
@@ -9306,6 +9325,148 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpPairTitle').textContent(),'Update agent on legacy01.example.com','older agent without directUpdate still asks for credentials');
   await f.page.locator('#rpPairCancel').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpPairDialog').open);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Drive transfer cards: essential migrated amount, speed and ETA stay unclipped with long shadow-copy filenames, resumed block copies, and Drive Inspector live telemetry',async()=>{const f=await fixture(browser);try{
+  f.uiPlace.saved={cols:{},sort:{},pane:{},pick:{},group:{}};
+  const now=new Date().toISOString(),snapStarted=new Date(Date.now()-180700).toISOString(),G=1073741824;
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[
+    {id:'ag1',name:'PCRODBROCNEW',address:'pcrodbrocnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.58',computer:'PCRODBROCNEW',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'PCRODBROCNEW',filesOnly:true,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[]},rpoSeconds:0,status:{state:'idle',rounds:0,disks:[]}}],alerts:[]}},
+    {id:'ag2',name:'SQL-RESUMED',address:'sql-resumed.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.58',computer:'SQL-RESUMED',platform:'Windows Server 2022',jobs:[{spec:{id:'j-blk',name:'SQL-RESUMED',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'SQL-RESUMED-disk0.vhdx'}]},rpoSeconds:0,status:{state:'syncing',rounds:0,disks:[{source:'0',target:'SQL-RESUMED-disk0.vhdx',size:500*G,diskSize:500*G,resumedAt:200*G,workTotal:300*G,workDone:100*G,chunks:128000,done:76800,read:100*G,sent:50*G}]}}],alerts:[]}}
+   ],
+   summary:{agents:2,unreachable:0,jobs:2,healthy:2,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:true,plan:{source:'PCRODBROCNEW',agent:'ag1',job:'j-files',every:5,pairs:[
+   {letter:'C',label:'',system:true,usedBytes:453011701760,dest:'C:\\Moved server\\C\\',destUsed:375809638400,state:'running',step:'copy',rate:41209036,sampledAt:now,snapNow:{file:357,files:1284,name:'Windows\\System32\\winevt\\Logs\\Microsoft-Windows-IKE%4Operational.evtx',sent:960495616}},
+   {letter:'D',label:'Data',usedBytes:395888607232,dest:'D:\\',destUsed:107159437312,state:'running',step:'copy',rate:0,sampledAt:now,snapNow:{file:4,files:28,name:'MSSQL\\LOG\\P_ROD_log.ldf',sent:18683107737,startedAt:snapStarted}},
+   {letter:'E',label:'Images',usedBytes:3396460052480,dest:'E:\\',destUsed:3298534883328,state:'running',step:'copy',rate:0,failed:4,failedDetails:[{path:'E:\\Images\\Catalog.db',reason:'The process cannot access the file because it is being used by another process.',code:32,size:104857600}],sampledAt:now}
+  ]}});
+  const auditMetricCards=async(label,opts={})=>{
+   const info=await f.page.evaluate(()=>{
+    const cards=[...document.querySelectorAll('#rpPane #rpCardsGrid .rp-card')].map(c=>{
+     const cr=c.getBoundingClientRect();
+     const slot=sel=>{const e=c.querySelector(sel);if(!e){return null;}const r=e.getBoundingClientRect(),cs=getComputedStyle(e);return {text:e.textContent.trim(),height:r.height,scrollW:e.scrollWidth,clientW:e.clientWidth,right:r.right,cardRight:cr.right,textOverflow:cs.textOverflow,overflowX:cs.overflowX};};
+     return {
+      key:c.getAttribute('data-drive-key')||'',top:Math.round(cr.top),left:Math.round(cr.left),height:Math.round(cr.height),txt:c.textContent,
+      badge:(c.querySelector('.rp-card-badge')||{}).textContent||'',
+      amount:slot('.rp-card-amount'),rate:slot('.rp-card-rate'),eta:slot('.rp-card-eta'),ctx:slot('.rp-card-ctx'),
+      hasSecondary:!!c.querySelector('.rp-card-secondary')
+     };
+    });
+    return {overflow:document.documentElement.scrollWidth>innerWidth,cards};
+   });
+   assert(!info.overflow,'no horizontal overflow ('+label+')');
+   assert(info.cards.length>0,'cards present ('+label+')');
+   const rows=new Map();
+   for(const c of info.cards){
+    assert(!c.txt.includes('Microsoft-Windows-IKE%4Operational.evtx'),'no raw C: filename on card ('+label+'): '+c.txt);
+    assert(!c.txt.includes('P_ROD_log.ldf'),'no raw D: filename on card ('+label+'): '+c.txt);
+    assert(!c.txt.includes('3163.2 GB'),'no mismatched GB unit on TB card ('+label+'): '+c.txt);
+    assert(!c.badge.includes('%'),'no duplicate % in card badge ('+label+'): '+c.badge);
+    for(const [sn,s] of [['amount',c.amount],['rate',c.rate],['eta',c.eta]]){
+     if(!s){continue;}
+     assert(s.height>0,c.key+' '+sn+' visible ('+label+')');
+     assert(s.scrollW<=s.clientW+1,c.key+' '+sn+' unclipped ('+label+'): '+JSON.stringify(s));
+     assert(s.right<=s.cardRight+1,c.key+' '+sn+' inside card ('+label+'): '+JSON.stringify(s));
+     assert.notEqual(s.textOverflow,'ellipsis',c.key+' '+sn+' must not ellipsis ('+label+')');
+     assert(!/^(hidden|clip)$/.test(s.overflowX),c.key+' '+sn+' must not clip overflow-x ('+label+'): '+s.overflowX);
+    }
+    const rk=Math.round(c.top/2)*2;if(!rows.has(rk)){rows.set(rk,[]);}rows.get(rk).push(c.height);
+   }
+   for(const [rk,hs] of rows.entries()){if(hs.length>1){assert(Math.max(...hs)-Math.min(...hs)<=1,'equal-height row at y='+rk+' ('+label+'): '+hs.join(','));}}
+   if(opts.singleRow){assert.equal(rows.size,1,'all cards align in one row ('+label+')');}
+   if(opts.singleCol){assert.equal(new Set(info.cards.map(c=>c.left)).size,1,'right-docked stacks cards in 1 col ('+label+')');}
+   return Object.fromEntries(info.cards.map(c=>[c.key,c]));
+  };
+  await f.page.setViewportSize({width:1440,height:900});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:C"] .rp-card-amount');
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:E"] .rp-card-amount');
+  const checkFileCards=async(label,opts)=>{
+   const byKey=await auditMetricCards(label,opts);
+   assert(byKey['file:C'].amount&&byKey['file:C'].amount.text.includes('350 GB of 422 GB copied'),'C: amount ('+label+'): '+JSON.stringify(byKey['file:C'].amount));
+   assert(byKey['file:C'].rate&&byKey['file:C'].rate.text.includes('39.3 MB/s'),'C: rate ('+label+'): '+JSON.stringify(byKey['file:C'].rate));
+   assert(byKey['file:C'].eta&&/About \d+ min left/.test(byKey['file:C'].eta.text),'C: eta ('+label+'): '+JSON.stringify(byKey['file:C'].eta));
+   assert(byKey['file:C'].ctx&&byKey['file:C'].ctx.text.includes('357 of 1,284')&&byKey['file:C'].ctx.text.includes('916 MB'),'C: ctx ('+label+'): '+JSON.stringify(byKey['file:C'].ctx));
+   assert(byKey['file:D'].amount&&byKey['file:D'].amount.text.includes('99.8 GB of 369 GB copied'),'D: amount ('+label+'): '+JSON.stringify(byKey['file:D'].amount));
+   assert(byKey['file:D'].rate&&/MB\/s/.test(byKey['file:D'].rate.text),'D: shadow rate ('+label+'): '+JSON.stringify(byKey['file:D'].rate));
+   assert(!byKey['file:D'].eta,'D: omits fake ETA when volume rate is 0 ('+label+'): '+JSON.stringify(byKey['file:D'].eta));
+   assert(byKey['file:D'].ctx&&byKey['file:D'].ctx.text.includes('4 of 28')&&byKey['file:D'].ctx.text.includes('17.4 GB'),'D: ctx ('+label+'): '+JSON.stringify(byKey['file:D'].ctx));
+   assert(byKey['file:E'].amount&&byKey['file:E'].amount.text.includes('3.0 TB of 3.1 TB copied'),'E: TB amount ('+label+'): '+JSON.stringify(byKey['file:E'].amount));
+   assert(byKey['file:E'].rate&&/Measuring speed/i.test(byKey['file:E'].rate.text),'E: measuring speed ('+label+'): '+JSON.stringify(byKey['file:E'].rate));
+   assert(byKey['file:C'].hasSecondary&&byKey['file:D'].hasSecondary&&!byKey['file:E'].hasSecondary,'mixed secondary presence preserves equal card height ('+label+')');
+   if(!opts.singleCol){
+    const hb=await f.page.evaluate(()=>{const b=document.querySelector('#rpPane .dp-sub .rp-card-badge');if(!b){return null;}const r=b.getBoundingClientRect();return {text:b.textContent.trim(),scrollW:b.scrollWidth,clientW:b.clientWidth,height:r.height};});
+    assert(hb&&hb.text==='4 files waiting for cutover'&&hb.height>0&&hb.scrollW<=hb.clientW+1,'header badge unclipped ('+label+'): '+JSON.stringify(hb));
+   }
+  };
+  await checkFileCards('1440x900 bottom',{singleRow:true});
+  await f.page.locator('#rpPane .dp-dock-btn').click();
+  await f.page.waitForSelector('#tabReplication .dock-list.dp-dock-right');
+  await f.page.waitForTimeout(80);
+  await checkFileCards('1440x900 right-docked',{singleCol:true});
+  await f.page.locator('#rpPane .dp-dock-btn').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#tabReplication .dock-list.dp-dock-right'));
+  for(const vp of [{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(vp);await f.page.waitForTimeout(100);
+   await checkFileCards(vp.width+'x'+vp.height,{});
+  }
+  await f.page.setViewportSize({width:1440,height:900});await f.page.waitForTimeout(80);
+  const contrastOf=sel=>f.page.evaluate(s=>{
+   const el=document.querySelector(s);if(!el){return 0;}
+   const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c||'');if(!m){return null;}const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+   const lum=c=>{const fn=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*fn(c.r)+0.7152*fn(c.g)+0.0722*fn(c.b);};
+   let layers=[];for(let n=el;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=0.95){break;}}}
+   let base={r:255,g:255,b:255};if(layers.length&&layers[layers.length-1].a<0.95){base=rgb(getComputedStyle(document.body).backgroundColor)||base;}
+   for(let i=layers.length-1;i>=0;i--){const l=layers[i];base={r:l.r*l.a+base.r*(1-l.a),g:l.g*l.a+base.g*(1-l.a),b:l.b*l.a+base.b*(1-l.a)};}
+   const fg=rgb(getComputedStyle(el).color);if(!fg){return 0;}
+   const a=lum(fg),b=lum(base);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+  },sel);
+  // Drive Inspector drawer shows live telemetry and exact current file path in both light and dark modes.
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpDriveLiveSec').classList.contains('hidden'));
+  const liveC=await f.page.locator('#rpDriveLiveGrid').textContent();
+  for(const want of ['350 GB of 422 GB','39.3 MB/s','357 of 1,284','916 MB']){assert(liveC.includes(want),'C: drawer live grid includes '+want+' in '+liveC);}
+  assert((await f.page.locator('#rpDriveCurFile .drive-insp-curpath').textContent()).includes('Windows\\System32\\winevt\\Logs\\Microsoft-Windows-IKE%4Operational.evtx'),'C: drawer shows exact full shadow-copy path');
+  assert((await contrastOf('#rpDriveCurFile .drive-insp-curpath'))>=4.5,'light mode current file path readable');
+  assert((await contrastOf('#rpDriveLiveGrid dd'))>=4.5,'light mode live telemetry values readable');
+  await f.page.locator('#rpDriveSwitch [data-drive-switch="file:D"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveTitle').textContent.includes('D: Data'));
+  const liveD=await f.page.locator('#rpDriveLiveGrid').textContent();
+  for(const want of ['99.8 GB of 369 GB','4 of 28','17.4 GB']){assert(liveD.includes(want),'D: drawer live grid includes '+want+' in '+liveD);}
+  assert(/MB\/s/.test(liveD),'D: drawer shows shadow-copy speed: '+liveD);
+  assert((await f.page.locator('#rpDriveCurFile .drive-insp-curpath').textContent()).includes('MSSQL\\LOG\\P_ROD_log.ldf'),'D: drawer shows exact full SQL log path');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await f.page.locator('#rpPane [data-drive-key="file:C"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpDriveLiveSec').classList.contains('hidden'));
+  assert((await f.page.locator('#rpDriveCurFile .drive-insp-curpath').textContent()).includes('Microsoft-Windows-IKE%4Operational.evtx'));
+  assert((await contrastOf('#rpDriveCurFile .drive-insp-curpath'))>=4.5,'dark mode current file path readable');
+  assert((await contrastOf('#rpDriveLiveGrid dd'))>=4.5,'dark mode live telemetry values readable');
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+  // Live resumed block-copy disk keeps essential amount/speed/ETA unclipped and shows resumed details in card context + drawer.
+  await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
+  await f.page.waitForSelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="disk:0"] .rp-card-amount');
+  for(const vp of [{width:1440,height:900},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(vp);await f.page.waitForTimeout(80);
+   const blk=await auditMetricCards('resumed block '+vp.width+'x'+vp.height,{});
+   assert(blk['disk:0'].amount&&blk['disk:0'].amount.text.includes('300 GB of 500 GB copied'),'block amount: '+JSON.stringify(blk['disk:0'].amount));
+   assert(blk['disk:0'].rate&&/Measuring speed|\/s/i.test(blk['disk:0'].rate.text),'block rate: '+JSON.stringify(blk['disk:0'].rate));
+   assert(blk['disk:0'].ctx&&blk['disk:0'].ctx.text.includes('Resumed at 200 GB'),'block resumed ctx: '+JSON.stringify(blk['disk:0'].ctx));
+  }
+  await f.page.setViewportSize({width:1440,height:900});await f.page.waitForTimeout(60);
+  await f.page.locator('#rpPane [data-drive-key="disk:0"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpDriveLiveSec').classList.contains('hidden'));
+  const blkLive=await f.page.locator('#rpDriveLiveGrid').textContent();
+  assert(blkLive.includes('300 GB of 500 GB')&&blkLive.includes('200 GB'),'block drawer live grid includes progress and resumed offset: '+blkLive);
+  await f.page.locator('#rpDriveClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';
