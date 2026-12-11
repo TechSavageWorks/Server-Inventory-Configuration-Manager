@@ -512,6 +512,68 @@ var TT={running:false,log:[],error:'',tests:[]};
 on('/api/repl/targettest',function(q){var t=V.target;if(q.method==='GET'){return J(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},TT));}
  if(q.data.action==='start'){TT.running=true;TT.log=[hhmmss()+'  Pausing the job when its current round finishes, so the copy is one whole recovery point.'];setTimeout(function(){TT.log.push(hhmmss()+'  Cloned the receiver VM as '+(q.data.name||'TEST')+' and disconnected its adapters.');TT.log.push(hhmmss()+'  Started the clone from its disks. Replication resumed.');TT.running=false;TT.tests=[{id:'t1',name:q.data.name||'TEST',vmId:'201',started:iso()}];},4000);return ok();}
  if(q.data.action==='end'){TT.tests=[];TT.log.push(hhmmss()+'  The test ended: its clone was deleted. The replica was not touched.');return ok();}return ok();});
+var VSS_DEMO=(function(){
+ var srcApp={
+  computer:'APP01',checkedAt:iso(),
+  volumes:[
+   {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-333344440001}\\',label:'System',fileSystem:'NTFS',totalBytes:GB(80),freeBytes:GB(36),diffArea:{diffVolume:'C:',usedBytes:GB(2.1),maxBytes:GB(8),unbounded:false},shadows:{total:0},sviFeatures:{}},
+   {letter:'D',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',label:'Data',fileSystem:'NTFS',totalBytes:GB(400),freeBytes:GB(195),diffArea:{diffVolume:'D:',usedBytes:GB(148),unbounded:true},shadows:{total:8,previousVersions:6,persistentBackup:2,providers:[{providerId:'{b5946137-7b9f-4925-af80-51abd60b20d5}',providerName:'Microsoft Software Shadow Copy provider 1.0',category:'previous_versions',count:6},{providerId:'{22222222-3333-4444-5555-666677778888}',providerName:'Veeam VSS Provider',category:'persistent_backup',count:2}]},schedule:{taskName:'ShadowCopyVolume{aaaa1111-bbbb-2222-cccc-333344445555}',volumeGuid:'\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\',enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1},{kind:'weekly',time:'12:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM, 12:00 PM',rawXml:'<Task><Triggers><CalendarTrigger/></Triggers><Settings><Enabled>true</Enabled></Settings><Actions><Exec><Command>%systemroot%\\system32\\vssadmin.exe</Command><Arguments>Create Shadow /For=\\\\?\\Volume{aaaa1111-bbbb-2222-cccc-333344445555}\\</Arguments></Exec></Actions></Task>'},sviFeatures:{dedup:true}}
+  ]
+ };
+ var tgtDefault={
+  computer:'HV01',checkedAt:iso(),
+  volumes:[
+   {letter:'C',volumeGuid:'\\\\?\\Volume{00001111-aaaa-2222-bbbb-999900000001}\\',label:'System',fileSystem:'NTFS',totalBytes:GB(80),freeBytes:GB(42),diffArea:{diffVolume:'C:',usedBytes:0,maxBytes:GB(8),unbounded:false},shadows:{total:0},sviFeatures:{}},
+   {letter:'D',volumeGuid:'\\\\?\\Volume{99991111-bbbb-2222-cccc-333344445555}\\',label:'Data',fileSystem:'NTFS',totalBytes:GB(400),freeBytes:GB(260),diffArea:{diffVolume:'D:',usedBytes:0,unbounded:true},shadows:{total:0},sviFeatures:{}}
+  ],
+  orphanTasks:[{taskName:'ShadowCopyVolume{11111111-2222-3333-4444-555555555555}',volumeGuid:'\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\',enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM'}]
+ };
+ var targets={HV01:tgtDefault};
+ function getSrc(server){var cp=clone(srcApp);if(server){cp.computer=String(server).split(':')[0].toUpperCase();}return cp;}
+ function getTgt(host){var h=String(host||'').trim();if(!h||/^local$/i.test(h)){h='HV01';}else{h=h.split(':')[0].toUpperCase();}if(!targets[h]){targets[h]=clone(tgtDefault);targets[h].computer=h;}return targets[h];}
+ function buildPlan(src,tgt){
+  var tByL={};(tgt&&tgt.volumes||[]).forEach(function(v){tByL[v.letter]=v;});
+  var vols=(src&&src.volumes||[]).map(function(sv){
+   var tv=tByL[sv.letter]||null,tot=(tv&&tv.totalBytes)||sv.totalBytes||GB(80),free=(tv&&tv.freeBytes)||sv.freeBytes||GB(30);
+   var hasRec=sv.letter==='D',bounded=!!(tv&&tv.diffArea&&!tv.diffArea.unbounded&&tv.diffArea.maxBytes>=320*1048576),schedOk=!!(tv&&tv.schedule&&tv.schedule.enabled);
+   var sug=sv.diffArea&&!sv.diffArea.unbounded?sv.diffArea.maxBytes:Math.round(tot*0.1);
+   var ver=tv?((hasRec?(bounded&&schedOk):bounded)):false;
+   var note=tv?(ver?('Capped at '+Math.round(tv.diffArea.maxBytes/GB(1))+' GB'+(schedOk?'; Previous Versions active.':'.')):(hasRec?'Needs bounded shadow storage limit and Previous Versions schedule.':'Shadow storage is unbounded.')):'Check the target server to verify this drive\'s live settings.';
+   return {letter:sv.letter,volumeGuid:(tv&&tv.volumeGuid)||sv.volumeGuid,totalBytes:tot,freeBytes:free,source:sv,target:tv,recommended:hasRec||(tv&&tv.diffArea&&tv.diffArea.unbounded),reason:hasRec?'Unbounded shadow storage and active Previous Versions schedule were present on the old drive.':'Matches the source volume\'s 8 GB shadow storage limit.',suggestedCapBytes:sug,suggestedCapPct:10,enableSchedule:hasRec,scheduleSummary:(sv.schedule&&sv.schedule.summary)||'',verified:ver,verifyNote:note};
+  });
+  var orphans=clone((tgt&&tgt.orphanTasks)||[]);
+  var need=vols.filter(function(v){return v.recommended&&!v.verified;}).length;
+  var actOrph=orphans.filter(function(o){return o.enabled;}).length;
+  var summary=tgt?(need===0&&actOrph===0?'Verified: all 1 recommended drive(s) on the new server have bounded shadow copy storage and active schedules.':need+' drive(s) need bounded shadow storage or schedule binding on the new server'+(actOrph?', and '+actOrph+' old-volume scheduled task(s) can be disabled':'')+'.'):'1 drive(s) had shadow copies or unbounded shadow storage on the old server. Check the new server to configure bounded limits and re-bind Previous Versions.';
+  return {relevant:true,summary:summary,volumes:vols,orphanTasks:orphans,reminders:[{kind:'backup',title:'Re-point backup jobs on D:',detail:'Persistent backup snapshots (Veeam VSS Provider) were found on the old server. Confirm your backup software targets this new server and expect its first job to run a full scan.',drives:['D:']},{kind:'dedup',title:'Data Deduplication on D:',detail:'Data Deduplication was active on the old volume. Files copied over expanded and work normally; enable Windows Data Deduplication on the new volume if you still want deduplication savings.',drives:['D:']}]};
+ }
+ return {getSrc:getSrc,getTgt:getTgt,buildPlan:buildPlan};
+})();
+on('/api/repl/vss',function(q){
+ var d=q.data||{},agent=q.method==='GET'?q.query.get('agent'):d.agent,server=q.method==='GET'?q.query.get('server'):d.server,tgtName=q.method==='GET'?q.query.get('target'):d.target;
+ if(q.method==='POST'&&d.action==='open-ui'){return ok({ok:true});}
+ var src=VSS_DEMO.getSrc(server||(agent==='ag2'?'DB01':'APP01'));
+ var tgt=(tgtName||(q.method==='POST'&&d.action==='apply'))?VSS_DEMO.getTgt(tgtName):null;
+ if(q.method==='POST'&&d.action==='apply'){
+  var exp=(tgt&&tgt.computer)||'HV01';
+  if(String(d.confirmText||'').toLowerCase()!==exp.toLowerCase()&&!d.confirm){return bad('Type '+exp+' to confirm changing shadow copy settings.');}
+  var caps=[],tasks=[],orphans=[];
+  (d.setCaps||[]).forEach(function(c){
+   if(!(c.maxBytes>=320*1048576)){return;}
+   var v=(tgt.volumes||[]).filter(function(x){return x.letter===String(c.letter||'').toUpperCase();})[0];
+   if(v){v.diffArea={diffVolume:v.letter+':',usedBytes:0,maxBytes:c.maxBytes,unbounded:false};caps.push(v.letter+':');}
+  });
+  (d.createTasks||[]).forEach(function(t){
+   var v=(tgt.volumes||[]).filter(function(x){return x.letter===String(t.letter||'').toUpperCase();})[0];
+   if(v){v.schedule={taskName:'ShadowCopyVolume{'+v.volumeGuid.slice(11,47)+'}',volumeGuid:v.volumeGuid,enabled:true,triggers:[{kind:'weekly',time:'07:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1},{kind:'weekly',time:'12:00',days:['Mon','Tue','Wed','Thu','Fri'],interval:1}],summary:'Mon\u2013Fri at 7:00 AM, 12:00 PM'};tasks.push(v.schedule.taskName);}
+  });
+  (d.disableOrphans||[]).forEach(function(name){
+   (tgt.orphanTasks||[]).forEach(function(o){if(o.taskName===name){o.enabled=false;orphans.push(name);}});
+  });
+  return J(200,{ok:true,source:src,sourceUpdated:src.checkedAt,sourceNote:'',target:clone(tgt),targetError:'',plan:VSS_DEMO.buildPlan(src,tgt),computer:'HV01',administrator:true,canOpenWindowsUI:true,result:{computer:tgt.computer,capsApplied:caps,tasksRegistered:tasks,orphansDisabled:orphans}});
+ }
+ return J(200,{ok:true,source:src,sourceUpdated:src.checkedAt,sourceNote:'',target:tgt?clone(tgt):null,targetError:'',plan:VSS_DEMO.buildPlan(src,tgt),computer:'HV01',administrator:true,canOpenWindowsUI:true});
+});
 
 /* ---------- All jobs and servers ---------- */
 var BULK={running:false,action:'',total:0,results:[]};
