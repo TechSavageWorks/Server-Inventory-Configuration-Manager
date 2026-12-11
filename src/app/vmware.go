@@ -366,18 +366,28 @@ func (a *application) vmLogFiles() *vmLogFiles {
 
 // vmwareLogFor writes a line to the VMware log and to one VM's own log.
 func (a *application) vmwareLogFor(vm, format string, values ...any) {
-	line := uiLogStamp(time.Now()) + " " + fmt.Sprintf(format, values...)
+	msg := fmt.Sprintf(format, values...)
+	line := uiLogStamp(time.Now()) + " " + msg
 	a.mu.Lock()
 	a.appendVMwareLogLocked(line)
 	logs := a.vmLogFilesLocked()
+	svcLog := a.serviceLog
 	a.mu.Unlock()
 	logs.Write(vm, line)
+	if svcLog != nil {
+		svcLog(msg)
+	}
 }
 
 func (a *application) vmwareLog(format string, values ...any) {
+	msg := fmt.Sprintf(format, values...)
 	a.mu.Lock()
-	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + fmt.Sprintf(format, values...))
+	a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " " + msg)
+	svcLog := a.serviceLog
 	a.mu.Unlock()
+	if svcLog != nil {
+		svcLog(msg)
+	}
 }
 
 // startVMwareAction claims the VMware tab for one action. Caller must not

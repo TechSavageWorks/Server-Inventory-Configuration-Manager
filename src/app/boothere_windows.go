@@ -107,6 +107,9 @@ func (a *application) handleBootHere(response http.ResponseWriter, request *http
 	if !a.requireAuthorization(response, request) {
 		return
 	}
+	if a.proxyToTarget(response, request, "boothere") {
+		return
+	}
 	folder, copies, receiver, err := a.bhCopies()
 	runningFromVHD := permIsNativeVHDBoot()
 	if request.Method == http.MethodGet {

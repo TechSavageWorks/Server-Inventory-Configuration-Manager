@@ -106,6 +106,9 @@ type vmReceiverConfig struct {
 	// restart this computer into its own disks once the failback finished:
 	// POST /v1/restart with the code, refused while a copy is open.
 	Restart func() error
+	// TargetHandler serves authenticated /v1/target/* requests when this
+	// receiver runs on a Windows Target Service or GUI host.
+	TargetHandler http.Handler
 }
 
 // vmReceiverRawTarget closes its device with the session.
@@ -168,7 +171,15 @@ type vmReceiver struct {
 	points *vmPointOptions
 	// forwards are copies passed on to another receiver (cascading,
 	// vmreceiver_forward.go), by lower-case name.
-	forwards map[string]*vmForwardState
+	forwards      map[string]*vmForwardState
+	targetHandler http.Handler
+}
+
+// SetTargetHandler updates the handler for /v1/target/* requests.
+func (r *vmReceiver) SetTargetHandler(h http.Handler) {
+	r.mu.Lock()
+	r.targetHandler = h
+	r.mu.Unlock()
 }
 
 // SetPoints changes the recovery points kept for copies opened from now on.
@@ -557,7 +568,7 @@ func startVMReceiverWith(address string, config vmReceiverConfig, log func(strin
 		return nil, err
 	}
 	stopping, stopAll := context.WithCancel(context.Background())
-	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart}
+	r := &vmReceiver{stopping: stopping, stopAll: stopAll, folder: folder, records: records, disks: disks, code: code, thumbprint: thumbprint, listener: listener, log: log, sessions: map[string]*vmReceiverSession{}, names: map[string]string{}, pairing: config.Pairing, pairs: map[string]*vmPairRequest{}, freeBytes: config.FreeBytes, space: config.Space, version: config.Version, hostName: hostName, restart: config.Restart, targetHandler: config.TargetHandler}
 	dir := folder
 	if dir == "" {
 		dir = records
@@ -812,7 +823,19 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		vmReceiverError(w, http.StatusUnauthorized, "the pairing code is wrong")
 		return
 	}
-	switch strings.TrimPrefix(request.URL.Path, vmReceiverAPI) {
+	action := strings.TrimPrefix(request.URL.Path, vmReceiverAPI)
+	if strings.HasPrefix(action, "target/") {
+		r.mu.Lock()
+		h := r.targetHandler
+		r.mu.Unlock()
+		if h != nil {
+			h.ServeHTTP(w, request)
+			return
+		}
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	switch action {
 	case "hello":
 		vmReceiverJSON(w, map[string]string{"app": "Server Inventory and Migration Manager receiver"})
 	case "disks":

@@ -132,7 +132,7 @@ async function fixture(browser,old=false){
  const reverse={record:null}; const boothere={record:null,last:null}; const volsync={plan:null,running:false}; const jobDns={};
  const failover={failovers:[],copies:[{name:'APP01-disk0.vhdx',size:107374182400,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:2,machine:{name:'APP01',cpus:6,memoryMB:12288,firmware:'uefi',adapters:2}},{name:'APP01-disk1.vhdx',size:536870912000,complete:true,verified:false,round:'a1@2026-11-25T14:19:23Z',job:'a1',recoveryPoint:'2026-11-25T14:19:23Z',updated:'2026-11-25T14:20:00Z',busy:false,generation:1},{name:'SQL01-disk0.vhdx',size:107374182400,complete:false,verified:false,updated:'2026-11-25T14:20:00Z',busy:true,generation:1}]};
  const targetTest={running:false,log:[],error:'',tests:[]};
- const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
+ const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
  const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10');
  const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
@@ -253,7 +253,7 @@ async function fixture(browser,old=false){
   if(url.pathname.startsWith('/api/restore/')){
    let body='';for await(const chunk of req)body+=chunk;restoreCalls.tokens.push(req.headers['x-app-token']);const data=body?JSON.parse(body):{},action=url.pathname.slice(13);
    if(action==='browse'){restoreCalls.browse++;send(200,{selected:true,path:'D:\\Restore\\FS-OLD-07'});return;}
-   if(action==='scan'){restoreCalls.scan.push(data);state.restore={...state.restore,status:'ready',packagePath:data.packagePath,scan:{...restoreScanFixture(),...(restoreScanExtra?restoreScanExtra(data):{}),packagePath:data.packagePath}};send(200,{ok:true});return;}
+   if(action==='scan'){restoreCalls.scan.push(data);const rt=data.targetServer?String(data.targetServer).toUpperCase():'';const sc=Object.assign({},restoreScanFixture(),restoreScanExtra?restoreScanExtra(data):{},rt?{currentComputer:rt}:{},{packagePath:data.packagePath});state.restore=Object.assign({},state.restore,{status:'ready',packagePath:data.packagePath,remote:!!rt,target:rt||'',scan:sc});send(200,{ok:true});return;}
    if(action==='start'){restoreCalls.start.push(data);if(restoreReject){send(400,{error:restoreReject});return;}state.restore={...state.restore,status:'running',message:'Restoring.',startedAtUnixMs:Date.now(),rollbackPath:'',items:[],logs:[]};send(202,{ok:true});return;}
    if(action==='cancel'){restoreCalls.cancel++;state.restore.cancelRequested=true;send(202,{ok:true});return;}
   }
@@ -461,9 +461,13 @@ async function fixture(browser,old=false){
    send(200,{ok:true,selected:false});return;
   }
   if(url.pathname.startsWith('/api/repl/')){
-   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{},action=url.pathname.slice(10);replCalls.push({action,method:req.method,body:data,token:req.headers['x-app-token']});
+   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{},action=url.pathname.slice(10),rtgt=url.searchParams.get('target')||'';replCalls.push({action,method:req.method,body:data,target:rtgt,token:req.headers['x-app-token']});
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    if(action==='state'){send(200,repl);return;}
+   if(action==='targets'){repl.targets=repl.targets||[];if(req.method==='GET'){send(200,{ok:true,targets:repl.targets});return;}
+    if(data.action==='add'){const id='tgt-'+(repl.targets.length+1);repl.targets.push({id,name:data.name||'SCALE-VM01',address:data.address,thumbprint:data.thumbprint,folder:'C:\\Received',live:{reachable:true,info:{ok:true,computer:data.name||'SCALE-VM01',isHyperV:!!data.isHyperV,folder:'C:\\Received'}}});send(200,{ok:true,id,targets:repl.targets});return;}
+    if(data.action==='remove'){repl.targets=repl.targets.filter(t=>t.id!==data.id);send(200,{ok:true,targets:repl.targets});return;}
+    send(200,{ok:true,targets:repl.targets});return;}
    if(action==='findagents'){const all=[{name:'APP02',dns:'app02.example.com',host:'app02.example.com',os:'windows',port:44395,version:'3.5.29',thumbprint:'AB:CD'},{name:'LIN01',dns:'lin01.example.com',host:'lin01.example.com',os:'linux',port:44390,version:'3.5.29',thumbprint:'EF:01'}];const h=String(data.host||'').toLowerCase();send(200,{ok:true,agents:all.filter(a=>!h||a.host===h)});return;}
    if(action==='local'){send(200,{ok:true,selected:true,path:'C:\\ClusterStorage\\Volume2\\Replicas'});return;}
    if(action==='reverse'){const R=reverse;if(req.method==='GET'){send(200,{ok:true,records:R.record?[R.record]:[],building:{},logs:R.record?{[R.record.id]:['Failback media written.']}:{}});return;}
@@ -473,7 +477,7 @@ async function fixture(browser,old=false){
     if(data.action==='connect'){R.record=Object.assign({},R.record,{state:'protecting',receiver:'192.0.2.60:44380',reverseJob:'jr',disks:disks.map((d,i)=>Object.assign({},d,{target:'disk-'+i}))});send(200,{ok:true,record:R.record,notes:[]});return;}
     if(data.action==='cancel'||data.action==='finish'){R.record=Object.assign({},R.record,{state:data.action==='finish'?'done':'cancelled',media:''});send(200,{ok:true,record:R.record});return;}
     send(400,{error:'unknown'});return;}
-   if(action==='boothere'){const B=boothere;if(req.method==='GET'){send(200,Object.assign({ok:true,folder:'D:\\Received',computer:'NEWSRV',administrator:true,runningFromVhd:!!B.runningFromVhd,copies:[{name:'OLDSRV-disk0.vhdx',size:107374182400,complete:true,busy:false}],running:'',runningCopy:'',lines:[],lastError:'',permanent:B.permanent||{}},B));return;}
+   if(action==='boothere'){const B=boothere;if(req.method==='GET'){send(200,Object.assign({ok:true,folder:'D:\\Received',computer:rtgt?'SCALE-VM01':'NEWSRV',administrator:true,runningFromVhd:!!B.runningFromVhd,copies:[{name:'OLDSRV-disk0.vhdx',size:107374182400,complete:true,busy:false}],running:'',runningCopy:'',lines:[],lastError:'',permanent:B.permanent||{}},B,rtgt?{computer:'SCALE-VM01'}:{}));return;}
     if(data.action==='check'){B.last={ok:true,facts:{computer:'NEWSRV',windows:'Windows Server 2025 Standard',uefi:true,runningFromVhd:!!B.runningFromVhd,volume:'D:',fileSystem:'NTFS',imageBytes:42949672960,virtualBytes:107374182400,freeBytes:214748364800,needBytes:75161927680,blocks:B.runningFromVhd?['This computer already runs from a virtual disk. Switch from its own Windows.']:[],notes:[]}};send(200,{ok:true});return;}
     if(data.action==='check-permanent'){B.permanent=B.permanent||{};B.permanent.check=B.permCheckOverride||{ok:true,computer:'NEWSRV',windows:'Windows Server 2025 Standard',uefi:true,runningFromVhd:!!B.runningFromVhd,vhdEntry:'{11111111-2222-3333-4444-555555555555}',bootVhdx:'D:\\Received\\OLDSRV-disk0.vhdx',bootVhdxRel:'\\Received\\OLDSRV-disk0.vhdx',hostVolume:'D:',hostFileSystem:'NTFS',hostFreeBytes:214748364800,needBytes:47244640256,vhdUsedBytes:42949672960,recovery:true,bootSdi:true,dataDisks:B.permDataDisks||[],emptyDisks:B.permEmptyDisks||[],blocks:B.runningFromVhd?[]:['This computer is not running from a virtual disk copy now.'],notes:['Your old virtual disk files and fallback boot entry stay untouched until you confirm removing them after the move completes.']};send(200,{ok:true});return;}
     if(data.action==='prepare-permanent'){if(data.confirm!=='NEWSRV'){send(400,{error:'Confirm with NEWSRV.'});return;}const dd=(B.permanent&&B.permanent.check&&B.permanent.check.dataDisks)||[];if(dd.length){if(!Array.isArray(data.mappings)||data.mappings.length!==dd.length||!Array.isArray(data.confirmDisks)||data.confirmDisks.length!==dd.length){send(400,{error:'Confirm the empty physical disk numbers.'});return;}}B.permanent=Object.assign({},B.permanent,{record:{state:'prepared',marker:'abcdef0123456789abcdef0123456789',bootVhdx:'D:\\Received\\OLDSRV-disk0.vhdx',bootVhdxRel:'\\Received\\OLDSRV-disk0.vhdx',hostVolume:'D:',vhdEntry:'{11111111-2222-3333-4444-555555555555}',permEntry:'{99999999-8888-7777-6666-555555555555}',preparedAt:'2026-12-09T14:00:00Z',dataDisks:(data.mappings||[]).map(m=>({image:m.image,targetDisk:m.diskNumber,letter:'E'}))}});send(200,{ok:true});return;}
@@ -490,7 +494,7 @@ async function fixture(browser,old=false){
     if(data.action==='bind'||data.action==='options'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.action==='bind'){V.plan.agent=data.agent;V.plan.job=data.job;}if(data.shutdown!==undefined){V.plan.shutdown=data.shutdown;}if(data.restart!==undefined){V.plan.restart=data.restart;}send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='final'){if(data.confirm!=='OLDSRV'){send(400,{error:'Type OLDSRV.'});return;}V.plan.pairs.forEach(x=>{x.state='done';x.finalOk=true;x.lastPass='2026-12-08T16:00:00Z';x.lastFinal=true;});send(200,{ok:true});return;}
     send(200,{ok:true});return;}
-   if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
+   if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:rtgt?'D:\\RemoteCopies':'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
    if(action==='failover'&&data.action==='start'){failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
    if(action==='targettest'&&req.method==='GET'){const t=(state.vmware&&state.vmware.target)||{};send(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},targetTest));return;}
    if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
@@ -512,7 +516,7 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
    if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
-   if(action==='agent'&&data.action==='receiverdisks'){const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
+   if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
    send(200,{ok:true});return;
@@ -9467,6 +9471,108 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(blkLive.includes('300 GB of 500 GB')&&blkLive.includes('200 GB'),'block drawer live grid includes progress and resumed offset: '+blkLive);
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Role chips show Admin console, Source agent, Target service, and Source & target',async()=>{const f=await fixture(browser);try{
+  f.repl.agents=[{id:'ag1',name:'PHYS01',address:'phys01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
+  await goTool(f,'replicate');
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip')&&!document.querySelector('#roleChip').classList.contains('hidden')&&document.querySelector('#roleChip').classList.contains('is-console'));
+  assert.match(await f.page.locator('#roleChipText').textContent(),/Admin console/);
+  f.state.vmware.receiver=Object.assign({},f.state.vmware.receiver,{agentInstalled:true,running:false,serviceRunning:false});
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip').classList.contains('is-send'));
+  assert.match(await f.page.locator('#roleChipText').textContent(),/Source agent/);
+  f.state.vmware.receiver=Object.assign({},f.state.vmware.receiver,{agentInstalled:false,running:true,serviceRunning:true});
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip').getAttribute('data-role-kind')==='receive');
+  assert.match(await f.page.locator('#roleChipText').textContent(),/Target service/);
+  f.state.vmware.receiver=Object.assign({},f.state.vmware.receiver,{agentInstalled:true,running:true,serviceRunning:true});
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip').classList.contains('is-both'));
+  assert.match(await f.page.locator('#roleChipText').textContent(),/Source & target/);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Admin console pairs a running Windows Target Service, configures a remote live-target move with cutover, and switches Failover/Boot here to the paired target',async()=>{const f=await fixture(browser);try{
+  f.repl.local={hyperV:false,computer:'ADMIN01',running:false,folder:'',defaultFolder:'C:\\Received',port:44380,addresses:['192.0.2.10']};
+  f.repl.agents=[{id:'ag1',name:'PHYS01',address:'phys01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
+  f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  await goTool(f,'replicate');
+  await f.page.waitForSelector('#rpTargetsCard',{timeout:15000});
+  await f.page.locator('#rpTargetsCard summary').click();
+  await f.page.locator('#rpTargetAddAddr').fill('192.0.2.50:44380');
+  await f.page.locator('#rpTargetAddThumb').fill('AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899');
+  await f.page.locator('#rpTargetAddCode').fill('ABCD-EFGH-JKLM-NPQR-STUV');
+  await f.page.locator('#rpTargetAddBtn').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpTargetsCount').textContent==='1'&&document.querySelector('#rpTargetsList').textContent.includes('SCALE-VM01'));
+  assert.equal(await f.page.locator('#rpTargetAddCode').inputValue(),'');
+  await f.page.locator('#rpTargetsRefresh').click();
+  await f.page.waitForFunction(()=>true);
+  assert(f.replCalls.some(c=>c.action==='targets'&&c.body.action==='refresh'));
+  await f.page.locator('[data-rp-new="ag1"]').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  await f.page.locator('#rpTargetRemote').check();
+  await f.page.locator('#rpRemoteTargetSelect').selectOption('tgt-1');
+  await f.page.waitForFunction(()=>!document.querySelector('#vsBlock').classList.contains('hidden'),null,{timeout:10000});
+  assert.equal(await f.page.locator('#rpRecvCode').getAttribute('placeholder'),'Stored securely on Admin console');
+  await f.page.locator('#vsRead').click();
+  await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
+  const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
+  assert.equal(remoteRead.target,'tgt-1');
+  await f.page.locator('#rpJobSave').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
+  const savedRemote=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop();
+  assert.equal(savedRemote.body.target,'tgt-1');
+  assert.equal(savedRemote.body.spec.disks[0].source,'0');
+  await f.page.waitForTimeout(300);
+  const remoteBind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop();
+  assert.equal(remoteBind.target,'tgt-1');
+  await viaTask(f,'#rpCutOpen');
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  assert((await f.page.locator('#rpCutLiveText').textContent()).includes('SCALE-VM01'));
+  await f.page.locator('#rpCutoverTyped').fill('PHYS01');
+  await f.page.locator('#rpCutover').click();
+  await f.page.waitForFunction(()=>true);
+  await f.page.waitForTimeout(800);
+  const optsRemote=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();
+  const cutRemote=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').pop();
+  assert.equal(optsRemote.target,'tgt-1');
+  assert.equal(cutRemote.body.target,'tgt-1');
+  // Remote Failover + Boot here target selector routes both API calls to the chosen target.
+  await goTool(f,'failover');
+  await f.page.waitForFunction(()=>document.querySelectorAll('#fvTargetSelect option').length>=2);
+  await f.page.locator('#fvTargetSelect').selectOption('tgt-1');
+  for(let i=0;i<100&&!(f.replCalls.some(c=>c.action==='failover'&&c.target==='tgt-1')&&f.replCalls.some(c=>c.action==='boothere'&&c.target==='tgt-1'));i++){await new Promise(r=>setTimeout(r,100));}
+  assert(f.replCalls.some(c=>c.action==='failover'&&c.target==='tgt-1'),'failover routed to tgt-1');
+  assert(f.replCalls.some(c=>c.action==='boothere'&&c.target==='tgt-1'),'boothere routed to tgt-1');
+  await f.page.waitForFunction(()=>document.querySelector('#fvFolder').textContent.includes('D:\\RemoteCopies'),null,{timeout:10000});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpTargetsCard [data-rp-target-remove="tgt-1"]').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpTargetsCount').textContent==='0');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Offline package restore onto another Windows server sends target fields and clears password, while This computer leaves scan payload clean',async()=>{const f=await fixture(browser);try{
+  f.state.restore.packages={lastCollection:latest,loadedReport:''};
+  await goTool(f,'restore');
+  await f.page.waitForFunction(()=>!document.querySelector('#restoreUseLatest').disabled);
+  await f.page.locator('#restoreTargetRemote').check();
+  assert(await f.page.locator('#restoreRemoteBox').isVisible());
+  await f.page.locator('#restoreUseLatest').click();
+  await f.page.waitForFunction(()=>document.querySelector('#restoreStatus').textContent.includes('destination Windows server'));
+  assert.equal(f.restoreCalls.scan.length,0);
+  await f.page.locator('#restoreRemoteServer').fill('web02.example.com');
+  await f.page.locator('#restoreRemoteUser').fill('CORP\\admin');
+  await f.page.locator('#restoreRemotePass').fill('Secret-Pass-1');
+  await f.page.locator('#restoreUseLatest').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('.restore-component').length===5,null,{timeout:10000});
+  assert.deepEqual(f.restoreCalls.scan[0],{packagePath:latest,changes:{ip:{},path:{}},targetServer:'web02.example.com',targetUser:'CORP\\admin',targetPassword:'Secret-Pass-1'});
+  assert.equal(await f.page.locator('#restoreRemotePass').inputValue(),'');
+  await f.page.locator('input[data-restore-component="DHCP"]').check();
+  await f.page.locator('#restoreReviewButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#restoreDialog').open);
+  assert.equal(await f.page.locator('#restoreConfirmLabel').textContent(),"Type that server's name to confirm: WEB02.EXAMPLE.COM");
+  await f.page.locator('#restoreDialogCancel').click();
+  await f.page.locator('#restoreTargetHere').check();
+  assert(await f.page.locator('#restoreRemoteBox').isHidden());
+  await f.page.locator('#restoreUseLatest').click();
+  await f.page.waitForTimeout(800);
+  assert.deepEqual(f.restoreCalls.scan[1],{packagePath:latest,changes:{ip:{},path:{}}});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Drive transfer cards: VSS shadow-copy storage shows subtle on-card cue, modern styled detail popover, summary breakdown, and Drive Inspector visual Source vs. Target bars',async()=>{const f=await fixture(browser);try{

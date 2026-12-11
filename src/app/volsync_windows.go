@@ -930,8 +930,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 // volSyncScheduler copies the drives again every few minutes while the
 // application is open, until the final copy.
 func (a *application) volSyncScheduler() {
+	a.volSyncSchedulerCtx(context.Background())
+}
+
+func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 	for {
-		time.Sleep(30 * time.Second)
+		select {
+		case <-stopCtx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+		if stopCtx.Err() != nil {
+			return
+		}
 		a.vsRebindToJob()
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
@@ -992,6 +1003,9 @@ func (a *application) volSyncScheduler() {
 
 func (a *application) handleVolSync(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
+		return
+	}
+	if a.proxyToTarget(response, request, "volsync") {
 		return
 	}
 	fail := func(status int, m *userMsg) { writeUserError(response, status, m) }

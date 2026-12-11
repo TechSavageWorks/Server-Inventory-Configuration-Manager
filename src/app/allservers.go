@@ -247,8 +247,9 @@ type asInput struct {
 	// VolSync is this computer's local drive-copy plan (volsync.go), so
 	// FilesOnly and hybrid live-target jobs reflect each drive's real copy
 	// state rather than the agent's 0-disk heartbeat.
-	VolSync *vsPlan
-	Now     time.Time
+	VolSync  *vsPlan
+	VolSyncs []*vsPlan
+	Now      time.Time
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -322,6 +323,18 @@ type asDriveSummary struct {
 	oldestPass       time.Time
 	latestPass       time.Time
 	firstError       string
+}
+
+func asVolSyncForJobList(local *vsPlan, remote []*vsPlan, agent replAgentRow, job replJobView, allAgents []replAgentRow) *vsPlan {
+	if matched := asVolSyncForJob(local, agent, job, allAgents); matched != nil {
+		return matched
+	}
+	for _, p := range remote {
+		if matched := asVolSyncForJob(p, agent, job, allAgents); matched != nil {
+			return matched
+		}
+	}
+	return nil
 }
 
 func asVolSyncForJob(plan *vsPlan, agent replAgentRow, job replJobView, allAgents []replAgentRow) *vsPlan {
@@ -585,7 +598,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	st := job.Status
 	filesOnly := job.Spec.FilesOnly && len(job.Spec.Disks) == 0
-	vsPlan := asVolSyncForJob(in.VolSync, agent, job, in.Agents)
+	vsPlan := asVolSyncForJobList(in.VolSync, in.VolSyncs, agent, job, in.Agents)
 	vs := asVolSyncSummary(vsPlan, in.Now)
 	hasDrives := filesOnly || vs.count > 0
 

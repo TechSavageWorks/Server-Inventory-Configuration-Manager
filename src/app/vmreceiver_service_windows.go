@@ -358,15 +358,17 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("its certificate and pairing code could not be read: %w", err)
 	}
+	host := newTargetServiceHost(dir, nil, log)
 	receiverConfig := vmReceiverConfig{Folder: config.Folder, Identity: identity, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(config.Folder)
 		return free
-	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(config.Folder) }, TargetHandler: host.Handler()}
 	if config.Discoverable {
 		receiverConfig.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
 	r, err := startVMReceiverWith(":"+strconv.Itoa(config.Port), receiverConfig, log)
 	if err != nil {
+		host.Stop()
 		return nil, err
 	}
 	var holds []vmReceiverServiceHold
@@ -378,6 +380,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 			log("A copy could not be held: " + err.Error())
 		}
 	}
+	host.AttachReceiver(r)
 	if config.Firewall {
 		if err := vmAddReceiverFirewallRule(config.Port, r.discovery != nil); err != nil {
 			log("The firewall port could not be opened: " + err.Error())
@@ -385,6 +388,7 @@ func vmRunReceiverService(dir string, log func(string)) (func(), error) {
 	}
 	log(fmt.Sprintf("Receiving on port %d into %s with the same certificate (fingerprint %s) as the application's receiver.", config.Port, config.Folder, vmFingerprint(identity.Thumbprint)))
 	return func() {
+		host.Stop()
 		r.Stop()
 		if config.Firewall {
 			vmRemoveReceiverFirewallRule()

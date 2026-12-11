@@ -326,7 +326,7 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	config := vmReceiverConfig{Folder: folder, Pairing: true, Version: appVersion, FreeBytes: func() uint64 {
 		free, _, _ := vmFreeSpace(folder)
 		return free
-	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }}
+	}, Space: func() (uint64, uint64, bool) { return vmFreeSpace(folder) }, TargetHandler: newTargetServiceHandler(a, nil)}
 	if discoverable {
 		config.Discovery = ":" + strconv.Itoa(vmDiscoveryPort)
 	}
@@ -406,11 +406,48 @@ func (a *application) startVMReceiverFromWindow(options vmReceiverStart) (int, s
 	return 0, ""
 }
 
+func (a *application) localTargetServiceClient() (*replTargetClient, bool) {
+	if a == nil || a.serviceMode {
+		return nil, false
+	}
+	if _, running := vmReceiverServiceStatusCached(); !running {
+		return nil, false
+	}
+	dir := vmReceiverServiceDataDir()
+	raw, err := os.ReadFile(filepath.Join(dir, "service.json"))
+	if err != nil {
+		return nil, false
+	}
+	var cfg vmReceiverServiceConfig
+	if json.Unmarshal(raw, &cfg) != nil || cfg.Port <= 0 {
+		return nil, false
+	}
+	id, err := vmLoadReceiverIdentity(filepath.Join(dir, "identity.json"), replUnseal)
+	if err != nil {
+		return nil, false
+	}
+	c, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(cfg.Port), id.Thumbprint, id.Code)
+	if err != nil {
+		return nil, false
+	}
+	return c, true
+}
+
 // resumeVMReceiver starts the receiver again when the application opens, if
 // it was receiving when the application (or the computer) last closed, with
 // the same code and certificate, so senders and replication jobs carry on.
 func (a *application) resumeVMReceiver() {
 	if _, running := vmReceiverServiceStatus(); running {
+		vmReceiverServiceStatusReset()
+		if client, ok := a.localTargetServiceClient(); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			info, infoErr := client.Info(ctx)
+			cancel()
+			if infoErr == nil && (info.VolSyncRunning || info.LiveCutRunning || info.BootHereRunning || info.VolSyncPlan != nil) {
+				a.vmwareLog("The receiver service keeps running because target replication or cutover state is active on this computer; this window manages it through the service.")
+				return
+			}
+		}
 		if !isAdministrator() {
 			a.vmwareLog("This computer is receiving through the receiver service. Run the application as administrator to see its transfers and pairing requests here.")
 			return
@@ -420,6 +457,7 @@ func (a *application) resumeVMReceiver() {
 			return
 		}
 		vmReceiverServiceStatusReset()
+		a.syncReplicationStateFromService()
 		a.vmwareLog("The receiver service handed receiving over to this window; it takes over again when the application closes.")
 	}
 	data, err := os.ReadFile(a.vmReceiverStartPath())
@@ -814,6 +852,7 @@ func (a *application) vmReceiverServiceOn() error {
 	if err != nil {
 		return err
 	}
+	a.syncReplicationStateToService()
 	if err := vmInstallReceiverService(config, identity, holds); err != nil {
 		return err
 	}
@@ -838,6 +877,7 @@ func (a *application) handOffVMReceiverToService() {
 		return
 	}
 	if err == nil {
+		a.syncReplicationStateToService()
 		err = vmWriteReceiverServiceFiles(config, identity, holds)
 	}
 	if err != nil {
