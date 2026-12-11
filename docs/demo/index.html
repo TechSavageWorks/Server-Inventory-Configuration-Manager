@@ -34263,6 +34263,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 
   /* Drop-in replacement for dpApply(d) (src/app/index.html L12721-L12725) */
   function dpApplyPhase4(d) {
+    if (d && d.dragging) { return; }
     var s = dpSaved(d.key);
     var lim = dpLimits(d);
     var h = Number(s.h) || lim.def;
@@ -34474,41 +34475,53 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     grip.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) { return; }
       e.preventDefault();
+      var pid = e.pointerId;
+      d.dragging = true;
       var rightMode = d.pane.classList.contains('dp-pane-right');
-      try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+      try { grip.setPointerCapture(pid); } catch (x) {}
       if (rightMode) {
-        var x0 = e.clientX, w0 = curWidth(), wLim = dpRightWidthLimits(d), lEl = d.pane.closest('.dock-list');
+        var x0 = e.clientX, w0 = curWidth(), lastW = w0, wLim = dpRightWidthLimits(d), lEl = d.pane.closest('.dock-list');
         var moveX = function (ev) {
+          if (pid != null && ev.pointerId != null && ev.pointerId !== pid) { return; }
           var w = Math.max(wLim.min, Math.min(wLim.max, w0 + (x0 - ev.clientX)));
+          lastW = w;
           if (lEl) { lEl.style.setProperty('--dp-w', w + 'px'); }
           grip.setAttribute('aria-valuenow', String(w));
         };
-        var upX = function () {
-          grip.removeEventListener('pointermove', moveX);
-          grip.removeEventListener('pointerup', upX);
-          grip.removeEventListener('pointercancel', upX);
-          dpSet(d, 'w', curWidth());
+        var upX = function (ev) {
+          if (ev && pid != null && ev.pointerId != null && ev.pointerId !== pid) { return; }
+          window.removeEventListener('pointermove', moveX);
+          window.removeEventListener('pointerup', upX);
+          window.removeEventListener('pointercancel', upX);
+          try { grip.releasePointerCapture(pid); } catch (x) {}
+          d.dragging = false;
+          dpSet(d, 'w', lastW);
         };
-        grip.addEventListener('pointermove', moveX);
-        grip.addEventListener('pointerup', upX);
-        grip.addEventListener('pointercancel', upX);
+        window.addEventListener('pointermove', moveX);
+        window.addEventListener('pointerup', upX);
+        window.addEventListener('pointercancel', upX);
         return;
       }
-      var y0 = e.clientY, h0 = curHeight(), lim = dpLimits(d);
+      var y0 = e.clientY, h0 = curHeight(), lastH = h0, lim = dpLimits(d);
       var moveY = function (ev) {
+        if (pid != null && ev.pointerId != null && ev.pointerId !== pid) { return; }
         var h = Math.max(lim.min, Math.min(lim.max, h0 + (y0 - ev.clientY)));
+        lastH = h;
         d.pane.style.setProperty('--dp-h', h + 'px');
         grip.setAttribute('aria-valuenow', String(h));
       };
-      var upY = function () {
-        grip.removeEventListener('pointermove', moveY);
-        grip.removeEventListener('pointerup', upY);
-        grip.removeEventListener('pointercancel', upY);
-        dpSet(d, 'h', curHeight());
+      var upY = function (ev) {
+        if (ev && pid != null && ev.pointerId != null && ev.pointerId !== pid) { return; }
+        window.removeEventListener('pointermove', moveY);
+        window.removeEventListener('pointerup', upY);
+        window.removeEventListener('pointercancel', upY);
+        try { grip.releasePointerCapture(pid); } catch (x) {}
+        d.dragging = false;
+        dpSet(d, 'h', lastH);
       };
-      grip.addEventListener('pointermove', moveY);
-      grip.addEventListener('pointerup', upY);
-      grip.addEventListener('pointercancel', upY);
+      window.addEventListener('pointermove', moveY);
+      window.addEventListener('pointerup', upY);
+      window.addEventListener('pointercancel', upY);
     });
 
     grip.addEventListener('keydown', function (e) {
