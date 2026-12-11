@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.60"
-	collectorVersion   = "3.5.60"
+	appVersion         = "3.5.61"
+	collectorVersion   = "3.5.61"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -394,7 +394,9 @@ type application struct {
 	customers *customerStore
 	support   supportRuntime
 	// rollback is Roll back after a cutover (rollback_windows.go).
-	rollback rbRuntime
+	rollback    rbRuntime
+	serviceMode bool
+	serviceLog  func(string)
 }
 
 func utf16Ptr(value string) *uint16 {
@@ -1532,6 +1534,9 @@ func (a *application) snapshot(since int) stateResponse {
 }
 
 func (a *application) authorize(request *http.Request) bool {
+	if request.Context().Value(targetServiceAuthKey{}) == true {
+		return true
+	}
 	token := request.URL.Query().Get("token")
 	if token == "" {
 		token = request.Header.Get("X-App-Token")
@@ -2775,6 +2780,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/send", a.handleVMwareAgentSend)
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
+	mux.HandleFunc("/api/repl/targets", a.handleReplTargets)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
 	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)

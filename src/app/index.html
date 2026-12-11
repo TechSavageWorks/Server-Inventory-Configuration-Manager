@@ -786,7 +786,8 @@ kbd{display:inline-block;min-width:20px;padding:1px calc(6*var(--sp));border:1px
 .role-chip{margin-left:auto;align-self:center;display:inline-flex;align-items:center;gap:var(--s1);padding:3px 10px;border:1px solid #c9d6e6;border-radius:999px;background:#f4f7fb;color:#1b2942;font-size:max(10.5px,calc(12.5*var(--fz)));font-weight:600;cursor:pointer;white-space:nowrap}
 .role-chip-dot{width:9px;height:9px;border-radius:50%;background:#7b8ba3;flex:0 0 auto}.role-chip[data-role-kind="send"]{border-color:#e7b866;background:#fff8eb}.role-chip[data-role-kind="send"] .role-chip-dot{background:#d08a12}
 .role-chip[data-role-kind="receive"]{border-color:#9fc6ee;background:#eef6ff}.role-chip[data-role-kind="receive"] .role-chip-dot{background:#2b78c5}.role-chip[data-role-kind="both"] .role-chip-dot{background:linear-gradient(90deg,#d08a12 50%,#2b78c5 50%)}
-.rp-role{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);border-radius:8px;border:1px solid #c9d6e6;background:#f4f7fb;font-weight:600;color:#1b2942}.rp-role[data-role-kind="send"]{border-color:#e7b866;background:#fff8eb}.rp-role[data-role-kind="receive"]{border-color:#9fc6ee;background:#eef6ff}.rp-role .role-chip-dot{width:11px;height:11px}.rp-role[data-role-kind="send"] .role-chip-dot{background:#d08a12}.rp-role[data-role-kind="receive"] .role-chip-dot{background:#2b78c5}
+.rp-role{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);border-radius:8px;border:1px solid #c9d6e6;background:#f4f7fb;font-weight:600;color:#1b2942}.rp-role[data-role-kind="send"]{border-color:#e7b866;background:#fff8eb}.rp-role[data-role-kind="receive"]{border-color:#9fc6ee;background:#eef6ff}.rp-role[data-role-kind="console"]{border-color:#bfd6f6;background:#f0f6ff}.rp-role .role-chip-dot{width:11px;height:11px}.rp-role[data-role-kind="send"] .role-chip-dot{background:#d08a12}.rp-role[data-role-kind="receive"] .role-chip-dot{background:#2b78c5}.rp-role[data-role-kind="console"] .role-chip-dot{background:#2b78c5}
+.rp-targets-card{margin:var(--s2) 0}.rp-targets-sum{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:var(--s2)}.rp-targets-body{margin-top:var(--s2);display:flex;flex-direction:column;gap:var(--s2)}.rp-target-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);padding:var(--s2);border:1px solid #dbe3ed;border-radius:8px;background:#fff}.rp-target-main{min-width:0}.rp-target-acts{display:flex;gap:var(--s2);flex-wrap:wrap}.fv-target-bar{margin-bottom:var(--s2)}
 .rp-alert-cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}.rp-alert-card{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s3);border:1px solid #dbe3ed;border-left-width:4px;border-radius:8px;background:#fff}.rp-alert-card.danger{border-left-color:#c8372d}.rp-alert-card.warning{border-left-color:#d08a12}
 .rp-alert-head{display:flex;gap:var(--s2);align-items:baseline;justify-content:space-between}.rp-alert-text{font-weight:600}.rp-alert-now{color:#52647c}.rp-alert-now.good{color:#1d7a46}
 .rp-tiles .rp-tile{cursor:default;flex:1 1 calc(120*var(--fz))}.rp-tiles .rp-tile span{display:block;color:#52647c;font-size:max(10.5px,calc(12*var(--fz)))}.rp-tiles .rp-tile.warning{border-color:#e7b866;background:#fff8eb}
@@ -2065,6 +2066,25 @@ dialog.cmd-dialog input:focus-visible,
 #globalHeader #roleChip.is-both .role-dot,
 .role-chip.is-both .role-dot {
   background: linear-gradient(90deg, #2563eb 50%, #d08a14 50%);
+}
+
+#globalHeader #roleChip.is-console,
+.role-chip.is-console {
+  background: #f0f6ff;
+  border-color: #bfd6f6;
+  color: #1e4273;
+}
+
+#globalHeader #roleChip.is-console .role-dot,
+.role-chip.is-console .role-dot {
+  background: #2b78c5;
+}
+
+html[data-theme="dark"] #globalHeader #roleChip.is-console,
+html[data-theme="dark"] .role-chip.is-console {
+  background: #17273e;
+  border-color: #2d4c78;
+  color: #b7d3fa;
 }
 
 /* Utility Icon Buttons (Refresh, VM Consoles, Settings, App Menu) */
@@ -6726,6 +6746,9 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
             </section>
           </div>
           <div class="hidden" id="vmViewFailover">
+            <div class="migrate-row fv-target-bar" id="fvTargetBar">
+              <label class="vm-field">Manage target server<select id="fvTargetSelect"><option value="">This computer</option></select></label>
+            </div>
             <section class="migrate-card" id="vmFailover" aria-labelledby="fvTitle">
               <h4 id="fvTitle">Start a VM from the copies</h4>
               <p class="migrate-help">A <strong>test failover</strong> starts a VM on new differencing disks whose parents are the copies, so nothing the test VM writes reaches the copies. Replication pauses for those copies while the test runs (the source keeps running) and catches up by itself when you end the test. Leave the network not connected, or choose an isolated switch, so the test VM never meets the real server on the network. Use <strong>production</strong> after the job's cutover: the VM runs from the copies themselves and they stay held.</p>
@@ -7482,6 +7505,20 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
           <div class="restore-alert danger hidden" id="rpError"></div>
           <div class="hidden rp-empty-top" id="rpEmptyTop"></div>
           <div class="rp-here" id="rpHere"><span class="rp-here-text" id="rpHereText">This server</span><button class="secondary-button" id="rpHereOpen" type="button" aria-haspopup="dialog">Install the agent on this server…</button></div>
+          <details class="migrate-card rp-targets-card" id="rpTargetsCard">
+            <summary class="rp-targets-sum"><span>Paired target services</span> <span class="badge" id="rpTargetsCount">0</span></summary>
+            <div class="rp-targets-body">
+              <p class="migrate-help">Pair running Windows targets (including Hyper-V hosts and live VMs such as Scale HyperCore, Nutanix, or Proxmox guests) so this Admin console can manage drive copies, live cutover, Boot here, Make it permanent, and Hyper-V failover remotely.</p>
+              <div class="migrate-row"><button class="secondary-button" id="rpTargetsRefresh" type="button">Refresh paired targets</button><span class="vm-note" id="rpTargetAddStatus" role="status" aria-live="polite"></span></div>
+              <div class="rp-targets-list" id="rpTargetsList"></div>
+              <div class="rp-two" id="rpTargetAddBox">
+                <label class="vm-field">Target receiver address<input id="rpTargetAddAddr" type="text" spellcheck="false" autocomplete="off" placeholder="192.0.2.50:44380"></label>
+                <label class="vm-field">Certificate thumbprint<input id="rpTargetAddThumb" type="text" spellcheck="false" autocomplete="off" placeholder="64 hexadecimal characters"></label>
+                <label class="vm-field">Pairing code<input id="rpTargetAddCode" type="password" spellcheck="false" autocomplete="off" placeholder="20-character code"></label>
+                <div class="vm-field"><span>&nbsp;</span><button class="secondary-button" id="rpTargetAddBtn" type="button">Pair target</button></div>
+              </div>
+            </div>
+          </details>
           <dialog class="shortcuts-dialog act-dialog rp-setup-dialog drawer-dialog drawer-wide hidden" id="rpSetupFold" aria-labelledby="rpSetupTitle" data-setup-form>
             <div class="shortcuts-head drawer-head">
               <div class="drawer-head-text">
@@ -7560,7 +7597,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
               <p class="migrate-help">The copies are written by a <strong>receiver</strong>: a small listener on the new host that saves each disk as a VHDX file (or writes a new machine's disks). The agent on the server sends to it.</p>
               <div class="rp-target" role="radiogroup" aria-label="Where the copy goes">
                 <label class="vm-check"><input type="radio" name="rpTarget" id="rpTargetLocal" value="local"> <span id="rpTargetLocalText">This computer</span></label>
-                <label class="vm-check"><input type="radio" name="rpTarget" id="rpTargetRemote" value="remote" checked> Another computer: a Hyper-V host running Receive, or a new HyperCore, Nutanix, Proxmox or physical machine running receiver media</label>
+                <label class="vm-check"><input type="radio" name="rpTarget" id="rpTargetRemote" value="remote" checked> Another server: running Windows Target Service (live target or Hyper-V host), or blank VM / physical server booted from receiver media</label>
               </div>
               <div class="hidden" id="rpLocalBox">
                 <label class="vm-field">Destination folder on this computer<span class="rp-folder-row"><input id="rpLocalFolder" type="text" spellcheck="false" autocomplete="off" placeholder="C:\ClusterStorage\Volume1\Replicas"><button class="secondary-button" id="rpLocalBrowse" type="button">Browse</button></span></label>
@@ -7574,6 +7611,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
                   <div class="migrate-row"><button class="secondary-button" id="rpRecvStart" type="button">Start the receiver on it</button><span class="vm-note" id="rpRecvStartNote" role="status" aria-live="polite"></span></div>
                   <p class="migrate-help">Starts the receiver on that Windows computer through PowerShell remoting, as Install agents does, and fills in the receiver below. A receiver already running, or receiver media on a new machine, can be picked with <strong>Find receivers</strong> instead.</p>
                 </div>
+                <label class="vm-field" id="rpRemoteTargetRow">Paired target service<select id="rpRemoteTargetSelect"><option value="">Manual receiver (address + pairing code)</option></select></label>
                 <label class="vm-field">Receiver (name or address, with :port if not 44380)<input id="rpRecvAddress" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the copied connection details, or type the address"></label>
                 <div class="vm-finder" id="rpRecvFinder"></div>
                 <label class="vm-field">Receiver certificate thumbprint<input id="rpRecvThumbprint" type="text" spellcheck="false" autocomplete="off"></label>
@@ -7801,6 +7839,17 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
               <div class="field-label" id="restorePackageLabel">Inventory package</div>
               <div class="restore-source-actions" role="group" aria-labelledby="restorePackageLabel"><button class="secondary-button" id="restoreUseLatest" type="button" disabled>Use latest collection</button><button class="secondary-button" id="restoreUseLoaded" type="button" disabled>Use loaded report</button><button class="secondary-button" id="restoreBrowse" type="button">Browse for package folder&hellip;</button></div>
               <div class="restore-path" id="restorePackagePath">No package selected. Choose the inventory package folder that holds the configuration exports.</div>
+              <div class="restore-from" role="radiogroup" aria-label="Destination server">
+                <label><input type="radio" name="restoreTargetWhere" id="restoreTargetHere" checked><span>Restore onto this computer</span></label>
+                <label><input type="radio" name="restoreTargetWhere" id="restoreTargetRemote"><span>Restore onto another Windows server over the network</span></label>
+              </div>
+              <div class="hidden" id="restoreRemoteBox">
+                <div class="vm-two">
+                  <label class="bundle-field"><span>Destination Windows server</span><input type="text" id="restoreRemoteServer" maxlength="253" autocomplete="off" spellcheck="false" placeholder="web02.example.com"></label>
+                  <label class="bundle-field"><span>User (blank keeps current sign-in)</span><input type="text" id="restoreRemoteUser" maxlength="256" autocomplete="off" spellcheck="false" placeholder="DOMAIN\admin"></label>
+                </div>
+                <label class="bundle-field"><span>Password</span><input type="password" id="restoreRemotePass" maxlength="256" autocomplete="off"></label>
+              </div>
             </div>
             <div class="restore-what" id="restoreWhat" role="group" aria-labelledby="restoreWhatLabel"><div class="restore-what-head"><span class="restore-subhead" id="restoreWhatLabel">What to restore</span><span class="restore-what-actions"><button class="secondary-button" id="restoreCatsAll" type="button">Select all</button><button class="secondary-button" id="restoreCatsNone" type="button">Select none</button></span></div><div class="restore-cats" id="restoreCats"><div class="restore-cat" data-restore-cat-row="features"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="features"><span class="restore-cat-name">Roles and features</span></label><span class="restore-cat-count" data-restore-cat-count="features"></span><details class="restore-cat-items rl-only" data-rl-items="features"><summary>Items</summary><div class="restore-cat-list" data-rl-list="features"></div></details></div><div class="restore-cat" data-restore-cat-row="iis"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="iis"><span class="restore-cat-name">IIS sites, bindings and app pools</span></label><span class="restore-cat-count" data-restore-cat-count="iis"></span><details class="restore-cat-items rl-only" data-rl-items="iis"><summary>Items</summary><div class="restore-cat-list" data-rl-list="iis"></div></details></div><div class="restore-cat" data-restore-cat-row="webfiles"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="webfiles" id="rlFiles"><span class="restore-cat-name">Website files with their permissions</span></label><label class="restore-cat-limit rl-only"><span>Up to</span><input type="number" id="rlLimit" min="1" max="2048" value="10" aria-label="Copy website files up to this many GB"><span>GB</span></label><span class="restore-cat-count" data-restore-cat-count="webfiles"></span><details class="restore-cat-items rl-only" data-rl-items="webfiles"><summary>Items</summary><div class="restore-cat-list" data-rl-list="webfiles"></div></details></div><div class="restore-cat" data-restore-cat-row="certificates"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="certificates"><span class="restore-cat-name">Certificates with private keys</span></label><span class="restore-cat-count" data-restore-cat-count="certificates"></span><details class="restore-cat-items rl-only" data-rl-items="certificates"><summary>Items</summary><div class="restore-cat-list" data-rl-list="certificates"></div></details></div><div class="restore-cat" data-restore-cat-row="accounts"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="accounts"><span class="restore-cat-name">Local users and groups</span></label><span class="restore-cat-count" data-restore-cat-count="accounts"></span><details class="restore-cat-items rl-only" data-rl-items="accounts"><summary>Items</summary><div class="restore-cat-list" data-rl-list="accounts"></div></details></div><div class="restore-cat" data-restore-cat-row="shares"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="shares"><span class="restore-cat-name">File shares and permissions</span></label><span class="restore-cat-count" data-restore-cat-count="shares"></span><details class="restore-cat-items rl-only" data-rl-items="shares"><summary>Items</summary><div class="restore-cat-list" data-rl-list="shares"></div></details></div><div class="restore-cat" data-restore-cat-row="dns"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dns"><span class="restore-cat-name">DNS server</span></label><span class="restore-cat-count" data-restore-cat-count="dns"></span><details class="restore-cat-items rl-only" data-rl-items="dns"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dns"></div></details></div><div class="restore-cat" data-restore-cat-row="dhcp"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="dhcp"><span class="restore-cat-name">DHCP server</span></label><span class="restore-cat-count" data-restore-cat-count="dhcp"></span><details class="restore-cat-items rl-only" data-rl-items="dhcp"><summary>Items</summary><div class="restore-cat-list" data-rl-list="dhcp"></div></details></div><div class="restore-cat" data-restore-cat-row="other"><label class="restore-cat-head"><input type="checkbox" data-restore-cat="other"><span class="restore-cat-name">Other settings: firewall, tasks, printers, NPS, registry, policy</span></label><span class="restore-cat-count" data-restore-cat-count="other"></span><details class="restore-cat-items rl-only" data-rl-items="other"><summary>Items</summary><div class="restore-cat-list" data-rl-list="other"></div></details></div></div></div>
             <div class="restore-live hidden" id="restoreLive">
@@ -14771,19 +14820,28 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function restoreChangesBody(){return {ip:restoreChangeMap.ip,path:restoreChangeMap.path};}
   function rescanRestorePackage(passphrase){
     var r=restoreState()||{},scan=restoreScan(),path=r.packagePath||(scan&&scan.packagePath);if(!path||restoreLocked()){return;}
+    var remote=!r.live&&(restoreRemoteSelected()||!!r.remote);
+    var usePath=(remote&&restoreLocalSourcePath)?restoreLocalSourcePath:path;
+    var body={packagePath:usePath,passphrase:passphrase||'',changes:restoreChangesBody()};if(r.live){body.live=true;}
+    if(remote){
+      var tSrv=(byId('restoreRemoteServer')?trimText(byId('restoreRemoteServer').value):'')||r.target||'';
+      if(!tSrv){restoreLocalStatus('Type the destination Windows server name or address.',true);return;}
+      body.targetServer=tSrv;body.targetUser=byId('restoreRemoteUser')?trimText(byId('restoreRemoteUser').value):'';body.targetPassword=byId('restoreRemotePass')?byId('restoreRemotePass').value:'';
+      if(byId('restoreRemotePass')){byId('restoreRemotePass').value='';}
+    }
     restoreBusy=true;restoreLocalStatus(passphrase?'Checking the passphrase…':'Checking the package with these changes…',false);updateRestoreButtons();
-    var body={packagePath:path,passphrase:passphrase||'',changes:restoreChangesBody()};if(r.live){body.live=true;}
     request('POST','/api/restore/scan',body,function(err){restoreBusy=false;restoreLocalStatus(err||'',!!err);updateRestoreButtons();});
   }
   function renderRestoreSummary(scan){
+    var rs=restoreState()||{};
     byId('restoreSource').textContent=scan.sourceComputer||'Unknown';byId('restoreCollected').textContent=scan.collectedAt||'Unknown';
-    byId('restoreTarget').textContent=scan.currentComputer||'This server';byId('restoreIntegrity').textContent=scan.manifestVerified?'Verified':'Not verified';
+    byId('restoreTarget').textContent=scan.currentComputer||rs.target||'This server';byId('restoreIntegrity').textContent=scan.manifestVerified?'Verified':'Not verified';
     var mismatch=byId('restoreMismatch');mismatch.textContent='';
     if(scan.sameComputer===false){mismatch.appendChild(el('strong','','Different server. '));mismatch.appendChild(document.createTextNode('This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'. Check that every item applies to this server.'));}
     mismatch.classList.toggle('hidden',scan.sameComputer!==false);
     var integrity=byId('restoreIntegrityNotice');integrity.textContent=scan.manifestMessage||'';integrity.className='restore-alert'+(scan.manifestVerified?' ok':'')+(scan.manifestMessage?'':' hidden');
-    var rs=restoreState()||{},adminNote=byId('restoreAdminNotice');adminNote.classList.toggle('hidden',!!scan.isAdministrator);
-    adminNote.textContent='';if(rs.live&&rs.target&&!scan.isAdministrator){adminNote.appendChild(el('strong','','The account used for '+rs.target+' is not an administrator there. '));adminNote.appendChild(document.createTextNode('Read and copy again with an administrator of the new server.'));}
+    var adminNote=byId('restoreAdminNotice');adminNote.classList.toggle('hidden',!!scan.isAdministrator);
+    adminNote.textContent='';if((rs.live||rs.remote)&&rs.target&&!scan.isAdministrator){adminNote.appendChild(el('strong','','The account used for '+rs.target+' is not an administrator there. '));adminNote.appendChild(document.createTextNode(rs.live?'Read and copy again with an administrator of the new server.':'Scan again with an administrator account of '+rs.target+'.'));}
     else{adminNote.appendChild(el('strong','','Run the application as administrator to restore.'));adminNote.appendChild(document.createTextNode(' You can review the package, but restoring configuration needs administrator rights. '));adminNote.appendChild(adminButton());}
   }
   function renderRestoreProgress(r){
@@ -14845,9 +14903,14 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function restoreLocalStatus(message,error){var status=byId('restoreStatus');status.textContent=message;status.className='restore-status'+(error?' error':'');status.setAttribute('data-local',message&&error?'1':'0');}
   function scanRestorePackage(path){
     if(!path||restoreLocked()){return;}
-    restoreBusy=true;restoreShowChooser=true;restoreLocalStatus('Reading the package…',false);byId('restorePackagePath').textContent=path;updateRestoreButtons();
+    var remote=restoreRemoteSelected(),tSrv=remote&&byId('restoreRemoteServer')?trimText(byId('restoreRemoteServer').value):'';
+    if(remote&&!tSrv){restoreLocalStatus('Type the destination Windows server name or address.',true);if(byId('restoreRemoteServer')){byId('restoreRemoteServer').focus();}return;}
+    restoreLocalSourcePath=path;
+    restoreBusy=true;restoreShowChooser=true;restoreLocalStatus(remote?'Copying the package to '+tSrv+' and checking what can be restored there…':'Reading the package…',false);byId('restorePackagePath').textContent=path;updateRestoreButtons();
     if(path!==restorePackageKey){restoreChangeMap={ip:{},path:{}};}
-    request('POST','/api/restore/scan',{packagePath:path,changes:path===restorePackageKey?restoreChangesBody():{ip:{},path:{}}},function(err){restoreBusy=false;restoreLocalStatus(err||'',!!err);updateRestoreButtons();});
+    var body={packagePath:path,changes:path===restorePackageKey?restoreChangesBody():{ip:{},path:{}}};
+    if(remote){body.targetServer=tSrv;body.targetUser=byId('restoreRemoteUser')?trimText(byId('restoreRemoteUser').value):'';body.targetPassword=byId('restoreRemotePass')?byId('restoreRemotePass').value:'';if(byId('restoreRemotePass')){byId('restoreRemotePass').value='';}}
+    request('POST','/api/restore/scan',body,function(err){restoreBusy=false;restoreLocalStatus(err||'',!!err);updateRestoreButtons();});
   }
   function browseRestorePackage(){
     if(restoreLocked()){return;}
@@ -14871,8 +14934,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var moved=vmArr(scan.mappings).filter(function(m){return m.from!==m.to;}).map(function(m){return m.from+' \u2192 '+(m.to==='*'?'all addresses':m.to);});
     if(moved.length){var li2=el('li','');li2.appendChild(el('strong','','Changes for this server'));li2.appendChild(document.createTextNode(': '+moved.join(', ')));list.appendChild(li2);}
     byId('restoreDialogWarningsBlock').classList.toggle('hidden',!warnings.children.length);
-    var mismatch=byId('restoreDialogMismatch');mismatch.textContent='This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'.';mismatch.classList.toggle('hidden',scan.sameComputer!==false);
-    byId('restoreConfirmLabel').textContent="Type this server's name to confirm: "+(scan.currentComputer||'');
+    var mismatch=byId('restoreDialogMismatch'),rsDlg=restoreState()||{};mismatch.textContent='This package came from '+(scan.sourceComputer||'another server')+'; you are restoring onto '+(scan.currentComputer||'this server')+'.';mismatch.classList.toggle('hidden',scan.sameComputer!==false);
+    byId('restoreConfirmLabel').textContent=((rsDlg.remote&&!rsDlg.live)?"Type that server's name to confirm: ":"Type this server's name to confirm: ")+(scan.currentComputer||'');
     var style=cfmStyle();byId('restoreConfirmLabel').classList.toggle('hidden',style!=='typed');byId('restoreConfirmInput').classList.toggle('hidden',style!=='typed');
     byId('restoreConfirmTickRow').classList.toggle('hidden',style!=='tick');byId('restoreConfirmTick').checked=false;byId('restoreConfirmTick').disabled=false;
     byId('restoreConfirmTickLabel').textContent='I understand these items will be changed on '+(scan.currentComputer||'this server')+' now';
@@ -14895,6 +14958,11 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       if(latestState&&latestState.restore){latestState.restore.status='running';latestState.restore.items=[];latestState.restore.logs=[];latestState.restore.message='Starting the restore…';renderRestore(latestState);setConfigDisabled(!!latestState.running);}
     });
   }
+  var restoreLocalSourcePath='';
+  function restoreRemoteSelected(){return !!(byId('restoreTargetRemote')&&byId('restoreTargetRemote').checked);}
+  function syncRestoreTargetBox(){var box=byId('restoreRemoteBox');if(box){box.classList.toggle('hidden',!restoreRemoteSelected());}}
+  ['restoreTargetHere','restoreTargetRemote'].forEach(function(id){var el0=byId(id);if(el0){el0.addEventListener('change',function(){syncRestoreTargetBox();});}});
+  syncRestoreTargetBox();
   byId('restoreUseLatest').addEventListener('click',function(){var r=restoreState();scanRestorePackage(r&&r.packages&&r.packages.lastCollection);});
   byId('restoreUseLoaded').addEventListener('click',function(){var r=restoreState();scanRestorePackage(r&&r.packages&&r.packages.loadedReport);});
   byId('restoreBrowse').addEventListener('click',browseRestorePackage);
@@ -15721,6 +15789,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     pane.classList.toggle('vm-ctx-notarget',vmToolId==='compare'||vmToolId==='failover');
     renderVmMoveIntro();if(latestState){vmMessageFit(vmwareState()||{});renderVmBusyNotice(vmwareState()||{});syncVmReadPanels(vmwareState()||{});}
     if(name==='env'&&vmInventory){renderVmDetail();}
+    if(name==='failover'){if(typeof syncFvTargetOptions==='function'){syncFvTargetOptions();}if(typeof fvLoad==='function'){fvLoad(true);}if(typeof bhLoad==='function'){bhLoad();}}
   }
   // Receivers: every copy goes to one. Replication links here to set one up.
   function vmOpenReceiverSetup(){showTool('diskcopy');vmDiskRole='';setVmDiskRole('receive');var t=byId('vmReceiveTitle');if(t.scrollIntoView){t.scrollIntoView({block:'start'});}}
@@ -16063,20 +16132,22 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function thisRole(){
     var r=vmReceiverState(),name=(latestState&&latestState.computerName)||'This computer';
     var recv=!!(r.running||r.serviceRunning),send=!!r.agentInstalled;
-    var kind=send&&recv?'both':(send?'send':(recv?'receive':''));
-    var text={send:name+' · Old server, sending',receive:name+' · New server, receiving',both:name+' · Sending and receiving'}[kind]||'';
-    var title={send:'This computer runs the replication agent: it is a server being moved, and it sends its disks to the new server\'s receiver.'+(r.agentRunning?'':' The agent service is not running.'),receive:'This computer runs a receiver: it is where copies arrive.',both:'This computer runs the replication agent (it sends its own disks) and a receiver (copies arrive here).'}[kind]||'';
+    var manages=typeof rpAgents==='function'&&(rpAgents().length>0||rpTargets().length>0);
+    var kind=send&&recv?'both':(send?'send':(recv?'receive':(manages?'console':'')));
+    var text={send:name+' \u00b7 Source agent',receive:name+' \u00b7 Target service',both:name+' \u00b7 Source & target',console:name+' \u00b7 Admin console'}[kind]||'';
+    var title={send:'Source agent: this server is being moved and sends its disks to a paired Target service.'+(r.agentRunning?'':' The agent service is not running.'),receive:'Target service: copies arrive here from source agents.',both:'Source & target: runs both a Source agent and a Target service.',console:'Admin console: centrally manages paired Source agents and Target services from here.'}[kind]||'';
     return {kind:kind,text:text,title:title,name:name};
   }
   function renderRoleChip(){var c=byId('roleChip');if(!c){return;}var r=thisRole();c.setAttribute('data-role-kind',r.kind);byId('roleChipText').textContent=r.text;c.title=r.title+(r.text?' Opens Replicate servers.':'');c.classList.toggle('hidden',!r.kind);if(typeof syncRoleChipTone==='function'){syncRoleChipTone();}if(!vmDiskRoleSeen&&byId('vmReceiveTitle')){renderVmDiskRole();}}
   function rpJobRole(a,j){
     var here=rpShort((latestState&&latestState.computerName)||''),r=vmReceiverState(),spec=j.spec||{},rc=spec.receiver||{},recvHost=String(rc.address||'').split(':')[0];
-    var src=a.name||a.address||'the old server',addrs=vmArr(r.addresses).map(function(x){return String(x).split('/')[0];});
+    var src=a.name||a.address||'the source server',addrs=vmArr(r.addresses).map(function(x){return String(x).split('/')[0];});
     var sends=!!here&&(rpShort(a.name)===here||(!!r.agentInstalled&&(addrs.indexOf(String(a.address||'').split(':')[0])>=0||rpIsLocalAddress(a.address))));
     var receives=!!spec.local||(!!recvHost&&(rpShort(recvHost)===here||addrs.indexOf(recvHost)>=0||rpIsLocalAddress(recvHost)));
-    if(sends){return {kind:'send',text:'This computer is the old server: it sends this job\'s disks'+(recvHost?' to '+recvHost:'')+'.'};}
-    if(receives){return {kind:'receive',text:'This computer is the new server: it receives this job\'s disks from '+src+'.'};}
-    return {kind:'',text:'This computer only manages this job: '+src+' sends'+(recvHost?' to '+recvHost:'')+'.'};
+    var comp=(latestState&&latestState.computerName)||'this computer';
+    if(sends){return {kind:'send',text:'Source agent ('+comp+'): sends this job\'s disks'+(recvHost?' to Target service '+recvHost:'')+'.'};}
+    if(receives){return {kind:'receive',text:'Target service ('+comp+'): receives this job\'s disks from Source agent '+src+'.'};}
+    return {kind:'console',text:'Admin console ('+comp+'): manages replication from Source agent '+src+(recvHost?' to Target service '+recvHost:'')+'.'};
   }
   (function(){var c=byId('roleChip');if(c){c.addEventListener('click',function(){showTool('replicate');});}})();
   var vmDiskRole='',vmDiskRoleSeen=false;
@@ -19878,6 +19949,14 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       var port=data.port&&data.port!==44380?':'+data.port:'';
       byId('rpRecvAddress').value=data.address+port;byId('rpRecvThumbprint').value=data.thumbprint;byId('rpRecvCode').value=data.code;
       vmSetAlternates(byId('rpRecvAddress'),vmArr(data.addresses).filter(function(x){return x!==data.address;}).slice(0,8));
+      if(data.targetId){
+        rpState=rpState||{};var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
+        curT.push({id:data.targetId,name:data.computer||computer,address:data.address+port,thumbprint:data.thumbprint,folder:data.folder||folder||'',pushed:true,live:{reachable:true,info:data.isHyperV!==undefined?{ok:true,computer:data.computer||computer,folder:data.folder||folder||'',isHyperV:!!data.isHyperV}:null}});
+        rpState.targets=curT;rpSyncRemoteTargetSelect();
+        if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value=data.targetId;}
+        renderRpTargets();renderRpJobDisks();syncRpButtons();
+        request('POST','/api/repl/targets',{action:'refresh',id:data.targetId},function(rErr,rData){if(!rErr&&rData&&rData.targets){rpState=rpState||{};rpState.targets=vmArr(rData.targets);renderRpTargets();if(rpEditing&&!byId('rpTargetLocal').checked){renderRpJobDisks();if(rpRemoteVolSyncActive()){vsLoad(data.targetId);}}}});
+      }
       vmSetStatus('rpRecvStartNote','The receiver is running on '+(data.computer||computer)+' and keeps the copies in '+(data.folder||folder||'Received on its Windows drive')+'. It keeps running after a restart.',false);
       checkRpReceiver();
     });
@@ -20117,11 +20196,112 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function rpAgentOfJob(j){var found=null;rpAgents().forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(x){if(x===j){found=a;}});});return found;}
   function rpJob(agentId,jobId){var a=rpAgent(agentId),found=null;if(a){vmArr(a.live&&a.live.jobs).forEach(function(j){if(j.spec&&j.spec.id===jobId){found=j;}});}return found;}
   function rpAge(seconds){var s=Math.max(0,Number(seconds)||0);if(s<90){return Math.round(s)+' seconds';}if(s<7200){return Math.round(s/60)+' minutes';}if(s<172800){return (s/3600).toFixed(1)+' hours';}return (s/86400).toFixed(1)+' days';}
-  var fvState=null,fvBusy=false;
+  var fvState=null,fvBusy=false,fvTargetId='';
+  function rpTargets(){return vmArr(rpState&&rpState.targets);}
+  function rpTargetById(id){return rpTargets().filter(function(t){return t.id===id;})[0]||null;}
+  function rpTargetAddrHost(addr){return String(addr||'').trim().replace(/^\[|\]$/g,'').split(':')[0].toLowerCase();}
+  function rpTargetByReceiver(rc){
+    if(!rc){return null;}
+    var tp=vmThumbHex(rc.thumbprint),addr=String(rc.address||'').trim().toLowerCase(),host=rpTargetAddrHost(rc.address);
+    var list=rpTargets();
+    if(tp){for(var i=0;i<list.length;i++){if(vmThumbHex(list[i].thumbprint)===tp){return list[i];}}}
+    if(addr){for(var j=0;j<list.length;j++){if(String(list[j].address||'').trim().toLowerCase()===addr){return list[j];}}}
+    if(host){for(var k=0;k<list.length;k++){if(rpTargetAddrHost(list[k].address)===host||rpTargetAddrHost(list[k].name)===host){return list[k];}}}
+    return null;
+  }
+  function rpTargetForJob(agentId,job){
+    if(!job||!job.spec||job.spec.local||(job.spec.receiver&&rpIsLocalAddress(job.spec.receiver.address))){return null;}
+    if(job.spec.receiver){var byRecv=rpTargetByReceiver(job.spec.receiver);if(byRecv){return byRecv;}}
+    var jid=job.spec.id,list=rpTargets();
+    for(var i=0;i<list.length;i++){
+      var t=list[i],rs=vs&&vs.remote&&vs.remote[t.id];
+      if(rs&&rs.plan&&rpPlanMatchesJob(rs.plan,agentId,jid)){return t;}
+      var lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
+      if(lPl&&rpPlanMatchesJob(lPl,agentId,jid)){return t;}
+    }
+    return null;
+  }
+  function syncFvTargetOptions(){
+    var sel=byId('fvTargetSelect');if(!sel){return;}
+    var keep=fvTargetId||'';sel.textContent='';
+    var loc=document.createElement('option');loc.value='';
+    var li=rpLocalInfo()||{};loc.textContent='This computer'+(li.computer?' ('+li.computer+')':'');sel.appendChild(loc);
+    rpTargets().forEach(function(t){
+      var info=t.live&&t.live.info,kind=info?(info.isHyperV?'Hyper-V host':'Running Windows target'):((t.live&&t.live.reachable===false)?'Not answering':'Paired target');
+      var o=document.createElement('option');o.value=t.id;o.textContent=(t.name||t.address)+' ('+t.address+') \u00b7 '+kind;
+      sel.appendChild(o);
+    });
+    if(keep&&rpTargetById(keep)){sel.value=keep;}else{fvTargetId='';sel.value='';}
+  }
+  function renderRpTargets(){
+    var list=byId('rpTargetsList'),cnt=byId('rpTargetsCount'),targets=rpTargets();
+    if(cnt){cnt.textContent=formatCount(targets.length);}
+    rpSyncRemoteTargetSelect();
+    syncFvTargetOptions();
+    if(!list){return;}
+    list.textContent='';
+    if(!targets.length){list.appendChild(el('div','vm-note','No paired target services yet. Pair one below, or use Start the receiver on it when creating a job.'));return;}
+    targets.forEach(function(t){
+      var row=el('div','rp-target-row'),main=el('div','rp-target-main'),acts=el('div','rp-target-acts');
+      var info=t.live&&t.live.info,reach=t.live&&t.live.reachable;
+      var kind=reach===false?'Not answering':(info?(info.isHyperV?'Hyper-V host':'Running Windows target'):'Paired target');
+      var chipCls='rp-chip '+(reach===false?'danger':(info&&info.isHyperV?'':'good'));
+      main.appendChild(el('strong','',t.name||t.address));
+      main.appendChild(document.createTextNode(' ('+t.address+') '));
+      main.appendChild(el('span',chipCls,kind));
+      if(reach===false&&t.live&&t.live.error){main.appendChild(el('div','vm-note xfer-error',t.live.error));}
+      else if(info){
+        var bits=[];if(info.folder){bits.push(info.folder);}if(info.volSyncRunning){bits.push('Copying drives now');}if(info.liveCutRunning){bits.push('Cutover running');}if(info.failoverCount){bits.push(vmPlural(info.failoverCount,'failover'));}
+        if(bits.length){main.appendChild(el('div','vm-note',bits.join(' \u00b7 ')));}
+      }
+      var open=el('button','secondary-button','Failover & prep');open.type='button';open.setAttribute('data-rp-target-open',t.id);
+      var rm=el('button','secondary-button','Remove');rm.type='button';rm.setAttribute('data-rp-target-remove',t.id);
+      acts.appendChild(open);acts.appendChild(rm);row.appendChild(main);row.appendChild(acts);list.appendChild(row);
+    });
+  }
+  if(byId('rpTargetsRefresh')){
+    byId('rpTargetsRefresh').addEventListener('click',function(){
+      vmSetStatus('rpTargetAddStatus','Refreshing paired targets…',false);
+      request('POST','/api/repl/targets',{action:'refresh'},function(err,data){
+        if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
+        rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);vmSetStatus('rpTargetAddStatus','',false);renderRpTargets();renderRoleChip();
+      });
+    });
+  }
+  if(byId('rpTargetAddBtn')){
+    byId('rpTargetAddBtn').addEventListener('click',function(){
+      var addr=trimText(byId('rpTargetAddAddr').value),thumb=vmThumbHex(byId('rpTargetAddThumb').value),code=trimText(byId('rpTargetAddCode').value);
+      if(!addr||!thumb||!code){vmSetStatus('rpTargetAddStatus','Enter the target receiver address, thumbprint and pairing code.',true);return;}
+      vmSetStatus('rpTargetAddStatus','Connecting to '+addr+'…',false);
+      request('POST','/api/repl/targets',{action:'add',address:addr,thumbprint:thumb,code:code},function(err,data){
+        if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
+        byId('rpTargetAddCode').value='';byId('rpTargetAddAddr').value='';byId('rpTargetAddThumb').value='';
+        rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
+        vmSetStatus('rpTargetAddStatus','Paired target added.',false);
+        renderRpTargets();renderRoleChip();
+      });
+    });
+  }
+  if(byId('rpTargetsList')){
+    byId('rpTargetsList').addEventListener('click',function(e){
+      var openBtn=e.target.closest('[data-rp-target-open]');
+      if(openBtn){var tid=openBtn.getAttribute('data-rp-target-open');fvTargetId=tid;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();showTool('failover');return;}
+      var rmBtn=e.target.closest('[data-rp-target-remove]');
+      if(rmBtn){
+        var rid=rmBtn.getAttribute('data-rp-target-remove');
+        request('POST','/api/repl/targets',{action:'remove',id:rid},function(err,data){
+          if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
+          rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
+          if(fvTargetId===rid){fvTargetId='';}
+          renderRpTargets();renderRoleChip();
+        });
+      }
+    });
+  }
   function fvChecked(){return Array.prototype.filter.call(document.querySelectorAll('[data-fv-copy]'),function(b){return b.checked;}).map(function(b){return b.getAttribute('data-fv-copy');});}
   function fvLoad(switches,quiet){
     if(!quiet){fvBusy=true;syncFv();}
-    request('GET','/api/repl/failover'+(switches?'?switches=1':''),null,function(err,data){if(!quiet){fvBusy=false;}if(err){if(!quiet){vmSetStatus('fvStatus',err,true);}syncFv();return;}
+    request('GET','/api/repl/failover'+(switches?'?switches=1':'')+fvTargetQuery(!!switches),null,function(err,data){if(!quiet){fvBusy=false;}if(err){if(!quiet){vmSetStatus('fvStatus',err,true);}syncFv();return;}
       // A background refresh that brings nothing new leaves the page alone, so the
       // panel does not jump while it is scrolled or being typed in.
       var seen=JSON.stringify(data||{});if(quiet&&seen===fvLastSeen){syncFv();return;}fvLastSeen=seen;
@@ -20380,20 +20560,60 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     byId('fvModeProd').parentNode.title=byId('fvModeProd').disabled?'Available once '+prodJob.spec.name+' is cut over, finished by hand, or its server no longer answers':'';
     Array.prototype.forEach.call(document.querySelectorAll('[data-fv-end]'),function(b){b.disabled=fvBusy;});
   }
+  function fvTargetQuery(hasOther){return fvTargetId?((hasOther?'&':'?')+'target='+encodeURIComponent(fvTargetId)):'';}
   function fvPost(body,done){
     fvBusy=true;syncFv();vmSetStatus('fvStatus',body.action==='start'?'Creating the VM. This can take a minute.':'Working.',false);
-    request('POST','/api/repl/failover',body,function(err,data){fvBusy=false;if(err){vmSetStatus('fvStatus',err,true);}else{done(data||{});}fvLoad(false);});
+    request('POST','/api/repl/failover'+fvTargetQuery(false),body,function(err,data){fvBusy=false;if(err){vmSetStatus('fvStatus',err,true);}else{done(data||{});}fvLoad(false);});
   }
   function rpWhen(text){return fmtWhen(text);}
   function rpIsFilesOnly(j){return !!(j&&j.spec&&j.spec.filesOnly&&!vmArr(j.spec.disks).length);}
+  function rpPlanMatchesJob(pl,agentId,jobId){
+    if(!pl||!agentId||!jobId){return false;}
+    if(pl.job&&pl.job===jobId){return true;}
+    if(!vmArr(pl.pairs).length||(pl.agent&&pl.job&&rpJob(pl.agent,pl.job))){return false;}
+    var a=rpAgent(agentId);if(!a){return false;}
+    var src=trimText(pl.source||'');if(!src||![a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})){return false;}
+    var jobs=vmArr(a.live&&a.live.jobs);return pl.job===jobId||jobs.length===1;
+  }
   function rpLivePlanFor(agentId,jobId){
-    var pl=vs&&vs.state&&vs.state.plan;if(!agentId||!jobId||!pl){return null;}
-    if(pl.job&&pl.job===jobId){return pl;}
-    if(!vmArr(pl.pairs).length||(pl.agent&&pl.job&&rpJob(pl.agent,pl.job))){return null;}
-    var a=rpAgent(agentId);if(!a){return null;}
-    var src=trimText(pl.source||'');if(!src||![a.name,a.address&&String(a.address).split(':')[0],a.live&&a.live.computer].some(function(n){return n&&ffSameServer(src,n);})){return null;}
-    var jobs=vmArr(a.live&&a.live.jobs);if(pl.job!==jobId&&jobs.length!==1){return null;}
-    return pl;
+    if(!agentId||!jobId){return null;}
+    var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null;
+    if(t){
+      var rSt=vs&&vs.remote&&vs.remote[t.id];
+      if(rSt&&rSt.plan&&rpPlanMatchesJob(rSt.plan,agentId,jobId)){return rSt.plan;}
+      var lPl=t.live&&t.live.info&&t.live.info.volSyncPlan;
+      if(lPl&&rpPlanMatchesJob(lPl,agentId,jobId)){return lPl;}
+      return null;
+    }
+    var targets=rpTargets();
+    for(var i=0;i<targets.length;i++){
+      var ti=targets[i],rs=vs&&vs.remote&&vs.remote[ti.id];
+      if(rs&&rs.plan&&rpPlanMatchesJob(rs.plan,agentId,jobId)){return rs.plan;}
+      var ip=ti.live&&ti.live.info&&ti.live.info.volSyncPlan;
+      if(ip&&rpPlanMatchesJob(ip,agentId,jobId)){return ip;}
+    }
+    var pl=(vs&&!vs.target&&vs.state&&vs.state.plan)||null;
+    return rpPlanMatchesJob(pl,agentId,jobId)?pl:null;
+  }
+  function rpLiveCutoverFor(agentId,jobId){
+    if(!agentId||!jobId){return null;}
+    var j=rpJob(agentId,jobId),t=j?rpTargetForJob(agentId,j):null;
+    if(t){
+      var rSt=vs&&vs.remote&&vs.remote[t.id];
+      if(rSt&&rSt.cutover&&(!rSt.cutover.job||rSt.cutover.job===jobId)){return rSt.cutover;}
+      var lc=t.live&&t.live.info&&t.live.info.liveCut;
+      if(lc&&(!lc.job||lc.job===jobId)){return lc;}
+      return null;
+    }
+    if(vs&&!vs.target&&vs.state&&vs.state.cutover&&(!vs.state.cutover.job||vs.state.cutover.job===jobId)){return vs.state.cutover;}
+    var targets=rpTargets();
+    for(var i=0;i<targets.length;i++){
+      var ti=targets[i],rs=vs&&vs.remote&&vs.remote[ti.id];
+      if(rs&&rs.cutover&&rs.cutover.job===jobId){return rs.cutover;}
+      var lci=ti.live&&ti.live.info&&ti.live.info.liveCut;
+      if(lci&&lci.job===jobId){return lci;}
+    }
+    return null;
   }
   function vsPairHasCleanCopy(p){
     return !!(p&&(rpTime(p.lastOk)||p.finalOk));
@@ -20549,7 +20769,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     request('POST',path,body,function(err,data){rpBusy=false;if(err){if(statusId){vmSetStatus(statusId,err,true);}else{notice(err,true);}}if(done){done(err,data||{});}syncRpButtons();rpRefresh();});
   }
   function rpHasFilesOnlyJob(){return rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).some(rpIsFilesOnly);});}
-  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}});}
+  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
@@ -20616,7 +20836,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers);
     if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New job asks for the server you are moving, installs its agent and opens the settings of the job.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Install the agent on this server',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
-    renderRpPush(s);renderRpAlerts();renderRpAgents();rpUnRender();
+    renderRpPush(s);renderRpAlerts();renderRpTargets();renderRpAgents();rpUnRender();renderRoleChip();
     if(rpDetail){renderRpDetails();}
     syncRpButtons();
   }
@@ -21083,15 +21303,50 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     }
   }
   var rpFolderOpen={};
+  function rpEditorTargetId(){return byId('rpTargetRemote')&&byId('rpTargetRemote').checked&&byId('rpRemoteTargetSelect')?byId('rpRemoteTargetSelect').value:'';}
+  function rpEditorTargetObj(){var id=rpEditorTargetId();return id?rpTargetById(id):null;}
+  function rpRemoteVolSyncActive(){var t=rpEditorTargetObj();if(!t){return false;}var info=t.live&&t.live.info;return !!(info?!info.isHyperV:(vs&&vs.remote&&vs.remote[t.id]&&vs.remote[t.id].plan));}
+  function rpSupportsFilesMode(){return byId('rpTargetLocal').checked||rpRemoteVolSyncActive();}
+  function rpActiveTargetName(){var t=rpEditorTargetObj();return (t&&(t.name||t.address))||'this computer';}
+  function rpSyncRemoteTargetSelect(){
+    var sel=byId('rpRemoteTargetSelect');if(!sel){return;}
+    var keep=sel.value;sel.textContent='';
+    var man=document.createElement('option');man.value='';man.textContent='Manual receiver (address + pairing code)';sel.appendChild(man);
+    rpTargets().forEach(function(t){
+      var info=t.live&&t.live.info,kind=info?(info.isHyperV?'Hyper-V host':'Running Windows target'):((t.live&&t.live.reachable===false)?'Not answering':'Paired target');
+      var o=document.createElement('option');o.value=t.id;o.textContent=(t.name||t.address)+' ('+t.address+') \u00b7 '+kind;
+      sel.appendChild(o);
+    });
+    sel.value=(keep&&rpTargetById(keep))?keep:'';
+  }
+  if(byId('rpRemoteTargetSelect')){
+    byId('rpRemoteTargetSelect').addEventListener('change',function(){
+      var tid=this.value,t=tid?rpTargetById(tid):null;
+      if(t){
+        byId('rpRecvAddress').value=t.address||'';
+        byId('rpRecvThumbprint').value=t.thumbprint||'';
+        byId('rpRecvCode').value='';
+        byId('rpRecvCode').placeholder='Stored securely on Admin console';
+        if(rpRemoteVolSyncActive()){vsLoad(t.id);}
+        renderRpJobDisks();syncRpButtons();checkRpReceiver();
+      }else{
+        byId('rpRecvCode').placeholder=rpEditing&&rpEditing.spec?'Unchanged unless you type a new code':'';
+        renderRpJobDisks();syncRpButtons();
+      }
+    });
+    byId('rpRecvThumbprint').addEventListener('input',function(){
+      var t=rpEditorTargetObj();if(t&&vmThumbHex(this.value)!==vmThumbHex(t.thumbprint)){byId('rpRemoteTargetSelect').value='';renderRpJobDisks();syncRpButtons();}
+    });
+  }
   function rpSetTarget(which){
     var local=which==='local';byId('rpTargetLocal').checked=local;byId('rpTargetRemote').checked=!local;
     byId('rpLocalBox').classList.toggle('hidden',!local);byId('rpRemoteBox').classList.toggle('hidden',local);
-    if(local){rpLocalTexts('rp');rpReceiver={folder:true,disks:[]};}else if(rpReceiver&&!vmArr(rpReceiver.disks).length&&!rpReceiver.checked){rpReceiver=null;}
+    if(local){rpLocalTexts('rp');rpReceiver={folder:true,disks:[]};}else{rpSyncRemoteTargetSelect();if(rpReceiver&&!vmArr(rpReceiver.disks).length&&!rpReceiver.checked){rpReceiver=null;}}
     if(rpEditing){renderRpJobDisks();}syncRpButtons();
   }
   function rpBrowseLocal(input,statusId){request('POST','/api/repl/local',{action:'browse'},function(err,data){if(err){vmSetStatus(statusId,err,true);return;}if(data&&data.selected){input.value=data.path;}});}
   // The job editor opens in its own window (rule 206): it never pushes the jobs list.
-  function rpEditorClosed(){rpEditing=null;byId('rpRecvCode').value='';}
+  function rpEditorClosed(){rpEditing=null;byId('rpRecvCode').value='';if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value='';}}
   function rpEditorDone(){rpEditorClosed();actShow(byId('rpEditor'),false);}
   function openRpEditor(agentId,job){
     rpSetupClose();byId('rpJobDisks').removeAttribute('data-touched');
@@ -21113,7 +21368,13 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     byId('rpServices').value=vmArr(spec.stopServices).join(', ');byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;
     byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
+    rpSyncRemoteTargetSelect();
+    var matchedTarget=null;
+    if(job&&!rpIsLocalAddress(spec.receiver&&spec.receiver.address)){matchedTarget=rpTargetByReceiver(spec.receiver);}
+    if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value=matchedTarget?matchedTarget.id:'';}
+    if(matchedTarget){byId('rpRecvCode').placeholder='Stored securely on Admin console';}
     if(job){rpSetTarget(rpIsLocalAddress(spec.receiver&&spec.receiver.address)?'local':'remote');}else{rpSetTarget(local&&(local.hyperV||local.running)?'local':'remote');}
+    if(!byId('rpTargetLocal').checked&&rpRemoteVolSyncActive()){vsLoad(rpEditorTargetId());}
     renderRpJobDisks();
     rpReadDisks();
   }
@@ -21169,26 +21430,29 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
       }else{field=document.createElement('input');field.type='text';field.spellcheck=false;field.value=want||rpDefaultTarget(name,d.id);}
       field.setAttribute('data-rp-target',d.id);field.setAttribute('aria-label','Where disk '+d.id+' goes on the receiver');
       var wrap=el('label','vm-field rp-target','Goes to');
-      if(byId('rpTargetLocal').checked){
+      if(rpSupportsFilesMode()){
+        var targetLabel=rpActiveTargetName(),tidEdit=rpEditorTargetId();
+        var pl0=rpEditorVsState()&&rpEditorVsState().plan;
         // A disk of the old server goes to this computer either as a copy it
         // can start from, or as its files into a volume that only needs room
         // for the data they use (rule 197: one job, one list).
-        var how=document.createElement('select');how.setAttribute('data-rp-how',d.id);how.setAttribute('aria-label','How disk '+d.id+' goes to this computer');
+        var how=document.createElement('select');how.setAttribute('data-rp-how',d.id);how.setAttribute('aria-label','How disk '+d.id+' goes to '+targetLabel);
         if(d.system){
           // The disk Windows starts from comes over as a copy that starts as
           // a virtual disk, or as its files swapped into this computer's own
           // Windows drive at the restart (rule 215); the application chooses
           // by what this computer has, and the person can change it.
-          var pl0=vs&&vs.state&&vs.state.plan,auto=el('option','',rpSysAutoText(pl0));auto.value='auto';how.appendChild(auto);
+          var auto=el('option','',rpSysAutoText(pl0));auto.value='auto';how.appendChild(auto);
           var sv=el('option','','A copy of the disk (VHDX) that starts as a virtual disk');sv.value='vhdx';how.appendChild(sv);
-          var sf=el('option','','Its files, swapped into this computer\'s Windows drive at the restart');sf.value='sysfiles';how.appendChild(sf);
-          var local0=rpLocalInfo();
-          how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(pl0&&pl0.systemSet?(pl0.systemMethod==='files'?'sysfiles':'vhdx'):(local0&&local0.hyperV?'vhdx':'auto'));
+          var sf=el('option','','Its files, swapped into '+(tidEdit?targetLabel+'\'s':'this computer\'s')+' Windows drive at the restart');sf.value='sysfiles';how.appendChild(sf);
+          var local0=tidEdit?(rpEditorTargetObj()&&rpEditorTargetObj().live&&rpEditorTargetObj().live.info):rpLocalInfo();
+          var isHv0=local0&&(local0.hyperV||local0.isHyperV);
+          how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(pl0&&pl0.systemSet?(pl0.systemMethod==='files'?'sysfiles':'vhdx'):(isHv0?'vhdx':'auto'));
           wrap.appendChild(how);field.classList.toggle('hidden',rpSysFiles(how.value));
           var why=el('div','vm-note rp-sys-why');why.setAttribute('data-rp-sys-why','');why.textContent=pl0&&pl0.systemWhy?pl0.systemWhy:'';wrap.appendChild(why);
         }else{
         var ov=el('option','','A copy of the disk (VHDX)');ov.value='vhdx';how.appendChild(ov);
-        var fp=rpFilesPair(d),of=el('option','',fp&&fp.dest?'Its files, copied into '+fp.dest+' of this computer':'Its files, into a volume of this computer (below)');of.value='files';how.appendChild(of);
+        var fp=rpFilesPair(d),of=el('option','',fp&&fp.dest?'Its files, copied into '+fp.dest+' of '+targetLabel:'Its files, into a volume of '+targetLabel+' (below)');of.value='files';how.appendChild(of);
         how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(asFiles?'files':'vhdx');
         wrap.appendChild(how);field.classList.toggle('hidden',how.value==='files');
         }
@@ -21211,7 +21475,12 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   // The drive plan only counts for the job being edited when it reads the
   // same server and is not bound to another job that still exists, so one
   // server's drive copies are never bound to another server's job.
-  function rpEditPlan(){var pl=vs&&vs.state&&vs.state.plan,e=rpEditing;if(!pl||!e){return null;}
+  function rpEditorVsState(){
+    var tid=rpEditorTargetId();
+    if(tid){return (vs&&vs.remote&&vs.remote[tid])||(vs&&vs.target===tid?vs.state:null)||null;}
+    return (vs&&vs.state)||null;
+  }
+  function rpEditPlan(){var st=rpEditorVsState(),pl=st&&st.plan,e=rpEditing;if(!pl||!e){return null;}
     if(pl.job&&e.id&&pl.job===e.id&&(!pl.agent||pl.agent===e.agent)){return pl;}
     if(pl.agent&&pl.job&&rpJob(pl.agent,pl.job)){return null;}
     var a=rpAgent(e.agent),src=trimText(pl.source||'');if(!a||!src){return null;}
@@ -21220,28 +21489,30 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     vmArr(d.volumes).forEach(function(x){vmArr(x.mounts).forEach(function(m){var l=String(m||'').replace(/[:\\].*$/,'').toUpperCase();if(/^[A-Z]$/.test(l)){letters[l]=1;}});});
     return vmArr(pl.pairs).filter(function(p){return !p.system&&letters[String(p.letter||'').toUpperCase()];})[0]||null;}
   function rpFilesDefault(d,spec,chosen){
-    if(d.system||!byId('rpTargetLocal').checked){return false;}
+    if(d.system||!rpSupportsFilesMode()){return false;}
     // A drive the job already copies as files keeps that, even when the
     // drive plan's binding to the job was lost (3.5.43 showed D: and E:
     // unticked as VHDX copies, 2026-12-09).
     if(spec){var pl=rpEditPlan();return !chosen.hasOwnProperty(d.id)&&(!!(pl&&pl.job&&pl.job===spec.id)||!!rpFilesPair(d));}
+    if(rpRemoteVolSyncActive()){return true;}
     var l=rpLocalInfo();return !(l&&l.hyperV);
   }
   function rpFilesWanted(){return Array.prototype.some.call(document.querySelectorAll('#rpJobDisks [data-rp-disk]:checked'),function(i){var h=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');return !!(h&&(h.value==='files'||h.value==='sysfiles'||h.value==='auto'));});}
   // The system disk's choice: "auto" follows what the application chose once
   // the old server's drives are read.
-  function rpSysFiles(v){var pl=vs&&vs.state&&vs.state.plan;return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
+  function rpSysFiles(v){var st=rpEditorVsState(),pl=st&&st.plan;return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
   function rpSysAutoText(pl){if(!pl||!pl.systemMethod){return 'Choose for me (after reading its drives below)';}return 'Choose for me: '+(pl.systemMethod==='files'?'its files, swapped in at the restart':'a copy of the disk (VHDX)');}
   // A refused choice goes back to what was set and says why under the
   // choice, never silently (James 2026-12-09: it "just reverts instantly").
   var rpSysErr='';function rpSysWhy(text){rpSysErr=text||'';var w=document.querySelector('#rpJobDisks [data-rp-sys-why]');if(w){w.textContent=rpSysErr;w.classList.toggle('error',!!rpSysErr);w.classList.toggle('migrate-inline-status',!!rpSysErr);}}
-  function rpSysPost(v){var pl=vs&&vs.state&&vs.state.plan,h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]'),sel=h&&h.parentNode;var back=function(){if(sel){sel.value=pl&&pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}};
+  function rpSysPost(v){var tid=rpEditorTargetId(),st=rpEditorVsState(),pl=st&&st.plan,h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]'),sel=h&&h.parentNode;var back=function(){if(sel){sel.value=pl&&pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}};
     if(!pl||!vmArr(pl.pairs).some(function(p){return p.system;})){if(v==='auto'){return;}back();rpSysWhy('Read the old server\'s drives first: click Read its drives below, then choose again.');var r=byId('vsRead');if(r){r.scrollIntoView({block:'nearest'});}return;}
-    rpSysWhy('');vsPost({action:'system',method:v==='sysfiles'?'files':(v==='vhdx'?'vhdx':'')},function(err){if(err){back();rpSysWhy(String(err));}});}
-  function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var pl=vs&&vs.state&&vs.state.plan,auto=h.querySelector('option[value="auto"]');auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}}
+    rpSysWhy('');vsPost({action:'system',method:v==='sysfiles'?'files':(v==='vhdx'?'vhdx':'')},function(err){if(err){back();rpSysWhy(String(err));}},tid);}
+  function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var st=rpEditorVsState(),pl=st&&st.plan,auto=h.querySelector('option[value="auto"]');auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}}
   function vsShowBlock(){
-    var on=!!rpEditing&&byId('rpTargetLocal').checked&&rpFilesWanted(),b=byId('vsBlock');
-    if(on&&b.classList.contains('hidden')){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(vs.state&&vs.state.plan&&vs.state.plan.source)||a.name||'';}vsLoad();}
+    var on=!!rpEditing&&rpSupportsFilesMode()&&rpFilesWanted(),b=byId('vsBlock'),tid=rpEditorTargetId();
+    var curPl=rpEditorVsState()&&rpEditorVsState().plan;
+    if(on&&(b.classList.contains('hidden')||vs.target!==tid)){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(curPl&&curPl.source)||a.name||'';}vsLoad(tid);}
     b.classList.toggle('hidden',!on);
   }
   // One to many and chains (rule 221): more receivers each round goes to,
@@ -21330,21 +21601,24 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
       rpFanSpec(spec);
     }catch(e){vmSetStatus('rpJobStatus',e.message,true);return;}
-    var useLocal=byId('rpTargetLocal').checked,body={agent:rpEditing.agent,action:'save',spec:spec};
+    var useLocal=byId('rpTargetLocal').checked,tid=!useLocal?rpEditorTargetId():'',body={agent:rpEditing.agent,action:'save',spec:spec};
     if(useLocal){if(!trimText(byId('rpLocalFolder').value)){vmSetStatus('rpJobStatus','Choose the destination folder on this computer.',true);return;}spec.receiver={address:'',thumbprint:'',code:'',then:spec.receiver.then};body.local=true;body.folder=trimText(byId('rpLocalFolder').value);}
-    else if(spec.receiver.code&&spec.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('rpJobStatus','Type the 20-character pairing code the receiver shows.',true);return;}
-    var files=useLocal&&rpFilesWanted();
-    var vplan=vs.state&&vs.state.plan,sysAsFiles=false,sysPending=false;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(useLocal&&how&&how.value==='files'){return;}
-      if(useLocal&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
+    else{
+      if(tid){body.target=tid;}
+      if(spec.receiver.code&&spec.receiver.code.replace(/[\s-]/g,'').length!==20){vmSetStatus('rpJobStatus','Type the 20-character pairing code the receiver shows.',true);return;}
+    }
+    var files=rpSupportsFilesMode()&&rpFilesWanted();
+    var vsSt=rpEditorVsState(),vplan=vsSt&&vsSt.plan,sysAsFiles=false,sysPending=false;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){var id=i.getAttribute('data-rp-disk'),how=byId('rpJobDisks').querySelector('[data-rp-how="'+id+'"]');if(rpSupportsFilesMode()&&how&&how.value==='files'){return;}
+      if(rpSupportsFilesMode()&&how&&(how.value==='sysfiles'||how.value==='auto')){if(!vplan||!vplan.systemMethod){sysPending=true;return;}if(rpSysFiles(how.value)){sysAsFiles=true;return;}}
       spec.disks.push({source:id,target:trimText(byId('rpJobDisks').querySelector('[data-rp-target="'+id+'"]').value),size:Number(i.getAttribute('data-rp-size'))||0,serial:i.getAttribute('data-rp-serial')||''});});
     if(sysPending){vmSetStatus('rpJobStatus','Read the old server\'s drives below first, so the application can choose how its Windows drive comes over.',true);byId('vsRead').focus();return;}
     if(sysAsFiles&&!spec.disks.length){spec.filesOnly=true;}
     if(!spec.disks.length&&!sysAsFiles){vmSetStatus('rpJobStatus',files?'Choose how the disk Windows starts from comes over: its files, or a copy of the disk.':'Choose at least one disk to replicate.',true);return;}
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
-    if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of this computer, or an empty disk to format, for each drive whose files you want.',true);return;}
+    if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of '+rpActiveTargetName()+', or an empty disk to format, for each drive whose files you want.',true);return;}
     rpPost('/api/repl/job',body,'rpJobStatus',function(err,data){if(err){return;}var agent=rpEditing.agent;
-      if(files&&data.job&&data.job.spec){vsPost({action:'bind',agent:agent,job:data.job.spec.id});}rpEditorDone();if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};rpPick=agent+'|'+data.job.spec.id;byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));
+      if(files&&data.job&&data.job.spec){vsPost({action:'bind',agent:agent,job:data.job.spec.id},null,tid);}rpEditorDone();if(data.job&&data.job.spec){rpDetail={agent:agent,id:data.job.spec.id};rpPick=agent+'|'+data.job.spec.id;byId('rpDetails').classList.remove('hidden');var job=data.job,msg=!spec.id?'Saved. The first round starts within a few seconds; it copies every disk once, then only what changes.':(job.status&&job.status.state==='paused'?'Changed. The job is still paused: choose Resume to replicate with the new settings.':(/Stopping the current round/.test((job.status&&job.status.message)||'')?'Changed. The running round is being stopped; a new round starts with the new settings and resumes where it stopped.':'Changed. The next round uses the new settings.'));
         var lost=(spec.also.length&&!vmArr(job.spec.also).length)||(spec.receiver.then&&!(job.spec.receiver&&job.spec.receiver.then));
         if(lost){vmSetStatus('rpDetailsStatus','Saved, but this server\'s agent is older and kept only the main receiver. Update its agent, then save the job again to send to the other targets.',true);}else{vmSetStatus('rpDetailsStatus',msg,false);}}});
   }
@@ -21352,8 +21626,10 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     clearTimeout(rpRecvRecheck);
     // The server being replicated checks (it is the one that sends), trying
     // the receiver's other addresses too, and the address it reached is used.
-    var input=byId('rpRecvAddress'),asked=trimText(input.value);
-    rpPost('/api/repl/agent',{action:'receiverdisks',id:rpEditing&&rpEditing.agent,address:asked,alternates:vmAlternatesOf(input),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)},'rpJobStatus',function(err,data){
+    var input=byId('rpRecvAddress'),asked=trimText(input.value),tid=rpEditorTargetId();
+    var chk={action:'receiverdisks',id:rpEditing&&rpEditing.agent,address:asked,alternates:vmAlternatesOf(input),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)};
+    if(tid){chk.target=tid;}
+    rpPost('/api/repl/agent',chk,'rpJobStatus',function(err,data){
       if(err){return;}rpReceiver={folder:!!data.folder,disks:vmArr(data.disks),checked:true};
       var moved='';
       if(data.address&&data.address.toLowerCase()!==asked.toLowerCase()&&trimText(input.value)===asked){
@@ -22692,7 +22968,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-trust]'),function(b){b.disabled=rpBusy||!!s.pushing;});
     byId('rpRunbook').disabled=rpBusy||!(s.summary&&s.summary.jobs);
     byId('rpAdd').disabled=rpBusy||!trimText(byId('rpAddAddress').value)||!trimText(byId('rpAddThumbprint').value)||!trimText(byId('rpAddKey').value);
-    byId('rpJobSave').disabled=rpBusy||!rpDisks;byId('rpDisksRefresh').disabled=rpBusy||!rpEditing;byId('rpRecvCheck').disabled=rpBusy||!trimText(byId('rpRecvAddress').value)||!trimText(byId('rpRecvThumbprint').value)||!trimText(byId('rpRecvCode').value);
+    byId('rpJobSave').disabled=rpBusy||!rpDisks;byId('rpDisksRefresh').disabled=rpBusy||!rpEditing;byId('rpRecvCheck').disabled=rpBusy||!trimText(byId('rpRecvAddress').value)||!trimText(byId('rpRecvThumbprint').value)||(!trimText(byId('rpRecvCode').value)&&!rpEditorTargetId());
     var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),a=rpDetail&&rpAgent(rpDetail.agent),alive=(a&&a.live)||{},spec=(j&&j.spec)||{},st=(j&&j.status)||{},done=st.state==='cut-over',busy=st.state==='cutting-over',typed=j&&cfmOk(byId('rpCutoverTyped'),spec.name,spec.id);
     var paused=st.state==='paused',reasons=[],hasBlock=vmArr(spec.disks).length>0,seeded=!!j&&rpSeeded(j),fs=j?rpFilesSummary(j):null,canCut=fs?seeded:(!!st.rounds||seeded);
     var hasAlerts=!!(j&&vmArr(alive.alerts).some(function(al){return !al.cleared&&al.job===spec.id;}));
@@ -22712,7 +22988,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpPause').classList.toggle('hidden',!j||done||busy);
     byId('rpClear').disabled=rpBusy||!j;byId('rpClear').classList.toggle('hidden',!hasAlerts);
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
-    var lvPl=j?rpLivePlan():null,lvCv=vs.state&&vs.state.cutover,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
+    var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lvCv.done||lvCv.running))),cutDone=done&&!resume;
     byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.'):'')));
@@ -22728,6 +23004,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function rpJobAction(action,extra){
     if(!rpDetail){return;}
     var body={agent:rpDetail.agent,id:rpDetail.id,action:action};Object.keys(extra||{}).forEach(function(k){body[k]=extra[k];});
+    if(action==='cutover'&&!body.target){var jCut=rpJob(rpDetail.agent,rpDetail.id),tCut=jCut?rpTargetForJob(rpDetail.agent,jCut):null;if(tCut){body.target=tCut.id;}}
     var inCut=action==='cutover'||action==='schedule'||action==='finish-by-hand';
     rpPost('/api/repl/job',body,'rpDetailsStatus',function(err,data){
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
@@ -22756,7 +23033,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     }else{
       syncDriveCardSelection();
     }
-    var cv=vs.state&&vs.state.cutover,mine=cv&&cv.job===pl.job,list=byId('rpLiveSteps');
+    var cv=rpLiveCutoverFor(rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id),mine=cv&&cv.job===pl.job,list=byId('rpLiveSteps');
     byId('rpLiveStepsTitle').classList.toggle('hidden',!mine);list.classList.toggle('hidden',!mine);list.textContent='';
     if(mine){vmArr(cv.steps).forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.setAttribute('data-lc-step',st.id);
       li.appendChild(el('span','vs-state '+({done:'ok',failed:'fail',running:'run'}[st.state]||''),{done:'Done',failed:'Failed',running:'Running',skipped:'Already done'}[st.state]||'Next'));
@@ -22796,7 +23073,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   // later and moves the rows below it (rule 51).
   function bwDrawSoon(id){var h=byId(id);if(h&&!h.firstChild&&!bw.missing&&bwShown(h)){bwRender(h);}}
   setInterval(function(){var any=false,hs=document.querySelectorAll('.bw-host');for(var i=0;i<hs.length;i++){if(bwShown(hs[i])){any=true;}}if(any&&!document.hidden&&Date.now()-bw.poll>=2000){bw.poll=Date.now();bwLoad();}},500);
-  function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
+  function rpOpenJob(id){var parts=id.split('|');rpDetail={agent:parts[0],id:parts[1]};rpPick=id;var jOpen=rpJob(rpDetail.agent,rpDetail.id),tOpen=jOpen?rpTargetForJob(rpDetail.agent,jOpen):null;if(tOpen&&(!(vs.remote&&vs.remote[tOpen.id])||(tOpen.live&&tOpen.live.info&&(tOpen.live.info.volSyncPlan||tOpen.live.info.liveCut)))){vsLoad(tOpen.id);}byId('rpDetails').classList.remove('hidden');byId('rpLog').classList.add('hidden');cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpDetailsStatus','',false);rpPaneRender();renderRpDetails();syncRpButtons();}
   function onRpAgentClick(e){
     var b=e.target.closest('button,a,input,select,textarea,summary,label');
     if(!b){return;}
@@ -23213,7 +23490,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     actShow(byId('rvDialog'),false);
   });
   byId('rpReverse').addEventListener('click',function(){if(rpDetail){rvOpen(rpDetail.agent,rpDetail.id);}});
-  function bhLoad(){request('GET','/api/repl/boothere',null,function(err,data){if(err){vmSetStatus('bhStatus',err,true);return;}bh.state=data||{};bhRender();});}
+  function bhLoad(){request('GET','/api/repl/boothere'+fvTargetQuery(false),null,function(err,data){if(err){vmSetStatus('bhStatus',err,true);return;}bh.state=data||{};bhRender();});}
   // bhServers groups the copies by round: a round's copies are one server's disks.
   function bhServers(copies){var by={},out=[];copies.forEach(function(c){var k=c.round?'r:'+c.round:'n:'+c.name;if(!by[k]){by[k]=[];out.push(by[k]);}by[k].push(c);});return out;}
   function bhSelectServer(sel,servers,name){var n=String(name||'').toLowerCase();servers.forEach(function(g){if(g.some(function(c){return c.name.toLowerCase()===n;})){sel.value=g[0].name;}});}
@@ -23392,23 +23669,23 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     byId('bhPermCleanup').disabled=running||!st.administrator||!permBooted;
     bhPermRender();
   }
-  byId('bhCheck').addEventListener('click',function(){vmSetStatus('bhStatus','',false);var st=bh.state||{},c=byId('bhCopy').value;request('POST','/api/repl/boothere',(st.runningFromVhd&&!c)?{action:'check-permanent'}:{action:'check',copy:c},function(err){if(err){vmSetStatus('bhStatus',err,true);}bhLoad();});});
-  byId('bhPrepare').addEventListener('click',function(){var st=bh.state||{},c=byId('bhCopy').value;
+  byId('bhCheck').addEventListener('click',function(){vmSetStatus('bhStatus','',false);var st=bh.state||{},c=byId('bhCopy').value;request('POST','/api/repl/boothere'+fvTargetQuery(false),(st.runningFromVhd&&!c)?{action:'check-permanent'}:{action:'check',copy:c},function(err){if(err){vmSetStatus('bhStatus',err,true);}bhLoad();});});
+  byId('bhPrepare').addEventListener('click',function(){var st=bh.state||{},c=byId('bhCopy').value,comp=st.computer||'this computer';
     var n=bhDiskCount(c);
-    openMigrateDialog({title:'Prepare '+st.computer+' to start as the moved server',paragraphs:[(n>1?'The server has '+n+' disk copies. The one holding Windows is started from; the others stay on this computer and are attached at every start with their own drive letters, and services that use them are started then. ':'')+'The copy '+c+' gets this computer\'s drivers and a one-time fix-up that puts the old server\'s IP settings on this computer\'s network adapter. A boot entry for the copy is added for the next start only; this computer\'s own Windows stays the default until the copy has started once.','Replication into this copy stops now. Cut the job over in Replicate servers first, so the copy holds the old server\'s last state and the old server is shut down.'],understand:'I understand the old server is shut down and '+st.computer+' will start as it',path:'/api/repl/boothere',field:'confirm',body:{action:'prepare',copy:c,sourceDown:true},expected:st.computer,label:'Type this computer\'s name',button:'Prepare',after:function(){bhLoad();}});});
-  byId('bhRestart').addEventListener('click',function(){var st=bh.state||{},permRec=(st.permanent||{}).record||null,permReady=!!(permRec&&permRec.state==='prepared'&&!permRec.removed);
-    openMigrateDialog({title:'Restart '+st.computer+(permReady?' to finish making it permanent':' into the moved server'),paragraphs:[permReady?'This computer restarts in 30 seconds into Windows Recovery to copy the running Windows volume onto its physical volume, then starts from it. The virtual disk fallback stays in the boot menu until the physical start succeeds.':'This computer restarts in 30 seconds and starts from the copy. The first start installs devices and can restart once more. If the copy does not start, the next start goes back to this computer\'s own Windows.'],understand:'I understand '+st.computer+' restarts now',path:'/api/repl/boothere',field:'confirm',body:{action:'restart'},expected:st.computer,label:'Type this computer\'s name',button:'Restart',after:function(){vmSetStatus('bhStatus','Restarting in 30 seconds.',false);}});});
+    openMigrateDialog({title:'Prepare '+comp+' to start as the moved server',paragraphs:[(n>1?'The server has '+n+' disk copies. The one holding Windows is started from; the others stay on '+comp+' and are attached at every start with their own drive letters, and services that use them are started then. ':'')+'The copy '+c+' gets '+comp+'\'s drivers and a one-time fix-up that puts the old server\'s IP settings on '+comp+'\'s network adapter. A boot entry for the copy is added for the next start only; '+comp+'\'s own Windows stays the default until the copy has started once.','Replication into this copy stops now. Cut the job over in Replicate servers first, so the copy holds the old server\'s last state and the old server is shut down.'],understand:'I understand the old server is shut down and '+comp+' will start as it',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'prepare',copy:c,sourceDown:true},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Prepare',after:function(){bhLoad();}});});
+  byId('bhRestart').addEventListener('click',function(){var st=bh.state||{},permRec=(st.permanent||{}).record||null,permReady=!!(permRec&&permRec.state==='prepared'&&!permRec.removed),comp=st.computer||'this computer';
+    openMigrateDialog({title:'Restart '+comp+(permReady?' to finish making it permanent':' into the moved server'),paragraphs:[permReady?comp+' restarts in 30 seconds into Windows Recovery to copy the running Windows volume onto its physical volume, then starts from it. The virtual disk fallback stays in the boot menu until the physical start succeeds.':comp+' restarts in 30 seconds and starts from the copy. The first start installs devices and can restart once more. If the copy does not start, the next start goes back to '+comp+'\'s own Windows.'],understand:'I understand '+comp+' restarts now',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'restart'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Restart',after:function(){vmSetStatus('bhStatus','Restarting in 30 seconds.',false);}});});
   byId('bhUndo').addEventListener('click',function(){var st=bh.state||{},rec=st.record||{};
-    openMigrateDialog({title:'Remove the boot entry for '+rec.copy,paragraphs:['Only the boot entry this application added is removed. The copy keeps the drivers and fix-up, and replication into it starts again on its next round.'],understand:'I understand the boot entry for the copy is removed',path:'/api/repl/boothere',field:'confirm',body:{action:'undo'},expected:rec.copy,label:'Type the copy\'s name',button:'Remove',after:function(){bhLoad();}});});
+    openMigrateDialog({title:'Remove the boot entry for '+rec.copy,paragraphs:['Only the boot entry this application added is removed. The copy keeps the drivers and fix-up, and replication into it starts again on its next round.'],understand:'I understand the boot entry for the copy is removed',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'undo'},expected:rec.copy,label:'Type the copy\'s name',button:'Remove',after:function(){bhLoad();}});});
   byId('bhPermOpen').addEventListener('click',function(){
     var st=bh.state||{},perm=st.permanent||{};
     vmSetStatus('bhPermStatus','',false);cfmClear(byId('bhPermConfirm'));byId('bhPermDisksConfirm').value='';bh.permDisks={};
     actShow(byId('bhPermDialog'),true);
-    if(!perm.check){request('POST','/api/repl/boothere',{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});}
+    if(!perm.check){request('POST','/api/repl/boothere'+fvTargetQuery(false),{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});}
     else{bhPermRender();}
   });
   ['bhPermClose','bhPermCancel'].forEach(function(id){byId(id).addEventListener('click',function(){actShow(byId('bhPermDialog'),false);});});
-  byId('bhPermRecheck').addEventListener('click',function(){vmSetStatus('bhPermStatus','',false);request('POST','/api/repl/boothere',{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});});
+  byId('bhPermRecheck').addEventListener('click',function(){vmSetStatus('bhPermStatus','',false);request('POST','/api/repl/boothere'+fvTargetQuery(false),{action:'check-permanent'},function(err){if(err){vmSetStatus('bhPermStatus',err,true);}bhLoad();});});
   byId('bhPermConfirm').addEventListener('input',bhPermSyncConfirm);
   byId('bhPermDisksConfirm').addEventListener('input',bhPermSyncConfirm);
   byId('bhPermStart').addEventListener('click',function(){
@@ -23418,20 +23695,26 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     if(sel.dataCount>0){text.push('Empty physical disk(s) '+sel.nums.join(', ')+' will be initialized, formatted NTFS, and given the data virtual disks\' files and drive letters right now (existing data virtual disk files stay untouched).');}
     cfmAsk({title:'Prepare '+st.computer+' to make it permanent?',text:text,button:'Prepare permanent move'},function(){
       vmSetStatus('bhPermStatus','',false);byId('bhPermStart').disabled=true;
-      request('POST','/api/repl/boothere',{action:'prepare-permanent',confirm:cfmVal(byId('bhPermConfirm'),st.computer),mappings:sel.mappings,confirmDisks:sel.nums},function(err){
+      request('POST','/api/repl/boothere'+fvTargetQuery(false),{action:'prepare-permanent',confirm:cfmVal(byId('bhPermConfirm'),st.computer),mappings:sel.mappings,confirmDisks:sel.nums},function(err){
         if(err){vmSetStatus('bhPermStatus',err,true);bhPermSyncConfirm();return;}
         actShow(byId('bhPermDialog'),false);bhLoad();
       });
     });
   });
   byId('bhPermUndo').addEventListener('click',function(){var st=bh.state||{};
-    openMigrateDialog({title:'Undo permanent move preparation',paragraphs:['Removes the temporary Windows Recovery boot entry and reattaches any detached data virtual disks with their startup script. Your physical data disks are not erased and your virtual disk files stay intact.'],understand:'I understand the temporary permanent-move settings are removed and data virtual disks are reattached',path:'/api/repl/boothere',field:'confirm',body:{action:'undo-permanent'},expected:st.computer,label:'Type this computer\'s name',button:'Undo permanent move',after:function(){bhLoad();}});});
+    openMigrateDialog({title:'Undo permanent move preparation',paragraphs:['Removes the temporary Windows Recovery boot entry and reattaches any detached data virtual disks with their startup script. Your physical data disks are not erased and your virtual disk files stay intact.'],understand:'I understand the temporary permanent-move settings are removed and data virtual disks are reattached',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'undo-permanent'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Undo permanent move',after:function(){bhLoad();}});});
   byId('bhPermCleanup').addEventListener('click',function(){var st=bh.state||{},files=vmArr(st.oldFiles);
-    openMigrateDialog({title:'Remove old virtual disk copies',paragraphs:['This computer now runs from its physical volume. Removes only the recorded virtual disk fallback boot entry and deletes only these recorded .vhdx files:'],list:files,understand:'I understand the old virtual disk copies and fallback boot entry are deleted now',path:'/api/repl/boothere',field:'confirm',body:{action:'cleanup-permanent'},expected:st.computer,label:'Type this computer\'s name',button:'Remove old copies',after:function(){bhLoad();}});});
+    openMigrateDialog({title:'Remove old virtual disk copies',paragraphs:['This computer now runs from its physical volume. Removes only the recorded virtual disk fallback boot entry and deletes only these recorded .vhdx files:'],list:files,understand:'I understand the old virtual disk copies and fallback boot entry are deleted now',path:'/api/repl/boothere'+fvTargetQuery(false),field:'confirm',body:{action:'cleanup-permanent'},expected:st.computer,label:fvTargetId?'Type the target computer\'s name':'Type this computer\'s name',button:'Remove old copies',after:function(){bhLoad();}});});
   setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   // The old server's other drives (rule 195): copied as files into volumes of
   // this computer that need room only for the data they use.
-  var vs={state:null,poll:0,sign:null};
+  var vs={state:null,poll:0,sign:null,remote:{},target:''};
+  function vsCurrentTargetId(){
+    if(rpEditing){return byId('rpTargetRemote').checked?rpEditorTargetId():'';}
+    if(rpDetail){var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;if(t){return t.id;}}
+    return vs.target||'';
+  }
+  function vsUrl(tid,query){var p='/api/repl/volsync',qs=[];if(query){qs.push(query);}if(tid){qs.push('target='+encodeURIComponent(tid));}return qs.length?(p+'?'+qs.join('&')):p;}
   (function(){var box=byId('vsSignIn'),f=el('div','rp-two hidden');f.id='vsAccountFields';
     var u=el('label','vm-field','Account'),ui=document.createElement('input');ui.id='vsUser';ui.type='text';ui.autocomplete='off';ui.spellcheck=false;ui.placeholder='DOMAIN\\admin';u.appendChild(ui);
     var p=el('label','vm-field','Password'),pi=document.createElement('input');pi.id='vsPassword';pi.type='password';pi.autocomplete='off';p.appendChild(pi);f.appendChild(u);f.appendChild(p);
@@ -23439,11 +23722,11 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(){request('GET','/api/repl/volsync?dests=1',null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}vs.state=data||{};vsRender();if(rpState&&(rpHasFilesOnlyJob()||(vs.state&&vs.state.plan))){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan))){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
   // asDisksShown: All jobs and servers' pane shows a job's drives, so the
   // drive copies' state follows there too.
   function asDisksShown(){var x=document.querySelector('[data-as-disks]');return !!x&&!!x.offsetParent;}
-  function vsPost(body,after){var sid=vsStatusId();if(body.action!=='bind'&&body.action!=='options'){vmSetStatus(sid,'',false);}request('POST','/api/repl/volsync',body,function(err,data){if(err){vmSetStatus(sid,err,true);}byId('vsPassword').value='';if(after){after(err,data);}vsLoad();});}
+  function vsPost(body,after,targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId(),sid=vsStatusId();if(body.action!=='bind'&&body.action!=='options'){vmSetStatus(sid,'',false);}request('POST',vsUrl(tid,''),body,function(err,data){if(err){vmSetStatus(sid,err,true);}byId('vsPassword').value='';if(after){after(err,data);}vsLoad(tid);});}
   // vsFailedFold lists the files a drive copy could not copy, each with why.
   function vsFailedFold(p){
     var list=vmArr(p.failedFiles);if(!list.length){return null;}
@@ -23539,7 +23822,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var st=vs.state||{},plan=st.plan||null,running=!!st.running,body=byId('vsBody');
     if(plan&&!byId('vsSource').value&&document.activeElement!==byId('vsSource')){byId('vsSource').value=plan.source||'';}
     var dests=vmArr(st.dests),disks=vmArr(st.blankDisks),pairs=plan?vmArr(plan.pairs):[];
-    var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy]);rpSysSync();
+    var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
+    var sig=JSON.stringify([pairs,dests,disks,running,plan&&plan.systemMethod,plan&&plan.systemWhy,tid]);rpSysSync();
     if(body.getAttribute('data-sig')!==sig){body.setAttribute('data-sig',sig);body.textContent='';
       if(!pairs.length){var tr=document.createElement('tr'),td=el('td','vm-note',plan?'The old server has no other drives with data.':'Read the old server\'s drives first.');td.colSpan=5;tr.appendChild(td);body.appendChild(tr);}
       pairs.forEach(function(p){
@@ -23575,22 +23859,22 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var why='';
     if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
-    else if(plan&&!ready){why='Pick a volume of this computer, or an empty disk to format, for each drive you want.';}
+    else if(plan&&!ready){why='Pick a volume of '+tName+', or an empty disk to format, for each drive you want.';}
     else if(plan&&pairs.some(function(p){return p.dest&&!p.finalOk;})){why='The job\'s Cut over makes the last copy of every drive for you, after it stops the old server\'s services.';}
     byId('vsWhy').textContent=why;
   }
   byId('vsRead').addEventListener('click',function(){var a=vsAccount(),src=trimText(byId('vsSource').value);if(!src){vmSetStatus(vsStatusId(),'Type the old server\'s name.',true);return;}vmSetStatus(vsStatusId(),'Reading '+src+'…',false);byId('vsRead').disabled=true;vsPost({action:'read',source:src,agent:rpEditing?rpEditing.agent:'',user:a.user,password:a.password});});
-  byId('vsBody').addEventListener('change',function(e){var sel=e.target.closest('[data-vs-dest]');if(!sel){return;}var letter=sel.getAttribute('data-vs-dest'),v=sel.value;
+  byId('vsBody').addEventListener('change',function(e){var sel=e.target.closest('[data-vs-dest]');if(!sel){return;}var letter=sel.getAttribute('data-vs-dest'),v=sel.value,tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
     if(v.indexOf('disk:')===0){var n=Number(v.slice(5)),p=vmArr(vs.state.plan.pairs).filter(function(x){return x.letter===letter;})[0]||{};sel.value=p.dest||'';
-      openMigrateDialog({title:'Format disk '+n+' for '+letter+':',paragraphs:['Disk '+n+' of this computer is empty. It is set up as one NTFS volume with the label '+(p.label||'(none)')+' and the same cluster size as '+letter+': on the old server, then the old drive\'s files are copied onto it. Nothing else on this computer changes.'],understand:'I understand disk '+n+' is formatted',path:'/api/repl/volsync',field:'confirm',body:{action:'create',letter:letter,disk:n},expected:'Disk '+n,label:'Type Disk '+n,button:'Format',after:function(){vsLoad();}});return;}
+      openMigrateDialog({title:'Format disk '+n+' for '+letter+':',paragraphs:['Disk '+n+' of '+tName+' is empty. It is set up as one NTFS volume with the label '+(p.label||'(none)')+' and the same cluster size as '+letter+': on the old server, then the old drive\'s files are copied onto it. Nothing else on '+tName+' changes.'],understand:'I understand disk '+n+' is formatted',path:vsUrl(tid,''),field:'confirm',body:{action:'create',letter:letter,disk:n},expected:'Disk '+n,label:'Type Disk '+n,button:'Format',after:function(){vsLoad(tid);}});return;}
     var opt=sel.options[sel.selectedIndex];
     if(opt&&opt.getAttribute('data-vs-seed')){var cur=vmArr(vs.state.plan.pairs).filter(function(x){return x.letter===letter;})[0]||{};sel.value=cur.dest||'';vsSeedAsk(letter,v);return;}
     vsPost({action:'set',letter:letter,dest:v});});
   // Rule 222: a volume that already holds files is taken for a drive only as
   // that drive's restored copy; a list-only compare then says what travels.
   function vsCopiedBefore(p){return !!(p.lastPass&&String(p.lastPass).indexOf('0001-')!==0)||Number(p.bytes)>0;}
-  function vsSeedAsk(letter,dest){var src=(vs.state.plan||{}).source||'the old server';
-    openMigrateDialog({title:'Start '+letter+': from a restored copy on '+dest,paragraphs:[dest+' already holds files. Use it when they are a copy of '+letter+': on '+src+' (a backup restored there, or a disk shipped by hand). The application first lists, without changing anything, how much is already there and how much still needs to be sent.','Each copy then sends only files that are missing or changed. Like every copy of a drive, it mirrors '+letter+': exactly: files on '+dest+' that '+letter+': does not have are removed. Nothing is removed until the first copy runs, and the compare names how many.'],understand:'I understand '+dest+' becomes the copy of '+letter+': and files '+letter+': does not have are removed from it',path:'/api/repl/volsync',field:'confirm',body:{action:'set',letter:letter,dest:dest,restored:true},expected:letter+':',label:'Type '+letter+':',button:'Use this volume',after:function(){vsPost({action:'compare',letter:letter});}});}
+  function vsSeedAsk(letter,dest){var tid=vsCurrentTargetId(),src=(vs.state.plan||{}).source||'the old server';
+    openMigrateDialog({title:'Start '+letter+': from a restored copy on '+dest,paragraphs:[dest+' already holds files. Use it when they are a copy of '+letter+': on '+src+' (a backup restored there, or a disk shipped by hand). The application first lists, without changing anything, how much is already there and how much still needs to be sent.','Each copy then sends only files that are missing or changed. Like every copy of a drive, it mirrors '+letter+': exactly: files on '+dest+' that '+letter+': does not have are removed. Nothing is removed until the first copy runs, and the compare names how many.'],understand:'I understand '+dest+' becomes the copy of '+letter+': and files '+letter+': does not have are removed from it',path:vsUrl(tid,''),field:'confirm',body:{action:'set',letter:letter,dest:dest,restored:true},expected:letter+':',label:'Type '+letter+':',button:'Use this volume',after:function(){vsPost({action:'compare',letter:letter},null,tid);}});}
   function vsSeedInto(box,p,running){var c=p.compare||null,line=el('div','vs-seed');line.setAttribute('data-vs-seedline',p.letter);
     var text;if(!c){text='Restored copy on '+p.dest+'; not compared yet.';}
     else if(c.running){text='Comparing '+p.letter+': with the restored copy…';}
@@ -23601,14 +23885,15 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     else if(!vsCopiedBefore(p)){var b=el('button','vm-secondary',c?'Compare again':'Compare with the restored copy');b.type='button';b.setAttribute('data-vs-compare',p.letter);b.disabled=running;line.appendChild(b);}
     box.appendChild(line);}
   ['vsBody','rpLiveDrives'].forEach(function(id){byId(id).addEventListener('click',function(e){var b=e.target.closest('[data-vs-compare]');if(!b){return;}b.disabled=true;vsPost({action:'compare',letter:b.getAttribute('data-vs-compare')});});});
-  byId('vsFinal').addEventListener('click',function(){var pl=(vs.state||{}).plan||{},a=vsAccount();
-    openMigrateDialog({title:'Final copy from '+pl.source,paragraphs:['Stop the applications and file shares on '+pl.source+' first, so nothing changes while this copy runs. The copy tries locked files again. The job\'s Cut over makes this copy itself; use this only to see how long the last copy takes.'],understand:'I understand '+pl.source+'\'s applications are stopped',path:'/api/repl/volsync',field:'confirm',body:{action:'final',password:a.password},expected:pl.source,label:'Type the old server\'s name',button:'Copy',after:function(){vsLoad();}});});
+  byId('vsFinal').addEventListener('click',function(){var tid=vsCurrentTargetId(),pl=(vs.state||{}).plan||{},a=vsAccount();
+    openMigrateDialog({title:'Final copy from '+pl.source,paragraphs:['Stop the applications and file shares on '+pl.source+' first, so nothing changes while this copy runs. The copy tries locked files again. The job\'s Cut over makes this copy itself; use this only to see how long the last copy takes.'],understand:'I understand '+pl.source+'\'s applications are stopped',path:vsUrl(tid,''),field:'confirm',body:{action:'final',password:a.password},expected:pl.source,label:'Type the old server\'s name',button:'Copy',after:function(){vsLoad(tid);}});});
   byId('vsStop').addEventListener('click',function(){vsPost({action:'stop'});});
   byId('vsEvery').addEventListener('change',function(){vsPost({action:'every',every:Number(byId('vsEvery').value)});});
-  byId('vsForget').addEventListener('click',function(){var pl=(vs.state||{}).plan||{};
-    openMigrateDialog({title:'Forget '+pl.source,paragraphs:['The list of drives and where they go is forgotten. Files already copied stay on this computer\'s volumes.'],understand:'I understand the plan for '+pl.source+' is forgotten',path:'/api/repl/volsync',field:'confirm',body:{action:'forget'},expected:pl.source,label:'Type the old server\'s name',button:'Forget',after:function(){byId('vsSource').value='';vsLoad();}});});
-  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)));if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);
-  byId('fvRefresh').addEventListener('click',function(){vmSetStatus('fvStatus','',false);fvLoad(true);});
+  byId('vsForget').addEventListener('click',function(){var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer',pl=(vs.state||{}).plan||{};
+    openMigrateDialog({title:'Forget '+pl.source,paragraphs:['The list of drives and where they go is forgotten. Files already copied stay on '+tName+'\'s volumes.'],understand:'I understand the plan for '+pl.source+' is forgotten',path:vsUrl(tid,''),field:'confirm',body:{action:'forget'},expected:pl.source,label:'Type the old server\'s name',button:'Forget',after:function(){byId('vsSource').value='';vsLoad(tid);}});});
+  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)))||rpTargets().some(function(t){var li=t.live&&t.live.info;return li&&(li.volSyncRunning||li.liveCutRunning);});if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);
+  byId('fvRefresh').addEventListener('click',function(){vmSetStatus('fvStatus','',false);fvLoad(true);bhLoad();});
+  if(byId('fvTargetSelect')){byId('fvTargetSelect').addEventListener('change',function(){fvTargetId=this.value;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;vmSetStatus('fvStatus','',false);vmSetStatus('bhStatus','',false);syncFvTargetOptions();fvLoad(true);bhLoad();});}
   byId('fvCopies').addEventListener('change',function(e){
     var b=e.target.closest('[data-fv-copy]');if(!b){return;}
     fvTouched=true;fvChosenChanged();
@@ -23646,7 +23931,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var b=e.target.closest('[data-fv-end]');if(!b||b.disabled){return;}
     var id=b.getAttribute('data-fv-end'),vmName=b.getAttribute('data-fv-vm'),ending=b.textContent.indexOf('End test')===0;
     // Rule 153: the confirmation opens in its own window, never beside the row.
-    openMigrateDialog({title:ending?'End the test of '+vmName:'Release the copies of '+vmName,paragraphs:[ending?'The test VM '+vmName+' and its test disks are removed. Replication catches up on its next round.':'The copies are released and replication can write into them again. The production VM is not changed.'],understand:b.getAttribute('data-fv-what'),path:'/api/repl/failover',field:'confirm',body:{action:'end',id:id},expected:vmName,label:'Type the VM\'s name',button:ending?'End test':'Release the copies',after:function(){fvLastEnded=ending?vmName:null;vmSetStatus('fvStatus',vmName+(ending?': the test VM and its test disks were removed. Replication catches up on its next round.':': the copies are released.'),false);fvLoad(false);}});
+    openMigrateDialog({title:ending?'End the test of '+vmName:'Release the copies of '+vmName,paragraphs:[ending?'The test VM '+vmName+' and its test disks are removed. Replication catches up on its next round.':'The copies are released and replication can write into them again. The production VM is not changed.'],understand:b.getAttribute('data-fv-what'),path:'/api/repl/failover'+fvTargetQuery(false),field:'confirm',body:{action:'end',id:id},expected:vmName,label:'Type the VM\'s name',button:ending?'End test':'Release the copies',after:function(){fvLastEnded=ending?vmName:null;vmSetStatus('fvStatus',vmName+(ending?': the test VM and its test disks were removed. Replication catches up on its next round.':': the copies are released.'),false);fvLoad(false);}});
   });
   byId('rpRunbook').addEventListener('click',function(){rpPost('/api/repl/runbook',{},'rpRunbookStatus',function(err){if(!err){vmSetStatus('rpRunbookStatus','Wrote the runbook.',false);byId('rpRunbookOpen').classList.remove('hidden');byId('rpRunbookDocx').classList.remove('hidden');byId('rpRunbookPdf').classList.remove('hidden');openKind('replrunbook');}});});
   byId('rpRunbookOpen').addEventListener('click',function(){openKind('replrunbook');});
@@ -23672,14 +23957,15 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   function rpLivePlan(){
     if(!rpDetail){return null;}
     var pl=rpLivePlanFor(rpDetail.agent,rpDetail.id);if(!pl){return null;}
-    if(pl.job!==rpDetail.id){var k=rpDetail.agent+'|'+rpDetail.id;if(!rpRebound[k]){rpRebound[k]=true;vsPost({action:'bind',agent:rpDetail.agent,job:rpDetail.id});}}
+    if(pl.job!==rpDetail.id){var k=rpDetail.agent+'|'+rpDetail.id;if(!rpRebound[k]){rpRebound[k]=true;var j=rpJob(rpDetail.agent,rpDetail.id),tgt=j?rpTargetForJob(rpDetail.agent,j):null;vsPost({action:'bind',agent:rpDetail.agent,job:rpDetail.id},null,tgt?tgt.id:'');}}
     return pl;
   }
   function rpCutLiveSync(){
     var pl=rpLivePlan(),box=byId('rpCutLive');box.classList.toggle('hidden',!pl);byId('rpSchedule').classList.toggle('hidden',!!pl);
     if(!pl){return;}
     var n=vmArr(pl.pairs).filter(function(p){return p.dest;}).length;
-    byId('rpCutLiveText').textContent='Cut over runs every step in order and says which one runs now: the system disk\'s last verified round, the last copy of '+vmPlural(n,'drive')+' as files, the old server shut down, this computer prepared to start as '+pl.source+' (its drivers, the old IP settings and drive letters), then the restart if you tick it. A step already done is skipped, so Cut over again carries on after a failure.';
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),tgt=j?rpTargetForJob(rpDetail.agent,j):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer';
+    byId('rpCutLiveText').textContent='Cut over runs every step in order and says which one runs now: the system disk\'s last verified round, the last copy of '+vmPlural(n,'drive')+' as files, the old server shut down, '+tName+' prepared to start as '+pl.source+' (its drivers, the old IP settings and drive letters), then the restart if you tick it. A step already done is skipped, so Cut over again carries on after a failure.';
     byId('rpCutSelfBox').classList.toggle('hidden',byId('rpCutShutdown').checked);
   }
   byId('rpCutShutdown').addEventListener('change',rpCutLiveSync);
@@ -23744,11 +24030,13 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   byId('rdOpen').addEventListener('click',function(){if(!rpEditing){return;}rdState={busy:false,err:'',result:null,at:''};rdDraw();actShow(byId('rdDialog'),true);var run=byId('rdPanelRun');if(run){run.click();}});
   byId('rdClose').addEventListener('click',function(){actShow(byId('rdDialog'),false);});byId('rdDone').addEventListener('click',function(){actShow(byId('rdDialog'),false);});
   byId('rpCutClose').addEventListener('click',function(){actShow(byId('rpCutForm'),false);});byId('rpCutCancel').addEventListener('click',function(){actShow(byId('rpCutForm'),false);});
-  byId('rpCutover').addEventListener('click',function(){var n=rpJobName(),pl=rpLivePlan();
+  byId('rpCutover').addEventListener('click',function(){var n=rpJobName(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),tgt=rpDetail&&j?rpTargetForJob(rpDetail.agent,j):null,tid=tgt?tgt.id:'',tName=(tgt&&(tgt.name||tgt.address))||'this computer',pl=rpLivePlan();
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked;
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Tick that you will shut '+pl.source+' down yourself, or let the cutover shut it down: two servers must never use the same IP address.',true);return;}
-      cfmAsk({title:'Cut over '+n,text:['The old server\'s listed services stop, its system disk and every drive get a last copy'+(down?', it shuts down':'')+', and this computer is prepared to start as '+pl.source+(restart?', then restarts into it.':'. Restart when you are ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',{typed:rpTyped()});}});});return;}
-    cfmAsk({title:'Cut over '+n,text:['The listed services on the server are stopped, a last verified round is sent and, if the job is set to, the server shuts down. If anything fails the services start again and replication carries on.'],button:'Cut over now'},function(){rpJobAction('cutover',{typed:rpTyped()});});});
+      var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
+      cfmAsk({title:'Cut over '+n,text:['The old server\'s listed services stop, its system disk and every drive get a last copy'+(down?', it shuts down':'')+', and '+tName+' is prepared to start as '+pl.source+(restart?', then restarts into it.':'. Restart when you are ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
+    var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
+    cfmAsk({title:'Cut over '+n,text:['The listed services on the server are stopped, a last verified round is sent and, if the job is set to, the server shuts down. If anything fails the services start again and replication carries on.'],button:'Cut over now'},function(){rpJobAction('cutover',cutExtra);});});
   byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();cfmAsk({title:'Schedule the cutover of '+n,text:['At '+fmtWhen(d)+' the listed services are stopped, a last verified round is sent and, if the job is set to, the server shuts down.'],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
   byId('rpUnschedule').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),running=!!(j&&j.status&&j.status.state==='cutting-over');rpCancelRunning=running;rpJobAction('cancel-cutover');});
   byId('rpReceiverLog').addEventListener('click',function(){request('POST','/api/open',{kind:'receiverlog'},function(err){vmSetStatus('rpDetailsStatus',err?('The receiver log could not be opened: '+err+' It is written only on the computer that receives the copies, once its receiver has started.'):'The receiver log opened.',!!err);});});
@@ -25207,6 +25495,7 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var kind=c.getAttribute('data-role-kind')||'';
     c.classList.toggle('is-send',kind==='send');
     c.classList.toggle('is-both',kind==='both');
+    c.classList.toggle('is-console',kind==='console');
   }
 
 

@@ -64,6 +64,7 @@ type restoreStateResponse struct {
 	// server, live"); Target names the server it restores onto.
 	Live   bool   `json:"live"`
 	Target string `json:"target"`
+	Remote bool   `json:"remote,omitempty"`
 }
 
 type restoreRuntime struct {
@@ -136,6 +137,7 @@ func (a *application) restoreSnapshotLocked() restoreStateResponse {
 		HasPassphrase:   a.restore.passphrase != "",
 		Live:            a.serverMove.packagePath != "" && strings.EqualFold(a.restore.packagePath, a.serverMove.packagePath),
 		Target:          restoreTargetName(a.restore.remote, a.computerName),
+		Remote:          a.restore.remote != nil,
 		CancelRequested: a.restore.cancelAsked && a.restore.status == "running",
 		StartedAtUnixMs: toMillis(a.restore.startedAt),
 		EndedAtUnixMs:   toMillis(a.restore.endedAt),
@@ -344,12 +346,16 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 		Passphrase string         `json:"passphrase"`
 		Changes    restoreChanges `json:"changes"`
 		// Live: check the live move's copy again (a changed mapping).
-		Live bool `json:"live"`
+		Live           bool   `json:"live"`
+		TargetServer   string `json:"targetServer"`
+		TargetUser     string `json:"targetUser"`
+		TargetPassword string `json:"targetPassword"`
 	}
 	if err := json.NewDecoder(io.LimitReader(request.Body, restoreSecretsRequestLimit)).Decode(&input); err != nil {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The restore request was invalid."})
 		return
 	}
+	defer func() { input.TargetPassword = "" }()
 	if input.Live {
 		input.Passphrase = ""
 		if err := a.startServerMoveScan(input.Changes); err != nil {
@@ -364,6 +370,18 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 	if err != nil {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
+	}
+	targetServer := strings.TrimSpace(input.TargetServer)
+	targetUser := strings.TrimSpace(input.TargetUser)
+	targetPassword := input.TargetPassword
+	input.TargetPassword = ""
+	if targetServer != "" {
+		cleanTarget, tErr := validateRestoreRemoteTarget(targetServer, a.computerName)
+		if tErr != nil {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": tErr.Error()})
+			return
+		}
+		targetServer = cleanTarget
 	}
 	if !a.beginCriticalOperation() {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "An update is being installed."})
@@ -383,12 +401,62 @@ func (a *application) handleRestoreScan(response http.ResponseWriter, request *h
 		return
 	}
 	passphrase := input.Passphrase
-	if passphrase == "" && strings.EqualFold(a.restore.packagePath, packagePath) {
+	sameSource := strings.EqualFold(a.restore.packagePath, packagePath) || (a.restore.remote != nil && strings.EqualFold(a.restore.remote.SourcePath, packagePath))
+	if passphrase == "" && sameSource {
 		passphrase = a.restore.passphrase
 	}
-	a.restore = restoreRuntime{status: "scanning", message: "Checking the package and this server.", packagePath: packagePath, passphrase: passphrase}
+	var reuseRemote *smRestoreTarget
+	if targetServer != "" && targetPassword == "" && a.restore.remote != nil && a.restore.remote.Offline &&
+		strings.EqualFold(a.restore.remote.SourcePath, packagePath) &&
+		smSameServer(a.restore.remote.Server, targetServer) &&
+		strings.EqualFold(a.restore.remote.Account.User, targetUser) {
+		reuseRemote = a.restore.remote
+	}
+	scanMsg := "Checking the package and this server."
+	if targetServer != "" {
+		scanMsg = "Copying the package to " + targetServer + " and checking what can be restored there."
+	}
+	a.restore = restoreRuntime{status: "scanning", message: scanMsg, packagePath: packagePath, passphrase: passphrase, remote: reuseRemote}
 	a.mu.Unlock()
 	input.Passphrase = ""
+	if targetServer != "" {
+		go func() {
+			defer a.endCriticalOperation()
+			remoteTarget := reuseRemote
+			remotePkgPath := ""
+			var err error
+			if remoteTarget == nil {
+				remoteTarget, remotePkgPath, err = a.prepareOfflineRemoteRestore(packagePath, targetServer, targetUser, targetPassword)
+				targetPassword = ""
+			} else {
+				remoteTarget, remotePkgPath, err = a.prepareOfflineRemoteRestore(packagePath, remoteTarget.Server, remoteTarget.Account.User, remoteTarget.Account.Password)
+			}
+			var scan *restoreScan
+			if err == nil {
+				scan, err = a.scanRestorePackageAt(remotePkgPath, passphrase, input.Changes, remoteTarget)
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if a.restore.packagePath != packagePath || a.restore.status != "scanning" {
+				return
+			}
+			if err != nil {
+				a.restore.status = "scanfailed"
+				a.restore.message = err.Error()
+				return
+			}
+			a.restore.remote = remoteTarget
+			a.restore.packagePath = remotePkgPath
+			a.restore.status = "ready"
+			a.restore.scan = scan
+			if scan.Bundle.Passphrase != "ok" {
+				a.restore.passphrase = ""
+			}
+			a.restore.message = "Choose what to restore."
+		}()
+		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
+		return
+	}
 	go func() {
 		defer a.endCriticalOperation()
 		scan, err := a.scanRestorePackage(packagePath, passphrase, input.Changes)
@@ -508,13 +576,14 @@ func (a *application) handleRestoreStart(response http.ResponseWriter, request *
 	remote := a.restore.remote
 	remoteScan := a.restore.scan
 	live := a.serverMoveOwnsLocked(input.PackagePath)
+	owned := live || (remote != nil && remote.Offline && strings.EqualFold(strings.TrimSpace(a.restore.packagePath), strings.TrimSpace(input.PackagePath)))
 	a.mu.Unlock()
 	if remote != nil {
-		// A live move restores inside the new server: the check there said
-		// whether the account is an administrator, and the confirmation names
-		// that server.
-		if remoteScan == nil || !live {
-			writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Check the package on the new server again before restoring."})
+		// A live move or remote offline restore runs inside the target server:
+		// the check there said whether the account is an administrator, and
+		// the confirmation names that server.
+		if remoteScan == nil || !owned {
+			writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Check the package on the target server again before restoring."})
 			return
 		}
 		if !remoteScan.IsAdministrator {

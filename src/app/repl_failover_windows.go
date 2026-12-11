@@ -73,6 +73,9 @@ func (a *application) handleReplFailover(response http.ResponseWriter, request *
 	if !a.requireAuthorization(response, request) {
 		return
 	}
+	if a.proxyToTarget(response, request, "failover") {
+		return
+	}
 	a.mu.Lock()
 	folder, receiver := a.replFailoverFolderLocked(), a.vmReceive.receiver
 	a.mu.Unlock()

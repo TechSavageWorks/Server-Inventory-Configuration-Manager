@@ -19,7 +19,11 @@ func (a *application) vcRememberStore() *vcRemember {
 	vcRememberInit.Lock()
 	defer vcRememberInit.Unlock()
 	if a.vcRemember == nil {
-		a.vcRemember = newVCRemember(filepath.Join(a.update.settingsDir, "vcenter-signins.json"), replSeal, replUnseal)
+		seal := replSeal
+		if a.serviceMode {
+			seal = vmSealMachine
+		}
+		a.vcRemember = newVCRemember(filepath.Join(a.update.settingsDir, "vcenter-signins.json"), seal, replUnseal)
 	}
 	return a.vcRemember
 }
