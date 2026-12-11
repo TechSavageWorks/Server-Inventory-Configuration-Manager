@@ -148,7 +148,13 @@ type vmReplicaDiskResult struct {
 	// FullRead is true when the disk was read in full because changed
 	// block tracking was not trusted this round (rolecut.go), so the copy
 	// does not depend on it.
-	FullRead bool `json:"fullRead,omitempty"`
+	FullRead        bool      `json:"fullRead,omitempty"`
+	SizeBytes       int64     `json:"sizeBytes,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
+	Error           string    `json:"error,omitempty"`
 }
 
 type vmReplicaResult struct {
@@ -781,11 +787,22 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 	}
 	for index, disk := range disks {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return result, err
 		}
 		stage("copy", fmt.Sprintf("%s (%d of %d)", disk.label, index+1, len(disks)))
+		diskStart := time.Now().UTC()
 		target := filepath.Join(options.Folder, vmReplicaFileName(machine.Name, index))
-		item := vmReplicaDiskResult{Label: disk.label, Source: disk.file, Target: target, ChangeID: disk.changeID}
+		item := vmReplicaDiskResult{Label: disk.label, Source: disk.file, Target: target, ChangeID: disk.changeID, SizeBytes: disk.capacity, StartedAt: diskStart}
+		failDisk := func(derr error) (*vmReplicaResult, error) {
+			diskEnd := time.Now().UTC()
+			item.FinishedAt = diskEnd
+			if d := diskEnd.Sub(diskStart).Seconds(); d > 0 {
+				item.DurationSeconds = d
+			}
+			item.Error = derr.Error()
+			result.Disks = append(result.Disks, item)
+			return result, fmt.Errorf("%s: %w", disk.label, derr)
+		}
 		copyOptions := vmCopyOptions{Verify: options.Verify, ChangeID: disk.changeID, PointAt: options.pointAt}
 		if options.Progress != nil {
 			label := disk.label
@@ -798,18 +815,18 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 			// Open the source and the sink first: the sink's record (on the
 			// receiver) says which kind of round this disk needs.
 			if source, err = openSource(disk); err != nil {
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			base, label, err := options.NewSink(index, disk.capacity)
 			if err != nil {
 				source.Close()
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			state, resumed, err := base.Open(source.Describe(), source.Size(), vmCopyChunkSize)
 			if err != nil {
 				source.Close()
 				base.Close()
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			sink, item.Target = &vmOpenedSink{vmCopySink: base, state: state, resumed: resumed}, label
 			previous, stateErr = state, nil
@@ -840,7 +857,7 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		log(fmt.Sprintf("%s: %s copy of %s to %s.", disk.label, item.Mode, disk.file, item.Target))
 		if source == nil {
 			if source, err = openSource(disk); err != nil {
-				return nil, fmt.Errorf("%s: %w", disk.label, err)
+				return failDisk(err)
 			}
 			sink = &vmLocalSink{target: target, points: options.Points}
 		}
@@ -851,13 +868,24 @@ func vmReplicateRoundGuarded(ctx context.Context, client *vim25.Client, ref type
 		if source.Size() != disk.capacity {
 			source.Close()
 			sink.Close()
-			return nil, fmt.Errorf("%s: the VMDK is %d bytes but vSphere reports %d", disk.label, source.Size(), disk.capacity)
+			return failDisk(fmt.Errorf("the VMDK is %d bytes but vSphere reports %d", source.Size(), disk.capacity))
 		}
 		copied, err := vmCopyTo(ctx, vmThrottleSource(ctx, source, options.Throttle), sink, copyOptions)
 		source.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", disk.label, err)
+			return failDisk(err)
 		}
+		diskEnd := time.Now().UTC()
+		item.FinishedAt = diskEnd
+		diskDur := diskEnd.Sub(diskStart).Seconds()
+		if diskDur < 0 {
+			diskDur = 0
+		}
+		if diskDur == 0 && copied.DurationSeconds > 0 {
+			diskDur = copied.DurationSeconds
+		}
+		item.DurationSeconds = diskDur
+		item.VerifySeconds = copied.VerifySeconds
 		item.BytesRead, item.BytesWritten, item.Changed, item.Verified = copied.Progress.BytesRead, copied.Progress.BytesWritten, copied.Progress.Changed, copied.State.Verified
 		result.Disks = append(result.Disks, item)
 	}

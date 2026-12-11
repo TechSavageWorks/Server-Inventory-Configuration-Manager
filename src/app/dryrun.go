@@ -87,14 +87,16 @@ type drResult struct {
 	SyncBytesPerDay int64   `json:"syncBytesPerDay"`
 	SyncMbps        float64 `json:"syncMbps"`
 	// LongestCutover is the longest single VM's estimated downtime.
-	LongestCutover int64         `json:"longestCutover"`
-	CopyFolder     string        `json:"copyFolder"`
-	CopyNeed       int64         `json:"copyNeed"`
-	CopyFree       int64         `json:"copyFree"` // -1 not known
-	CopyOK         bool          `json:"copyOk"`
-	Datastores     []drDatastore `json:"datastores"`
-	Assumptions    []string      `json:"assumptions"`
-	Warnings       []string      `json:"warnings"`
+	LongestCutover  int64         `json:"longestCutover"`
+	CopyFolder      string        `json:"copyFolder"`
+	CopyNeed        int64         `json:"copyNeed"`
+	CopyFree        int64         `json:"copyFree"` // -1 not known
+	CopyOK          bool          `json:"copyOk"`
+	Datastores      []drDatastore `json:"datastores"`
+	Assumptions     []string      `json:"assumptions"`
+	Warnings        []string      `json:"warnings"`
+	CutoverPhases   []cePhase     `json:"cutoverPhases,omitempty"`
+	CutoverEstimate *ceResult     `json:"cutoverEstimate,omitempty"`
 }
 
 // drHistory is what earlier plan rounds measured.
@@ -320,6 +322,15 @@ func drEstimate(in drInput, inventory *vmInventory, history drHistory, copyFree 
 		}
 		r.Datastores = append(r.Datastores, item)
 	}
+	var longestVM *drVM
+	for i := range r.VMs {
+		if longestVM == nil || r.VMs[i].CutoverSeconds > longestVM.CutoverSeconds {
+			longestVM = &r.VMs[i]
+		}
+	}
+	est := ceEstimateFromDryRun(in, longestVM, r, time.Time{})
+	r.CutoverEstimate = &est
+	r.CutoverPhases = est.Phases
 	return r, nil
 }
 

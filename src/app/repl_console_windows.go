@@ -115,6 +115,9 @@ func (a *application) replConsoleLocked() *replConsole {
 			a.repl.loadErr = err.Error()
 			return nil
 		}
+		console.onHistory = func(agent replAgentRecord, prev, cur *replAgentLive) {
+			mhIngestReplLive(mhStoreForDir(a.update.appDataRoot), agent, prev, cur)
+		}
 		a.repl.console = console
 		go a.replPoll()
 	}

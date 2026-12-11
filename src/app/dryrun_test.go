@@ -50,6 +50,9 @@ func TestDryRunEstimatesWithAssumptions(t *testing.T) {
 			t.Fatalf("cutover too short: %+v", vm)
 		}
 	}
+	if r.CutoverEstimate == nil || len(r.CutoverPhases) != 4 || r.CutoverEstimate.TotalSeconds <= 0 {
+		t.Fatalf("missing 4-phase dryrun breakdown: %+v", r.CutoverEstimate)
+	}
 }
 
 // Measured rounds replace the assumptions, a limit slows the copies, and a

@@ -20,10 +20,13 @@ import (
 
 // lcStep is one step of the cutover as the page shows it.
 type lcStep struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	State  string `json:"state"` // pending, running, done, failed, skipped
-	Detail string `json:"detail,omitempty"`
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	State           string    `json:"state"` // pending, running, done, failed, skipped
+	Detail          string    `json:"detail,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
 }
 
 // lcView is the state of the job's cutover.
@@ -64,6 +67,21 @@ type lcOps interface {
 // waiting for approval never stops the cutover.
 type lcDNSOps interface {
 	DNS() (state, detail string)
+}
+
+// lcHistoryEvent is emitted by lcRunner before Restart() and on completion.
+type lcHistoryEvent struct {
+	View   lcView
+	Source string
+	Target string
+	Mode   string // "files", "vhdx", "failover"
+	Final  bool
+}
+
+// lcHistoryOps lets an lcOps implementation persist cutover history without
+// requiring every caller of lcRunner.Run to wire a separate callback.
+type lcHistoryOps interface {
+	RecordLiveCutHistory(ev lcHistoryEvent)
 }
 
 // lcSteps lists the steps for a plan.
@@ -115,8 +133,12 @@ func vsDriveNames(plan *vsPlan) string {
 
 // lcRunner holds the one cutover that runs at a time.
 type lcRunner struct {
-	mu   sync.Mutex
-	view *lcView
+	mu        sync.Mutex
+	view      *lcView
+	source    string
+	target    string
+	mode      string
+	onHistory func(lcHistoryEvent)
 }
 
 func (r *lcRunner) View() *lcView {
@@ -137,6 +159,14 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	if r.view != nil && r.view.Running {
 		return errors.New("the cutover is running now")
 	}
+	r.source = ""
+	r.mode = "vhdx"
+	if plan != nil {
+		r.source = plan.Source
+		if vsFilesSystem(plan) {
+			r.mode = "files"
+		}
+	}
 	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now}
 	return nil
 }
@@ -150,6 +180,8 @@ func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time)
 	if r.view != nil && r.view.Running {
 		return errors.New("the cutover is running now")
 	}
+	r.source = ""
+	r.mode = "failover"
 	steps := []lcStep{{ID: "prepare", Title: "Prepare this computer to start as the old server from its last copy (drivers, IP settings, drive letters)"}}
 	if restart {
 		steps = append(steps, lcStep{ID: "restart", Title: "Restart this computer into it"})
@@ -168,6 +200,61 @@ func (r *lcRunner) set(id, state, detail string) {
 	}
 }
 
+func (r *lcRunner) startStep(id string, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.view.Steps {
+		if r.view.Steps[i].ID == id {
+			r.view.Steps[i].State = "running"
+			r.view.Steps[i].Detail = ""
+			r.view.Steps[i].StartedAt = at.UTC()
+			r.view.Steps[i].FinishedAt = time.Time{}
+			r.view.Steps[i].DurationSeconds = 0
+		}
+	}
+}
+
+func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at = at.UTC()
+	for i := range r.view.Steps {
+		if r.view.Steps[i].ID == id {
+			s := &r.view.Steps[i]
+			s.State, s.Detail, s.FinishedAt = state, detail, at
+			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
+				s.DurationSeconds = at.Sub(s.StartedAt).Seconds()
+			}
+		}
+	}
+}
+
+func (r *lcRunner) emitHistory(ops lcOps, final bool) {
+	r.mu.Lock()
+	if r.view == nil {
+		r.mu.Unlock()
+		return
+	}
+	v := *r.view
+	v.Steps = append([]lcStep(nil), r.view.Steps...)
+	ev := lcHistoryEvent{
+		View:   v,
+		Source: r.source,
+		Target: r.target,
+		Mode:   r.mode,
+		Final:  final,
+	}
+	cb := r.onHistory
+	r.mu.Unlock()
+	if cb != nil {
+		cb(ev)
+		return
+	}
+	if hOps, ok := ops.(lcHistoryOps); ok {
+		hOps.RecordLiveCutHistory(ev)
+	}
+}
+
 // Run runs the steps Begin listed, in order, and stops at the first failure.
 func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
@@ -180,15 +267,18 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			r.view.Done = true
 		}
 		r.mu.Unlock()
+		r.emitHistory(ops, true)
 	}
 	for _, step := range steps {
 		var skip bool
 		var run func() error
 		switch step.ID {
 		case "cutover":
+			checkAt := now()
 			done, err := ops.JobCutDone()
 			if err != nil {
-				r.set(step.ID, "failed", err.Error())
+				r.startStep(step.ID, checkAt)
+				r.endStep(step.ID, "failed", err.Error(), now())
 				finish(err)
 				return
 			}
@@ -207,7 +297,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				r.set(step.ID, "skipped", "")
 				continue
 			}
-			r.set(step.ID, "running", "")
+			r.startStep(step.ID, now())
 			log(step.Title + ".")
 			state, detail := d.DNS()
 			if state == cxWaiting || state == cxFailed {
@@ -218,23 +308,215 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				// Off, or waiting for approval in the job's DNS panel.
 				shown = "skipped"
 			}
-			r.set(step.ID, shown, detail)
+			r.endStep(step.ID, shown, detail, now())
 			continue
 		}
 		if skip {
 			r.set(step.ID, "done", "Already done.")
 			continue
 		}
-		r.set(step.ID, "running", "")
+		r.startStep(step.ID, now())
+		if step.ID == "restart" {
+			// Persist all completed cutover phases synchronously before OS
+			// restart can terminate the process.
+			r.emitHistory(ops, false)
+		}
 		log(step.Title + ".")
 		if err := run(); err != nil {
-			r.set(step.ID, "failed", err.Error())
+			r.endStep(step.ID, "failed", err.Error(), now())
 			log(step.Title + " failed: " + err.Error())
 			finish(err)
 			return
 		}
-		r.set(step.ID, "done", "")
+		r.endStep(step.ID, "done", "", now())
 	}
 	log("The cutover finished.")
 	finish(nil)
+}
+
+// mhRecordLiveCut maps lcRunner's engine steps into the 4 canonical cutover
+// phases and writes them to store. Safe to call with store == nil.
+func mhRecordLiveCut(store *mhStore, ev lcHistoryEvent) {
+	if store == nil {
+		return
+	}
+	byID := map[string]lcStep{}
+	for _, s := range ev.View.Steps {
+		byID[s.ID] = s
+	}
+	cutStep, hasCut := byID["cutover"]
+	drvStep, hasDrv := byID["drives"]
+	shutStep, hasShut := byID["shutdown"]
+	prepStep, hasPrep := byID["prepare"]
+	dnsStep, hasDNS := byID["dns"]
+	rstStep, hasRst := byID["restart"]
+
+	var errs []mhError
+	if ev.View.Error != "" {
+		errs = append(errs, mhError{At: ev.View.Finished.UTC(), Scope: "cutover", Message: ev.View.Error})
+	}
+	if hasDNS && dnsStep.State == "failed" && dnsStep.Detail != "" {
+		errs = append(errs, mhError{At: dnsStep.FinishedAt.UTC(), Scope: "dns", Message: dnsStep.Detail})
+	}
+
+	// Phase 1: Final copy from source (cutover + drives).
+	p1 := mhCombineCutoverPhase(mhPhaseFinalCopySource, cutStep, hasCut, drvStep, hasDrv)
+	// Phase 2: Turn off source (shutdown).
+	p2 := mhSingleCutoverPhase(mhPhaseTurnOffSource, "shutdown", shutStep, hasShut)
+	// Phase 3: Final copy to destination (prepare + non-fatal dns).
+	p3 := mhSingleCutoverPhase(mhPhaseFinalCopyDest, "prepare", prepStep, hasPrep)
+	if hasDNS {
+		if p3.EngineStep != "" {
+			p3.EngineStep = "prepare+dns"
+		} else {
+			p3.EngineStep = "dns"
+		}
+		p3.DurationSeconds += dnsStep.DurationSeconds
+		if p3.StartedAt.IsZero() {
+			p3.StartedAt = dnsStep.StartedAt
+		}
+		if dnsStep.FinishedAt.After(p3.FinishedAt) {
+			p3.FinishedAt = dnsStep.FinishedAt
+		}
+		if !hasPrep {
+			p3.Status = mhStepToPhaseStatus(dnsStep.State)
+		}
+	}
+	// Phase 4: Reboot into production on destination (restart).
+	p4 := mhSingleCutoverPhase(mhPhaseRebootDest, "restart", rstStep, hasRst)
+
+	status := "done"
+	switch {
+	case ev.View.Running:
+		status = "running"
+	case ev.View.Error != "":
+		status = "failed"
+	}
+
+	id := ""
+	if ev.View.Agent != "" && ev.View.Job != "" {
+		id = "job:" + ev.View.Agent + "|" + ev.View.Job
+	} else if ev.Source != "" {
+		id = "volsync:" + strings.ToLower(strings.TrimSpace(ev.Source))
+	}
+	src := strings.TrimSpace(ev.Source)
+	migMethod := ""
+	if ev.Mode == "files" || ev.Mode == "vhdx" {
+		migMethod = ev.Mode
+	}
+	meta := mhMigrationMeta{
+		ID:      id,
+		Kind:    "livetarget",
+		Name:    src,
+		Source:  src,
+		Target:  ev.Target,
+		AgentID: ev.View.Agent,
+		JobID:   ev.View.Job,
+		Method:  migMethod,
+		State:   "active",
+	}
+	if status == "done" {
+		meta.State = "completed"
+		meta.CompletedAt = ev.View.Finished.UTC()
+	}
+
+	dedupe := "livecut:" + ev.View.Agent + "|" + ev.View.Job + "|" + ev.View.Started.UTC().Format(time.RFC3339Nano)
+	fin := ev.View.Finished.UTC()
+	var dur float64
+	if !ev.View.Started.IsZero() && !fin.IsZero() && fin.After(ev.View.Started) {
+		dur = fin.Sub(ev.View.Started).Seconds()
+	} else {
+		dur = p1.DurationSeconds + p2.DurationSeconds + p3.DurationSeconds + p4.DurationSeconds
+	}
+	_ = store.RecordCutover(meta, mhCutoverRun{
+		DedupeKey:       dedupe,
+		StartedAt:       ev.View.Started.UTC(),
+		FinishedAt:      fin,
+		DurationSeconds: dur,
+		Status:          status,
+		Mode:            vmNonEmpty(ev.Mode, "files"),
+		Phases:          []mhCutoverPhase{p1, p2, p3, p4},
+		Errors:          errs,
+	})
+}
+
+func mhStepToPhaseStatus(state string) string {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "running":
+		return "running"
+	case "done":
+		return "done"
+	case "failed":
+		return "failed"
+	case "skipped":
+		return "skipped"
+	default:
+		return "pending"
+	}
+}
+
+func mhSingleCutoverPhase(phaseID, stepName string, s lcStep, present bool) mhCutoverPhase {
+	if !present {
+		return mhCutoverPhase{ID: phaseID, Status: "skipped"}
+	}
+	return mhCutoverPhase{
+		ID:              phaseID,
+		EngineStep:      stepName,
+		StartedAt:       s.StartedAt,
+		FinishedAt:      s.FinishedAt,
+		DurationSeconds: s.DurationSeconds,
+		Status:          mhStepToPhaseStatus(s.State),
+		Detail:          s.Detail,
+	}
+}
+
+func mhCombineCutoverPhase(phaseID string, a lcStep, hasA bool, b lcStep, hasB bool) mhCutoverPhase {
+	if !hasA && !hasB {
+		return mhCutoverPhase{ID: phaseID, Status: "skipped"}
+	}
+	if hasA && !hasB {
+		return mhSingleCutoverPhase(phaseID, a.ID, a, true)
+	}
+	if !hasA && hasB {
+		return mhSingleCutoverPhase(phaseID, b.ID, b, true)
+	}
+	start := a.StartedAt
+	if start.IsZero() || (!b.StartedAt.IsZero() && b.StartedAt.Before(start)) {
+		start = b.StartedAt
+	}
+	end := a.FinishedAt
+	if b.FinishedAt.After(end) {
+		end = b.FinishedAt
+	}
+	sa, sb := mhStepToPhaseStatus(a.State), mhStepToPhaseStatus(b.State)
+	status := "pending"
+	switch {
+	case sa == "failed" || sb == "failed":
+		status = "failed"
+	case sa == "running" || sb == "running":
+		status = "running"
+	case sa == "done" && sb == "done":
+		status = "done"
+	case sa == "done" || sb == "done":
+		status = "running"
+	case sa == "skipped" && sb == "skipped":
+		status = "skipped"
+	}
+	detail := a.Detail
+	if b.Detail != "" {
+		if detail != "" && detail != b.Detail {
+			detail = detail + "; " + b.Detail
+		} else {
+			detail = b.Detail
+		}
+	}
+	return mhCutoverPhase{
+		ID:              phaseID,
+		EngineStep:      a.ID + "+" + b.ID,
+		StartedAt:       start,
+		FinishedAt:      end,
+		DurationSeconds: a.DurationSeconds + b.DurationSeconds,
+		Status:          status,
+		Detail:          detail,
+	}
 }

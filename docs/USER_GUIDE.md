@@ -17,6 +17,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Convert virtual disks](#convert-virtual-disks)
 - [Replicate whole servers](#replicate-whole-servers-1)
 - [All jobs and servers](#all-jobs-and-servers)
+- [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -554,6 +555,26 @@ Tick servers (or use **Select** for everything shown, every server in sync, ever
 - **Set wave** groups servers; **Cut over** runs now or at a set time, one wave after another with the gap you choose (confirm when asked), and **Cancel scheduled cutover** clears it.
 
 Actions run one server after another through each method's own rules (the same checks, shutdowns and verified final rounds), and one server failing never stops the others; the results list says what happened to each, and **Stop** ends the action before the next server. Migration plan actions and test failovers from replication copies need this program on the Hyper-V host that holds them.
+
+## Migration history and cutover time estimates
+
+Open **Migration history** from the switcher bar at the top of **Plans**, through **History…** in the **Tasks** panel of any selected job or server in **Replicate servers**, **All jobs**, or **Migration plans**, or from the command palette (**Ctrl+K → Migration history**). Selecting a single drive inside **Replicate servers** also shows that drive's recent run history in the **Drive Inspector** drawer.
+
+For every migration across live-target file copies, block replication agents, VMware/Hyper-V plans, file share moves, folder replication, and VM moves, migration history records:
+
+- **Total migration time:** active interval-unioned sync time, cumulative per-drive durations, and wall-clock span from first sync to completion or last run.
+- **Time per drive:** initial seed duration, last pass duration, median delta duration, total drive sync time, excluded Volume Shadow Copy size on the source, and per-drive sync counts.
+- **Sync dates and times:** exact start and end timestamps for each initial, incremental delta, and cutover pass, shown in your computer's local time in **12-hour** or **24-hour** format (**Help → Settings → Show times as**).
+- **Recorded errors:** plain-language explanations with error codes (such as open-file error `32`, access-denied error `5`, shadow-copy errors, network disconnects, disk-full errors, and cutover failures), affected file counts, and redacted sample paths.
+
+Records live in `History\migration-history.json` under `%LOCALAPPDATA%\Server Inventory Configuration Manager\` and automatically backfill from existing logs and job stores on first open without touching source state files.
+
+Every **Cut over…** dialog, dry run, **Replicate servers** **Cutover** summary card tooltip, and **Migration history** detail view also estimates best-guess **Cutover time** broken out into four phases—with live updates when toggling shutdown or restart options:
+
+1. **Final copy from source:** expected duration of the final delta pass (critical path for parallel multi-drive copies, sequential sum for multi-disk block jobs, open-file shadow copy overhead, and scan overhead).
+2. **Turn off source:** estimated graceful shutdown time for services and source machine, or marked skipped when shutdown is turned off.
+3. **Final copy to destination:** destination preparation, driver/recovery configuration, share ACL verification, or second-hop relay forwarding without double-counting Phase 1 bytes.
+4. **Reboot into production on destination:** Windows Recovery swap and production boot duration on the target server or VM, or skipped when automatic start is turned off.
 
 ## Roll back a cutover
 

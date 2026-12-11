@@ -968,6 +968,38 @@ type mbRunner struct {
 	// onAgain, when set, is told that a rolled-back VM migrates again (its
 	// old fix-up result no longer applies). It must not lock the runner.
 	onAgain func(vm string)
+	// onHistory, when set, records completed rounds and cutovers after r.mu
+	// has been released. It must not lock the runner.
+	onHistory func(mbHistoryEvent)
+}
+
+// mbHistoryEvent carries one completed or failed migration-plan round or
+// cutover to the history store.
+type mbHistoryEvent struct {
+	PlanID         string
+	PlanName       string
+	Server         string
+	RemoteHost     string
+	Node           string
+	StartedOn      string
+	VMID           string
+	VMName         string
+	Method         string // "" (live) or "offline"
+	StartVMs       bool
+	Cutover        bool
+	Initial        bool
+	RoundNumber    int
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	RoundStarted   time.Time
+	RoundFinished  time.Time
+	RevertSeconds  float64
+	CreateStarted  time.Time
+	CreateFinished time.Time
+	Result         *vmMoveResult
+	Status         string // ok, failed, canceled, blocked
+	Error          string
+	CleanupNote    string
 }
 
 // mbHooks run a plan's cutover actions around one VM's cutover.
@@ -1975,6 +2007,10 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 	}
 	ctx = vmWithCleanupReport(ctx, reportCleanup)
 	started := r.now()
+	wasSeeded := vmCopy.Seeded
+	var roundStart, roundEnd time.Time
+	var revertSeconds float64
+	var createStart, createEnd time.Time
 	var result *vmMoveResult
 	var err error
 	var created string
@@ -2054,9 +2090,15 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 					return
 				}
 			}
+			roundStart = r.now()
 			result, err = r.target.Round(vmWithCleanupReport(vmWithResetCBT(vmWithFullRead(vmWithStage(context.Background(), stage), fullWhy), vmCopy.ResetCBT), reportCleanup), &snapshot, &vmCopy, true, nil, progress, log)
+			roundEnd = r.now()
 			if err == nil && !vmCopy.CutoverPoint.IsZero() {
+				revStart := r.now()
 				err = r.revertForCutover(&snapshot, &vmCopy, result, log)
+				if d := r.now().Sub(revStart).Seconds(); d > 0 {
+					revertSeconds = d
+				}
 			}
 			if err == nil {
 				r.mu.Lock()
@@ -2066,7 +2108,9 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 				r.mu.Unlock()
 				log("The final copy is verified; creating the new VM.")
 				createTried = true
+				createStart = r.now()
 				created, notes, err = r.target.Create(context.Background(), &snapshot, &vmCopy, result, log)
+				createEnd = r.now()
 				if err != nil {
 					createErr := err
 					err = errors.New("the disks are copied and the source VM is shut down, but the new VM was not created: " + err.Error() + ". Start the source VM again to go back, or fix the cause and cut over again")
@@ -2078,13 +2122,14 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			}
 			return
 		}
+		roundStart = r.now()
 		result, err = r.target.Round(ctx, &snapshot, &vmCopy, false, throttle, progress, log)
+		roundEnd = r.now()
 	}()
 	points, pointsRead := r.readPoints(&snapshot, &vmCopy, result, item.Cutover && err == nil)
 	volumes, volumesRead := r.readVolumes(&snapshot, &vmCopy, result, item.Cutover || err != nil)
 	finished := r.now()
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	delete(r.live, key)
 	if volumesRead {
 		vm.Volumes = volumes
@@ -2149,8 +2194,11 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			vm.CBTUntrusted = rcUntrustedAfterCleanup
 		}
 	}
+	var histStatus, histErr string
+	recordHist := true
 	switch {
 	case err == nil && item.Cutover:
+		histStatus = "ok"
 		if !vm.CutoverPoint.IsZero() {
 			vm.Notes = append(vm.Notes, "Started from the recovery point of "+uiWhen(vm.CutoverPoint)+".")
 		}
@@ -2176,6 +2224,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			r.act(vm.Name, plan.Name, vmActionDone, "Cutover finished: the new VM was created.")
 		}
 	case err == nil:
+		histStatus = "ok"
 		vm.State, vm.Seeded, vm.Failures, vm.LastSync = mbReady, true, 0, finished.UTC()
 		vm.CutoverFailed = time.Time{}
 		vm.Disks = result.Disks
@@ -2185,6 +2234,8 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			r.logFor(vm.Name, mbRoundSummary(vm))
 		}
 	case errors.Is(err, errMBLeftover):
+		histStatus = "blocked"
+		histErr = strings.TrimSpace(leftover.Why + " " + leftover.Detail)
 		// Nothing was changed: not a failure, and never retried by itself.
 		vm.State, vm.Error, vm.CutoverAt, vm.CutoverPoint = mbReadyOrWaiting(vm), "", time.Time{}, time.Time{}
 		vm.Leftover = leftover
@@ -2194,12 +2245,15 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			r.act(vm.Name, plan.Name, vmActionFailed, "Cutover did not start: "+leftover.Why)
 		}
 	case errors.Is(err, errMBRoleGate):
+		histStatus = "blocked"
+		histErr = "Cutover did not start: the old server did not pass its checks."
 		// Nothing was changed: not a failure, and never retried by itself.
 		vm.State, vm.Error, vm.CutoverAt, vm.CutoverPoint = mbReadyOrWaiting(vm), "", time.Time{}, time.Time{}
 		if r.act != nil {
 			r.act(vm.Name, plan.Name, vmActionFailed, "Cutover did not start: the old server did not pass its checks.")
 		}
 	case !item.Cutover && pgHeld(err):
+		recordHist = false
 		// Waiting for space: not a failure. It asks again in a while.
 		vm.State = mbWaiting
 		if vm.Seeded {
@@ -2208,6 +2262,10 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		vm.Held, vm.HeldAt, vm.SyncNow = err.Error(), finished.UTC(), false
 		r.logFor(vm.Name, err.Error())
 	case errors.Is(err, context.Canceled):
+		histStatus = "canceled"
+		if !copying && (result == nil || result.Round == nil) {
+			recordHist = false
+		}
 		// Paused: not a failure; the next round resumes.
 		vm.State = mbWaiting
 		if vm.Seeded {
@@ -2220,6 +2278,8 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		vm.SyncNow = !plan.Paused && !vm.Paused
 		r.logFor(vm.Name, "stopped; the next round resumes where this one stopped.")
 	default:
+		histStatus = "failed"
+		histErr = err.Error()
 		vm.State, vm.Error = mbFailed, err.Error()
 		vm.Failures++
 		if item.Cutover {
@@ -2241,6 +2301,41 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			}
 		}
 		r.logFor(vm.Name, err.Error())
+	}
+	var histEv *mbHistoryEvent
+	onHistory := r.onHistory
+	if recordHist && onHistory != nil {
+		ev := mbHistoryEvent{
+			PlanID:         plan.ID,
+			PlanName:       plan.Name,
+			Server:         plan.Server,
+			RemoteHost:     snapshot.Settings.RemoteHost,
+			Node:           vmNonEmpty(vm.Node, snapshot.Settings.Node),
+			StartedOn:      vm.StartedOn,
+			VMID:           vm.ID,
+			VMName:         vm.Name,
+			Method:         vm.Method,
+			StartVMs:       snapshot.Settings.StartVMs,
+			Cutover:        item.Cutover,
+			Initial:        !item.Cutover && !wasSeeded,
+			RoundNumber:    vm.Rounds,
+			StartedAt:      started.UTC(),
+			FinishedAt:     finished.UTC(),
+			RoundStarted:   roundStart.UTC(),
+			RoundFinished:  roundEnd.UTC(),
+			RevertSeconds:  revertSeconds,
+			CreateStarted:  createStart.UTC(),
+			CreateFinished: createEnd.UTC(),
+			Result:         result,
+			Status:         histStatus,
+			Error:          histErr,
+			CleanupNote:    cleanupProblem,
+		}
+		histEv = &ev
+	}
+	r.mu.Unlock()
+	if histEv != nil && onHistory != nil {
+		onHistory(*histEv)
 	}
 }
 
@@ -2863,4 +2958,208 @@ func mbBuildPointChildren(vm *mbVM, testRoot, name string, reach, local func(str
 		children = append(children, hostChild)
 	}
 	return children, nil
+}
+
+// mhRecordMoveBatch writes a migration-plan sync round or 4-phase cutover
+// outcome to store. Safe when store == nil.
+func mhRecordMoveBatch(store *mhStore, ev mbHistoryEvent, defaultTarget string) {
+	if store == nil || ev.PlanID == "" || ev.VMID == "" {
+		return
+	}
+	target := mhFirstNonEmpty(ev.StartedOn, ev.Node, ev.RemoteHost, defaultTarget)
+	method := ev.Method
+	var drives []mhDriveSync
+	var errs []mhError
+	var bytesRead, bytesWritten int64
+	if ev.Result != nil && ev.Result.Round != nil {
+		for i, d := range ev.Result.Round.Disks {
+			if method == "" && d.Read != "" {
+				method = d.Read
+			}
+			key := vmNonEmpty(d.Label, fmt.Sprintf("Disk %d", i+1))
+			copySec := d.DurationSeconds - d.VerifySeconds
+			if copySec < 0 {
+				copySec = 0
+			}
+			dStatus := "ok"
+			if d.Error != "" {
+				dStatus = "failed"
+				errs = append(errs, mhError{At: d.FinishedAt.UTC(), Scope: "disk", Drive: key, Message: d.Error})
+			} else if ev.Status == "canceled" {
+				dStatus = "canceled"
+			}
+			drives = append(drives, mhDriveSync{
+				Key:              key,
+				Label:            d.Label,
+				Kind:             "disk",
+				Method:           mhFirstNonEmpty(d.Read, method, "block"),
+				Dest:             d.Target,
+				StartedAt:        d.StartedAt.UTC(),
+				FinishedAt:       d.FinishedAt.UTC(),
+				DurationSeconds:  d.DurationSeconds,
+				CopySeconds:      copySec,
+				VerifySeconds:    d.VerifySeconds,
+				BytesTotal:       d.SizeBytes,
+				BytesRead:        d.BytesRead,
+				BytesTransferred: d.BytesWritten,
+				Status:           dStatus,
+				Error:            d.Error,
+				Note:             d.Why,
+			})
+			bytesRead += d.BytesRead
+			bytesWritten += d.BytesWritten
+		}
+	}
+	if ev.Error != "" {
+		errs = append(errs, mhError{At: ev.FinishedAt.UTC(), Scope: "vm", Message: ev.Error})
+	}
+	if ev.CleanupNote != "" {
+		errs = append(errs, mhError{At: ev.FinishedAt.UTC(), Scope: "cleanup", Message: ev.CleanupNote})
+	}
+	state := "active"
+	switch {
+	case ev.Cutover && ev.Status == "ok":
+		state = "completed"
+	case ev.Status == "failed":
+		state = "failed"
+	}
+	meta := mhMigrationMeta{
+		ID:       "plan:" + ev.PlanID + "|" + ev.VMID,
+		Kind:     "plan",
+		Name:     vmNonEmpty(ev.VMName, ev.VMID),
+		Source:   ev.Server,
+		Target:   target,
+		PlanID:   ev.PlanID,
+		PlanName: ev.PlanName,
+		VMID:     ev.VMID,
+		Method:   vmNonEmpty(method, "block"),
+		State:    state,
+	}
+	if state == "completed" {
+		meta.CompletedAt = ev.FinishedAt.UTC()
+	}
+
+	kind := "sync"
+	trigger := "scheduled"
+	switch {
+	case ev.Cutover:
+		kind = "cutover"
+		trigger = "cutover"
+	case ev.Initial:
+		kind = "initial"
+	}
+
+	// Emit sync run unless cutover was blocked before touching the source.
+	if !(ev.Cutover && ev.Status == "blocked") {
+		runStart := ev.RoundStarted
+		if runStart.IsZero() {
+			runStart = ev.StartedAt
+		}
+		runEnd := ev.RoundFinished
+		if runEnd.IsZero() {
+			runEnd = ev.FinishedAt
+		}
+		dur := runEnd.Sub(runStart).Seconds()
+		if dur < 0 {
+			dur = 0
+		}
+		runStatus := ev.Status
+		if runStatus == "ok" && ev.CleanupNote != "" {
+			runStatus = "warning"
+		}
+		_ = store.RecordSync(meta, mhSyncRun{
+			DedupeKey:        fmt.Sprintf("plan:%s|%s|%s|%s", ev.PlanID, ev.VMID, kind, ev.StartedAt.UTC().Format(time.RFC3339Nano)),
+			Round:            ev.RoundNumber,
+			Kind:             kind,
+			Trigger:          trigger,
+			StartedAt:        runStart.UTC(),
+			FinishedAt:       runEnd.UTC(),
+			DurationSeconds:  dur,
+			Status:           runStatus,
+			BytesRead:        bytesRead,
+			BytesTransferred: bytesWritten,
+			Drives:           drives,
+			Errors:           errs,
+		})
+	}
+
+	if ev.Cutover {
+		var shutDur, roundDur, createDur float64
+		var shutStart time.Time
+		shutDone := false
+		if ev.Result != nil {
+			shutDur = mhClampNonNeg(ev.Result.ShutdownSeconds)
+			shutStart = ev.Result.ShutdownStarted.UTC()
+			shutDone = ev.Result.ShutDown
+		}
+		if !ev.RoundStarted.IsZero() && !ev.RoundFinished.IsZero() && ev.RoundFinished.After(ev.RoundStarted) {
+			roundDur = ev.RoundFinished.Sub(ev.RoundStarted).Seconds()
+		}
+		copyDur := roundDur - shutDur
+		if copyDur < 0 {
+			copyDur = 0
+		}
+		if !ev.CreateStarted.IsZero() && !ev.CreateFinished.IsZero() && ev.CreateFinished.After(ev.CreateStarted) {
+			createDur = ev.CreateFinished.Sub(ev.CreateStarted).Seconds()
+		}
+		destDur := mhClampNonNeg(ev.RevertSeconds) + createDur
+
+		p1 := mhCutoverPhase{ID: mhPhaseFinalCopySource, EngineStep: "round", StartedAt: ev.RoundStarted, FinishedAt: ev.RoundFinished, DurationSeconds: copyDur, Status: "skipped"}
+		p2 := mhCutoverPhase{ID: mhPhaseTurnOffSource, EngineStep: "shutdown", StartedAt: shutStart, DurationSeconds: shutDur, Status: "skipped"}
+		p3 := mhCutoverPhase{ID: mhPhaseFinalCopyDest, EngineStep: "create", StartedAt: ev.CreateStarted, FinishedAt: ev.CreateFinished, DurationSeconds: destDur, Status: "skipped"}
+		p4 := mhCutoverPhase{ID: mhPhaseRebootDest, EngineStep: "start", DurationSeconds: 0, Status: "skipped"}
+
+		cutStatus := "done"
+		switch ev.Status {
+		case "ok":
+			p1.Status = "done"
+			if shutDone || shutDur > 0 {
+				p2.Status = "done"
+			}
+			p3.Status = "done"
+			if ev.StartVMs {
+				p4.Status = "done"
+				p4.Detail = "Started on destination during VM creation"
+			}
+		case "blocked":
+			cutStatus = "blocked"
+		case "canceled":
+			cutStatus = "canceled"
+			if shutDone {
+				p2.Status = "done"
+			}
+			if !ev.RoundStarted.IsZero() {
+				p1.Status = "failed"
+			}
+		default:
+			cutStatus = "failed"
+			switch {
+			case !ev.CreateStarted.IsZero():
+				p1.Status = "done"
+				if shutDone || shutDur > 0 {
+					p2.Status = "done"
+				}
+				p3.Status = "failed"
+			case shutDone:
+				p2.Status = "done"
+				p1.Status = "failed"
+			case !shutStart.IsZero():
+				p2.Status = "failed"
+			case !ev.RoundStarted.IsZero():
+				p1.Status = "failed"
+			}
+		}
+
+		totalDur := p1.DurationSeconds + p2.DurationSeconds + p3.DurationSeconds + p4.DurationSeconds
+		_ = store.RecordCutover(meta, mhCutoverRun{
+			DedupeKey:       fmt.Sprintf("plan-cut:%s|%s|%s", ev.PlanID, ev.VMID, ev.StartedAt.UTC().Format(time.RFC3339Nano)),
+			StartedAt:       ev.StartedAt.UTC(),
+			FinishedAt:      ev.FinishedAt.UTC(),
+			DurationSeconds: totalDur,
+			Status:          cutStatus,
+			Mode:            vmNonEmpty(ev.Method, "live"),
+			Phases:          mhEnsureCanonicalPhases([]mhCutoverPhase{p1, p2, p3, p4}),
+			Errors:          errs,
+		})
+	}
 }

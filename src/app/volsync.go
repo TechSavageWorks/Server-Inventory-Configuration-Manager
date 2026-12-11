@@ -97,8 +97,12 @@ type vsPair struct {
 	Rate      int64     `json:"rate,omitempty"` // bytes a second
 	// Restored: Dest already held a restored copy of this drive when it was
 	// chosen (rule 222), and Compare is what a list-only robocopy found there.
-	Restored bool           `json:"restored,omitempty"`
-	Compare  *vsSeedCompare `json:"compare,omitempty"`
+	Restored             bool           `json:"restored,omitempty"`
+	Compare              *vsSeedCompare `json:"compare,omitempty"`
+	LastDurationSeconds  float64        `json:"lastDurationSeconds,omitempty"`
+	TotalDurationSeconds float64        `json:"totalDurationSeconds,omitempty"`
+	PassCount            int            `json:"passCount,omitempty"`
+	ErrorCount           int            `json:"errorCount,omitempty"`
 }
 
 // vsFailedFile is one file robocopy could not copy, with its reason and size when known.
@@ -1091,6 +1095,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
 	q.SnapMissed, q.SnapMissDown, q.SnapFiles, q.SnapNow = false, false, nil, nil
 	q.Restored, q.Compare = false, nil
+	q.LastDurationSeconds = 0
 }
 
 // vsNormalizeLoadedPlan upgrades loaded pair state from older versions:

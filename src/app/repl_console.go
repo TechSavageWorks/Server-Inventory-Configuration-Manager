@@ -118,6 +118,9 @@ type replConsole struct {
 	// seen keeps each job's copied disk identities and cutover time as this
 	// console saw them (rule 224), by agent and job ID.
 	seen map[string]*replSeenJob
+	// onHistory, when set, is called after RefreshOne updates a reachable
+	// agent (outside c.mu) so completed rounds and cutovers are recorded.
+	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
 }
 
 // replLiveCachePath is where the last known jobs of each agent are kept,
@@ -532,12 +535,28 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		c.mu.Unlock()
 	}
 	c.mu.Lock()
+	prev := c.live[id]
+	var recCopy replAgentRecord
+	for _, record := range c.agents {
+		if record.ID == id {
+			recCopy = *record
+			recCopy.key = ""
+			break
+		}
+	}
+	if recCopy.ID == "" {
+		recCopy.ID = id
+	}
 	c.live[id] = live
 	if live.Reachable {
 		c.noteSeenLocked(id, live.Jobs)
 		c.saveLiveCacheLocked(false)
 	}
+	cb := c.onHistory
 	c.mu.Unlock()
+	if live.Reachable && cb != nil {
+		cb(recCopy, prev, live)
+	}
 }
 
 // Rows lists the agents with their last poll and a summary across them.
@@ -665,4 +684,486 @@ func (c *replConsole) KnownThumbprints() map[string]string {
 		out[record.Thumbprint] = record.ID
 	}
 	return out
+}
+
+// mhIngestReplLive records completed rounds, failures, and cutovers reported
+// by an agent into store. It performs zero disk writes when nothing changed.
+func mhIngestReplLive(store *mhStore, agent replAgentRecord, prev, cur *replAgentLive) {
+	if store == nil || cur == nil || len(cur.Jobs) == 0 {
+		return
+	}
+	store.ensureLoaded()
+	store.mu.Lock()
+	changed := mhIngestReplLiveIntoFile(&store.file, agent, prev, cur, false, store.nowUTC())
+	store.mu.Unlock()
+	if !changed {
+		return
+	}
+	_ = store.persist()
+}
+
+// mhIngestReplLiveIntoFile ingests one agent's job snapshot into f using
+// identical dedupe keys for both live polling and agents-live.json backfill.
+func mhIngestReplLiveIntoFile(f *mhFile, agent replAgentRecord, prev, cur *replAgentLive, backfilled bool, now time.Time) bool {
+	if f == nil || cur == nil || len(cur.Jobs) == 0 {
+		return false
+	}
+	prevJobs := map[string]replJobView{}
+	if prev != nil {
+		for _, pj := range prev.Jobs {
+			prevJobs[pj.Spec.ID] = pj
+		}
+	}
+	changed := false
+	for _, job := range cur.Jobs {
+		if job.Spec.ID == "" {
+			continue
+		}
+		meta := mhReplJobMeta(agent, cur, job, backfilled)
+		st := job.Status
+		if len(st.RecentRounds) > 0 {
+			for _, rec := range st.RecentRounds {
+				// Skip 0-byte no-op block ticks on FilesOnly jobs; real drive
+				// copies come from volsync, while cutovers and errors still record.
+				if job.Spec.FilesOnly && len(rec.Disks) == 0 && rec.Error == "" && !rec.Final {
+					continue
+				}
+				run := mhReplRoundToSyncRun(agent.ID, job.Spec.ID, rec, backfilled)
+				if mhRecordSyncInFile(f, meta, run, now) {
+					changed = true
+				}
+			}
+		} else {
+			// Older agent (<= 3.5.60) fallback: detect round/failure transitions.
+			pj, hasPrev := prevJobs[job.Spec.ID]
+			running := st.State == replStateSyncing || st.State == replStateCutover
+			held := st.State == replStateHeld || (st.Failures == 0 && st.LastError != "")
+			if !running && !held && !st.LastEnd.IsZero() {
+				switch {
+				case st.Rounds > 0 && st.Failures == 0 && st.LastError == "":
+					if !job.Spec.FilesOnly && (!hasPrev || st.Rounds > pj.Status.Rounds || !st.LastEnd.Equal(pj.Status.LastEnd)) {
+						run := mhReplLegacySuccessRun(agent.ID, job, backfilled)
+						if mhRecordSyncInFile(f, meta, run, now) {
+							changed = true
+						}
+					}
+				case st.Failures > 0 && st.LastError != "":
+					if !hasPrev || st.Failures > pj.Status.Failures || !st.LastEnd.Equal(pj.Status.LastEnd) || st.LastError != pj.Status.LastError {
+						run := mhReplLegacyFailureRun(agent.ID, job, backfilled)
+						if mhRecordSyncInFile(f, meta, run, now) {
+							changed = true
+						}
+					}
+				}
+			}
+		}
+
+		// Record agent-level cutover completion (unless FilesOnly, rolled back, or livecut already owns it).
+		if !st.CutoverAt.IsZero() && !job.Spec.FilesOnly && st.State == replStateCutDone {
+			if !mhHasNearbyLiveCut(f, meta.ID, st.CutoverAt) {
+				cut := mhReplCutoverRun(agent.ID, job, backfilled)
+				if mhRecordCutoverInFile(f, meta, cut, now) {
+					changed = true
+				}
+			}
+		}
+		// Propagate rollback entry and post-rollback Resume/failure transitions for
+		// existing agent/livetarget migrations even when no new rounds arrived
+		// (e.g. <= 3.5.60 agents or FilesOnly jobs).
+		if existIdx := mhFindExistingReplMigration(f.Migrations, meta); existIdx >= 0 {
+			curState := f.Migrations[existIdx].State
+			if meta.State == "rolled-back" || (!meta.Backfilled && curState == "rolled-back" && (meta.State == "active" || meta.State == "failed")) {
+				if mhUpsertMigrationMeta(f, meta, now) {
+					changed = true
+				}
+			}
+		}
+	}
+	return changed
+}
+
+// mhFindExistingReplMigration locates an existing agent/livetarget/volsync
+// migration matching meta's identity rules (exact ID, re-paired JobID on an
+// agent/livetarget migration, or an unbound volsync:<source> record), never
+// matching unrelated shares:/plan:/files: migrations by source host name.
+func mhFindExistingReplMigration(migrations []mhMigration, meta mhMigrationMeta) int {
+	id := strings.TrimSpace(meta.ID)
+	if id != "" {
+		for i := range migrations {
+			if strings.EqualFold(migrations[i].ID, id) {
+				return i
+			}
+		}
+	}
+	jobID := strings.TrimSpace(meta.JobID)
+	if jobID != "" {
+		for i := range migrations {
+			m := &migrations[i]
+			lowID := strings.ToLower(m.ID)
+			if !(strings.HasPrefix(lowID, "job:") || m.Kind == "agent" || m.Kind == "livetarget") {
+				continue
+			}
+			if m.JobID != "" && strings.EqualFold(m.JobID, jobID) {
+				return i
+			}
+		}
+	}
+	source := strings.TrimSpace(meta.Source)
+	if source != "" {
+		for i := range migrations {
+			m := &migrations[i]
+			if strings.HasPrefix(strings.ToLower(m.ID), "volsync:") &&
+				strings.TrimSpace(m.Source) != "" &&
+				ffSameServer(m.Source, source) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func mhReplJobMeta(agent replAgentRecord, cur *replAgentLive, job replJobView, backfilled bool) mhMigrationMeta {
+	kind := "agent"
+	method := "block"
+	target := job.Spec.Receiver.Address
+	if job.Spec.FilesOnly {
+		kind = "livetarget"
+		method = "files"
+		target = ""
+	}
+	state := "active"
+	switch job.Status.State {
+	case replStateCutDone:
+		state = "completed"
+	case replStateError:
+		state = "failed"
+	case replStatePaused:
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(job.Status.Message)), "rolled back") || (job.Status.RescanNext && !job.Status.CutoverAt.IsZero()) {
+			state = "rolled-back"
+		} else {
+			state = "paused"
+		}
+	}
+	source := mhFirstNonEmpty(cur.Computer, agent.Name, replAgentHost(agent.Address))
+	createdAt := job.Status.InitialCopyAt
+	if createdAt.IsZero() {
+		createdAt = job.Status.LastStart
+	}
+	return mhMigrationMeta{
+		ID:          "job:" + agent.ID + "|" + job.Spec.ID,
+		Kind:        kind,
+		Name:        mhFirstNonEmpty(job.Spec.Name, source, job.Spec.ID),
+		Source:      source,
+		Target:      target,
+		AgentID:     agent.ID,
+		JobID:       job.Spec.ID,
+		Method:      method,
+		State:       state,
+		Backfilled:  backfilled,
+		CreatedAt:   createdAt,
+		CompletedAt: job.Status.CutoverAt,
+	}
+}
+
+func mhReplDiskKey(source string) string {
+	s := strings.TrimSpace(source)
+	if s == "" {
+		return "Disk"
+	}
+	if strings.HasPrefix(strings.ToLower(s), "disk ") || strings.HasPrefix(s, "/") {
+		return s
+	}
+	return "Disk " + s
+}
+
+func mhReplRoundToSyncRun(agentID, jobID string, rec replRoundRecord, backfilled bool) mhSyncRun {
+	dedupe := ""
+	if rec.Seq > 0 {
+		dedupe = fmt.Sprintf("repl:%s|%s|seq%d|%s", agentID, jobID, rec.Seq, rec.StartedAt.UTC().Format(time.RFC3339Nano))
+	} else {
+		dedupe = fmt.Sprintf("repl:%s|%s|r%d|%s", agentID, jobID, rec.Round, rec.FinishedAt.UTC().Format(time.RFC3339Nano))
+	}
+	drives := make([]mhDriveSync, 0, len(rec.Disks))
+	var errs []mhError
+	for _, d := range rec.Disks {
+		dStatus := "ok"
+		if d.Error != "" {
+			dStatus = "failed"
+		} else if rec.Status == "canceled" {
+			dStatus = "canceled"
+		}
+		copySec := d.DurationSeconds - d.VerifySeconds
+		if copySec < 0 {
+			copySec = 0
+		}
+		key := mhReplDiskKey(d.Source)
+		drives = append(drives, mhDriveSync{
+			Key:              key,
+			Label:            d.Target,
+			Kind:             "disk",
+			Method:           "block",
+			Dest:             d.Target,
+			StartedAt:        d.StartedAt.UTC(),
+			FinishedAt:       d.FinishedAt.UTC(),
+			DurationSeconds:  d.DurationSeconds,
+			CopySeconds:      copySec,
+			VerifySeconds:    d.VerifySeconds,
+			BytesTotal:       d.Size,
+			BytesRead:        d.Read,
+			BytesTransferred: d.Sent,
+			Status:           dStatus,
+			Error:            d.Error,
+		})
+		if d.Error != "" {
+			errs = append(errs, mhError{At: d.FinishedAt.UTC(), Scope: "disk", Drive: key, Message: d.Error})
+		}
+	}
+	if rec.Error != "" {
+		errs = append(errs, mhError{At: rec.FinishedAt.UTC(), Scope: "job", Message: rec.Error})
+	}
+	trigger := "scheduled"
+	if backfilled {
+		trigger = "backfill"
+	} else if rec.Final {
+		trigger = "cutover"
+	}
+	return mhSyncRun{
+		DedupeKey:        dedupe,
+		Round:            rec.Round,
+		Kind:             vmNonEmpty(rec.Kind, "sync"),
+		Trigger:          trigger,
+		StartedAt:        rec.StartedAt.UTC(),
+		FinishedAt:       rec.FinishedAt.UTC(),
+		DurationSeconds:  rec.DurationSeconds,
+		Status:           mhNormStatus(rec.Status),
+		BytesRead:        rec.Read,
+		BytesTransferred: rec.Sent,
+		Backfilled:       backfilled,
+		Drives:           drives,
+		Errors:           errs,
+	}
+}
+
+func mhReplLegacySuccessRun(agentID string, job replJobView, backfilled bool) mhSyncRun {
+	st := job.Status
+	end := st.LastEnd.UTC()
+	start := st.LastStart.UTC()
+	if start.IsZero() && st.LastDuration > 0 {
+		start = end.Add(-time.Duration(st.LastDuration * float64(time.Second))).UTC()
+	}
+	if start.IsZero() {
+		start = end
+	}
+	kind := "sync"
+	if !st.CutoverAt.IsZero() {
+		diff := end.Sub(st.CutoverAt.UTC())
+		if diff < 0 {
+			diff = -diff
+		}
+		if st.State == replStateCutDone || diff <= 5*time.Second {
+			kind = "cutover"
+		}
+	}
+	if kind == "sync" && st.Rounds == 1 {
+		kind = "initial"
+	}
+	drives := make([]mhDriveSync, 0, len(st.Disks))
+	for _, d := range st.Disks {
+		sz := d.Size
+		if sz == 0 {
+			sz = d.DiskSize
+		}
+		drives = append(drives, mhDriveSync{
+			Key:              mhReplDiskKey(d.Source),
+			Label:            d.Target,
+			Kind:             "disk",
+			Method:           "block",
+			Dest:             d.Target,
+			StartedAt:        d.StartedAt.UTC(),
+			FinishedAt:       d.FinishedAt.UTC(),
+			DurationSeconds:  d.DurationSeconds,
+			VerifySeconds:    d.VerifySeconds,
+			BytesTotal:       sz,
+			BytesRead:        d.Read,
+			BytesTransferred: d.Sent,
+			Status:           "ok",
+		})
+	}
+	trigger := "scheduled"
+	if backfilled {
+		trigger = "backfill"
+	} else if kind == "cutover" {
+		trigger = "cutover"
+	}
+	return mhSyncRun{
+		DedupeKey:        fmt.Sprintf("repl-delta:%s|%s|r%d|%s", agentID, job.Spec.ID, st.Rounds, end.Format(time.RFC3339)),
+		Round:            st.Rounds,
+		Kind:             kind,
+		Trigger:          trigger,
+		StartedAt:        start,
+		FinishedAt:       end,
+		DurationSeconds:  st.LastDuration,
+		Status:           "ok",
+		BytesRead:        st.LastRead,
+		BytesTransferred: st.LastSent,
+		Backfilled:       backfilled,
+		Drives:           drives,
+	}
+}
+
+func mhReplLegacyFailureRun(agentID string, job replJobView, backfilled bool) mhSyncRun {
+	st := job.Status
+	end := st.LastEnd.UTC()
+	start := st.LastStart.UTC()
+	if start.IsZero() && st.LastDuration > 0 {
+		start = end.Add(-time.Duration(st.LastDuration * float64(time.Second))).UTC()
+	}
+	if start.IsZero() {
+		start = end
+	}
+	var drives []mhDriveSync
+	var errs []mhError
+	if st.LastError != "" {
+		errs = append(errs, mhError{At: end, Scope: "job", Message: st.LastError})
+	}
+	for _, d := range st.Disks {
+		key := mhReplDiskKey(d.Source)
+		dStatus := "ok"
+		if d.Error != "" {
+			dStatus = "failed"
+			errs = append(errs, mhError{At: end, Scope: "disk", Drive: key, Message: d.Error})
+		}
+		sz := d.Size
+		if sz == 0 {
+			sz = d.DiskSize
+		}
+		drives = append(drives, mhDriveSync{
+			Key:              key,
+			Label:            d.Target,
+			Kind:             "disk",
+			Method:           "block",
+			Dest:             d.Target,
+			StartedAt:        d.StartedAt.UTC(),
+			FinishedAt:       d.FinishedAt.UTC(),
+			DurationSeconds:  d.DurationSeconds,
+			VerifySeconds:    d.VerifySeconds,
+			BytesTotal:       sz,
+			BytesRead:        d.Read,
+			BytesTransferred: d.Sent,
+			Status:           dStatus,
+			Error:            d.Error,
+		})
+	}
+	trigger := "scheduled"
+	if backfilled {
+		trigger = "backfill"
+	}
+	return mhSyncRun{
+		DedupeKey:        fmt.Sprintf("repl-delta:%s|%s|f%d|%s", agentID, job.Spec.ID, st.Failures, end.Format(time.RFC3339)),
+		Kind:             "sync",
+		Trigger:          trigger,
+		StartedAt:        start,
+		FinishedAt:       end,
+		DurationSeconds:  st.LastDuration,
+		Status:           "failed",
+		BytesRead:        st.LastRead,
+		BytesTransferred: st.LastSent,
+		Backfilled:       backfilled,
+		Drives:           drives,
+		Errors:           errs,
+	}
+}
+
+func mhReplCutoverRun(agentID string, job replJobView, backfilled bool) mhCutoverRun {
+	st := job.Status
+	cutAt := st.CutoverAt.UTC()
+	var finalDur, stopDur float64
+	startAt := cutAt
+	for i := len(st.RecentRounds) - 1; i >= 0; i-- {
+		rr := st.RecentRounds[i]
+		if rr.Final && rr.Status == "ok" {
+			finalDur = rr.DurationSeconds
+			stopDur = rr.StopServicesSeconds
+			if !rr.StartedAt.IsZero() {
+				startAt = rr.StartedAt.UTC()
+			}
+			if stopDur == 0 && rr.CutoverAttempt > 1 {
+				lastAttempt := rr.CutoverAttempt
+				for j := i - 1; j >= 0; j-- {
+					prev := st.RecentRounds[j]
+					if !prev.Final || prev.Status == "ok" || prev.CutoverAttempt <= 0 || prev.CutoverAttempt >= lastAttempt {
+						break
+					}
+					lastAttempt = prev.CutoverAttempt
+					if prev.StopServicesSeconds > 0 {
+						stopDur = prev.StopServicesSeconds
+						break
+					}
+					if prev.CutoverAttempt == 1 {
+						break
+					}
+				}
+			}
+			break
+		}
+	}
+	if finalDur == 0 && st.LastDuration > 0 {
+		finalDur = st.LastDuration
+		if !st.LastStart.IsZero() {
+			startAt = st.LastStart.UTC()
+		}
+	}
+	turnOffStatus := "skipped"
+	turnOffDetail := ""
+	if stopDur > 0 || job.Spec.ShutdownAfterCutover || len(job.Spec.StopServices) > 0 {
+		turnOffStatus = "done"
+		if job.Spec.ShutdownAfterCutover {
+			turnOffDetail = "Stopped services and scheduled source shutdown"
+		} else if len(job.Spec.StopServices) > 0 {
+			turnOffDetail = "Stopped source services"
+		}
+	}
+	return mhCutoverRun{
+		DedupeKey:       fmt.Sprintf("repl-cut:%s|%s|%s", agentID, job.Spec.ID, cutAt.Format(time.RFC3339)),
+		StartedAt:       startAt,
+		FinishedAt:      cutAt,
+		DurationSeconds: finalDur + stopDur,
+		Status:          "done",
+		Mode:            "block",
+		Backfilled:      backfilled,
+		Phases: mhEnsureCanonicalPhases([]mhCutoverPhase{
+			{ID: mhPhaseFinalCopySource, EngineStep: "cutover", StartedAt: startAt, FinishedAt: cutAt, DurationSeconds: finalDur, Status: "done"},
+			{ID: mhPhaseTurnOffSource, EngineStep: "stop_services", DurationSeconds: stopDur, Status: turnOffStatus, Detail: turnOffDetail},
+			{ID: mhPhaseFinalCopyDest, Status: "skipped"},
+			{ID: mhPhaseRebootDest, Status: "skipped"},
+		}),
+	}
+}
+
+func mhHasNearbyLiveCut(f *mhFile, migID string, at time.Time) bool {
+	for _, m := range f.Migrations {
+		if !strings.EqualFold(m.ID, migID) {
+			continue
+		}
+		for _, c := range m.Cutovers {
+			if !strings.HasPrefix(c.DedupeKey, "livecut:") {
+				continue
+			}
+			ref := c.FinishedAt
+			if ref.IsZero() {
+				ref = c.StartedAt
+			}
+			if ref.IsZero() {
+				continue
+			}
+			diff := at.Sub(ref)
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff <= 15*time.Minute {
+				return true
+			}
+		}
+	}
+	return false
 }

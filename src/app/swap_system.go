@@ -42,14 +42,16 @@ type swapJournal struct {
 }
 
 type swapResult struct {
-	OK       bool      `json:"ok"`
-	Marker   string    `json:"marker"`
-	Root     string    `json:"root"`
-	Before   string    `json:"before,omitempty"`
-	Moved    int       `json:"moved"`
-	Error    string    `json:"error,omitempty"`
-	RolledUp bool      `json:"putBack,omitempty"`
-	At       time.Time `json:"at"`
+	OK              bool      `json:"ok"`
+	Marker          string    `json:"marker"`
+	Root            string    `json:"root"`
+	Before          string    `json:"before,omitempty"`
+	Moved           int       `json:"moved"`
+	Error           string    `json:"error,omitempty"`
+	RolledUp        bool      `json:"putBack,omitempty"`
+	At              time.Time `json:"at"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
 }
 
 // swapKeep: names at the volume's root that stay where they are, on both
@@ -120,7 +122,8 @@ func swapSystem(root, marker string, now time.Time, log func(string)) swapResult
 	if log == nil {
 		log = func(string) {}
 	}
-	res := swapResult{Marker: marker, Root: root, At: now.UTC()}
+	wallStart := time.Now()
+	res := swapResult{Marker: marker, Root: root, At: now.UTC(), StartedAt: now.UTC()}
 	moved := filepath.Join(root, vsStageFolderName)
 	journalPath := filepath.Join(moved, "swap-journal.json")
 	finish := func(err error) swapResult {
@@ -128,6 +131,12 @@ func swapSystem(root, marker string, now time.Time, log func(string)) swapResult
 			res.Error = err.Error()
 			log("The swap did not finish: " + res.Error)
 		}
+		elapsed := time.Since(wallStart)
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		res.At = now.UTC().Add(elapsed)
+		res.DurationSeconds = elapsed.Seconds()
 		res.OK = err == nil
 		_ = swapWriteJSON(filepath.Join(moved, "swap-result.json"), res)
 		name := "swap-done.json"
