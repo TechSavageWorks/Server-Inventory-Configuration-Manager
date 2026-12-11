@@ -36004,7 +36004,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     body.appendChild(el('div', 'vm-note bw-note', ''));
     d.appendChild(body);
     if (host.classList.contains('as-bw-inline')) {
-      d.addEventListener('toggle', function () {
+      var syncInlineOpen = function () {
         var top = host.closest && host.closest('.dock-top');
         if (top) {
           top.classList.toggle('bw-has-open', !!top.querySelector('.bw-panel[open]'));
@@ -36018,7 +36018,11 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
             body.classList.add('bw-pop-left');
           }
         }
-      });
+      };
+      d.addEventListener('toggle', syncInlineOpen);
+      if (typeof MutationObserver === 'function') {
+        new MutationObserver(syncInlineOpen).observe(d, { attributes: true, attributeFilter: ['open'] });
+      }
     }
     host.appendChild(d);
     return d;
@@ -36030,6 +36034,10 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     var rows = bwRows(kind, effScope);
     if (!rows || bw.missing) {
       host.textContent = '';
+      var top0 = host.closest && host.closest('.dock-top');
+      if (top0) {
+        top0.classList.toggle('bw-has-open', !!top0.querySelector('.bw-panel[open]'));
+      }
       if (host.parentElement && host.parentElement.classList.contains('dp-foot')) {
         host.parentElement.classList.add('hidden');
       }

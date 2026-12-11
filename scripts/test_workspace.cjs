@@ -9889,6 +9889,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const pre=await f.page.evaluate(()=>({a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),p:document.querySelector('#rpPane').getBoundingClientRect().toJSON()}));
    await f.page.locator('#rpDock .rp-toolbar #rpBwBox details > summary').click();
    await f.page.waitForSelector('#rpDock .rp-toolbar #rpBwBox details[open] .bw-body svg.bw-spark');
+   await f.page.waitForFunction(()=>document.querySelector('#rpDock').classList.contains('bw-has-open'));
    const openInfo=await f.page.evaluate(()=>({
     a:document.querySelector('#rpAgents').getBoundingClientRect().toJSON(),
     p:document.querySelector('#rpPane').getBoundingClientRect().toJSON(),
@@ -9899,7 +9900,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     vw:innerWidth
    }));
    assert(openInfo.sparkLines>=1,'#rpBwBox renders SVG sparkline at '+vp.width+'x'+vp.height);
-   assert(openInfo.dockHasOpen&&openInfo.dockZ>=35,'#rpDock elevates z-index via .bw-has-open when popover opens');
+   assert(openInfo.dockHasOpen&&openInfo.dockZ>=35,'#rpDock elevates z-index via .bw-has-open when popover opens: '+JSON.stringify(openInfo));
    assert(Math.abs(openInfo.a.top-pre.a.top)<=1&&Math.abs(openInfo.p.top-pre.p.top)<=1&&Math.abs(openInfo.p.height-pre.p.height)<=1,'#rpBwBox never shifts layout at '+vp.width+'x'+vp.height);
    assert(openInfo.pop.left>=0&&openInfo.pop.right<=openInfo.vw+1,'#rpBwBox popover clamped inside viewport at '+vp.width+'x'+vp.height+': '+JSON.stringify(openInfo.pop));
    await f.page.keyboard.press('Escape');
