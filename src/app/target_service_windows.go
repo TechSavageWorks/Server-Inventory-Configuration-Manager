@@ -115,6 +115,19 @@ func newTargetServiceHost(dataDir string, syncHolds func(), log func(string)) *t
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go app.volSyncSchedulerCtx(ctx)
+	go func(ctx context.Context, app *application) {
+		app.sampleLocalNetUse(time.Now().UTC())
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				app.sampleLocalNetUse(time.Now().UTC())
+			}
+		}
+	}(ctx, app)
 
 	return &targetServiceHost{
 		app:       app,
@@ -218,7 +231,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -438,6 +451,13 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "live": true})
+
+		case "netuse":
+			if req.Method != http.MethodGet {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
+				return
+			}
+			app.handleNetUse(w, req)
 
 		default:
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})

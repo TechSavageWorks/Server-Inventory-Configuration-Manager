@@ -690,3 +690,143 @@ func (c *replTargetConsole) VolSyncPlans() []*vsPlan {
 	}
 	return plans
 }
+
+func targetDisplayName(rec replTargetRecord) string {
+	if strings.TrimSpace(rec.Name) != "" {
+		return strings.TrimSpace(rec.Name)
+	}
+	if host := asHostOf(rec.Address); host != "" {
+		return host
+	}
+	return rec.Address
+}
+
+func fetchTargetNetUse(ctx context.Context, client replTargetAPI) (nuView, bool, error) {
+	status, _, raw, err := client.Proxy(ctx, http.MethodGet, "netuse", "", nil)
+	if err != nil {
+		return nuView{}, false, err
+	}
+	if status == http.StatusNotFound {
+		return nuView{}, true, nil
+	}
+	if status != http.StatusOK {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &problem)
+		if problem.Error == "" {
+			problem.Error = fmt.Sprintf("HTTP %d", status)
+		}
+		return nuView{}, false, errors.New(problem.Error)
+	}
+	var view nuView
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return nuView{}, false, errors.New("the target service's network reading could not be read")
+	}
+	return view, false, nil
+}
+
+func (c *replTargetConsole) fetchOneNetUse(ctx context.Context, targetID string) (nuView, replTargetRecord, bool) {
+	now := time.Now().UTC()
+	rec, ok := c.Record(targetID)
+	if !ok {
+		return nuView{
+			At:       now,
+			Scope:    "target",
+			TargetID: targetID,
+			Error:    "That paired target service is not listed.",
+		}, replTargetRecord{ID: targetID}, false
+	}
+	name := targetDisplayName(rec)
+	client, err := c.Client(targetID)
+	if err != nil {
+		return nuView{
+			At:         now,
+			Scope:      "target",
+			TargetID:   rec.ID,
+			TargetName: name,
+			Error:      err.Error(),
+		}, rec, false
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	view, unsupported, fErr := fetchTargetNetUse(callCtx, client)
+	cancel()
+	if unsupported {
+		return nuView{
+			At:          now,
+			Scope:       "target",
+			TargetID:    rec.ID,
+			TargetName:  name,
+			Unsupported: true,
+			Error:       "Update this target service before it can share live network adapter counters.",
+		}, rec, true
+	}
+	if fErr != nil {
+		return nuView{
+			At:         now,
+			Scope:      "target",
+			TargetID:   rec.ID,
+			TargetName: name,
+			Error:      "The target service did not answer: " + fErr.Error(),
+		}, rec, false
+	}
+	if view.At.IsZero() {
+		view.At = now
+	}
+	view.Scope = "target"
+	view.TargetID = rec.ID
+	view.TargetName = name
+	return view, rec, true
+}
+
+func (c *replTargetConsole) FetchNetUse(ctx context.Context, targetID string) nuView {
+	view, _, _ := c.fetchOneNetUse(ctx, strings.TrimSpace(targetID))
+	return view
+}
+
+func (c *replTargetConsole) FetchAllTargetsNetUse(ctx context.Context, agg *nuAggregateMeter) nuView {
+	if agg == nil {
+		agg = &nuAggregateMeter{}
+	}
+	rows := c.List()
+	now := time.Now().UTC()
+	if len(rows) == 0 {
+		return agg.AddSnapshot(now, nil)
+	}
+	summaries := make([]nuTargetSummary, len(rows))
+	limit := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, row := range rows {
+		wg.Add(1)
+		go func(idx int, row replTargetRow) {
+			defer wg.Done()
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			view, rec, reachable := c.fetchOneNetUse(ctx, row.ID)
+			name := targetDisplayName(rec)
+			if name == "" {
+				name = row.Name
+			}
+			busiest := ""
+			if len(view.Adapters) > 0 {
+				busiest = view.Adapters[0].Name
+			}
+			summaries[idx] = nuTargetSummary{
+				ID:             row.ID,
+				Name:           name,
+				Address:        row.Address,
+				LinkBits:       view.LinkBits,
+				InBits:         view.InBits,
+				OutBits:        view.OutBits,
+				Percent:        nuPercent(view.InBits, view.OutBits, view.LinkBits),
+				AdaptersCount:  len(view.Adapters),
+				BusiestAdapter: busiest,
+				Reachable:      reachable,
+				Unsupported:    view.Unsupported,
+				Error:          view.Error,
+			}
+		}(i, row)
+	}
+	wg.Wait()
+	return agg.AddSnapshot(now, summaries)
+}

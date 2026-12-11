@@ -1,3 +1,12 @@
+## Release preparation for 3.5.65
+
+Packages the Admin Console multi-target Network Visualizer and Replicate Servers details cleanup (`AGENTS.md` rule 251) on top of `3.5.64`:
+
+- **Multi-target Admin Console Network Visualizer (`src/app/netuse.go`, `src/app/main.go`, `src/app/netuse_windows.go`, `src/app/target_service_windows.go`, `src/app/repl_targets.go`, `src/app/index.html`):** Adds 2s background `sampleLocalNetUse` sampling and `GET /v1/target/netuse` (`"netuse"` capability) in `SIMMReceiver`, adds `FetchNetUse` / `FetchAllTargetsNetUse` and `nuAggregateMeter` (sorting reporting targets first, capping history, marking HTTP 404 targets `<= 3.5.64` as unsupported with smooth job-rate fallback), extends `/api/netuse` with `?scope=targets` and `?target=<id>`, adds scope selection + `.bw-targets` / `.bw-target-btn` drill-down pills inside `#rpBwBox`, and computes per-job `%` against the matched Target NIC link speed.
+- **Single-source role badge & streamlined panel header (`src/app/index.html`):** Keeps `#roleChip` as the single primary machine role indicator while suppressing redundant `#rpHereTag` `Target`/`Source & target` labels, moves `#rpDetailsRole` out of `#rpPane .dp-body` into `#ivDialog`, renders target-aware drive-copy mode text (e.g., `"Copying drives as files on SCALE-VM01."`) in `#rpHeadMsg` beside `#rpPaneState`, and removes `#rpHero`, `.rp-server-facts`, and the orphaned `Cut over` heading from `#rpPane`.
+- **Right-hand Job details drawer cards (`#ivDialog`, `src/app/index.html`):** Hosts overview KPI tiles (`#rpJobOverviewHome`, parked via `rpParkJobOverview` when closed), next-step/cutover notes, `Source & target` card, and `Configuration & transfer` facts inside `#ivDialog` with live refresh, `Copy all`, and modal top-layer `#simmTip` Escape handling.
+- **Release prep & verification (`3.5.65`):** Bumps `appVersion`, `collectorVersion`, and `$scriptVersion` to `3.5.65`, adds `docs/release-notes/3.5.65.md`, updates `docs/demo/index.html`, `docs/tour/shots.js`, and `scripts/test_workspace.cjs` coverage (`TestAggregateNetworkUseSumsSortsCapsAndIgnoresUnreachable`, `TestReplTargetConsoleFetchNetUseAndAggregate`, and Admin Console Network Visualizer / Job details drawer Playwright checks). Windows CI (`windows-tests.yml`, `Test-Restore.ps1`, `Test-Migration.ps1`) and live-server validation remain required for release verification.
+
 ## Release preparation for 3.5.64
 
 Packages the Replicate Servers UI/UX polish (`AGENTS.md` rule 250) on top of `3.5.63`:

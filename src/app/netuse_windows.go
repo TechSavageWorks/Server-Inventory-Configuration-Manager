@@ -3,10 +3,9 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -37,9 +36,6 @@ func nuGetIfEntry(row *windows.MibIfRow2) error {
 	}
 	return nil
 }
-
-// netUseMeter keeps the last reading and the history (rule 210).
-var netUseMeter nuMeter
 
 // nuReadCounters reads every connected network adapter's byte counters
 // and link speed from Windows (GetIfEntry2Ex, else GetIfEntry2). It only reads.
@@ -73,6 +69,13 @@ func nuReadCounters() ([]nuCounter, error) {
 	return out, nil
 }
 
+func (a *application) sampleLocalNetUse(now time.Time) nuView {
+	if a == nil {
+		return nuSample(nil, now, nuReadCounters)
+	}
+	return nuSample(&a.netUse, now, nuReadCounters)
+}
+
 func (a *application) handleNetUse(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
@@ -82,20 +85,32 @@ func (a *application) handleNetUse(response http.ResponseWriter, request *http.R
 		return
 	}
 	now := time.Now().UTC()
-	// A failure inside Windows' counters must still answer, so the panel
-	// says why instead of a dropped request.
-	defer func() {
-		if r := recover(); r != nil {
-			writeJSON(response, http.StatusOK, netUseMeter.Fail(now, fmt.Errorf("Windows' network counters failed: %v", r)))
+	if a != nil && !a.serviceMode {
+		if targetID := strings.TrimSpace(request.URL.Query().Get("target")); targetID != "" {
+			if targets := a.replTargets(); targets != nil {
+				writeJSON(response, http.StatusOK, targets.FetchNetUse(request.Context(), targetID))
+				return
+			}
+			writeJSON(response, http.StatusOK, nuView{
+				At:       now,
+				Scope:    "target",
+				TargetID: targetID,
+				Error:    "The paired target list could not be opened.",
+			})
+			return
 		}
-	}()
-	counters, err := nuReadCounters()
-	if err == nil && len(counters) == 0 {
-		err = errors.New("Windows listed no connected network adapter with a link speed.")
+		if strings.TrimSpace(request.URL.Query().Get("scope")) == "targets" {
+			if targets := a.replTargets(); targets != nil {
+				writeJSON(response, http.StatusOK, targets.FetchAllTargetsNetUse(request.Context(), &a.targetsNetUse))
+				return
+			}
+			writeJSON(response, http.StatusOK, nuView{
+				At:    now,
+				Scope: "targets",
+				Error: "The paired target list could not be opened.",
+			})
+			return
+		}
 	}
-	if err != nil {
-		writeJSON(response, http.StatusOK, netUseMeter.Fail(now, err))
-		return
-	}
-	writeJSON(response, http.StatusOK, netUseMeter.Add(now, counters))
+	writeJSON(response, http.StatusOK, a.sampleLocalNetUse(now))
 }
