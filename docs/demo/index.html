@@ -5204,9 +5204,11 @@ dialog.drawer-dialog.drive-insp-dialog {
 .act-pill.is-attn:hover,
 .act-pill.is-attn[aria-expanded="true"] { background: #fff3d6; border-color: #d08a14; }
 
+/* The toast sits at the bottom left, where views keep their explanation
+   text, never over the bottom-right action buttons (Convert, Next, Start). */
 .app-notice.app-toast {
   position: fixed;
-  right: 20px;
+  left: 16px;
   bottom: 38px;
   z-index: 900;
   width: auto;
@@ -5232,6 +5234,21 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 .app-notice.app-toast summary,
 .app-notice.app-toast input,
 .app-notice.app-toast select { pointer-events: auto; }
+/* On wide windows it stays inside the left rail's empty lower part, so it
+   covers nothing in the workspace; Dismiss wraps under the message. */
+@media (min-width: 1101px) {
+  .app-notice.app-toast {
+    left: 25px;
+    bottom: 42px;
+    max-width: 206px;
+    max-height: calc(100vh - 180px);
+    overflow: auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .app-notice.app-toast #appNoticeText { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .app-notice.app-toast #dismissNotice { margin-left: auto; }
+}
 @keyframes toastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .app-notice.app-toast { animation: none; } }
 
@@ -8282,8 +8299,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   var logLines = [], scopeSearchWasOpen = false, previousScopeQuery = '';
   var coreCategories = ['Hardware','OperatingSystem','Storage','Networking','WindowsFeaturesRoles','Services','InstalledSoftware','WindowsUpdate','LocalAccounts','Security','TimeNTP','WindowsServerBackup'];
   function notice(message,error){var t=byId('appNoticeText');t.textContent='';if(error&&message&&typeof message==='object'){t.appendChild(msgLine(message,{after:function(){byId('appNotice').classList.add('hidden');}}));}else if(error&&(String(message||'').length>140||((errorExplain(message)||{}).fix==='elevate'))){t.appendChild(msgLine(String(message)));}else{t.textContent=message;}var nb=byId('appNotice');nb.className='app-notice app-toast'+(error?' error':'');noticeAutoHide(!error);}
-  // 3.5.56: messages show as a compact toast over the bottom right of the
-  // window, so the workspace never moves. Plain news hides itself after a
+  // 3.5.56: messages show as a compact toast at the bottom left of the
+  // window (inside the left rail on wide windows), so the workspace never moves. Plain news hides itself after a
   // while (not while the pointer or focus is on it); errors stay until Dismiss.
   var noticeTimer=null;
   function noticeAutoHide(on){clearTimeout(noticeTimer);noticeTimer=null;if(!on){return;}var nb=byId('appNotice'),wait=function(){noticeTimer=setTimeout(function(){if(nb.matches(':hover')||nb.contains(document.activeElement)){wait();return;}if(!nb.classList.contains('error')){nb.classList.add('hidden');}},9000);};wait();}
