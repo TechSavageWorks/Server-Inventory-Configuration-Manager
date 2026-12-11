@@ -515,6 +515,7 @@ func (a *application) vsRunPasses(letters []string, final bool) {
 		return
 	}
 	defer closer()
+	a.vsRefreshSourceShadowStorage(context.Background())
 	links := a.vsRobocopyLinks()
 	var wg sync.WaitGroup
 	for _, r := range runs {
@@ -526,6 +527,43 @@ func (a *application) vsRunPasses(letters []string, final bool) {
 		}(r)
 	}
 	wg.Wait()
+}
+
+// vsRefreshSourceShadowStorage asks the paired source agent for its disk and
+// volume metrics so each drive pair records exact allocated Windows Volume
+// Shadow Copy storage alongside live source usage. Best-effort and bounded so
+// an unreachable or older agent never slows or blocks a copy pass.
+func (a *application) vsRefreshSourceShadowStorage(parent context.Context) {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Agent == "" {
+		return
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return
+	}
+	client, err := console.Client(plan.Agent)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	disks, err := client.Disks(ctx)
+	if err != nil || len(disks) == 0 {
+		return
+	}
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	live := a.vsLoadLocked()
+	if live == nil || !strings.EqualFold(live.Agent, plan.Agent) {
+		return
+	}
+	if vsApplyAgentVolumes(live, disks) {
+		live.Updated = time.Now().UTC()
+		a.vsSaveLocked()
+	}
 }
 
 // vsActiveLocked says whether a drive copies now.
@@ -622,9 +660,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		return
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
+	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = time.Now().UTC(), 0, nil
+		if srcSpaceOK && srcTotal > 0 {
+			q.UsedBytes, q.TotalBytes = srcUsed, srcTotal
+		}
 		if used, total, ok := vsPairSpace(p); ok {
 			vsSample(q, used, total, time.Now().UTC())
 		}
@@ -1069,6 +1111,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.vsSaveLocked()
 		a.volsync.mu.Unlock()
+		if plan.Agent != "" {
+			a.vsRefreshSourceShadowStorage(request.Context())
+			if refreshed := a.vsPlanCopy(); refreshed != nil {
+				plan = refreshed
+			}
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
 	case "set":
 		dests := a.vsListDests()

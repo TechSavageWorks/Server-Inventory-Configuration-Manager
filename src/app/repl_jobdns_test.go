@@ -246,6 +246,23 @@ func TestAgentReportsTheDataItsVolumesUse(t *testing.T) {
 	}
 }
 
+func TestAgentReportsVolumeShadowStorageBytes(t *testing.T) {
+	disks := []replDiskInfo{
+		{ID: "0", Volumes: []replVolumeInfo{{Mounts: []string{`C:\`}}, {Mounts: []string{`D:\`}}, {Name: "recovery"}}},
+	}
+	replNoteShadowStorage(disks, func(vols []string) map[string]int64 {
+		return map[string]int64{
+			`C:\`: 222 << 30,
+			`D:\`: 296 << 30,
+		}
+	})
+	if disks[0].Volumes[0].ShadowStorageBytes != 222<<30 ||
+		disks[0].Volumes[1].ShadowStorageBytes != 296<<30 ||
+		disks[0].Volumes[2].ShadowStorageBytes != 0 {
+		t.Fatalf("shadowStorageBytes %+v", disks[0].Volumes)
+	}
+}
+
 func TestARetryAfterAPartialDNSApplyKeepsTheEarlierChanges(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "dns.json")
 	record := cxDNSRecordFile{Server: "dns1", Changes: []cxDNSChange{
