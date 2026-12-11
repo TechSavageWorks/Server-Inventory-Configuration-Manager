@@ -121,12 +121,7 @@ func (a *application) vsLoadLocked() *vsPlan {
 		if data, err := os.ReadFile(a.vsPlanPath()); err == nil {
 			var plan vsPlan
 			if json.Unmarshal(data, &plan) == nil {
-				for i := range plan.Pairs {
-					if plan.Pairs[i].State == "running" {
-						plan.Pairs[i].State, plan.Pairs[i].Error = "waiting", ""
-						plan.Pairs[i].Note, plan.Pairs[i].Resume = vsInterruptedNote, true
-					}
-				}
+				vsNormalizeLoadedPlan(&plan)
 				a.volsync.plan = &plan
 				// With Remember sign-ins on, the old server's password
 				// was kept sealed for this Windows user: an update or a
@@ -628,7 +623,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.State, q.Step, q.Error, q.FailedFiles, q.Resume, q.Note, q.Full = "running", kind, "", nil, false, "", false
+		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = time.Now().UTC(), 0, nil
 		if used, total, ok := vsPairSpace(p); ok {
 			vsSample(q, used, total, time.Now().UTC())
@@ -720,11 +715,17 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
 	failedDetails := vsFailedFileDetails(judged, 100)
-	// Files a program holds open (SQL Server databases) and, when robocopy
-	// cannot copy them, the system drive's junctions and symbolic links come
-	// from a shadow copy the old server's agent takes (rules 208, 236).
+	// Files a program holds open (SQL Server databases), files denied access
+	// over file sharing (error 5), and when robocopy cannot copy them, the
+	// system drive's junctions and symbolic links come from a shadow copy the
+	// old server's agent takes as LocalSystem (rules 208, 236).
 	inUse := vsInUsePaths(judged, source)
-	want := vsSnapList(p.SnapFiles, inUse, vsSnapResult{})
+	prevSnap := p.SnapFiles
+	if p.System {
+		prevSnap = vsFilterSystemSnapPaths(prevSnap)
+		inUse = vsFilterSystemSnapPaths(inUse)
+	}
+	want := vsSnapList(prevSnap, inUse, vsSnapResult{})
 	linksNeed := p.System && !links
 	var snap vsSnapResult
 	snapTried, snapWhy := false, ""
@@ -733,7 +734,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
-				a.vmwareLog("Data drives: %s: %d file(s) in use cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
+				a.vmwareLog("Data drives: %s: %d locked or restricted file(s) cannot come from a shadow copy: %s", p.Letter+":", len(inUse), why)
 			}
 			if linksNeed {
 				linksErr = why
@@ -757,10 +758,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					snapTried = true
 					started := time.Now().UTC()
 					a.vsSetPair(p.Letter, func(q *vsPair) {
-						q.Step = fmt.Sprintf("copying %d file(s) in use from a shadow copy", len(want))
+						q.Step = fmt.Sprintf("copying %d file(s) from a shadow copy", len(want))
 						q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
 					})
-					a.vmwareLog("Data drives: %s: copying %d file(s) in use from a shadow copy on the old server.", p.Letter+":", len(want))
+					a.vmwareLog("Data drives: %s: copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
 					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
 						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
@@ -808,16 +809,42 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}
+	fullHit := full.Load() && parent.Err() == nil
+	fullNote := ""
+	if fullHit {
+		u, t, _ := vsSpace(p.Dest)
+		fullNote = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
+	}
+	outcome := vsJudgePass(vsPassInput{
+		Letter:        p.Letter,
+		Source:        source,
+		Dest:          p.Dest,
+		Final:         final,
+		Code:          code,
+		RunErr:        err,
+		Canceled:      ctx.Err() != nil,
+		Full:          fullHit,
+		FullNote:      fullNote,
+		Judged:        judged,
+		Summary:       summary,
+		InUse:         inUse,
+		SnapTried:     snapTried,
+		SnapWhy:       snapWhy,
+		Snap:          snap,
+		LinksNeed:     linksNeed,
+		LinksOK:       linksOK,
+		LinksErr:      linksErr,
+		FailedDetails: failedDetails,
+		RawFailed:     rawFailed,
+	})
 	var failed []string
-	if n := minInt(len(failedDetails), 20); n > 0 {
+	if n := minInt(len(outcome.FailedDetails), 20); n > 0 {
 		failed = make([]string, n)
 		for i := 0; i < n; i++ {
-			failed[i] = vsFormatFailedFile(failedDetails[i])
+			failed[i] = vsFormatFailedFile(outcome.FailedDetails[i])
 		}
 	}
-	covered := snapTried && vsSnapCovered(inUse, snap)
-	missed := ((len(inUse) > 0 && !covered && (!snapTried || snap.Err != nil || len(snap.Failed) > 0)) || (linksNeed && !linksOK)) && ctx.Err() == nil
-	missDown := missed && !a.vsAgentAnswers()
+	missDown := outcome.SnapMissed && !a.vsAgentAnswers()
 	select {
 	case <-done:
 	default:
@@ -825,80 +852,39 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	used, total, _ := vsPairSpace(p)
 	a.vsSetPair(p.Letter, func(q *vsPair) {
+		now := time.Now().UTC()
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
-		q.LastPass, q.LastFinal = time.Now().UTC(), final
+		q.LastPass, q.LastFinal = now, final
 		if summary.Found {
-			q.Files, q.Copied, q.Bytes, q.Failed = summary.Files[0], summary.Files[1], summary.Bytes[1], rawFailed
+			q.Files, q.Copied, q.Bytes = summary.Files[0], summary.Files[1], summary.Bytes[1]
 		}
-		q.FailedFiles, q.FailedDetails, q.SnapError, q.Note = failed, failedDetails, "", ""
-		if snapWhy != "" {
-			q.SnapError = snapWhy
-		} else if snapTried && snap.Err == nil && len(snap.Failed) > 0 {
-			q.SnapError = snap.Failed[0]
-		} else if linksNeed && !linksOK && linksErr != "" {
-			q.SnapError = linksErr
-		}
+		q.State = outcome.State
+		q.Error = outcome.Error
+		q.Note = outcome.Note
+		q.Failed = outcome.Failed
+		q.FailedFiles = failed
+		q.FailedDetails = outcome.FailedDetails
+		q.SnapError = outcome.SnapError
+		q.Full = outcome.Full
+		q.SnapMissed, q.SnapMissDown = outcome.SnapMissed, missDown
 		if ctx.Err() == nil && code >= 0 {
 			q.Slow = vsHasTransient(judged)
 		}
-		q.SnapMissed, q.SnapMissDown = missed, missDown
 		if snapTried && snap.Err == nil {
-			q.SnapFiles, q.SnapAt = vsSnapList(q.SnapFiles, inUse, snap), time.Now().UTC()
+			keep := vsSnapList(prevSnap, inUse, snap)
+			if p.System {
+				keep = vsFilterSystemSnapPaths(keep)
+			}
+			q.SnapFiles, q.SnapAt = keep, now
 		}
-		switch {
-		case full.Load() && parent.Err() == nil:
-			u, t, _ := vsSpace(p.Dest)
-			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError, q.Full = "waiting", "", nil, nil, "", true
-			q.Note = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
-		case ctx.Err() != nil:
-			q.State, q.Error = "failed", "Stopped. Copy again: only what is missing is sent."
-		case err != nil && code < 0:
-			q.State, q.Error = "failed", "Robocopy did not run: "+err.Error()
-		case !vsPassOK(code) && vsOnlyRootFailed(judged, p.Dest, summary):
-			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError = "done", "", nil, nil, ""
-			q.Note = vsRootNote
-		case !vsPassOK(code) && covered && vsOnlyInUse(judged):
-			q.State, q.Error, q.FailedFiles, q.FailedDetails, q.SnapError = "done", "", nil, nil, ""
-			q.Note = vsSnapNote(snap)
-		case vsPassOK(code) && snapTried && snap.Err == nil && len(snap.Failed) > 0:
-			q.State = "failed"
-			q.Error = fmt.Sprintf("%d file(s) in use could not be copied from the shadow copy, for example %s.", len(snap.Failed), snap.Failed[0])
-		case !vsPassOK(code) && !final && vsOnlyInUse(judged):
-			if snapWhy != "" || snap.Err != nil || len(snap.Failed) > 0 {
-				q.State = "failed"
-				q.Error = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
-			} else {
-				q.State, q.Error = "done", ""
-				q.Note = vsSnapMissNote(q.Failed, inUse, snapTried, snapWhy, snap, vsHasTransient(judged))
-			}
-		case !vsPassOK(code):
-			q.State = "failed"
-			q.Error = "Some files were not copied (robocopy code " + strconv.Itoa(code) + ")."
-			if blk, ok := vsFirstBlockingFailure(failedDetails); ok {
-				q.Error = strconv.FormatInt(vsMax64(q.Failed, int64(len(failedDetails))), 10) + " file(s) not copied, for example " + vsFormatFailedFile(blk) + "."
-			}
-			if final {
-				q.Error += " Stop whatever still uses them on the old server and run the final copy again."
-			} else {
-				q.Error += " Files in use are copied by the final copy, once the old server's applications are stopped."
-			}
-		default:
-			q.State, q.Error = "done", ""
-			if len(snap.Copied) > 0 {
-				q.Note = vsSnapNote(snap)
-			}
-		}
-		if linksNeed && !linksOK && ctx.Err() == nil {
-			if q.State == "done" {
-				q.State = "failed"
-				q.Error = fmt.Sprintf("Windows links on %s could not be copied from the shadow copy: %s.", p.Letter+":", strings.TrimSuffix(linksErr, "."))
-			}
+		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
+			q.LastOK = now
 		}
 		if final {
-			q.FinalAt, q.FinalOK = time.Now().UTC(), q.State == "done"
+			q.FinalAt, q.FinalOK = now, q.State == "done"
 		}
 	})
-	a.vmwareLog("Data drives: %s: robocopy code %d, %d files copied, %d failed.", p.Letter+":", code, summary.Files[1], summary.Files[4])
+	a.vmwareLog("Data drives: %s: robocopy code %d, %d files copied, %d failed (%d remaining).", p.Letter+":", code, summary.Files[1], summary.Files[4], outcome.Failed)
 }
 
 // volSyncScheduler copies the drives again every few minutes while the
@@ -1124,6 +1110,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		if !strings.EqualFold(pair.Dest, input.Dest) {
 			pair.Dest, pair.State, pair.FinalOK, pair.RootACL, pair.Error = input.Dest, "", false, false, ""
+			pair.LastPass, pair.LastOK, pair.FinalAt = time.Time{}, time.Time{}, time.Time{}
+			pair.Failed, pair.FailedFiles, pair.FailedDetails, pair.SnapError = 0, nil, nil, ""
+			pair.SnapMissed, pair.SnapMissDown, pair.SnapFiles = false, false, nil
 			pair.Restored, pair.Compare = false, nil
 			for _, d := range dests {
 				if input.Dest != "" && strings.EqualFold(d.Path, input.Dest) && d.HasFiles {
@@ -1347,7 +1336,12 @@ func (a *application) vsCreate(response http.ResponseWriter, letter string, disk
 		return
 	}
 	dest := strings.TrimRight(result.Path, `\`) + `\`
-	a.vsSetPair(pair.Letter, func(q *vsPair) { q.Dest, q.State, q.FinalOK, q.RootACL, q.Error = dest, "", false, false, "" })
+	a.vsSetPair(pair.Letter, func(q *vsPair) {
+		q.Dest, q.State, q.FinalOK, q.RootACL, q.Error = dest, "", false, false, ""
+		q.LastPass, q.LastOK, q.FinalAt = time.Time{}, time.Time{}, time.Time{}
+		q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
+		q.SnapMissed, q.SnapMissDown, q.SnapFiles = false, false, nil
+	})
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "path": dest})
 }
 
