@@ -186,11 +186,66 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 						modified = true
 					}
 				}
-				if pwVal, ok := fields["password"].(string); ok && pwVal != "" {
+				var remotePlan *vsPlan
+				pwField, _ := fields["password"].(string)
+				needPlan := fields["sourceLink"] == nil || (targetID == "" && pwField == "")
+				if needPlan {
+					infoCtx, infoCancel := context.WithTimeout(context.Background(), 3*time.Second)
+					info, infoErr := client.Info(infoCtx)
+					infoCancel()
+					if infoErr == nil {
+						remotePlan = info.VolSyncPlan
+					}
+					if remotePlan == nil && targetID == "" {
+						remotePlan = a.vsPlanCopy()
+					}
+				}
+				if fields["sourceLink"] == nil && remotePlan != nil {
+					if remotePlan.Agent != "" {
+						if link, ok := a.sourceLinkForAgent(remotePlan.Agent); ok {
+							fields["sourceLink"] = link
+							modified = true
+						}
+					}
+					if fields["sourceLink"] == nil && remotePlan.Source != "" {
+						if link, ok := a.sourceLinkForSourceHost(remotePlan.Source); ok {
+							fields["sourceLink"] = link
+							modified = true
+						}
+					}
+				}
+				if pwField != "" {
 					if store := a.vcRememberStore(); store != nil && store.Enabled() {
 						fields["remember"] = true
 						modified = true
 					}
+				} else if targetID == "" && remotePlan != nil && strings.TrimSpace(remotePlan.Source) != "" {
+					var healUser, healPW string
+					a.volsync.mu.Lock()
+					guiPlan := a.vsLoadLocked()
+					if strings.TrimSpace(remotePlan.User) != "" && guiPlan != nil && ffSameServer(guiPlan.Source, remotePlan.Source) && strings.EqualFold(strings.TrimSpace(guiPlan.User), strings.TrimSpace(remotePlan.User)) && a.volsync.password != "" {
+						healUser, healPW = strings.TrimSpace(remotePlan.User), a.volsync.password
+					}
+					a.volsync.mu.Unlock()
+					if healPW == "" {
+						store := a.vcRememberStore()
+						if strings.TrimSpace(remotePlan.User) != "" {
+							if foundPW, ok := vsFindRememberedPassword(store, remotePlan.Source, remotePlan.User); ok {
+								healUser, healPW = strings.TrimSpace(remotePlan.User), foundPW
+							}
+						} else if foundUser, foundPW, ok := vsFindRememberedAccountForSource(store, remotePlan.Source); ok {
+							healUser, healPW = foundUser, foundPW
+						}
+					}
+					if healUser != "" && healPW != "" {
+						if curUser, _ := fields["user"].(string); strings.TrimSpace(curUser) == "" {
+							fields["user"] = healUser
+						}
+						fields["password"] = healPW
+						fields["remember"] = true
+						modified = true
+					}
+					healPW = ""
 				}
 				if modified {
 					if patched, mErr := json.Marshal(fields); mErr == nil {

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -357,5 +359,109 @@ func TestVSSProfileStoreAndAgentEndpoints(t *testing.T) {
 	replAgentVSSAuditFn = nil
 	if _, err := client.VSSAudit(context.Background()); !errors.Is(err, errReplAgentNoVSSAudit) {
 		t.Fatalf("nil audit hook err = %v, want errReplAgentNoVSSAudit", err)
+	}
+}
+
+func TestAgentVSSAuditSingleFlightAndLongTimeout(t *testing.T) {
+	dir := t.TempDir()
+	key := replNewAgentKey()
+	cfg := replAgentConfig{Port: 0, KeyHash: replKeyHash(key)}
+	cert, thumb, err := replAgentCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := newReplAgent(dir, &replFakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := startReplAgentServer("127.0.0.1:0", agent, cfg, cert, thumb, "3.5.63")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+
+	origAudit := replAgentVSSAuditFn
+	defer func() { replAgentVSSAuditFn = origAudit }()
+
+	var calls int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	replAgentVSSAuditFn = func() (*vssAuditReport, error) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			close(entered)
+		}
+		<-release
+		return &vssAuditReport{
+			Computer: "PCRODBROCNEW",
+			Volumes:  []vssVolumeAudit{{Letter: "E"}},
+		}, nil
+	}
+
+	client, err := newReplAgentClient(srv.listener.Addr().String(), thumb, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc := client.snapClient(); sc.Timeout != 0 {
+		t.Fatalf("snapClient.Timeout = %v, want 0 (unbounded per-request beyond caller context)", sc.Timeout)
+	}
+
+	results := make([]*vssAuditReport, 3)
+	errs := make([]error, 3)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		results[0], errs[0] = client.VSSAudit(context.Background())
+	}()
+	<-entered
+	for i := 1; i < 3; i++ {
+		idx := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[idx], errs[idx] = client.VSSAudit(context.Background())
+		}()
+	}
+	time.Sleep(30 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	for i := 0; i < 3; i++ {
+		if errs[i] != nil || results[i] == nil || results[i].Computer != "PCRODBROCNEW" {
+			t.Fatalf("caller %d got (%+v, %v)", i, results[i], errs[i])
+		}
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("concurrent GET /vss calls ran audit %d times, want 1", got)
+	}
+	// Cached hit within 15s reuses single-flight cache without calling hook again.
+	cached, err := client.VSSAudit(context.Background())
+	if err != nil || cached == nil || cached.Computer != "PCRODBROCNEW" {
+		t.Fatalf("cached VSSAudit = (%+v, %v)", cached, err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("cached GET /vss ran audit %d times, want 1", got)
+	}
+}
+
+func TestVSSFriendlyFetchError(t *testing.T) {
+	if got := vssFriendlyFetchError("pcrodbrocnew", nil); got != "" {
+		t.Fatalf("nil err = %q, want empty", got)
+	}
+	refused := errors.New(`Get "https://172.16.2.20:44390/agent/v1/vss": dial tcp 172.16.2.20:44390: connectex: No connection could be made because the target machine actively refused it.`)
+	gotRefused := vssFriendlyFetchError("pcrodbrocnew", refused)
+	if !strings.Contains(gotRefused, "restarting or not reachable") || strings.Contains(gotRefused, "connectex") || strings.Contains(gotRefused, "https://") {
+		t.Fatalf("unexpected refused message: %q", gotRefused)
+	}
+	timedOut := errors.New(`Get "https://pcrodbrocnew.pcrod.mass:44390/agent/v1/vss": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`)
+	for _, err := range []error{context.DeadlineExceeded, timedOut} {
+		gotTimeout := vssFriendlyFetchError("pcrodbrocnew", err)
+		if !strings.Contains(gotTimeout, "many snapshots") || strings.Contains(gotTimeout, "Client.Timeout") || strings.Contains(gotTimeout, "https://") {
+			t.Fatalf("unexpected timeout message for %v: %q", err, gotTimeout)
+		}
+	}
+	generic := vssFriendlyFetchError("", errors.New("unexpected handshake failure"))
+	if !strings.Contains(generic, "the old server") || !strings.Contains(generic, "Check now") {
+		t.Fatalf("unexpected generic message: %q", generic)
 	}
 }

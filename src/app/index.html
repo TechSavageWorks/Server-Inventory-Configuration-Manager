@@ -24356,7 +24356,12 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     var url='/api/repl/vss?agent='+encodeURIComponent(agent||'')+'&server='+encodeURIComponent(vssHostOf(server||''))+(force?'&refresh=1':'');
     request('GET',url,null,function(err,data){
       vssInflight[k]=false;
-      if(!err&&data){vssStoreCached(agent,server,data);}
+      if(!err&&data){
+        vssStoreCached(agent,server,data);
+        if(!data.source){vssAsked[k]=Date.now()-25000;}
+      }else{
+        vssAsked[k]=Date.now()-25000;
+      }
       if(byId('rpDriveDrawer').open&&vssInspItem){renderDriveInspectorVSS(vssInspItem);}
       if(done){done(err,data);}
     });
@@ -24385,7 +24390,19 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
     }
     var da=vol.diffArea,sh=vol.shadows||{},svi=vol.sviFeatures||{};
     var capText='No shadow storage limit set';
-    if(da){capText=(da.unbounded?'Unbounded limit':('Max '+formatBytesShort(da.maxBytes||0)))+(da.usedBytes?' ('+formatBytesShort(da.usedBytes)+' used)':'');}
+    if(da){
+      var base=da.unbounded?'Unbounded limit':('Max '+formatBytesShort(da.maxBytes||0));
+      var alloc=da.allocatedBytes||0,used=da.usedBytes||0,bits=[];
+      if(alloc>0&&used>0&&Math.abs(alloc-used)>Math.max(1048576,alloc*0.02)){
+        bits.push(formatBytesShort(alloc)+' allocated');
+        bits.push(formatBytesShort(used)+' used');
+      }else if(used>0){
+        bits.push(formatBytesShort(used)+' used');
+      }else if(alloc>0){
+        bits.push(formatBytesShort(alloc)+' allocated');
+      }
+      capText=base+(bits.length?' ('+bits.join(', ')+')':'');
+    }
     var r1=el('div','drive-insp-vss-row');r1.appendChild(el('span','drive-insp-vss-k','Shadow storage cap'));r1.appendChild(el('span','drive-insp-vss-v',capText));box.appendChild(r1);
     var snapBits=[];
     if(sh.previousVersions){snapBits.push(vmPlural(sh.previousVersions,'Previous Version'));}
