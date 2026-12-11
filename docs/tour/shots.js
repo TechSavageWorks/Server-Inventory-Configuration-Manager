@@ -629,7 +629,7 @@ window.TOUR_SHOTS = {
   },
   "replicate": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "80f178d12ef80eedd8192eedb190276f8507e91157f3edc7dc5ba8f213ec1d71",
+   "sha256": "cbdbebe4670e3cecf4478e5e38951c4ade5e20cd048e36426de50c23b64777eb",
    "selectors": [
     "#rpSummary",
     "#rpAddServer",
@@ -644,24 +644,24 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     34.4,
+     34.1,
      19.4
     ],
     [
-     41.3,
-     25.1
+     48.1,
+     19.4
     ],
     [
      92.1,
      14.4
     ],
     [
-     41.8,
+     41.2,
      19.4
     ],
     [
      77,
-     41
+     27.7
     ]
    ]
   },
