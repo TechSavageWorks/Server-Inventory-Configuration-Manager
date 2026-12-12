@@ -60,8 +60,11 @@ type vmMoveResult struct {
 	Host string `json:"host,omitempty"`
 	// Notes are what followed the cutover: the old VM's adapters
 	// disconnected and the automatic fix-up started or skipped.
-	Notes    []string  `json:"notes,omitempty"`
-	Finished time.Time `json:"finished"`
+	Notes           []string  `json:"notes,omitempty"`
+	Started         time.Time `json:"started,omitempty"`
+	ShutdownStarted time.Time `json:"shutdownStarted,omitempty"`
+	ShutdownSeconds float64   `json:"shutdownSeconds,omitempty"`
+	Finished        time.Time `json:"finished"`
 }
 
 // vmMoveRound runs one copy round, or the cutover round (shut the guest
@@ -70,14 +73,19 @@ func vmMoveRound(parent context.Context, options vmConnectOptions, request vmMov
 	if log == nil {
 		log = func(string) {}
 	}
-	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover}
+	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover, Started: time.Now().UTC()}
 	stage := request.Stage
 	if stage == nil {
 		stage = func(string, string) {}
 	}
 	if request.Cutover {
 		stage("shutdown", "")
+		shutdownStart := time.Now().UTC()
+		result.ShutdownStarted = shutdownStart
 		prepared, err := prepareVSphereVM(parent, options, request.VMID, request.Name, vmPrepareSteps{Shutdown: true}, request.RecordFolder, log)
+		if d := time.Now().UTC().Sub(shutdownStart).Seconds(); d > 0 {
+			result.ShutdownSeconds = d
+		}
 		for _, line := range prepared.Done {
 			log(line)
 		}

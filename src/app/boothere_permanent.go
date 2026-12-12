@@ -397,16 +397,18 @@ type permJournal struct {
 }
 
 type permResult struct {
-	OK        bool      `json:"ok"`
-	Marker    string    `json:"marker"`
-	Root      string    `json:"root"`
-	Before    string    `json:"before,omitempty"`
-	PhysEntry string    `json:"physEntry,omitempty"`
-	Moved     int       `json:"moved"`
-	Copied    bool      `json:"copied,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	PutBack   bool      `json:"putBack,omitempty"`
-	At        time.Time `json:"at"`
+	OK              bool      `json:"ok"`
+	Marker          string    `json:"marker"`
+	Root            string    `json:"root"`
+	Before          string    `json:"before,omitempty"`
+	PhysEntry       string    `json:"physEntry,omitempty"`
+	Moved           int       `json:"moved"`
+	Copied          bool      `json:"copied,omitempty"`
+	Error           string    `json:"error,omitempty"`
+	PutBack         bool      `json:"putBack,omitempty"`
+	At              time.Time `json:"at"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
 }
 
 // permProtectNames extracts the unique top-level directory/file names on the
@@ -570,7 +572,8 @@ func permRunOffline(root, marker string, now time.Time, ops permOfflineOps, log 
 	if log == nil {
 		log = func(string) {}
 	}
-	res := permResult{Marker: marker, Root: root, At: now.UTC()}
+	wallStart := time.Now()
+	res := permResult{Marker: marker, Root: root, At: now.UTC(), StartedAt: now.UTC()}
 	dir := permDir(root)
 	journalPath := filepath.Join(dir, "perm-journal.json")
 	finish := func(err error) permResult {
@@ -578,6 +581,12 @@ func permRunOffline(root, marker string, now time.Time, ops permOfflineOps, log 
 			res.Error = err.Error()
 			log("The permanent move did not finish: " + res.Error)
 		}
+		elapsed := time.Since(wallStart)
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		res.At = now.UTC().Add(elapsed)
+		res.DurationSeconds = elapsed.Seconds()
 		res.OK = err == nil
 		_ = swapWriteJSON(filepath.Join(dir, "permanent-result.json"), res)
 		name := "permanent-done.json"

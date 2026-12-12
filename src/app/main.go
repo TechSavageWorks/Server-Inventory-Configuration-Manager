@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.69"
-	collectorVersion   = "3.5.69"
+	appVersion         = "3.5.70"
+	collectorVersion   = "3.5.70"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2743,6 +2743,8 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/cutover", a.handleCutoverActions)
 	mux.HandleFunc("/api/reip", a.handleReIPRules)
 	mux.HandleFunc("/api/plans/dryrun", a.handleDryRun)
+	mux.HandleFunc("/api/history/migrations", a.handleHistoryMigrations)
+	mux.HandleFunc("/api/history/cutover-estimate", a.handleHistoryCutoverEstimate)
 	mux.HandleFunc("/api/servers", a.handleServers)
 	mux.HandleFunc("/api/customers", a.handleCustomers)
 	mux.HandleFunc("/api/servers/report", a.handleServersReport)

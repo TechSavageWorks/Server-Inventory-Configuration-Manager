@@ -216,6 +216,19 @@ type migrateRuntime struct {
 	autoSyncOverwrite bool
 	// throttle limits repeat copies (Robocopy's inter-packet gap).
 	throttle vmThrottleSchedule
+	// Per-share timing state for the running sync or cutover pass.
+	shareTimings map[string]*migrateShareTiming
+	trigger      string
+	initialSync  bool
+}
+
+type migrateShareTiming struct {
+	copyStart   time.Time
+	copyEnd     time.Time
+	shareStart  time.Time
+	shareEnd    time.Time
+	verifyStart time.Time
+	verifyEnd   time.Time
 }
 
 type migrateStateResponse struct {
@@ -401,6 +414,7 @@ type migrateEvent struct {
 	Expected  uint64             `json:"expected"`
 	Percent   int                `json:"percent"`
 	Files     []uint64           `json:"files"`
+	Bytes     []uint64           `json:"bytes,omitempty"`
 	Verify    *migrateShareCheck `json:"verify"`
 }
 
@@ -429,6 +443,60 @@ func (a *application) applyMigrateLineLocked(line string) {
 	case "accessDenied":
 		a.migrate.accessDenied = true
 	case "progress", "share":
+		if event.Event == "share" && event.Share != "" && (a.migrate.action == "sync" || a.migrate.action == "cutover") {
+			if a.migrate.shareTimings == nil {
+				a.migrate.shareTimings = map[string]*migrateShareTiming{}
+			}
+			key := strings.ToLower(strings.TrimSpace(event.Share))
+			st := a.migrate.shareTimings[key]
+			if st == nil {
+				st = &migrateShareTiming{}
+				a.migrate.shareTimings[key] = st
+			}
+			at := time.Now().UTC()
+			switch event.Status {
+			case "copying":
+				if st.copyStart.IsZero() {
+					st.copyStart = at
+				}
+			case "succeeded":
+				st.copyEnd = at
+				if st.copyStart.IsZero() {
+					st.copyStart = at
+				}
+			case "failed", "canceled":
+				switch {
+				case !st.verifyStart.IsZero():
+					st.verifyEnd = at
+				case !st.shareStart.IsZero():
+					st.shareEnd = at
+				default:
+					st.copyEnd = at
+					if st.copyStart.IsZero() {
+						st.copyStart = at
+					}
+				}
+			case "sharing":
+				if st.shareStart.IsZero() {
+					st.shareStart = at
+				}
+			case "verifying":
+				if st.verifyStart.IsZero() {
+					st.verifyStart = at
+				}
+				if !st.shareStart.IsZero() && st.shareEnd.IsZero() {
+					st.shareEnd = at
+				}
+			case "done", "attention":
+				st.verifyEnd = at
+				if st.verifyStart.IsZero() {
+					st.verifyStart = at
+				}
+				if !st.shareStart.IsZero() && st.shareEnd.IsZero() {
+					st.shareEnd = at
+				}
+			}
+		}
 		for index := range a.migrate.plan {
 			share := &a.migrate.plan[index]
 			if share.Name != event.Share {
@@ -560,6 +628,9 @@ func (a *application) startMigrateAction(action string) (int, string) {
 		a.migrate.accessDenied = false
 		a.migrate.startedAt = time.Now()
 		a.migrate.endedAt = time.Time{}
+		if action == "sync" || action == "cutover" {
+			a.migrate.shareTimings = map[string]*migrateShareTiming{}
+		}
 	}
 	a.mu.Unlock()
 	// endCriticalOperation takes a.mu, so release the claim only after
@@ -1117,11 +1188,11 @@ type migratePrecheckResult struct {
 }
 
 // launchMigrateStep validates, claims and runs a plan-based engine mode.
-func (a *application) launchMigrateStep(response http.ResponseWriter, action, mode, runningStatus, runningMessage string, ready func() string, done func(result []byte, code int)) {
+func (a *application) launchMigrateStep(response http.ResponseWriter, action, mode, trigger, runningStatus, runningMessage string, ready func() string, done func(result []byte, code int)) {
 	if !a.requireMigrateAdmin(response) {
 		return
 	}
-	if status, message := a.beginMigrateStep(action, mode, runningStatus, runningMessage, ready, done); status != 0 {
+	if status, message := a.beginMigrateStep(action, mode, trigger, runningStatus, runningMessage, ready, done); status != 0 {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
 		return
 	}
@@ -1131,7 +1202,7 @@ func (a *application) launchMigrateStep(response http.ResponseWriter, action, mo
 // beginMigrateStep claims the migration and starts a plan-based engine mode
 // in the background. It returns an HTTP status and message when refused.
 // Caller must not hold a.mu.
-func (a *application) beginMigrateStep(action, mode, runningStatus, runningMessage string, ready func() string, done func(result []byte, code int)) (int, string) {
+func (a *application) beginMigrateStep(action, mode, trigger, runningStatus, runningMessage string, ready func() string, done func(result []byte, code int)) (int, string) {
 	if status, message := a.startMigrateAction(action); status != 0 {
 		return status, message
 	}
@@ -1152,12 +1223,34 @@ func (a *application) beginMigrateStep(action, mode, runningStatus, runningMessa
 	source := a.migrate.source
 	a.migrate.status = runningStatus
 	a.migrate.message = runningMessage
+	a.migrate.trigger = trigger
+	if action == "sync" {
+		initial := true
+		for _, sh := range a.migrate.plan {
+			if sh.PreviouslySynced {
+				initial = false
+				break
+			}
+		}
+		a.migrate.initialSync = initial
+	} else {
+		a.migrate.initialSync = false
+	}
 	a.mu.Unlock()
 	a.logUpdate("Migration step %s started for %s", action, source)
 	go func() {
 		result, code, err := a.runMigrateEngine(mode, source, plan)
 		if err != nil {
+			var snap migrateHistorySnap
+			if action == "sync" || action == "cutover" {
+				a.mu.Lock()
+				snap = a.snapshotMigrateHistoryLocked()
+				a.mu.Unlock()
+			}
 			a.finishMigrateAction("failed", err.Error())
+			if action == "sync" || action == "cutover" {
+				a.recordMigrateHistory(snap, action == "cutover", migrateSyncResult{}, -1, err.Error())
+			}
 			return
 		}
 		done(result, code)
@@ -1169,7 +1262,7 @@ func (a *application) handleMigratePrecheck(response http.ResponseWriter, reques
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "precheck", "Precheck", "checking", "Checking the old shares, this server's folders and free space.", func() string {
+	a.launchMigrateStep(response, "precheck", "Precheck", "", "checking", "Checking the old shares, this server's folders and free space.", func() string {
 		if len(a.migrate.plan) == 0 {
 			return "Select the shares to move first."
 		}
@@ -1210,14 +1303,24 @@ func (a *application) handleMigratePrecheck(response http.ResponseWriter, reques
 
 type migrateSyncResult struct {
 	Shares []struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
+		Name     string             `json:"name"`
+		Status   string             `json:"status"`
+		ExitCode int                `json:"exitCode,omitempty"`
+		Files    []uint64           `json:"files,omitempty"`
+		Bytes    []uint64           `json:"bytes,omitempty"`
+		Message  string             `json:"message,omitempty"`
+		Verify   *migrateShareCheck `json:"verify,omitempty"`
 	} `json:"shares"`
 	Failed       bool `json:"failed"`
 	Canceled     bool `json:"canceled"`
 	Verification []struct {
-		Name     string `json:"name"`
-		Verified bool   `json:"verified"`
+		Name      string `json:"name"`
+		Verified  bool   `json:"verified"`
+		Files     uint64 `json:"files,omitempty"`
+		Different uint64 `json:"different,omitempty"`
+		Extra     uint64 `json:"extra,omitempty"`
+		Reachable bool   `json:"reachable,omitempty"`
+		SharePath string `json:"sharePath,omitempty"`
 	} `json:"verification"`
 	Created []struct {
 		Name string `json:"name"`
@@ -1270,7 +1373,7 @@ func (a *application) handleMigrateSync(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Confirm with the new server's name, " + confirmName + ", to overwrite existing destination files and shares."})
 		return
 	}
-	a.launchMigrateStep(response, "sync", "Sync", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", a.migrateSyncReady, a.migrateSyncDone)
+	a.launchMigrateStep(response, "sync", "Sync", "manual", "copying", "Copying. Users can keep working on the old server; run Copy again later to bring over what changed.", a.migrateSyncReady, a.migrateSyncDone)
 }
 
 // Caller holds a.mu.
@@ -1285,6 +1388,7 @@ func (a *application) migrateSyncDone(raw []byte, code int) {
 	var result migrateSyncResult
 	_ = json.Unmarshal(raw, &result)
 	a.mu.Lock()
+	snap := a.snapshotMigrateHistoryLocked()
 	a.applySyncResultLocked(result)
 	// The next automatic copy counts from the end of this one.
 	a.migrate.autoSyncFrom = time.Now()
@@ -1294,14 +1398,17 @@ func (a *application) migrateSyncDone(raw []byte, code int) {
 	if auto {
 		next = "Automatic copies keep bringing over changes until you cut over."
 	}
+	var errText string
 	switch {
 	case code == 0:
 		a.finishMigrateAction("copied", "Copy finished. "+next)
 	case code == 2:
 		a.finishMigrateAction("canceled", "Copy stopped. Run Copy again to continue where it left off.")
 	default:
-		a.finishMigrateAction("failed", "Some files could not be copied. See each share and the log, then run Copy again.")
+		errText = "Some files could not be copied. See each share and the log, then run Copy again."
+		a.finishMigrateAction("failed", errText)
 	}
+	a.recordMigrateHistory(snap, false, result, code, errText)
 }
 
 // handleMigrateAutoSync turns automatic copies until cutover on (every 15 to
@@ -1395,7 +1502,7 @@ func (a *application) migrateSchedulerTick(now time.Time) {
 		return
 	}
 	a.migrateLog("Automatic copy started for %s.", source)
-	if status, message := a.beginMigrateStep("sync", "Sync", "copying", "Automatic copy: bringing over what changed since the last copy.", func() string {
+	if status, message := a.beginMigrateStep("sync", "Sync", "scheduled", "copying", "Automatic copy: bringing over what changed since the last copy.", func() string {
 		if reason := a.migrateAutoSyncWaitingLocked(); reason != "" {
 			return reason
 		}
@@ -1426,7 +1533,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 	if cutTarget != "" {
 		running = "Final copy, then creating the shares on " + cutTarget + " and verifying."
 	}
-	a.launchMigrateStep(response, "cutover", "Cutover", "cuttingover", running, func() string {
+	a.launchMigrateStep(response, "cutover", "Cutover", "cutover", "cuttingover", running, func() string {
 		if !a.migrateCanCutoverLocked() {
 			return "Copy every selected share at least once before cutting over."
 		}
@@ -1435,6 +1542,7 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 		var result migrateSyncResult
 		_ = json.Unmarshal(raw, &result)
 		a.mu.Lock()
+		snap := a.snapshotMigrateHistoryLocked()
 		a.applySyncResultLocked(result)
 		verified := len(result.Verification) == len(a.migrate.plan)
 		for _, item := range result.Verification {
@@ -1453,16 +1561,20 @@ func (a *application) handleMigrateCutover(response http.ResponseWriter, request
 			a.migrate.autoSyncOverwrite = false
 			a.mu.Unlock()
 		}
+		var errText string
 		switch {
 		case code == 0 && verified:
 			a.finishMigrateAction("cutover", "Cutover complete. The shares are live on "+where+" and match the old ones.")
 		case code == 0:
-			a.finishMigrateAction("cutover", "The shares are live on "+where+", but some files changed during cutover. Run the cutover again to copy them.")
+			errText = "The shares are live on " + where + ", but some files changed during cutover. Run the cutover again to copy them."
+			a.finishMigrateAction("cutover", errText)
 		case code == 2:
 			a.finishMigrateAction("canceled", "Cutover stopped before the shares were created. Run it again.")
 		default:
-			a.finishMigrateAction("failed", "Cutover stopped. See each share and the log.")
+			errText = "Cutover stopped. See each share and the log."
+			a.finishMigrateAction("failed", errText)
 		}
+		a.recordMigrateHistory(snap, true, result, code, errText)
 	})
 }
 
@@ -1483,7 +1595,7 @@ func (a *application) handleMigrateSourceReadOnly(response http.ResponseWriter, 
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the old server's name to confirm."})
 		return
 	}
-	a.launchMigrateStep(response, "readonly", "SourceReadOnly", "working", "Making the old shares read-only.", func() string {
+	a.launchMigrateStep(response, "readonly", "SourceReadOnly", "", "working", "Making the old shares read-only.", func() string {
 		if a.migrate.sourceReadOnly {
 			return "The old shares are already read-only."
 		}
@@ -1504,7 +1616,7 @@ func (a *application) handleMigrateSourceRestore(response http.ResponseWriter, r
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "restoresource", "SourceRestore", "working", "Putting back the old shares' permissions.", func() string {
+	a.launchMigrateStep(response, "restoresource", "SourceRestore", "", "working", "Putting back the old shares' permissions.", func() string {
 		if !a.migrate.sourceReadOnly {
 			return "The old shares were not made read-only by this application."
 		}
@@ -1525,7 +1637,7 @@ func (a *application) handleMigrateDfs(response http.ResponseWriter, request *ht
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "dfs", "DfsReport", "working", "Looking for DFS links that point at the old server.", func() string { return "" }, func(raw []byte, code int) {
+	a.launchMigrateStep(response, "dfs", "DfsReport", "", "working", "Looking for DFS links that point at the old server.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateDfs
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
 			a.finishMigrateAction("failed", a.migrateWhy("The DFS check did not finish."))
@@ -1545,7 +1657,7 @@ func (a *application) handleMigrateAliasCheck(response http.ResponseWriter, requ
 	if !a.requireAuthorization(response, request) || !decodeMigrateRequest(response, request, nil) {
 		return
 	}
-	a.launchMigrateStep(response, "aliascheck", "AliasCheck", "working", "Checking whether this server can take over the old server's name.", func() string { return "" }, func(raw []byte, code int) {
+	a.launchMigrateStep(response, "aliascheck", "AliasCheck", "", "working", "Checking whether this server can take over the old server's name.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
 			a.finishMigrateAction("failed", a.migrateWhy("The check did not finish."))
@@ -1586,7 +1698,7 @@ func (a *application) handleMigrateAlias(response http.ResponseWriter, request *
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Type the old server's name, " + alias.OldName + ", to confirm."})
 		return
 	}
-	a.launchMigrateStep(response, "alias", "Alias", "working", "Adding the old server's name to this server.", func() string { return "" }, func(raw []byte, code int) {
+	a.launchMigrateStep(response, "alias", "Alias", "", "working", "Adding the old server's name to this server.", func() string { return "" }, func(raw []byte, code int) {
 		var result migrateAlias
 		if code != 0 || json.Unmarshal(raw, &result) != nil {
 			a.finishMigrateAction("failed", a.migrateWhy("The old name could not be added."))
@@ -1665,5 +1777,312 @@ func (a *application) stopMigrateAndWait() {
 		if !running {
 			return
 		}
+	}
+}
+
+type migrateHistorySnap struct {
+	source      string
+	target      string
+	startedAt   time.Time
+	trigger     string
+	initialSync bool
+	plan        []migrateShareState
+	timings     map[string]migrateShareTiming
+}
+
+// Caller holds a.mu.
+func (a *application) snapshotMigrateHistoryLocked() migrateHistorySnap {
+	planCopy := make([]migrateShareState, len(a.migrate.plan))
+	copy(planCopy, a.migrate.plan)
+	timingsCopy := make(map[string]migrateShareTiming, len(a.migrate.shareTimings))
+	for k, v := range a.migrate.shareTimings {
+		if v != nil {
+			timingsCopy[k] = *v
+		}
+	}
+	return migrateHistorySnap{
+		source:      a.migrate.source,
+		target:      a.migrate.target,
+		startedAt:   a.migrate.startedAt.UTC(),
+		trigger:     a.migrate.trigger,
+		initialSync: a.migrate.initialSync,
+		plan:        planCopy,
+		timings:     timingsCopy,
+	}
+}
+
+// recordMigrateHistory writes share migration sync and cutover records to the
+// history store. Caller must NOT hold a.mu.
+func (a *application) recordMigrateHistory(snap migrateHistorySnap, cutover bool, result migrateSyncResult, code int, errText string) {
+	store := mhStoreForDir(a.update.appDataRoot)
+	if store == nil || strings.TrimSpace(snap.source) == "" {
+		return
+	}
+	workKey := migrateWorkKey(snap.source, snap.target)
+	if workKey == "" {
+		return
+	}
+	finishedAt := time.Now().UTC()
+	startedAt := snap.startedAt
+	if startedAt.IsZero() {
+		startedAt = finishedAt
+	}
+	planByKey := map[string]migrateShareState{}
+	for _, sh := range snap.plan {
+		planByKey[strings.ToLower(strings.TrimSpace(sh.Name))] = sh
+	}
+	verifyByKey := map[string]struct {
+		verified  bool
+		different uint64
+		extra     uint64
+		reachable bool
+	}{}
+	for _, v := range result.Verification {
+		verifyByKey[strings.ToLower(strings.TrimSpace(v.Name))] = struct {
+			verified  bool
+			different uint64
+			extra     uint64
+			reachable bool
+		}{verified: v.Verified, different: v.Different, extra: v.Extra, reachable: v.Reachable}
+	}
+
+	var drives []mhDriveSync
+	var errs []mhError
+	var bytesTx, filesTotal, filesCopied, filesFailed int64
+	var copyDurSum, destDurSum float64
+	destStarted := false
+	for _, t := range snap.timings {
+		if !t.shareStart.IsZero() || !t.verifyStart.IsZero() {
+			destStarted = true
+		}
+	}
+	hasWarning := false
+
+	for _, sh := range result.Shares {
+		lk := strings.ToLower(strings.TrimSpace(sh.Name))
+		ps := planByKey[lk]
+		t := snap.timings[lk]
+		var copySec, verifySec, shareSec float64
+		if !t.copyStart.IsZero() && !t.copyEnd.IsZero() && t.copyEnd.After(t.copyStart) {
+			copySec = t.copyEnd.Sub(t.copyStart).Seconds()
+		}
+		if !t.verifyStart.IsZero() && !t.verifyEnd.IsZero() && t.verifyEnd.After(t.verifyStart) {
+			verifySec = t.verifyEnd.Sub(t.verifyStart).Seconds()
+		}
+		if !t.shareStart.IsZero() {
+			destStarted = true
+			shareEnd := t.shareEnd
+			if shareEnd.IsZero() {
+				shareEnd = t.verifyStart
+			}
+			if shareEnd.IsZero() {
+				shareEnd = t.verifyEnd
+			}
+			if !shareEnd.IsZero() && shareEnd.After(t.shareStart) {
+				shareSec = shareEnd.Sub(t.shareStart).Seconds()
+			}
+		}
+		if !t.verifyStart.IsZero() {
+			destStarted = true
+		}
+		copyDurSum += copySec
+		destDurSum += shareSec + verifySec
+		shStart := t.copyStart
+		if shStart.IsZero() {
+			shStart = startedAt
+		}
+		shEnd := t.verifyEnd
+		if shEnd.IsZero() {
+			shEnd = t.shareEnd
+		}
+		if shEnd.IsZero() {
+			shEnd = t.copyEnd
+		}
+		if shEnd.IsZero() {
+			shEnd = finishedAt
+		}
+		chk := sh.Verify
+		if chk == nil {
+			chk = ps.Check
+		}
+		var bTotal, bCopied, fTotal, fCopied, fSkipped, fFailed int64
+		if len(sh.Bytes) == 6 {
+			bTotal, bCopied = int64(sh.Bytes[0]), int64(sh.Bytes[1])
+		} else if chk != nil {
+			bTotal, bCopied = int64(chk.BytesExpected), int64(chk.BytesCopied)
+		}
+		if len(sh.Files) == 6 {
+			fTotal, fCopied, fSkipped, fFailed = int64(sh.Files[0]), int64(sh.Files[1]), int64(sh.Files[2]), int64(sh.Files[4])
+		} else if chk != nil {
+			fTotal, fCopied, fSkipped, fFailed = int64(chk.Expected), int64(chk.Copied), int64(chk.Same), int64(chk.Failed)
+		}
+		dStatus := mhNormStatus(sh.Status)
+		if chk != nil {
+			switch chk.Result {
+			case "fail":
+				dStatus = "failed"
+			case "warn":
+				if dStatus == "ok" {
+					dStatus = "warning"
+				}
+			}
+		}
+		if fFailed > 0 && dStatus == "ok" {
+			dStatus = "warning"
+		}
+		if v, ok := verifyByKey[lk]; ok && !v.verified && dStatus == "ok" {
+			dStatus = "warning"
+		}
+		if dStatus == "warning" {
+			hasWarning = true
+		}
+		dErr := ""
+		if chk != nil && len(chk.FailedFiles) > 0 {
+			samples := make([]string, 0, mhMaxFailedSamples)
+			for _, ff := range chk.FailedFiles {
+				if len(samples) >= mhMaxFailedSamples {
+					break
+				}
+				samples = append(samples, ff.Path)
+			}
+			first := chk.FailedFiles[0]
+			dErr = vmNonEmpty(first.Error, sh.Message)
+			errs = append(errs, mhError{
+				At:          shEnd,
+				Scope:       "share",
+				Drive:       sh.Name,
+				Code:        fmt.Sprintf("%d", first.Code),
+				Message:     mhFirstNonEmpty(first.Error, sh.Message, "Files could not be copied"),
+				FilesCount:  int64(chk.FailedTotal),
+				SampleFiles: samples,
+			})
+		} else if dStatus == "failed" && sh.Message != "" {
+			dErr = sh.Message
+			errs = append(errs, mhError{At: shEnd, Scope: "share", Drive: sh.Name, Message: sh.Message, FilesCount: fFailed})
+		}
+		bytesTx += bCopied
+		filesTotal += fTotal
+		filesCopied += fCopied
+		filesFailed += fFailed
+		drives = append(drives, mhDriveSync{
+			Key:              sh.Name,
+			Label:            vmNonEmpty(ps.DestName, sh.Name),
+			Kind:             "share",
+			Method:           "shares",
+			Dest:             ps.DestPath,
+			StartedAt:        shStart,
+			FinishedAt:       shEnd,
+			DurationSeconds:  copySec + verifySec,
+			CopySeconds:      copySec,
+			VerifySeconds:    verifySec,
+			BytesTotal:       bTotal,
+			BytesRead:        bCopied,
+			BytesTransferred: bCopied,
+			FilesTotal:       fTotal,
+			FilesCopied:      fCopied,
+			FilesSkipped:     fSkipped,
+			FilesFailed:      fFailed,
+			Status:           dStatus,
+			Error:            dErr,
+		})
+	}
+
+	runStatus := "ok"
+	switch {
+	case code == 2 || result.Canceled:
+		runStatus = "canceled"
+	case code != 0 || result.Failed:
+		runStatus = "failed"
+	case hasWarning || errText != "":
+		runStatus = "warning"
+	}
+	if errText != "" {
+		errs = append(errs, mhError{At: finishedAt, Scope: "shares", Message: errText})
+	}
+
+	state := "active"
+	switch {
+	case cutover && code == 0:
+		state = "completed"
+	case runStatus == "failed":
+		state = "failed"
+	}
+	meta := mhMigrationMeta{
+		ID:     "shares:" + strings.ToLower(workKey),
+		Kind:   "shares",
+		Name:   snap.source,
+		Source: snap.source,
+		Target: vmNonEmpty(snap.target, a.computerName),
+		Method: "shares",
+		State:  state,
+	}
+	if state == "completed" {
+		meta.CompletedAt = finishedAt
+	}
+
+	runKind := "sync"
+	if cutover {
+		runKind = "cutover"
+	} else if snap.initialSync {
+		runKind = "initial"
+	}
+	trigger := vmNonEmpty(snap.trigger, "manual")
+	dur := finishedAt.Sub(startedAt).Seconds()
+	if dur < 0 {
+		dur = 0
+	}
+	_ = store.RecordSync(meta, mhSyncRun{
+		DedupeKey:        fmt.Sprintf("shares:%s|%s|%s", strings.ToLower(workKey), runKind, startedAt.Format(time.RFC3339Nano)),
+		Kind:             runKind,
+		Trigger:          trigger,
+		StartedAt:        startedAt,
+		FinishedAt:       finishedAt,
+		DurationSeconds:  dur,
+		Status:           runStatus,
+		BytesRead:        bytesTx,
+		BytesTransferred: bytesTx,
+		FilesTotal:       filesTotal,
+		FilesCopied:      filesCopied,
+		FilesFailed:      filesFailed,
+		Drives:           drives,
+		Errors:           errs,
+	})
+
+	if cutover {
+		if copyDurSum == 0 && destDurSum == 0 && dur > 0 {
+			copyDurSum = dur
+		}
+		cutStatus := "done"
+		p1Status, p3Status := "done", "done"
+		switch {
+		case code == 2 || result.Canceled:
+			cutStatus = "canceled"
+			if destDurSum > 0 || destStarted {
+				p3Status = "failed"
+			} else {
+				p1Status, p3Status = "failed", "skipped"
+			}
+		case code != 0 || result.Failed:
+			cutStatus = "failed"
+			if destDurSum > 0 || destStarted {
+				p3Status = "failed"
+			} else {
+				p1Status, p3Status = "failed", "skipped"
+			}
+		}
+		p1 := mhCutoverPhase{ID: mhPhaseFinalCopySource, EngineStep: "copy", DurationSeconds: copyDurSum, Status: p1Status}
+		p2 := mhCutoverPhase{ID: mhPhaseTurnOffSource, Status: "skipped"}
+		p3 := mhCutoverPhase{ID: mhPhaseFinalCopyDest, EngineStep: "sharing+verifying", DurationSeconds: destDurSum, Status: p3Status}
+		p4 := mhCutoverPhase{ID: mhPhaseRebootDest, Status: "skipped"}
+		_ = store.RecordCutover(meta, mhCutoverRun{
+			DedupeKey:       fmt.Sprintf("shares-cut:%s|%s", strings.ToLower(workKey), startedAt.Format(time.RFC3339Nano)),
+			StartedAt:       startedAt,
+			FinishedAt:      finishedAt,
+			DurationSeconds: p1.DurationSeconds + p3.DurationSeconds,
+			Status:          cutStatus,
+			Mode:            "shares",
+			Phases:          mhEnsureCanonicalPhases([]mhCutoverPhase{p1, p2, p3, p4}),
+			Errors:          errs,
+		})
 	}
 }

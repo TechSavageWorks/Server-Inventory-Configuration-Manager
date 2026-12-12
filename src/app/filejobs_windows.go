@@ -88,6 +88,9 @@ func (a *application) fileJobLog(job, text string) {
 func (a *application) startFileJobs() {
 	r := newFFRunner(filepath.Join(a.fileJobsRoot(), "file-jobs.json"), ffWinEngine{a: a})
 	r.log = a.fileJobLog
+	r.onHistory = func(ev ffHistoryEvent) {
+		mhRecordFileJob(mhStoreForDir(a.update.appDataRoot), ev, a.computerNameForJobs())
+	}
 	r.global = func() vmThrottleSchedule {
 		if a.prodGuard == nil {
 			return vmThrottleSchedule{}
