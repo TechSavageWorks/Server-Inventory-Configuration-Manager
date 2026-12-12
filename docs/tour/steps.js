@@ -239,7 +239,7 @@ window.TOUR_STEPS = [
       "Every finding for the chosen target with its fix, and the optional SQL Server and domain controller checks."
      ],
      [
-      "#vmMoveLinkButton",
+      "#vmObjTasks .dp-task[data-label=\"Move this VM\"]",
       "Move this VM",
       "Discovery only reads; this opens the VM in Move VMs."
      ]
@@ -370,12 +370,12 @@ window.TOUR_STEPS = [
       "All VMs, Blocked, Review first, Ready and Not moved. Each opens the list filtered to those VMs."
      ],
      [
-      "#vmNwScopeButton",
+      "#vmObjTasks .dp-task[data-label^=\"Migrate \"]",
       "Migrate",
       "Starts New migration with the VMs this page shows (only the ones that can move are ticked)."
      ],
      [
-      "#vmOpenReportDocx",
+      "#vmObjTasks .dp-task[data-label=\"Report in Word\"]",
       "Reports",
       "Readiness and discovery reports in HTML, Word and PDF."
      ],
@@ -674,7 +674,7 @@ window.TOUR_STEPS = [
       "Cut over wave in its checks selects that wave's VMs for the cutover below; it is the same cutover, not a second path."
      ],
      [
-      "#mpCutOpen",
+      "#mpPane .dp-tasks .dp-task[data-label=\"Cut over\u2026\"]",
       "Cut over",
       "Opens its own window: cut over now or at a time, and a confirmation that says exactly what happens. Scheduled cutovers run in wave order; a cutover whose first copy is not finished at that time is cancelled with a note, never run late."
      ]
@@ -830,7 +830,7 @@ window.TOUR_STEPS = [
     "screen": "Migration and replication → Move VMs",
     "pins": [
      [
-      "#vmPrepareButton",
+      "#vmObjTasks .dp-task[data-label=\"Prepare VM\u2026\"]",
       "Prepare on VMware",
       "Optional steps one VM needs first: remove snapshots, shut the guest down through VMware Tools, remove the virtual TPM, decrypt. Its settings are saved before each."
      ],
@@ -953,7 +953,7 @@ window.TOUR_STEPS = [
       "Finance and HR are kept minutes behind by log shipping; Reports is backed up and restored at cutover. Each is suggested with the reason and can be changed."
      ],
      [
-      "#sqPlans button@@Test",
+      "#sqPane .dp-tasks .dp-task[data-label=\"Test\"]",
       "Test, then cut over",
       "Test makes a separate copy you can open. Cutover takes a tail-log backup and brings the new copy online."
      ],
@@ -968,7 +968,7 @@ window.TOUR_STEPS = [
       "Logins keep their SIDs and passwords; jobs are created turned off and turned on at cutover."
      ],
      [
-      "#sqPlans button@@Roll back",
+      "#sqPane .dp-tasks .dp-task[data-label=\"Roll back\u2026\"]",
       "Roll back",
       "The new copy is taken offline (never dropped) and the old database made writable again."
      ]
