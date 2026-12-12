@@ -1,3 +1,9 @@
+## Migration roadmap | 3.5.80 candidate
+
+Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
+
+Follow [the active migration plan](docs/MIGRATION_PLAN.md) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use the active PR for exact CI and shipping status. Verify the Windows release and updater before the separate documentation update.
+
 ## Pause follows file copies to the target (3.5.79 candidate)
 
 - #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
