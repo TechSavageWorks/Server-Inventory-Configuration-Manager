@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +46,18 @@ func vsNotifyChanges(parent context.Context, req vsJournalRequest) (vsJournalRep
 	return out, err
 }
 
+// Windows can retain each pointer until an overlapped request completes.
+// Keep the complete operation off the movable goroutine stack, including
+// the byte count. The pool also bounds allocation churn on busy volumes.
+type vsNotifyIO struct {
+	op  windows.Overlapped
+	in  [40]byte
+	buf [64 << 10]byte
+	n   uint32
+}
+
+var vsNotifyPool = sync.Pool{New: func() any { return new(vsNotifyIO) }}
+
 // Wait for new NTFS records without spinning or opening the files. The
 // driver's Timeout is ignored for overlapped handles. Cancel and drain
 // the specific operation before freeing any of its buffers or the event.
@@ -59,36 +70,34 @@ func vsNotifyWait(ctx context.Context, h windows.Handle, id uint64, start int64)
 		return false, err
 	}
 	defer windows.CloseHandle(event)
-	op := &windows.Overlapped{HEvent: event}
-	var in [40]byte
+	io := vsNotifyPool.Get().(*vsNotifyIO)
+	defer vsNotifyPool.Put(io)
+	io.op = windows.Overlapped{HEvent: event}
+	io.in, io.n = [40]byte{}, 0
+	op, in, buf := &io.op, io.in[:], io.buf[:]
 	binary.LittleEndian.PutUint64(in[:], uint64(start))
 	binary.LittleEndian.PutUint32(in[8:], 0xffffffff)
 	binary.LittleEndian.PutUint64(in[24:], 1)
 	binary.LittleEndian.PutUint64(in[32:], id)
-	buf := make([]byte, 64<<10)
-	var n uint32
-	err = windows.DeviceIoControl(h, replFsctlReadUsnJournal, &in[0], 40, &buf[0], uint32(len(buf)), &n, op)
+	err = windows.DeviceIoControl(h, replFsctlReadUsnJournal, &in[0], 40, &buf[0], uint32(len(buf)), &io.n, op)
 	if err == windows.ERROR_IO_PENDING {
 		for {
 			state, e := windows.WaitForSingleObject(event, 200)
 			if e != nil || ctx.Err() != nil {
 				_ = windows.CancelIoEx(h, op)
-				_ = windows.GetOverlappedResult(h, op, &n, true)
-				runtime.KeepAlive(in[:])
-				runtime.KeepAlive(buf)
+				_ = windows.GetOverlappedResult(h, op, &io.n, true)
 				return false, e
 			}
 			if state == windows.WAIT_OBJECT_0 {
 				break
 			}
 		}
-		err = windows.GetOverlappedResult(h, op, &n, true)
+		err = windows.GetOverlappedResult(h, op, &io.n, true)
 	}
-	runtime.KeepAlive(in[:])
 	if err != nil {
 		return false, err
 	}
-	return n > 8 && int64(binary.LittleEndian.Uint64(buf)) > start, nil
+	return io.n > 8 && io.n <= uint32(len(buf)) && int64(binary.LittleEndian.Uint64(buf)) > start, nil
 }
 
 type vsSignalReader interface {

@@ -27,7 +27,7 @@ vm.runInContext(section('  function rpTransferSnapshot(','  function rpRenderTra
 
 const input=state.input;
 const render=()=>state.vsRenderWatch(state.plan,state.target);
-const save=()=>state.vsBindWatch('source','job',state.target,state.plan);
+const save=()=>state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,state.rpEditing));
 render();
 assert(input.disabled,'An explicit fallback schedule is required');
 state.plan.every=15;
@@ -42,6 +42,11 @@ assert(input.checked,'A refresh preserves the draft choice');
 save();
 assert.equal(state.request.body.watch,true);
 assert.equal(state.request.target,'destination');
+const submitted=state.rpEditing;
+state.rpEditing=null;
+state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,submitted));
+assert.equal(state.request.body.watch,true,'A delayed reply binds the original choice after closing');
+state.rpEditing=submitted;
 state.request.done(null,{ok:true,watch:true});
 assert.equal(state.message,undefined);
 state.request.done(null,{ok:true});

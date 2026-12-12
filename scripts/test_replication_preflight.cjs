@@ -40,6 +40,12 @@ const direct={disks:[{...disk,target:'disk-1'}],receiver:{disks:[{name:'disk-1',
 assert.match(errors(direct)[0].detail,/larger disk/);
 direct.receiver.disks[0].size=disk.size;
 assert.equal(errors(direct).length,0);
+const rawOnly={checked:true,folder:false,disks:[{name:'disk-0',size:disk.size}]};
+assert.match(errors({...direct,receiver:rawOnly})[0].detail,/disk-1 is unavailable/);
+assert.match(errors({...direct,receiver:{...rawOnly,disks:[]}})[0].detail,/disk-1 is unavailable/);
+assert.match(errors({receiver:rawOnly})[0].detail,/app.vhdx is unavailable/);
+assert.equal(errors({receiver:{...rawOnly,folder:true}}).length,0);
+assert.equal(errors({...direct,receiver:null}).length,0,'offline inventory is unknown');
 const source={letter:'D',usedBytes:80*GiB,dest:'X:\\'};
 const volume={path:'X:\\',totalBytes:90*GiB,fileSystem:'NTFS'};
 const live={disks:[disk,{...disk,id:'1',system:false,mode:'files',letters:['D']}],plan:{pairs:[source]},volumes:[volume],matched:true};

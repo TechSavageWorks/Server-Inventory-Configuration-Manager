@@ -58,6 +58,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Migration and replication
 
 - **New migration:** choose a full Windows server, files and folders, a restored copy or a migration plan. Review **Job checks** before starting a server copy.
+- **Direct disk mapping** lets you match source disks to boot-media targets, check capacity and review which disks will be overwritten.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
 - **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
 - **Replicate servers:** agents on Windows or Linux source servers keep every disk copied to the new machine until cutover.
@@ -115,7 +116,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 | File | What it is |
 | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
-| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1)). |
+| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
 | `update-manifest.json` | The update feed the application reads. You don't need to download it. |
 | `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
 | `Server-Inventory-Configuration-Manager-Illustrator.svg` | The editable Illustrator master of the icon. |
