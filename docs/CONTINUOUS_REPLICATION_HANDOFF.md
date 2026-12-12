@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 8
+## Resume checkpoint 9
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -16,6 +16,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [3dee8ba7ada7337c298bc517be6655f3ddec0f7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3dee8ba7ada7337c298bc517be6655f3ddec0f7c) | Checkpoint 7. One explicit selection between two synthetic epochs. Parent 60a6d7ac17f161b9057cafb15291470751eaae4b. |
 | [11ed1b6b71a386bdffbeef2bd07520fd875a2edf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/11ed1b6b71a386bdffbeef2bd07520fd875a2edf) | Checkpoint 8. Overlapping writes and full target history. Parent 590f994fd51ed7dcbb4e639d460128a65579ce65. |
 | [410884ba793680088ddc111203fd913695be944d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/410884ba793680088ddc111203fd913695be944d) | Checkpoint 8. Paired switch retries across independent restarts. |
+| [61536a5373ec94aebd815392ceaa400b682aad7b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/61536a5373ec94aebd815392ceaa400b682aad7b) | Checkpoint 9. Combined storage admission and restart checks. Parent 695e4ce47978fc4da25f0bf71a5ba2e22cecbb25. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -129,14 +130,14 @@ Linux amd64 Go 1.20.14 passed 46 package tests with no skips and 92.2% statement
     GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o ../cp7.exe ./internal/continuousrepl
 
-1. Use a private temporary root. Put a confirmed BufferedSource and Target together in the original subdirectory. Close both. CreateSelector records the initial stream. Use OpenSelector with the same original stream on every restart. Never infer the choice from folders or leftover temporary files.
+1. Use a private temporary root. Put a confirmed BufferedSource and Target together in the original subdirectory. Close both. CreateSelector records the initial stream and, as of checkpoint 9, the byte budget below. Use OpenSelector with the same original stream on every restart. Never infer the choice from folders or leftover temporary files.
 2. Use OpenActive for all delivery access. A target ahead of the source acknowledgment must match its queued digest. A separate fresh pair in replacement must have a confirmed seed, a different epoch, the same job and volume, no changes, and the exact old InputHead cursor. Stop intake and close both pairs before Switch. A paused pair blocks selection.
 3. Switch replays the verified original target history, the unacknowledged queue beyond the target, then input-only changes. Fixtures use a four-byte big-endian offset and replacement bytes in a fixed image up to 8 MiB. The reconstructed SHA-256 must match the verified replacement. The original target file and outstanding changes remain available.
 4. The selector flushes and reads back a temporary record before replacing active.crs in the same directory. It confirms the selected digest in selector.lock. After uncertain publication close and reopen, then repeat the same request. A complete new decision can survive a failed flush. A missing, torn or inconsistent decision or damaged selected pair stops recovery. Do not reset either file or fall back to the old target.
 
 Seven new tests cover a full target at cursor 92, a lost receipt, queued change 93 and input-only change 94. The accepted image was 1234. A separately verified 1230 image at the same cursor was rejected. Forced exits after staging, rename and directory flush recovered original, replacement and replacement respectively. Additional tests injected six seed and confirmation failures and seven publication failures, restored an older selector, damaged the active pair and exercised stale records, receipts, malformed patches and Pause.
 
-This assumes one cooperative owner and same-directory atomic replacement. Direct low-level opens can bypass the selector. The Windows directory sync helper remains a no-op. Process exits and injected failures do not prove NTFS power-loss behavior. Staging can leave temporary files. The selector performs one switch, keeps both copies and does not limit total disk usage or coordinate separate hosts.
+This assumes one cooperative owner and same-directory atomic replacement. Direct low-level opens can bypass the selector. The Windows directory sync helper remains a no-op. Process exits and injected failures do not prove NTFS power-loss behavior. Checkpoint 9 bounds the temporary decision file and combined logical storage. The selector still performs one switch, keeps both copies and does not coordinate separate hosts.
 
 ## Windows capture research
 
@@ -159,10 +160,46 @@ Linux amd64 Go 1.20.14 passed 47 package tests with 92.2% statement coverage, bo
     go test -buildvcs=false -race -count=1 -run '^(TestContinuousReplicationPaired.*|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
     go test -buildvcs=false -race -count=1 -cover ./internal/continuousrepl
 
+### Checkpoint 9 storage budget and verification
+
+The selector now reserves the full logical size of both synthetic epochs, including unused target history and the temporary decision file. At 33,633 bytes the replacement fit. One additional byte in any replacement capacity was rejected before reading the supplied seed or creating the slot. Original data and the decision remained byte-identical on refusal. Staging and switching are separate operations. The [checkpoint 8 CI run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49024443143) passed all 25 jobs. For checkpoint 9 see [the draft PR](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for the exact handoff head and native Windows results.
+
+#### Storage contract
+
+Use a dedicated temporary root containing only the seeded original pair. Close the pair and call CreateSelector(dir, original, budget) with an explicit byte limit. It reads the original capacities from the journals. OpenSelector recovers the limit from the checksummed decision and validates the selected journal capacities. Older experimental selectors lack a budget and are rejected. Use a fresh fixture. The version 4 journal format is unchanged.
+
+| Managed files | Logical bytes reserved |
+| --- | ---: |
+| Each slot, including its three journal pages and capture.head | 12,320 + seed length + queue capacity + input capacity + target history capacity |
+| Shared active.crs, selection.tmp and selector.lock | 8,224 |
+| Both slots at full capacity, including shared files | 32,864 + both seed lengths + all six capacities |
+
+1. Supply a previously measured frozen synthetic seed with the same length as the original and the exact producer cursor. Stop intake and close active handles. Call Stage(next, limits, snapshot) with SlotLimits for Queue, Input and History. ErrBudget leaves the supplied reader untouched. Measuring the frozen input is a separate caller operation.
+2. Stage holds the selector lock, validates the original, creates the replacement files, verifies the copied seed and confirms its receipt. Retry a short transfer with the same identity, exact limits and complete input from byte zero. A completed seed is verified from disk without rereading the caller's copy. Missing files are never reconstructed. Do not remove a partial slot to force a retry.
+3. The original remains selected until Switch(next) rechecks the actual replacement capacities, current input boundary and image. The previous restart rules still apply. Only the private selection.tmp scratch file can be discarded on another publication attempt. No epoch is pruned.
+
+The budget covers managed logical bytes only. Incomplete slot creation still stops staging. Physical disk exhaustion, NTFS power loss and application consistency remain unverified. The caller owns the snapshot. Filesystem metadata, cluster rounding, external files and unrelated writers are outside the budget. No physical space is guaranteed. A separate low-level writer can bypass staging, but Switch rejects a pair whose declared capacities would exceed the limit. Both pairs must have one cooperative owner.
+
+#### Test evidence
+
+Linux amd64 Go 1.20.14 passed 53 package tests with 91.5% statement coverage, both paired loopback tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline, five layout tests and five CI sharding tests passed. The package and paired application tests used temporary synthetic data. Six new tests cover exact admission, invalid limits, unused original history, interrupted seed recovery, out-of-band staging, stale positions, Pause, missing state and inconsistent decisions. The existing process-exit test now interrupts publication three times before rename under the exact two-slot limit and checks for one bounded scratch file. Existing injected ENOSPC tests include six interrupted seed and confirmation cases that now retry through Stage. No host disk was filled.
+
+Use the checkpoint 6 vet, cross-compilation and production dependency commands with distinct output files, plus the commands below. Local Windows cross-compilation does not execute the tests.
+
+    gofmt -l src/app internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -coverprofile=../cp9.cover ./internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -run '^(TestContinuousReplicationPaired.*|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    python3 scripts/check_layout.py
+    python3 scripts/check_release_notes.py
+    python3 scripts/embed_report_renderer.py --check
+    python3 scripts/verify_baseline.py
+    python3 -B -m unittest discover -s tests -p test_layout.py
+    python3 -B -m unittest discover -s tests -p test_ci_go_shards.py
+
 ## Limits and next work
 
-1. Next, bound combined storage for the original and replacement fixtures before staging. Reject over-budget staging before reading the seed, account for both queues, both input rings, target histories, seeds and metadata, and preserve the original through failure. Keep automatic rollover, pruning, live capture and promotion disabled.
-2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Bound the total space across epochs before any automated rollover.
+1. Next, inject failures at replacement directory and journal creation, before all four files exist. Specify how to identify an incomplete attempt after restart and recover safely without replacing missing evidence, changing the original or exceeding the budget. Keep automatic rollover, pruning, live capture and promotion disabled.
+2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. The new two-slot budget does not authorize automated rollover.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
