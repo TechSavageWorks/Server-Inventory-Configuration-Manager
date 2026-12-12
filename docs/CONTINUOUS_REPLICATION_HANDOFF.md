@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 7
+## Resume checkpoint 8
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -14,6 +14,8 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
 | [6476635232e5e836c2b2785f8ee2ccf3e9762768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) | Checkpoint 6. Independent bounded input, interrupted capture and paired recovery. Parent [checkpoint 5 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). |
 | [3dee8ba7ada7337c298bc517be6655f3ddec0f7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3dee8ba7ada7337c298bc517be6655f3ddec0f7c) | Checkpoint 7. One explicit selection between two synthetic epochs. Parent 60a6d7ac17f161b9057cafb15291470751eaae4b. |
+| [11ed1b6b71a386bdffbeef2bd07520fd875a2edf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/11ed1b6b71a386bdffbeef2bd07520fd875a2edf) | Checkpoint 8. Overlapping writes and full target history. Parent 590f994fd51ed7dcbb4e639d460128a65579ce65. |
+| [410884ba793680088ddc111203fd913695be944d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/410884ba793680088ddc111203fd913695be944d) | Checkpoint 8. Paired switch retries across independent restarts. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -143,9 +145,23 @@ This assumes one cooperative owner and same-directory atomic replacement. Direct
 - A [VSS snapshot set](https://learn.microsoft.com/en-us/windows-server/storage/file-server/volume-shadow-copy-service) can supply a candidate baseline. A timestamp or a journal query before or after VSS cannot prove the exact boundary by itself. On disposable hosts, compare an independently logged writer sequence against snapshot content and the durable capture position across freeze, thaw and restart. Record writer failures and require complete coverage of participating volumes.
 - Evaluate a signed capture provider separately only if necessary. The [Windows filter callback model](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fltkernel/ns-fltkernel-_flt_operation_registration) distinguishes cached and paging operations. Test overlapping writes, mapped files, flushes, metadata changes, volume changes and failure ordering. This branch contains no filter or driver installation.
 
+### Checkpoint 8 verification
+
+The test-only paired receiver accepts one preconfigured original and replacement. Disconnects before selection retained the original. Disconnects after selection retained the replacement. Recreating the client from a saved request or reopening the receiver independently allowed the same request to finish. A delayed retry preserved later delivery. No production route, job, Pause behavior or release file changed.
+
+TestSelectorWrappedOverlap uses eight deterministic schedules with a full history, a lost final receipt, three queued changes and three retained only by the input ring. Each schedule also stages a separately hashed image with one incorrect byte. All eight valid images survived selection and reopen. All eight incorrect images left the original head and pending changes available.
+
+TestContinuousReplicationPairedSwitch uses the existing pinned TLS receiver on loopback. The test binary alone defines the switch endpoint. The receiver owns both synthetic pairs. Each request and reply must match both stream identities, and the replacement seed proof must verify. The client reloads the request from a temporary file with no pairing material. The receiver restart reopens the selector and binds the same address while retaining the client. These are independent component restarts inside a test process. The post-switch patch is applied locally to test a delayed network retry. This does not qualify a distributed commit protocol, host power loss, or real volume replication.
+
+Linux amd64 Go 1.20.14 passed 47 package tests with 92.2% statement coverage, both paired loopback tests and four Pause and rollback regressions under the race detector. All four switch scenarios also passed ten consecutive runs each. Linux and Windows vet, Windows amd64 test cross-compilation, layout, baseline and both production dependency checks passed. Native Windows execution is tracked on the PR. The five layout tests and five sharding tests passed. Use the checkpoint 6 commands with the paired test pattern below and add -buildvcs=false to go list if VCS stamping is unavailable.
+
+    go test -buildvcs=false -race -count=10 -run '^TestContinuousReplicationPairedSwitch$' ./src/app
+    go test -buildvcs=false -race -count=1 -run '^(TestContinuousReplicationPaired.*|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    go test -buildvcs=false -race -count=1 -cover ./internal/continuousrepl
+
 ## Limits and next work
 
-1. Exercise the selector over the test-only paired loopback with lost switch replies and independent restarts. Keep automatic rollover, pruning, production capture and promotion disabled. Real NTFS power loss, physical disk exhaustion and application consistency remain unverified. Test response loss on each side of selection and require the old and new stream identities on retries. Keep the route in the application test binary only.
+1. Next, bound combined storage for the original and replacement fixtures before staging. Reject over-budget staging before reading the seed, account for both queues, both input rings, target histories, seeds and metadata, and preserve the original through failure. Keep automatic rollover, pruning, live capture and promotion disabled.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Bound the total space across epochs before any automated rollover.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
