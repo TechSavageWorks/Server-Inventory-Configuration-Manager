@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 9
+## Resume checkpoint 11
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -17,6 +17,8 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [11ed1b6b71a386bdffbeef2bd07520fd875a2edf](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/11ed1b6b71a386bdffbeef2bd07520fd875a2edf) | Checkpoint 8. Overlapping writes and full target history. Parent 590f994fd51ed7dcbb4e639d460128a65579ce65. |
 | [410884ba793680088ddc111203fd913695be944d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/410884ba793680088ddc111203fd913695be944d) | Checkpoint 8. Paired switch retries across independent restarts. |
 | [61536a5373ec94aebd815392ceaa400b682aad7b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/61536a5373ec94aebd815392ceaa400b682aad7b) | Checkpoint 9. Combined storage admission and restart checks. Parent 695e4ce47978fc4da25f0bf71a5ba2e22cecbb25. |
+| [568665dceafdab5f130b0e9ddd5192084a873089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/568665dceafdab5f130b0e9ddd5192084a873089) | Checkpoint 10. Interrupted replacement allocation. Parent 23326c7119f06bea3300d5c57495a1865f6c87de. |
+| [501ec6a2a3806178be0a215efeb3c7f95f861728](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/501ec6a2a3806178be0a215efeb3c7f95f861728) | Checkpoint 11. Two-slot synthetic history rollover. Parent 11283de989a422310b082952266ef994e5eba75f. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -196,10 +198,42 @@ Use the checkpoint 6 vet, cross-compilation and production dependency commands w
     python3 -B -m unittest discover -s tests -p test_layout.py
     python3 -B -m unittest discover -s tests -p test_ci_go_shards.py
 
+### Checkpoint 10 verification
+
+Stage now records the exact allocation plan and completed setup steps before consuming any seed. A retry can finish an unconfirmed file. Missing or damaged confirmed files stop the attempt. The original and active decision stayed byte-identical throughout the interruption tests.
+
+The [checkpoint 9 run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49027254759) passed all 25 jobs after a targeted Edge retry. Checkpoint 10 adds allocation.crs to the private root. The one-byte step and SHA-256 digest bind the selector, next stream, limits and completed step. The common selection.tmp page is reused for atomic receipt replacement. Add 33 bytes to the checkpoint 9 budget. Shared storage is now 8,257 bytes. Both slots require 32,897 bytes plus the two seed lengths and six capacities. The asymmetric test now fits exactly at 33,666 bytes. Use fresh fixture roots for this format. A missing allocation receipt blocks further staging and switching. Version 4 journal bytes are unchanged.
+
+1. Reopen with the original identity. Keep intake stopped. Supply Stage with the identical stream, capacities and frozen seed at offset zero. Allocation is ordered by directory, source.crq, capture.crq, capture.head and target.crq. Only the next unconfirmed step may be in flight. A receipt is published after each flush. Confirmed metadata must match exactly.
+2. A retry may extend a new empty file or complete an exact initial header prefix followed by zeros. Unexpected lengths, names, identities, gaps or damaged metadata stop the retry. Never reconstruct a previously confirmed file. Once all files exist and the receipt is complete, run the normal seed verification and explicit Switch checks.
+3. The original stays available for recovery. A later input cursor invalidates the pending snapshot. A damaged receipt or stale plan requires reconciliation. Preserve both directories for investigation. Single-file checksums do not detect coordinated rollback of multiple files.
+
+The test matrix injected 21 ENOSPC cases and 18 receipt write, rename and flush failures and forced six child exits after directory creation, data flushes or a temporary receipt flush. Every successful restart used the initial budget and retained the original through staging. Additional tests covered a changed plan, Pause, a later producer cursor, a missing directory, damaged or missing state and attempts to bypass the receipt. No host disk was filled. Use the checkpoint 9 commands with cp10 output names, plus the checkpoint 6 vet, dependency and Windows compilation commands.
+
+Go 1.20.14 on Linux amd64 passed 61 package tests at 91.5% statement coverage, two paired tests and four Pause and rollback regressions under the race detector without skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+This covers cooperative owners, synthetic files and process exits. Physical disk exhaustion, NTFS power loss and application consistency remain unverified.
+
+### Checkpoint 11 verification
+
+RollIfFull rotates a full synthetic history or one blocked by the next new frame. It checks queued and input-only changes, keeps the previous generation until the next rollover and verifies every retired file before reuse. Manual selection does not grant cleanup permission.
+
+Use a fresh private root. OpenSelector always takes the original identity. The generation chooses the active directory and the other slot remains available until the next verified rollover. At a delivery boundary close active handles and call RollIfFull. Save the returned identity and reopen with OpenActive. After an uncertain result close the selector, reopen and repeat. Stop on ErrReconcile. The same two-slot budget applies. Only the synthetic offset patch format is eligible.
+
+1. Replay the confirmed target image, outstanding delivery queue and producer suffix to the current input cursor. The new epoch derives from the prior identity, cursor and reconstructed seed. Lost receipts do not replay patches already present at the target.
+2. A rollover decision records the preceding commitment, allocation receipt and four full-file SHA-256 digests. Only the active commitment or the immediate predecessor can finish a pending switch. A later decision cannot be rolled back by restoring the earlier decision alone.
+3. Reclaim only at the next full history, with both active handles held and verified. Check the entire retired set before removing anything. Publish a separate reclaim step, unlink the four named files in order, remove the empty directory and allocate the next pair. A retry accepts only the verified remaining suffix. There is no recursive deletion. Changed, extra or unaccounted missing files stop cleanup.
+
+The tests covered twelve generations with a lost receipt, queued patch and input-only patch in every generation. They checked the prior target byte for byte, restart, idempotent retry and the exact combined limit. Nine failure cases interrupted each removal or the following plan, allocation, publication or confirmation. Guards covered Pause, manual mode, foreign files, missing or modified data, damaged active state, a stale decision and a frame too large for the free tail. Use the checkpoint 9 commands with cp11 output paths and the checkpoint 6 vet, dependency and Windows compilation commands. [Checkpoint 10 CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49031759783) had passed the quick job while its Windows planning jobs were queued. The next branch run includes all earlier package tests.
+
+Go 1.20.14 on Linux amd64 passed 66 package tests at 90.7% statement coverage, both paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+This is opt-in synchronous test storage. The owner must serialize intake and call RollIfFull. Hashing all four files costs a full read at selection and reuse. Physical allocation, NTFS power loss, application consistency and live production capture remain unqualified.
+
 ## Limits and next work
 
-1. Next, inject failures at replacement directory and journal creation, before all four files exist. Specify how to identify an incomplete attempt after restart and recover safely without replacing missing evidence, changing the original or exceeding the budget. Keep automatic rollover, pruning, live capture and promotion disabled.
-2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. The new two-slot budget does not authorize automated rollover.
+1. Next, prototype change observation on Windows with a cooperative temporary-file writer. Validate each observed patch against independent writer evidence and force reconciliation on a gap.
+2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.

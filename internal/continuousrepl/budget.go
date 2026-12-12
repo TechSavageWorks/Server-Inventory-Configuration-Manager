@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 )
 
 var ErrBudget = errors.New("replication fixture storage budget exceeded")
@@ -35,9 +33,10 @@ func (l SlotLimits) bytes(seed int64) (int64, error) {
 	return 3*headerSize + sha256.Size + seed + l.Queue + l.Input + l.History, nil
 }
 
-// Include both selector pages during replacement and the lock commitment.
+// Two pages cover the decision and shared scratch, including during
+// allocation. The lock commitment and allocation receipt are independent.
 // The required seed lengths are identical in the two synthetic epochs.
-const selectorBytes = 2*headerSize + sha256.Size
+const selectorBytes = 2*headerSize + sha256.Size + allocationBytes
 
 func (c selection) checkBudget(replacement *SlotLimits) error {
 	n, err := c.OriginalLimits.bytes(c.Original.Seed.Bytes)
@@ -69,14 +68,22 @@ func (s *EpochSelector) Stage(next Stream, limits SlotLimits, snapshot io.Reader
 	if err = s.check(); err != nil {
 		return err
 	}
-	if s.choice.slot() != OriginalSlot {
+	if s.choice.Generation != 0 {
 		return ErrPhase
 	}
-	if err = s.choice.Original.replacement(next); err != nil {
+	return s.stage(next, limits, snapshot)
+}
+
+func (s *EpochSelector) stage(next Stream, limits SlotLimits, snapshot io.Reader) (err error) {
+	if err = s.choice.Active.replacement(next); err != nil {
 		return err
 	}
-	if err = s.choice.checkBudget(&limits); err != nil {
-		return err
+	if s.choice.Generation == 0 {
+		if err = s.choice.checkBudget(&limits); err != nil {
+			return err
+		}
+	} else if limits != s.choice.activeLimits() || limits != s.choice.OriginalLimits {
+		return ErrCheckpoint
 	}
 	if snapshot == nil {
 		return ErrSeed
@@ -87,18 +94,11 @@ func (s *EpochSelector) Stage(next Stream, limits SlotLimits, snapshot io.Reader
 	}
 	defer func() { err = errors.Join(err, q.Close(), t.Close()) }()
 
-	dir := filepath.Join(s.dir, ReplacementSlot)
-	fresh, dst, err := s.stageSlot(dir, next, limits)
+	fresh, dst, err := s.stageSlot(next, limits)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, fresh.Close(), dst.Close()) }()
-	if limitsOf(fresh, dst) != limits {
-		return ErrCheckpoint
-	}
-	if err = checkFresh(fresh, dst); err != nil {
-		return err
-	}
 	var proof SeedReceipt
 	if dst.state.Phase == Seeding {
 		proof, err = dst.InstallSeed(next, snapshot)
@@ -109,28 +109,6 @@ func (s *EpochSelector) Stage(next Stream, limits SlotLimits, snapshot io.Reader
 		return err
 	}
 	return fresh.ConfirmSeed(proof)
-}
-
-func (s *EpochSelector) stageSlot(dir string, next Stream, limits SlotLimits) (*BufferedSource, *Target, error) {
-	if err := os.Mkdir(dir, 0700); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			// Never fill in a missing journal on retry.
-			return openSlot(dir, next)
-		}
-		return nil, nil, err
-	}
-	if err := syncDirectory(s.dir); err != nil {
-		return nil, nil, err
-	}
-	q, err := CreateBufferedSource(dir, next, limits.Queue, limits.Input)
-	if err != nil {
-		return nil, nil, err
-	}
-	t, err := CreateTarget(dir, next, limits.History)
-	if err != nil {
-		return nil, nil, errors.Join(err, q.Close())
-	}
-	return q, t, nil
 }
 
 func checkFresh(q *BufferedSource, t *Target) error {

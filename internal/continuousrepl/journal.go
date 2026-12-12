@@ -77,6 +77,23 @@ type journal struct {
 	recent *recentFrames
 }
 
+func initialState(id Stream, role string, capacity int64) diskState {
+	c, _ := NewCheckpoint(id.Epoch)
+	if role == inputRole {
+		// This ring tracks producer input, independently of seed delivery.
+		c.Phase = Streaming
+	}
+	root := id.genesis()
+	return diskState{Version: journalVersion, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root}
+}
+
+func (s diskState) initialSize() int64 {
+	if s.Role == targetRole {
+		return s.dataOffset()
+	}
+	return headerSize + s.Capacity
+}
+
 func openJournal(dir string, id Stream, role string, capacity int64, create bool) (*journal, error) {
 	if err := id.validate(); err != nil {
 		return nil, err
@@ -102,18 +119,8 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 		}
 	}()
 	if create {
-		c, _ := NewCheckpoint(id.Epoch)
-		if role == inputRole {
-			// This ring tracks producer input, independently of seed delivery.
-			c.Phase = Streaming
-		}
-		root := id.genesis()
-		s := diskState{Version: journalVersion, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root}
-		size := s.dataOffset()
-		if role != targetRole {
-			size += capacity
-		}
-		if err = f.Truncate(size); err != nil {
+		s := initialState(id, role, capacity)
+		if err = f.Truncate(s.initialSize()); err != nil {
 			return nil, err
 		}
 		err = j.commit(s)
@@ -230,18 +237,26 @@ func (j *journal) reconcile(cause error) error {
 	return errors.Join(cause, j.commit(s))
 }
 
+func (s diskState) page() ([]byte, error) {
+	raw, err := json.Marshal(s)
+	if err != nil || len(raw) > headerSize-sha256.Size {
+		return nil, ErrCheckpoint
+	}
+	page := make([]byte, headerSize)
+	copy(page[sha256.Size:], raw)
+	hash := sha256.Sum256(page[sha256.Size:])
+	copy(page, hash[:])
+	return page, nil
+}
+
 // Never fall back to an older header on a torn write. Its source head may
 // refer to reused space or its target position may omit acknowledged data.
 func (j *journal) commit(s diskState) error {
-	raw, err := json.Marshal(s)
-	if err != nil || len(raw) > headerSize-sha256.Size {
-		return ErrCheckpoint
+	page, err := s.page()
+	if err != nil {
+		return err
 	}
-	var page [headerSize]byte
-	copy(page[sha256.Size:], raw)
-	hash := sha256.Sum256(page[sha256.Size:])
-	copy(page[:], hash[:])
-	if err = j.writeAndSync(0, page[:], nil); err != nil {
+	if err = j.writeAndSync(0, page, nil); err != nil {
 		return err
 	}
 	j.state = s
