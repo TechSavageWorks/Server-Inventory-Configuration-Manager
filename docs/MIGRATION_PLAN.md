@@ -11,7 +11,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 | 1. Per-source services | Shipped in 3.5.80 | One and multiple sources, manual and picker input, empty and deliberate no-stop decisions, recheck, export and resulting job agree. |
 | 2. Shared readiness | Built, release pending | Separate copy health from takeover approval. Show blockers, unknowns and stale results. Re-evaluate the exact job and target for immediate, scheduled and bulk actions. |
 | 3. Cutover and rollback | Built with #921, #923, #924; release pending | Prove isolation before identity activation. Preserve recovery before shutdown. Rehearse delayed or failed shutdown, client access and rollback including new writes. |
-| 4. Monitoring | Open | Distinguish measured bytes, observed paths, last complete comparison and recovery age. Treat unknown separately from zero. Preserve Pause. |
+| 4. Monitoring | Built, release pending | Distinguish measured bytes, observed paths, last complete comparison and recovery age. Treat unknown separately from zero. Preserve Pause. |
 | 5. Replication settings | Open | Show supported options per method. Validate limits, persistence and compatibility with older agents. |
 | 6. Job management | Open | Show the same readiness result and actionable corrections in job lists, details and bulk operations. |
 | 7. Server comparison | Open | Compare storage mappings, mount points, roles and access. Identify unavailable and incompatible evidence. |
@@ -20,6 +20,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Resume here
 
+- Priority 4 (AGENTS rule 262): Ongoing replication shows measured bytes, observed changes, last complete comparison and recovery age as separate rows; unreported quick checks read Unknown, not zero. Still needs a real-host check: quick NTFS checks on a busy volume and a paused job's growing recovery age on a real agent.
 - Priority 3: a cutover moves the name in DNS only once the old address stops answering (AGENTS rule 261). Live-target isolation, after-cutover client checks and rollback from any console are in #921, #923 and #924 (rules 257 to 259). The agent already shuts the source down only after the verified final round is saved, and Roll back already warns that writes made on the new server since the cutover stay there. Still needs a real-host rehearsal: delayed and failed shutdown, client access after the move, and a rollback with new writes on paired Windows hosts.
 - Priority 2 (AGENTS rule 260): `readiness.go` evaluates one result for the job page, Cut over, Schedule cutover and bulk Cut over in All jobs. A blocked job is refused on every path; a job changed since its readiness was shown is refused until reviewed again. A scheduled cutover is held when a round fails after it was scheduled. Unit tests cover the decision table, stale and missing evidence, revision changes and the bulk refusal. Still needs a real-host rehearsal: readiness against a live agent and target, and a schedule held across a real failed round.
 - 3.5.78 changed notification and initial copy display. 3.5.79 added target Pause behavior. [3.5.79 publication](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49009393449) passed. Preserve both changes.
