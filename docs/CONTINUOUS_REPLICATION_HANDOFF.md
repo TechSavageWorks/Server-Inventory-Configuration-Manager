@@ -203,3 +203,22 @@ Use the checkpoint 6 vet, cross-compilation and production dependency commands w
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
+
+## Live capture rounds and interrupted-capture resume (Claude, 2026-12-12)
+
+Requested by the owner through the project coordinator: continue with live Windows change capture and power-loss and resume safety. New files only (livechange.go, livecapture.go, resume.go, usn_windows.go and their tests). No existing file in the package changed. The package stays inactive: only tests import it.
+
+- **Capture model.** No driver. LiveCapture repeats rounds: freeze the volume (VolumeSnapshot), list every byte range changed since the last durable round Boundary (change journal identity plus the next change number read inside the snapshot), read those ranges from the snapshot, and admit them through BufferedSource.Capture as extent records (kind byte, 8-byte volume offset, data up to MaxExtentData). A round-end record (number and Boundary) closes each round. Only a round end is a crash-consistent point; RoundTracker follows it on the receiving side. An idle round writes no record and only moves the boundary. Ranges are sorted, merged and split into 1 MiB records.
+- **Read before admission.** Each range is read before Capture is called, so a failed snapshot read never marks capture loss. The round is dropped and the next Step starts again from the durable boundary with the epoch intact.
+- **Durable round state.** capture.round holds two checksummed 512-byte slots, written alternately by generation. A torn write keeps the older slot; a write the device drops only moves the restart point back, which is safe because extents are idempotent overwrites applied in order.
+- **Resume instead of reseed.** OpenBufferedSource still refuses a producer that stopped between clearing and republishing capture.head. OpenLiveCapture uses resumeBufferedSource instead: a volume producer loses nothing in that window, because the volume still holds the changes and the next round lists them again. It drops an unfinished input append, republishes the head from the verified input chain and continues the same epoch. It still refuses a recorded capture loss, a missing file, an input log behind the delivery queue, and a round state ahead of or different from the input log.
+- **Continuity.** CheckContinuity refuses another volume, a recreated journal, a journal that wrapped past the boundary or moved backwards (ErrContinuity). That is the only case that needs a new seed.
+- **Windows.** QueryJournal reads FSCTL_QUERY_USN_JOURNAL from a volume or shadow copy device; TestQueryJournalOnTheTestVolume runs on the native Windows job.
+
+Tests (Linux amd64, race detector, package 90.1% statements): rounds rebuild the volume byte for byte across six rounds with a full input log; a failed read keeps the epoch; journal wrap and recreation stop at the last proven round; codec damage; process exit after a read, after the input intent, after the frame, after the input commit before the head, after clearing the head and after a round end before its state save, each followed by reopen, one more round and a byte-for-byte image with only the open round read again; torn and both-torn state slots; an input log rolled back behind the round state; a dropped state write.
+
+Next:
+
+1. A Windows VolumeSource in src/app that reuses the tracked-round code (replTrackedRuns: journal, bitmap and MFT moves read from a VSS snapshot) so Changed lists volume ranges, and a native test that compares a VSS round against a full read.
+2. The receiving side applies extents to the copy only up to the last round end (stage the open round), so a copy started after an interruption is crash-consistent.
+3. Wire it into a Replicate servers job behind an off-by-default choice, with live round progress in the job row, then a field run.
