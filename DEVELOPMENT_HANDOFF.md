@@ -6,7 +6,11 @@
 
 3.5.81 published 2026-12-12 21:12 UTC. 3.5.82 closes gap 3 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (issue #847, AGENTS rule 257): the cutover's shutdown step waits until nothing of the old server answers on three checks in a row before Prepare, stops after 20 minutes with nothing changed on the target, and a second Cut over skips the steps finished once the shutdown was asked. Unit tests cover the wait, the restart of the count and the carry rule; not field-validated on real hosts. Next from the same rehearsal: checks after the restart into the copy (gap 4), per-service recovery state (gap 1), automatic client and application checks (gaps 7 and 8), Roll back for live-target moves from the admin PC (gaps 10 and 11).
 
-## Drive badge and post-release docs | 3.5.81 candidate
+## SIMM 3.5.80 and 3.5.81 published verification
+
+[3.5.80](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.80) (#908 per-source service review) and [3.5.81](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.81) (#881 drive badge, #915 post-release docs fallback) shipped December 12, 2026. See [release verification](docs/VALIDATION.md#simm-3581-published-verification). Actions may now open pull requests (organization and repository setting), so post-release documentation opens its review PR again. Closed without merging: #845, #848, #869 (already in main), #853 (stale 3.5.69 record). Next migration priority: shared readiness (docs/MIGRATION_PLAN.md).
+
+## Drive badge and post-release docs | 3.5.81
 
 3.5.80 published 2026-12-12 19:50 UTC (batch #913, publication #914). 3.5.81 carries #881 (idle drive change checks show only in the badge) and #915 (post-release documentation warns with a compare link instead of failing when Actions may not open pull requests; turn on "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings to restore automatic PRs). Closed as already shipped: #845, #848, #869. Closed as stale: #853.
 
