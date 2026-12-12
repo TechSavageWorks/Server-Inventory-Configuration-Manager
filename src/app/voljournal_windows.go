@@ -1,0 +1,238 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const vsChangeLimit = 4096
+
+var errVSJournal = errors.New("file journal requires a full comparison")
+
+type vsJournalRequest struct {
+	Drive string
+	Since vsCursor
+}
+
+func init() {
+	vsJournalHandler = func(w http.ResponseWriter, r *http.Request) {
+		var req vsJournalRequest
+		if r.Method != "POST" || json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req) != nil || !replSnapDrive.MatchString(req.Drive) {
+			vmReceiverError(w, 400, "invalid drive")
+			return
+		}
+		reply, err := vsReadChanges(r.Context(), req)
+		if err != nil {
+			vmReceiverError(w, 409, "change journal unavailable")
+			return
+		}
+		json.NewEncoder(w).Encode(reply)
+	}
+}
+
+func (c *replAgentClient) fileJournal(ctx context.Context, req vsJournalRequest) (vsJournalReply, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	r, err := c.snapPost(ctx, "filejournal", req)
+	if err != nil {
+		return vsJournalReply{}, err
+	}
+	defer r.Body.Close()
+	var out vsJournalReply
+	err = json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&out)
+	return out, err
+}
+
+func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, error) {
+	var out vsJournalReply
+	root := strings.ToUpper(req.Drive) + ":\\"
+	vol, err := replOpenVolume("\\\\.\\" + root[:2])
+	if err != nil {
+		return out, err
+	}
+	defer windows.CloseHandle(vol)
+	if _, _, err = replNTFSGeometry(vol); err != nil {
+		return out, err
+	}
+	mark, err := replQueryJournal(vol)
+	if err != nil {
+		return out, err
+	}
+	h, err := replOpenAttributes(root)
+	if err != nil {
+		return out, err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err = windows.GetFileInformationByHandle(h, &info); err != nil {
+		return out, err
+	}
+	out.Cursor = vsCursor{ID: fmt.Sprintf("%08x-%016x", info.VolumeSerialNumber, mark.ID), Next: mark.Next}
+	from := req.Since.Next
+	if req.Since.ID != out.Cursor.ID || from <= 0 || from < mark.Lowest || from > mark.Next {
+		return out, nil
+	}
+	parents := map[uint64]string{}
+	resolve := func(id uint64) (string, error) {
+		if dir, ok := parents[id]; ok {
+			return dir, nil
+		}
+		handle, e := replOpenByID(h, id)
+		if e != nil {
+			return "", e
+		}
+		defer windows.CloseHandle(handle)
+		buf := make([]uint16, 32768)
+		n, e := windows.GetFinalPathNameByHandle(handle, &buf[0], uint32(len(buf)), 0)
+		if e != nil || n >= uint32(len(buf)) {
+			return "", errVSJournal
+		}
+		path := windows.UTF16ToString(buf[:n])
+		prefix := "\\\\?\\" + root
+		if !strings.HasPrefix(path, prefix) {
+			return "", errVSJournal
+		}
+		dir := path[len(prefix):]
+		parents[id] = dir
+		return dir, nil
+	}
+	changes := map[string]vsChange{}
+	in := make([]byte, 40)
+	buf := make([]byte, 256<<10)
+	binary.LittleEndian.PutUint32(in[8:], 0xffffffff)
+	binary.LittleEndian.PutUint64(in[32:], mark.ID)
+	for from < mark.Next {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		binary.LittleEndian.PutUint64(in, uint64(from))
+		var n uint32
+		if e := windows.DeviceIoControl(vol, replFsctlReadUsnJournal, &in[0], 40, &buf[0], uint32(len(buf)), &n, nil); e != nil || n < 8 {
+			return out, nil
+		}
+		next := int64(binary.LittleEndian.Uint64(buf))
+		if next <= from || (n == 8 && next < mark.Next) || vsParseChanges(buf[8:n], mark.Next, resolve, changes) != nil {
+			return out, nil
+		}
+		from = next
+	}
+	for _, item := range changes {
+		out.Changes = append(out.Changes, item)
+	}
+	out.Incremental = true
+	return out, nil
+}
+
+// Resolve the parent and the name recorded at the time of the event, so
+// old names and deleted files are included even when their file IDs are gone.
+func vsParseChanges(buf []byte, end int64, resolve func(uint64) (string, error), changes map[string]vsChange) error {
+	le := binary.LittleEndian
+	for len(buf) > 0 {
+		if len(buf) < 60 {
+			return errVSJournal
+		}
+		n := int(le.Uint32(buf))
+		if n < 60 || n > len(buf) || le.Uint16(buf[4:]) != 2 {
+			return errVSJournal
+		}
+		r := buf[:n]
+		buf = buf[n:]
+		if int64(le.Uint64(r[24:])) >= end {
+			break
+		}
+		reason := le.Uint32(r[40:])
+		if reason&0x10000 != 0 {
+			return errVSJournal
+		} // hard links can have multiple parents
+		start, size := int(le.Uint16(r[58:])), int(le.Uint16(r[56:]))
+		if start < 60 || size == 0 || size%2 != 0 || start+size > n {
+			return errVSJournal
+		}
+		raw := make([]uint16, size/2)
+		for i := range raw {
+			raw[i] = le.Uint16(r[start+i*2:])
+			if raw[i] == 0 {
+				return errVSJournal
+			}
+		}
+		name := windows.UTF16ToString(raw)
+		if strings.ContainsAny(name, "\\/") || name == "." || name == ".." {
+			return errVSJournal
+		}
+		dir, err := resolve(le.Uint64(r[16:]))
+		if err != nil {
+			return err
+		}
+		path := name
+		if dir != "" {
+			path = dir + "\\" + name
+		}
+		if !vsJournalPath(path) {
+			return errVSJournal
+		}
+		changes[path] = vsChange{path, changes[path].Reason | reason, r[52]&16 != 0}
+		if len(changes) > vsChangeLimit {
+			return errVSJournal
+		}
+	}
+	return nil
+}
+
+func vsJournalPath(path string) bool {
+	rel, err := replSnapRelPath(path)
+	if err != nil || rel != path || !filepath.IsLocal(path) || strings.ContainsRune(path, '\ufffd') {
+		return false
+	}
+	for _, s := range strings.Split(path, "\\") {
+		if strings.TrimRight(s, " .") != s {
+			return false
+		}
+	}
+	return true
+}
+
+func vsFileIdentity(path string) (string, error) {
+	h, err := replOpenAttributes(path)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err = windows.GetFileInformationByHandle(h, &info); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%08x-%x-%x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+}
+
+func vsPlainPath(root, rel string) bool {
+	path := root
+	for _, s := range strings.Split(rel, "\\") {
+		path = filepath.Join(path, s)
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return true
+		}
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		ptr, e := windows.UTF16PtrFromString(path)
+		if e != nil {
+			return false
+		}
+		attrs, e := windows.GetFileAttributes(ptr)
+		if e != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+			return false
+		}
+	}
+	return true
+}
