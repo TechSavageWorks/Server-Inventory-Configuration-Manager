@@ -13,7 +13,7 @@ import (
 // Compute expected charges independently of the reservation code. Each
 // original fixture has a full two-frame target and a four-byte seed.
 const (
-	originalBudget  = 5*4096 + 2*32 + 4 + 82 + 128 + 82
+	originalBudget  = 5*4096 + 2*32 + 33 + 4 + 82 + 128 + 82
 	equalSlotBudget = originalBudget + 3*4096 + 32 + 4 + 82 + 128 + 82
 	pairedBudget    = originalBudget + 3*4096 + 32 + 4 + 101 + 157 + 211
 )

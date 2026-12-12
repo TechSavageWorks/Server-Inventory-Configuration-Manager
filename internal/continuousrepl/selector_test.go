@@ -266,7 +266,7 @@ func TestSelectorProcessExit(t *testing.T) {
 					requireOK(t, err)
 					info, err := os.Stat(filepath.Join(dir, "selection.tmp"))
 					requireOK(t, err)
-					if len(entries) != 5 || info.Size() > headerSize {
+					if len(entries) != 6 || info.Size() > headerSize {
 						t.Fatal("publication exceeded the single scratch page")
 					}
 				}

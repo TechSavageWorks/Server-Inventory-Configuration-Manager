@@ -43,9 +43,12 @@ type EpochSelector struct {
 	choice selection
 	failed error
 	// File operations are replaceable in tests to inject interrupted I/O.
-	wrap   func(journalFile) journalFile
-	rename func(string, string) error
-	flush  func(string) error
+	wrap           func(journalFile) journalFile
+	rename         func(string, string) error
+	flush          func(string) error
+	mkdir          func(string, os.FileMode) error
+	openAllocation func(string, bool) (*os.File, error)
+	wrapAllocation func(string, journalFile) journalFile
 }
 
 // CreateSelector starts with a seeded buffered pair in original and a
@@ -78,7 +81,11 @@ func CreateSelector(dir string, original Stream, budget int64) (*EpochSelector, 
 		return nil, errors.Join(err, q.Close(), t.Close())
 	}
 	s.choice = c
-	if err = errors.Join(s.publish(c), q.Close(), t.Close()); err != nil {
+	err = s.recordAllocation(allocationPlan{}, idle)
+	if err == nil {
+		err = s.publish(c)
+	}
+	if err = errors.Join(err, q.Close(), t.Close()); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
@@ -89,7 +96,10 @@ func lockSelector(dir string, create bool) (*EpochSelector, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &EpochSelector{dir: dir, lock: lock, rename: os.Rename, flush: syncDirectory}, nil
+	return &EpochSelector{
+		dir: dir, lock: lock, mkdir: os.Mkdir, openAllocation: openExclusive,
+		rename: os.Rename, flush: syncDirectory,
+	}, nil
 }
 
 // OpenSelector never guesses an active epoch or budget from directory contents.
@@ -338,6 +348,9 @@ func (s *EpochSelector) Switch(next Stream) (err error) {
 	if err = candidate.checkBudget(&candidate.ReplacementLimits); err != nil {
 		return err
 	}
+	if err = s.checkAllocated(next, candidate.ReplacementLimits); err != nil {
+		return err
+	}
 	if err = verifyReplacement(q, t, next.Seed); err != nil {
 		return err
 	}
@@ -447,6 +460,17 @@ func (s *EpochSelector) publish(c selection) error {
 		return ErrCheckpoint
 	}
 	digest := sha256.Sum256(body)
+	if err = s.replaceMetadata(s.path(), append(digest[:], body...)); err != nil {
+		return err
+	}
+	got, err := readSelection(s.path())
+	if err != nil || got != c {
+		return errors.Join(ErrReconcile, err)
+	}
+	return nil
+}
+
+func (s *EpochSelector) replaceMetadata(path string, data []byte) error {
 	// One reserved scratch page. An exit before rename cannot accumulate
 	// more pages on repeated retries. Never reuse the former file's handle.
 	name := filepath.Join(s.dir, "selection.tmp")
@@ -454,7 +478,7 @@ func (s *EpochSelector) publish(c selection) error {
 		if !info.Mode().IsRegular() || info.Size() > headerSize {
 			return ErrCheckpoint
 		}
-		if err = os.Remove(name); err != nil {
+		if err := os.Remove(name); err != nil {
 			return err
 		}
 	} else if !errors.Is(e, os.ErrNotExist) {
@@ -470,18 +494,11 @@ func (s *EpochSelector) publish(c selection) error {
 		file = s.wrap(file)
 	}
 	j := journal{file: file}
-	if err = errors.Join(j.writeAndSync(0, append(digest[:], body...), nil), file.Close()); err != nil {
+	if err = errors.Join(j.writeAndSync(0, data, nil), file.Close()); err != nil {
 		return err
 	}
-	if err = s.rename(name, s.path()); err != nil {
+	if err = s.rename(name, path); err != nil {
 		return err
 	}
-	if err = s.flush(s.dir); err != nil {
-		return err
-	}
-	got, err := readSelection(s.path())
-	if err != nil || got != c {
-		return errors.Join(ErrReconcile, err)
-	}
-	return nil
+	return s.flush(s.dir)
 }
