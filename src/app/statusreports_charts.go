@@ -21,10 +21,10 @@ func srToneColor(tone, accent string) string {
 }
 
 func srAccent(doc srDoc) string {
-	if doc.Look.AccentHex != "" && (doc.Look.Accent != "" || doc.Look.AccentHex != srAccentHex("")) {
+	if doc.Look.AccentHex != "" {
 		return strings.TrimPrefix(doc.Look.AccentHex, "#")
 	}
-	return pdfTeal
+	return srDefaultAccent
 }
 
 // srDocxChart draws a chart as a table: label, bar, value.

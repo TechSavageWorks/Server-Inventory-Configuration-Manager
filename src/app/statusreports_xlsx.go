@@ -19,6 +19,7 @@ const srXLSXMaxSheets = 200
 
 type srSheet struct {
 	name, title string
+	accent      string
 	header      []string
 	rows        [][]string
 	styles      [][]int
@@ -146,6 +147,9 @@ func srSheets(doc srDoc) []srSheet {
 	sheets[0] = summary
 	if more != nil {
 		sheets = append(sheets, *more)
+	}
+	for i := range sheets {
+		sheets[i].accent = srAccent(doc)
 	}
 	return sheets
 }
@@ -275,7 +279,7 @@ func srSheetXML(sh srSheet) string {
 	var merges []string
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n")
 	b.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
-	tab, orientation := "08796F", "landscape"
+	tab, orientation := sh.accent, "landscape"
 	if summary {
 		tab, orientation = "122C45", "portrait"
 	}
@@ -407,7 +411,7 @@ func writeStatusReportXLSX(path string, doc srDoc) error {
 		{"docProps/core.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + srXMLText(doc.Title+" - "+doc.Subtitle) + `</dc:title></cp:coreProperties>`},
 		{"xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + list.String() + `</sheets>` + defined + `</workbook>`},
 		{"xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels.String() + `<Relationship Id="rId` + stylesID + `" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
-		{"xl/styles.xml", srXLSXStyles()},
+		{"xl/styles.xml", srXLSXStyles(srAccent(doc))},
 	}
 	for i, sh := range sheets {
 		files = append(files, struct{ name, content string }{"xl/worksheets/sheet" + strconv.Itoa(i+1) + ".xml", srSheetXML(sh)})

@@ -39,7 +39,7 @@ func xlTone(tone string, fallback int) int {
 	return fallback
 }
 
-func srXLSXStyles() string {
+func srXLSXStyles(accent string) string {
 	styles := [...]struct {
 		ink, fill       string
 		size            int
@@ -53,9 +53,9 @@ func srXLSXStyles() string {
 		xlLabel:   {"486078", "F1F6FA", 11, true, false},
 		xlTitle:   {"FFFFFF", "122C45", 16, true, false},
 		xlSection: {"FFFFFF", "122C45", 12, true, false},
-		xlHeader:  {"FFFFFF", "08796F", 11, true, false},
+		xlHeader:  {"FFFFFF", accent, 11, true, false},
 		xlLink:    {"06685F", "EBF7F5", 11, true, true},
-		xlHome:    {"FFFFFF", "08796F", 11, true, true},
+		xlHome:    {"FFFFFF", accent, 11, true, true},
 		xlGood:    {"12624D", "DFF5EB", 11, true, false},
 		xlWarn:    {"864908", "FFF1D6", 11, true, false},
 		xlBad:     {"9A2638", "FCE8EC", 11, true, false},

@@ -39,7 +39,7 @@ const (
 	vmPDFMargin = 15.0
 	vmPDFFont   = "simm"
 	pdfNavy     = "122C45"
-	pdfTeal     = "08796F"
+	pdfTeal     = srDefaultAccent
 	pdfMist     = "F1F6FA"
 	pdfSlate    = "486078"
 	pdfRule     = "D9E4EA"

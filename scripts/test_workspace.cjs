@@ -660,6 +660,11 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/report/savecopy'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'SAVECOPY',body:rb});send(200,{ok:true,path:'C:\\Users\\admin\\Documents\\copy-of-report'});return;}
   if(url.pathname==='/api/servers/report'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'REPORT',body:rb});
    if(rb.list){send(200,{ok:true,kinds:[{id:'executive',title:'Executive summary',what:'How far the move has come.',for:'Customers and managers',group:'migration'},{id:'status',title:'Migration status',what:'Every server with its state.',for:'Daily progress',group:'migration'},{id:'risks',title:'Readiness and risks',what:'What needs a decision.',for:'Review meetings',group:'migration'}],formats:[{id:'html',name:'Interactive web page',what:'Opens in any browser.'},{id:'docx',name:'Word',what:'A Word document.'},{id:'pdf',name:'PDF',what:'A PDF.'},{id:'xlsx',name:'Excel',what:'A workbook.'},{id:'csv',name:'CSV',what:'The main table.'}],options:{details:[{id:'',name:'Full detail'},{id:'summary',name:'Summary only'}],groups:[{id:'',name:'No grouping'},{id:'customer',name:'Customer'}],sorts:[{id:'',name:'As listed'},{id:'name',name:'Name'}],themes:[{id:'',name:'Light'},{id:'dark',name:'Dark'}],accents:[{id:'blue',name:'Blue'},{id:'green',name:'Green'}]},environments:[]});return;}
+   if(rb.preview==='risks'){
+    const rows=Array.from({length:26},(_,i)=>({cells:[{text:'Sample-'+(i+1)},{badges:['SQL','DC']}]}));
+    const sections=Array.from({length:13},(_,i)=>({id:'risk'+i,title:'Risk '+(i+1),level:1,blocks:i?[{kind:'para',text:'Review item'}]:[{kind:'table',table:{id:'risks',columns:['Name','Roles'],rows}}]}));
+    send(200,{ok:true,doc:{kind:rb.preview,title:'Readiness and risks',sections}});return;
+   }
    if(rb.preview){send(200,{ok:true,doc:{kind:rb.preview,title:rb.preview==='status'?'Migration status':'Executive summary',subtitle:'For '+(rb.customer||'all servers'),facts:[['Servers','2']],tiles:[{value:'50%',label:'Moved',tone:'good'}],sections:[{id:'s1',part:'s1',title:'Servers',level:1,blocks:[{kind:'chart',chart:{unit:'servers',bars:[{label:'Moved',value:1,tone:'good'},{label:'Left',value:1}]}},{kind:'table',table:{id:'t1',columns:['Server','State'],rows:[{cells:[{text:'APP01'},{text:'Failed',tone:'bad'}]},{cells:[{text:'APP02 <b>'},{text:'In sync',tone:'good'}]}]}}]}]}});return;}
    if(rb.kinds){const files=[];rb.kinds.forEach(k=>rb.formats.forEach(fm=>files.push({kind:k,title:k,format:fm,name:k+'-Contoso.'+fm,path:'C:\\Reports\\Status-Reports\\'+k+'-Contoso.'+fm})));send(200,{ok:true,files,folder:'C:\\Reports\\Status-Reports',rows:2});return;}
    send(200,{ok:true,path:'C:\\Reports\\Status-Reports\\Status-Contoso.html',rows:2});return;}
@@ -1428,7 +1433,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(/<b>not markup<\/b>/.test(await f.page.locator('.restore-component[data-component="GPO"] .restore-warnings').textContent()));assert.equal(await f.page.locator('.restore-warnings b').count(),0);
   assert.equal(await f.page.locator('.restore-component[data-component="DHCP"] details').count(),0,'single-item components have no item list');
   await f.page.setViewportSize({width:1440,height:900});await f.page.locator('input[data-restore-component="DHCP"]').check();await f.page.locator('input[data-restore-component="Registry"]').check();await f.page.locator('.restore-component[data-component="Registry"] summary').click();await f.page.screenshot({path:out+'/restore-components-1440x900.png'});await f.page.locator('input[data-restore-component="DHCP"]').uncheck();await f.page.locator('input[data-restore-component="Registry"]').uncheck();
-  await f.page.locator('#restoreBrowse').click();await f.page.waitForTimeout(1100);assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
+  // Browse starts a second request. Wait for that scan, not a fixed delay
+  // that can elapse before a busy browser has processed the folder choice.
+  const [scanned]=await Promise.all([
+    f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/restore/scan'&&r.request().method()==='POST',{timeout:15000}),
+    f.page.locator('#restoreBrowse').click()
+  ]);
+  assert(scanned.ok());assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
   assert(f.restoreCalls.tokens.every(t=>t==='workspace-test'));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Restore item and component checkboxes stay in sync and survive state polls',async()=>{const f=await fixture(browser);try{
@@ -4312,6 +4323,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('');
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Name the plan/);
+  await f.page.locator('#nwChecks .block button').click();assert(await f.page.locator('#nwName').evaluate(el=>document.activeElement===el));
+  await f.page.locator('#nwName').fill('Review only');assert.equal(await f.page.locator('#nwChecks .block').count(),0);
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert(await f.page.locator('#nwChecksEmpty').isVisible());
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert(await f.page.locator('#nwIssuesOnly').isChecked());assert.equal(await f.page.locator('#nwName').inputValue(),'Review only');
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  assert.match(f.saveTextCalls.at(-1).text,/Passed +1 VM chosen/);
+  assert.equal(f.serverCalls.filter(c=>c.body.action==='newplan').length,0);
   await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
@@ -6556,6 +6578,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('runs the migration and is connected to cluster HVCLU01'),t);assert(t.includes('created on HV02'),t);}
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Every network has a switch cluster HVCLU01 has'),t);}
   assert((await f.page.locator('.nw-summary').textContent()).includes('Hyper-V host HV02 in cluster HVCLU01, run from this computer'));
+  // Rechecking a remote host must not lose the separate list of VMs in active plans.
+  f.plans.plans.push({id:'racing',name:'Existing migration',vms:[{id:'vm-app01',name:'APP01',state:'waiting'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks .block').first().textContent(),/already in another migration/);
+  await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const report=f.saveTextCalls.at(-1);assert.equal(report.name,'Migration readiness');
+  assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
+  assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
+  f.plans.plans.pop();
+  await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
+  assert(await f.page.locator('#nwNext').isDisabled());assert(!/checked again at/.test(await f.page.locator('#nwChecksHead').textContent()));
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.equal(await f.page.locator('#nwChecks .block').count(),0);assert.equal(await f.page.locator('#nwConfirm').inputValue(),'');
   const name=await f.page.locator('#nwName').inputValue();await f.page.locator('#nwConfirm').fill(name);await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan is created');
@@ -6696,6 +6736,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await second.selectOption('disk-0');
   assert(await f.page.locator('#nwNext').isDisabled());
   assert.match(await f.page.locator('#nwWhy').textContent(),/too small/);
+  assert.equal(await second.getAttribute('aria-invalid'),'true');
+  assert.match(await f.page.locator('#nwDiskFit1').textContent(),/too small/);
+  await f.page.locator('#nwDiskSuggest').click();
+  assert.match(await f.page.locator('#nwDiskPreview').textContent(),/Disk 0.*to disk-0/);
+  assert.equal(await second.inputValue(),'disk-0','preview keeps the current selections');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwDiskApply').click();
+  assert.equal(await first.inputValue(),'disk-0');assert.equal(await second.inputValue(),'disk-1');
+  assert.equal(await second.getAttribute('aria-invalid'),'false');
+  assert(await f.page.locator('#nwNext').isEnabled());
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
+  await first.selectOption('disk-1');
   await second.selectOption('spare');
   assert(await f.page.locator('#nwNext').isEnabled());
   await f.page.locator('#nwNext').click();
@@ -6704,6 +6756,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
   assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();
+  await f.page.locator('#nwIssuesOnly').check();
+  assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert.match(await f.page.locator('#nwChecks').textContent(),/spanned volume/);
+  const review=async()=>{await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');};
+  f.repl.bootDisks.reverse();await review();
+  assert(!(await f.page.locator('#nwSrvConfirmTick').isChecked()),'recheck clears consent');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/Overwrite disk-1.*Overwrite spare/s);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const savedChecks=f.saveTextCalls.at(-1).text,receiver=f.replCalls.filter(c=>c.body.action==='receiverdisks').at(-1).body;
+  assert.match(savedChecks,/Passed +Disk 1.*fits spare/);assert.match(savedChecks,/Warning +Disk 1 has a spanned/);
+  assert(!savedChecks.includes(receiver.code)&&!savedChecks.includes(receiver.thumbprint));
+  f.repl.bootDisks[0].identity='replaced';await review();
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Choose a unique target for disk 1/);
+  await f.page.locator('#nwSrvConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwChecks .block button').click();
+  assert.equal(await first.inputValue(),'disk-1');assert.equal(await second.inputValue(),'');
+  await second.selectOption('spare');
+  for(let n=0;n<3;n++){await f.page.locator('#nwNext').click();}
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
@@ -6937,6 +7009,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#srPreview b').count(),1,'only the fact label is bold, a name never becomes markup');
   assert.equal(await f.page.locator('#srPreview .sr-bar').count(),2,'charts are drawn in the preview');
   assert.equal(await f.page.locator('.sr-shape [data-sr-part="executive:s1"]').count(),1,'each section can be left out');
+  const preview=f.page.locator('#srPreview');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'preview sections collapse');
+  const filter=preview.getByRole('searchbox',{name:'Filter preview rows'});
+  await filter.fill('app02');assert.equal(await preview.locator('tbody tr:visible').count(),1,'matching sections open for preview filtering');
+  assert((await preview.locator('tbody tr:visible').textContent()).includes('APP02 <b>'),'filter searches escaped text');
+  await filter.fill('no match');assert((await preview.getByRole('status').textContent()).includes('No matching rows'));
+  await preview.getByRole('button',{name:'Clear preview filter'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'clear restores the prior collapsed state');
+  await preview.getByRole('button',{name:'Expand all'}).click();
+  assert.equal(await preview.locator('tbody tr:visible').count(),2,'all preview rows return');
+  await f.page.locator('[data-sr-tab="risks"]').click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).waitFor();
+  assert.equal(await preview.locator('details').count(),12);assert.equal(await preview.locator('tbody tr').count(),25);
+  assert((await preview.textContent()).includes('first 12 of 13 sections')&&(await preview.textContent()).includes('first 25 of 26 rows'),'bounded preview is labelled');
+  assert((await preview.locator('tbody tr').first().textContent()).includes('SQL'),'role badges are visible');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).selectOption('2');
+  assert.equal(await preview.locator('details[open] summary').textContent(),'Risk 3','jump opens the selected section');
+  assert(await preview.locator('details[open] summary').evaluate(s=>s===document.activeElement),'focus moves to the section');
   assert.equal((await f.page.locator('#srNext').textContent()).trim(),'Write 4 files');
   await f.page.locator('#srNext').click();await f.page.waitForSelector('#srDialog [data-sr-open="3"]');
   const wrote=f.customerCalls.filter(c=>c.body.kinds).pop();assert.deepEqual(wrote.body,{customer:'Contoso',kinds:['executive','risks'],formats:['html','pdf'],options:{detail:'summary',preparedFor:'Contoso IT'}});
@@ -10635,6 +10727,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').hover();
   await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
   assert((await f.page.locator('#simmTip').textContent()).includes('Final copy from source'));
+  // A scroll notification can be delivered after the pointer has already
+  // entered the icon at its final position. Compare synchronously so a
+  // subsequent job refresh cannot conceal a lost tooltip.
+  const tipScroll=await f.page.locator('#ivContent').evaluate(box=>{
+    const anchor=box.querySelector('[data-cutover-tip="1"]');
+    const open=()=>!!document.querySelector('#ivDialog #simmTip.is-open');
+    box.dispatchEvent(new Event('scroll'));
+    const stayed=open(),pad=document.createElement('div'),y=box.scrollTop;
+    pad.style.height='100vh';box.appendChild(pad);
+    const top=anchor.getBoundingClientRect().top;
+    box.scrollTop=y+40;
+    const moved=anchor.getBoundingClientRect().top!==top;
+    box.dispatchEvent(new Event('scroll'));
+    const dismissed=!open();
+    box.scrollTop=y;pad.remove();
+    return {stayed,moved,dismissed};
+  });
+  assert.deepEqual(tipScroll,{stayed:true,moved:true,dismissed:true});
+  await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').focus();
+  await f.page.waitForSelector('#ivDialog #simmTip.is-open',{timeout:5000});
   await f.page.keyboard.press('Escape');
   await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
   await f.page.keyboard.press('Escape');

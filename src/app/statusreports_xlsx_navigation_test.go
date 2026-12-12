@@ -17,7 +17,7 @@ func TestExcelReportLinksAndPresentation(t *testing.T) {
 			{Cells: []srCell{{Text: "<DC02>"}, {Text: "Ready", Tone: srGood}}},
 		},
 	}
-	doc := srDoc{Title: "Site inventory", Subtitle: "All hosts",
+	doc := srDoc{Title: "Site inventory", Subtitle: "All hosts", Look: srLook{Accent: "purple", AccentHex: srAccentHex("purple")},
 		Facts:    [][2]string{{"Site", "North"}, {"Customer", "ABC"}},
 		Tiles:    []srTile{{Label: "Hosts", Value: "2", Table: "hosts"}},
 		Sections: []srSection{{Title: `O'Brien & "Co"`, Group: "North", Blocks: []srBlock{{Kind: "table", Table: table}}}},
@@ -64,6 +64,9 @@ func TestExcelReportLinksAndPresentation(t *testing.T) {
 	book := parts["xl/workbook.xml"]
 	if !strings.Contains(book, prefix+"$1:$2") || !strings.Contains(book, prefix+"$A$2:$E$4") {
 		t.Fatal("print titles or filter range do not match the frozen table")
+	}
+	if !strings.Contains(parts["xl/styles.xml"], "FF6B46C1") || !strings.Contains(detail, "FF6B46C1") {
+		t.Fatal("selected report accent missing from workbook and detail tab")
 	}
 	if !strings.Contains(parts["xl/styles.xml"], `wrapText="1"`) {
 		t.Fatal("long text must wrap")
