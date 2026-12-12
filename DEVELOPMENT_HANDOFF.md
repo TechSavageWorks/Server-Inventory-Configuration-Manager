@@ -1,3 +1,7 @@
+## New migration review
+
+TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-guided-checks, part of #847. Starting from release/next at 23821e5 after 3.5.71. Keep the existing VM, server and task workflows, add shared readiness totals, issue filtering and checklist export, and keep conflicting migrations and invalid disk assignments from starting. Preserve the explicit confirmation for each operation. Coordinate with the existing 3.5.72 batch in #862. No production migrations or installations.
+
 ## Live verification in Job checks (next release after 3.5.71)
 
 Release note for the next batch: Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
