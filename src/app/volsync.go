@@ -28,6 +28,7 @@ const (
 
 // vsPair is one drive of the old server and where its files go here.
 type vsPair struct {
+	Journal            vsCursor       `json:"journal,omitempty"`
 	Letter             string         `json:"letter"` // the old server's drive letter, "D"
 	Label              string         `json:"label"`
 	FileSystem         string         `json:"fileSystem"`
@@ -1112,6 +1113,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 		return
 	}
 	q.Dest = dest
+	q.Journal = vsCursor{}
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
 	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
