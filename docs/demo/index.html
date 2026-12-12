@@ -2092,6 +2092,44 @@ html[data-theme="dark"] .role-chip.is-console {
   color: #b7d3fa;
 }
 
+#globalHeader #roleChip.is-idle,
+.role-chip.is-idle {
+  background: #f3f5f8;
+  border-color: #d5dde8;
+  color: #475569;
+}
+
+#globalHeader #roleChip.is-idle .role-dot,
+.role-chip.is-idle .role-dot {
+  background: #94a3b8;
+}
+
+html[data-theme="dark"] #globalHeader #roleChip.is-idle,
+html[data-theme="dark"] .role-chip.is-idle {
+  background: #1d2430;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+#globalHeader #roleChip.is-warn,
+.role-chip.is-warn {
+  background: #fff4d6;
+  border-color: #e9c46a;
+  color: #8a5610;
+}
+
+#globalHeader #roleChip.is-warn .role-dot,
+.role-chip.is-warn .role-dot {
+  background: #d08a14;
+}
+
+html[data-theme="dark"] #globalHeader #roleChip.is-warn,
+html[data-theme="dark"] .role-chip.is-warn {
+  background: #3a2b10;
+  border-color: #8a5c16;
+  color: #fcd34d;
+}
+
 /* Utility Icon Buttons (Refresh, VM Consoles, Settings, App Menu) */
 .gh-icon-btn {
   position: relative;
@@ -6114,53 +6152,8 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
   margin-left: auto;
   min-width: 0;
 }
-.rp-util-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: calc(32 * var(--fz));
-  padding: 2px calc(10 * var(--sp));
-  white-space: nowrap;
-  box-sizing: border-box;
-}
-.rp-util-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: 0 0 auto;
-  background: #94a3b8;
-}
-#rpHereOpen[data-here-state="both"] .rp-util-dot { background: linear-gradient(135deg, #2b78c5 50%, #1d8a52 50%); }
-#rpHereOpen[data-here-state="running"] .rp-util-dot { background: #1d8a52; }
-#rpHereOpen[data-here-state="stopped"] .rp-util-dot { background: #d08a14; }
-#rpHereOpen[data-here-state="target"] .rp-util-dot { background: #2b78c5; }
-#rpHereOpen[data-here-state="hyperv"] .rp-util-dot { background: #5b7699; }
-#rpHereOpen[data-here-state="none"] .rp-util-dot { background: #94a3b8; }
-.rp-util-tag,
-.rp-util-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font-size: max(10.5px, calc(11 * var(--fz)));
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-.rp-util-tag.hidden { display: none; }
-.rp-util-tag.is-good { background: #e9f6ee; color: #1d6b43; border-color: #b7e1c7; }
-.rp-util-tag.is-warn { background: #fff4d6; color: #8a5610; border-color: #e9c46a; }
-.rp-util-tag.is-info { background: #e3ebfb; color: #1d4ed8; border-color: #b7cbef; }
-.rp-util-tag.is-neutral { background: #eef1f5; color: #475569; border-color: #d6dce5; }
-.rp-util-badge.is-zero { background: #eef1f5; color: #52647c; }
-.rp-util-badge.is-warn { background: #fff4d6; color: #8a5610; border-color: #e9c46a; }
-.rp-util-badge.is-active { background: #e3ebfb; color: #1d4ed8; border-color: #b7cbef; }
-.rp-util-badge.is-ready { background: #e9f6ee; color: #1d6b43; border-color: #b7e1c7; }
-
 .rp-log-drawer .drawer-close,
-.rp-here-drawer .drawer-close,
-.rp-targets-drawer .drawer-close {
+.rp-here-drawer .drawer-close {
   font-size: max(16px, calc(20 * var(--fz)));
   line-height: 1;
 }
@@ -6257,9 +6250,49 @@ dialog.cfm-dialog { width: min(480px, calc(100vw - 24px)); }
 }
 .rp-here-drawer .drawer-foot { flex-wrap: wrap; }
 
-dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
-.rp-targets-drawer-body { gap: calc(12 * var(--sp)); }
-.rp-targets-sec {
+.rp-role-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(8 * var(--sp));
+  margin-bottom: calc(10 * var(--sp));
+}
+.rp-role-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: calc(9 * var(--sp)) calc(12 * var(--sp));
+  border: 1px solid #d5dde8;
+  border-radius: 9px;
+  background: #f8f9fb;
+  color: #1b2942;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-role-opt strong {
+  font-size: max(11.5px, calc(12.5 * var(--fz)));
+  font-weight: 650;
+}
+.rp-role-opt span {
+  font-size: max(10.5px, calc(11.5 * var(--fz)));
+  color: #52647c;
+  line-height: 1.35;
+}
+.rp-role-opt:hover { background: #eef3fb; border-color: #b7cbef; }
+.rp-role-opt[aria-pressed="true"] {
+  background: #eff6ff;
+  border-color: #2b78c5;
+  color: #1e4273;
+  box-shadow: inset 0 0 0 1px #2b78c5;
+}
+.rp-role-opt[aria-pressed="true"] span { color: #2b528a; }
+.rp-target-pane-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(12 * var(--sp));
+  align-items: start;
+}
+.rp-here-section {
   display: flex;
   flex-direction: column;
   gap: max(8px, calc(8 * var(--sp)));
@@ -6268,37 +6301,39 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   border-radius: 9px;
   background: #f8f9fb;
 }
-.rp-targets-sec-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(8 * var(--sp));
-}
-.rp-targets-sec-title {
+.rp-here-section-title {
   margin: 0;
   font-size: max(11.5px, calc(12.5 * var(--fz)));
   font-weight: 650;
   color: #101828;
 }
-.rp-targets-list {
-  display: flex;
-  flex-direction: column;
-  gap: max(8px, calc(8 * var(--sp)));
+#rpSetupFold .drawer-foot { flex-wrap: wrap; }
+#rpSetupHereBtn { margin-right: auto; }
+html[data-theme="dark"] .rp-role-opt {
+  background: #171e2b;
+  border-color: #2f3b4f;
+  color: #e2e8f0;
 }
-.rp-targets-empty {
-  padding: calc(8 * var(--sp)) calc(10 * var(--sp));
-  border: 1px dashed #cbd5e3;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #52647c;
-  font-size: max(10.5px, calc(12 * var(--fz)));
-  line-height: 1.45;
+html[data-theme="dark"] .rp-role-opt span { color: #94a3b8; }
+html[data-theme="dark"] .rp-role-opt:hover { background: #1e2839; border-color: #3f5578; }
+html[data-theme="dark"] .rp-role-opt[aria-pressed="true"] {
+  background: #17273e;
+  border-color: #4f8fe0;
+  color: #d7e7fc;
+  box-shadow: inset 0 0 0 1px #4f8fe0;
 }
-.rp-targets-add-sec .rp-two {
-  gap: max(8px, calc(8 * var(--sp))) calc(10 * var(--sp));
-  align-items: end;
+html[data-theme="dark"] .rp-role-opt[aria-pressed="true"] span { color: #a7c5ec; }
+html[data-theme="dark"] .rp-here-section {
+  background: #171e2b;
+  border-color: #2f3b4f;
 }
-.rp-targets-add-sec .vm-field { margin: 0; }
+html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
+@media (max-width: 760px) {
+  .rp-role-switch,
+  .rp-target-pane-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (max-width: 960px) {
   .rp-toolbar-util { margin-left: 0; }
@@ -6330,7 +6365,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.67. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.68. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8085,18 +8120,23 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Replicate whole servers</div><div class="card-subtitle">Install the replication agent on the servers you are moving, physical or virtual, then keep every disk copied to the new machine until you cut over. Each round sends only what changed, so the copy stays a few minutes behind. Jobs keep running on the servers when this window is closed.</div></div></div>
         <div class="card-body rp-body dock-list">
-          <div class="dock-top" id="rpDock"><div class="rp-summary" id="rpSummary" aria-label="Replication summary"></div><div class="dock-row rp-toolbar" id="rpToolbar"><div class="vm-views rp-views" role="group" aria-label="Show"><button class="vm-view" type="button" data-rp-view="jobs" aria-pressed="true">Jobs</button><button class="vm-view" type="button" data-rp-view="agents" aria-pressed="false">Agents</button></div><button class="primary-button" id="rpNewJob" type="button">New job</button><button class="secondary-button" id="rpAddServer" type="button">Add a server</button><button class="secondary-button" id="rpRunbook" type="button" disabled title="Every job with its steps: test failover, cutover, verify and fail back">Write runbook</button><button class="secondary-button hidden" id="rpRunbookOpen" type="button">Open runbook</button><button class="secondary-button hidden" id="rpRunbookDocx" type="button">Open in Word</button><button class="secondary-button hidden" id="rpRunbookPdf" type="button">Open PDF</button><div class="rp-toolbar-util" id="rpToolbarUtil"><button class="secondary-button rp-util-btn" id="rpHereOpen" type="button" aria-haspopup="dialog" aria-controls="rpHereForm" data-here-state="none"><span class="rp-util-dot" aria-hidden="true"></span><span class="rp-util-label" id="rpHereBtnLabel">This server</span><span class="rp-util-tag hidden" id="rpHereTag"></span></button><button class="secondary-button rp-util-btn" id="rpTargetsOpen" type="button" aria-haspopup="dialog" aria-controls="rpTargetsDrawer" data-targets-state="zero"><span class="rp-util-label">Target services</span><span class="rp-util-badge is-zero" id="rpTargetsCount">0</span></button><div class="bw-host as-bw-inline rp-bw-inline" id="rpBwBox" data-bw="rp"></div></div></div></div>
+          <div class="dock-top" id="rpDock"><div class="rp-summary" id="rpSummary" aria-label="Replication summary"></div><div class="dock-row rp-toolbar" id="rpToolbar"><div class="vm-views rp-views" role="group" aria-label="Show"><button class="vm-view" type="button" data-rp-view="jobs" aria-pressed="true">Jobs</button><button class="vm-view" type="button" data-rp-view="agents" aria-pressed="false">Sources</button><button class="vm-view" type="button" data-rp-view="targets" aria-pressed="false">Targets</button></div><button class="primary-button" id="rpNewJob" type="button">New job</button><button class="secondary-button" id="rpAddServer" type="button">Add a server</button><button class="secondary-button" id="rpRunbook" type="button" disabled title="Every job with its steps: test failover, cutover, verify and fail back">Write runbook</button><button class="secondary-button hidden" id="rpRunbookOpen" type="button">Open runbook</button><button class="secondary-button hidden" id="rpRunbookDocx" type="button">Open in Word</button><button class="secondary-button hidden" id="rpRunbookPdf" type="button">Open PDF</button><div class="rp-toolbar-util" id="rpToolbarUtil"><div class="bw-host as-bw-inline rp-bw-inline" id="rpBwBox" data-bw="rp"></div></div></div></div>
           <div class="restore-alert danger hidden" id="rpError"></div>
           <div class="hidden rp-empty-top" id="rpEmptyTop"></div>
           <dialog class="shortcuts-dialog act-dialog rp-setup-dialog drawer-dialog drawer-wide hidden" id="rpSetupFold" aria-labelledby="rpSetupTitle" data-setup-form>
             <div class="shortcuts-head drawer-head">
               <div class="drawer-head-text">
                 <h2 class="drawer-title" id="rpSetupTitle">Add a server</h2>
-                <div class="drawer-sub" id="rpSetupSub">Install or pair replication agents on source servers</div>
+                <div class="drawer-sub" id="rpSetupSub">Find servers with the agent installed, or install the Source agent on Windows or Linux servers to replicate from them.</div>
               </div>
               <button class="secondary-button" id="rpSetupClose" type="button">Close</button>
             </div>
             <div class="about-body drawer-body">
+              <div class="rp-role-switch" role="group" aria-label="Server role">
+                <button class="rp-role-opt" type="button" data-rp-add-role="source" aria-pressed="true"><strong>Source server</strong><span>Server you are moving (installs Source agent)</span></button>
+                <button class="rp-role-opt" type="button" data-rp-add-role="target" aria-pressed="false"><strong>Target server</strong><span>Server receiving copies (runs Target service)</span></button>
+              </div>
+              <div id="rpSetupSourcePane">
               <div class="rp-grid">
                 <section class="migrate-card" aria-labelledby="rpPushTitle">
                   <h4 id="rpPushTitle">Install the agent on the servers you are copying</h4>
@@ -8119,7 +8159,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
                   <pre class="rp-log hidden" id="rpPushLog"></pre>
                   <details class="rp-manual" id="rpSetup"><summary>Or set up an agent on the server itself</summary>
                     <div class="migrate-cards" style="gap:var(--s2,8px);padding:var(--s3,10px)">
-                      <details class="migrate-card" id="rpWindowsSetup"><summary>Windows source server</summary><p>Easiest: open this application on the source server and choose <strong>This server</strong> in the Replicate servers toolbar. Or open a terminal as administrator in the folder containing the signed application and run:</p><pre class="selectable rp-setup-command" id="rpWindowsCommand">.\Server-Inventory-Configuration-Manager.exe --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpWindowsCommand">Copy Windows command</button><p>Find agents then lists it, and Pair adds it. To pair by hand instead, keep the agent key and certificate thumbprint it prints and add it by its key below; <span class="vm-mono">--agent-pair</span> prints a new key for an agent already installed. Installation creates the service on that server only.</p></details>
+                      <details class="migrate-card" id="rpWindowsSetup"><summary>Windows source server</summary><p>Easiest: open this application on the source server and click this computer&#8217;s role chip at the top of the window (or <strong>Set up this computer&#8230;</strong> below). Or open a terminal as administrator in the folder containing the signed application and run:</p><pre class="selectable rp-setup-command" id="rpWindowsCommand">.\Server-Inventory-Configuration-Manager.exe --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpWindowsCommand">Copy Windows command</button><p>Find agents then lists it, and Pair adds it. To pair by hand instead, keep the agent key and certificate thumbprint it prints and add it by its key below; <span class="vm-mono">--agent-pair</span> prints a new key for an agent already installed. Installation creates the service on that server only.</p></details>
                       <details class="migrate-card" id="rpLinuxSetup"><summary>Linux source server</summary><p>On the source server, use the Linux agent from this same release and run:</p><pre class="selectable rp-setup-command" id="rpLinuxCommand">chmod u+x ./simm-agent-linux-amd64
           sudo ./simm-agent-linux-amd64 --agent-install</pre><button class="secondary-button" type="button" data-rp-copy-setup="rpLinuxCommand">Copy Linux commands</button><p>Keep the agent key and certificate thumbprint it prints. Add that server below. LVM volumes use snapshots; other mounted partitions need the job's explicit live-read choice.</p></details>
                     </div>
@@ -8134,9 +8174,42 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
                   </details>
                 </section>
               </div>
+              </div>
+              <div class="hidden" id="rpSetupTargetPane">
+                <div class="rp-target-pane-grid">
+                  <section class="migrate-card" id="rpTargetPushCard" aria-labelledby="rpTargetPushTitle">
+                    <h4 id="rpTargetPushTitle">Start target service on a Windows server</h4>
+                    <p class="migrate-help">Starts the Target service over PowerShell remoting (WinRM), opens port 44380, and pairs the target with this console automatically. Works on physical Windows servers, Scale HyperCore/Nutanix/Proxmox live VMs, or Hyper-V hosts.</p>
+                    <div class="rp-two">
+                      <label class="vm-field">Server name or address<input id="rpTargetPushHost" type="text" spellcheck="false" autocomplete="off" placeholder="target01.example.com"></label>
+                      <label class="vm-field">Storage folder (optional)<input id="rpTargetPushFolder" type="text" spellcheck="false" autocomplete="off" placeholder="D:\Replicas"></label>
+                    </div>
+                    <div id="rpTargetPushSignIn"></div>
+                    <div class="rp-two" id="rpTargetPushAccountRow">
+                      <label class="vm-field">Account<input id="rpTargetPushUser" type="text" spellcheck="false" autocomplete="off" placeholder="EXAMPLE\admin"></label>
+                      <label class="vm-field">Password<input id="rpTargetPushPassword" type="password" autocomplete="off"></label>
+                    </div>
+                    <div class="migrate-row"><button class="primary-button" id="rpTargetPushBtn" type="button">Start target service</button></div>
+                    <div class="migrate-inline-status" id="rpTargetPushStatus" role="status" aria-live="polite"></div>
+                  </section>
+                  <section class="migrate-card" id="rpTargetAddBox" aria-labelledby="rpTargetAddTitle">
+                    <h4 id="rpTargetAddTitle">Or pair a target that is already running</h4>
+                    <p class="migrate-help">If you already set up a Target service on another Windows server or receiver ISO, look it up on this network or paste its address, certificate thumbprint, and pairing code.</p>
+                    <div id="rpTargetAddFinder"></div>
+                    <div class="rp-two">
+                      <label class="vm-field">Target address<input id="rpTargetAddAddr" type="text" spellcheck="false" autocomplete="off" placeholder="192.0.2.50:44380"></label>
+                      <label class="vm-field">Pairing code<input id="rpTargetAddCode" type="password" spellcheck="false" autocomplete="off" placeholder="20-character code"></label>
+                    </div>
+                    <label class="vm-field">Certificate thumbprint<input id="rpTargetAddThumb" type="text" spellcheck="false" autocomplete="off" placeholder="64 hexadecimal characters"></label>
+                    <div class="migrate-row"><button class="primary-button" id="rpTargetAddBtn" type="button">Pair target</button></div>
+                  </section>
+                </div>
+              </div>
             </div>
             <div class="drawer-foot">
+              <button class="secondary-button" id="rpSetupHereBtn" type="button">Set up this computer&#8230;</button>
               <div class="migrate-inline-status drawer-foot-status" id="rpPushStatus" role="status" aria-live="polite"></div>
+              <div class="migrate-inline-status drawer-foot-status hidden" id="rpTargetAddStatus" role="status" aria-live="polite"></div>
               <button class="secondary-button hidden" id="rpPushStop" type="button">Stop after this server</button>
               <button class="primary-button" id="rpPush" type="button">Install agents</button>
             </div>
@@ -8367,7 +8440,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
           <dialog class="shortcuts-dialog act-dialog drawer-dialog drawer-sm rp-here-drawer hidden" id="rpHereForm" aria-labelledby="rpHereTitle">
             <div class="drawer-head">
               <div class="drawer-head-text">
-                <h2 class="drawer-title" id="rpHereTitle">Install the agent on this server</h2>
+                <h2 class="drawer-title" id="rpHereTitle">This computer&#8217;s role</h2>
                 <div class="drawer-sub" id="rpHereSub"></div>
               </div>
               <button class="drawer-close" id="rpHereClose" type="button" aria-label="Close">&times;</button>
@@ -8377,14 +8450,22 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
                 <div class="rp-here-text" id="rpHereText">This server</div>
                 <div class="rp-here-local-meta hidden" id="rpHereLocalMeta"></div>
               </div>
-              <p class="migrate-help" id="rpHereIntro"></p>
-              <div id="rpHereSetup">
-                <p class="vm-warning hidden" id="rpHereAgain"></p>
-                <label class="vm-field">Port (empty for 44390)<input id="rpHerePort" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="44390"></label>
-                <label class="vm-field">Type this server's name to confirm<input id="rpHereTyped" type="text" spellcheck="false" autocomplete="off"></label>
-              </div>
-              <div class="rp-un-progress hidden" id="rpHereProgress" role="status" aria-live="polite"><div class="rp-un-step"><strong>Installing the agent service on this server…</strong> <span class="vm-note" id="rpHereElapsed"></span></div><div class="mp-bar busy active"><span class="mp-bar-fill"></span></div></div>
-              <div class="rp-un-result hidden" id="rpHereResult" role="status" aria-live="polite"></div>
+              <section class="rp-here-section" aria-labelledby="rpHereSourceTitle">
+                <h3 class="rp-here-section-title" id="rpHereSourceTitle">Use as a source server (sending)</h3>
+                <p class="migrate-help" id="rpHereIntro"></p>
+                <div id="rpHereSetup">
+                  <p class="vm-warning hidden" id="rpHereAgain"></p>
+                  <label class="vm-field">Port (empty for 44390)<input id="rpHerePort" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="44390"></label>
+                  <label class="vm-field">Type this server's name to confirm<input id="rpHereTyped" type="text" spellcheck="false" autocomplete="off"></label>
+                </div>
+                <div class="rp-un-progress hidden" id="rpHereProgress" role="status" aria-live="polite"><div class="rp-un-step"><strong>Installing the agent service on this server…</strong> <span class="vm-note" id="rpHereElapsed"></span></div><div class="mp-bar busy active"><span class="mp-bar-fill"></span></div></div>
+                <div class="rp-un-result hidden" id="rpHereResult" role="status" aria-live="polite"></div>
+              </section>
+              <section class="rp-here-section" id="rpHereTargetCard" aria-labelledby="rpHereTargetTitle">
+                <h3 class="rp-here-section-title" id="rpHereTargetTitle">Use as a target server (receiving)</h3>
+                <p class="migrate-help">Receive disk and drive copies from source servers, run live cutovers, or boot copies here. Configure the target receiver folder, port, and pairing details in Receive and send disks.</p>
+                <div class="migrate-row"><button class="secondary-button" id="rpHereOpenDiskCopy" type="button">Set up as target receiver</button></div>
+              </section>
             </div>
             <div class="drawer-foot">
               <span class="fv-why drawer-foot-status" id="rpHereWhy"></span>
@@ -8503,7 +8584,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.67</strong> · Collector <strong>v3.5.67</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.68</strong> · Collector <strong>v3.5.68</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -8913,40 +8994,6 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     <button class="secondary-button" id="rpLogDone" type="button">Close</button>
   </div>
 </dialog>
-<dialog class="shortcuts-dialog act-dialog drawer-dialog drawer-sm rp-targets-drawer hidden" id="rpTargetsDrawer" aria-labelledby="rpTargetsTitle">
-  <div class="drawer-head">
-    <div class="drawer-head-text">
-      <h2 class="drawer-title" id="rpTargetsTitle">Paired target services</h2>
-      <div class="drawer-sub" id="rpTargetsSub">No paired targets yet</div>
-    </div>
-    <button class="drawer-close" id="rpTargetsClose" type="button" aria-label="Close paired target services">&times;</button>
-  </div>
-  <div class="drawer-body rp-targets-drawer-body">
-    <p class="migrate-help">Pair running Windows targets (including Hyper-V hosts and live VMs such as Scale HyperCore, Nutanix, or Proxmox guests) so this Admin console can manage drive copies, live cutover, Boot here, Make it permanent, and Hyper-V failover remotely.</p>
-    <section class="rp-targets-sec" aria-labelledby="rpTargetsSecTitle">
-      <div class="rp-targets-sec-head">
-        <h3 class="rp-targets-sec-title" id="rpTargetsSecTitle">Paired targets</h3>
-        <button class="secondary-button" id="rpTargetsRefresh" type="button">Refresh</button>
-      </div>
-      <div class="rp-targets-list" id="rpTargetsList"></div>
-    </section>
-    <section class="rp-targets-sec rp-targets-add-sec" id="rpTargetAddBox" aria-labelledby="rpTargetAddTitle">
-      <div class="rp-targets-sec-head">
-        <h3 class="rp-targets-sec-title" id="rpTargetAddTitle">Pair a target service</h3>
-      </div>
-      <div class="rp-two">
-        <label class="vm-field">Target receiver address<input id="rpTargetAddAddr" type="text" spellcheck="false" autocomplete="off" placeholder="192.0.2.50:44380"></label>
-        <label class="vm-field">Pairing code<input id="rpTargetAddCode" type="password" spellcheck="false" autocomplete="off" placeholder="20-character code"></label>
-      </div>
-      <label class="vm-field">Certificate thumbprint<input id="rpTargetAddThumb" type="text" spellcheck="false" autocomplete="off" placeholder="64 hexadecimal characters"></label>
-      <div class="migrate-row"><button class="primary-button" id="rpTargetAddBtn" type="button">Pair target</button></div>
-    </section>
-  </div>
-  <div class="drawer-foot">
-    <span class="migrate-inline-status drawer-foot-status" id="rpTargetAddStatus" role="status" aria-live="polite"></span>
-    <button class="secondary-button" id="rpTargetsDone" type="button">Close</button>
-  </div>
-</dialog>
 <dialog class="shortcuts-dialog pt-dialog" id="ptDialog" aria-labelledby="ptTitle">
   <div class="shortcuts-head"><h2 id="ptTitle">Recovery points</h2><button class="secondary-button" id="ptClose" type="button">Close</button></div>
   <div class="about-body">
@@ -9306,8 +9353,8 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.67 · Collector v3.5.67</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.67.</div></div>
+    <div class="about-versions">Interface v3.5.68 · Collector v3.5.68</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.68.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -9975,6 +10022,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
       repLibLoad(false);
       renderActivity();
       if(typeof mbSync==='function'){mbSync();}
+      if(typeof renderRoleChip==='function'){renderRoleChip();}
       placeArrive('tab:report',byId('tabReport'));
       placeSave();
     }
@@ -10064,6 +10112,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     if(id==='wizard'){nwOpen();}
     if(id==='hvbuild'){ncLoad();var hbEd=byId('hbEditor');if(hbEd&&(hbEd.getAttribute('data-stale')||!hbEd.childNodes.length)){hbRenderEditor();}}
     if(typeof mbSync==='function'){mbSync();}
+    if(typeof renderRoleChip==='function'){renderRoleChip();}
     placeArrive('tool:'+id,pane);
     if(t.view==='env'&&vmInventory&&placeKey&&place.inv[placeKey]){placeInvScroll(place.inv[placeKey]);}
     placeSave();
@@ -16874,12 +16923,13 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     var name=(latestState&&latestState.computerName)||'This computer';
     var recv=!!(r.running||r.serviceRunning||loc.running),send=!!(r.agentInstalled||h.installed);
     var manages=typeof rpAgents==='function'&&(rpAgents().length>0||rpTargets().length>0);
-    var kind=send&&recv?'both':(send?'send':(recv?'receive':(manages?'console':'')));
-    var text={send:name+' \u00b7 Source agent',receive:name+' \u00b7 Target service',both:name+' \u00b7 Source & target',console:name+' \u00b7 Admin console'}[kind]||'';
-    var title={send:'Source agent: this server is being moved and sends its disks to a paired Target service.'+((r.agentRunning||h.running)?'':' The agent service is not running.'),receive:'Target service: copies arrive here from source agents.',both:'Source & target: runs both a Source agent and a Target service.',console:'Admin console: centrally manages paired Source agents and Target services from here.'}[kind]||'';
+    var onReplicate=typeof activeTop==='string'&&activeTop==='migration'&&typeof activeTool==='object'&&activeTool&&activeTool.migration==='replicate';
+    var kind=send&&recv?'both':(send?'send':(recv?'receive':(manages?'console':(onReplicate?'idle':''))));
+    var text={send:name+' \u00b7 Source agent',receive:name+' \u00b7 Target service',both:name+' \u00b7 Source & target',console:name+' \u00b7 Admin console',idle:name+' \u00b7 This computer'}[kind]||'';
+    var title={send:'Source agent: this server is being moved and sends its disks to a paired Target service.'+((r.agentRunning||h.running)?'':' The agent service is not running.'),receive:'Target service: copies arrive here from source agents.',both:'Source & target: runs both a Source agent and a Target service.',console:'Admin console: centrally manages paired Source agents and Target services from here.',idle:'This computer has no Source agent or Target service set up yet. Click to choose this computer\u2019s role.'}[kind]||'';
     return {kind:kind,text:text,title:title,name:name};
   }
-  function renderRoleChip(){var c=byId('roleChip');if(!c){return;}var r=thisRole();c.setAttribute('data-role-kind',r.kind);byId('roleChipText').textContent=r.text;c.title=r.title+(r.text?' Opens Replicate servers.':'');c.classList.toggle('hidden',!r.kind);if(typeof syncRoleChipTone==='function'){syncRoleChipTone();}if(!vmDiskRoleSeen&&byId('vmReceiveTitle')){renderVmDiskRole();}}
+  function renderRoleChip(){var c=byId('roleChip');if(!c){return;}var r=thisRole();c.setAttribute('data-role-kind',r.kind);byId('roleChipText').textContent=r.text;c.title=r.title+(r.text?' Click to change or set up this computer\u2019s role.':'');c.classList.toggle('hidden',!r.kind);if(typeof syncRoleChipTone==='function'){syncRoleChipTone();}if(!vmDiskRoleSeen&&byId('vmReceiveTitle')){renderVmDiskRole();}}
   function rpJobRole(a,j){
     var here=rpShort((latestState&&latestState.computerName)||''),r=vmReceiverState(),spec=j.spec||{},rc=spec.receiver||{},recvHost=String(rc.address||'').split(':')[0];
     var tgt=(typeof rpTargetForJob==='function'?rpTargetForJob(a.id,j):null),recvLabel=(tgt&&tgt.name)||recvHost;
@@ -16891,7 +16941,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     if(receives){return {kind:'receive',text:'Target service ('+comp+'): receives this job\'s disks from Source agent '+src+'.'};}
     return {kind:'console',text:'Admin console ('+comp+'): manages replication from Source agent '+src+(recvLabel?' to Target service '+recvLabel:'')+'.'};
   }
-  (function(){var c=byId('roleChip');if(c){c.addEventListener('click',function(){showTool('replicate');});}})();
+  (function(){var c=byId('roleChip');if(c){c.addEventListener('click',function(){rpHereOpen();rpRefresh();});}})();
   var vmDiskRole='',vmDiskRoleSeen=false;
   function setVmDiskRole(role){vmDiskRoleSeen=true;vmDiskRole=vmDiskRole===role?'':role;renderVmDiskRole();}
   function renderVmDiskRole(){
@@ -21080,109 +21130,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     });
     if(keep&&rpTargetById(keep)){sel.value=keep;}else{fvTargetId='';sel.value='';}
   }
-  function openRpTargetsDrawer(){
-    var d=byId('rpTargetsDrawer');if(!d){return;}
-    renderRpTargets();
-    actShow(d,true);
-    var focusEl=rpTargets().length?byId('rpTargetsRefresh'):byId('rpTargetAddAddr');
-    if(focusEl&&!focusEl.disabled){focusEl.focus();}
-  }
-  function closeRpTargetsDrawer(){
-    var d=byId('rpTargetsDrawer');if(d){actShow(d,false);}
-  }
-  function renderRpTargets(){
-    var list=byId('rpTargetsList'),cnt=byId('rpTargetsCount'),btn=byId('rpTargetsOpen'),sub=byId('rpTargetsSub'),targets=rpTargets();
-    var downCount=0,busyCount=0;
-    targets.forEach(function(t){
-      var info=t.live&&t.live.info;
-      if(t.live&&t.live.reachable===false){downCount++;}
-      else if(info&&(info.volSyncRunning||info.liveCutRunning)){busyCount++;}
-    });
-    var state=!targets.length?'zero':(downCount?'warn':(busyCount?'active':'ready'));
-    if(cnt){cnt.textContent=formatCount(targets.length);cnt.className='rp-util-badge is-'+state;}
-    if(btn){
-      btn.setAttribute('data-targets-state',state);
-      btn.title=!targets.length
-        ?'Pair running Windows targets and Hyper-V hosts to manage them remotely.'
-        :(downCount
-          ?vmPlural(targets.length,'paired target')+' ('+downCount+' not answering). Open paired target services.'
-          :(busyCount
-            ?vmPlural(targets.length,'paired target')+' ('+busyCount+' active). Open paired target services.'
-            :vmPlural(targets.length,'paired target')+' ready. Open paired target services.'));
-    }
-    if(sub){
-      sub.textContent=!targets.length
-        ?'No paired targets yet'
-        :(downCount
-          ?vmPlural(targets.length,'paired target')+' \u00b7 '+downCount+' not answering'
-          :(busyCount
-            ?vmPlural(targets.length,'paired target')+' \u00b7 '+busyCount+' active'
-            :vmPlural(targets.length,'paired target')+' \u00b7 Ready'));
-    }
-    rpSyncRemoteTargetSelect();
-    syncFvTargetOptions();
-    if(!list){return;}
-    list.textContent='';
-    if(!targets.length){list.appendChild(el('div','rp-targets-empty','No paired target services yet. Pair one below, or use Start the receiver on it when creating a job.'));return;}
-    targets.forEach(function(t){
-      var row=el('div','rp-target-row'),main=el('div','rp-target-main'),acts=el('div','rp-target-acts');
-      var info=t.live&&t.live.info,reach=t.live&&t.live.reachable;
-      var kind=reach===false?'Not answering':(info?(info.isHyperV?'Hyper-V host':'Running Windows target'):'Paired target');
-      var chipCls='rp-chip '+(reach===false?'danger':(info&&info.isHyperV?'':'good'));
-      main.appendChild(el('strong','',t.name||t.address));
-      main.appendChild(document.createTextNode(' ('+t.address+') '));
-      main.appendChild(el('span',chipCls,kind));
-      if(reach===false&&t.live&&t.live.error){main.appendChild(el('div','vm-note xfer-error',t.live.error));}
-      else if(info){
-        var bits=[];if(info.folder){bits.push(info.folder);}if(info.volSyncRunning){bits.push('Copying drives now');}if(info.liveCutRunning){bits.push('Cutover running');}if(info.failoverCount){bits.push(vmPlural(info.failoverCount,'failover'));}
-        if(bits.length){main.appendChild(el('div','vm-note',bits.join(' \u00b7 ')));}
-      }
-      var open=el('button','secondary-button','Failover & prep');open.type='button';open.setAttribute('data-rp-target-open',t.id);
-      var rm=el('button','secondary-button','Remove');rm.type='button';rm.setAttribute('data-rp-target-remove',t.id);
-      acts.appendChild(open);acts.appendChild(rm);row.appendChild(main);row.appendChild(acts);list.appendChild(row);
-    });
-  }
-  if(byId('rpTargetsOpen')){byId('rpTargetsOpen').addEventListener('click',openRpTargetsDrawer);}
-  ['rpTargetsClose','rpTargetsDone'].forEach(function(id){if(byId(id)){byId(id).addEventListener('click',closeRpTargetsDrawer);}});
-  if(byId('rpTargetsRefresh')){
-    byId('rpTargetsRefresh').addEventListener('click',function(){
-      vmSetStatus('rpTargetAddStatus','Refreshing paired targets…',false);
-      request('POST','/api/repl/targets',{action:'refresh'},function(err,data){
-        if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
-        rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);vmSetStatus('rpTargetAddStatus','',false);renderRpTargets();renderRoleChip();
-      });
-    });
-  }
-  if(byId('rpTargetAddBtn')){
-    byId('rpTargetAddBtn').addEventListener('click',function(){
-      var addr=trimText(byId('rpTargetAddAddr').value),thumb=vmThumbHex(byId('rpTargetAddThumb').value),code=trimText(byId('rpTargetAddCode').value);
-      if(!addr||!thumb||!code){vmSetStatus('rpTargetAddStatus','Enter the target receiver address, thumbprint and pairing code.',true);return;}
-      vmSetStatus('rpTargetAddStatus','Connecting to '+addr+'…',false);
-      request('POST','/api/repl/targets',{action:'add',address:addr,thumbprint:thumb,code:code},function(err,data){
-        if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
-        byId('rpTargetAddCode').value='';byId('rpTargetAddAddr').value='';byId('rpTargetAddThumb').value='';
-        rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
-        vmSetStatus('rpTargetAddStatus','Paired target added.',false);
-        renderRpTargets();renderRoleChip();
-      });
-    });
-  }
-  if(byId('rpTargetsList')){
-    byId('rpTargetsList').addEventListener('click',function(e){
-      var openBtn=e.target.closest('[data-rp-target-open]');
-      if(openBtn){var tid=openBtn.getAttribute('data-rp-target-open');fvTargetId=tid;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();closeRpTargetsDrawer();showTool('failover');return;}
-      var rmBtn=e.target.closest('[data-rp-target-remove]');
-      if(rmBtn){
-        var rid=rmBtn.getAttribute('data-rp-target-remove');
-        request('POST','/api/repl/targets',{action:'remove',id:rid},function(err,data){
-          if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
-          rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
-          if(fvTargetId===rid){fvTargetId='';}
-          renderRpTargets();renderRoleChip();
-        });
-      }
-    });
-  }
+  function renderRpTargets(){rpSyncRemoteTargetSelect();syncFvTargetOptions();}
   function fvChecked(){return Array.prototype.filter.call(document.querySelectorAll('[data-fv-copy]'),function(b){return b.checked;}).map(function(b){return b.getAttribute('data-fv-copy');});}
   function fvLoad(switches,quiet){
     if(!quiet){fvBusy=true;syncFv();}
@@ -21658,9 +21606,9 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
-  // Rule 206: Jobs (one row per job, the default) or Agents (one row per server).
-  var rpView=(place.pick&&place.pick.rpView)==='agents'?'agents':'jobs';
-  function setRpView(v){rpView=v==='agents'?'agents':'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});renderRpAgents();}
+  // Rule 206: Jobs (one row per job, the default), Sources (one row per source server), or Targets (target services).
+  var rpView=(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='targets'))?place.pick.rpView:'jobs';
+  function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}renderRpAgents();}
   var rpFilterNames={alerts:'Jobs with open alerts',agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their RPO)',behind:'Jobs behind their RPO',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
   function rpJobBucket(j){
     var st=j.status||{};
@@ -21719,8 +21667,8 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     [['agents','Servers',sum.agents,'','Show every server and its jobs'],['unreachable','Not answering',sum.unreachable,sum.unreachable?'warning':'','Show servers whose agent does not answer'],['jobs','Jobs',sum.jobs,'','Show every job'],['healthy','Up to date',sum.healthy,sum.healthy?'good':'','Show jobs whose initial copy is complete and within their RPO: ready for a test failover or cutover'],['behind','Behind',sum.behind,sum.behind?'warning':'','Show jobs behind their RPO, with the reason'],['failing','Failing',sum.failing,sum.failing?'danger':'','Show failing jobs, with the error'],['paused','Paused',sum.paused,'','Show paused jobs'],['cutover','Cut over',sum.cutOver,'','Show jobs that are cut over'],['alerts','Alerts',sum.alerts,sum.alerts?'danger':'','Show the open alerts, what each means and how to fix it']].forEach(function(item){var c=el('button','rp-stat'+(item[3]?' '+item[3]:''));c.type='button';c.setAttribute('data-rp-filter',item[0]);c.title=item[4];c.setAttribute('aria-pressed',rpFilter===item[0]?'true':'false');c.appendChild(el('strong','',formatCount(item[2]||0)));c.appendChild(el('span','',item[1]));box.appendChild(c);});
     byId('rpError').textContent=s.error?'The console\'s records could not be opened: '+s.error:'';byId('rpError').classList.toggle('hidden',!s.error);
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
-    var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers);
-    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New job asks for the server you are moving, installs its agent and opens the settings of the job.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Install the agent on this server',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
+    var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers||rpView==='targets');
+    if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Replicate servers keeps whole servers, physical or virtual, copied to their new home until you cut over. New job asks for the server you are moving, installs its agent and opens the settings of the job.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Set up this computer',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
     renderRpPush(s);renderRpAlerts();renderRpTargets();renderRpAgents();rpUnRender();renderRoleChip();
     if(rpDetail){renderRpDetails();}
     var rpb=byId('rpBwBox');if(rpb&&bwShown(rpb)){renderRpBw();}
@@ -21740,11 +21688,25 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   var rpNewJobAfter=null;
   // Add a server opens in its own window, so the jobs list stays at the top
   // of the screen (2026-12-08, owner: "I do not want to have to scroll down").
-  function rpSetupOpen(){var fold=byId('rpSetupFold');if(!fold){return;}actShow(fold,true);if(Date.now()-rpFindAt>60000){rpFindAgents(true);}}
+  var rpAddRole='source';
+  function setRpAddRole(role){
+    rpAddRole=role==='target'?'target':'source';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-add-role]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-add-role')===rpAddRole));});
+    var sp=byId('rpSetupSourcePane'),tp=byId('rpSetupTargetPane'),sb=byId('rpPush'),st=byId('rpPushStop'),ps=byId('rpPushStatus'),ts=byId('rpTargetAddStatus'),sub=byId('rpSetupSub');
+    if(sp){sp.classList.toggle('hidden',rpAddRole!=='source');}
+    if(tp){tp.classList.toggle('hidden',rpAddRole!=='target');}
+    if(sb){sb.classList.toggle('hidden',rpAddRole!=='source');}
+    if(st&&rpAddRole!=='source'){st.classList.add('hidden');}
+    if(ps){ps.classList.toggle('hidden',rpAddRole!=='source');}
+    if(ts){ts.classList.toggle('hidden',rpAddRole!=='target');}
+    if(sub){sub.textContent=rpAddRole==='target'?'Start the Target service on a Windows server that will receive copies, or pair a target that is already running.':'Find servers with the agent installed, or install the Source agent on Windows or Linux servers to replicate from them.';}
+    if(rpAddRole==='source'&&rpState){renderRpPush(rpState);}
+  }
+  function rpSetupOpen(role){var fold=byId('rpSetupFold');if(!fold){return;}setRpAddRole(role==='target'?'target':'source');actShow(fold,true);if(rpAddRole==='source'&&Date.now()-rpFindAt>60000){rpFindAgents(true);}}
   function rpSetupClose(){var fold=byId('rpSetupFold');if(fold&&fold.open){actShow(fold,false);}}
   var rpPairPending=null;
   function rpStartNewJob(){
-    rpSetupOpen();
+    rpSetupOpen('source');
     rpNewJobAfter={at:Date.now()};vmSetStatus('rpPushStatus','Type the server you are moving, then Install. Its job settings open as soon as its agent answers.',false);
     byId('rpHosts').scrollIntoView({block:'center'});byId('rpHosts').focus();
   }
@@ -21764,7 +21726,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     else{notice((p.mode==='update'?'Agent update failed on ':'Pair again failed on ')+match.host+': '+(match.error||'see the setup log.'),true);}
   }
   function renderRpPush(s){
-    byId('rpPushStop').classList.toggle('hidden',!s.pushing);
+    byId('rpPushStop').classList.toggle('hidden',!s.pushing||rpAddRole!=='source');
     var log=byId('rpPushLog'),lines=vmArr(s.pushLog);log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
     if((s.serial||0)!==rpPushSerial){
       var list=byId('rpPushResults');list.textContent='';
@@ -21842,9 +21804,63 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale?'Agent not answering':rpStateText(j));
   }
+  function rpLocalTargetEntry(){
+    var loc=rpLocalInfo()||{},r=vmReceiverState()||{};
+    if(!(loc.running||r.running||r.serviceRunning)){return null;}
+    var name=rpHereName(),port=loc.port||r.port||44380;
+    var addr=r.address||(loc.addresses&&loc.addresses[0])||name;
+    if(addr&&String(addr).indexOf(':')<0&&port){addr=addr+':'+port;}
+    return {id:'_local',isLocal:true,name:name,address:addr,folder:loc.folder||r.folder||'',live:{reachable:true,info:{ok:true,computer:name,isHyperV:!!loc.hyperV,folder:loc.folder||r.folder||'',volSyncRunning:!!(vs&&vs.state&&vs.state.running),liveCutRunning:false,failoverCount:0}}};
+  }
+  function rpTargetJobsCount(t){
+    var n=0;
+    rpAgents().forEach(function(a){
+      vmArr(a.live&&a.live.jobs).forEach(function(j){
+        if(t&&t.isLocal){
+          var rc=(j.spec&&j.spec.receiver)||{};
+          if((j.spec&&j.spec.local)||(rc.address&&rpIsLocalAddress(rc.address))){n++;}
+        }else if(t){
+          var m=rpTargetForJob(a.id,j);
+          if(m&&m.id===t.id){n++;}
+        }
+      });
+    });
+    return n;
+  }
   function renderRpAgents(){
-    if(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='jobs')&&place.pick.rpView!==rpView){rpView=place.pick.rpView;Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});}
+    var savedView=place.pick&&place.pick.rpView;
+    if((savedView==='agents'||savedView==='jobs'||savedView==='targets')&&savedView!==rpView){rpView=savedView;Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var topEl=byId('rpEmptyTop');if(topEl){topEl.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}}
     var box=byId('rpAgents');box.textContent='';
+    if(rpView==='targets'){
+      var localT=rpLocalTargetEntry(),tList=localT?[localT].concat(rpTargets()):rpTargets();
+      if(!tList.length){
+        box.appendChild(emptyState('No target servers yet','A target server receives disk and drive copies from your old servers and handles cutover or failover. Add a destination server here, or set up this computer as a target.',[{label:'Add a target server',primary:true,id:'rpEmptyAddTarget',run:function(){rpSetupOpen('target');var f=byId('rpTargetPushHost');if(f){f.focus();}}},{label:'This computer\u2019s role',run:function(){rpHereOpen();}}]));
+        rpPaneRender();return;
+      }
+      var tt=el('table','vm-table rp-jobs dp-table'),tHead=el('thead'),tHr=el('tr'),tBody=el('tbody');tBody.id='rpRows';
+      ['Target','Address','Type','Status','Folder','Jobs',''].forEach(function(h){var th=el('th','',h);th.scope='col';tHr.appendChild(th);});
+      tHead.appendChild(tHr);tt.appendChild(tHead);tt.setAttribute('data-sort-key','rp-targets');
+      tList.forEach(function(t){
+        var tr=el('tr','rp-target-item');tr.setAttribute('data-dp-id','target:'+t.id);tr.setAttribute('data-rp-target',t.id);
+        var info=t.live&&t.live.info,reach=!(t.live&&t.live.reachable===false),jc=rpTargetJobsCount(t);
+        var nmTd=el('td'),nmCell=el('div','dp-cell'),nmSp=el('span','rp-server-name',t.name||t.address);nmCell.appendChild(nmSp);
+        if(t.isLocal){var lc=el('span','rp-chip info','This computer');nmCell.appendChild(lc);}
+        nmTd.appendChild(nmCell);tr.appendChild(nmTd);
+        tr.appendChild(el('td','',t.address||''));
+        tr.appendChild(el('td','',(info&&info.isHyperV)?'Hyper-V host':(t.isLocal||reach?'Windows target':'Paired target')));
+        var stTd=el('td'),stCell=el('div','dp-cell');
+        var stCls=!reach?'danger':(info&&(info.liveCutRunning||info.volSyncRunning)?'info':'good');
+        var stTxt=!reach?'Not answering':(info&&info.liveCutRunning?'Cutting over':(info&&info.volSyncRunning?'Copying drives':'Ready'));
+        var stChip=el('span','rp-chip '+stCls,stTxt);
+        if(!reach&&t.live&&t.live.error){stChip.title=t.live.error;}
+        stCell.appendChild(stChip);stTd.appendChild(stCell);tr.appendChild(stTd);
+        tr.appendChild(el('td','',(info&&info.folder)||t.folder||''));
+        tr.appendChild(el('td','',String(jc)));
+        var actTd=el('td','rp-open-cell'),actCell=el('div','dp-cell'),fb=rpButton('Failover & prep','data-rp-target-open',t.isLocal?'_local':t.id);fb.classList.add('dp-fix');actCell.appendChild(fb);actTd.appendChild(actCell);tr.appendChild(actTd);
+        tBody.appendChild(tr);
+      });
+      tt.appendChild(tBody);box.appendChild(tt);rpPaneRender();return;
+    }
     var all=rpAgents(),agents=all;
     if(rpFilter){
       agents=agents.filter(function(a){var live=a.live||{};if(rpFilter==='unreachable'){return !live.reachable;}if(rpFilter==='alerts'&&vmArr(live.alerts).some(function(al){return !al.cleared&&!al.job;})){return true;}return vmArr(live.jobs).some(rpJobMatches);});
@@ -21926,21 +21942,51 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     if(d&&d.foot){d.foot.classList.add('hidden');}
   }
   function rpPaneRender(){
-    var tbody=byId('rpRows'),bar=byId('rpBar'),all=rpAgents();
+    var tbody=byId('rpRows'),bar=byId('rpBar'),all=rpAgents(),allTargets=(rpLocalTargetEntry()?[rpLocalTargetEntry()]:[]).concat(rpTargets());
     var jobs=0;all.forEach(function(a){jobs+=vmArr(a.live&&a.live.jobs).length;});
-    byId('rpCount').textContent=all.length?vmPlural(all.length,'server')+', '+vmPlural(jobs,'job'):'';
-    bar.classList.toggle('hidden',!all.length);
+    byId('rpCount').textContent=rpView==='targets'?(allTargets.length?vmPlural(allTargets.length,'target server'):''):(all.length?vmPlural(all.length,'server')+', '+vmPlural(jobs,'job'):'');
+    bar.classList.toggle('hidden',!(all.length||allTargets.length));
     var d=dpPane('rp',{id:'rpPane',label:'Details of the selected job',bar:bar,click:onRpAgentClick});
-    if(!tbody){rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
-    dpRows(tbody,d,function(id,byHand){rpPick=id;if(byHand){place.pick.rp=id;placeSave();}var ivd=byId('ivDialog');if(ivd&&ivd.open&&ivd._ivJobKey&&ivd._ivJobKey!==id){actShow(ivd,false);rpParkJobOverview();}if(id.indexOf('agent:')!==0){var p=id.split('|');rpDetail={agent:p[0],id:p[1]};if(rpLogState.open&&(rpLogState.agent!==p[0]||rpLogState.id!==p[1])){closeRpLogDrawer();}vmSetStatus('rpDetailsStatus','',false);}else{rpDetail=null;if(rpLogState.open){closeRpLogDrawer();}}rpPaneRender();if(rpDetail){renderRpDetails();}var rpb=byId('rpBwBox');if(rpb&&bwShown(rpb)){renderRpBw();}syncRpButtons();});
+    if(!tbody){rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty',rpView==='targets'?'Pick a target server in the list to see its details here.':'Pick a job or server in the list to see its details here.'));});return;}
+    dpRows(tbody,d,function(id,byHand){rpPick=id;if(byHand){place.pick.rp=id;placeSave();}var ivd=byId('ivDialog');if(ivd&&ivd.open&&ivd._ivJobKey&&ivd._ivJobKey!==id){actShow(ivd,false);rpParkJobOverview();}if(id.indexOf('agent:')!==0&&id.indexOf('target:')!==0){var p=id.split('|');rpDetail={agent:p[0],id:p[1]};if(rpLogState.open&&(rpLogState.agent!==p[0]||rpLogState.id!==p[1])){closeRpLogDrawer();}vmSetStatus('rpDetailsStatus','',false);}else{rpDetail=null;if(rpLogState.open){closeRpLogDrawer();}}rpPaneRender();if(rpDetail){renderRpDetails();}var rpb=byId('rpBwBox');if(rpb&&bwShown(rpb)){renderRpBw();}syncRpButtons();});
     var ids=Array.prototype.map.call(tbody.querySelectorAll('tr[data-dp-id]'),function(tr){return tr.getAttribute('data-dp-id');});
     var want=rpPick||(rpDetail?rpDetail.agent+'|'+rpDetail.id:'')||place.pick.rp||'';
     if(ids.indexOf(want)<0){
       var att='';all.forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){var k=a.id+'|'+j.spec.id;if(!att&&ids.indexOf(k)>=0&&(j.status&&j.status.state==='error'||rpJobBucket(j)==='behind')){att=k;}});});
-      want=att||ids.filter(function(x){return x.indexOf('agent:')!==0;})[0]||ids[0]||'';
+      want=att||ids.filter(function(x){return x.indexOf('agent:')!==0&&x.indexOf('target:')!==0;})[0]||ids[0]||'';
     }
     rpPick=want;dpMark(tbody,want);
-    if(!want){var ivd0=byId('ivDialog');if(ivd0&&ivd0.open&&ivd0._ivJobKey){actShow(ivd0,false);}rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a job or server in the list to see its details here.'));});return;}
+    if(!want){var ivd0=byId('ivDialog');if(ivd0&&ivd0.open&&ivd0._ivJobKey){actShow(ivd0,false);}rpParkDetails(d);dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty',rpView==='targets'?'Pick a target server in the list to see its details here.':'Pick a job or server in the list to see its details here.'));});return;}
+    if(want.indexOf('target:')===0){
+      var ivd2=byId('ivDialog');if(ivd2&&ivd2.open&&ivd2._ivJobKey){actShow(ivd2,false);}
+      rpDetail=null;rpParkDetails(d);
+      var tid=want.slice(7),tObj=tid==='_local'?rpLocalTargetEntry():rpTargetById(tid);if(!tObj){return;}
+      var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj);
+      var tStatus=!tReach?'Not answering':(tInfo&&tInfo.liveCutRunning?'Cutting over':(tInfo&&tInfo.volSyncRunning?'Copying drives':'Ready'));
+      var tChip=el('span','mp-chip'+(tReach?' done':' warn'),tStatus);
+      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc]),function(f,lead){
+        var fb=rpButton('Failover & prep','data-rp-target-open',tObj.isLocal?'_local':tObj.id,true);fb.setAttribute('data-dp-default','');lead.appendChild(fb);
+        var tl=el('div','rp-tiles');
+        tl.appendChild(rpTile('Role',tObj.isLocal?'This computer (target)':'Paired target'));
+        tl.appendChild(rpTile('Type',(tInfo&&tInfo.isHyperV)?'Hyper-V host':'Windows target'));
+        tl.appendChild(rpTile('Status',tStatus,tReach?'good':'warning'));
+        tl.appendChild(rpTile('Address',tObj.address||''));
+        tl.appendChild(rpTile('Folder',(tInfo&&tInfo.folder)||tObj.folder||'Default'));
+        tl.appendChild(rpTile('Jobs',String(tJc)));
+        f.appendChild(tl);
+        if(!tReach&&tObj.live&&tObj.live.error){var wn=el('div','rp-card-note');shortInto(wn,tObj.live.error);f.appendChild(wn);}
+        var row=el('div','dp-actions');
+        if(tObj.isLocal){
+          row.appendChild(rpButton('Open Receive and send disks','data-rp-open-diskcopy','1'));
+          row.appendChild(rpButton('This computer\u2019s role','data-rp-open-here','1'));
+        }else{
+          row.appendChild(rpButton('Refresh','data-rp-targets-refresh','1'));
+          row.appendChild(rpButton('Remove','data-rp-target-remove',tObj.id));
+        }
+        f.appendChild(row);
+      });
+      return;
+    }
     if(want.indexOf('agent:')===0){
       var ivd1=byId('ivDialog');if(ivd1&&ivd1.open&&ivd1._ivJobKey){actShow(ivd1,false);}
       rpDetail=null;rpParkDetails(d);
@@ -24295,6 +24341,11 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     if((id=b.getAttribute('data-rp-refresh'))){rpPost('/api/repl/agent',{action:'refresh',id:id},null,null);return;}
     if((id=b.getAttribute('data-rp-open'))){rpOpenJob(id);return;}
     if((id=b.getAttribute('data-rp-uninstall'))){rpUnOpen(id);return;}
+    if((id=b.getAttribute('data-rp-target-open'))){fvTargetId=(id==='_local'?'':id);fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();showTool('failover');return;}
+    if(b.getAttribute('data-rp-targets-refresh')){request('POST','/api/repl/targets',{action:'refresh'},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);renderRpTargets();renderRpAgents();renderRoleChip();});return;}
+    if((id=b.getAttribute('data-rp-target-remove'))){request('POST','/api/repl/targets',{action:'remove',id:id},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);if(fvTargetId===id){fvTargetId='';}renderRpTargets();renderRpAgents();renderRoleChip();});return;}
+    if(b.getAttribute('data-rp-open-diskcopy')){showTool('diskcopy');return;}
+    if(b.getAttribute('data-rp-open-here')){rpHereOpen();return;}
     var kinds=['forget'];
     for(var i=0;i<kinds.length;i++){
       if((id=b.getAttribute('data-rp-'+kinds[i]))){
@@ -24394,36 +24445,28 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     var h=rpHereInfo(),loc=rpLocalInfo()||{},r=vmReceiverState()||{},name=rpHereName();
     var recvOn=!!(loc.running||r.running||r.serviceRunning),hv=!!loc.hyperV;
     var recvPort=loc.port||r.port||0,recvFolder=loc.folder||r.folder||'';
-    var state,tag='',tagCls='',cardTone,roleSub,tip;
+    var state,cardTone,roleSub;
     if(h.installed&&h.running&&recvOn){
       state='both';cardTone='tone-good';roleSub='Source & target';
-      tip=name+': agent running'+(h.port?' (port '+h.port+')':'')+' and Target service running'+(recvPort?' (port '+recvPort+')':'')+'.';
     }else if(h.installed&&h.running){
       state='running';cardTone='tone-good';roleSub='Source agent';
-      tip=name+': replication agent running'+(h.port?' on port '+h.port:'')+'.';
     }else if(h.installed){
-      state='stopped';tag='Agent stopped';tagCls='is-warn';cardTone='tone-warning';roleSub='Agent stopped';
-      tip=name+': replication agent is installed here but not running. Open to install again or repair.';
+      state='stopped';cardTone='tone-warning';roleSub='Agent stopped';
     }else if(recvOn){
       state='target';cardTone='tone-info';roleSub='Target service';
-      tip=name+': Target service running'+(recvPort?' on port '+recvPort:'')+'. Open for local status or optional agent install.';
     }else if(hv){
-      state='hyperv';tag='Hyper-V';tagCls='is-neutral';cardTone='';roleSub='Hyper-V host';
-      tip=name+': Hyper-V host, no agent installed. Open to install the agent on this server.';
+      state='hyperv';cardTone='';roleSub='Hyper-V host';
     }else{
       state='none';cardTone='';roleSub='No agent installed';
-      tip=name+': no agent installed. Open to install the agent on this server.';
     }
-    var t=byId('rpHereText'),b=byId('rpHereOpen'),tagEl=byId('rpHereTag'),card=byId('rpHereStatusCard'),sub=byId('rpHereSub'),meta=byId('rpHereLocalMeta'),go=byId('rpHereGo');
+    var chip=byId('roleChip');
+    if(chip){chip.setAttribute('data-here-state',state);if(typeof syncRoleChipTone==='function'){syncRoleChipTone();}}
+    var t=byId('rpHereText'),card=byId('rpHereStatusCard'),sub=byId('rpHereSub'),meta=byId('rpHereLocalMeta'),go=byId('rpHereGo'),dcb=byId('rpHereOpenDiskCopy');
     if(t){t.textContent='This server, '+name+': '+(h.installed?(h.running?'the agent runs here'+(h.port?' on port '+h.port:'')+'.':'the agent is installed here but not running.'):'no agent installed.');}
-    if(b){b.setAttribute('data-here-state',state);b.title=tip;}
-    if(tagEl){
-      if(tag){tagEl.textContent=tag;tagEl.className='rp-util-tag '+tagCls;}
-      else{tagEl.textContent='';tagEl.className='rp-util-tag hidden';}
-    }
     if(card){card.className='rp-here-status-card'+(cardTone?' '+cardTone:'');}
     if(sub){sub.textContent=name+' \u00b7 '+roleSub;}
     if(go){go.textContent=h.installed?'Install the agent again':'Install the agent';}
+    if(dcb){dcb.textContent=recvOn?'Manage target receiver':'Set up as target receiver';}
     if(meta){
       meta.textContent='';
       if(recvOn||hv){
@@ -24431,9 +24474,6 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
         if(recvOn){bits.push('Target service running'+(recvPort?' on port '+recvPort:'')+(recvFolder?' \u00b7 '+recvFolder:''));}
         if(hv){bits.push('Hyper-V host');}
         meta.appendChild(el('span','',bits.join(' \u00b7 ')));
-        var lnk=el('button','link-button','Open Receive and send disks');lnk.type='button';
-        lnk.addEventListener('click',function(){rpHereClose();showTool('diskcopy');});
-        meta.appendChild(lnk);
         meta.classList.remove('hidden');
       }else{meta.classList.add('hidden');}
     }
@@ -24441,9 +24481,10 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   cfmBox(byId('rpHereTyped'),{what:function(){return 'I understand the replication agent service is installed on '+rpHereName();}});
   function rpHereOpen(){
     var h=rpHereInfo(),name=rpHereName();rpHere.result=null;rpHere.busy=false;
+    if(!rpState){rpRefresh();}
     rpHereRenderBar();
-    byId('rpHereTitle').textContent='Install the agent on '+name;
-    byId('rpHereIntro').textContent='Installs the replication agent on '+name+' as the service Server Inventory and Migration Manager Replication Agent, starts it and opens its port in Windows Firewall. Nothing is installed anywhere else. You then get the server name, certificate thumbprint and agent key to add it in the console.';
+    byId('rpHereTitle').textContent='This computer\u2019s role \u2014 '+name;
+    byId('rpHereIntro').textContent='Installs the replication agent on '+name+' as the service Server Inventory and Migration Manager Replication Agent, starts it and opens its port in Windows Firewall. Nothing is installed anywhere else. You then get the server name, certificate thumbprint and agent key to add it in a console.';
     var again=byId('rpHereAgain');again.textContent=h.installed?'The agent is already installed here. Installing again gives it a new key: a console that already added '+name+' must add it again with the new key.':'';again.classList.toggle('hidden',!h.installed);
     byId('rpHereTyped').value='';byId('rpHerePort').value=h.port&&h.port!==44390?String(h.port):'';
     actShow(byId('rpHereForm'),true,function(){rpHere.result=null;byId('rpHereResult').textContent='';});rpHereRender();
@@ -24469,7 +24510,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     if(r&&r.ok){
       res.appendChild(el('p','vm-good','The agent is installed and running on '+r.computer+'.'));
       var dl=el('dl','rp-here-facts');rpHereFact(dl,'Server',r.server,'server');rpHereFact(dl,'Certificate thumbprint',r.thumbprint,'thumbprint');rpHereFact(dl,'Agent key',r.key,'agent key');res.appendChild(dl);
-      res.appendChild(el('p','migrate-help','On the console, open Replicate servers, then Add an existing agent, and paste with Copy all into Server: all three fields fill in. The key is shown only now. If you close this window first, install again for a new key.'));
+      res.appendChild(el('p','migrate-help','On a console, open Replicate servers, click Add a server (Source server), expand Or add an agent by its key, and paste with Copy all into Server: all three fields fill in. The key is shown only now.'));
     }else if(r){res.appendChild(msgLine(r,{fixes:{retry:function(){rpHere.result=null;rpHereRender();rpHereStart();}}}));}
     rpHereSync();
   }
@@ -24487,9 +24528,9 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
     });
   }
   function rpHereClose(){rpHere.result=null;byId('rpHereResult').textContent='';actShow(byId('rpHereForm'),false);}
-  byId('rpHereOpen').addEventListener('click',rpHereOpen);
+  if(byId('rpHereOpenDiskCopy')){byId('rpHereOpenDiskCopy').addEventListener('click',function(){rpHereClose();showTool('diskcopy');});}
   byId('rpHereGo').addEventListener('click',rpHereStart);
-  byId('rpHereCopyAll').addEventListener('click',function(){var r=rpHere.result;if(r&&r.ok){copyText(rpHereAllText(r),function(){byId('rpHereWhy').textContent='Copied. Paste it into Server in the console\'s Add an existing agent.';});}});
+  byId('rpHereCopyAll').addEventListener('click',function(){var r=rpHere.result;if(r&&r.ok){copyText(rpHereAllText(r),function(){byId('rpHereWhy').textContent='Copied. Paste it into Server under Add a server \u2192 Source server.';});}});
   ['rpHereClose','rpHereCancel'].forEach(function(x){byId(x).addEventListener('click',rpHereClose);});
   ['rpHereTyped','rpHerePort'].forEach(function(x){byId(x).addEventListener('input',rpHereSync);});
   byId('rpHereForm').addEventListener('change',rpHereSync);
@@ -24511,7 +24552,56 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   byId('rpDock').addEventListener('click',function(e){var b=e.target.closest('[data-rp-view]');if(b){setRpView(b.getAttribute('data-rp-view'));}});
   Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});
   byId('rpNewJob').addEventListener('click',function(){var all=rpAgents(),pick=rpPick.indexOf('agent:')===0?rpPick.slice(6):(rpDetail?rpDetail.agent:'');if(!pick&&all.length===1){pick=all[0].id;}if(pick&&rpAgent(pick)){openRpEditor(pick,null);return;}rpStartNewJob();});
-  byId('rpAddServer').addEventListener('click',function(){rpSetupOpen();var h=byId('rpHosts');if(h){h.focus();}});byId('rpSetupClose').addEventListener('click',rpSetupClose);byId('rpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-rp-filter]');if(b){setRpFilter(b.getAttribute('data-rp-filter'));}});
+  byId('rpAddServer').addEventListener('click',function(){var r=rpView==='targets'?'target':'source';rpSetupOpen(r);var f=byId(r==='target'?'rpTargetPushHost':'rpHosts');if(f){f.focus();}});byId('rpSetupClose').addEventListener('click',rpSetupClose);byId('rpSummary').addEventListener('click',function(e){var b=e.target.closest('[data-rp-filter]');if(b){setRpFilter(b.getAttribute('data-rp-filter'));}});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-rp-add-role]'),function(b){b.addEventListener('click',function(){setRpAddRole(b.getAttribute('data-rp-add-role'));var f=byId(rpAddRole==='target'?'rpTargetPushHost':'rpHosts');if(f){f.focus();}});});
+  if(byId('rpSetupHereBtn')){byId('rpSetupHereBtn').addEventListener('click',function(){rpSetupClose();rpHereOpen();});}
+  var rpTargetPushSignIn=byId('rpTargetPushSignIn')?signInChoice({key:'rpPush',keep:true,remote:true,idPrefix:'rpTargetPush',fields:[byId('rpTargetPushAccountRow')],clear:function(){if(byId('rpTargetPushUser')){byId('rpTargetPushUser').value='';}if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}},locked:function(){return !!(byId('rpTargetPushBtn')&&byId('rpTargetPushBtn').disabled&&byId('rpTargetPushBtn').classList.contains('busy'));},focus:function(){return byId('rpTargetPushUser');},note:function(){return 'Your account needs administrator rights on that server and PowerShell remoting (WinRM).';}}):null;
+  if(rpTargetPushSignIn&&byId('rpTargetPushSignIn')){byId('rpTargetPushSignIn').appendChild(rpTargetPushSignIn.el);}
+  if(byId('rpTargetPushBtn')){
+    byId('rpTargetPushBtn').addEventListener('click',function(){
+      var b=byId('rpTargetPushBtn'),comp=trimText(byId('rpTargetPushHost').value),folder=trimText(byId('rpTargetPushFolder').value);
+      if(!comp){vmSetStatus('rpTargetPushStatus','Type the target server name or address.',true);byId('rpTargetPushHost').focus();return;}
+      var body={computer:comp,folder:folder,user:'',password:''};
+      if(rpTargetPushSignIn&&!rpTargetPushSignIn.current()){
+        body.user=trimText(byId('rpTargetPushUser').value);body.password=byId('rpTargetPushPassword').value;
+        if(!body.user||!body.password){vmSetStatus('rpTargetPushStatus','Type the account and its password, or choose your current sign-in.',true);return;}
+        acctRemember('rpPush',body.user);
+      }
+      b.disabled=true;b.classList.add('busy');
+      vmSetStatus('rpTargetPushStatus','Starting the target service on '+comp+'. Sending the program takes a minute or two\u2026',false);
+      request('POST','/api/repl/receiverpush',body,function(err,data){
+        body.password='';if(byId('rpTargetPushPassword')){byId('rpTargetPushPassword').value='';}
+        b.disabled=false;b.classList.remove('busy');
+        if(err){vmSetStatus('rpTargetPushStatus',err,true);return;}
+        if(data&&data.targetId){
+          rpState=rpState||{};var curT=vmArr(rpState.targets).filter(function(x){return x.id!==data.targetId;});
+          curT.push({id:data.targetId,name:data.computer||comp,address:(data.address||comp)+':'+(data.port||44380),thumbprint:data.thumbprint||'',folder:data.folder||folder,pushed:true,live:{reachable:true,info:{ok:true,computer:data.computer||comp,folder:data.folder||folder}}});
+          rpState.targets=curT;
+        }
+        request('POST','/api/repl/targets',{action:'refresh'},function(e2,d2){if(!e2&&d2){rpState=rpState||{};rpState.targets=vmArr(d2.targets);}renderRpTargets();renderRpAgents();renderRoleChip();});
+        vmSetStatus('rpTargetPushStatus','Target service is running on '+(data.computer||comp)+' and paired with this console.',false);
+        renderRpTargets();renderRpAgents();renderRoleChip();
+      });
+    });
+  }
+  if(byId('rpTargetAddAddr')&&byId('rpTargetAddThumb')&&byId('rpTargetAddCode')){
+    vmAcceptReceiverPaste({address:byId('rpTargetAddAddr'),thumbprint:byId('rpTargetAddThumb'),code:byId('rpTargetAddCode')});
+    if(byId('rpTargetAddFinder')){vmFinder(byId('rpTargetAddFinder'),{address:byId('rpTargetAddAddr'),thumbprint:byId('rpTargetAddThumb'),code:byId('rpTargetAddCode')},{disks:false});}
+  }
+  if(byId('rpTargetAddBtn')){
+    byId('rpTargetAddBtn').addEventListener('click',function(){
+      var addr=trimText(byId('rpTargetAddAddr').value),thumb=vmThumbHex(byId('rpTargetAddThumb').value),code=trimText(byId('rpTargetAddCode').value);
+      if(!addr||!thumb||!code){vmSetStatus('rpTargetAddStatus','Enter the target address, certificate thumbprint and pairing code.',true);return;}
+      vmSetStatus('rpTargetAddStatus','Connecting to '+addr+'\u2026',false);
+      request('POST','/api/repl/targets',{action:'add',address:addr,thumbprint:thumb,code:code},function(err,data){
+        if(err){vmSetStatus('rpTargetAddStatus',err,true);return;}
+        byId('rpTargetAddCode').value='';byId('rpTargetAddAddr').value='';byId('rpTargetAddThumb').value='';
+        rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);
+        vmSetStatus('rpTargetAddStatus','Paired target server added.',false);
+        renderRpTargets();renderRpAgents();renderRoleChip();
+      });
+    });
+  }
   function rpLinux(){return byId('rpPlatform').value==='linux';}
   function syncRpPlatform(){
     var linux=rpLinux();
@@ -27259,10 +27349,12 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
   function syncRoleChipTone(){
     var c=byId('roleChip');
     if(!c){return;}
-    var kind=c.getAttribute('data-role-kind')||'';
+    var kind=c.getAttribute('data-role-kind')||'',hereState=c.getAttribute('data-here-state')||'';
     c.classList.toggle('is-send',kind==='send');
     c.classList.toggle('is-both',kind==='both');
     c.classList.toggle('is-console',kind==='console');
+    c.classList.toggle('is-idle',kind==='idle');
+    c.classList.toggle('is-warn',hereState==='stopped');
   }
 
 
@@ -35217,8 +35309,7 @@ dialog.drawer-dialog.rp-targets-drawer { width: min(560px, 94vw); }
       ['vmLogDialog', function () { if (typeof closeVmLog === 'function') { closeVmLog(); } }],
       ['rpDriveDrawer', function () { if (typeof closeDriveInspector === 'function') { closeDriveInspector(); } }],
       ['rpLogDrawer', function () { if (typeof closeRpLogDrawer === 'function') { closeRpLogDrawer(); } }],
-      ['rpHereForm', function () { if (typeof rpHereClose === 'function') { rpHereClose(); } }],
-      ['rpTargetsDrawer', function () { if (typeof closeRpTargetsDrawer === 'function') { closeRpTargetsDrawer(); } }]
+      ['rpHereForm', function () { if (typeof rpHereClose === 'function') { rpHereClose(); } }]
     ];
 
     drawerClosers.forEach(function (pair) {
