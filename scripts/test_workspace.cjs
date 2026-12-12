@@ -676,7 +676,18 @@ async function fixture(browser,old=false){
    send(400,{ok:false,error:'Unknown action.'});return;
   }
   if(url.pathname==='/api/plans/dryrun'){let body='';for await(const chunk of req)body+=chunk;const data=JSON.parse(body);cxCalls.push({path:'dryrun',body:data});const G=1073741824;
-   send(200,{ok:true,dryRun:{vms:data.vmIds.map((id,i)=>({id,name:id.replace('vm-','').toUpperCase(),usedBytes:(i+1)*100*G,changePerDay:3*G,changeMeasured:false,seedSeconds:(i+1)*1100,syncBytes:G/16,syncSeconds:12,cutoverSeconds:900,copyNeed:(i+1)*106*G})),rate:104857600,rateMeasured:false,rateFrom:0,limitMbps:0,concurrency:data.concurrency,seedBytes:300*G,seedSeconds:2200,syncBytesPerDay:6*G,syncMbps:0.6,longestCutover:900,copyFolder:data.copyRoot,copyNeed:320*G,copyFree:1024*G,copyOk:true,datastores:[{name:'DS-SSD-01',free:900*G,growth:30*G,reserve:100*G,ok:true}],assumptions:['No earlier copies to measure: 100 MB/s per copy assumed.'],warnings:[]}});return;}
+   send(200,{ok:true,dryRun:{vms:data.vmIds.map((id,i)=>({id,name:id.replace('vm-','').toUpperCase(),usedBytes:(i+1)*100*G,changePerDay:3*G,changeMeasured:false,seedSeconds:(i+1)*1100,syncBytes:G/16,syncSeconds:12,cutoverSeconds:900,copyNeed:(i+1)*106*G})),rate:104857600,rateMeasured:false,rateFrom:0,limitMbps:0,concurrency:data.concurrency,seedBytes:300*G,seedSeconds:2200,syncBytesPerDay:6*G,syncMbps:0.6,longestCutover:900,copyFolder:data.copyRoot,copyNeed:320*G,copyFree:1024*G,copyOk:true,datastores:[{name:'DS-SSD-01',free:900*G,growth:30*G,reserve:100*G,ok:true}],cutoverEstimate:{topology:'vmplan-direct',confidence:'baseline',measuredFrom:0,totalSeconds:900,minSeconds:540,maxSeconds:1500,phases:[{id:'final_copy_source',title:'Final copy from source',seconds:180,minSeconds:100,maxSeconds:320,applicable:true,source:'derived',basis:'Copies final VM changes.'},{id:'turn_off_source',title:'Turn off source',seconds:120,minSeconds:60,maxSeconds:180,applicable:true,source:'default',basis:'Cleanly shuts down source guest.'},{id:'final_copy_destination',title:'Final copy to destination',seconds:540,minSeconds:340,maxSeconds:880,applicable:true,source:'default',basis:'Verifies copy, creates VM, and runs fix-up.'},{id:'reboot_destination',title:'Reboot into production on destination',seconds:60,minSeconds:40,maxSeconds:120,applicable:true,source:'default',basis:'Boots destination VM.'}]},assumptions:['No earlier copies to measure: 100 MB/s per copy assumed.'],warnings:[]}});return;}
+  if(url.pathname==='/api/history/migrations'||url.pathname==='/api/history/cutover-estimate'){
+   if(req.headers['x-app-token']!=='workspace-test'){send(403,{ok:false,error:'Not authorized.'});return;}
+   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};
+   const shuts=typeof data.shutdown==='boolean'?data.shutdown:true,rests=typeof data.restart==='boolean'?data.restart:true;
+   const est={migrationId:'job:ag1|j1',name:'APP01',topology:'live-files',confidence:'medium',measuredFrom:6,dataAgeSeconds:120,totalSeconds:180+(shuts?90:0)+150+(rests?120:0),minSeconds:300,maxSeconds:800,warnings:[],assumptions:[],phases:[{id:'final_copy_source',title:'Final copy from source',seconds:180,minSeconds:120,maxSeconds:260,applicable:true,source:'measured',basis:'Parallel final copy pass.'},{id:'turn_off_source',title:'Turn off source',seconds:shuts?90:0,minSeconds:shuts?60:0,maxSeconds:shuts?140:0,applicable:shuts,source:shuts?'default':'not_applicable',basis:shuts?'Cleanly stops services and source.':'Skipped.'},{id:'final_copy_destination',title:'Final copy to destination',seconds:150,minSeconds:100,maxSeconds:220,applicable:true,source:'default',basis:'Prepares destination config.'},{id:'reboot_destination',title:'Reboot into production on destination',seconds:rests?120:0,minSeconds:rests?80:0,maxSeconds:rests?180:0,applicable:rests,source:rests?'default':'not_applicable',basis:rests?'Boots destination into production.':'Skipped.'}]};
+   const mig={id:'job:ag1|j1',kind:'agent',name:'APP01',source:'APP01',target:'HV01',method:'live-files',state:'active',firstSyncAt:'2026-12-10T10:00:00Z',lastSyncAt:'2026-12-11T15:30:00Z',totalWallSeconds:106200,totalActiveSeconds:1800,totalDriveSeconds:2400,syncCount:6,failedSyncCount:0,errorCount:1,drives:[{key:'C:',label:'System',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:0,totalSeconds:1100,initialSeconds:700,lastSeconds:95,medianDeltaSeconds:90,lastSyncAt:'2026-12-11T15:25:00Z'},{key:'D:',label:'Data',kind:'volume',method:'files',syncCount:6,deltaCount:5,failedCount:0,errorCount:1,totalSeconds:1300,initialSeconds:800,lastSeconds:120,medianDeltaSeconds:110,lastSyncAt:'2026-12-11T15:30:00Z'}],syncs:[{id:'s1',seq:6,kind:'sync',status:'warning',startedAt:'2026-12-11T15:27:00Z',finishedAt:'2026-12-11T15:30:00Z',durationSeconds:180,bytesTransferred:1073741824,drives:[{key:'C:',durationSeconds:95,status:'done'},{key:'D:',durationSeconds:120,status:'warning'}],errors:[{at:'2026-12-11T15:30:00Z',scope:'drive',drive:'D:',code:'32',message:'1 file waiting for final cutover.',filesCount:1}]}],cutovers:[]};
+   if(url.pathname==='/api/history/cutover-estimate'){send(200,{ok:true,estimate:est,now:'2026-12-11T15:32:00Z'});return;}
+   const k=url.searchParams.get('key')||'',ag=url.searchParams.get('agent')||'',jb=url.searchParams.get('job')||'',pl=url.searchParams.get('plan')||'',vm=url.searchParams.get('vm')||'';
+   if(k||(ag&&jb)||(pl&&vm)){send(200,{ok:true,migration:mig,estimate:est,now:'2026-12-11T15:32:00Z'});return;}
+   send(200,{ok:true,summary:{totalMigrations:1,totalActiveSeconds:1800,totalDriveSeconds:2400,totalSyncs:6,migrationsWithErrors:1},migrations:[mig],estimates:{'job:ag1|j1':est},migration:null,estimate:null,now:'2026-12-11T15:32:00Z'});return;
+  }
   if(url.pathname==='/api/reip'){if(req.method==='GET'){send(200,{ok:true,sets:reip.sets,usedBy:{}});return;}let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};cxCalls.push({path:'reip',body:data});
    if(data.action==='save'){const set=Object.assign({},data.set);if(!set.id){set.id='reip-'+(reip.sets.length+1);}reip.sets=reip.sets.filter(x=>x.id!==set.id).concat([set]);send(200,{ok:true,set,plansChanged:[]});return;}
    if(data.action==='delete'){reip.sets=reip.sets.filter(x=>x.id!==data.id);send(200,{ok:true,plansKeepCopy:[]});return;}send(400,{ok:false,error:'Unknown re-IP action.'});return;}
@@ -10403,6 +10414,38 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     assert(!pop.ov&&pop.r.left>=0&&pop.r.right<=pop.vw+1,theme+' Admin Console popover fits at '+vp.width+'x'+vp.height+': '+JSON.stringify(pop));
    }
   }
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Migration history & 4-phase cutover estimate UI surfaces work together cleanly',async()=>{const f=await fixture(browser);try{
+  const GiB=1073741824;
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',address:'app01.example.com',name:'APP01',os:'windows',live:{reachable:true,computer:'APP01',platform:'Windows Server 2019',version:'3.5.67',jobs:[{spec:{id:'j1',name:'APP01',disks:[],receiver:{address:'HV01:44380'},shutdownAfterCutover:true,filesOnly:true},status:{state:'idle',message:'Up to date',rounds:6,lastDurationSeconds:180,lastEnd:'2026-12-11T15:30:00Z',recoveryPoint:'2026-12-11T15:30:00Z',disks:[]},rpoSeconds:600}]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  Object.assign(f.volsync,{running:false,dests:[],plan:{source:'APP01',agent:'ag1',job:'j1',every:15,pairs:[{letter:'C',label:'System',system:true,dest:'C:\\Moved\\C\\',usedBytes:100*GiB,totalBytes:200*GiB,sourceBytes:90*GiB,destUsed:90*GiB,files:1000,syncedFiles:1000,syncedBytes:90*GiB,state:'done',lastPass:'2026-12-11T15:30:00Z',lastOk:'2026-12-11T15:30:00Z'}]}});
+  await goTool(f,'servers');
+  await f.page.locator('#tabServers .srv-switch button[data-plans-mode="history"]').click();
+  await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
+  await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
+  await f.page.locator('#tabHistory [data-mh-row]').first().click();
+  await f.page.waitForFunction(()=>((document.querySelector('#mhPane')||{}).textContent||'').includes('Final copy from source'));
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await viaTask(f,'#rpFactsOpen');
+  await f.page.waitForSelector('#ivDialog[open]',{timeout:8000});
+  await f.page.waitForSelector('#rpHeroTiles [data-cutover-tip="1"]',{timeout:8000});
+  await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').hover();
+  await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
+  assert((await f.page.locator('#simmTip').textContent()).includes('Final copy from source'));
+  await f.page.keyboard.press('Escape');
+  await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
+  await f.page.keyboard.press('Escape');
+  await f.page.waitForFunction(()=>!document.querySelector('#ivDialog[open]'));
+  await viaTask(f,'#rpHistoryOpen');
+  await f.page.waitForSelector('#migHistoryDrawer[open]',{timeout:8000});
+  await f.page.keyboard.press('Escape');
+  await f.page.waitForFunction(()=>!document.querySelector('#migHistoryDrawer[open]'));
+  await viaTask(f,'#rpCutOpen');
+  await f.page.waitForSelector('#rpCutForm[open]',{timeout:8000});
+  await f.page.waitForFunction(()=>((document.querySelector('#rpCutForm')||{}).textContent||'').includes('Reboot into production on destination'));
+  await f.page.locator('#rpCutCancel').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  report.status='passed';

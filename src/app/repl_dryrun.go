@@ -28,6 +28,7 @@ type rdInput struct {
 	// RawTarget is true when the copies go onto a new machine's own disks
 	// (receiver media), which need each disk's whole size.
 	RawTarget bool `json:"rawTarget"`
+	FilesOnly bool `json:"filesOnly,omitempty"`
 }
 
 // rdDisk is one source disk: its size and the data its volumes use (0 when
@@ -219,6 +220,9 @@ func rdEstimate(in rdInput, history rdHistory, targetFree int64, global vmThrott
 	if r.SeedSeconds > 7*86400 {
 		r.Warnings = append(r.Warnings, "The first copy takes more than a week at this speed. Seed it from a copy on a disk carried to the new site, or raise the bandwidth limit.")
 	}
+	est := ceEstimateFromReplDryRun(in, r, lane, finalBytes, used, time.Time{})
+	r.CutoverEstimate = &est
+	r.CutoverPhases = est.Phases
 	return r, nil
 }
 

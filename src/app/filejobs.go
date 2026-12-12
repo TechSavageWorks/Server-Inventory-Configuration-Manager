@@ -123,11 +123,13 @@ type ffFailover struct {
 
 // ffStep is one step of a failover or an undo, as it ran.
 type ffStep struct {
-	ID      string    `json:"id"`
-	Title   string    `json:"title"`
-	State   string    `json:"state"` // todo, running, done, failed, skipped
-	Message string    `json:"message,omitempty"`
-	At      time.Time `json:"at,omitempty"`
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	State           string    `json:"state"` // todo, running, done, failed, skipped
+	Message         string    `json:"message,omitempty"`
+	At              time.Time `json:"at,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
 }
 
 // ffUndo records what a failover changed, so Undo can put it back.
@@ -659,27 +661,55 @@ func ffFailoverHash(j ffJob, sourceDown bool, dns []cxDNSChange) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
+// ffFailedFile is one failed file reported by Migrate-FileShares.ps1 (untagged).
+type ffFailedFile struct {
+	Path  string `json:"path"`
+	Code  int    `json:"code"`
+	Error string `json:"error"`
+}
+
+// ffShareVerify is one share's Robocopy verification detail from Migrate-FileShares.ps1 (untagged).
+type ffShareVerify struct {
+	Kind          string         `json:"kind,omitempty"`
+	Result        string         `json:"result,omitempty"`
+	Expected      uint64         `json:"expected,omitempty"`
+	InNew         uint64         `json:"inNew,omitempty"`
+	Copied        uint64         `json:"copied,omitempty"`
+	Same          uint64         `json:"same,omitempty"`
+	Mismatch      uint64         `json:"mismatch,omitempty"`
+	Failed        uint64         `json:"failed,omitempty"`
+	BytesExpected uint64         `json:"bytesExpected,omitempty"`
+	BytesCopied   uint64         `json:"bytesCopied,omitempty"`
+	ExitCode      int            `json:"exitCode,omitempty"`
+	FailedTotal   int            `json:"failedTotal,omitempty"`
+	FailedFiles   []ffFailedFile `json:"failedFiles,omitempty"`
+}
+
 // ffEvent is one @@MIGRATE@@ line of the engine.
 type ffEvent struct {
-	Event     string  `json:"event"`
-	Share     string  `json:"share"`
-	Status    string  `json:"status"`
-	Message   string  `json:"message"`
-	Percent   float64 `json:"percent"`
-	Processed uint64  `json:"processed"`
-	Expected  uint64  `json:"expected"`
-	DestName  string  `json:"destName"`
-	DestPath  string  `json:"destPath"`
+	Event     string         `json:"event"`
+	Share     string         `json:"share"`
+	Status    string         `json:"status"`
+	Message   string         `json:"message"`
+	Percent   float64        `json:"percent"`
+	Processed uint64         `json:"processed"`
+	Expected  uint64         `json:"expected"`
+	DestName  string         `json:"destName"`
+	DestPath  string         `json:"destPath"`
+	Files     []uint64       `json:"files,omitempty"`
+	Bytes     []uint64       `json:"bytes,omitempty"`
+	Verify    *ffShareVerify `json:"verify,omitempty"`
 }
 
 // ffShareResult is one share of the engine's Sync or Cutover result.
 type ffShareResult struct {
-	Name     string   `json:"name"`
-	Status   string   `json:"status"`
-	ExitCode int      `json:"exitCode"`
-	Files    []uint64 `json:"files"`
-	Bytes    []uint64 `json:"bytes"`
-	Message  string   `json:"message"`
+	Name     string         `json:"name"`
+	Status   string         `json:"status"`
+	ExitCode int            `json:"exitCode"`
+	Files    []uint64       `json:"files"`
+	Bytes    []uint64       `json:"bytes"`
+	Message  string         `json:"message"`
+	Verify   *ffShareVerify `json:"verify,omitempty"`
 }
 
 type ffEngineResult struct {
@@ -693,9 +723,13 @@ type ffEngineResult struct {
 		NotApplied []string `json:"notApplied"`
 	} `json:"created"`
 	Verification []struct {
-		Name     string `json:"name"`
-		Verified bool   `json:"verified"`
-		Files    uint64 `json:"files"`
+		Name      string `json:"name"`
+		Verified  bool   `json:"verified"`
+		Files     uint64 `json:"files"`
+		Different uint64 `json:"different,omitempty"`
+		Extra     uint64 `json:"extra,omitempty"`
+		SharePath string `json:"sharePath,omitempty"`
+		Reachable bool   `json:"reachable,omitempty"`
 	} `json:"verification"`
 }
 
@@ -754,6 +788,128 @@ type ffRunner struct {
 	loadError string
 	readOnly  bool  // the unreadable jobs file could not be set aside
 	saveErr   error // the last save that failed, nil once one works
+	// onHistory, when set, records completed syncs and failovers after r.mu
+	// has been released. It must not lock the runner.
+	onHistory func(ffHistoryEvent)
+}
+
+// ffShareTiming records per-folder lifecycle timestamps parsed from @@MIGRATE@@
+// events emitted by Migrate-FileShares.ps1.
+type ffShareTiming struct {
+	CopyStart   time.Time
+	CopyEnd     time.Time
+	ShareStart  time.Time
+	ShareEnd    time.Time
+	VerifyStart time.Time
+	VerifyEnd   time.Time
+}
+
+// ffRunTracker captures per-folder timing transitions for one engine run
+// without acquiring ffRunner.mu.
+type ffRunTracker struct {
+	mu      sync.Mutex
+	now     func() time.Time
+	timings map[string]*ffShareTiming
+}
+
+func newFFRunTracker(now func() time.Time) *ffRunTracker {
+	if now == nil {
+		now = time.Now
+	}
+	return &ffRunTracker{now: now, timings: map[string]*ffShareTiming{}}
+}
+
+func (t *ffRunTracker) Wrap(next func(string)) func(string) {
+	return func(line string) {
+		if i := strings.Index(line, "@@MIGRATE@@"); i >= 0 {
+			var ev ffEvent
+			if json.Unmarshal([]byte(line[i+len("@@MIGRATE@@"):]), &ev) == nil && ev.Event == "share" && ev.Share != "" {
+				at := t.now().UTC()
+				key := strings.ToLower(strings.TrimSpace(ev.Share))
+				t.mu.Lock()
+				st := t.timings[key]
+				if st == nil {
+					st = &ffShareTiming{}
+					t.timings[key] = st
+				}
+				switch ev.Status {
+				case "copying":
+					if st.CopyStart.IsZero() {
+						st.CopyStart = at
+					}
+				case "succeeded":
+					st.CopyEnd = at
+					if st.CopyStart.IsZero() {
+						st.CopyStart = at
+					}
+				case "failed", "canceled":
+					switch {
+					case !st.VerifyStart.IsZero():
+						st.VerifyEnd = at
+					case !st.ShareStart.IsZero():
+						st.ShareEnd = at
+					default:
+						st.CopyEnd = at
+						if st.CopyStart.IsZero() {
+							st.CopyStart = at
+						}
+					}
+				case "sharing":
+					if st.ShareStart.IsZero() {
+						st.ShareStart = at
+					}
+				case "verifying":
+					if st.VerifyStart.IsZero() {
+						st.VerifyStart = at
+					}
+					if !st.ShareStart.IsZero() && st.ShareEnd.IsZero() {
+						st.ShareEnd = at
+					}
+				case "done", "attention":
+					st.VerifyEnd = at
+					if st.VerifyStart.IsZero() {
+						st.VerifyStart = at
+					}
+					if !st.ShareStart.IsZero() && st.ShareEnd.IsZero() {
+						st.ShareEnd = at
+					}
+				}
+				t.mu.Unlock()
+			}
+		}
+		if next != nil {
+			next(line)
+		}
+	}
+}
+
+func (t *ffRunTracker) Snapshot() map[string]ffShareTiming {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[string]ffShareTiming, len(t.timings))
+	for k, v := range t.timings {
+		if v != nil {
+			out[k] = *v
+		}
+	}
+	return out
+}
+
+// ffHistoryEvent carries one completed or failed file-job sync or failover to
+// the history store.
+type ffHistoryEvent struct {
+	Kind       string // "sync" or "failover"
+	Job        ffJob
+	Initial    bool
+	SourceDown bool
+	StartedAt  time.Time
+	FinishedAt time.Time
+	Status     string // ok, warning, failed, canceled
+	Error      string
+	Result     ffEngineResult
+	HasResult  bool
+	Timings    map[string]ffShareTiming
+	Steps      []ffStep
 }
 
 func newFFRunner(path string, engine ffEngine) *ffRunner {
@@ -1450,9 +1606,12 @@ func (r *ffRunner) RunSync(id string) error {
 	if ffFailoverHolds(j) {
 		return errors.New("The job has failed over, or a failover stopped part way. Undo it to copy again.")
 	}
+	started := r.now().UTC()
+	wasInitial := j.LastSync.IsZero()
+	tracker := newFFRunTracker(r.now)
 	r.mu.Lock()
 	if job := r.findLocked(id); job != nil {
-		job.LastTry = r.now()
+		job.LastTry = started
 		for k := range job.Items {
 			job.Items[k].Status, job.Items[k].Message = "waiting", "Waiting for its turn in this copy."
 			job.Items[k].Unfinished = true
@@ -1465,22 +1624,25 @@ func (r *ffRunner) RunSync(id string) error {
 	r.logf(j, "Copying %d folder(s) from %s.", len(j.Items), j.Source)
 	paced := j
 	paced.BandwidthMbps = r.bandwidthFor(j)
-	raw, code, runErr := r.engine.Engine(ctx, j, "Sync", ffEnginePlan(paced, false, false), c, r.lineFor(j))
+	raw, code, runErr := r.engine.Engine(ctx, j, "Sync", ffEnginePlan(paced, false, false), c, tracker.Wrap(r.lineFor(j)))
 	var res ffEngineResult
-	if runErr == nil {
-		_ = json.Unmarshal(raw, &res)
+	hasRes := false
+	if runErr == nil && json.Unmarshal(raw, &res) == nil {
+		hasRes = true
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	job := r.findLocked(id)
 	if job == nil {
+		r.mu.Unlock()
 		return nil
 	}
 	now := r.now()
 	failed := job.applyResult(res, now)
 	ok := runErr == nil && !res.Failed && !res.Canceled && code == 0 && len(failed) == 0 && len(res.Shares) > 0
+	histStatus, histErr := "ok", ""
 	switch {
 	case ctx.Err() != nil || res.Canceled:
+		histStatus = "canceled"
 		job.LastError = ""
 		job.NextSync = now.Add(time.Duration(job.Minutes) * time.Minute)
 		for k := range job.Items {
@@ -1490,10 +1652,17 @@ func (r *ffRunner) RunSync(id string) error {
 		}
 		r.logf(*job, "The copy was stopped.")
 	case ok:
+		for _, it := range job.Items {
+			if it.FailedFiles > 0 {
+				histStatus = "warning"
+				break
+			}
+		}
 		job.LastSync, job.LastError, job.Failures = now, "", 0
 		job.NextSync = ffNextAfter(*job, now, true)
 		r.logf(*job, "Copied every folder.")
 	default:
+		histStatus = "failed"
 		job.Failures++
 		switch {
 		case runErr != nil:
@@ -1503,6 +1672,7 @@ func (r *ffRunner) RunSync(id string) error {
 		case job.LastError == "":
 			job.LastError = fmt.Sprintf("The copy ended with code %d. Open the log for why.", code)
 		}
+		histErr = job.LastError
 		// Folders that did copy still count as a recent copy.
 		if len(failed) < len(job.Items) && len(res.Shares) > 0 {
 			job.LastSync = now
@@ -1511,6 +1681,24 @@ func (r *ffRunner) RunSync(id string) error {
 		r.logf(*job, "The copy failed: %s", job.LastError)
 	}
 	r.saveLocked()
+	jobCopy := *job
+	jobCopy.Items = append([]ffItem(nil), job.Items...)
+	onHistory := r.onHistory
+	r.mu.Unlock()
+	if onHistory != nil {
+		onHistory(ffHistoryEvent{
+			Kind:       "sync",
+			Job:        jobCopy,
+			Initial:    wasInitial,
+			StartedAt:  started,
+			FinishedAt: now.UTC(),
+			Status:     histStatus,
+			Error:      histErr,
+			Result:     res,
+			HasResult:  hasRes,
+			Timings:    tracker.Snapshot(),
+		})
+	}
 	return nil
 }
 
@@ -1707,9 +1895,16 @@ func (r *ffRunner) setStep(id, step, state, message string) {
 	if j == nil {
 		return
 	}
+	now := r.now()
 	for k := range j.Steps {
 		if j.Steps[k].ID == step {
-			j.Steps[k].State, j.Steps[k].Message, j.Steps[k].At = state, message, r.now()
+			j.Steps[k].State, j.Steps[k].Message, j.Steps[k].At = state, message, now
+			if state == "running" {
+				j.Steps[k].StartedAt = now.UTC()
+				j.Steps[k].DurationSeconds = 0
+			} else if !j.Steps[k].StartedAt.IsZero() && now.UTC().After(j.Steps[k].StartedAt) {
+				j.Steps[k].DurationSeconds = now.UTC().Sub(j.Steps[k].StartedAt).Seconds()
+			}
 		}
 	}
 	if a := r.active[id]; a != nil && state == "running" {
@@ -1747,7 +1942,43 @@ func ffUnrecorded(what string, err error) error {
 // runFailover runs the failover's steps in order and stops at the first
 // failure; every change is recorded for Undo before the next step.
 func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPreview) {
-	fail := func(step, message string) {
+	failoverStart := r.now().UTC()
+	var copyRes ffEngineResult
+	hasCopyRes := false
+	var copyTimings map[string]ffShareTiming
+
+	emitFailover := func(status, errMsg string) {
+		r.mu.Lock()
+		onHistory := r.onHistory
+		job := r.findLocked(j.ID)
+		var jobCopy ffJob
+		var stepsCopy []ffStep
+		if job != nil {
+			jobCopy = *job
+			jobCopy.Items = append([]ffItem(nil), job.Items...)
+			stepsCopy = append([]ffStep(nil), job.Steps...)
+		} else {
+			jobCopy = j
+		}
+		r.mu.Unlock()
+		if onHistory != nil {
+			onHistory(ffHistoryEvent{
+				Kind:       "failover",
+				Job:        jobCopy,
+				SourceDown: p.SourceDown,
+				StartedAt:  failoverStart,
+				FinishedAt: r.now().UTC(),
+				Status:     status,
+				Error:      errMsg,
+				Result:     copyRes,
+				HasResult:  hasCopyRes,
+				Timings:    copyTimings,
+				Steps:      stepsCopy,
+			})
+		}
+	}
+
+	fail := func(step, message string, status string) {
 		r.setStep(j.ID, step, "failed", message)
 		r.mu.Lock()
 		if job := r.findLocked(j.ID); job != nil {
@@ -1761,11 +1992,12 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 		r.saveLocked()
 		r.mu.Unlock()
 		r.logf(j, "Failover stopped: %s", message)
+		emitFailover(status, message)
 	}
 	r.logf(j, "Failover started.")
 	for _, s := range p.Steps {
 		if r.stopAsked(j.ID) {
-			fail(s.ID, "Stopped before this step. Undo puts back what ran, or fail over again.")
+			fail(s.ID, "Stopped before this step. Undo puts back what ran, or fail over again.", "canceled")
 			return
 		}
 		r.setStep(j.ID, s.ID, "running", "")
@@ -1773,7 +2005,11 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 		var err error
 		switch s.ID {
 		case "copy":
-			msg, err = r.failoverCopy(ctx, j, c, p.SourceDown)
+			var res ffEngineResult
+			var gotRes bool
+			var timings map[string]ffShareTiming
+			msg, res, gotRes, timings, err = r.failoverCopy(ctx, j, c, p.SourceDown)
+			copyRes, hasCopyRes, copyTimings = res, gotRes, timings
 		case "shutdown":
 			msg, err = r.failoverShutdown(ctx, j, c)
 		case "address":
@@ -1791,7 +2027,7 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 			r.mu.Unlock()
 		}
 		if err != nil {
-			fail(s.ID, err.Error())
+			fail(s.ID, err.Error(), "failed")
 			return
 		}
 		r.setStep(j.ID, s.ID, "done", msg)
@@ -1804,6 +2040,7 @@ func (r *ffRunner) runFailover(ctx context.Context, j ffJob, c ffCreds, p ffPrev
 	r.saveLocked()
 	r.mu.Unlock()
 	r.logf(j, "Failover finished.")
+	emitFailover("ok", "")
 }
 
 // recordCreatedShare keeps a share of the new server as this job's own: a
@@ -1849,7 +2086,8 @@ func (j *ffJob) noteShareOwnership(ev ffEvent) bool {
 	return true
 }
 
-func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceDown bool) (string, error) {
+func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceDown bool) (string, ffEngineResult, bool, map[string]ffShareTiming, error) {
+	tracker := newFFRunTracker(r.now)
 	if !sourceDown {
 		// The final pass writes into the folders too: mark them first.
 		r.mu.Lock()
@@ -1861,12 +2099,13 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 		}
 		r.mu.Unlock()
 	}
-	raw, code, err := r.engine.Engine(ctx, j, "Cutover", ffEnginePlan(j, true, sourceDown), c, r.lineFor(j))
+	raw, code, err := r.engine.Engine(ctx, j, "Cutover", ffEnginePlan(j, true, sourceDown), c, tracker.Wrap(r.lineFor(j)))
+	timings := tracker.Snapshot()
 	if err != nil {
-		return "", err
+		return "", ffEngineResult{}, false, timings, err
 	}
 	var res ffEngineResult
-	_ = json.Unmarshal(raw, &res)
+	hasRes := json.Unmarshal(raw, &res) == nil
 	r.mu.Lock()
 	job := r.findLocked(j.ID)
 	var failed []string
@@ -1879,13 +2118,13 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 	}
 	r.mu.Unlock()
 	if res.Canceled {
-		return "", errors.New("The final copy was stopped. Fail over again.")
+		return "", res, hasRes, timings, errors.New("The final copy was stopped. Fail over again.")
 	}
 	if res.Failed || code != 0 || len(failed) > 0 {
 		if len(failed) > 0 {
-			return "", errors.New(strings.Join(failed, " "))
+			return "", res, hasRes, timings, errors.New(strings.Join(failed, " "))
 		}
-		return "", fmt.Errorf("The final copy or the shares failed (code %d). Open the log for why, then fail over again.", code)
+		return "", res, hasRes, timings, fmt.Errorf("The final copy or the shares failed (code %d). Open the log for why, then fail over again.", code)
 	}
 	notApplied := []string{}
 	for _, cr := range res.Created {
@@ -1894,7 +2133,7 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 		}
 	}
 	if len(notApplied) > 0 {
-		return "", errors.New("These shares were made but some of their old permissions could not be applied, so users would be refused: " + strings.Join(notApplied, "; ") + ". Undo, or fix the accounts on the new server and fail over again.")
+		return "", res, hasRes, timings, errors.New("These shares were made but some of their old permissions could not be applied, so users would be refused: " + strings.Join(notApplied, "; ") + ". Undo, or fix the accounts on the new server and fail over again.")
 	}
 	unverified := []string{}
 	for _, v := range res.Verification {
@@ -1903,12 +2142,12 @@ func (r *ffRunner) failoverCopy(ctx context.Context, j ffJob, c ffCreds, sourceD
 		}
 	}
 	if len(unverified) > 0 {
-		return "", errors.New("These folders still differ from the old server, usually because users changed files during the final copy: " + strings.Join(unverified, ", ") + ". Fail over again.")
+		return "", res, hasRes, timings, errors.New("These folders still differ from the old server, usually because users changed files during the final copy: " + strings.Join(unverified, ", ") + ". Fail over again.")
 	}
 	if sourceDown {
-		return fmt.Sprintf("%d folder(s) kept as of the last copy; %d shared.", len(j.Items), len(res.Created)), nil
+		return fmt.Sprintf("%d folder(s) kept as of the last copy; %d shared.", len(j.Items), len(res.Created)), res, hasRes, timings, nil
 	}
-	return fmt.Sprintf("Every folder matches the old server; %d shared.", len(res.Created)), nil
+	return fmt.Sprintf("Every folder matches the old server; %d shared.", len(res.Created)), res, hasRes, timings, nil
 }
 
 func (r *ffRunner) failoverShutdown(ctx context.Context, j ffJob, c ffCreds) (string, error) {
@@ -2356,4 +2595,329 @@ func ffSameServer(a, b string) bool {
 		return false
 	}
 	return asShortName(a) == asShortName(b)
+}
+
+// mhRecordFileJob writes a Replicate folders sync or failover outcome to store.
+// Safe to call with store == nil.
+func mhRecordFileJob(store *mhStore, ev ffHistoryEvent, defaultTarget string) {
+	if store == nil || ev.Job.ID == "" {
+		return
+	}
+	target := ffTargetHost(ev.Job.Target, defaultTarget)
+	state := "active"
+	switch {
+	case ev.Kind == "failover" && ev.Status == "ok":
+		state = "completed"
+	case ev.Status == "failed":
+		state = "failed"
+	case ev.Job.Paused:
+		state = "paused"
+	}
+	meta := mhMigrationMeta{
+		ID:        "files:" + ev.Job.ID,
+		Kind:      "files",
+		Name:      mhFirstNonEmpty(ev.Job.Name, ev.Job.Source, ev.Job.ID),
+		Source:    ev.Job.Source,
+		Target:    target,
+		Method:    "files",
+		State:     state,
+		CreatedAt: ev.Job.CreatedAt,
+	}
+	if state == "completed" {
+		meta.CompletedAt = ev.FinishedAt.UTC()
+	}
+
+	itemMeta := map[string]ffItem{}
+	for _, it := range ev.Job.Items {
+		itemMeta[strings.ToLower(strings.TrimSpace(it.Name))] = it
+	}
+	var drives []mhDriveSync
+	var errs []mhError
+	var bytesTx, filesTotal, filesCopied, filesFailed int64
+	var sumCopySec, sumShareVerifySec float64
+	destStarted := false
+	for _, t := range ev.Timings {
+		if !t.ShareStart.IsZero() || !t.VerifyStart.IsZero() {
+			destStarted = true
+		}
+	}
+	if ev.HasResult {
+		for _, sh := range ev.Result.Shares {
+			lk := strings.ToLower(strings.TrimSpace(sh.Name))
+			it := itemMeta[lk]
+			t := ev.Timings[lk]
+			var copySec, verifySec, shareSec float64
+			if !t.CopyStart.IsZero() && !t.CopyEnd.IsZero() && t.CopyEnd.After(t.CopyStart) {
+				copySec = t.CopyEnd.Sub(t.CopyStart).Seconds()
+			}
+			if !t.VerifyStart.IsZero() && !t.VerifyEnd.IsZero() && t.VerifyEnd.After(t.VerifyStart) {
+				verifySec = t.VerifyEnd.Sub(t.VerifyStart).Seconds()
+			}
+			if !t.ShareStart.IsZero() {
+				destStarted = true
+				shareEnd := t.ShareEnd
+				if shareEnd.IsZero() {
+					shareEnd = t.VerifyStart
+				}
+				if shareEnd.IsZero() {
+					shareEnd = t.VerifyEnd
+				}
+				if !shareEnd.IsZero() && shareEnd.After(t.ShareStart) {
+					shareSec = shareEnd.Sub(t.ShareStart).Seconds()
+				}
+			}
+			if !t.VerifyStart.IsZero() {
+				destStarted = true
+			}
+			sumCopySec += copySec
+			sumShareVerifySec += shareSec + verifySec
+			dur := copySec + verifySec
+			shStart := t.CopyStart
+			shEnd := t.VerifyEnd
+			if shEnd.IsZero() {
+				shEnd = t.ShareEnd
+			}
+			if shEnd.IsZero() {
+				shEnd = t.CopyEnd
+			}
+			if shStart.IsZero() {
+				shStart = ev.StartedAt.UTC()
+			}
+			if shEnd.IsZero() {
+				shEnd = ev.FinishedAt.UTC()
+			}
+			var bTotal, bCopied, fTotal, fCopied, fSkipped, fFailed int64
+			if len(sh.Bytes) == 6 {
+				bTotal = int64(sh.Bytes[0])
+				bCopied = int64(sh.Bytes[1])
+			}
+			if len(sh.Files) == 6 {
+				fTotal = int64(sh.Files[0])
+				fCopied = int64(sh.Files[1])
+				fSkipped = int64(sh.Files[2])
+				fFailed = int64(sh.Files[4])
+			}
+			dStatus := mhNormStatus(sh.Status)
+			if sh.Verify != nil && sh.Verify.Result == "fail" {
+				dStatus = "failed"
+			} else if dStatus == "ok" && (fFailed > 0 || (sh.Verify != nil && sh.Verify.Result == "warn")) {
+				dStatus = "warning"
+			}
+			dErr := ""
+			if sh.Verify != nil && len(sh.Verify.FailedFiles) > 0 {
+				samples := make([]string, 0, mhMaxFailedSamples)
+				for _, ff := range sh.Verify.FailedFiles {
+					if len(samples) >= mhMaxFailedSamples {
+						break
+					}
+					samples = append(samples, ff.Path)
+				}
+				first := sh.Verify.FailedFiles[0]
+				dErr = vmNonEmpty(first.Error, sh.Message)
+				errs = append(errs, mhError{
+					At:          shEnd,
+					Scope:       "folder",
+					Drive:       sh.Name,
+					Code:        fmt.Sprintf("%d", first.Code),
+					Message:     mhFirstNonEmpty(first.Error, sh.Message, "Files could not be copied"),
+					FilesCount:  int64(sh.Verify.FailedTotal),
+					SampleFiles: samples,
+				})
+			} else if dStatus == "failed" && sh.Message != "" {
+				dErr = sh.Message
+				errs = append(errs, mhError{At: shEnd, Scope: "folder", Drive: sh.Name, Message: sh.Message, FilesCount: fFailed})
+			}
+			bytesTx += bCopied
+			filesTotal += fTotal
+			filesCopied += fCopied
+			filesFailed += fFailed
+			drives = append(drives, mhDriveSync{
+				Key:              sh.Name,
+				Label:            vmNonEmpty(it.Share, sh.Name),
+				Kind:             "folder",
+				Method:           "files",
+				Dest:             it.DestPath,
+				StartedAt:        shStart,
+				FinishedAt:       shEnd,
+				DurationSeconds:  dur,
+				CopySeconds:      copySec,
+				VerifySeconds:    verifySec,
+				BytesTotal:       bTotal,
+				BytesRead:        bCopied,
+				BytesTransferred: bCopied,
+				FilesTotal:       fTotal,
+				FilesCopied:      fCopied,
+				FilesSkipped:     fSkipped,
+				FilesFailed:      fFailed,
+				Status:           dStatus,
+				Error:            dErr,
+			})
+		}
+	}
+	if ev.Error != "" {
+		errs = append(errs, mhError{At: ev.FinishedAt.UTC(), Scope: ev.Kind, Message: ev.Error})
+	}
+
+	if ev.Kind == "sync" {
+		runKind := "sync"
+		if ev.Initial {
+			runKind = "initial"
+		}
+		dur := ev.FinishedAt.Sub(ev.StartedAt).Seconds()
+		if dur < 0 {
+			dur = 0
+		}
+		_ = store.RecordSync(meta, mhSyncRun{
+			DedupeKey:        fmt.Sprintf("files:%s|sync|%s", ev.Job.ID, ev.StartedAt.UTC().Format(time.RFC3339Nano)),
+			Kind:             runKind,
+			Trigger:          "scheduled",
+			StartedAt:        ev.StartedAt.UTC(),
+			FinishedAt:       ev.FinishedAt.UTC(),
+			DurationSeconds:  dur,
+			Status:           ev.Status,
+			BytesRead:        bytesTx,
+			BytesTransferred: bytesTx,
+			FilesTotal:       filesTotal,
+			FilesCopied:      filesCopied,
+			FilesFailed:      filesFailed,
+			Drives:           drives,
+			Errors:           errs,
+		})
+		return
+	}
+
+	// Failover: emit cutover sync run when final copy ran (!SourceDown).
+	if !ev.SourceDown && (ev.HasResult || ev.Error != "") {
+		copyDur := sumCopySec
+		if copyDur == 0 {
+			for _, s := range ev.Steps {
+				if s.ID == "copy" {
+					copyDur = s.DurationSeconds
+				}
+			}
+		}
+		_ = store.RecordSync(meta, mhSyncRun{
+			DedupeKey:        fmt.Sprintf("files:%s|cutover|%s", ev.Job.ID, ev.StartedAt.UTC().Format(time.RFC3339Nano)),
+			Kind:             "cutover",
+			Trigger:          "cutover",
+			StartedAt:        ev.StartedAt.UTC(),
+			FinishedAt:       ev.FinishedAt.UTC(),
+			DurationSeconds:  copyDur,
+			Status:           ev.Status,
+			BytesRead:        bytesTx,
+			BytesTransferred: bytesTx,
+			FilesTotal:       filesTotal,
+			FilesCopied:      filesCopied,
+			FilesFailed:      filesFailed,
+			Drives:           drives,
+			Errors:           errs,
+		})
+	}
+
+	// Map failover steps + tracker timings to canonical 4 cutover phases.
+	byStep := map[string]ffStep{}
+	for _, s := range ev.Steps {
+		byStep[s.ID] = s
+	}
+	copyStep, hasCopy := byStep["copy"]
+	shutStep, hasShut := byStep["shutdown"]
+	addrStep, hasAddr := byStep["address"]
+	nameStep, hasName := byStep["name"]
+
+	if !ev.HasResult || len(ev.Result.Shares) == 0 {
+		for _, t := range ev.Timings {
+			if !t.CopyStart.IsZero() && !t.CopyEnd.IsZero() && t.CopyEnd.After(t.CopyStart) {
+				sumCopySec += t.CopyEnd.Sub(t.CopyStart).Seconds()
+			}
+			if !t.VerifyStart.IsZero() && !t.VerifyEnd.IsZero() && t.VerifyEnd.After(t.VerifyStart) {
+				sumShareVerifySec += t.VerifyEnd.Sub(t.VerifyStart).Seconds()
+			}
+			if !t.ShareStart.IsZero() {
+				shareEnd := t.ShareEnd
+				if shareEnd.IsZero() {
+					shareEnd = t.VerifyStart
+				}
+				if shareEnd.IsZero() {
+					shareEnd = t.VerifyEnd
+				}
+				if !shareEnd.IsZero() && shareEnd.After(t.ShareStart) {
+					sumShareVerifySec += shareEnd.Sub(t.ShareStart).Seconds()
+				}
+			}
+		}
+	}
+
+	copyFailedInDest := hasCopy && copyStep.State == "failed" && !ev.SourceDown && (destStarted || sumShareVerifySec > 0)
+	p1 := mhCutoverPhase{ID: mhPhaseFinalCopySource, EngineStep: "copy", Status: "skipped"}
+	if hasCopy && !ev.SourceDown {
+		p1.StartedAt = copyStep.StartedAt
+		p1.FinishedAt = copyStep.At
+		if sumCopySec > 0 {
+			p1.DurationSeconds = sumCopySec
+		} else {
+			p1.DurationSeconds = copyStep.DurationSeconds
+		}
+		if copyFailedInDest {
+			p1.Status = "done"
+		} else {
+			p1.Status = mhStepToPhaseStatus(copyStep.State)
+			p1.Detail = copyStep.Message
+		}
+	}
+	p2 := mhCutoverPhase{ID: mhPhaseTurnOffSource, EngineStep: "shutdown", Status: "skipped"}
+	if hasShut && !ev.SourceDown {
+		p2.StartedAt = shutStep.StartedAt
+		p2.FinishedAt = shutStep.At
+		p2.DurationSeconds = shutStep.DurationSeconds
+		p2.Status = mhStepToPhaseStatus(shutStep.State)
+		p2.Detail = shutStep.Message
+	}
+	destShareDur := sumShareVerifySec
+	if destShareDur == 0 && hasCopy {
+		if ev.SourceDown {
+			destShareDur = copyStep.DurationSeconds
+		} else if (copyStep.State == "done" || destStarted) && copyStep.DurationSeconds > p1.DurationSeconds {
+			destShareDur = copyStep.DurationSeconds - p1.DurationSeconds
+		}
+	}
+	destDur := destShareDur + addrStep.DurationSeconds + nameStep.DurationSeconds
+	destStatus := "skipped"
+	if hasCopy || hasAddr || hasName {
+		switch {
+		case addrStep.State == "failed" || nameStep.State == "failed" || copyFailedInDest || (ev.SourceDown && copyStep.State == "failed"):
+			destStatus = "failed"
+		case addrStep.State == "done" || nameStep.State == "done" || copyStep.State == "done":
+			destStatus = "done"
+		}
+	}
+	p3Detail := ""
+	switch {
+	case addrStep.State == "failed" && addrStep.Message != "":
+		p3Detail = addrStep.Message
+	case nameStep.State == "failed" && nameStep.Message != "":
+		p3Detail = nameStep.Message
+	case (copyFailedInDest || (ev.SourceDown && copyStep.State == "failed")) && copyStep.Message != "":
+		p3Detail = copyStep.Message
+	}
+	p3 := mhCutoverPhase{ID: mhPhaseFinalCopyDest, EngineStep: "shares+address+name", DurationSeconds: destDur, Status: destStatus, Detail: p3Detail}
+	p4 := mhCutoverPhase{ID: mhPhaseRebootDest, Status: "skipped"}
+
+	cutStatus := "done"
+	switch ev.Status {
+	case "failed":
+		cutStatus = "failed"
+	case "canceled":
+		cutStatus = "canceled"
+	}
+	totalDur := p1.DurationSeconds + p2.DurationSeconds + p3.DurationSeconds + p4.DurationSeconds
+	_ = store.RecordCutover(meta, mhCutoverRun{
+		DedupeKey:       fmt.Sprintf("files-cut:%s|%s", ev.Job.ID, ev.StartedAt.UTC().Format(time.RFC3339Nano)),
+		StartedAt:       ev.StartedAt.UTC(),
+		FinishedAt:      ev.FinishedAt.UTC(),
+		DurationSeconds: totalDur,
+		Status:          cutStatus,
+		Mode:            "files",
+		Phases:          mhEnsureCanonicalPhases([]mhCutoverPhase{p1, p2, p3, p4}),
+		Errors:          errs,
+	})
 }

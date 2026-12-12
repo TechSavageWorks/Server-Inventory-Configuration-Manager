@@ -149,8 +149,9 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	if !kvmAgentlessVM(vm) {
 		return nil, errors.New(vm.Name + " is on " + kvmPlatformWords(vm.Source) + " read without an export share: read the cluster again with one, or move the VM with the agent (Replicate servers)")
 	}
-	result := &vmMoveResult{VM: vm.Name, Cutover: request.Cutover}
-	round := &vmReplicaResult{VM: vm.Name, Started: time.Now().UTC()}
+	nowStart := time.Now().UTC()
+	result := &vmMoveResult{VM: vm.Name, Cutover: request.Cutover, Started: nowStart}
+	round := &vmReplicaResult{VM: vm.Name, Started: nowStart}
 	result.Round = round
 	state, err := host.State(ctx, vm)
 	if err != nil {
@@ -166,7 +167,12 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	if request.Cutover && state.Power != "poweredOff" {
 		stage("shutdown", "")
 		log("Shutting down " + vm.Name + " through the guest (never a forced power-off).")
+		shutdownStart := time.Now().UTC()
+		result.ShutdownStarted = shutdownStart
 		power, err := host.Shutdown(ctx, vm)
+		if d := time.Now().UTC().Sub(shutdownStart).Seconds(); d > 0 {
+			result.ShutdownSeconds = d
+		}
 		if err != nil {
 			return result, fmt.Errorf("the guest could not be shut down, so nothing was cut over: %w", err)
 		}
@@ -260,12 +266,25 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, index int, disk kvmDiskRef, spec kvmReadSpec, freeze *kvmFreeze, log func(string)) (*vmReplicaDiskResult, error) {
 	vm := request.VM
 	label := fmt.Sprintf("Disk %d (%s)", index+1, disk.Key)
-	result := &vmReplicaDiskResult{Source: disk.Volume, Read: "nbd", Why: kvmReadWhy}
+	diskStart := time.Now().UTC()
+	result := &vmReplicaDiskResult{Source: disk.Volume, Read: "nbd", Why: kvmReadWhy, StartedAt: diskStart}
+	finishDisk := func(err error) (*vmReplicaDiskResult, error) {
+		diskEnd := time.Now().UTC()
+		result.FinishedAt = diskEnd
+		if d := diskEnd.Sub(diskStart).Seconds(); d > 0 {
+			result.DurationSeconds = d
+		}
+		if err != nil {
+			result.Error = err.Error()
+		}
+		return result, err
+	}
 	image, err := host.Open(ctx, vm, spec, kvmSourceID(vm, disk.Key))
 	if err != nil {
-		return result, fmt.Errorf("%s could not be opened: %w", disk.Volume, err)
+		return finishDisk(fmt.Errorf("%s could not be opened: %w", disk.Volume, err))
 	}
 	defer image.Close()
+	result.SizeBytes = image.Size()
 	chunk := request.chunkSize
 	if chunk <= 0 {
 		chunk = vmCopyChunkSize
@@ -274,12 +293,12 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 	if request.NewSink != nil {
 		created, target, err := request.NewSink(index, image.Size())
 		if err != nil {
-			return result, err
+			return finishDisk(err)
 		}
 		sink, result.Target = created, target
 	} else {
 		if request.CopyFolder == "" {
-			return result, errors.New("choose a folder for the copied disks")
+			return finishDisk(errors.New("choose a folder for the copied disks"))
 		}
 		result.Target = joinCopyPath(request.CopyFolder, vmReplicaFileName(vm.Name, index))
 		sink = &vmLocalSink{target: result.Target, points: request.Points}
@@ -287,7 +306,7 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 	defer sink.Close()
 	state, resumed, err := sink.Open(image.Describe(), image.Size(), chunk)
 	if err != nil {
-		return result, err
+		return finishDisk(err)
 	}
 	wasComplete := state.Complete
 	options := vmCopyOptions{ChunkSize: chunk, Verify: request.Cutover, PointAt: request.pointAt, ChangeID: freeze.Tag}
@@ -361,10 +380,11 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 	}
 	copied, err := vmCopyTo(ctx, vmThrottleSource(ctx, image, request.Throttle), &vmOpenedSink{vmCopySink: sink, state: state, resumed: resumed}, options)
 	if err != nil {
-		return result, err
+		return finishDisk(err)
 	}
 	result.BytesRead, result.BytesWritten = copied.Progress.BytesRead, copied.Progress.BytesWritten
 	result.Changed, result.Verified = copied.Progress.Changed, copied.State.Verified
+	result.VerifySeconds = copied.VerifySeconds
 	switch {
 	case changed:
 		result.Mode = "changed"
@@ -375,7 +395,11 @@ func kvmCopyDisk(ctx context.Context, host kvmHost, request kvmMoveRequest, inde
 	default:
 		result.Mode = "full"
 	}
-	return result, nil
+	res, _ := finishDisk(nil)
+	if res.DurationSeconds == 0 && copied.DurationSeconds > 0 {
+		res.DurationSeconds = copied.DurationSeconds
+	}
+	return res, nil
 }
 
 // joinCopyPath joins a Windows or POSIX folder and a file name.

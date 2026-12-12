@@ -173,7 +173,11 @@ type vmCopyResult struct {
 	Resumed  bool           `json:"resumed"`
 	// ChangedChunks lists the chunks whose content changed in this pass
 	// (not those copied for the first time).
-	ChangedChunks []int `json:"-"`
+	ChangedChunks   []int     `json:"-"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
 }
 
 func vmCopyStatePath(target string) string { return target + ".copy.json" }
@@ -716,11 +720,26 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			report()
 		})
 	}
+	finishStarted := time.Now().UTC()
 	final, err := sink.Finish(finishCtx, state, options.Verify)
 	if err != nil {
 		return nil, err
 	}
+	finished := time.Now().UTC()
 	result.State, result.Progress = *final, progress
+	result.StartedAt, result.FinishedAt = passStarted, finished
+	if d := finished.Sub(passStarted).Seconds(); d > 0 {
+		result.DurationSeconds = d
+	}
+	if options.Verify {
+		vStart := progress.VerifyStarted
+		if vStart.IsZero() {
+			vStart = finishStarted
+		}
+		if vd := finished.Sub(vStart).Seconds(); vd > 0 {
+			result.VerifySeconds = vd
+		}
+	}
 	return result, nil
 }
 

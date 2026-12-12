@@ -270,8 +270,9 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	if request.open == nil {
 		request.open = openDiskImage
 	}
-	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover}
-	round := &vmReplicaResult{VM: request.Name, Started: time.Now().UTC()}
+	nowStart := time.Now().UTC()
+	result := &vmMoveResult{VM: request.Name, Cutover: request.Cutover, Started: nowStart}
+	round := &vmReplicaResult{VM: request.Name, Started: nowStart}
 	result.Round = round
 	state, err := host.State(ctx, request.VMID)
 	if err != nil {
@@ -300,7 +301,12 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	if request.Cutover {
 		if state.PowerState != "poweredOff" {
 			log("Shutting down " + request.Name + " through the guest (never a forced power-off).")
+			shutdownStart := time.Now().UTC()
+			result.ShutdownStarted = shutdownStart
 			power, err := host.Shutdown(ctx, request.VMID)
+			if d := time.Now().UTC().Sub(shutdownStart).Seconds(); d > 0 {
+				result.ShutdownSeconds = d
+			}
 			if err != nil {
 				return result, fmt.Errorf("the guest could not be shut down, so nothing was cut over: %w", err)
 			}
@@ -528,12 +534,25 @@ func hypervMatchDisks(current, frozen []hypervDiskRef) ([]hypervDiskRef, error) 
 func hypervCopyDisk(ctx context.Context, request hypervMoveRequest, index int, disk hypervDiskRef, tracking *hypervTracking, log func(string)) (*vmReplicaDiskResult, error) {
 	path := vmNonEmpty(disk.Reach, disk.Path)
 	label := fmt.Sprintf("Disk %d (%s)", index+1, filepath.Base(strings.ReplaceAll(disk.Path, `\`, "/")))
-	result := &vmReplicaDiskResult{Label: label, Source: disk.Path}
+	diskStart := time.Now().UTC()
+	result := &vmReplicaDiskResult{Label: label, Source: disk.Path, StartedAt: diskStart}
+	finishDisk := func(err error) (*vmReplicaDiskResult, error) {
+		diskEnd := time.Now().UTC()
+		result.FinishedAt = diskEnd
+		if d := diskEnd.Sub(diskStart).Seconds(); d > 0 {
+			result.DurationSeconds = d
+		}
+		if err != nil {
+			result.Error = err.Error()
+		}
+		return result, err
+	}
 	image, err := request.open(path)
 	if err != nil {
-		return result, fmt.Errorf("%s could not be opened: %w", path, err)
+		return finishDisk(fmt.Errorf("%s could not be opened: %w", path, err))
 	}
 	defer image.Close()
+	result.SizeBytes = image.Size()
 	source := hypervDiskSource{vmDiskImage: image, id: hypervSourceID(request.VMID, disk.Key)}
 	chunk := request.chunkSize
 	if chunk <= 0 {
@@ -543,12 +562,12 @@ func hypervCopyDisk(ctx context.Context, request hypervMoveRequest, index int, d
 	if request.NewSink != nil {
 		created, target, err := request.NewSink(index, image.Size())
 		if err != nil {
-			return result, err
+			return finishDisk(err)
 		}
 		sink, result.Target = created, target
 	} else {
 		if request.CopyFolder == "" {
-			return result, errors.New("choose a folder for the copied disks")
+			return finishDisk(errors.New("choose a folder for the copied disks"))
 		}
 		result.Target = filepath.Join(request.CopyFolder, vmReplicaFileName(request.Name, index))
 		sink = &vmLocalSink{target: result.Target, points: request.Points}
@@ -556,7 +575,7 @@ func hypervCopyDisk(ctx context.Context, request hypervMoveRequest, index int, d
 	defer sink.Close()
 	state, resumed, err := sink.Open(source.Describe(), image.Size(), chunk)
 	if err != nil {
-		return result, err
+		return finishDisk(err)
 	}
 	wasComplete := state.Complete
 	options := vmCopyOptions{ChunkSize: chunk, Verify: request.Cutover, PointAt: request.pointAt}
@@ -621,10 +640,11 @@ func hypervCopyDisk(ctx context.Context, request hypervMoveRequest, index int, d
 	}
 	copied, err := vmCopyTo(ctx, vmThrottleSource(ctx, source, request.Throttle), &vmOpenedSink{vmCopySink: sink, state: state, resumed: resumed}, options)
 	if err != nil {
-		return result, err
+		return finishDisk(err)
 	}
 	result.BytesRead, result.BytesWritten = copied.Progress.BytesRead, copied.Progress.BytesWritten
 	result.Changed, result.Verified = copied.Progress.Changed, copied.State.Verified
+	result.VerifySeconds = copied.VerifySeconds
 	switch {
 	case changed:
 		result.Mode = "changed"
@@ -635,7 +655,11 @@ func hypervCopyDisk(ctx context.Context, request hypervMoveRequest, index int, d
 	default:
 		result.Mode = "full"
 	}
-	return result, nil
+	res, _ := finishDisk(nil)
+	if res.DurationSeconds == 0 && copied.DurationSeconds > 0 {
+		res.DurationSeconds = copied.DurationSeconds
+	}
+	return res, nil
 }
 
 // vmCheckRanges refuses changed areas outside the disk or of no length, so a

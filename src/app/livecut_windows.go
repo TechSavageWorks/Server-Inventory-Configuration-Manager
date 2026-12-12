@@ -34,6 +34,21 @@ func (o *lcWindowsOps) DNS() (string, string) {
 	return o.a.jdAtCutover(o.agent, o.job, "")
 }
 
+// RecordLiveCutHistory writes the live cutover or failover phase record to the
+// console's migration history store (including synchronously before Restart).
+func (o *lcWindowsOps) RecordLiveCutHistory(ev lcHistoryEvent) {
+	if o == nil || o.a == nil {
+		return
+	}
+	if ev.Source == "" && o.plan != nil {
+		ev.Source = o.plan.Source
+	}
+	if ev.Target == "" {
+		ev.Target = o.a.computerName
+	}
+	mhRecordLiveCut(mhStoreForDir(o.a.update.appDataRoot), ev)
+}
+
 func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 	jobs, err := o.client.Jobs(ctx)
 	if err != nil {
@@ -132,7 +147,7 @@ func (o *lcWindowsOps) FinalPass() error {
 		busy := o.a.volsync.running
 		o.a.volsync.mu.Unlock()
 		if !busy {
-			o.a.vsRunPasses(o.letters(), true)
+			o.a.vsRunPassesWithTrigger(o.letters(), true, "cutover")
 			if why := vsReadyForPrepare(o.a.vsPlanCopy()); why == "" {
 				return o.verifyFiles(true)
 			} else if !strings.Contains(why, "being copied now") {
