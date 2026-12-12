@@ -146,9 +146,11 @@ func vsSample(q *vsPair, used, total int64, now time.Time) {
 
 // vsPlan is the old server and its drives, saved without a password.
 type vsPlan struct {
-	Network []liveNICPair `json:"network,omitempty"`
-	Watch   bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
-	Source  string        `json:"source"`
+	Paused         bool          `json:"paused,omitempty"`         // last confirmed pause of the bound replication job
+	JobUnavailable bool          `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
+	Network        []liveNICPair `json:"network,omitempty"`
+	Watch          bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
+	Source         string        `json:"source"`
 	// Agent and Job tie the plan to the replication job of the same server:
 	// its Cut over makes the last copy of these drives too (livecut).
 	Agent string `json:"agent,omitempty"`
@@ -1152,6 +1154,10 @@ func vsNormalizeLoadedPlan(plan *vsPlan) {
 		}
 		if p.State == "running" {
 			p.State, p.Error = "waiting", ""
+			p.SnapNow = nil
+			if plan.Paused {
+				p.Rate = 0
+			}
 			p.Note, p.Resume = vsInterruptedNote, true
 		}
 		if s := p.WatchStatus; s != nil && s.Mode == "copying" {
@@ -1740,6 +1746,7 @@ func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair,
 		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
 		if plan.Job == old.Job && plan.Agent == old.Agent {
 			plan.Network = old.Network
+			plan.Paused, plan.JobUnavailable = old.Paused, old.JobUnavailable
 		}
 		plan.Watch = old.Watch && plan.Job == old.Job && plan.Agent == old.Agent
 	}
@@ -1784,6 +1791,7 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 	}
 	if next.Job == live.Job && next.Agent == live.Agent {
 		next.Network = live.Network
+		next.Paused, next.JobUnavailable = live.Paused, live.JobUnavailable
 	}
 	next.Watch = live.Watch && next.Job == live.Job && next.Agent == live.Agent
 	return next

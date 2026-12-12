@@ -193,12 +193,8 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 		a.volsync.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithCancel(parent)
-	if a.volsync.active == nil {
-		a.volsync.active = map[string]context.CancelFunc{}
-	}
 	key := strings.ToUpper(p.Letter)
-	a.volsync.active[key], a.volsync.running = cancel, true
+	ctx, cancel := a.vsRegisterCopyLocked(parent, key, false)
 	a.volsync.mu.Unlock()
 	defer cancel()
 
@@ -206,8 +202,7 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	stopped := a.vsCuttingOver(plan) || err == context.Canceled
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
-	delete(a.volsync.active, key)
-	a.volsync.running = len(a.volsync.active) > 0
+	a.vsUnregisterCopyLocked(key)
 	q = a.vsWatchMatchLocked(plan, p)
 	if q == nil {
 		// A regular pass can become due during a quick copy. Release the
@@ -216,6 +211,9 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 			for i := range live.Pairs {
 				if live.Pairs[i].WatchStatus == &pending {
 					status.Mode, status.Detail = "pending", "The next scheduled copy will reconcile these changes."
+					if live.Paused {
+						status.Mode, status.Detail = "waiting", "Paused. The last confirmed journal position was retained."
+					}
 					live.Pairs[i].WatchStatus = &status
 					a.vsSaveLocked()
 				}
