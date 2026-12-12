@@ -26,6 +26,9 @@ const (
 	lcCutoverWait = 6 * time.Hour
 	lcPrepareWait = 2 * time.Hour
 	lcPoll        = 5 * time.Second
+	// lcServicesWait is how long a recovery may take to start the old
+	// server's services again before the cutover reports what still stops.
+	lcServicesWait = 3 * time.Minute
 )
 
 type lcWindowsOps struct {
@@ -42,6 +45,9 @@ type lcWindowsOps struct {
 	// finished step found (lcNoter).
 	progress func(string)
 	notes    map[string]string
+	// wasRunning is which services ran on the old server just before this
+	// cutover stopped them; a recovery starts only those again.
+	wasRunning map[string]bool
 }
 
 func (o *lcWindowsOps) SetProgress(fn func(string)) { o.progress = fn }
@@ -147,6 +153,19 @@ func (o *lcWindowsOps) Cutover() error {
 	}
 	startedHere := err == nil && j.Status.State != replStateCutover
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	o.wasRunning = nil
+	if startedHere && len(j.Spec.StopServices) > 0 {
+		if lister, ok := o.client.(interface {
+			CutoverServices(context.Context) ([]replServiceInfo, error)
+		}); ok {
+			if rows, lerr := lister.CutoverServices(ctx); lerr == nil {
+				o.wasRunning = map[string]bool{}
+				for name, state := range acServiceMap(rows) {
+					o.wasRunning[name] = strings.EqualFold(state, "running")
+				}
+			}
+		}
+	}
 	if startedHere {
 		if client, ok := o.client.(replLiveServiceClient); ok && len(j.Spec.StopServices) > 0 {
 			o.liveAttempt, err = client.beginLiveCutover(ctx, o.job)
@@ -230,7 +249,64 @@ func (o *lcWindowsOps) recoverFinalPass(copyErr error) error {
 	if err := client.recoverLiveCutover(ctx, o.job, attempt, at); err != nil {
 		return fmt.Errorf("%w. Could not confirm source service recovery: %v. Check the source before retrying", copyErr, err)
 	}
+	if ok, text := o.waitServicesBack(); text != "" {
+		if ok {
+			return fmt.Errorf("%w. The source job is paused. %s. Resume replication before retrying", copyErr, text)
+		}
+		return fmt.Errorf("%w. The source job is paused. %s, then resume replication before retrying", copyErr, text)
+	}
 	return fmt.Errorf("%w. The source job is paused. Service recovery requested. Verify the source services and resume replication before retrying", copyErr)
+}
+
+// waitServicesBack reads the old server's services until every service the
+// cutover stopped runs again, for up to lcServicesWait, and says what it
+// found; "" when the agent cannot list services.
+func (o *lcWindowsOps) waitServicesBack() (bool, string) {
+	lister, ok := o.client.(interface {
+		CutoverServices(context.Context) ([]replServiceInfo, error)
+	})
+	if !ok {
+		return false, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	j, err := o.status(ctx)
+	cancel()
+	if err != nil || len(j.Spec.StopServices) == 0 {
+		return false, ""
+	}
+	names := j.Spec.StopServices
+	if o.wasRunning != nil {
+		// Only what ran before the cutover is started again.
+		names = nil
+		for _, n := range j.Spec.StopServices {
+			if o.wasRunning[strings.ToLower(n)] {
+				names = append(names, n)
+			}
+		}
+		if len(names) == 0 {
+			return true, "None of the services the cutover stops was running before it"
+		}
+	}
+	deadline := time.Now().Add(lcServicesWait)
+	text, done := "", false
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		rows, err := lister.CutoverServices(ctx)
+		cancel()
+		if err == nil {
+			done, text = lcServiceSummary(acServiceMap(rows), names)
+			if o.progress != nil {
+				o.progress(text)
+			}
+			if done {
+				return true, text
+			}
+		}
+		if time.Now().After(deadline) {
+			return done, text
+		}
+		time.Sleep(lcPoll)
+	}
 }
 
 func (o *lcWindowsOps) copyFinalDrives() error {

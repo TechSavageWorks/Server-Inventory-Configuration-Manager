@@ -420,7 +420,7 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 		a.bhFinish(nil, err.Error())
 		return
 	}
-	input := map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy())}
+	input := map[string]any{"files": files, "letters": vsDriveLetters(a.vsPlanCopy()), "agentJob": copy.Job}
 	if check, checkErr := a.bhScript("Check", image, "", list, nil); checkErr == nil && bhWantsVirtIODownload(check.Facts) {
 		iso, downloadErr := a.virtioWinISO(context.Background(), a.bhLine)
 		if downloadErr != nil {

@@ -638,3 +638,29 @@ func mhCombineCutoverPhase(phaseID string, a lcStep, hasA bool, b lcStep, hasB b
 		Detail:          detail,
 	}
 }
+
+// lcServiceSummary says, for the services a cutover stopped, which run again
+// on the old server after a recovery (gap 1 of the cutover rehearsal), so the
+// person never has to look for themselves.
+func lcServiceSummary(states map[string]string, names []string) (bool, string) {
+	var running, stopped []string
+	for _, n := range names {
+		state := states[strings.ToLower(n)]
+		if strings.EqualFold(state, "running") {
+			running = append(running, n)
+		} else {
+			if state == "" {
+				state = "not found"
+			}
+			stopped = append(stopped, n+" ("+strings.ToLower(state)+")")
+		}
+	}
+	if len(stopped) == 0 {
+		return true, "Checked on the old server: " + strings.Join(running, ", ") + " running again"
+	}
+	text := "Checked on the old server: still not running: " + strings.Join(stopped, ", ") + ". Start them there"
+	if len(running) > 0 {
+		text += "; running again: " + strings.Join(running, ", ")
+	}
+	return false, text
+}

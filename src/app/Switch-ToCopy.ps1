@@ -614,6 +614,20 @@ function Invoke-NewVolume {
     return [ordered]@{ ok = $true; path = $path }
 }
 
+# Tells the old server's agent in the copy that its job was cut over to this
+# computer (AGENTS.md rule 258). Without it the agent starts in the moved
+# server, finds its job saved in the middle of the cutover and replicates
+# again, and the console offers Cut over for a server that is already moved.
+# Only the agent's own folder in the copy is touched, and only when present.
+function Set-MovedServerMark([string]$Root, [string]$Job) {
+    if (-not $Job -or $Job -notmatch '^[A-Za-z0-9._-]{1,128}$') { return }
+    $agent = Join-Path $Root 'ProgramData\Server Inventory and Migration Manager Agent'
+    if (-not (Test-Path -LiteralPath $agent -PathType Container)) { return }
+    $text = '{"jobs":["' + $Job + '"],"at":"' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + '"}'
+    [IO.File]::WriteAllText((Join-Path $agent 'moved-server.json'), $text, (New-Object Text.UTF8Encoding($false)))
+    Write-Log 'Marked the old server''s replication job as cut over inside the copy, so its agent does not replicate again.'
+}
+
 function Invoke-Prepare {
     $result = [ordered]@{ ok = $false; facts = $null; drivers = 0; guestDrivers = @(); bootDrivers = @(); letters = @(); entry = ''; error = ''; step = 'check' }
     $facts = Get-CheckFacts
@@ -712,6 +726,7 @@ function Invoke-Prepare {
             }
         }
         Add-StartupScript $root $files $attach $dataDisks
+        Set-MovedServerMark $root ([string]$in.agentJob)
     } finally {
         foreach ($p in $paths) { try { Remove-PartitionAccessPath -DiskNumber $p[0] -PartitionNumber $p[1] -AccessPath ($p[2] + '\') } catch { }; Remove-Item -LiteralPath $p[2] -Force -ErrorAction SilentlyContinue }
         if ($mounted) { Dismount-DiskImage -ImagePath $ImagePath -ErrorAction SilentlyContinue }
@@ -924,6 +939,7 @@ function Invoke-PrepareFiles {
         $result.step = 'stage'
         Write-Log 'Writing the one-time fix-up into the moved server.'
         Add-StartupScript $root $files
+        Set-MovedServerMark $root ([string]$in.agentJob)
         $result.step = 'recovery'
         Write-Log 'Making the one-time swap from this computer''s Windows Recovery image.'
         $rec = Find-RecoveryImage $WorkPath

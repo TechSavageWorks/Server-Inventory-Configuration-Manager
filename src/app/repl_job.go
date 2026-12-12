@@ -688,8 +688,23 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
+		moved, movedAt := replMovedServerJobs(dir)
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
+			if moved[item.Spec.ID] && job.status.State != replStateCutDone {
+				// This agent runs in the moved server: the live target
+				// cutover copied it in the middle of its cutover and marked
+				// the job (rule 258). It is cut over; never replicate again
+				// or restart the services, which run here already.
+				job.status.State = replStateCutDone
+				if job.status.CutoverAt.IsZero() {
+					job.status.CutoverAt = movedAt
+				}
+				job.status.CutoverAttempt, job.status.Phase, job.status.NextRun = 0, "", time.Time{}
+				job.status.LastError = ""
+				job.status.Message = "Cut over: this computer is the moved server. Replication of the old server has ended."
+				job.recovery = nil
+			}
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
 				// The agent stopped during a round: run it again.
 				if job.status.State == replStateCutover && len(job.spec.StopServices) > 0 {
@@ -813,6 +828,31 @@ func (a *replAgent) clearAlertsLocked(job *replJob, kind string) {
 			a.logLocked(job, "Cleared: %s", a.alerts[i].Text)
 		}
 	}
+}
+
+// replMovedServerJobs reads moved-server.json, which a live target
+// cutover's Prepare writes into the copy's agent folder (rule 258): the jobs
+// that were cut over to the computer this agent now runs in.
+func replMovedServerJobs(dir string) (map[string]bool, time.Time) {
+	raw, err := os.ReadFile(filepath.Join(dir, "moved-server.json"))
+	if err != nil {
+		return nil, time.Time{}
+	}
+	var mark struct {
+		Jobs []string  `json:"jobs"`
+		At   time.Time `json:"at"`
+	}
+	if json.Unmarshal(raw, &mark) != nil {
+		return nil, time.Time{}
+	}
+	out := map[string]bool{}
+	for _, id := range mark.Jobs {
+		out[id] = true
+	}
+	if mark.At.IsZero() {
+		mark.At = time.Now().UTC()
+	}
+	return out, mark.At
 }
 
 func replNewID() string {
