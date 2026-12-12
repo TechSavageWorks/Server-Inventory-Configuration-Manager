@@ -45,6 +45,7 @@ const (
 	replDefaultRPO      = 15
 	replTickInterval    = 5 * time.Second
 	replFailuresToAlert = 3
+	replMaxRecentRounds = 50
 )
 
 // replShutdownDelay is how long a shutdown waits after it is asked for (a
@@ -288,8 +289,48 @@ type replDiskStatus struct {
 	// ResumedAt is where this round resumed an interrupted full pass (rule
 	// 213), and DiskSize the source disk's size, so the bar shows the
 	// whole disk's progress after an update or a save, never 0%.
-	ResumedAt int64 `json:"resumedAt,omitempty"`
-	DiskSize  int64 `json:"diskSize,omitempty"`
+	ResumedAt       int64     `json:"resumedAt,omitempty"`
+	DiskSize        int64     `json:"diskSize,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
+}
+
+// replRoundDiskRecord captures one disk's outcome and timings for a finished round.
+type replRoundDiskRecord struct {
+	Source          string    `json:"source"`
+	Target          string    `json:"target"`
+	Size            int64     `json:"size,omitempty"`
+	Read            int64     `json:"read,omitempty"`
+	Sent            int64     `json:"sent,omitempty"`
+	Changed         int       `json:"changed,omitempty"`
+	Verified        bool      `json:"verified,omitempty"`
+	StartedAt       time.Time `json:"startedAt,omitempty"`
+	FinishedAt      time.Time `json:"finishedAt,omitempty"`
+	DurationSeconds float64   `json:"durationSeconds,omitempty"`
+	VerifySeconds   float64   `json:"verifySeconds,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+// replRoundRecord is one completed or failed replication round retained on the
+// agent (bounded to replMaxRecentRounds) for console history ingestion.
+type replRoundRecord struct {
+	Seq                 int                   `json:"seq"`
+	Round               int                   `json:"round,omitempty"`
+	Kind                string                `json:"kind"`   // initial, sync, cutover
+	Status              string                `json:"status"` // ok, warning, failed, canceled
+	StartedAt           time.Time             `json:"startedAt"`
+	FinishedAt          time.Time             `json:"finishedAt"`
+	DurationSeconds     float64               `json:"durationSeconds"`
+	RecoveryPoint       time.Time             `json:"recoveryPoint,omitempty"`
+	Read                int64                 `json:"read,omitempty"`
+	Sent                int64                 `json:"sent,omitempty"`
+	Final               bool                  `json:"final,omitempty"`
+	CutoverAttempt      int                   `json:"cutoverAttempt,omitempty"`
+	StopServicesSeconds float64               `json:"stopServicesSeconds,omitempty"`
+	Error               string                `json:"error,omitempty"`
+	Disks               []replRoundDiskRecord `json:"disks,omitempty"`
 }
 
 type replJobStatus struct {
@@ -336,7 +377,9 @@ type replJobStatus struct {
 	// LogFolder is where the agent keeps this job's log on its computer.
 	LogFolder string `json:"logFolder,omitempty"`
 	// Also is how each other target is doing (repl_fanout.go).
-	Also []replTargetStatus `json:"also,omitempty"`
+	Also         []replTargetStatus `json:"also,omitempty"`
+	RoundSeq     int                `json:"roundSeq,omitempty"`
+	RecentRounds []replRoundRecord  `json:"recentRounds,omitempty"`
 }
 
 type replAlert struct {
@@ -881,6 +924,16 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 	view.Spec.StopServices = append([]string(nil), spec.StopServices...)
 	view.Spec.Disks = append([]replDiskMap(nil), spec.Disks...)
 	view.Status.Disks = append([]replDiskStatus(nil), job.status.Disks...)
+	if len(job.status.RecentRounds) > 0 {
+		rounds := make([]replRoundRecord, len(job.status.RecentRounds))
+		for i, rr := range job.status.RecentRounds {
+			if len(rr.Disks) > 0 {
+				rr.Disks = append([]replRoundDiskRecord(nil), rr.Disks...)
+			}
+			rounds[i] = rr
+		}
+		view.Status.RecentRounds = rounds
+	}
 	if !job.status.RecoveryPoint.IsZero() {
 		view.RPOSecond = int64(now.Sub(job.status.RecoveryPoint) / time.Second)
 	}
@@ -1489,6 +1542,28 @@ func (a *replAgent) startLocked(job *replJob, cutover bool) {
 				job.status.State = replStateError
 				job.status.NextRun = a.now().Add(5 * time.Minute).UTC()
 				job.status.Message = "The agent hit an internal error; it tries again at " + job.status.NextRun.Format("15:04") + " UTC."
+				endAt := a.now().UTC()
+				startAt := job.status.LastStart.UTC()
+				if startAt.IsZero() {
+					startAt = endAt
+				}
+				dur := endAt.Sub(startAt).Seconds()
+				if dur < 0 {
+					dur = 0
+				}
+				recKind := "sync"
+				if cutover {
+					recKind = "cutover"
+				}
+				a.appendRecentRoundLocked(job, replRoundRecord{
+					Kind:            recKind,
+					Status:          "failed",
+					StartedAt:       startAt,
+					FinishedAt:      endAt,
+					DurationSeconds: dur,
+					Final:           cutover,
+					Error:           err.Error(),
+				})
 				a.applyPendingLocked(job)
 				a.saveLocked()
 				a.mu.Unlock()
@@ -1500,6 +1575,16 @@ func (a *replAgent) startLocked(job *replJob, cutover bool) {
 			a.runRound(ctx, job, spec, rescan, false)
 		}
 	}()
+}
+
+// appendRecentRoundLocked records a finished or failed round on job. Caller holds a.mu.
+func (a *replAgent) appendRecentRoundLocked(job *replJob, rec replRoundRecord) {
+	job.status.RoundSeq++
+	rec.Seq = job.status.RoundSeq
+	job.status.RecentRounds = append(job.status.RecentRounds, rec)
+	if len(job.status.RecentRounds) > replMaxRecentRounds {
+		job.status.RecentRounds = append([]replRoundRecord(nil), job.status.RecentRounds[len(job.status.RecentRounds)-replMaxRecentRounds:]...)
+	}
 }
 
 func (a *replAgent) jobLog(job *replJob) func(string) {
@@ -1648,6 +1733,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		for index := range job.status.Disks {
 			d := &job.status.Disks[index]
 			d.Done, d.Read, d.Sent, d.Changed, d.Error = 0, 0, 0, 0, ""
+			d.StartedAt, d.FinishedAt, d.DurationSeconds, d.VerifySeconds = time.Time{}, time.Time{}, 0, 0
 			if reason, gone := absent[d.Source]; gone {
 				d.Error = reason
 			}
@@ -1665,12 +1751,34 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			if _, gone := absent[disk.Source]; gone {
 				continue
 			}
+			diskStart := a.now().UTC()
 			source := opened.Sources[disk.Source]
 			if source == nil {
-				return fmt.Errorf("disk %s was not opened", disk.Source)
+				diskEnd := a.now().UTC()
+				openErr := fmt.Errorf("disk %s was not opened", disk.Source)
+				a.mu.Lock()
+				if live() && index < len(job.status.Disks) {
+					d := &job.status.Disks[index]
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, openErr.Error()
+					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
+						d.DurationSeconds = dd
+					}
+				}
+				a.mu.Unlock()
+				return openErr
 			}
 			sink, err := a.newSink(roundCtx, spec.Receiver, disk.Target)
 			if err != nil {
+				diskEnd := a.now().UTC()
+				a.mu.Lock()
+				if live() && index < len(job.status.Disks) {
+					d := &job.status.Disks[index]
+					d.StartedAt, d.FinishedAt, d.Error = diskStart, diskEnd, err.Error()
+					if dd := diskEnd.Sub(diskStart).Seconds(); dd > 0 {
+						d.DurationSeconds = dd
+					}
+				}
+				a.mu.Unlock()
 				return fmt.Errorf("disk %s: %w", disk.Source, err)
 			}
 			sink.Configure(spec.Compress, job.throttle, rescan)
@@ -1698,6 +1806,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			a.mu.Lock()
 			if live() && index < len(job.status.Disks) {
 				d := &job.status.Disks[index]
+				d.StartedAt = diskStart
 				d.ResumedAt, d.DiskSize = 0, source.Size()
 				if !rescan && !final && opened.Resumed != nil {
 					d.ResumedAt = opened.Resumed[disk.Source]
@@ -1720,6 +1829,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				options.Work = opened.Used[disk.Source]
 			}
 			result, err := vmCopyTo(roundCtx, source, sink, options)
+			diskEnd := a.now().UTC()
 			if remote, ok := sink.(*vmRemoteSink); ok && spec.Receiver.Then != nil && remote.ForwardIgnored {
 				log("The receiver did not take the request to pass its copies on (its version is older); update it to pass copies on.")
 			}
@@ -1730,6 +1840,15 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				if remote, ok := sink.(*vmRemoteSink); ok {
 					d.Forward = remote.ForwardStatus
 				}
+				d.StartedAt, d.FinishedAt = diskStart, diskEnd
+				diskDur := diskEnd.Sub(diskStart).Seconds()
+				if diskDur < 0 {
+					diskDur = 0
+				}
+				if diskDur == 0 && result != nil && result.DurationSeconds > 0 {
+					diskDur = result.DurationSeconds
+				}
+				d.DurationSeconds = diskDur
 				d.Error = ""
 				if err != nil {
 					d.Error = err.Error()
@@ -1737,6 +1856,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
 					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead, result.Progress.BytesSent, result.Progress.Changed
 					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
+					d.VerifySeconds = result.VerifySeconds
 				}
 			}
 			a.mu.Unlock()
@@ -1787,7 +1907,46 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	job.status.LastProgress, job.status.Phase = time.Time{}, ""
 	job.running, job.cancel = false, nil
 	job.status.LastEnd = a.now().UTC()
-	job.status.LastDuration = a.now().Sub(started).Seconds()
+	roundDur := a.now().Sub(started).Seconds()
+	if roundDur < 0 {
+		roundDur = 0
+	}
+	job.status.LastDuration = roundDur
+	wasFirst := job.status.InitialCopyAt.IsZero()
+	recKind := "sync"
+	if final {
+		recKind = "cutover"
+	} else if wasFirst {
+		recKind = "initial"
+	}
+	var diskSnaps []replRoundDiskRecord
+	anyDiskActivity := false
+	for _, d := range job.status.Disks {
+		if d.StartedAt.IsZero() && d.Error == "" && d.Read == 0 && d.Sent == 0 && err != nil {
+			continue
+		}
+		if !d.StartedAt.IsZero() || d.Read > 0 || d.Sent > 0 {
+			anyDiskActivity = true
+		}
+		sz := d.Size
+		if sz == 0 {
+			sz = d.DiskSize
+		}
+		diskSnaps = append(diskSnaps, replRoundDiskRecord{
+			Source:          d.Source,
+			Target:          d.Target,
+			Size:            sz,
+			Read:            d.Read,
+			Sent:            d.Sent,
+			Changed:         d.Changed,
+			Verified:        d.Verified,
+			StartedAt:       d.StartedAt,
+			FinishedAt:      d.FinishedAt,
+			DurationSeconds: d.DurationSeconds,
+			VerifySeconds:   d.VerifySeconds,
+			Error:           d.Error,
+		})
+	}
 	interval := time.Duration(spec.IntervalMinutes) * time.Minute
 	if interval <= 0 {
 		interval = time.Minute
@@ -1827,6 +1986,23 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				job.status.Message += fmt.Sprintf(" Left out: %d disk%s no longer attached or changed; see the disks below.", len(leftOut), map[bool]string{true: "", false: "s"}[len(leftOut) == 1])
 			}
 		}
+		statusWord := "ok"
+		if len(leftOut) > 0 {
+			statusWord = "warning"
+		}
+		a.appendRecentRoundLocked(job, replRoundRecord{
+			Round:           job.status.Rounds,
+			Kind:            recKind,
+			Status:          statusWord,
+			StartedAt:       started.UTC(),
+			FinishedAt:      job.status.LastEnd,
+			DurationSeconds: roundDur,
+			RecoveryPoint:   job.status.RecoveryPoint,
+			Read:            job.status.LastRead,
+			Sent:            job.status.LastSent,
+			Final:           final,
+			Disks:           diskSnaps,
+		})
 		a.logLocked(job, "Round %d finished in %s; recovery point %s UTC.", job.status.Rounds, replAge(a.now().Sub(started)), job.status.RecoveryPoint.Format("2006-01-02 15:04:05"))
 	case errors.Is(err, errVMReceiverHeld) && !final:
 		// A VM was started from the copy on the target (a test failover):
@@ -1865,6 +2041,17 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		if job.status.State == replStateSyncing {
 			job.status.State, job.status.Message = replStateIdle, "The round was stopped."
 		}
+		if final || anyDiskActivity {
+			a.appendRecentRoundLocked(job, replRoundRecord{
+				Kind:            recKind,
+				Status:          "canceled",
+				StartedAt:       started.UTC(),
+				FinishedAt:      job.status.LastEnd,
+				DurationSeconds: roundDur,
+				Final:           final,
+				Disks:           diskSnaps,
+			})
+		}
 		a.logLocked(job, "The round was stopped; the next one resumes where it stopped.")
 	default:
 		job.status.Failures++
@@ -1897,6 +2084,16 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				job.status.Message = fmt.Sprintf("The round failed; it tries again at %s UTC.", job.status.NextRun.Format("15:04"))
 			}
 		}
+		a.appendRecentRoundLocked(job, replRoundRecord{
+			Kind:            recKind,
+			Status:          "failed",
+			StartedAt:       started.UTC(),
+			FinishedAt:      job.status.LastEnd,
+			DurationSeconds: roundDur,
+			Final:           final,
+			Error:           err.Error(),
+			Disks:           diskSnaps,
+		})
 		a.logLocked(job, "The round failed: %s", err.Error())
 		if job.status.Failures >= replFailuresToAlert {
 			a.alertLocked(job, "error", "failing", fmt.Sprintf("%s has failed %d rounds in a row: %s", spec.Name, job.status.Failures, err.Error()))
@@ -2000,11 +2197,36 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		a.saveLocked()
 		a.mu.Unlock()
 	}
+	var stopDur float64
 	if len(spec.StopServices) > 0 {
 		log("Stopping " + strings.Join(spec.StopServices, ", ") + ".")
+		stopStart := a.now().UTC()
 		if err := a.platform.StopServices(spec.StopServices, log); err != nil {
-			fail("the services could not be stopped: " + err.Error())
+			stopEnd := a.now().UTC()
+			stopDur = stopEnd.Sub(stopStart).Seconds()
+			if stopDur < 0 {
+				stopDur = 0
+			}
+			stopMsg := "the services could not be stopped: " + err.Error()
+			a.mu.Lock()
+			a.appendRecentRoundLocked(job, replRoundRecord{
+				Kind:                "cutover",
+				Status:              "failed",
+				StartedAt:           stopStart,
+				FinishedAt:          stopEnd,
+				DurationSeconds:     stopDur,
+				Final:               true,
+				CutoverAttempt:      1,
+				StopServicesSeconds: stopDur,
+				Error:               stopMsg,
+			})
+			a.mu.Unlock()
+			fail(stopMsg)
 			return
+		}
+		stopDur = a.now().UTC().Sub(stopStart).Seconds()
+		if stopDur < 0 {
+			stopDur = 0
 		}
 	}
 	for attempt := 1; ; attempt++ {
@@ -2016,7 +2238,17 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		job.running = true
 		a.mu.Unlock()
-		if a.runRound(ctx, job, spec, rescan, true) {
+		ok := a.runRound(ctx, job, spec, rescan, true)
+		a.mu.Lock()
+		if n := len(job.status.RecentRounds); n > 0 && job.status.RecentRounds[n-1].Final {
+			job.status.RecentRounds[n-1].CutoverAttempt = attempt
+			if (attempt == 1 || ok) && stopDur > 0 {
+				job.status.RecentRounds[n-1].StopServicesSeconds = stopDur
+			}
+			a.saveLocked()
+		}
+		a.mu.Unlock()
+		if ok {
 			break
 		}
 		a.mu.Lock()

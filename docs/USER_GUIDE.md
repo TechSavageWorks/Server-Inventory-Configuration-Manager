@@ -17,6 +17,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Convert virtual disks](#convert-virtual-disks)
 - [Replicate whole servers](#replicate-whole-servers-1)
 - [All jobs and servers](#all-jobs-and-servers)
+- [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -90,7 +91,7 @@ Try it in a browser, no install: the **[live demo](https://migrationmanager.tech
 ### Migration and replication
 
 <table>
-  <tr><td colspan="2"><b>New migration: pick the VMs, then where, how and when, on one set of screens, and start it</b><br><img src="images/new-migration.png" alt="New migration, first screen, with VMs ticked from a vCenter inventory" width="880"></td></tr>
+  <tr><td colspan="2"><b>Start a replication job or select the workloads for a migration plan</b><br><img src="images/new-migration.png" alt="New migration with server, folder, restore and migration plan choices" width="880"></td></tr>
   <tr><td colspan="2"><b>Migration plans: plans picked from one dropdown with a search (All plans shows every VM of every plan in one list) with New plan in a fixed place, running work stacked in each row as its step, a thin bar, the percentage and time left, the summary and plan actions pinned above the VM list and one line per VM with its status track, the selected VM's details in a pane below the list and the cutover controls for selected VMs pinned at the bottom</b><br><img src="images/migration-plans.png" alt="A migration plan in a compact tab, with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls" width="880"></td></tr>
   <tr><td colspan="2"><b>VM console: open any source, test or migrated VM in the app, with special keys, paste as typing, copy out and file transfer</b><br><img src="images/vm-console.png" alt="VM console window for a VMware VM with the toolbar and the What works here panel" width="880"></td></tr>
   <tr><td colspan="2"><b>Protect production: free space kept on every datastore while snapshots grow, copies at once and bandwidth capped</b><br><img src="images/protect-production.png" alt="Help, Settings, Protect production while copying, with free space, stop level, copy limits and bandwidth" width="880"></td></tr>
@@ -134,7 +135,9 @@ Try it in a browser, no install: the **[live demo](https://migrationmanager.tech
 ### Replicate whole servers
 
 <table>
-  <tr><td width="50%"><b>Pair locally configured agents and see every alert in one place</b><br><img src="images/replication.png" alt="Replicate servers with local agent setup, pairing and alerts" width="440"></td><td width="50%"><b>Each server's jobs with their recovery point, rounds and status</b><br><img src="images/replication-jobs.png" alt="Replication jobs with recovery point and status" width="440"></td></tr>
+  <tr><td colspan="2"><b>Review capacity, the receiver and any checks that need attention</b><br><img src="images/job-checks.png" alt="Windows job checks with four passes and two settings to review" width="880"></td></tr>
+  <tr><td colspan="2"><b>Map drives, choose a copy interval and pair network adapters</b><br><img src="images/replication.png" alt="Copy small NTFS changes between passes and map the production and backup adapters separately" width="880"></td></tr>
+  <tr><td colspan="2"><b>Review the progress and recovery point of each job</b><br><img src="images/replication-jobs.png" alt="Replication jobs with drive progress, recovery points and tasks" width="880"></td></tr>
 </table>
 
 ### Convert disks
@@ -503,6 +506,8 @@ An image or VM name already used on the destination stops the send before anythi
 
 ### Move to a running Windows server
 
+To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), select **APP03** as the source and **APP03-NEW** as the target. Both are fictional. After reading the drives, choose **15 minutes** under **Copy again every**. In **Network adapters at cutover**, match **Production** to **Ethernet 2** and **Backup** to **Ethernet**. The example puts the target adapters in reverse order so you can check the subnets before saving.
+
 1. In **New migration**, choose **Full Windows server**. Select a paired Windows source and the running target, then choose **Configure job**. Use **Files and folders** for selected folders and shares or **Start from a restored copy** to use an existing eligible restore.
 2. Choose the disks and their destinations. Expand **Job checks**. Select **Review** beside a problem to reach that setting. Correct errors and select **Recheck**. A warning needs review. A check marked **Not checked** still needs confirmation. **Save checklist** exports all results, including hidden passes, to a text file. The list describes the configuration at that moment. Check it again after changing the servers.
 3. For a file copy, read the drives and review the volume assignments. Under **Network adapters at cutover**, leave automatic matching on or select **Read adapters** and pair each active static IPv4 adapter with a different connected target adapter. Verify the addresses, gateways and DNS servers. **Save adapter choices** saves the pairs on the target. **Use automatic matching** removes the choices. Manual mapping requires updated services at both ends. The target checks the reviewed settings again before stopping services. If they have changed, refresh and review the pairs again.
@@ -582,6 +587,26 @@ Tick servers (or use **Select** for everything shown, every server in sync, ever
 - **Set wave** groups servers; **Cut over** runs now or at a set time, one wave after another with the gap you choose (confirm when asked), and **Cancel scheduled cutover** clears it.
 
 Actions run one server after another through each method's own rules (the same checks, shutdowns and verified final rounds), and one server failing never stops the others; the results list says what happened to each, and **Stop** ends the action before the next server. Migration plan actions and test failovers from replication copies need this program on the Hyper-V host that holds them.
+
+## Migration history and cutover time estimates
+
+Open **Migration history** from the switcher bar at the top of **Plans**, through **History…** in the **Tasks** panel of any selected job or server in **Replicate servers**, **All jobs**, or **Migration plans**, or from the command palette (**Ctrl+K → Migration history**). Selecting a single drive inside **Replicate servers** also shows that drive's recent run history in the **Drive Inspector** drawer.
+
+For every migration across live-target file copies, block replication agents, VMware/Hyper-V plans, file share moves, folder replication, and VM moves, migration history records:
+
+- **Total migration time:** active interval-unioned sync time, cumulative per-drive durations, and wall-clock span from first sync to completion or last run.
+- **Time per drive:** initial seed duration, last pass duration, median delta duration, total drive sync time, excluded Volume Shadow Copy size on the source, and per-drive sync counts.
+- **Sync dates and times:** exact start and end timestamps for each initial, incremental delta, and cutover pass, shown in your computer's local time in **12-hour** or **24-hour** format (**Help → Settings → Show times as**).
+- **Recorded errors:** plain-language explanations with error codes (such as open-file error `32`, access-denied error `5`, shadow-copy errors, network disconnects, disk-full errors, and cutover failures), affected file counts, and redacted sample paths.
+
+Records live in `History\migration-history.json` under `%LOCALAPPDATA%\Server Inventory Configuration Manager\` and automatically backfill from existing logs and job stores on first open without touching source state files.
+
+Every **Cut over…** dialog, dry run, **Replicate servers** **Cutover** summary card tooltip, and **Migration history** detail view also estimates best-guess **Cutover time** broken out into four phases—with live updates when toggling shutdown or restart options:
+
+1. **Final copy from source:** expected duration of the final delta pass (critical path for parallel multi-drive copies, sequential sum for multi-disk block jobs, open-file shadow copy overhead, and scan overhead).
+2. **Turn off source:** estimated graceful shutdown time for services and source machine, or marked skipped when shutdown is turned off.
+3. **Final copy to destination:** destination preparation, driver/recovery configuration, share ACL verification, or second-hop relay forwarding without double-counting Phase 1 bytes.
+4. **Reboot into production on destination:** Windows Recovery swap and production boot duration on the target server or VM, or skipped when automatic start is turned off.
 
 ## Roll back a cutover
 

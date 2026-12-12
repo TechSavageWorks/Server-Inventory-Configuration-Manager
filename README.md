@@ -80,7 +80,18 @@ Server Inventory and Migration Manager is for administrators who document Window
 <details>
 <summary>New migration with server, folder, restored copy and VM options</summary>
 
-<img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+<img src="docs/images/new-migration.png" width="900" alt="New migration with three replication choices and two virtual machines selected">
+
+</details>
+
+<details>
+<summary>Windows migration checks and cutover settings</summary>
+
+Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the fictional servers **APP03** and **APP03-NEW**. In **New migration**, select **Full Windows server** and choose those two servers. Select **Configure job**, then read the drives.
+
+<img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
+
+<img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
 
 </details>
 

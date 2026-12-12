@@ -123,8 +123,9 @@ on('/api/plans/dryrun',function(q){var d=q.data||{},rate=104857600,conc=Math.max
  (d.vmIds||[]).forEach(function(id){var m=invVM(id);if(!m.name){return;}var used=m.usedBytes||GB(40),off=(d.methods||{})[id]==='offline',secs=Math.round(used/rate),change=Math.round(used*0.03),cut=off?secs+480:Math.round(change*(d.syncMinutes||60)/1440/rate)+Math.round(used/(300*1048576))+480;
    if(!off){lanes.sort(function(a,b){return a-b;});lanes[0]+=secs;seed+=used;day+=change;}longest=Math.max(longest,cut);need+=Math.round(used*1.05)+GB(1);
    vms.push({id:id,name:m.name,method:off?'offline':'',usedBytes:used,changePerDay:change,changeMeasured:false,seedSeconds:off?0:secs,syncBytes:off?0:Math.round(change*(d.syncMinutes||60)/1440),syncSeconds:off?0:Math.max(1,Math.round(change*(d.syncMinutes||60)/1440/rate)),cutoverSeconds:cut,copyNeed:Math.round(used*1.05)+GB(1)});});
- var free=GB(2048);
- return ok({dryRun:{vms:vms,rate:rate,rateMeasured:false,rateFrom:0,limitMbps:0,concurrency:conc,seedBytes:seed,seedSeconds:Math.max.apply(null,lanes),syncBytesPerDay:day,syncMbps:day*8/86400/1e6,longestCutover:longest,copyFolder:d.copyRoot||'D:\\Hyper-V\\Disks',copyNeed:need,copyFree:free,copyOk:need<=free,datastores:[],assumptions:['No earlier copies to measure: 100 MB/s per copy assumed.','Each VM changes about 3% of its used data a day.','A cutover takes 2 minutes to shut down, a verify of the copy at 300 MB/s, 1 minute to create the VM and 5 minutes of fix-up.'],warnings:[]}});});
+ var free=GB(2048),p1=Math.max(60,Math.round(longest*0.35)),p2=120,p3=Math.max(120,longest-p1-p2-60),p4=60,ct=p1+p2+p3+p4;
+ var pCe={topology:'vmplan-direct',confidence:'baseline',measuredFrom:0,totalSeconds:ct,minSeconds:Math.round(ct*0.6),maxSeconds:Math.round(ct*1.65),warnings:[],assumptions:['Demo dry-run cutover breakdown across the selected VMs.'],phases:[{id:'final_copy_source',title:'Final copy from source',seconds:p1,minSeconds:Math.round(p1*0.6),maxSeconds:Math.round(p1*1.7),applicable:true,source:'derived',basis:'Copies final VM changes from source.'},{id:'turn_off_source',title:'Turn off source',seconds:p2,minSeconds:60,maxSeconds:180,applicable:true,source:'default',basis:'Cleanly shuts down source guest VMs in wave order.'},{id:'final_copy_destination',title:'Final copy to destination',seconds:p3,minSeconds:Math.round(p3*0.65),maxSeconds:Math.round(p3*1.5),applicable:true,source:'default',basis:'Verifies copies, creates Hyper-V VMs, and runs guest fix-ups.'},{id:'reboot_destination',title:'Reboot into production on destination',seconds:p4,minSeconds:45,maxSeconds:120,applicable:true,source:'default',basis:'Starts the created Hyper-V VMs in wave order.'}]};
+ return ok({dryRun:{vms:vms,rate:rate,rateMeasured:false,rateFrom:0,limitMbps:0,concurrency:conc,seedBytes:seed,seedSeconds:Math.max.apply(null,lanes),syncBytesPerDay:day,syncMbps:day*8/86400/1e6,longestCutover:longest,copyFolder:d.copyRoot||'D:\\Hyper-V\\Disks',copyNeed:need,copyFree:free,copyOk:need<=free,datastores:[],cutoverPhases:pCe.phases,cutoverEstimate:pCe,assumptions:['No earlier copies to measure: 100 MB/s per copy assumed.','Each VM changes about 3% of its used data a day.','A cutover takes 2 minutes to shut down, a verify of the copy at 300 MB/s, 1 minute to create the VM and 5 minutes of fix-up.'],warnings:[]}});});
 // Recovery points: one per finished round, as many as the setting keeps.
 function demoPoints(p,v){
  if(!v.seeded||v.state==='done'||v.method==='offline'||!v.lastEnded){return [];}
@@ -340,6 +341,11 @@ function seedRepl(){var t=now();
  var a4={id:'ag4',name:'FILE-SRV02',address:'file-srv02.example.com:44390',thumbprint:'3C11...8A',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.3.0',computer:'FILE-SRV02',platform:'Windows Server 2019 Standard',jobs:[],alerts:[{id:1,time:iso(t-8*MIN),job:'j-filesrv02',jobName:'FILE-SRV02 to HV01',level:'error',kind:'round',text:'Shadow copy timed out on C:; 303 files waiting for cutover.',cleared:true}]}};
  var j4=job('j-filesrv02','FILE-SRV02 to HV01',[]);j4.spec.stopServices=['MSSQLSERVER','LanmanServer'];j4.status.state='error';j4.status.rounds=14;j4.status.recoveryPoint=iso(t-8*MIN);j4.status.initialCopyAt=iso(t-86400000);j4.status.lastStart=iso(t-10*MIN);j4.status.lastEnd=iso(t-8*MIN);j4.status.lastDurationSeconds=161;j4.status.lastSent=GB(4.2);j4.status.totalSent=GB(812);j4.status.lastError='VSS snapshot creation failed on C: (0x800423f4); 303 files waiting for cutover.';j4.rpoSeconds=480;j4.status.message='C: shadow copy failed; D: and E: are in sync.';a4.live.jobs.push(j4);
  REPL.agents.push(a1,a2,a3,a4);
+ // A free Windows pair lets visitors configure a live move without changing an existing job.
+ REPL.agents.push({id:'ag5',name:'APP03',address:'app03.example.com:44390',os:'windows',pushed:true,
+  live:{reachable:true,checked:iso(),version:'3.5.71',computer:'APP03',platform:'Windows Server 2019 Standard',jobs:[],alerts:[]}});
+ REPL.targets.push({id:'tg-app03',name:'APP03-NEW',address:'192.0.2.64:44380',thumbprint:'AB'.repeat(32),pushed:true,
+  live:{reachable:true,checked:iso(),info:{ok:true,computer:'APP03-NEW',os:'Windows Server 2025 Standard',version:'3.5.71',isHyperV:false,capabilities:['volsync','boothere','livecut','permanent','netuse']}}});
  REPL.targets.push({id:'tg-hv01',name:'HV01',address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',folder:'D:\\Migration\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:'HV01',os:'Windows Server 2025 Datacenter',version:'3.5.68',isHyperV:true,runningFromVhd:false,folder:'D:\\Migration\\Received',capabilities:['volsync','boothere','livecut','permanent','failover','netuse'],failoverCount:0}}});
  VS.plan={source:'FILE-SRV02',agent:'ag4',job:'j-filesrv02',user:'EXAMPLE\\svc-mig',every:5,readAt:iso(t-86400000),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[
   {letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:120*G,totalBytes:250*G,base:118*G,dest:'C:\\Moved server\\C\\',destUsed:118*G,state:'failed',copiedBytes:116*G,lastPass:iso(t-8*MIN),failed:296,error:'296 files skipped (sharing violation error 32)',snapError:'VSS snapshot creation failed for volume \\\\?\\Volume{8b2c4e10-9a11-4f3c-8d12-1049a8e7c201}\\: Writer Microsoft SQL Server VSS Writer timed out (0x800423f4) while quiescing C:\\ProgramData\\Microsoft\\SQL.',failedFiles:['C:\\Windows\\System32\\config\\SYSTEM: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\SQL\\tempdb.mdf: The process cannot access the file because it is being used by another process. (error 32)','C:\\System Volume Information\\DFSR\\database_8B2C_4E10\\dfsr.db: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\System.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\Application.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'C:\\Windows\\System32\\config\\SYSTEM',reason:'The process cannot access the file because it is being used by another process.',code:32,size:26214400},{path:'C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd',reason:'The process cannot access the file because it is being used by another process.',code:32,size:68157440},{path:'C:\\ProgramData\\SQL\\tempdb.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:536870912}]},
@@ -468,6 +474,12 @@ on('/api/repl/reverse',function(q){var d=q.data;
 var JD={};
 on('/api/repl/jobdns',function(q){var d=q.data||{},a=q.method==='GET'?q.query.get('agent'):d.agent,j=q.method==='GET'?q.query.get('job'):d.job,k=a+'|'+j,e=JD[k]||{agent:a,job:j,settings:{auto:true},status:{}};
  if(q.method==='GET'){return ok({entry:clone(e)});}
+ if(d.action==='verify'){return ok({match:!!(e.settings.enabled&&e.status.state==='done'&&!e.status.undone)});}
+ if(d.action==='localServices'){
+  var agent=agentById(a),jobView=agent&&agent.live.jobs.find(function(z){return z.spec.id===j;}),services={};
+  if(jobView){(jobView.spec.stopServices||[]).forEach(function(name){services[name]=true;});}
+  return ok({services:services});
+ }
  if(d.action==='save'){if(d.plan){e.plan=clone(d.plan);}else if(e.plan&&d.settings.enabled){e.plan.network='change';e.plan.address=d.settings.newAddress;}var s=d.settings||{};e.settings={enabled:!!s.enabled,server:s.server,hostName:(s.hostName||'').toLowerCase(),zone:(s.zone||'').toLowerCase(),newAddress:String(s.newAddress||'').replace(/\s+255\.255\.255\.0$/,'/24'),oldAddress:s.oldAddress||'',auto:!!s.auto,approved:''};e.status.preview=null;JD[k]=e;return ok({entry:clone(e)});}
  if(d.action==='preview'){var s2=e.settings,n=s2.hostName.split('.')[0],z=s2.zone||s2.hostName.split('.').slice(1).join('.'),nw=String(s2.newAddress).split('/')[0],old=s2.oldAddress||'192.0.2.15';
   e.status.preview={key:k,fqdn:n+'.'+z,old:old,new:nw,changes:[{op:'add',type:'A',zone:z,name:n,data:nw},{op:'remove',type:'A',zone:z,name:n,data:old}],notes:['No reverse zone holds '+nw+', so no PTR record is added for it.'],hash:'demo-'+nw};return ok({entry:clone(e)});}
@@ -479,7 +491,9 @@ on('/api/repl/jobdns',function(q){var d=q.data||{},a=q.method==='GET'?q.query.ge
 on('/api/repl/dryrun',function(q){var d=q.data||{},ids=d.disks||[];if(!ids.length){return J(400,{ok:false,error:'Choose the disks to replicate first.'});}
  var used=64424509440,lim=(d.throttle&&d.throttle.limitMbps)||0,rate=lim?Math.min(104857600,lim*125000/0.7):104857600;
  var vms=ids.map(function(id){return {id:id,name:'Disk '+id,usedBytes:used,changePerDay:Math.round(used*0.03),changeMeasured:false,seedSeconds:Math.round(used/rate),syncSeconds:Math.round(used*0.03*(d.intervalMinutes||5)/1440/rate),cutoverSeconds:Math.round(used/314572800)};});
- return ok({dryRun:{vms:vms,rate:rate,rateMeasured:false,rateFrom:0,limitMbps:lim,concurrency:1,seedBytes:used*ids.length,seedSeconds:Math.round(used*ids.length/rate),syncBytesPerDay:Math.round(used*ids.length*0.03),syncMbps:Math.round(used*ids.length*0.03*0.7*8/86400/1e4)/100,longestCutover:120+Math.round(used*ids.length/314572800),copyNeed:Math.round(used*ids.length*1.05)+ids.length*1073741824,copyFree:-1,copyOk:true,datastores:[],
+ var p1=d.fullReadAtCutover?Math.round(used*ids.length/rate):Math.max(45,Math.round(used*ids.length*0.03*(d.intervalMinutes||5)/1440/rate)),p2=90,p3=120+Math.round(used*ids.length/314572800),p4=d.local?0:90,tot=p1+p2+p3+p4;
+ var ce={topology:d.local?'live-vhdx':'agent-hyperv',confidence:'baseline',measuredFrom:0,totalSeconds:tot,minSeconds:Math.round(tot*0.55),maxSeconds:Math.round(tot*1.75),warnings:[],assumptions:['Demo estimate before replication rounds are measured.'],phases:[{id:'final_copy_source',title:'Final copy from source',seconds:p1,minSeconds:Math.round(p1*0.55),maxSeconds:Math.round(p1*1.8),applicable:true,source:'derived',basis:'Copies remaining changes from the ticked disks.'},{id:'turn_off_source',title:'Turn off source',seconds:p2,minSeconds:60,maxSeconds:150,applicable:true,source:'default',basis:'Stops listed services and shuts down the source server.'},{id:'final_copy_destination',title:'Final copy to destination',seconds:p3,minSeconds:Math.round(p3*0.6),maxSeconds:Math.round(p3*1.6),applicable:true,source:'default',basis:'Verifies received disks and prepares the destination VM.'},{id:'reboot_destination',title:'Reboot into production on destination',seconds:p4,minSeconds:p4?60:0,maxSeconds:p4?150:0,applicable:p4>0,source:p4>0?'default':'not_applicable',basis:p4>0?'Starts the new VM or boots into the prepared copy.':'No automatic restart requested.'}]};
+ return ok({dryRun:{vms:vms,rate:rate,rateMeasured:false,rateFrom:0,limitMbps:lim,concurrency:1,seedBytes:used*ids.length,seedSeconds:Math.round(used*ids.length/rate),syncBytesPerDay:Math.round(used*ids.length*0.03),syncMbps:Math.round(used*ids.length*0.03*0.7*8/86400/1e4)/100,longestCutover:tot,copyNeed:Math.round(used*ids.length*1.05)+ids.length*1073741824,copyFree:-1,copyOk:true,datastores:[],cutoverPhases:ce.phases,cutoverEstimate:ce,
   assumptions:['No round of another job was measured on this console yet, so the server is taken to read about 100 MB a second. The first round measures it.','The server is taken to change 3% of its used data a day; its first rounds replace that with what changed.'],warnings:[]}});});
 /* Network now: synthetic adapter use that moves a little each poll, with a short history. */
 var NU={hist:[]};
@@ -493,16 +507,51 @@ var VS={plan:null,running:false,error:''};var G=1073741824;var VS_REMOTE={};
 function vsStore(tid){if(!tid){return VS;}if(!VS_REMOTE[tid]){VS_REMOTE[tid]={plan:null,running:false,error:''};}return VS_REMOTE[tid];}
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;}if(q.query.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:80*G,totalBytes:500*G,why:'holds Windows and the copy of the server'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:600*G},{path:'Y:\\',label:'Archive',fileSystem:'NTFS',usedBytes:0,totalBytes:4096*G}];o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
- if(d.action==='read'){store.plan={source:String(d.source||'FS01').toUpperCase(),user:d.user||'',every:0,readAt:iso(),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85*G,totalBytes:2200*G,base:80*G,dest:'C:\\Moved server\\C\\',state:'',files:0},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:360*G,totalBytes:5580*G,dest:'X:\\',state:'',files:0},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3080*G,totalBytes:11160*G,dest:'Y:\\',state:'',files:0}]};return J(200,{ok:true,plan:store.plan});}
+ if(d.action==='read'){
+  var source=String(d.source||'FS01').toUpperCase(),old=store.plan;
+  if(old&&old.source===source&&old.agent===(d.agent||'')){old.readAt=iso();return ok({plan:old});}
+  store.plan={source:source,agent:d.agent||'',user:d.user||'',every:0,readAt:iso(),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85*G,totalBytes:2200*G,base:80*G,dest:'C:\\Moved server\\C\\',state:'',files:0},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:360*G,totalBytes:5580*G,dest:'X:\\',state:'',files:0},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3080*G,totalBytes:11160*G,dest:'Y:\\',state:'',files:0}]};
+  if(d.agent==='ag5'){
+   store.plan.pairs=store.plan.pairs.slice(0,2);
+   Object.assign(store.plan.pairs[0],{usedBytes:48*G,totalBytes:80*G});
+   Object.assign(store.plan.pairs[1],{usedBytes:190*G,totalBytes:400*G});
+   store.plan.systemWhy='The new Windows drive has enough free space to stage the source files.';
+  }
+  return ok({plan:store.plan});
+ }
  if(!store.plan){return J(400,{error:'Read the old server\'s drives first.'});}
  if(d.action==='set'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter&&p.dest!==d.dest){p.dest=d.dest;p.state='';p.finalOk=false;}});return J(200,{ok:true,plan:store.plan});}
  if(d.action==='system'){var m=d.method==='vhdx'?'vhdx':'files';store.plan.systemMethod=m;store.plan.systemSet=!!d.method;store.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':(d.method?'You chose to copy it as files. ':'')+'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.';store.plan.pairs.forEach(function(p){if(p.system){p.dest=m==='files'?'C:\\Moved server\\C\\':'';}});return J(200,{ok:true,plan:store.plan});}
- if(d.action==='every'){store.plan.every=d.every;return ok();}
- if(d.action==='bind'){store.plan.agent=d.agent||'';store.plan.job=d.job||'';return J(200,{ok:true,plan:store.plan});}
+ if(['readAdapters','saveAdapters','resetAdapters'].includes(d.action)){
+  var plan=store.plan;
+  if(d.agent!==plan.agent||d.source!==plan.source||(d.job||'')!==(plan.job||'')){return bad('Read the selected server again.');}
+  function nic(name,mac,ip,gw){return {Name:name,MacAddress:mac,Status:'Up',Static:true,Addresses:[{Address:ip,PrefixLength:24}],Gateways:gw?[{NextHop:gw}]:[],DnsServers:gw?['192.0.2.53']:[]};}
+  var src=[nic('Production','02-00-00-00-01-01','192.0.2.63','192.0.2.1'),nic('Backup','02-00-00-00-01-02','198.51.100.63')];
+  var dst=[nic('Ethernet','02-00-00-00-02-01','198.51.100.64'),nic('Ethernet 2','02-00-00-00-02-02','192.0.2.64','192.0.2.1')];
+  var revision=[tid,plan.agent,plan.readAt].join('|');
+  if(d.action==='readAdapters'){return ok({source:{adapters:src},target:{adapters:dst},revision:revision,network:plan.network||[]});}
+  if(d.action==='saveAdapters'){
+   var choices=d.choices||[];
+   if(d.revision!==revision||choices.length!==src.length||!src.every(function(n){return choices.some(function(c){return c.capture===n.MacAddress;});})||
+      !dst.every(function(n){return choices.some(function(c){return c.mac===n.MacAddress;});})){return bad('Review the adapter pairs again.');}
+   plan.network=clone(choices);
+  }else{plan.network=[];}
+  return ok({network:plan.network});
+ }
+ if(d.action==='every'){store.plan.every=d.every;if(!d.every){store.plan.watch=false;}return ok();}
+ if(d.action==='bind'||d.action==='watch'){
+  var same=store.plan.agent===d.agent&&store.plan.job===d.job;
+  if(d.action==='watch'&&!same){return bad('Reopen the current job.');}
+  if(d.watch&&(!d.agent||!d.job||!store.plan.every)){return bad('Choose a regular copy schedule first.');}
+  if(!same){store.plan.watch=false;if(store.plan.agent!==d.agent||store.plan.job){store.plan.network=[];}}
+  store.plan.agent=d.agent||'';store.plan.job=d.job||'';
+  if(typeof d.watch==='boolean'){store.plan.watch=d.watch;}
+  return ok({plan:store.plan,watch:store.plan.watch});
+ }
  if(d.action==='options'){if(typeof d.shutdown==='boolean'){store.plan.shutdown=d.shutdown;}if(typeof d.restart==='boolean'){store.plan.restart=d.restart;}return J(200,{ok:true,plan:store.plan});}
  if(d.action==='create'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter){p.dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\'+p.letter;}});return ok();}
  if(d.action==='forget'){store.plan=null;return ok();}
- if(d.action==='sync'||d.action==='final'){var fin=d.action==='final',wantL=Array.isArray(d.letters)&&d.letters.length?d.letters:null;store.running=true;store.plan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='running';p.step=fin?'Final copy':'Copying';p.destUsed=Math.round(p.usedBytes*0.6);}});setTimeout(function(){store.running=false;store.plan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='done';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=iso();p.lastFinal=fin;if(fin){p.finalOk=true;p.finalAt=iso();}}});},5000);return ok();}
+ if(d.action==='sync'||d.action==='final'){var fin=d.action==='final',wantL=Array.isArray(d.letters)&&d.letters.length?d.letters:null;var activePlan=store.plan;store.running=true;activePlan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='running';p.step=fin?'Final copy':'Copying';p.destUsed=Math.round(p.usedBytes*0.6);}});setTimeout(function(){store.running=false;if(store.plan!==activePlan){return;}activePlan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='done';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;if(fin){p.finalOk=true;p.finalAt=iso();}}});},5000);return ok();}
  if(d.action==='stop'){store.running=false;return ok();}
  return ok();});
 on('/api/repl/failover',function(q){var d=q.data,tid=q.query.get('target')||'',tg=tid?targetById(tid):null,hv=tg?!!(tg.live&&tg.live.info&&tg.live.info.isHyperV):true,fld=(tg&&tg.folder)||'D:\\Migration\\Received';
@@ -742,6 +791,107 @@ function FakeES(url){var es=this,u=new URL(url,location.href),id=u.searchParams.
 FakeES.prototype.addEventListener=function(n,fn){(this._l[n]=this._l[n]||[]).push(fn);};
 FakeES.prototype.close=function(){this.readyState=2;if(this._s){var i=this._s.listeners.indexOf(this._f);if(i>=0){this._s.listeners.splice(i,1);}}};
 window.EventSource=FakeES;
+
+/* ---------- Migration history & 4-phase cutover estimate ---------- */
+function demoMakeCutoverEst(m,opts){
+  opts=opts||{};
+  var shut=typeof opts.shutdown==='boolean'?opts.shutdown:(m&&m.shutdown!==false);
+  var rest=typeof opts.restart==='boolean'?opts.restart:(m?!!m.restart:true);
+  var full=!!opts.fullReadAtCutover;
+  var p1Sec=full?1980:(m&&m.id==='job:ag1|j-live'?195:140);
+  var p2Sec=shut?95:0;
+  var p3Sec=m&&m.kind==='agent'?(full?210:155):175;
+  var p4Sec=rest?(m&&m.kind==='volsync'?165:95):0;
+  var total=p1Sec+p2Sec+p3Sec+p4Sec;
+  return {
+    migrationId:m?m.id:'',
+    name:m?m.name:'Server',
+    topology:m&&m.kind==='vmplan'?'vmplan-direct':'live-files',
+    confidence:(m&&m.syncCount>=5)?'medium':'low',
+    measuredFrom:(m&&m.syncCount)||0,
+    dataAgeSeconds:180,
+    totalSeconds:total,
+    minSeconds:Math.round(total*0.72),
+    maxSeconds:Math.round(total*1.32),
+    warnings:[],
+    assumptions:['Demo estimate built from the sample rounds, drives, and cutover options chosen.'],
+    phases:[
+      {id:'final_copy_source',title:'Final copy from source',seconds:p1Sec,minSeconds:Math.round(p1Sec*0.7),maxSeconds:Math.round(p1Sec*1.35),applicable:true,source:full?'derived':'measured',basis:full?'Full read of copyable data excluding Volume Shadow Copy storage.':'Parallel final pass across drives (longest drive sets the pace).'},
+      {id:'turn_off_source',title:'Turn off source',seconds:p2Sec,minSeconds:shut?65:0,maxSeconds:shut?135:0,applicable:shut,source:shut?'default':'not_applicable',basis:shut?'Stops listed services and cleanly shuts down the source server.':'Skipped because shutting down the source server is turned off.'},
+      {id:'final_copy_destination',title:'Final copy to destination',seconds:p3Sec,minSeconds:Math.round(p3Sec*0.75),maxSeconds:Math.round(p3Sec*1.3),applicable:true,source:'default',basis:'Prepares the destination system, drivers, IP settings, and drive letters.'},
+      {id:'reboot_destination',title:'Reboot into production on destination',seconds:p4Sec,minSeconds:rest?Math.round(p4Sec*0.7):0,maxSeconds:rest?Math.round(p4Sec*1.35):0,applicable:rest,source:rest?'default':'not_applicable',basis:rest?'Reboots into production on the destination server and brings roles online.':'Skipped because automatic restart is turned off.'}
+    ]
+  };
+}
+function demoHistoryRecords(){
+  var items=[
+    {
+      id:'job:ag1|j-live',kind:'volsync',name:'SQL01',source:'SQL01.corp.example.com',target:X.COMPUTER,method:'live-files',state:'active',shutdown:true,restart:true,
+      firstSyncAt:iso(Date.now()-3*86400000),lastSyncAt:iso(Date.now()-3*60000),totalWallSeconds:3*86400,totalActiveSeconds:4680,totalDriveSeconds:7120,syncCount:8,failedSyncCount:0,errorCount:1,
+      drives:[
+        {key:'C:',label:'System',kind:'volume',method:'files',sourceBytes:68*G,usedBytes:290*G,shadowStorageBytes:222*G,syncCount:8,deltaCount:7,failedCount:0,errorCount:0,totalSeconds:1820,initialSeconds:1180,lastSeconds:90,medianDeltaSeconds:92,lastSyncAt:iso(Date.now()-4*60000)},
+        {key:'D:',label:'SQLData',kind:'volume',method:'files',sourceBytes:72*G,usedBytes:368*G,shadowStorageBytes:296*G,syncCount:8,deltaCount:7,failedCount:0,errorCount:1,totalSeconds:2980,initialSeconds:1580,lastSeconds:185,medianDeltaSeconds:190,lastSyncAt:iso(Date.now()-3*60000)},
+        {key:'E:',label:'Logs',kind:'volume',method:'files',sourceBytes:120*G,usedBytes:120*G,shadowStorageBytes:0,syncCount:8,deltaCount:7,failedCount:0,errorCount:0,totalSeconds:2320,initialSeconds:1320,lastSeconds:140,medianDeltaSeconds:135,lastSyncAt:iso(Date.now()-3*60000)}
+      ],
+      syncs:[
+        {id:'s1',seq:1,kind:'initial',status:'done',startedAt:iso(Date.now()-3*86400000),finishedAt:iso(Date.now()-3*86400000+1920000),durationSeconds:1920,bytesTransferred:260*G,drives:[{key:'C:',durationSeconds:1180,status:'done'},{key:'D:',durationSeconds:1580,status:'done'},{key:'E:',durationSeconds:1320,status:'done'}],errors:[]},
+        {id:'s7',seq:7,kind:'sync',status:'warning',startedAt:iso(Date.now()-3600000),finishedAt:iso(Date.now()-3405000),durationSeconds:195,bytesTransferred:2*G,drives:[{key:'C:',durationSeconds:95,status:'done'},{key:'D:',durationSeconds:195,status:'warning'},{key:'E:',durationSeconds:135,status:'done'}],errors:[{at:iso(Date.now()-3405000),scope:'drive',drive:'D:',code:'32',message:'1 file was still in use while running and waits for the final cutover pass.',filesCount:1,sampleFiles:['D:\\SQL\\prod.mdf']}]},
+        {id:'s8',seq:8,kind:'sync',status:'done',startedAt:iso(Date.now()-395000),finishedAt:iso(Date.now()-200000),durationSeconds:185,bytesTransferred:1*G,drives:[{key:'C:',durationSeconds:90,status:'done'},{key:'D:',durationSeconds:185,status:'done'},{key:'E:',durationSeconds:140,status:'done'}],errors:[]}
+      ],cutovers:[]
+    }
+  ];
+  REPL.agents.forEach(function(a){(a.live&&a.live.jobs||[]).forEach(function(j){
+    var id='job:'+a.id+'|'+j.spec.id;
+    if(items.some(function(x){return x.id===id||x.name===j.spec.name;})){return;}
+    items.push({
+      id:id,kind:'agent',agentId:a.id,jobId:j.spec.id,name:j.spec.name,source:a.name,target:(j.spec.receiver&&j.spec.receiver.address)||'HV01',method:'agent',state:j.status.state==='cut-over'?'completed':'active',shutdown:!!j.spec.shutdownAfterCutover,restart:false,
+      firstSyncAt:j.status.initialCopyAt||iso(Date.now()-86400000),lastSyncAt:j.status.lastEnd||iso(Date.now()-600000),totalWallSeconds:86400,totalActiveSeconds:1840,totalDriveSeconds:1840,syncCount:j.status.rounds||4,failedSyncCount:0,errorCount:0,
+      drives:(j.status.disks||[]).map(function(d,i){return {key:'Disk '+i,label:d.source||('Disk '+i),kind:'disk',method:'agent',syncCount:j.status.rounds||4,deltaCount:Math.max(0,(j.status.rounds||4)-1),failedCount:0,errorCount:0,totalSeconds:920,initialSeconds:620,lastSeconds:95,medianDeltaSeconds:95,lastSyncAt:j.status.lastEnd||iso(Date.now()-600000)};}),
+      syncs:[{id:'r1',seq:1,kind:'sync',status:'done',startedAt:j.status.lastStart||iso(Date.now()-695000),finishedAt:j.status.lastEnd||iso(Date.now()-600000),durationSeconds:j.status.lastDurationSeconds||95,bytesTransferred:j.status.lastSent||GB(1),drives:[{key:'Disk 0',durationSeconds:95,status:'done'}],errors:[]}],cutovers:[]
+    });
+  });});
+  PLANS.forEach(function(p){(p.vms||[]).forEach(function(v){
+    var id='plan:'+p.id+':'+v.id;
+    items.push({
+      id:id,kind:'vmplan',planId:p.id,vmId:v.id,planName:p.name,name:v.name,source:p.server||'vcenter.example.com',target:X.COMPUTER,method:v.method||'live',state:v.state==='done'?'completed':(v.state==='failed'?'failed':'active'),shutdown:true,restart:true,
+      firstSyncAt:iso(Date.now()-43200000),lastSyncAt:v.lastEnded||iso(Date.now()-900000),totalWallSeconds:43200,totalActiveSeconds:1260,totalDriveSeconds:1260,syncCount:v.rounds||3,failedSyncCount:v.state==='failed'?1:0,errorCount:v.state==='failed'?1:0,
+      drives:[{key:'Disk 1',label:v.name+' OS',kind:'disk',method:v.method||'live',syncCount:v.rounds||3,deltaCount:Math.max(0,(v.rounds||3)-1),failedCount:v.state==='failed'?1:0,errorCount:v.state==='failed'?1:0,totalSeconds:1260,initialSeconds:900,lastSeconds:180,medianDeltaSeconds:180,lastSyncAt:v.lastEnded||iso(Date.now()-900000)}],
+      syncs:[{id:'p1',seq:v.rounds||1,kind:'sync',status:v.state==='failed'?'failed':'done',startedAt:iso(Date.now()-1080000),finishedAt:iso(Date.now()-900000),durationSeconds:180,bytesTransferred:v.lastWritten||GB(2),drives:[{key:'Disk 1',durationSeconds:180,status:v.state==='failed'?'failed':'done'}],errors:v.state==='failed'?[{at:iso(Date.now()-900000),scope:'disk',drive:'Disk 1',message:v.error||'Export timed out'}]:[]}],cutovers:[]
+    });
+  });});
+  return items;
+}
+function demoFindHistory(q,d){
+  var items=demoHistoryRecords(),key=(q&&q.query.get('key'))||(d&&d.key)||'',ag=(q&&q.query.get('agent'))||(d&&d.agent)||'',jb=(q&&q.query.get('job'))||(d&&d.job)||'',pl=(q&&q.query.get('plan'))||(d&&d.plan)||'',vm=(q&&q.query.get('vm'))||(d&&d.vm)||'';
+  if(!key&&ag&&jb){key='job:'+ag+'|'+jb;}
+  if(!key&&pl&&vm){key='plan:'+pl+':'+vm;}
+  return items.filter(function(x){return x.id===key||x.name.toLowerCase()===key.toLowerCase();})[0]||items[0]||null;
+}
+on('/api/history/migrations',function(q){
+  if(q.method!=='GET'){return J(405,{ok:false,error:'Method not allowed.'});}
+  var key=q.query.get('key')||'',ag=q.query.get('agent')||'',jb=q.query.get('job')||'',pl=q.query.get('plan')||'',vm=q.query.get('vm')||'';
+  if(key||(ag&&jb)||(pl&&vm)){
+    var m=demoFindHistory(q,null);
+    return J(200,{ok:true,migration:m,estimate:m?demoMakeCutoverEst(m):null,now:iso()});
+  }
+  var list=demoHistoryRecords(),ests={},totA=0,totD=0,totS=0,wErr=0;
+  list.forEach(function(m){ests[m.id]=demoMakeCutoverEst(m);totA+=m.totalActiveSeconds||0;totD+=m.totalDriveSeconds||0;totS+=m.syncCount||0;if((m.errorCount||0)>0){wErr++;}});
+  return J(200,{ok:true,summary:{totalMigrations:list.length,totalActiveSeconds:totA,totalDriveSeconds:totD,totalSyncs:totS,migrationsWithErrors:wErr},migrations:list,estimates:ests,migration:null,estimate:null,now:iso()});
+});
+on('/api/history/cutover-estimate',function(q){
+  var d=q.method==='POST'?(q.data||{}):{};
+  var opts={};
+  if(q.method==='POST'){opts=d;}
+  else{
+    var sd=q.query.get('shutdown'),rs=q.query.get('restart'),fr=q.query.get('fullRead');
+    if(sd==='0'||sd==='false'){opts.shutdown=false;}else if(sd==='1'||sd==='true'){opts.shutdown=true;}
+    if(rs==='0'||rs==='false'){opts.restart=false;}else if(rs==='1'||rs==='true'){opts.restart=true;}
+    if(fr==='1'||fr==='true'){opts.fullReadAtCutover=true;}
+  }
+  var m=demoFindHistory(q,d);
+  if(!m){return J(404,{ok:false,error:'That migration record was not found.'});}
+  return J(200,{ok:true,estimate:demoMakeCutoverEst(m,opts),now:iso()});
+});
 
 seedRepl();seedPlans();
 })();
