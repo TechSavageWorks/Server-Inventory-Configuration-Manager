@@ -84,20 +84,6 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(reply)
 }
 
-type streamTestInput struct {
-	tip  cr.Position
-	data [][]byte
-}
-
-func (l *streamTestInput) Head() (cr.Position, error) { return l.tip, nil }
-
-func (l *streamTestInput) Change(cursor uint64) ([]byte, error) {
-	if cursor <= l.tip.Stream.Seed.Cursor || cursor > l.tip.Cursor || cursor-l.tip.Stream.Seed.Cursor > uint64(len(l.data)) {
-		return nil, cr.ErrSequence
-	}
-	return l.data[cursor-l.tip.Stream.Seed.Cursor-1], nil
-}
-
 func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	check := func(err error) {
 		t.Helper()
@@ -109,18 +95,19 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	seed, err := cr.MeasureSeed(90, bytes.NewReader(image))
 	check(err)
 	id := cr.Stream{Job: "fixture", Volume: "test-volume", Epoch: "1234567890abcdef1234567890abcdef", Seed: seed}
-	input := &streamTestInput{tip: id.Boundary()}
+	srcDir, dstDir, folder := t.TempDir(), t.TempDir(), t.TempDir()
+	q, err := cr.CreateBufferedSource(srcDir, id, 256, 128)
+	check(err)
+	tip := id.Boundary()
+	var expected [][]byte
 	add := func(value string) {
 		t.Helper()
-		b := []byte(value)
-		next, err := input.tip.Advance(b)
+		data := []byte(value)
+		next, err := q.Capture(tip, len(data), func() ([]byte, error) { return data, nil })
 		check(err)
-		input.data = append(input.data, b)
-		input.tip = next
+		expected = append(expected, data)
+		tip = next
 	}
-	srcDir, dstDir, folder := t.TempDir(), t.TempDir(), t.TempDir()
-	q, err := cr.CreateSource(srcDir, id, 256)
-	check(err)
 	t.Cleanup(func() {
 		if q != nil {
 			check(q.Close())
@@ -169,8 +156,11 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 		check(q.Close())
 		check(dst.Close())
 		var err error
-		q, err = cr.OpenSource(srcDir, id, input)
+		q, err = cr.OpenBufferedSource(srcDir, id)
 		check(err)
+		if head, err := q.InputHead(); err != nil || head != tip {
+			t.Fatalf("wrong input commitment at restart: %v", err)
+		}
 		dst, err = cr.OpenTarget(dstDir, id)
 		check(err)
 		start()
@@ -194,7 +184,7 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	}
 	start()
 	add("changed during seed")
-	check(q.CatchUp(input))
+	check(q.CatchUp())
 	foreign := id
 	foreign.Volume = "other-volume"
 	post(streamTestRequest{Stream: foreign, Action: "seed", Image: image}, http.StatusBadRequest)
@@ -237,7 +227,7 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	}
 
 	add("queued before pause")
-	check(q.CatchUp(input))
+	check(q.CatchUp())
 	second, err := q.Next()
 	check(err)
 	deliver.Record = second
@@ -252,14 +242,18 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 		t.Fatalf("delivery after pause: %v", err)
 	}
 	add("retained while paused")
-	check(q.CatchUp(input))
+	restart() // Only the independent input ring has the change at this point.
+	if s, err := q.Progress(); err != nil || !s.Paused || s.CapturedCursor != 92 || s.DeferredThrough != 93 {
+		t.Fatalf("lost paused input during restart: %+v %v", s, err)
+	}
+	check(q.CatchUp())
 	post(streamTestRequest{Stream: id, Action: "resume", Generation: 2}, http.StatusOK)
 	check(q.SetPaused(id, 2, false))
 	post(pause, http.StatusConflict)
 	for _, seq := range []uint64{2, 3} {
 		r, err := q.Next()
 		check(err)
-		if r.Sequence != seq || !bytes.Equal(r.Payload, input.data[seq-1]) {
+		if r.Sequence != seq || !bytes.Equal(r.Payload, expected[seq-1]) {
 			t.Fatalf("bad change %d", seq)
 		}
 		deliver.Record = r
@@ -279,15 +273,14 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	// Lose a subsequent change at the producer. Reopen must refuse the old
 	// epoch, even if an operator tries to resume. Reconcile into fresh files
 	// using a new snapshot, while preserving the last confirmed target.
-	input.tip, err = input.tip.Advance([]byte("unavailable change"))
-	check(err)
-	if err = q.CatchUp(input); !errors.Is(err, cr.ErrReconcile) {
+	_, err = q.Capture(tip, 1, func() ([]byte, error) { return nil, io.ErrUnexpectedEOF })
+	if !errors.Is(err, cr.ErrReconcile) || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("capture gap: %v", err)
 	}
 	stop()
 	check(q.Close())
 	check(dst.Close())
-	if old, err := cr.OpenSource(srcDir, id, input); !errors.Is(err, cr.ErrReconcile) || old != nil {
+	if old, err := cr.OpenBufferedSource(srcDir, id); !errors.Is(err, cr.ErrReconcile) || old != nil {
 		t.Fatalf("reopened after loss: %v", err)
 	}
 	oldDir, oldID := dstDir, id
@@ -296,8 +289,9 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	id.Seed, err = cr.MeasureSeed(94, bytes.NewReader(image))
 	check(err)
 	id.Epoch = "fedcba9876543210fedcba9876543210"
-	input = &streamTestInput{tip: id.Boundary()}
-	q, err = cr.CreateSource(srcDir, id, 256)
+	tip = id.Boundary()
+	expected = nil
+	q, err = cr.CreateBufferedSource(srcDir, id, 256, 128)
 	check(err)
 	dst, err = cr.CreateTarget(dstDir, id, 256)
 	check(err)
@@ -309,7 +303,7 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	deliver.Stream = id // The old inner record still belongs to the previous epoch.
 	post(deliver, http.StatusConflict)
 	add("first change after reconciliation")
-	check(q.CatchUp(input))
+	check(q.CatchUp())
 	r, err := q.Next()
 	check(err)
 	if r.Sequence != 1 {

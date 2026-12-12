@@ -70,7 +70,7 @@ func (q *Source) CatchUp(log CaptureLog) error {
 	return q.walk(log, true)
 }
 
-func (q *Source) walk(log CaptureLog, enqueue bool) error {
+func (q *sourceQueue) walk(log CaptureLog, enqueue bool) error {
 	s := q.state
 	if err := q.check(s.ID); err != nil {
 		return err

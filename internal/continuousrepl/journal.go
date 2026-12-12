@@ -18,6 +18,8 @@ const (
 	headerSize     = 4096
 	journalVersion = 4 // Older readers must reject bounded target journals.
 	sourceRole     = "source"
+	bufferedRole   = "buffered"
+	inputRole      = "capture"
 	targetRole     = "target"
 )
 
@@ -79,7 +81,13 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 	if err := id.validate(); err != nil {
 		return nil, err
 	}
-	f, err := openExclusive(filepath.Join(dir, role+".crq"), create)
+	name := role
+	if role == bufferedRole {
+		// The two source modes must never coexist or bypass each other's
+		// recovery checks by opening a different queue in the same directory.
+		name = sourceRole
+	}
+	f, err := openExclusive(filepath.Join(dir, name+".crq"), create)
 	if err != nil {
 		return nil, err
 	}
@@ -95,10 +103,14 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 	}()
 	if create {
 		c, _ := NewCheckpoint(id.Epoch)
+		if role == inputRole {
+			// This ring tracks producer input, independently of seed delivery.
+			c.Phase = Streaming
+		}
 		root := id.genesis()
 		s := diskState{Version: journalVersion, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root}
 		size := s.dataOffset()
-		if role == sourceRole {
+		if role != targetRole {
 			size += capacity
 		}
 		if err = f.Truncate(size); err != nil {
@@ -270,7 +282,7 @@ func (s diskState) validRange(size int64) bool {
 	if s.Used < 0 || s.Start < 0 || s.Captured > math.MaxUint64-s.ID.Seed.Cursor {
 		return false
 	}
-	if s.Deferred != nil && (s.Role != sourceRole || s.Deferred.Cursor <= s.ID.Seed.Cursor+s.Captured) {
+	if s.Deferred != nil && ((s.Role != sourceRole && s.Role != bufferedRole) || s.Deferred.Cursor <= s.ID.Seed.Cursor+s.Captured) {
 		return false
 	}
 	var pending int64
@@ -283,7 +295,10 @@ func (s diskState) validRange(size int64) bool {
 	if s.Capacity <= frameHeader || s.Capacity > maxCapacity || s.Used > s.Capacity-pending {
 		return false
 	}
-	if s.Role == sourceRole {
+	if s.Role == inputRole && (s.Phase == Seeding || s.PauseGeneration != 0) {
+		return false
+	}
+	if s.Role != targetRole {
 		return size == headerSize+s.Capacity && s.Start < s.Capacity &&
 			(s.Applied > 0 || s.Before == s.ID.genesis())
 	}

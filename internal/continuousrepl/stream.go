@@ -105,7 +105,10 @@ func (r Record) valid() bool {
 
 // Source is a bounded append-only FIFO. Only durable cumulative receipts
 // free space. The capture owner must retain changes durably through CatchUp.
-type Source struct{ *journal }
+type Source struct{ *sourceQueue }
+
+// Both intake modes share exactly the same delivery and acknowledgment path.
+type sourceQueue struct{ *journal }
 
 // Target is an append-only synthetic data sink. It retains all committed
 // bytes to verify duplicate deliveries, including after a restart.
@@ -122,7 +125,7 @@ func CreateSource(dir string, id Stream, capacity int64) (*Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Source{j}, nil
+	return &Source{&sourceQueue{j}}, nil
 }
 
 func openSource(dir string, id Stream) (*Source, error) {
@@ -130,7 +133,7 @@ func openSource(dir string, id Stream) (*Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Source{j}, nil
+	return &Source{&sourceQueue{j}}, nil
 }
 
 // CreateTarget limits the append-only history, in bytes including frame
@@ -164,7 +167,7 @@ func (q *Source) MarkCaptureLost(id Stream) error {
 	return q.reconcile(nil)
 }
 
-func (q *Source) capture(r Record) error {
+func (q *sourceQueue) capture(r Record) error {
 	if err := q.check(r.Stream); err != nil {
 		return err
 	}
@@ -183,7 +186,7 @@ func (q *Source) capture(r Record) error {
 
 // Next reads without consuming. A lost reply always leaves the record
 // available to send again. An empty queue returns io.EOF.
-func (q *Source) Next() (Record, error) {
+func (q *sourceQueue) Next() (Record, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	s := q.state
@@ -199,7 +202,7 @@ func (q *Source) Next() (Record, error) {
 
 // Acknowledge advances the ring head only in a successfully synced
 // checkpoint. Bytes beyond that head may then be reused by future appends.
-func (q *Source) Acknowledge(a Receipt) error {
+func (q *sourceQueue) Acknowledge(a Receipt) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if err := q.streaming(a.Stream); err != nil {
@@ -227,10 +230,14 @@ func (q *Source) Acknowledge(a Receipt) error {
 		return ErrPayload
 	}
 	s.Checkpoint = next
+	s.discard(n, a.digest)
+	return q.commit(s)
+}
+
+func (s *diskState) discard(n int64, digest [32]byte) {
 	s.Start = (s.Start + n) % s.Capacity
 	s.Used -= n
-	s.Before = a.digest
-	return q.commit(s)
+	s.Before = digest
 }
 
 // Apply accepts only the next contiguous record or an exact committed

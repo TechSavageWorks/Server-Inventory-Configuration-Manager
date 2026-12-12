@@ -119,7 +119,7 @@ func (j *journal) verifySeed() error {
 }
 
 // ConfirmSeed opens delivery for this exact snapshot and cursor only.
-func (q *Source) ConfirmSeed(receipt SeedReceipt) error {
+func (q *sourceQueue) ConfirmSeed(receipt SeedReceipt) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if err := q.check(receipt.id); err != nil {
