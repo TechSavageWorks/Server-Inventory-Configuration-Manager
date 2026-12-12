@@ -2,16 +2,24 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testCertThumbprint(srv *httptest.Server) string {
@@ -233,5 +241,150 @@ func TestTargetHostMatches(t *testing.T) {
 		if got := targetHostMatches(tc.a, tc.b); got != tc.want {
 			t.Errorf("targetHostMatches(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 		}
+	}
+}
+
+func newDistinctTargetTLSServer(t *testing.T, handler http.Handler) *httptest.Server {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{
+		SerialNumber: serial,
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(handler)
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
+	}
+	srv.StartTLS()
+	return srv
+}
+
+func TestReplTargetConsoleFetchNetUseAndAggregate(t *testing.T) {
+	const code1 = "ABCD-EFGH-JKLM-NPQR-STUV"
+	const code2 = "WXYZ-2345-6789-ABCD-EFGH"
+
+	srvNew := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+code1 {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.URL.Path {
+		case "/v1/target/info":
+			_ = json.NewEncoder(w).Encode(replTargetInfo{
+				OK:           true,
+				Computer:     "SCALE-VM01",
+				Capabilities: []string{"volsync", "boothere", "livecut", "permanent", "netuse"},
+			})
+		case "/v1/target/netuse":
+			_ = json.NewEncoder(w).Encode(nuView{
+				At:       time.Now().UTC(),
+				InBits:   840_000_000,
+				OutBits:  24_000_000,
+				LinkBits: 10_000_000_000,
+				Adapters: []nuAdapter{{Name: "Ethernet 10Gb", LinkBits: 10_000_000_000, InBits: 840_000_000, OutBits: 24_000_000, Percent: 8.4}},
+				History:  []nuPoint{{At: time.Now().UTC(), InBits: 840_000_000, OutBits: 24_000_000}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srvNew.Close()
+
+	srvLegacy := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+code2 {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/v1/target/info" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(replTargetInfo{OK: true, Computer: "LEGACY-TGT02"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"not found"}`))
+	}))
+	defer srvLegacy.Close()
+
+	storePath := filepath.Join(t.TempDir(), "Replication", "targets.json")
+	tc, err := newReplTargetConsole(storePath, testMockSeal, testMockSeal)
+	if err != nil {
+		t.Fatalf("newReplTargetConsole: %v", err)
+	}
+	rec1, err := tc.Add(context.Background(), strings.TrimPrefix(srvNew.URL, "https://"), testCertThumbprint(srvNew), code1, "", false)
+	if err != nil {
+		t.Fatalf("Add srvNew: %v", err)
+	}
+	rec2, err := tc.Add(context.Background(), strings.TrimPrefix(srvLegacy.URL, "https://"), testCertThumbprint(srvLegacy), code2, "", false)
+	if err != nil {
+		t.Fatalf("Add srvLegacy: %v", err)
+	}
+
+	// Add a 3rd paired target whose service goes down.
+	srvDown := newDistinctTargetTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(replTargetInfo{OK: true, Computer: "DOWN-TGT03"})
+	}))
+	rec3, err := tc.Add(context.Background(), strings.TrimPrefix(srvDown.URL, "https://"), testCertThumbprint(srvDown), code1, "", false)
+	if err != nil {
+		t.Fatalf("Add srvDown: %v", err)
+	}
+	srvDown.Close()
+
+	v1 := tc.FetchNetUse(context.Background(), rec1.ID)
+	if v1.Scope != "target" || v1.TargetID != rec1.ID || v1.TargetName != "SCALE-VM01" || v1.Unsupported || v1.Error != "" {
+		t.Fatalf("unexpected single target netuse: %+v", v1)
+	}
+	if v1.InBits != 840_000_000 || len(v1.Adapters) != 1 {
+		t.Fatalf("unexpected rates/adapters: %+v", v1)
+	}
+
+	v2 := tc.FetchNetUse(context.Background(), rec2.ID)
+	if !v2.Unsupported || v2.TargetName != "LEGACY-TGT02" || v2.Error == "" {
+		t.Fatalf("expected 404 legacy target to set Unsupported=true: %+v", v2)
+	}
+
+	v3 := tc.FetchNetUse(context.Background(), rec3.ID)
+	if v3.Unsupported || v3.Error == "" || !strings.Contains(v3.Error, "did not answer") {
+		t.Fatalf("expected offline target error: %+v", v3)
+	}
+
+	var agg nuAggregateMeter
+	all := tc.FetchAllTargetsNetUse(context.Background(), &agg)
+	if all.Scope != "targets" || all.Error != "" || all.InBits != 840_000_000 || all.LinkBits != 10_000_000_000 {
+		t.Fatalf("unexpected aggregate view: %+v", all)
+	}
+	if len(all.Targets) != 3 {
+		t.Fatalf("expected 3 targets in summary, got %d", len(all.Targets))
+	}
+	if all.Targets[0].ID != rec1.ID || all.Targets[0].BusiestAdapter != "Ethernet 10Gb" {
+		t.Fatalf("expected SCALE-VM01 first with busiest adapter, got %+v", all.Targets[0])
+	}
+	var sawLegacy, sawDown bool
+	for _, tgt := range all.Targets {
+		if tgt.ID == rec2.ID && tgt.Reachable && tgt.Unsupported {
+			sawLegacy = true
+		}
+		if tgt.ID == rec3.ID && !tgt.Reachable && !tgt.Unsupported && tgt.Error != "" {
+			sawDown = true
+		}
+	}
+	if !sawLegacy || !sawDown {
+		t.Fatalf("expected both legacy (reachable+unsupported) and down target in summary: %+v", all.Targets)
 	}
 }

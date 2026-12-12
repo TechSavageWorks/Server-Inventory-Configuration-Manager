@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.65"
-	collectorVersion   = "3.5.65"
+	appVersion         = "3.5.66"
+	collectorVersion   = "3.5.66"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -394,9 +394,11 @@ type application struct {
 	customers *customerStore
 	support   supportRuntime
 	// rollback is Roll back after a cutover (rollback_windows.go).
-	rollback    rbRuntime
-	serviceMode bool
-	serviceLog  func(string)
+	rollback      rbRuntime
+	netUse        nuMeter
+	targetsNetUse nuAggregateMeter
+	serviceMode   bool
+	serviceLog    func(string)
 }
 
 func utf16Ptr(value string) *uint16 {
