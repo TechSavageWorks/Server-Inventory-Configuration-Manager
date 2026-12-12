@@ -56,7 +56,7 @@ Version 3.3 brings all of that together in **Migration and replication**: **New 
 | Build a standalone Hyper-V host, create a failover cluster or add a node to one. | Review each server's network ports, VM storage and cluster settings before applying changes. | Import VMware settings when reusing an ESXi layout. |
 | Check every build and migration with built-in, read-only checks instead of hand-typed PowerShell: adapters, VLANs, jumbo frames, iSCSI paths, MPIO, switch ports, SAN mappings, Shielded VM certificates and cluster health. | Each check shows Pass, Review or Fail with the expected value, the value found and the evidence; nodes side by side; reports as a web page, Word and PDF with a ticket note. | Fixes only open the step that fixes them, previewed and approved; a live migration test and checks that keep running for up to 30 days after the build. |
 | Install the agent on Windows servers from this computer over PowerShell remoting (or on Linux over SSH) and keep every disk copied to the new machine. | Watch each job's recovery point, alerts and log from **Replicate servers**, with summary tiles that filter to what needs attention. | Cut over now or at a set time: services stop, the last changes go across and every disk is checked. |
-| Get an e-mail or a Teams, Slack or webhook message when a job or copy fails, a copy falls behind its RPO, a cutover is done or fails, a test is ready, a check fails after a build or an agent stops answering. | Choose per channel and rule which events go where, for every server or only some plans or customer names, with quiet hours that hold messages until morning and **Send test**. | E-mail signs in with a password, an app password, or Microsoft 365 or Google (OAuth); passwords, sign-ins and webhook addresses are kept encrypted for your Windows account. |
+| Get an e-mail or a Teams, Slack or webhook message when a job or copy fails, a copy falls behind its RPO, a cutover is done or fails, a test is ready, a check fails after a build or an agent stops answering. | Choose per channel and rule which events go where, for every server or only some plans or customer names, with quiet hours that hold messages until morning and **Send test**. | Choose a sender for each channel. SIMM sends each recipient a separate message. Windows protects saved sign-ins and webhook addresses for your account. |
 
 ## Screenshots
 
@@ -200,7 +200,19 @@ Every migration and replication tool lives in one **Migration and replication** 
 
 In **New migration**, select one source server. In **Where**, connect to the target running SIMM boot media. Under **Disk mapping**, check each source disk, its drive letters and its size. Choose a separate target disk of equal or greater capacity for each source. If sizes are missing, check the connection again.
 
-On **Review**, read each **Overwrite** entry. Use **Change** to correct a match before starting. Starting replication overwrites the selected target disks. Rechecking the connection resets the selections. Targets that save VHDX files use the folder workflow instead.
+Select **Preview size matches**. SIMM starts with the largest source disk and proposes the smallest unused target that fits. Review the suggestions before selecting **Use these matches**. This updates the draft only.
+
+<img src="images/disk-match-preview.png" alt="A source disk is too large for the current selection. The preview suggests two disks that fit." width="900">
+
+On **Review**, read each **Overwrite** entry. Two disks of the same size can hold different data. Confirm each destination, including the system disk and all members of a spanned volume. Use **Change** to correct a match. **Starting replication overwrites the selected target disks.** For VHDX files, choose a destination folder instead.
+
+**Checking network settings for a live Windows target**
+
+In **Replicate servers**, read the source drives, open **Network adapters at cutover** and choose **Read adapters**. Compare each source with the target's current IPv4 settings and the proposed settings for first boot. Open **Adapter details** to check the MAC address, subnet mask, gateway and DNS servers.
+
+<img src="images/adapter-preview.png" alt="Production and backup adapters mapped to separate target adapters with their proposed IPv4 settings" width="900">
+
+Check any disconnected adapter. Select a different target if two source adapters use the same destination or if the proposed address already belongs to another target adapter. Select **Save adapter choices** to record the mapping for cutover. The running configuration stays unchanged.
 
 **Accounts:** wherever a tool needs a Windows account (a Hyper-V host or cluster, servers to check, a machine to fix up, Hyper-V nodes to build), **Connect as** starts on **My current sign-in** (the Windows account running the application) and hides the account fields; choose **A different account** to type one. Where your sign-in cannot reach, the choice says why: PowerShell Direct into a VM needs an account of the VM and its password, Linux servers need an SSH account, and a file share move between two other servers needs the old server's account typed, because Windows cannot pass your sign-in on from one server to another without CredSSP, which the application never uses. vCenter, ESXi, HyperCore, Nutanix and Proxmox logins are their own accounts and are always typed.
 
@@ -236,7 +248,13 @@ On **Review**, read each **Overwrite** entry. Use **Change** to correct a match 
 
 **Support bundle.** Help > Export support bundle writes one ZIP of the logs, recent actions, settings and current state. Secret stores and private working folders are left out, passwords, keys and pairing codes are removed, and incomplete JSON entries are omitted safely.
 
-**Checks before Start.** New migration's Review lists what must be fixed first, then notes, then what passed, with Recheck and a Fix all that runs only the fixes that keep every VM running. How also folds away the other ways of moving, with why each one does not fit this target, and Status has Start another like this, which keeps the target, way and options for the next batch.
+**Checks before Start.** In **New migration**, open **Review** to see errors first, followed by warnings, items marked **Not checked** and passed checks. Errors block **Start**. Use the action beside an error to address it. Verify any item marked **Not checked** before you proceed. **Hide passed checks** affects only the screen. **Save checklist** includes all results in a text file.
+
+<img src="images/migration-review.png" alt="SQL01 has a snapshot that blocks Start. Recheck and Save checklist remain available." width="900">
+
+**Recheck** refreshes the migration plans or server list and clears your start confirmation. For boot media, it reads the receiver and source disks again. Unchanged pairs stay selected even if the list order changes. Reassign changed or missing disks in **Where**. To refresh VM inventory, read the source again in **What**. Run any workload-specific checks before moving data.
+
+For supported VM issues, **Fix all** lists the proposed actions. Removing snapshots still requires confirmation. **Start another like this** keeps the target, method and options for the next batch.
 
 **Recent actions.** Each VM's Log also lists who started a sync, test, cutover, rollback or fix-up, when, and how it ended, as a record for the customer.
 
@@ -648,17 +666,31 @@ For every other way of moving (P2V, V2P, disk conversions, file shares, restores
 
 ## Alerts by e-mail, Teams, Slack or webhook
 
-**Alerts** (under **Start here** in **Migration and replication**) sends a message when something needs you, while this application is open on the computer that runs the jobs and plans.
+Select the **Alerts** bell on the top bar. Keep SIMM open on the computer running the jobs and plans so it can send notifications.
 
 <img src="images/alerts.png" alt="Alerts with an e-mail and a Teams channel, quiet hours and a rule" width="900">
 
 - **Events:** a job or copy failed (agent replication, a migration plan's round, Move VMs, a conversion, a restore or a file share step), a copy older than its RPO, a cutover done or failed, a test ready, a failed check after a Hyper-V build, an agent that has not answered for the set minutes, and optionally a problem cleared. Only changes are sent: nothing that was already so when alerts were turned on, and the same alert is not repeated within the minutes you set.
 - **SNMP traps:** SNMPv2c with a community, or SNMPv3 signed with SHA or SHA-256 and encrypted with AES-128, to your monitoring server's port (162 unless you change it). **Save MIB file** gives your manager `SERVER-INVENTORY-MIGRATION-MIB`, also in `docs/snmp/`.
-- **Channels:** e-mail over SMTP (STARTTLS, TLS, or an internal relay without sign-in), a Microsoft Teams webhook (Workflows or the older incoming webhook, sent as an Adaptive Card), a Slack incoming webhook, or any webhook that takes JSON, with an optional header and an HMAC-SHA256 signature (`X-SIMM-Timestamp` and `X-SIMM-Signature`).
-- **E-mail sign-in:** a password or app password (Gmail needs an app password; Microsoft 365 needs SMTP AUTH turned on for the mailbox), or **Sign in with Microsoft** or **Sign in with Google** using your own app registration: the page shows the redirect address to register, the sign-in opens in your browser, and only the refresh token is kept.
-- **Rules:** each rule ticks events and channels, and can be limited to some migration plans or to servers, VMs and plans whose name contains a customer name or prefix.
-- **Quiet hours:** per channel, with days; alerts are held and sent together when quiet hours end, and failures can still go straight away.
-- **Send test** saves and sends a test message at once, and **Sent recently** lists what was sent, held, retried (after 1, 5 and 15 minutes) or failed, with the reason.
+- **Teams, Slack and webhooks** can receive alerts too. Teams uses an Adaptive Card through Workflows or an incoming webhook. Slack uses an incoming webhook. A JSON webhook can include a custom header and an HMAC-SHA256 signature in X-SIMM-Signature with X-SIMM-Timestamp.
+- **Rules** connect events to channels. Limit a rule to specific migration plans or filter server, VM and plan names by customer name or prefix.
+- **Quiet hours** hold messages for a summary when the period ends. Choose the days and times for each channel. You can allow failures through immediately.
+
+### Set up an e-mail channel
+
+In the [browser demo](https://migrationmanager.techsavage3d.com/demo/), use fictional addresses. The demo simulates sign-in and delivery on the page.
+
+1. Select **Add e-mail** and give the channel a name. Under **Mail service**, choose **Microsoft 365** or **Google Workspace or Gmail**.
+2. Enter the recipients under **To**, separated by commas. Each recipient gets a separate message and sees only their own address.
+3. Select **Sign in with Microsoft** or **Sign in with Google**. In the browser, choose the mailbox that should send these alerts. Each channel uses its own signed-in mailbox. You can use a different sender for each customer.
+4. To add a logo and company name side by side, expand **Company branding**. Choose **Use report branding** or enter a company name, select an **Accent colour** and choose a PNG or JPEG up to 1 MB. Saving copies the branding to this channel. Later edits to Reports leave that copy unchanged.
+5. Check the recipients, then select **Send test**. This saves the channel and sends a message immediately. **Sent recently** shows deliveries, held messages, retries and failures. Review the default rule or select **Add rule** to choose which events go to the channel. Enable **Send alerts** and select **Save**.
+
+<img src="images/alert-email.png" alt="Google Workspace or Gmail channel with recipient addresses and Company branding settings" width="900">
+
+While Google sign-in is in testing, only approved test accounts can sign in. Your Microsoft 365 organization may require administrator approval.
+
+For a mail server or internal relay, select **Custom SMTP**. Enter the server, port, encryption method and sender. Choose the sign-in method your server accepts. The options include a password or app password, Microsoft or Google OAuth with your own app registration, and a relay that accepts this computer without sign-in. The SMTP OAuth form shows the redirect address for the registration.
 
 Passwords, OAuth tokens, client secrets and webhook addresses are encrypted with Windows (DPAPI) for your account in `Settings\alerts.json`; the page only shows which are set. The replication agents still write their own alerts to the Windows Application event log on each server.
 
