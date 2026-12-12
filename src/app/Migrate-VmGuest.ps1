@@ -1351,6 +1351,11 @@ function Invoke-AutoFixup {
         } else {
             try {
                 $present = @(Get-PresentAdapters)
+                if ($explicitMap) {
+                    # Resolve virtual adapters too. The original list is
+                    # restricted to physical and loopback adapters.
+                    $present = @(Get-NetAdapter -ErrorAction Stop | ForEach-Object { Get-AdapterConfiguration $_ })
+                }
                 $pairs = @(Get-AutoAdapterPairs -Static $static -Present $present -Map $map -Explicit:$explicitMap)
                 foreach ($pair in $pairs) {
                     $entry = @($reip | Where-Object { (ConvertTo-MacKey $_.capture) -eq (ConvertTo-MacKey $pair.Source.MacAddress) }) | Select-Object -First 1

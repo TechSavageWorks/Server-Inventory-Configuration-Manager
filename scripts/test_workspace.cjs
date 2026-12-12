@@ -4270,6 +4270,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#vmMove').textContent.includes('not made highly available: The cluster service is not running.'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('New migration: full Windows server, folders and restored copies',()=>require('./test_migration_entry.cjs')({fixture,browser,goTool}));
  await check('New migration: no separate Guided migration and every source and target (VMs, file shares, SQL, domain controllers, server roles, disk images, direct copy) goes through What to Review and ends in Plans with zero Continue in hand-offs',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
@@ -8612,6 +8613,36 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#asRows tr.chosen[data-as-key="move:vm-app01"]',{timeout:10000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job checks catch conflicting disks, preserve corrections on recheck and leave warnings actionable',async()=>{const f=await fixture(browser);try{
+  f.repl.local={hyperV:true,computer:'HV01',running:true,folder:'C:\\Replicas',port:44380,addresses:['192.0.2.40']};
+  f.repl.agents=[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
+  f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
+  const page=f.page;
+  await goTool(f,'replicate');await page.locator('[data-rp-new="ag1"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
+  const dataDisk=page.locator('#rpJobDisks [data-rp-target="1"]');
+  await dataDisk.fill('app01-DISK0.vhdx');await page.locator('#rpJobSave').click();
+  await page.waitForFunction(()=>document.querySelector('#rpChecks').open);
+  const errors=page.locator('#rpCheckList [data-rp-check="error"]');
+  assert.match(await errors.innerText(),/Disk 0 also uses/);
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'),'invalid mapping never saved');
+  await errors.locator('button').click();
+  assert(await dataDisk.evaluate(el=>el===document.activeElement),'Review focuses the conflicting destination');
+  await dataDisk.fill('APP01-data.vhdx');await page.locator('#rpLive').check();
+  await page.locator('#rpIssuesOnly').check();
+  assert.equal(await errors.count(),0);assert.equal(await page.locator('#rpCheckList [data-rp-check="pass"]').count(),0);
+  assert.match(await page.locator('#rpCheckList').innerText(),/inconsistent copy/);
+  assert.match(await page.locator('#rpCheckList').innerText(),/Not checked/);
+  await page.locator('#rpSaveChecks').click();
+  await page.waitForFunction(()=>!document.querySelector('#rpSaveChecks').disabled);
+  assert(f.saveTextCalls.some(x=>x.name==='Migration checklist'&&x.text.includes('APP01-data.vhdx')&&x.text.includes('inconsistent copy')&&x.text.includes('Not checked')),'export includes passed rows even when hidden');
+  await page.locator('#rpRecheck').click();await page.waitForFunction(()=>!document.querySelector('#rpRecheck').disabled);
+  assert.equal(f.replCalls.filter(c=>c.action==='agent'&&c.body.action==='disks').length,2);
+  assert.equal(await dataDisk.inputValue(),'APP01-data.vhdx');
+  await page.locator('#rpJobSave').click();await page.waitForFunction(()=>!document.querySelector('#rpEditor').open);
+  assert.equal(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').length,1,'advisories allow save');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replication jobs can go to this Hyper-V host: the receiver here is set up for you and only the destination folder is asked',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:true,computer:'HV01',running:true,folder:'C:\\ClusterStorage\\Volume1\\Replicas',defaultFolder:'C:\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']};
   f.repl.agents=[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
@@ -8630,6 +8661,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('#rpRecvStartNote').textContent(),/The receiver is running on NEWSRV/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Review static IPv4 adapter mapping at cutover',()=>require('./test_live_nic.cjs')({fixture,browser,goTool}));
  await check('A live target move is one replication job: the system disk goes as a copy, the other drives as files into smaller volumes, and one Cut over shuts the old server down and prepares this computer',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:false,computer:'NEWSRV',running:true,folder:'D:\\Received',defaultFolder:'D:\\Received',port:44380,addresses:['192.0.2.41']};
   f.repl.agents=[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};

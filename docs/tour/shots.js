@@ -337,7 +337,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration": {
    "screen": "Migration and replication → + New migration",
-   "sha256": "c4a8f4d688a7951d640f9a9566a5c56c1829eeefdcb8bb97d4e3bd2a1e1fc9c2",
+   "sha256": "34811e836a53c4318b94f9114d8c84474bdc279c0b68f0bf8b3c458be8421be0",
    "selectors": [
     "#nwStepper",
     "#nwHere",
@@ -357,15 +357,15 @@ window.TOUR_SHOTS = {
     ],
     [
      21.2,
-     32.5
+     41.4
     ],
     [
      21.2,
-     71.5
+     75.5
     ],
     [
      21.2,
-     90.4
+     94.4
     ],
     [
      96.2,
@@ -629,7 +629,7 @@ window.TOUR_SHOTS = {
   },
   "replicate": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "fb986fa19c7b20a54831fb37fc1a775c740cf7c8541394b1117b645475be9ef9",
+   "sha256": "ed72ff7502623e6aaf77bdafbf78d004115e6b455a9b1171f45bc9c4b34df90e",
    "selectors": [
     "#rpSummary",
     "#rpAddServer",
@@ -644,11 +644,11 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     38.6,
+     38.1,
      19.4
     ],
     [
-     81.2,
+     81.7,
      3.4
     ],
     [
@@ -656,11 +656,11 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     45.8,
+     45.1,
      19.4
     ],
     [
-     77,
+     75.3,
      27.7
     ]
    ]

@@ -58,18 +58,32 @@ func (o *lcWindowsOps) JobCutDone() (bool, error) {
 	return j.Status.State == replStateCutDone, nil
 }
 
+func (o *lcWindowsOps) checkNICBinding() error {
+	if o.plan == nil {
+		return nil // A disk-only failover has no live drive plan.
+	}
+	current := o.a.vsPlanCopy()
+	if len(o.plan.Network) == 0 && (current == nil || len(current.Network) == 0) {
+		return nil
+	}
+	if current == nil || current.Job != o.job || current.Agent != o.agent ||
+		current.Source != o.plan.Source || !reflect.DeepEqual(current.Network, o.plan.Network) {
+		return errors.New("the adapter plan changed. Review this job before cutover")
+	}
+	return nil
+}
+
 func (o *lcWindowsOps) Cutover() error {
 	// Re-read both endpoints before asking the source to stop any services.
-	current := o.a.vsPlanCopy()
-	if current != nil && (len(o.plan.Network) != 0 || len(current.Network) != 0) {
-		if current.Job != o.job || current.Agent != o.agent || !reflect.DeepEqual(current.Network, o.plan.Network) {
-			return errors.New("the adapter plan changed. Review this job before cutover")
-		}
-		from, to, err := liveNICRead(context.Background(), o.client, current.Source)
+	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
+	if len(o.plan.Network) != 0 {
+		from, to, err := liveNICRead(context.Background(), o.client, o.plan.Source)
 		if err != nil {
 			return err
 		}
-		if err := liveNICCheck(current.Network, from, to); err != nil {
+		if err := liveNICCheck(o.plan.Network, from, to); err != nil {
 			return err
 		}
 	}
@@ -175,6 +189,9 @@ func (o *lcWindowsOps) Prepared() bool {
 }
 
 func (o *lcWindowsOps) Prepare() error {
+	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
 	if vsFilesSystem(o.plan) {
 		return o.a.sfPrepare(o.job)
 	}

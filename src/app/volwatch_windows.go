@@ -58,7 +58,7 @@ func (a *application) vsWatchSweep(parent context.Context) {
 					} else {
 						selection := vsWatchSelect(p, reply, &status)
 						if status.Mode == "pending" || status.Mode == "idle" {
-							a.vsWatchApply(ctx, plan, p, selection, reply.Cursor.Next, status)
+							a.vsWatchApply(ctx, plan, p, selection, reply.Cursor.Next, status, a.vsWatchTransfer)
 							return
 						}
 					}
@@ -154,7 +154,9 @@ func (a *application) vsWatchMatchLocked(plan *vsPlan, p vsPair) *vsPair {
 	return nil
 }
 
-func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPair, s vsSelection, next int64, status vsWatchStatus) {
+type vsQuickCopy func(context.Context, *vsPlan, vsPair, vsSelection, string, string) (vsDeltaCounts, error)
+
+func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPair, s vsSelection, next int64, status vsWatchStatus, transfer vsQuickCopy) {
 	if parent.Err() != nil || a.vsCuttingOver(plan) {
 		return
 	}
@@ -200,17 +202,34 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	a.volsync.mu.Unlock()
 	defer cancel()
 
-	counts, err := a.vsWatchTransfer(ctx, plan, p, s, user, password)
+	counts, err := transfer(ctx, plan, p, s, user, password)
+	stopped := a.vsCuttingOver(plan) || err == context.Canceled
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	delete(a.volsync.active, key)
 	a.volsync.running = len(a.volsync.active) > 0
 	q = a.vsWatchMatchLocked(plan, p)
 	if q == nil {
+		// A regular pass can become due during a quick copy. Release the
+		// pending marker without advancing either cursor or touching a remap.
+		if live := a.vsLoadLocked(); live != nil {
+			for i := range live.Pairs {
+				if live.Pairs[i].WatchStatus == &pending {
+					status.Mode, status.Detail = "pending", "The next scheduled copy will reconcile these changes."
+					live.Pairs[i].WatchStatus = &status
+					a.vsSaveLocked()
+				}
+			}
+		}
 		return
 	}
-	ok := err == nil && ctx.Err() == nil && counts.files+counts.deferred == int64(len(s.files))
-	vsWatchRecord(q, status, next, counts, ok, time.Now().UTC())
+	if stopped || ctx.Err() != nil {
+		status.Mode, status.Detail = "waiting", "Quick copy stopped. The last confirmed journal position was retained."
+		q.WatchStatus = &status
+	} else {
+		ok := err == nil && counts.files+counts.deferred == int64(len(s.files))
+		vsWatchRecord(q, status, next, counts, ok, time.Now().UTC())
+	}
 	if err := a.vsSavePlanLocked(); err != nil {
 		q.Journal = p.Journal
 		retry := pending
@@ -240,5 +259,39 @@ func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPai
 	if !ok || total-used < vsWatchBytes || spaceLow(uint64(total-used-vsWatchBytes), uint64(total)) || a.vsCuttingOver(plan) {
 		return none, errVSJournal
 	}
-	return vsApplySelection(ctx, nil, source, p, s, links, vsScopedCopy)
+	// A pause, cutover or reassignment may have happened while we read
+	// the journal or opened the share. Recheck before writing and before
+	// acknowledging. The source is queried outside the drive-plan lock.
+	copyFiles := func(ctx context.Context, args []string) (vsRobocopySummary, error) {
+		if !a.vsWatchWriteReady(ctx, plan, p) {
+			return vsRobocopySummary{}, context.Canceled
+		}
+		return vsScopedCopy(ctx, args)
+	}
+	counts, err := vsApplySelection(ctx, nil, source, p, s, links, copyFiles)
+	if err == nil && counts.files > 0 && !a.vsWatchWriteReady(ctx, plan, p) {
+		return counts, context.Canceled
+	}
+	return counts, err
+}
+
+func (a *application) vsWatchWriteReady(ctx context.Context, plan *vsPlan, p vsPair) bool {
+	if ctx.Err() != nil || a.vsCuttingOver(plan) {
+		return false
+	}
+	raw, _ := a.vsSnapReader()
+	reader, ok := raw.(interface {
+		Jobs(context.Context) (replAgentJobs, error)
+	})
+	if !ok {
+		return false
+	}
+	jobs, err := reader.Jobs(ctx)
+	if err != nil || !vsWatchJobRunning(jobs, plan.Job) || a.vsCuttingOver(plan) {
+		return false
+	}
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	q := a.vsWatchMatchLocked(plan, p)
+	return ctx.Err() == nil && q != nil && q.WatchStatus != nil && q.WatchStatus.Mode == "copying" && a.vsActiveLocked(p.Letter)
 }

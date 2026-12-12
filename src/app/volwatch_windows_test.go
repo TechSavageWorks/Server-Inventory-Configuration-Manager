@@ -169,6 +169,81 @@ func TestVSWatchJournalGapAndExclusions(t *testing.T) {
 	}
 }
 
+func TestVSWatchApplyAndReplay(t *testing.T) {
+	for _, kind := range []string{"success", "pause", "cutover", "cancel", "remap", "stale", "regular", "write-error", "missing-account", "schedule-due"} {
+		t.Run(kind, func(t *testing.T) {
+			now := time.Now().UTC()
+			a := &application{}
+			a.update.appDataRoot = t.TempDir()
+			a.volsync.plan, a.volsync.loaded = vsTestWatchPlan(now), true
+			plan := a.vsPlanCopy()
+			p := plan.Pairs[0]
+			status := vsWatchStatus{Mode: "pending", Pending: 1, CheckedAt: now, Since: now}
+			s := vsSelection{quick: true, files: []vsChange{{"test", 1, false}}}
+			live := &a.volsync.plan.Pairs[0]
+			called := false
+			switch kind {
+			case "remap":
+				live.Dest = "X:\\"
+			case "stale":
+				live.Journal.Next = 150
+			case "regular":
+				a.volsync.active = map[string]context.CancelFunc{"D": func() {}}
+			case "missing-account":
+				a.serviceMode = true
+			}
+			transfer := func(ctx context.Context, plan *vsPlan, p vsPair, selection vsSelection, user, password string) (vsDeltaCounts, error) {
+				called = true
+				if !a.volsync.running || !a.vsActiveLocked(p.Letter) {
+					t.Fatal("missing exclusive drive claim")
+				}
+				// Reload the actual stored marker, as a second process would on restart.
+				restarted := &application{}
+				restarted.update.appDataRoot = a.update.appDataRoot
+				recovered := restarted.vsPlanCopy()
+				if recovered == nil || recovered.Pairs[0].WatchStatus.Mode != "pending" || recovered.Pairs[0].Journal.Next != 100 {
+					t.Fatal("sent before persisting old cursor")
+				}
+				switch kind {
+				case "pause":
+					return vsDeltaCounts{}, context.Canceled
+				case "cancel":
+					a.volsync.active["D"]()
+				case "cutover":
+					if err := a.livecut.Begin(plan.Agent, plan.Job, plan, now); err != nil {
+						t.Fatal(err)
+					}
+				case "schedule-due":
+					live.LastPass = now.Add(-time.Hour)
+					live.LastOK = live.LastPass
+				case "write-error":
+					if err := os.Mkdir(a.vsPlanPath()+".tmp", 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return vsDeltaCounts{files: 1, wire: 1234}, nil
+			}
+			a.vsWatchApply(context.Background(), plan, p, s, 200, status, transfer)
+			if a.volsync.running || kind != "regular" && a.vsActiveLocked(p.Letter) {
+				t.Fatal("drive still active")
+			}
+			if called != (kind != "remap" && kind != "stale" && kind != "regular" && kind != "missing-account") {
+				t.Fatal("incorrect transfer admission")
+			}
+			if kind == "success" {
+				restarted := &application{}
+				restarted.update.appDataRoot = a.update.appDataRoot
+				q := restarted.vsPlanCopy().Pairs[0]
+				if q.Journal.Next != 200 || q.WatchStatus.SentBytes != 1234 || q.WatchStatus.Mode != "idle" {
+					t.Fatal(q)
+				}
+			} else if live.Journal.Next == 200 || live.WatchStatus != nil && live.WatchStatus.Mode == "copying" {
+				t.Fatal("lost a pending change or held stale lock", live)
+			}
+		})
+	}
+}
+
 func TestVSWatchQuickCopyBounds(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	write := func(name string, size int64) {
