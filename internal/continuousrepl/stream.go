@@ -12,10 +12,11 @@ import (
 )
 
 var (
-	ErrStream    = errors.New("replication job or volume mismatch")
-	ErrPayload   = errors.New("invalid replication payload")
-	ErrFull      = errors.New("source queue full")
-	ErrReconcile = errors.New("replication continuity lost, reconcile with a new epoch")
+	ErrStream     = errors.New("replication job or volume mismatch")
+	ErrPayload    = errors.New("invalid replication payload")
+	ErrFull       = errors.New("source queue full")
+	ErrTargetFull = errors.New("target history full, preserve this copy and seed a new epoch")
+	ErrReconcile  = errors.New("replication continuity lost, reconcile with a new epoch")
 )
 
 // Stream identifies one externally seeded baseline. IDs never form paths.
@@ -132,8 +133,14 @@ func openSource(dir string, id Stream) (*Source, error) {
 	return &Source{j}, nil
 }
 
-func CreateTarget(dir string, id Stream) (*Target, error) {
-	j, err := openJournal(dir, id, targetRole, 0, true)
+// CreateTarget limits the append-only history, in bytes including frame
+// headers. The seed and checkpoint are separate. Exhaustion cannot evict
+// acknowledged data or implicitly promote another target.
+func CreateTarget(dir string, id Stream, historyCapacity int64) (*Target, error) {
+	if historyCapacity <= frameHeader || historyCapacity > maxCapacity {
+		return nil, ErrCheckpoint
+	}
+	j, err := openJournal(dir, id, targetRole, historyCapacity, true)
 	if err != nil {
 		return nil, err
 	}
@@ -243,14 +250,7 @@ func (t *Target) Apply(r Record) (Receipt, error) {
 		return Receipt{}, ErrPayload
 	}
 	if r.Sequence <= s.Applied {
-		prior, _, err := t.prefix(r.Sequence)
-		if err != nil {
-			return Receipt{}, err
-		}
-		if prior.receipt() != r.receipt() {
-			return Receipt{}, t.reconcile(ErrPayload)
-		}
-		return prior.receipt(), nil
+		return t.duplicate(r)
 	}
 	next, err := s.RecordCaptured(r.Stream.Epoch, r.Sequence)
 	if err != nil {

@@ -16,7 +16,7 @@ import (
 
 const (
 	headerSize     = 4096
-	journalVersion = 3 // A reader unaware of Pause must reject these journals.
+	journalVersion = 4 // Older readers must reject bounded target journals.
 	sourceRole     = "source"
 	targetRole     = "target"
 )
@@ -72,6 +72,7 @@ type journal struct {
 	file   journalFile
 	state  diskState
 	failed error
+	recent *recentFrames
 }
 
 func openJournal(dir string, id Stream, role string, capacity int64, create bool) (*journal, error) {
@@ -83,6 +84,9 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 		return nil, err
 	}
 	j := &journal{file: f}
+	if role == targetRole {
+		j.recent = new(recentFrames)
+	}
 	ok := false
 	defer func() {
 		if !ok {
@@ -93,7 +97,11 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 		c, _ := NewCheckpoint(id.Epoch)
 		root := id.genesis()
 		s := diskState{Version: journalVersion, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root}
-		if err = f.Truncate(s.dataOffset() + capacity); err != nil {
+		size := s.dataOffset()
+		if role == sourceRole {
+			size += capacity
+		}
+		if err = f.Truncate(size); err != nil {
 			return nil, err
 		}
 		err = j.commit(s)
@@ -143,6 +151,7 @@ type Progress struct {
 	Checkpoint
 	Pending                       bool
 	StoredBytes                   int64
+	CapacityBytes                 int64
 	CapturedCursor, AppliedCursor uint64
 	DeferredThrough               uint64
 }
@@ -158,7 +167,7 @@ func (j *journal) Progress() (Progress, error) {
 	}
 	s := j.state
 	p := Progress{
-		Checkpoint: s.Checkpoint, Pending: s.Pending != nil, StoredBytes: s.Used,
+		Checkpoint: s.Checkpoint, Pending: s.Pending != nil, StoredBytes: s.Used, CapacityBytes: s.Capacity,
 		Paused: s.Paused, PauseGeneration: s.PauseGeneration,
 		CapturedCursor: s.ID.Seed.Cursor + s.Captured,
 	}
@@ -271,13 +280,14 @@ func (s diskState) validRange(size int64) bool {
 			return false
 		}
 	}
+	if s.Capacity <= frameHeader || s.Capacity > maxCapacity || s.Used > s.Capacity-pending {
+		return false
+	}
 	if s.Role == sourceRole {
-		return s.Capacity > frameHeader && s.Capacity <= maxCapacity && size == headerSize+s.Capacity &&
-			s.Start < s.Capacity && s.Used <= s.Capacity-pending &&
+		return size == headerSize+s.Capacity && s.Start < s.Capacity &&
 			(s.Applied > 0 || s.Before == s.ID.genesis())
 	}
-	return s.Capacity == 0 && s.Start == 0 && s.Applied == s.Captured &&
-		s.Before == s.ID.genesis() && s.Used <= math.MaxInt64-s.dataOffset()-pending &&
+	return s.Start == 0 && s.Applied == s.Captured && s.Before == s.ID.genesis() &&
 		size >= s.dataOffset()+s.Used && size <= s.dataOffset()+s.Used+pending &&
 		(s.Phase != Seeding || s.Pending == nil)
 }
@@ -315,6 +325,9 @@ func (j *journal) prefix(through uint64) (Record, int64, error) {
 		if _, err := io.ReadFull(reader, r.Payload); err != nil || !r.valid() {
 			return Record{}, 0, j.corrupt(seq)
 		}
+		if j.recent != nil && through == s.Captured && through-seq < recentCount {
+			j.recent.remember(r, s.dataOffset()+n)
+		}
 		previous = r.Digest
 		n += frameHeader + length
 	}
@@ -340,10 +353,10 @@ func (j *journal) append(r Record, next Checkpoint) error {
 		return j.reconcile(ErrPayload)
 	}
 	limit := s.Capacity
-	if s.Role == targetRole {
-		limit = math.MaxInt64 - s.dataOffset()
-	}
 	if count > limit-s.Used {
+		if s.Role == targetRole {
+			return ErrTargetFull
+		}
 		return ErrFull
 	}
 	if s.Pending == nil {
@@ -352,10 +365,7 @@ func (j *journal) append(r Record, next Checkpoint) error {
 			return err
 		}
 	}
-	frame := make([]byte, count)
-	binary.BigEndian.PutUint32(frame[:4], uint32(len(r.Payload)))
-	copy(frame[4:frameHeader], r.Digest[:])
-	copy(frame[frameHeader:], r.Payload)
+	frame := r.frame()
 	pos := (s.Start + s.Used) % limit
 	first := count
 	if first > limit-pos {
@@ -371,7 +381,21 @@ func (j *journal) append(r Record, next Checkpoint) error {
 	if s.Deferred != nil && s.ID.Seed.Cursor+s.Captured == s.Deferred.Cursor {
 		s.Deferred = nil
 	}
-	return j.commit(s)
+	if err := j.commit(s); err != nil {
+		return err
+	}
+	if j.recent != nil {
+		j.recent.remember(r, s.dataOffset()+pos)
+	}
+	return nil
+}
+
+func (r Record) frame() []byte {
+	frame := make([]byte, frameHeader+len(r.Payload))
+	binary.BigEndian.PutUint32(frame[:4], uint32(len(r.Payload)))
+	copy(frame[4:frameHeader], r.Digest[:])
+	copy(frame[frameHeader:], r.Payload)
+	return frame
 }
 
 // On any uncertain write or sync, stop using this handle. Reopening requires

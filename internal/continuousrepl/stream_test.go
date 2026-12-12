@@ -55,7 +55,7 @@ func pair(t *testing.T, capacity int64) (string, *Source, *Target) {
 	q, err := CreateSource(dir, testID, capacity)
 	requireOK(t, err)
 	keep(t, q)
-	dst, err := CreateTarget(dir, testID)
+	dst, err := CreateTarget(dir, testID, 64<<20)
 	requireOK(t, err)
 	keep(t, dst)
 	return dir, q, dst
@@ -334,7 +334,7 @@ func TestSourceBoundsAndSeedIdentity(t *testing.T) {
 	}
 	_, err := CreateSource(dir, Stream{" ", "volume", testEpoch, testID.Seed}, 100)
 	requireError(t, err, ErrStream)
-	_, err = CreateTarget(dir, Stream{"job", "volume", "unknown", testID.Seed})
+	_, err = CreateTarget(dir, Stream{"job", "volume", "unknown", testID.Seed}, 128)
 	requireError(t, err, ErrCheckpoint)
 	_, err = openSource(dir, testID)
 	requireError(t, err, os.ErrNotExist)

@@ -126,7 +126,7 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 			check(q.Close())
 		}
 	})
-	dst, err := cr.CreateTarget(dstDir, id)
+	dst, err := cr.CreateTarget(dstDir, id, 256)
 	check(err)
 	t.Cleanup(func() {
 		if dst != nil {
@@ -299,7 +299,7 @@ func TestContinuousReplicationPairedLoopback(t *testing.T) {
 	input = &streamTestInput{tip: id.Boundary()}
 	q, err = cr.CreateSource(srcDir, id, 256)
 	check(err)
-	dst, err = cr.CreateTarget(dstDir, id)
+	dst, err = cr.CreateTarget(dstDir, id, 256)
 	check(err)
 	start()
 	post(deliver, http.StatusBadRequest)

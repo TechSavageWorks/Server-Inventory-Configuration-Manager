@@ -84,7 +84,7 @@ func createPair(t *testing.T, id Stream, capacity int64) (string, *Source, *Targ
 	q, err := CreateSource(dir, id, capacity)
 	requireOK(t, err)
 	keep(t, q)
-	dst, err := CreateTarget(dir, id)
+	dst, err := CreateTarget(dir, id, 64<<20)
 	requireOK(t, err)
 	keep(t, dst)
 	return dir, q, dst
