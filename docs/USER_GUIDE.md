@@ -598,6 +598,8 @@ Update the console, source agent and Windows target service before using automat
 
 The agent rechecks the source at cutover. It stops dependents first and records the stop order. After cancellation or a failed source copy, it attempts to restart those services in reverse order. Services that were already stopped stay stopped.
 
+**Waiting for the old server to turn off.** When the cutover shuts the old server down, the target waits until the old server is really off before it prepares itself or takes the name and address. Nothing of the old server may answer on any of its addresses (the agent, file sharing, RPC and remote desktop) on three checks in a row, ten seconds apart. While it waits, the step says what still answers. When it is done, the step says how the old server was confirmed off. If the old server still answers after 20 minutes, the cutover stops and nothing on the target has changed. Turn the old server off and choose **Cut over** again. The steps that already finished are skipped.
+
 If the final drive copy fails on a live Windows target, that target can request recovery for the same attempt before source shutdown or target preparation. The source job pauses. Keep the target offline, check the job log and verify application access on the source before resuming. If the agent cannot confirm the attempt, verify services manually. After shutdown or takeover, confirm which host is active before following the rollback plan.
 
 ### Cutover settings

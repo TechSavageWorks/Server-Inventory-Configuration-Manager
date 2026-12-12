@@ -6,8 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"reflect"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -33,6 +38,21 @@ type lcWindowsOps struct {
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
 	liveAttempt   string
+	// progress shows what a running step waits for; notes keep what each
+	// finished step found (lcNoter).
+	progress func(string)
+	notes    map[string]string
+}
+
+func (o *lcWindowsOps) SetProgress(fn func(string)) { o.progress = fn }
+
+func (o *lcWindowsOps) Note(step string) string { return o.notes[step] }
+
+func (o *lcWindowsOps) note(step, text string) {
+	if o.notes == nil {
+		o.notes = map[string]string{}
+	}
+	o.notes[step] = text
 }
 
 // DNS changes the job's DNS records at the cutover (rule 223).
@@ -238,11 +258,144 @@ func (o *lcWindowsOps) copyFinalDrives() error {
 	return errors.New("another copy of the drives kept running for an hour")
 }
 
+// Shutdown asks the old server to shut down and then waits until it is off:
+// nothing of it answers (its agent, file sharing, remote desktop and RPC, on
+// every address it had) on several checks in a row. Only then may this
+// computer take its name and address. An old server that is still on after
+// lcOffWait stops the cutover before anything here changes (lcWaitOff).
 func (o *lcWindowsOps) Shutdown() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	probe := o.sourceProbe()
+	if probe == nil {
+		return errors.New("could not find the old server's address to confirm it turns off. Check the replication job's agent address, then choose Cut over again")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	return o.client.Action(ctx, o.job, "shutdown")
+	actionErr := o.client.Action(ctx, o.job, "shutdown")
+	cancel()
+	if actionErr != nil {
+		// A second Cut over after a slow shutdown finds the agent gone:
+		// carry on only when nothing of the old server answers.
+		if what := probe(); what != "" {
+			return actionErr
+		}
+	}
+	note, err := lcWaitOff(probe, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+	if err != nil {
+		return err
+	}
+	o.note("shutdown", note)
+	return nil
+}
+
+// lcOffPorts are what a running Windows server answers on: file sharing
+// (the drive copies used it), RPC and remote desktop. The agent's own port
+// is added from its address.
+var lcOffPorts = []string{"445", "135", "3389"}
+
+// wsaeConnRefused: a reset means something at that address is up.
+const wsaeConnRefused = syscall.Errno(10061)
+
+// sourceProbe returns a check of whether anything of the old server still
+// answers, or nil when none of its addresses is known. The addresses are
+// read once, before the shutdown, so a DNS change later cannot hide it.
+func (o *lcWindowsOps) sourceProbe() func() string {
+	hosts := map[string]bool{}
+	agentPort := strconv.Itoa(replAgentPort)
+	if c := o.a.replConsole(); c != nil {
+		if rec, ok := c.Record(o.agent); ok && rec.Address != "" {
+			host, port, err := net.SplitHostPort(rec.Address)
+			if err != nil {
+				host = rec.Address
+			} else if port != "" {
+				agentPort = port
+			}
+			hosts[strings.Trim(host, "[]")] = true
+		}
+	}
+	if o.plan != nil && o.plan.Source != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, o.plan.Source)
+		cancel()
+		if err == nil {
+			for _, a := range addrs {
+				hosts[a] = true
+			}
+		}
+	}
+	var ips []string
+	for h := range hosts {
+		if ip := net.ParseIP(h); ip != nil {
+			if !ip.IsLoopback() {
+				ips = append(ips, h)
+			}
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, h)
+		cancel()
+		if err == nil {
+			for _, a := range addrs {
+				if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() {
+					ips = append(ips, a)
+				}
+			}
+		}
+	}
+	if len(ips) == 0 {
+		return nil
+	}
+	sort.Strings(ips)
+	ports := append([]string{agentPort}, lcOffPorts...)
+	return func() string { return lcAnswering(ips, ports, agentPort) }
+}
+
+// lcAnswering tries every address and port at once and names what answered:
+// a connection or a refusal both mean the computer is up.
+func lcAnswering(ips, ports []string, agentPort string) string {
+	type hit struct{ ip, port string }
+	var (
+		mu   sync.Mutex
+		hits []hit
+		wg   sync.WaitGroup
+	)
+	for _, ip := range ips {
+		for _, port := range ports {
+			wg.Add(1)
+			go func(ip, port string) {
+				defer wg.Done()
+				conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), 4*time.Second)
+				up := err == nil
+				if conn != nil {
+					conn.Close()
+				}
+				var errno syscall.Errno
+				if err != nil && errors.As(err, &errno) && errno == wsaeConnRefused {
+					up = true
+				}
+				if up {
+					mu.Lock()
+					hits = append(hits, hit{ip, port})
+					mu.Unlock()
+				}
+			}(ip, port)
+		}
+	}
+	wg.Wait()
+	if len(hits) == 0 {
+		return ""
+	}
+	names := map[string]string{agentPort: "the agent", "445": "file sharing", "135": "RPC", "3389": "remote desktop"}
+	seen := map[string]bool{}
+	var parts []string
+	for _, h := range hits {
+		text := names[h.port] + " on " + h.ip
+		if !seen[text] {
+			seen[text] = true
+			parts = append(parts, text)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ", ")
 }
 
 func (o *lcWindowsOps) Prepared() bool {
