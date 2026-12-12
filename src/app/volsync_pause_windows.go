@@ -64,14 +64,21 @@ func (a *application) vsCheckCopyJob(parent context.Context) (vsCopyCheck, error
 	if !check.currentLocked(s) || parent.Err() != nil {
 		return vsCopyCheck{}, errVSJobChanged
 	}
+	if ctx.Err() != nil {
+		state = ""
+	}
 	switch state {
 	case replStatePaused:
-		a.vsSetJobPausedLocked(true)
+		if err := a.vsSetJobPausedLocked(true); err != nil {
+			return vsCopyCheck{}, err
+		}
 		return vsCopyCheck{}, errVSJobPaused
 	case replStateIdle, replStateSyncing, replStateNeverRun, replStateError:
 		// A failed block round has its own retries. It does not prevent an
 		// otherwise eligible drive from copying files.
-		a.vsSetJobPausedLocked(false)
+		if err := a.vsSetJobPausedLocked(false); err != nil {
+			return vsCopyCheck{}, err
+		}
 		check.epoch = s.jobEpoch
 		return check, nil
 	case replStateCutover, replStateCutDone, replStateHeld:

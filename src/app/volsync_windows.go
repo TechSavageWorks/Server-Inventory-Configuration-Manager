@@ -564,21 +564,23 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	closer, err := replConnectIPCShared(host, user, password)
 	if err != nil {
 		failAt := time.Now().UTC()
-		a.volsync.mu.Lock()
-		a.volsync.lastErr = err.Error()
-		a.volsync.mu.Unlock()
 		var failedDrives []mhDriveSync
 		for _, r := range runs {
-			if errors.Is(context.Cause(r.ctx), errVSJobPaused) {
-				a.vsSetPair(r.p.Letter, func(q *vsPair) { vsRestorePausedPair(q, r.p) })
-				done(r)
-				continue
-			}
+			paused := false
 			a.vsSetPair(r.p.Letter, func(q *vsPair) {
+				paused = errors.Is(context.Cause(r.ctx), errVSJobPaused)
+				if paused {
+					vsRestorePausedPair(q, r.p)
+					return
+				}
+				a.volsync.lastErr = err.Error()
 				q.State, q.Error = "failed", err.Error()
 				q.ErrorCount++
 			})
 			done(r)
+			if paused {
+				continue
+			}
 			failedDrives = append(failedDrives, mhDriveSync{
 				Key:        mhNormDriveKey(r.p.Letter),
 				Label:      r.p.Label,
@@ -785,6 +787,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	passStarted := time.Now().UTC()
 	passStartMono := time.Now()
 	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
+	if errors.Is(context.Cause(ctx), errVSJobPaused) {
+		a.vsSetPair(p.Letter, func(q *vsPair) { vsRestorePausedPair(q, p) })
+		return
+	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
@@ -795,7 +801,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if !p.RootACL && !p.System {
+	if ctx.Err() == nil && !p.RootACL && !p.System {
 		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
 			a.vmwareLog("Data drives: %s: %v", p.Letter, err)
 		} else {
@@ -835,7 +841,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	linksCachePath := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter, "links.json")
-	if p.System && !links {
+	if ctx.Err() == nil && p.System && !links {
 		vsPrepareStageLinksForRobocopy(p.Dest, linksCachePath)
 	}
 	// Source and destination are passed as robocopy arguments, never through a shell.
@@ -1173,6 +1179,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		Error:            vmNonEmpty(outcome.Error, outcome.SnapError),
 		Note:             outcome.Note,
 	}, driveErrs)
+	if paused {
+		a.vmwareLog("Data drives: %s: paused. The last completed copy is unchanged.", p.Letter+":")
+		return
+	}
 	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
 		for _, pair := range plan.Pairs {
 			if strings.EqualFold(pair.Letter, p.Letter) && pair.UsedBytes > pair.SourceBytes+(1<<30) {

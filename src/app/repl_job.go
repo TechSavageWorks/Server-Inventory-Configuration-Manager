@@ -1706,7 +1706,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	a.mu.Unlock()
 	// live reports whether this round still owns the job's status (caller
 	// holds a.mu): false once the watchdog abandoned it.
-	live := func() bool { return job.generation == generation }
+	live := func() bool { return job.generation == generation && (final || job.status.State != replStatePaused) }
 	var activityMu sync.Mutex
 	lastActivity, phase := a.now(), "opening"
 	// lastShown is when the status last took the time: compared with it,

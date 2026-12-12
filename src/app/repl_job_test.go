@@ -443,3 +443,39 @@ func TestReplicationAgentServerNeedsTheKeyAndPinnedCertificate(t *testing.T) {
 		t.Fatalf("a different certificate was accepted: %v", err)
 	}
 }
+
+func TestPausedFileRoundCannotOverwritePause(t *testing.T) {
+	agent, platform, clock, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	spec.Disks, spec.FilesOnly = nil, true
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	// Hold ListDisks until the operator has paused the already dispatched
+	// files-only round. The round's no-I/O success used to put it back in Idle.
+	platform.mu.Lock()
+	agent.Tick()
+	err = agent.Action(id, "pause")
+	platform.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = replWaitIdle(t, agent, id)
+	if view.Status.State != replStatePaused || view.Status.Rounds != 0 || !view.Status.RecoveryPoint.IsZero() || view.Status.Failures != 0 {
+		t.Fatal("a late completion replaced the pause or advanced the recovery point", view.Status)
+	}
+	clock.Add(30 * time.Minute)
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStatePaused {
+		t.Fatal("a scheduled round undid pause")
+	}
+	if err = agent.Action(id, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStateIdle || view.Status.Rounds != 1 {
+		t.Fatal("resume did not schedule a new round", view.Status)
+	}
+}
