@@ -94,6 +94,8 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 
 <img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
 
+In **Replicate servers**, choose **Pause** and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
+
 <img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
 
 </details>

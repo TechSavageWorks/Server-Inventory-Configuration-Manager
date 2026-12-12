@@ -6618,7 +6618,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.78. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.79. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8968,7 +8968,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.78</strong> · Collector <strong>v3.5.78</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.79</strong> · Collector <strong>v3.5.79</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9785,8 +9785,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.78 · Collector v3.5.78</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.78.</div></div>
+    <div class="about-versions">Interface v3.5.79 · Collector v3.5.79</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.79.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -21975,7 +21975,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var there=expected>0?Math.min(destUsed,expected):destUsed;
       var sbSynced=Number(p.syncedBytes)||0;
       var ex=vsExcludedBreakdown(p);
-      var live=p.state==='running'||(p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
+      var live=vsPairIsLive(p,pl);
       var files=driveParseFiles(p),failNum=Math.max(Number(p.failed)||0,files.length);
       var ek=driveFileErrorKind(files);
       var inUseOnly=failNum>0&&ek.allInUse&&!p.snapMissed&&!p.full&&!p.error&&!p.snapError&&p.state!=='failed';
@@ -22052,8 +22052,23 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     rpSeenSeeded=seen;
     if(done.length){notice('Initial copy complete: '+done.join(', ')+'. '+(done.length===1?'It is':'They are')+' ready for a test failover or cutover, and changes keep replicating.');}
   }
+  function rpFileHold(j,ds){
+    var plan=ds&&ds.plan,state=j&&j.status&&j.status.state;
+    if(state==='paused'&&ds){
+      if(!plan||!plan.paused){return {label:'Source paused',message:'The target has not confirmed the pause. File copies may still run. Check the target service.'};}
+      if(ds.pairs.some(function(p){return p.state==='running'||(p.watchStatus&&p.watchStatus.mode==='copying');})){return {label:'Pausing',message:'Stopping file copies on the target.'};}
+      return {label:'Paused',message:'File copies are paused. Choose Resume to continue.'};
+    }
+    if(plan&&state!=='cut-over'&&state!=='cutting-over'&&state!=='held'){
+      if(plan.jobUnavailable){return {label:'Waiting for source',message:'New file copies are on hold until the target can confirm the source job.'};}
+      if(plan.paused){return {label:'Target paused',message:'Waiting for the target to confirm Resume.'};}
+    }
+    return null;
+  }
   function rpStateText(j){
     var st=j.status||{},fs=rpFilesSummary(j);
+    var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
+    if(hold){return hold.label;}
     if(st.state==='error'){return 'Failed';}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       if(fs.state==='error'){return fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
@@ -22435,7 +22450,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           tr.appendChild(rpProgressCell(j,true));
           tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass?rpAge(fs.oldestSec)+' old':'None yet'):(st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
-          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':'When you choose')):(j.spec.cutoverAt?'Cutover '+rpWhen(j.spec.cutoverAt):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon'))))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
           else if(!stale&&rpSeeded(j)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
@@ -23541,6 +23556,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function rpProgressCell(j,short){
     var sk=rpSeedOf(j);if(sk&&sk.state==='running'){var ts=el('td','rp-progress'),sp=rpSeedPct(sk);if(short){var cs=el('div','dp-cell');ts.appendChild(cs);dpWork(cs,dpWorkOf('Restored copy',sk.step||'Taking in the restored copy',sp,{bits:sk.total?[formatBytesShort(sk.done||0)+' of '+formatBytesShort(sk.total)]:[]}),((j.spec&&j.spec.name)||'Job')+' restored copy');}else{ts.appendChild(rpSeedBar(sk,j));}return ts;}
     var st=j.status||{},fs=rpFilesSummary(j),td=el('td','rp-progress');
+    var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
+    if(hold&&(fs||st.state==='paused')){td.title=hold.message;td.appendChild(el('span','rp-progress-text',short?hold.label:hold.message));return td;}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       var fRun=fs.runningCount>0||fs.state==='syncing',fErr=fs.state==='error',fHard=fErr&&fs.failedCount>0;
       var fTone=fErr?(fHard?'danger':'warning'):(fRun?'active':(rpJobBucket(j)==='behind'?'warning':'good'));
@@ -23831,8 +23848,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     // A journal warning or extra text after the summary still needs review.
     return !/^NTFS journal checked \d+ paths\. Copied \d+ files \(\d+(?:\.\d+)? [GT]B transferred\)\.$/.test(note);
   }
-  function drivePairMetrics(p,agentErr){
-    var s=vsStateText(p),sn=vsSnapTelemetry(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
+  function drivePairMetrics(p,agentErr,plan){
+    var paused=!!(plan&&plan.paused);
+    var s=vsStateText(p,plan),sn=vsSnapTelemetry(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
     var destUsed=Number(p.destUsed)||0,destShown=expected>0?Math.min(destUsed,expected):destUsed;
     var live=s.cls==='run',copying=live&&p.state!=='waiting',isDelta=vsPairHasCleanCopy(p);
     var srcBytes=Number(p.sourceBytes)||0,sbSynced=Number(p.syncedBytes)||0,sfSynced=Number(p.syncedFiles)||0;
@@ -23885,6 +23903,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       }else if(p.snapMissed){badgeTone='warning';badgeText='Shadow copy pending';}
       else{badgeTone='good';badgeText='In sync';}
     }
+    if(paused&&p.state==='running'){badgeText='Stopping';}
+    else if(paused&&p.state==='waiting'&&!p.full){badgeTone='muted';badgeText='Paused';}
     var excluded=vsExcludedBreakdown(p),excludedBytes=excluded?excluded.excluded:0;
     var amountText='',rateText='',rateMuted=false,etaText='',ctxText='',ctxTitle='';
     if(copying){
@@ -23901,7 +23921,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       }else{
         amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Waiting for copy';
       }
-      etaText='Copies again in a moment';
+      etaText=paused?'':(plan&&plan.jobUnavailable?'Waiting for the source job':'Copies again in a moment');
     }else if(p.state==='waiting'&&p.full){
       amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Destination full';
       etaText='Paused until space is freed';
@@ -23950,7 +23970,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     var swSuffix=waitingCount>0?(p.state==='failed'||errKind.hasNonInUse?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(isDelta&&!isSnap?badgeText:(pct+'%')):badgeText)));
     return {
-      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,
+      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,paused:paused,
       name:name,how:'Files',where:where,whereTitle:whereTitle,inspectorSub:inspectorSub,pct:pct,
       amountText:amountText,rateText:rateText,rateMuted:rateMuted,etaText:etaText,ctxText:ctxText,ctxTitle:ctxTitle,
       metricText:metricText,lastText:lastText,liveInfo:liveInfo,excluded:excluded,
@@ -24048,7 +24068,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     vmArr(st.disks).forEach(function(d){items.push(driveDiskMetrics(d,specId,st));});
     var pl=rpLivePlanFor(agentId,jobId);
     if(!pl&&vs&&vs.state&&vs.state.plan&&vs.state.plan.job===jobId&&(!vs.state.plan.agent||!agentId||vs.state.plan.agent===agentId)){pl=vs.state.plan;}
-    if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||''));});}
+    if(pl){vmArr(pl.pairs).forEach(function(p){items.push(drivePairMetrics(p,agentErr||'',pl));});}
     return items;
   }
   function simmInfoSvg(){
@@ -24351,6 +24371,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           text:'Windows links or open files could not be read from a shadow copy yet. They copy once the old server\'s agent answers, or at Cut over.'
         };
       }
+      if(item.badgeText==='Paused'){return {tone:'',title:'File copy paused',text:'Choose Resume on the job to continue this copy.'};}
+      if(item.badgeText==='Stopping'){return {tone:'',title:'Stopping the file copy',text:'The target is finishing the current operation.'};}
       if(item.badgeTone==='active'){
         if(item.snap&&item.snap.active){
           return {tone:'',title:'Copying '+formatCount(item.snap.files)+' in-use file'+(item.snap.files===1?'':'s')+' from a shadow copy',text:'Open files (such as databases and active logs) are read from a shadow copy on '+srv+'. Only changed blocks travel on repeat copies.'};
@@ -24601,7 +24623,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     renderDriveInspectorFiles(item);
     var retryBtn=byId('rpDriveRetry'),primBtn=byId('rpDrivePrimary');
     retryBtn.textContent=item.kind==='file'?'Retry shadow copy':'Sync disk now';
-    retryBtn.disabled=item.running||(item.kind==='file'&&!!(vs&&vs.state&&vs.state.running));
+    var job=driveInsp.agentId&&driveInsp.jobId&&rpJob(driveInsp.agentId,driveInsp.jobId);
+    retryBtn.disabled=!!(item.paused||(job&&job.status&&job.status.state==='paused'))||item.running||(item.kind==='file'&&!!(vs&&vs.state&&vs.state.running));
     primBtn.textContent=driveInsp.source==='as'?'Open in Replicate servers':'List services to stop\u2026';
     syncDriveCardSelection();
   }
@@ -24722,8 +24745,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!j){return {msgText:'',target:null,tgtPlace:'on this computer'};}
     var st=j.status||{},fs=rpFilesSummary(j),stall=rpStallText(j);
     var jobTgt=rpTargetForJob(agentId,j),tgtPlace=jobTgt?('on '+(jobTgt.name||jobTgt.address)):'on this computer';
-    var msgText='';
-    if(fs){
+    var msgText='',hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
+    if(hold){msgText=hold.message;}
+    else if(fs){
       if(fs.state==='error'){
         msgText=fs.failedCount>0?('One or more drives failed to copy '+tgtPlace+'.'+(fs.runningCount>0?' Another drive is still copying.':'')):'Some files held open on the old server could not be copied yet.';
       }else if(fs.state==='syncing'){
@@ -25183,7 +25207,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
       if(err){return;}
       if(action==='delete'){if(rpLogState.open){closeRpLogDrawer();}rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);return;}
-      vmSetStatus('rpDetailsStatus',{sync:'A round starts within a few seconds.',pause:'Paused.',resume:'Resumed.',rescan:'The next round rescans the receiver first.',clear:'Alerts cleared.',cutover:'Cutting over. Watch the state: start the new machine once it says Cut over.',schedule:'Cutover scheduled.','cancel-cutover':rpCancelRunning?'Cancelling: the final round stops and the stopped services start again. Replication carries on.':'The scheduled cutover was cancelled.'}[action]||'Done.',false);
+      if(action==='pause'||action==='resume'){vsLoad();return;}
+      vmSetStatus('rpDetailsStatus',{sync:'A round starts within a few seconds.',rescan:'The next round rescans the receiver first.',clear:'Alerts cleared.',cutover:'Cutting over. Watch the state: start the new machine once it says Cut over.',schedule:'Cutover scheduled.','cancel-cutover':rpCancelRunning?'Cancelling: the final round stops and the stopped services start again. Replication carries on.':'The scheduled cutover was cancelled.'}[action]||'Done.',false);
       if(inCut){cfmClear(byId('rpCutoverTyped'));actShow(byId('rpCutForm'),false);}
     });
   }
@@ -25195,12 +25220,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     var a=rpDetail?rpAgent(rpDetail.agent):null,j=rpDetail?rpJob(rpDetail.agent,rpDetail.id):null;
     var agentErr=(a&&a.live&&a.live.error)||'';
-    var pairs=vmArr(pl.pairs),sig=JSON.stringify([pairs,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
+    var pairs=vmArr(pl.pairs),sig=JSON.stringify([pairs,pl.paused,pl.jobUnavailable,agentErr,rpDetail&&rpDetail.agent,rpDetail&&rpDetail.id]);
     var ctxKey=rpDetail?('rp:'+rpDetail.agent+'|'+rpDetail.id):'rp:live';
     if(body.getAttribute('data-sig')!==sig){
       body.setAttribute('data-sig',sig);body.textContent='';
       pairs.forEach(function(p){
-        body.appendChild(buildDriveCard(drivePairMetrics(p,agentErr),{contextKey:ctxKey,liveAttr:true}));
+        body.appendChild(buildDriveCard(drivePairMetrics(p,agentErr,pl),{contextKey:ctxKey,liveAttr:true}));
       });
     }else{
       syncDriveCardSelection();
@@ -25319,7 +25344,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           if(!seenPlans[pk]){
             seenPlans[pk]=true;
             vmArr(pl.pairs).forEach(function(p){
-              var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p).cls==='run');
+              var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p,pl).cls==='run');
               if(includeIdle||!prefix||busy){
                 rows.push([(prefix?prefix+' \u00b7 ':'')+p.letter+': files to '+(p.dest||'this computer'),busy?r*8:0,'',meta]);
               }
@@ -25339,7 +25364,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           var a=entry.agent,oj=entry.job,t=entry.target;
           var ost=oj.status||{},orun=ost.state==='syncing'||ost.state==='cutting-over';
           var opl=rpLivePlanFor(a.id,oj.spec&&oj.spec.id);
-          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p).cls==='run');}));
+          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p,opl).cls==='run');}));
           var isCur=!!(rpDetail&&a.id===rpDetail.agent&&oj.spec&&oj.spec.id===rpDetail.id);
           var jobLbl=(tgtJobs.length>1||(rpDetail&&!isCur))?((oj.spec&&oj.spec.name)||a.name||a.address):'';
           if(isCur||orun||opBusy||tgtJobs.length===1){
@@ -25355,7 +25380,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           if(curJ&&rpDetail&&a.id===rpDetail.agent&&oj.spec&&oj.spec.id===rpDetail.id){return;}
           var ost=oj.status||{},orun=ost.state==='syncing'||ost.state==='cutting-over';
           var opl=rpLivePlanFor(a.id,oj.spec&&oj.spec.id);
-          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p).cls==='run');}));
+          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p,opl).cls==='run');}));
           if(orun||opBusy){
             var ot=rpTargetForJob(a.id,oj);
             var jn=(oj.spec&&oj.spec.name)||a.name||a.address;
@@ -25366,7 +25391,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       });
       if(!curJ&&vs&&vs.state&&vs.state.plan&&!seenPlans[(vs.state.plan.agent||'')+'|'+(vs.state.plan.job||'')]){
         vmArr(vs.state.plan.pairs).forEach(function(p){
-          var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p).cls==='run');
+          var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p,vs.state.plan).cls==='run');
           if(busy){rows.push([p.letter+': files to '+(p.dest||'this computer'),r*8]);}
         });
       }
@@ -26286,8 +26311,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var r=Number(p&&p.rate)||0;
     return r>=1024?r:0;
   }
-  function vsStateText(p){
-    var live=p.state==='running'||(p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
+  function vsPairIsLive(p,plan){
+    // A recent disk sample can outlive a copy. Keep showing a real worker until it stops.
+    if(p.state==='running'){return true;}
+    if(plan&&(plan.paused||plan.jobUnavailable)){return false;}
+    return p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000;
+  }
+  function vsStateText(p,plan){
+    if(plan&&plan.paused&&p.state==='waiting'&&!p.full){return {cls:'',text:'Paused'};}
+    if(plan&&plan.jobUnavailable&&p.state==='waiting'&&!p.full){return {cls:'',text:'Waiting for the source job'};}
+    var live=vsPairIsLive(p,plan);
     if(live){
       var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
       var there=expected>0?Math.min(destUsed,expected):destUsed;
@@ -26531,7 +26564,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         disks.forEach(function(k){var o=el('option','','Format empty disk '+k.number+' ('+bhGB(k.size)+')…');o.value='disk:'+k.number;o.disabled=k.size<p.usedBytes*1.05+1073741824;sel.appendChild(o);});
         sel.value=p.dest||'';g.appendChild(sel);tr.appendChild(g);
         }
-        var s=vsStateText(p),sc=document.createElement('td'),lab=el('span','vs-state '+s.cls,s.text);if(s.title){lab.title=s.title;}sc.appendChild(lab);
+        var s=vsStateText(p,plan),sc=document.createElement('td'),lab=el('span','vs-state '+s.cls,s.text);if(s.title){lab.title=s.title;}sc.appendChild(lab);
         if(s.pct!==undefined){var bar=el('div','dp-bar'),fill=el('span','');fill.style.width=s.pct+'%';bar.appendChild(fill);sc.appendChild(bar);}
         if(s.detail){sc.appendChild(el('div','vm-note vs-live',s.detail));if(s.ctxText){var ctx=el('div','vm-note',s.ctxText);if(s.ctxTitle){ctx.title=s.ctxTitle;}sc.appendChild(ctx);}}else if(p.note){sc.appendChild(el('div','vm-note',p.note));}
         if(p.restored){vsSeedInto(sc,p,running);}
@@ -26546,7 +26579,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     ev.disabled=!plan;
     vsRenderWatch(plan,tid);
     byId('vsRead').disabled=running;byId('vsForget').disabled=running||!plan;
-    byId('vsFinal').disabled=running||!ready;byId('vsStop').disabled=!running;
+    byId('vsFinal').disabled=running||!ready||!!(plan&&plan.paused);byId('vsStop').disabled=!running;
     var why='';
     if(running){why='Copying the old server\'s drives…';}
     else if(st.error){why=st.error;}
