@@ -1,3 +1,76 @@
+## Migration roadmap | 3.5.80 candidate
+
+Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
+
+Follow [the active migration plan](docs/MIGRATION_PLAN.md) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use the active PR for exact CI and shipping status. Verify the Windows release and updater before the separate documentation update.
+
+## Pause follows file copies to the target (3.5.79 candidate)
+
+The #900 candidate passed all seven new Go tests 20 times each on Windows. The accelerated scheduler replay held for 40 checks while paused. Resume selected each overdue drive once. Keep the stale reply, target restart and immediate Resume cases in the test suite.
+
+## SIMM 3.5.79 published verification
+
+[Windows 3.5.79](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.79) shipped from 3422aa8ca56178d48761780b063a0ec32729a28c through #902, #904 and #905. See [release verification and test scope](docs/VALIDATION.md#simm-3579-published-verification).
+
+- #900. Check the matching source job before copying and keep Pause across restarts. Discard late source replies, queued passes and cancelled rounds even after an immediate Resume. Preserve the previous recovery point and the NTFS journal position. A confirmed final cutover pass can finish.
+- Update the source agent and launch the current app as administrator on the idle target to update the receiver. An older or unreachable receiver cannot confirm Pause. The dashboard distinguishes Source paused, Pausing and Paused.
+- The separate guide, tour and demo follow-up in #910 uses fictional FILE-SRV02. Pause while Data is copying. The cancelled timer must leave the previous copy time intact. Resume must restart only the interrupted drive and keep the interval.
+
+## Notification bell and initial copy status (3.5.78 published and verified)
+
+[Windows 3.5.78](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.78) shipped from fe782d2e3e11818232a05372183e239fee78e1e6 through #899, #901 and #903. [Verification and test scope](docs/VALIDATION.md#simm-3578-published-verification) include the signed download and updater.
+
+- #898 separates notification problems from migration activity. The bell reads saved settings at startup and refreshes every 30 seconds with configured sending. The open drawer polls every five seconds. Count the latest attempt per enabled channel. Quiet hours leave that result intact.
+- Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
+- The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
+
+## File drive health after journal checks (3.5.77 published and verified)
+
+[Windows 3.5.77](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.77) shipped from b272030b91a5d129f16c4471afe3f1745af92878 through #891, #892 and #894. [Verification and test scope](docs/VALIDATION.md#simm-3577-published-verification) include the signed download and updater checks.
+
+- Issue #890 affected the drive card only. The complete journal success summary is informational even when loaded from a saved plan. Keep the summary in Drive Inspector. Additional text, independent errors, skipped files and restored destinations still prompt review.
+- The Chromium regression failed on the old card and passed with the fix. Windows CI passed the Edge and native tests. An isolated check of the published dashboard covered 225 combinations of messages and drive flags. The copy engine and saved job format are unchanged.
+- The post-release guide explains how to read the journal result. The tour uses fictional FILE-SRV02 on HV01. Select Images to see a healthy drive with a zero-change journal pass beside a drive with open files. Keep the 3.5.76 service picker fixtures intact.
+
+## Source services at cutover (3.5.76 published and verified)
+
+- Part of [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). #888 integrated the preserved service work. #887 carried the source and #889 published [v3.5.76](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.76) at 4412101913d3a847f5c25146f72162762531be6d. [Source checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48980142905) and [signed Windows publication](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48984247480) passed. The updater download is 46,362,416 bytes with SHA-256 a749982ea1be51a9793fedea834f79bd51539b59c1e0e050966193ce0020b5e1. See [verification and limits](docs/VALIDATION.md#simm-3576-published-verification).
+- The service picker reads each paired source in New migration, Replicate servers, Drive Inspector and All jobs and servers. Each source has its own selection. The agent handles named SQL instances and checks protected services and dependencies again at cutover. Older agents retain manual entry.
+- The agent records the order before stopping services and restarts them in reverse order after cancellation or failure. It leaves previously stopped services alone and pauses for manual checks if recovery fails. If completion cannot be saved, the agent withholds shutdown.
+- Only the live Windows target handling that final drive copy may request recovery after it fails, before source shutdown or target preparation. The source checks the attempt, time and state together. Unconfirmed attempts require manual verification. Never automatically restart the source after shutdown or takeover.
+- Post-release review for [the verified Windows build](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48985134877) covers the [guide](docs/USER_GUIDE.md#choose-source-services-and-shutdown), README, fictional service lists, saved job edits and tour. Preserve newer generated pages and captures when integrating subsequent versions.
+- Next for #847, rehearse on isolated paired hosts. Verify cancellation, service recovery, shutdown, target identity, application health and client access. Record the results before treating the entire cutover and rollback sequence as validated.
+
+## Report design and navigation (3.5.75 published and verified)
+
+- Scope includes server inventory, discovery, readiness, directory, comparison, status, migration history, host checks, copy verification and runbooks. Preserve existing branding. Use linked navigation for printable files and keep HTML usable offline. Preserve raw data exports.
+- The in-app preview supports section jumps, folding and filtering across the displayed rows only. Preview limits remain 12 sections and 25 rows per table. Report colors follow the selected accent, including Excel header bands and tabs.
+- The inventory HTML sources live in reporting/. Re-embed changes with scripts/embed_report_renderer.py. Inventory Word changes are scoped in docs/verification/collector-approved-changes.diff. The performance control applies only the expected table style and schema correction to the archived reference before comparing the entire document XML.
+- Local synthetic checks covered 23 status and tree pages, six standalone pages, 24 Word files, 21 native PDFs and 20 workbooks. The printed inventory retained all links and the last of 1,500 sample routes. Native desktop Word and Excel interaction was not exercised. The local event log probe required the Windows CI environment.
+- PR #880 shipped in #882 and #884. Tag v3.5.75 points to 732d2da64a39853e58b169b66f6d4f29069208a9. [Publication and public verification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48950895405) passed. The timestamped Windows signature is valid. The updater download is 46,300,456 bytes and matches the feed and GitHub SHA-256 f52d3aa96750b8c53cd37c0f09e1c675edbccd5889ed538639295228cec80ef0.
+- The post-release documentation review covers the guide, README, fictional inventory and discovery files, rebuilt demo and tour. The server and VMware report chapters use captures from the refreshed files. Keep this follow-up separate from release builds.
+
+## New migration review for 3.5.74
+
+Work on #864, #870 and #878 shipped in #877 and #883. The [first validation](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48938195901) reproduced a delayed scroll notification dismissing the estimate. Keep the regression covering movement, keyboard focus and Escape. Verify the destination of each proposed disk before starting replication. For mail, Google direct sign-in is limited to approved test users while the app is in testing. Microsoft sign-in may require tenant consent.
+
+The [post-release job](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48950085249) built the demo and validated all 32 tour screenshots against 3.5.74. GitHub allowed the branch push but blocked automatic PR creation. Review docs/verified-48950085249 separately for the README, user guide, four additional screenshots, tour and simulated e-mail setup. Local browser checks exercised the checklist, sign-in cancellation, separate fictional Google and Microsoft senders, branding and test delivery without external requests. Keep any newer verified demo and tour captures. This follow-up needs no new Windows build.
+
+## SIMM 3.5.74 published verification
+
+[Windows v3.5.74](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.74) shipped on 2026-12-12 at 08:00:20 UTC from [80dcf50e3dc902bd992b29b2756fdd11874162cb](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/80dcf50e3dc902bd992b29b2756fdd11874162cb). Server-Inventory-Configuration-Manager.exe is 46,196,008 bytes. SHA-256 is f76f8b045a02ce9beb1e42d791d9063e97bf6b5052a58838bdf5a3d9d2172518. The public download has a valid James Paull Authenticode signature and Microsoft timestamp. Its hash matches the updater manifest, published checksum and GitHub digest. The release has 16 assets.
+
+- #864 added the migration checklist, disk proposals, adapter preview and a fix for an estimate tooltip closing on a delayed scroll. #870 and #878 added per-channel mail sign-in, separate delivery for each recipient and branding.
+- All 25 checks passed on the [combined changes](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48943333508) and [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48945152593). The [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48948885893), [release commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48949262805) and [signed Windows release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48949262539) passed.
+- The release ran from 07:52:37 to 08:02:09 UTC (9 min 32 s). Runner selection started after 2 s. The build started 3 s after selection and took 5 min 20 s, including 18 s for script signing and 4 s for application signing. Browser validation took 41 s. Native installation and visible startup took 60 s in parallel. Publication took 7 s and public download verification took 1 min 42 s.
+- Local tests covered 75 targeted Go cases, 27 browser scenarios and 110,224 simulated disk combinations. The scroll regression failed before the fix and passed seven consecutive times after it. The quick release uses the source Go suite. The nightly upgrade test was outside this release run. No physical disk was overwritten, no production migration was run and no live mailbox was used to verify delivery or renewal on these signed bytes.
+
+## SIMM 3.5.73 published verification
+
+[Windows v3.5.73](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.73) shipped the Drive Inspector warning fix and migration history export via #874 at [ac895a26fc9941a0210fdb45d7cf6b4d690a6d24](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/ac895a26fc9941a0210fdb45d7cf6b4d690a6d24). The signed Windows application is 46,113,584 bytes. SHA-256 is 67099fc9162340dbad7717d6d9179aa379879d799cadcd557c7d8b5a249202f6. The public checksum, updater manifest and downloaded application agree. [CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48938094124) and [Windows release checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48938093564) passed.
+
+- On 2026-12-12 the build began 7 min 13 s after runner selection and took 5 min 1 s including 17 s for script signing and 4 s for the application signature. Browser validation took 57 s and the signed installation and startup took 68 s. Publication took 6 s and public verification took 1 min 39 s, ending at 06:08:52 UTC. The nightly upgrade check was separate. The wizard changes shipped in 3.5.74.
+
 ## SIMM 3.5.72 published verification
 
 [3.5.72](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.72) was published on 2026-12-12 UTC at [cf372a7fe6cd2ce593afde20ea0327d454335f6b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf372a7fe6cd2ce593afde20ea0327d454335f6b). The signed Windows application is 45,996,328 bytes with SHA-256 3a9380c6fa2746ed845c236f0a941f1fd9f4b19786f91e690c2aa4772d01e256. The public manifest and GitHub asset agree.
@@ -6,7 +79,7 @@
 - [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
 - Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
 
-## 3.5.72 migration history report
+## 3.5.73 migration history report
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
 

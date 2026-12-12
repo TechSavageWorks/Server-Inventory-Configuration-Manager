@@ -608,9 +608,46 @@ func sourcesFor(disks map[string]replLinuxDisk, device string) string {
 	return name
 }
 
+// Read loaded systemd units and the relationships that propagate a stop.
+// Pass fixed arguments directly to systemctl. Do not request execution
+// parameters, credentials or environment properties.
+func (replLinuxPlatform) CutoverServices() ([]replServiceInfo, error) {
+	text, err := replExec("systemctl", "show", "--no-pager", "--all", "--property=Id,Names,Description,ActiveState,CanStop,RefuseManualStop,RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo", "*.service")
+	if err != nil {
+		return nil, err
+	}
+	return replSystemdServices(text), nil
+}
+
+func (p replLinuxPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	// systemd can propagate a stop. Recheck that no new active dependent
+	// appeared between planning and this step.
+	rows, err := p.CutoverServices()
+	if err != nil {
+		return false, err
+	}
+	remaining, err := replServicePlan(rows, []string{name}, true)
+	if err != nil || len(remaining) == 0 {
+		return false, err
+	}
+	if len(remaining) != 1 || remaining[0] != name {
+		return false, fmt.Errorf("the dependencies of %s changed. Review them before retrying", name)
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	err = p.StopServices([]string{name}, log)
+	if err != nil {
+		// A failed command may already have stopped the unit.
+		state, checkErr := replExec("systemctl", "show", "--property=ActiveState", name)
+		return checkErr != nil || strings.TrimSpace(state) != "ActiveState=active", err
+	}
+	return true, nil
+}
+
 func (replLinuxPlatform) StopServices(names []string, log func(string)) error {
 	for _, name := range names {
-		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " ") {
+		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " $") || replServiceBlock(name) != "" {
 			return fmt.Errorf("%q is not a service name", name)
 		}
 		if _, err := replExec("systemctl", "stop", name); err != nil {

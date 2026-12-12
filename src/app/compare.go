@@ -549,25 +549,31 @@ func comparePackages(beforePath, afterPath string) (*compareResult, error) {
 }
 
 const compareTemplateText = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Before and after - {{.Result.After.Computer}}</title><style>{{.Style}} .added{background:#e6f6ee;color:#1d6b43}.removed{background:#fde8e8;color:#8c2626}.changed{background:#fff4dc;color:#7a5410}.expected{background:#e8f0fe;color:#245eae}</style></head>
-<body><main>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Before and after - {{.Result.After.Computer}}</title><style>{{.Style}}</style></head>
+<body><main id="start"><header><div class="eyebrow">Inventory comparison</div>
 <h1>Before and after: {{.Result.After.Computer}}</h1>
-<p class="sub">Compared {{date .Result.ComparedAt}} · {{.Generator}}</p>
+<p class="sub">Compared {{date .Result.ComparedAt}} · {{.Generator}}</p></header>
+<nav aria-label="Report navigation"><a href="#attention">Needs attention</a><a href="#areas">By area</a>
+` + reportDensityControl + `<label class="filter"><input id="focus" type="checkbox">Hide expected changes in details</label></nav>
 {{if not .Result.SameComputer}}<div class="note">The packages are from different computers ({{.Result.Before.Computer}} and {{.Result.After.Computer}}). Every difference is listed, but most are expected.</div>{{end}}
-<table><tr><th></th><th>Before</th><th>After</th></tr>
+<div class="cards"><div class="card{{if .Result.AttentionCount}} bad{{end}}"><b>{{.Result.AttentionCount}}</b><span>changes that need attention</span></div><div class="card"><b>{{.Result.ExpectedCount}}</b><span>changes expected after a move</span></div><div class="card"><b>{{.Result.ChangeCount}}</b><span>changes in total</span></div></div>
+<table class="summary"><tr><th>Field</th><th>Before</th><th>After</th></tr>
 <tr><td>Computer</td><td>{{.Result.Before.Computer}}</td><td>{{.Result.After.Computer}}</td></tr>
 <tr><td>Collected</td><td>{{.Result.Before.CollectedAt}}</td><td>{{.Result.After.CollectedAt}}</td></tr>
 <tr><td>Hardware</td><td>{{.Result.Before.Manufacturer}} {{.Result.Before.Model}}</td><td>{{.Result.After.Manufacturer}} {{.Result.After.Model}}</td></tr>
 <tr><td>Operating system</td><td>{{.Result.Before.OS}}</td><td>{{.Result.After.OS}}</td></tr>
 <tr><td>Package</td><td>{{.Result.Before.Path}}</td><td>{{.Result.After.Path}}</td></tr></table>
-<div class="cards"><div class="card"><b>{{.Result.AttentionCount}}</b><span>changes that need attention</span></div><div class="card"><b>{{.Result.ExpectedCount}}</b><span>changes expected after a move</span></div><div class="card"><b>{{.Result.ChangeCount}}</b><span>changes in total</span></div></div>
-<h2>Needs attention</h2>
-{{if .Result.Attention}}<table><tr><th>Area</th><th>Change</th><th>Item</th><th>Details</th></tr>{{range .Result.Attention}}<tr><td>{{.Label}}</td><td><span class="chip {{.Kind}}">{{.Kind}}</span></td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</table>{{else}}<p>Nothing needs attention: no running services stopped, and no addresses, shares, volumes, listening ports or applications disappeared.</p>{{end}}
-<h2>By area</h2>
-<table><tr><th>Area</th><th>Before</th><th>After</th><th>Added</th><th>Removed</th><th>Changed</th><th>Expected</th></tr>{{range .Result.Datasets}}<tr><td>{{.Label}}</td>{{if .Available}}<td>{{.BeforeCount}}</td><td>{{.AfterCount}}</td><td>{{.Added}}</td><td>{{.Removed}}</td><td>{{.Changed}}</td><td>{{.Expected}}</td>{{else}}<td colspan="6" class="muted">{{.Note}}</td>{{end}}</tr>{{end}}</table>
-{{range .Result.Datasets}}{{if .Changes}}<h2>{{.Label}}</h2><table><tr><th>Change</th><th>Item</th><th>Details</th></tr>{{range .Changes}}<tr><td><span class="chip {{.Kind}}">{{.Kind}}</span>{{if .Expected}} <span class="chip expected">expected</span>{{end}}</td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</table>{{end}}{{end}}
+<h2 id="attention">Needs attention</h2>
+{{if .Result.Attention}}<div class="scroll" role="region" tabindex="0" aria-labelledby="attention"><table><thead><tr><th>Area</th><th>Change</th><th>Item</th><th>Details</th></tr></thead><tbody>{{range .Result.Attention}}<tr><td>{{.Label}}</td><td><span class="chip {{.Kind}}">{{.Kind}}</span></td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>Nothing needs attention: no running services stopped, and no addresses, shares, volumes, listening ports or applications disappeared.</p>{{end}}
+<h2 id="areas">By area</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="areas"><table><thead><tr><th>Area</th><th>Before</th><th>After</th><th>Added</th><th>Removed</th><th>Changed</th><th>Expected</th></tr></thead><tbody>
+{{range $i, $dataset := .Result.Datasets}}<tr><td>{{if .Changes}}<a href="#area-{{$i}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>{{if .Available}}<td>{{.BeforeCount}}</td><td>{{.AfterCount}}</td><td>{{.Added}}</td><td>{{.Removed}}</td><td>{{.Changed}}</td><td>{{.Expected}}</td>{{else}}<td colspan="6" class="muted">{{.Note}}</td>{{end}}</tr>{{end}}</tbody></table></div>
+{{range $i, $dataset := .Result.Datasets}}{{if .Changes}}<h2 id="area-{{$i}}">{{.Label}}</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="area-{{$i}}"><table><thead><tr><th>Change</th><th>Item</th><th>Details</th></tr></thead><tbody>{{range .Changes}}<tr{{if .Expected}} class="quiet"{{end}}><td><span class="chip {{.Kind}}">{{.Kind}}</span>{{if .Expected}} <span class="chip expected">expected</span>{{end}}</td><td>{{.Item}}</td><td>{{range .Fields}}{{.Name}}: {{.Before}} → {{.After}}<br>{{end}}</td></tr>{{end}}</tbody></table>
+<p class="filter-empty">Only expected changes are listed in this area.</p></div>
+<a class="back" href="#areas">Back to areas</a>{{end}}{{end}}
 {{if .Result.Truncated}}<p class="muted">Long lists were shortened to {{.Max}} changes per area. The CSV file lists them all.</p>{{end}}
-</main></body></html>`
+` + reportBackLink + `</main></body></html>`
 
 var compareTemplate = template.Must(template.New("compare").Funcs(vmReportFunctions).Parse(compareTemplateText))
 

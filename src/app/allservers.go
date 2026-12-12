@@ -674,6 +674,11 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason, row.UsableAt = asRolledBack, st.Message, time.Time{}
 	case st.State == replStatePaused:
 		row.State, row.Reason = asPaused, "Paused by an operator. Resume to carry on."
+		if vsPlan != nil && !vsPlan.Paused {
+			row.Reason = "Source paused. Waiting for the target to confirm that file copies have stopped."
+		} else if vs.runningCount > 0 {
+			row.Reason = "Source paused. File copies are stopping on the target."
+		}
 	case st.State == replStateError:
 		row.State, row.UsableAt = asFailed, time.Time{}
 		row.Reason = "The last round failed"
@@ -759,7 +764,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	case asUnreachable:
 		acts = append(acts, asActWave)
 	default:
-		if row.State != asTesting && row.State != asAtCutover {
+		if row.State != asTesting && row.State != asAtCutover && st.State != replStatePaused {
 			acts = append(acts, asActSync)
 		}
 		if st.State == replStatePaused {
@@ -1236,18 +1241,19 @@ func (s *asWaveStore) Set(keys []string, wave int) error {
 type asJobTemplate struct {
 	// Local sends every job to this computer's receiver (started and
 	// paired here, in Folder); otherwise to Receiver.
-	Local                bool               `json:"local"`
-	Folder               string             `json:"folder"`
-	Receiver             replReceiverLink   `json:"receiver"`
-	IntervalMinutes      int                `json:"intervalMinutes"`
-	RPOMinutes           int                `json:"rpoMinutes"`
-	Throttle             vmThrottleSchedule `json:"throttle"`
-	Compress             bool               `json:"compress"`
-	CompressLevel        string             `json:"compressLevel,omitempty"`
-	AllowLive            bool               `json:"allowLive"`
-	StopServices         []string           `json:"stopServices"`
-	ShutdownAfterCutover bool               `json:"shutdownAfterCutover"`
-	FullReadAtCutover    bool               `json:"fullReadAtCutover"`
+	Local                bool                `json:"local"`
+	Folder               string              `json:"folder"`
+	Receiver             replReceiverLink    `json:"receiver"`
+	IntervalMinutes      int                 `json:"intervalMinutes"`
+	RPOMinutes           int                 `json:"rpoMinutes"`
+	Throttle             vmThrottleSchedule  `json:"throttle"`
+	Compress             bool                `json:"compress"`
+	CompressLevel        string              `json:"compressLevel,omitempty"`
+	AllowLive            bool                `json:"allowLive"`
+	StopServices         []string            `json:"stopServices"`
+	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
+	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
+	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
 }
 
 type asBulkRequest struct {
@@ -1303,9 +1309,10 @@ type asJobs interface {
 }
 
 type asRunner struct {
-	jobs  asJobs
-	plans asPlans
-	waves *asWaveStore
+	copyAction func(context.Context, replAgentAPI, string, string, string) error
+	jobs       asJobs
+	plans      asPlans
+	waves      *asWaveStore
 	// checkReceiver answers whether the receiver saves VHDX files in a
 	// folder (Create replication jobs needs one).
 	checkReceiver func(ctx context.Context, link replReceiverLink) (bool, error)
@@ -1482,7 +1489,11 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			if row.Kind == asKindJob {
 				var c replAgentAPI
 				if c, err = client(row); err == nil {
-					err = c.Action(callCtx, row.Job, req.Action)
+					if r.copyAction != nil {
+						err = r.copyAction(callCtx, c, row.Agent, row.Job, req.Action)
+					} else {
+						err = c.Action(callCtx, row.Job, req.Action)
+					}
 				}
 				text = map[string]string{asActSync: "A round starts now.", asActPause: "Paused.", asActResume: "Resumed."}[req.Action]
 			} else if err = plans(); err == nil {
@@ -1594,7 +1605,19 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 				var disks []replDiskInfo
 				if disks, err = c.Disks(callCtx); err == nil {
 					var spec replJobSpec
-					if spec, err = asJobSpec(row.Name, disks, req.Template); err == nil && req.Template.Local {
+					tmpl := req.Template
+					if tmpl.ServicesByAgent != nil {
+						services, present := tmpl.ServicesByAgent[row.Agent]
+						if !present {
+							err = errors.New("review service choices for this source before creating its job")
+							break
+						}
+						tmpl.StopServices = append([]string(nil), services...)
+					}
+					if err = checkCutoverServices(tmpl.StopServices); err != nil {
+						break
+					}
+					if spec, err = asJobSpec(row.Name, disks, tmpl); err == nil && req.Template.Local {
 						if r.localReceiver == nil {
 							err = errors.New("this computer cannot receive the copies")
 						} else {

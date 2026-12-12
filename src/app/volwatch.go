@@ -46,6 +46,9 @@ func vsSetWatch(plan *vsPlan, action, agent, job string, watch *bool) string {
 		vsDisableWatch(plan)
 	}
 	if action == "bind" {
+		if plan.Job != job {
+			plan.Paused, plan.JobUnavailable = false, false
+		}
 		plan.Agent, plan.Job = agent, job
 	}
 	if watch != nil {
@@ -65,7 +68,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 }
 
 func vsWatchCandidate(plan *vsPlan, p vsPair, now time.Time) bool {
-	if plan == nil || !plan.Watch || plan.Every <= 0 || plan.Agent == "" || plan.Job == "" ||
+	if plan == nil || plan.Paused || plan.JobUnavailable || !plan.Watch || plan.Every <= 0 || plan.Agent == "" || plan.Job == "" ||
 		p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "done" || p.Resume ||
 		p.Full || p.SnapMissed || p.Failed != 0 || !strings.EqualFold(p.FileSystem, "NTFS") ||
 		!p.LastPass.Equal(p.LastOK) || p.LastOK.IsZero() || vsDue(p, plan.Every, now) {

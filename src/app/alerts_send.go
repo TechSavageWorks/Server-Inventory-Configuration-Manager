@@ -21,10 +21,12 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -197,23 +199,87 @@ func alMessageID(from string) string {
 	return "<" + alNewID() + alNewID() + "@" + domain + ">"
 }
 
-// alMailMessage builds a plain text, quoted-printable message.
+type alMailFailure struct {
+	pending []string
+	cause   error
+	total   int
+}
+
+func (e *alMailFailure) Error() string {
+	if e.total == 1 {
+		return e.cause.Error()
+	}
+	return fmt.Sprintf("Delivery unconfirmed for %d of %d recipients. %s", len(e.pending), e.total, e.cause)
+}
+
+func (s *alNetSender) sendIndividually(ctx context.Context, c alChannel, sec alSecrets, events []alEvent) (alSecrets, error) {
+	if len(c.To) == 0 || len(c.To) > alMaxRecipients || (!c.CloudMail && !alValidAddress(c.From)) {
+		return sec, errors.New("Check the mail sender and recipients.")
+	}
+	addresses := map[string]bool{}
+	for _, to := range c.To {
+		if !alValidAddress(to) {
+			return sec, errors.New("Invalid recipient address.")
+		}
+		addresses[strings.ToLower(to)] = true
+	}
+	failure := &alMailFailure{total: len(addresses)}
+	for _, to := range c.To {
+		key := strings.ToLower(to)
+		if !addresses[key] {
+			continue
+		}
+		delete(addresses, key)
+		single := c
+		single.To = []string{to}
+		err := ctx.Err()
+		if err == nil {
+			sec, err = s.sendMail(ctx, single, sec, events)
+		}
+		if err != nil {
+			failure.pending = append(failure.pending, to)
+			if failure.cause == nil {
+				failure.cause = err
+			}
+		}
+	}
+	if failure.cause != nil {
+		return sec, failure
+	}
+	return sec, nil
+}
+
 func alMailMessage(c alChannel, events []alEvent, computer string, now time.Time) []byte {
+	if len(c.To) != 1 || !alValidAddress(c.To[0]) || !alValidAddress(c.From) {
+		return nil
+	}
+	v := alEmailContent(events, computer)
+	v.applyBrand(c)
 	var b bytes.Buffer
-	b.WriteString("From: " + alHeaderText(alProduct) + " <" + c.From + ">\r\n")
-	b.WriteString("To: " + strings.Join(c.To, ", ") + "\r\n")
-	b.WriteString("Subject: " + alHeaderText(alSubject(events)) + "\r\n")
+	m := multipart.NewWriter(&b)
+	b.WriteString("From: SIMM Notifications <" + c.From + ">\r\n")
+	b.WriteString("To: " + c.To[0] + "\r\n")
+	b.WriteString("Subject: " + alHeaderText(v.Subject) + "\r\n")
 	b.WriteString("Date: " + now.Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("Message-ID: " + alMessageID(c.From) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	b.WriteString("Content-Transfer-Encoding: quoted-printable\r\n")
-	b.WriteString("Auto-Submitted: auto-generated\r\n")
-	b.WriteString("X-Auto-Response-Suppress: All\r\n\r\n")
-	w := quotedprintable.NewWriter(&b)
-	_, _ = w.Write([]byte(alText(events, computer)))
-	_ = w.Close()
+	b.WriteString("Content-Type: multipart/alternative;\r\n boundary=\"" + m.Boundary() + "\"\r\n")
+	b.WriteString("Auto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n\r\n")
+	alTextPart(m, "text/plain", v.plain())
+	if v.LogoType != "" {
+		alRelated(m, v.html(), v, c.LogoData)
+	} else {
+		alTextPart(m, "text/html", v.html())
+	}
+	_ = m.Close()
 	return b.Bytes()
+}
+
+func alTextPart(m *multipart.Writer, typ, content string) {
+	out, _ := m.CreatePart(textproto.MIMEHeader{"Content-Type": {typ + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}})
+	w := quotedprintable.NewWriter(out)
+	_, _ = w.Write([]byte(content))
+	_ = w.Close()
 }
 
 type alLoginAuth struct{ user, password string }
@@ -291,7 +357,7 @@ func (s *alNetSender) Send(c alChannel, sec alSecrets, events []alEvent) (alSecr
 	defer cancel()
 	switch c.Kind {
 	case alKindSMTP:
-		return s.sendMail(ctx, c, sec, events)
+		return s.sendIndividually(ctx, c, sec, events)
 	case alKindTeams:
 		return sec, s.post(ctx, c, sec, alTeamsPayload(events, s.Computer))
 	case alKindSlack:
@@ -358,14 +424,14 @@ func (s *alNetSender) accessToken(ctx context.Context, c alChannel, sec alSecret
 	s.mu.Lock()
 	t, ok := s.tokens[c.ID]
 	s.mu.Unlock()
-	if ok && t.Access != "" && time.Until(t.Expiry) > 2*time.Minute {
+	if ok && t.Refresh == sec.RefreshToken && t.Access != "" && time.Until(t.Expiry) > 2*time.Minute {
 		return t.Access, sec, nil
 	}
-	p, err := s.Endpoints(c.Auth, c.Tenant)
+	p, key, err := c.mailProvider(s, sec)
 	if err != nil {
 		return "", sec, err
 	}
-	t, err = alRefresh(ctx, s.HTTP, p, c.ClientID, sec.ClientSecret, sec.RefreshToken)
+	t, err = alRefresh(ctx, s.HTTP, p, c.ClientID, key, sec.RefreshToken)
 	if err != nil {
 		return "", sec, fmt.Errorf("%v. Sign in again in Alerts", err)
 	}
@@ -373,6 +439,7 @@ func (s *alNetSender) accessToken(ctx context.Context, c alChannel, sec alSecret
 		sec.RefreshToken = t.Refresh
 	}
 	s.mu.Lock()
+	t.Refresh = sec.RefreshToken
 	s.tokens[c.ID] = t
 	s.mu.Unlock()
 	return t.Access, sec, nil
@@ -394,6 +461,9 @@ func (s *alNetSender) sendMail(ctx context.Context, c alChannel, sec alSecrets, 
 			return sec, err
 		}
 		sec = updated
+		if c.CloudMail {
+			return sec, s.sendCloudMail(ctx, c, token, events)
+		}
 		if user == "" {
 			user = c.OAuthUser
 		}

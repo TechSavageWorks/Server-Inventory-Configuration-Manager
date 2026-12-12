@@ -86,16 +86,20 @@ func asReportBuild(rows []asRow, customer string, now time.Time) asReportModel {
 
 const asReportPage = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>{{.Title}}</title>
-<style>body{margin:0;font:14px/1.45 "Segoe UI",Arial,sans-serif;color:#1b2942;background:#f4f6fa}main{padding:24px 28px;max-width:none}h1{margin:0 0 4px;font-size:24px}.sub{margin:0 0 18px;color:#52647c}.tiles{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}.tile{min-width:110px;padding:10px 14px;border:1px solid #dbe3ed;border-radius:9px;background:#fff}.tile strong{display:block;font-size:22px}.tile.bad{border-color:#f1b3ad;background:#fff4f3}.tile.warn{border-color:#f0cf8a;background:#fff9ea}.tile.good{border-color:#a7d8b8;background:#f2fbf5}.tile.live{border-color:#b9cdf2;background:#f5f8ff}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #dbe3ed;margin:0 0 18px}th,td{padding:7px 10px;border-bottom:1px solid #e6ebf2;text-align:left;vertical-align:top}th{background:#eef2f8;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:#334156}.chip{display:inline-block;padding:1px 8px;border-radius:9px;border:1px solid #d6e0ee;background:#f5f8fd;white-space:nowrap}.chip.bad{border-color:#f1b3ad;background:#fff4f3;color:#9b2c22}.chip.warn{border-color:#f0cf8a;background:#fff9ea;color:#74551f}.chip.good{border-color:#a7d8b8;background:#f2fbf5;color:#1f6a3a}.chip.live{border-color:#b9cdf2;background:#f5f8ff;color:#1f4fa8}.muted{color:#52647c}.foot{color:#52647c;font-size:12px}h2{font-size:17px;margin:18px 0 8px}@media print{body{background:#fff}main{padding:0}}</style></head>
-<body><main>
+<style>` + vmReportStylesheet + `</style></head>
+<body><main id="start"><header><div class="eyebrow">Server status</div>
 <h1>{{.Title}}</h1>
-<p class="sub">{{len .Rows}} {{if eq (len .Rows) 1}}server{{else}}servers{{end}} · written {{date .Generated}}</p>
-<div class="tiles">{{range .Tiles}}<div class="tile {{.Class}}"><strong>{{.Count}}</strong>{{.Label}}</div>{{end}}</div>
-{{if .Customers}}<h2>By customer</h2><table><thead><tr><th>Customer or site</th><th>Servers</th><th>Needs attention first</th></tr></thead><tbody>{{range .Customers}}<tr><td>{{if .Name}}{{.Name}}{{else}}<span class="muted">No customer</span>{{end}}</td><td>{{.Total}}</td><td><span class="chip {{class .Worst}}">{{.WorstText}}</span> {{.WorstN}}</td></tr>{{end}}</tbody></table>{{end}}
-<h2>Servers</h2>
+<p class="sub">{{len .Rows}} {{if eq (len .Rows) 1}}server{{else}}servers{{end}} · written {{date .Generated}}</p></header>
+<nav aria-label="Report navigation">{{if .Customers}}<a href="#customers">By customer</a>{{end}}<a href="#servers">Servers</a>
+` + reportDensityControl + `<label class="filter"><input id="focus" type="checkbox">Hide in-sync, cut-over and finished servers</label></nav>
+<div class="cards">{{range .Tiles}}<div class="card {{.Class}}"><b>{{.Count}}</b>{{.Label}}</div>{{end}}</div>
+{{if .Customers}}<h2 id="customers">By customer</h2><table><thead><tr><th>Customer or site</th><th>Servers</th><th>Needs attention first</th></tr></thead><tbody>{{range .Customers}}<tr><td>{{if .Name}}{{.Name}}{{else}}<span class="muted">No customer</span>{{end}}</td><td>{{.Total}}</td><td><span class="chip {{class .Worst}}">{{.WorstText}}</span> {{.WorstN}}</td></tr>{{end}}</tbody></table>{{end}}
+<h2 id="servers">Servers</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="servers">
 <table><thead><tr><th>Server</th>{{if not .Customer}}<th>Customer</th>{{end}}<th>Moved by</th><th>State</th><th>Last copy</th><th>Wave and cutover</th></tr></thead><tbody>
-{{$all := not .Customer}}{{range .Rows}}<tr><td><strong>{{.Name}}</strong>{{if .Detail}}<br><span class="muted">{{.Detail}}</span>{{end}}</td>{{if $all}}<td>{{.Customer}}</td>{{end}}<td>{{.Method}}</td><td><span class="chip {{class .State}}">{{.StateText}}</span>{{if .Reason}}<br><span class="muted">{{.Reason}}</span>{{end}}</td><td>{{if not .LastSync.IsZero}}{{date .LastSync}}{{end}}</td><td>{{if .Wave}}Wave {{.Wave}}{{end}}{{if not .CutoverAt.IsZero}}{{if .Wave}}<br>{{end}}Cutover {{date .CutoverAt}}{{end}}</td></tr>
-{{else}}<tr><td colspan="6" class="muted">No servers.</td></tr>{{end}}</tbody></table>
+{{$all := not .Customer}}{{range .Rows}}<tr{{if eq (class .State) "good"}} class="quiet"{{end}}><td><strong>{{.Name}}</strong>{{if .Detail}}<br><span class="muted">{{.Detail}}</span>{{end}}</td>{{if $all}}<td>{{.Customer}}</td>{{end}}<td>{{.Method}}</td><td><span class="chip {{class .State}}">{{.StateText}}</span>{{if .Reason}}<br><span class="muted">{{.Reason}}</span>{{end}}</td><td>{{if not .LastSync.IsZero}}{{date .LastSync}}{{end}}</td><td>{{if .Wave}}Wave {{.Wave}}{{end}}{{if not .CutoverAt.IsZero}}{{if .Wave}}<br>{{end}}Cutover {{date .CutoverAt}}{{end}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">No servers.</td></tr>{{end}}</tbody></table><p class="filter-empty">No servers match this view.</p></div>
+` + reportBackLink + `
 <p class="foot">{{.Generator}}. Read only: writing this report changed nothing.</p>
 </main></body></html>`
 

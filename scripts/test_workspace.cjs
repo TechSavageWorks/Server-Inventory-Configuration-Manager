@@ -360,10 +360,10 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/rolecheck'){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};roleCalls.push({method:req.method,body:data});send(200,{ok:true,message:'SQL Server MSSQLSERVER maximum memory changed.'});return;}
   if(url.pathname==='/api/vcperf'){vcperf.calls.push({method:req.method,server:url.searchParams.get('server')});send(200,Object.assign({ok:true,host:url.searchParams.get('server'),account:'readonly@vsphere.local'},vcperf.view||{status:'starting'}));return;}
   if(url.pathname.startsWith('/api/alerts')){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};alerts.calls.push({method:req.method,path:url.pathname,body:data});
-   const view=()=>({settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
+   const view=()=>({accents:[{id:'blue',name:'Blue'},{id:'purple',name:'Purple'}],mailProviders:{m365:true,gmail:true},settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
    const reply=()=>send(200,{ok:true,alerts:view(),plans:alerts.plans,computer:'HV01',redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
    if(req.method==='GET'){reply();return;}
-   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
+   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
     for(const c of data.channels){const sec=alerts.secrets[c.id]||{};for(const k of c.clear||[]){delete sec[k];}for(const k in (c.secrets||{})){if(c.secrets[k]){sec[k]=c.secrets[k];}}alerts.secrets[c.id]=sec;}
     alerts.settings={enabled:data.enabled,repeatMinutes:data.repeatMinutes||60,offlineMinutes:data.offlineMinutes||5,rules:data.rules,channels:data.channels.map(c=>{const x=Object.assign({},c);delete x.secrets;delete x.clear;return x;})};reply();return;}
    if(url.pathname==='/api/alerts/test'){const c=alerts.settings.channels.find(x=>x.id===data.channel);if(!c){send(400,{ok:false,error:'Save the channel first.'});return;}const fail=alerts.testFail[c.name];alerts.history.unshift({time:'2026-11-30T12:00:00Z',channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:fail?'failed':'sent',error:fail||'',test:true});if(fail){send(502,{ok:false,error:'The test was not sent: '+fail});return;}reply();return;}
@@ -558,6 +558,10 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='uninstall'){repl.uninstall={id:data.id,name:'APP01',target:'app01.example.com',running:true,started:new Date().toISOString(),log:['2:02:10 PM  Removing the agent from app01.example.com through PowerShell remoting.']};send(202,{ok:true,started:true});return;}
    if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
    if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
+   if(action==='agent'&&data.action==='services'){
+    if(repl.serviceError){send(400,{error:repl.serviceError});return;}
+    send(200,{ok:true,agent:data.id,services:(repl.serviceLists||{})[data.id]||[]});return;
+   }
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
@@ -660,6 +664,11 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/report/savecopy'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'SAVECOPY',body:rb});send(200,{ok:true,path:'C:\\Users\\admin\\Documents\\copy-of-report'});return;}
   if(url.pathname==='/api/servers/report'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'REPORT',body:rb});
    if(rb.list){send(200,{ok:true,kinds:[{id:'executive',title:'Executive summary',what:'How far the move has come.',for:'Customers and managers',group:'migration'},{id:'status',title:'Migration status',what:'Every server with its state.',for:'Daily progress',group:'migration'},{id:'risks',title:'Readiness and risks',what:'What needs a decision.',for:'Review meetings',group:'migration'}],formats:[{id:'html',name:'Interactive web page',what:'Opens in any browser.'},{id:'docx',name:'Word',what:'A Word document.'},{id:'pdf',name:'PDF',what:'A PDF.'},{id:'xlsx',name:'Excel',what:'A workbook.'},{id:'csv',name:'CSV',what:'The main table.'}],options:{details:[{id:'',name:'Full detail'},{id:'summary',name:'Summary only'}],groups:[{id:'',name:'No grouping'},{id:'customer',name:'Customer'}],sorts:[{id:'',name:'As listed'},{id:'name',name:'Name'}],themes:[{id:'',name:'Light'},{id:'dark',name:'Dark'}],accents:[{id:'blue',name:'Blue'},{id:'green',name:'Green'}]},environments:[]});return;}
+   if(rb.preview==='risks'){
+    const rows=Array.from({length:26},(_,i)=>({cells:[{text:'Sample-'+(i+1)},{badges:['SQL','DC']}]}));
+    const sections=Array.from({length:13},(_,i)=>({id:'risk'+i,title:'Risk '+(i+1),level:1,blocks:i?[{kind:'para',text:'Review item'}]:[{kind:'table',table:{id:'risks',columns:['Name','Roles'],rows}}]}));
+    send(200,{ok:true,doc:{kind:rb.preview,title:'Readiness and risks',sections}});return;
+   }
    if(rb.preview){send(200,{ok:true,doc:{kind:rb.preview,title:rb.preview==='status'?'Migration status':'Executive summary',subtitle:'For '+(rb.customer||'all servers'),facts:[['Servers','2']],tiles:[{value:'50%',label:'Moved',tone:'good'}],sections:[{id:'s1',part:'s1',title:'Servers',level:1,blocks:[{kind:'chart',chart:{unit:'servers',bars:[{label:'Moved',value:1,tone:'good'},{label:'Left',value:1}]}},{kind:'table',table:{id:'t1',columns:['Server','State'],rows:[{cells:[{text:'APP01'},{text:'Failed',tone:'bad'}]},{cells:[{text:'APP02 <b>'},{text:'In sync',tone:'good'}]}]}}]}]}});return;}
    if(rb.kinds){const files=[];rb.kinds.forEach(k=>rb.formats.forEach(fm=>files.push({kind:k,title:k,format:fm,name:k+'-Contoso.'+fm,path:'C:\\Reports\\Status-Reports\\'+k+'-Contoso.'+fm})));send(200,{ok:true,files,folder:'C:\\Reports\\Status-Reports',rows:2});return;}
    send(200,{ok:true,path:'C:\\Reports\\Status-Reports\\Status-Contoso.html',rows:2});return;}
@@ -1428,7 +1437,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(/<b>not markup<\/b>/.test(await f.page.locator('.restore-component[data-component="GPO"] .restore-warnings').textContent()));assert.equal(await f.page.locator('.restore-warnings b').count(),0);
   assert.equal(await f.page.locator('.restore-component[data-component="DHCP"] details').count(),0,'single-item components have no item list');
   await f.page.setViewportSize({width:1440,height:900});await f.page.locator('input[data-restore-component="DHCP"]').check();await f.page.locator('input[data-restore-component="Registry"]').check();await f.page.locator('.restore-component[data-component="Registry"] summary').click();await f.page.screenshot({path:out+'/restore-components-1440x900.png'});await f.page.locator('input[data-restore-component="DHCP"]').uncheck();await f.page.locator('input[data-restore-component="Registry"]').uncheck();
-  await f.page.locator('#restoreBrowse').click();await f.page.waitForTimeout(1100);assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
+  // Browse starts a second request. Wait for that scan, not a fixed delay
+  // that can elapse before a busy browser has processed the folder choice.
+  const [scanned]=await Promise.all([
+    f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/restore/scan'&&r.request().method()==='POST',{timeout:15000}),
+    f.page.locator('#restoreBrowse').click()
+  ]);
+  assert(scanned.ok());assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
   assert(f.restoreCalls.tokens.every(t=>t==='workspace-test'));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Restore item and component checkboxes stay in sync and survive state polls',async()=>{const f=await fixture(browser);try{
@@ -4287,6 +4302,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#vmMove').textContent.includes('not made highly available: The cluster service is not running.'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Cutover service picker: paired source, recommendations, dependencies, cancel and manual fallback',()=>require('./test_cutover_services.cjs')({fixture,browser,goTool,viaTask}));
  await check('New migration: full Windows server, folders and restored copies',()=>require('./test_migration_entry.cjs')({fixture,browser,goTool}));
  await check('New migration: no separate Guided migration and every source and target (VMs, file shares, SQL, domain controllers, server roles, disk images, direct copy) goes through What to Review and ends in Plans with zero Continue in hand-offs',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
@@ -4312,6 +4328,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('');
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Name the plan/);
+  await f.page.locator('#nwChecks .block button').click();assert(await f.page.locator('#nwName').evaluate(el=>document.activeElement===el));
+  await f.page.locator('#nwName').fill('Review only');assert.equal(await f.page.locator('#nwChecks .block').count(),0);
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert(await f.page.locator('#nwChecksEmpty').isVisible());
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert(await f.page.locator('#nwIssuesOnly').isChecked());assert.equal(await f.page.locator('#nwName').inputValue(),'Review only');
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  assert.match(f.saveTextCalls.at(-1).text,/Passed +1 VM chosen/);
+  assert.equal(f.serverCalls.filter(c=>c.body.action==='newplan').length,0);
   await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
@@ -6073,6 +6100,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const rowText=await f.page.locator('[data-rp-row="ag1|job-files"]').textContent();
   assert(!rowText.includes('Ready to cut over'),'FilesOnly job must not claim Ready to cut over while drives are still copying');
   assert(!rowText.includes('0 B sent'),'FilesOnly job must not show 0 B sent');
+  assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"] strong').textContent(),'0','a first file copy in progress is not overdue');
+  assert.equal(await f.page.locator('#rpSummary [data-rp-filter="healthy"] strong').textContent(),'0','a first file copy is not a usable recovery point');
+  assert(await f.page.locator('#alertsBellBadge').isHidden());
   assert.equal(await f.page.locator('[data-rp-test="ag1|job-files"]').count(),0,'FilesOnly job hides Test failover');
   assert.equal(await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').count(),0,'FilesOnly job hides Cut over until every drive finishes its first copy');
   f.volsync.running=false;
@@ -6556,6 +6586,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('runs the migration and is connected to cluster HVCLU01'),t);assert(t.includes('created on HV02'),t);}
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Every network has a switch cluster HVCLU01 has'),t);}
   assert((await f.page.locator('.nw-summary').textContent()).includes('Hyper-V host HV02 in cluster HVCLU01, run from this computer'));
+  // Rechecking a remote host must not lose the separate list of VMs in active plans.
+  f.plans.plans.push({id:'racing',name:'Existing migration',vms:[{id:'vm-app01',name:'APP01',state:'waiting'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks .block').first().textContent(),/already in another migration/);
+  await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const report=f.saveTextCalls.at(-1);assert.equal(report.name,'Migration readiness');
+  assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
+  assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
+  f.plans.plans.pop();
+  await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
+  assert(await f.page.locator('#nwNext').isDisabled());assert(!/checked again at/.test(await f.page.locator('#nwChecksHead').textContent()));
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.equal(await f.page.locator('#nwChecks .block').count(),0);assert.equal(await f.page.locator('#nwConfirm').inputValue(),'');
   const name=await f.page.locator('#nwName').inputValue();await f.page.locator('#nwConfirm').fill(name);await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan is created');
@@ -6597,9 +6645,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-nw-method="replicate"]').getAttribute('aria-pressed'),'true');assert((await f.page.locator('[data-nw-method="replicate"]').textContent()).includes('Runs from here, start to finish'));
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next','replication jobs run from the flow instead of handing off');
   await f.page.locator('#nwSrvInterval').selectOption('5');await f.page.locator('#nwSrvRpo').fill('x');assert.equal(await f.page.locator('#nwWhy').textContent(),'Type the RPO alert as a number of minutes from 1 to 10080.');
-  await f.page.locator('#nwSrvRpo').fill('20');await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();
+  f.repl.serviceLists={a1:[{name:'MSSQLSERVER',display:'SQL Server',state:'Running'}]};
+  await f.page.locator('#nwSrvRpo').fill('20');await f.page.locator('#nwSrvServicesPick').click();
+  await f.page.locator('#svcRecommend').click();await f.page.locator('#svcApply').click();
+  assert.equal(await f.page.locator('#nwSrvServices').inputValue(),'MSSQLSERVER');
+  await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();
   assert((await f.page.locator('#nwStep').textContent()).includes('every 5 minutes'));await f.page.locator('#nwNext').click();
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('is a Hyper-V host'),t);assert(t.includes('C:\\ClusterStorage\\Volume1\\Replicas'),t);}
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Cutover services: APP01 \(MSSQLSERVER, W3SVC\)/);
+  assert.doesNotMatch(await f.page.locator('#nwChecks').textContent(),/no services selected/i);
   assert.equal(await f.page.locator('#nwNext').textContent(),'Start');assert.equal(await f.page.locator('#nwWhy').textContent(),'Tick "I understand" to start replicating 1 server.');
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='createjob');i++){await new Promise(r=>setTimeout(r,50));}
@@ -6635,6 +6689,36 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('New migration: per-source service review, recheck and checklist',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.servers.rows=['APP01','WEB02'].map((name,i)=>({key:'agent:a'+(i+1),kind:'agent',method:'Agent replication',name,state:'agent',stateText:'Agent installed',host:name,os:i?'Linux':'Windows Server 2022',agent:'a'+(i+1),actions:['createjob']}));
+  await goTool(f,'wizard');await p.locator('[data-nw-source="servers"]').click();
+  for(const id of ['a1','a2']){await p.locator('[data-nw-srv="agent:'+id+'"]').check();}
+  await p.locator('#nwNext').click();await p.locator('[data-nw-target="here"]').click();await p.locator('#nwNext').click();
+  const field=p.locator('#nwSrvServices'),pick=p.locator('#nwSrvServicesSource'),none=p.locator('#nwSrvNoStops');
+  await pick.selectOption('a1');await field.fill(' W3SVC, W3SVC, ');
+  assert(await none.isDisabled());
+  await pick.selectOption('a2');await field.fill(' , ');
+  const review=async()=>{await p.locator('#nwNext').click();await p.locator('#nwNext').click();await p.waitForSelector('#nwRecheck:enabled');};
+  await review();
+  const checks=p.locator('#nwChecks');
+  assert.match(await checks.textContent(),/APP01 \(W3SVC\)/);
+  assert.match(await checks.textContent(),/WEB02 \(no services selected\)/);
+  await checks.locator('li').filter({hasText:'WEB02 (no services selected)'}).locator('button').click();
+  await pick.selectOption('a2');await none.check();
+  await pick.selectOption('a1');assert(!(await none.isChecked()));
+  await pick.selectOption('a2');assert(await none.isChecked());
+  await review();assert.match(await checks.textContent(),/WEB02 \(no stops required\)/);
+  await p.locator('#nwBack').click();await p.locator('#nwBack').click();
+  await pick.selectOption('a2');await field.fill('postgresql.service');assert(!(await none.isChecked()));
+  await review();await p.locator('#nwRecheck').click();await p.waitForSelector('#nwRecheck:enabled');
+  await p.locator('#nwSaveChecks').click();await p.waitForSelector('#nwChecklistStatus:not(:empty)');
+  for(const t of [await checks.textContent(),await p.locator('.nw-summary').textContent(),f.saveTextCalls.at(-1).text]){
+    assert.match(t,/APP01 \(W3SVC\)/);assert.match(t,/WEB02 \(postgresql.service\)/);
+    assert.doesNotMatch(t,/no services selected|no stops required/i);
+  }
+  assert(!f.serverCalls.some(c=>c.body.action==='createjob'));
  }finally{await f.close();}});
  await check('New migration: server replication creates or joins a plan, handles remote receivers on HyperCore/physical, and Open in Plans filters to that plan',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#cfmStyleSelect').selectOption('tick');
@@ -6696,6 +6780,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await second.selectOption('disk-0');
   assert(await f.page.locator('#nwNext').isDisabled());
   assert.match(await f.page.locator('#nwWhy').textContent(),/too small/);
+  assert.equal(await second.getAttribute('aria-invalid'),'true');
+  assert.match(await f.page.locator('#nwDiskFit1').textContent(),/too small/);
+  await f.page.locator('#nwDiskSuggest').click();
+  assert.match(await f.page.locator('#nwDiskPreview').textContent(),/Disk 0.*to disk-0/);
+  assert.equal(await second.inputValue(),'disk-0','preview keeps the current selections');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwDiskApply').click();
+  assert.equal(await first.inputValue(),'disk-0');assert.equal(await second.inputValue(),'disk-1');
+  assert.equal(await second.getAttribute('aria-invalid'),'false');
+  assert(await f.page.locator('#nwNext').isEnabled());
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
+  await first.selectOption('disk-1');
   await second.selectOption('spare');
   assert(await f.page.locator('#nwNext').isEnabled());
   await f.page.locator('#nwNext').click();
@@ -6704,6 +6800,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
   assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();
+  await f.page.locator('#nwIssuesOnly').check();
+  assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert.match(await f.page.locator('#nwChecks').textContent(),/spanned volume/);
+  const review=async()=>{await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');};
+  f.repl.bootDisks.reverse();await review();
+  assert(!(await f.page.locator('#nwSrvConfirmTick').isChecked()),'recheck clears consent');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/Overwrite disk-1.*Overwrite spare/s);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const savedChecks=f.saveTextCalls.at(-1).text,receiver=f.replCalls.filter(c=>c.body.action==='receiverdisks').at(-1).body;
+  assert.match(savedChecks,/Passed +Disk 1.*fits spare/);assert.match(savedChecks,/Warning +Disk 1 has a spanned/);
+  assert(!savedChecks.includes(receiver.code)&&!savedChecks.includes(receiver.thumbprint));
+  f.repl.bootDisks[0].identity='replaced';await review();
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Choose a unique target for disk 1/);
+  await f.page.locator('#nwSrvConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwChecks .block button').click();
+  assert.equal(await first.inputValue(),'disk-1');assert.equal(await second.inputValue(),'');
+  await second.selectOption('spare');
+  for(let n=0;n<3;n++){await f.page.locator('#nwNext').click();}
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
@@ -6937,6 +7053,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#srPreview b').count(),1,'only the fact label is bold, a name never becomes markup');
   assert.equal(await f.page.locator('#srPreview .sr-bar').count(),2,'charts are drawn in the preview');
   assert.equal(await f.page.locator('.sr-shape [data-sr-part="executive:s1"]').count(),1,'each section can be left out');
+  const preview=f.page.locator('#srPreview');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'preview sections collapse');
+  const filter=preview.getByRole('searchbox',{name:'Filter preview rows'});
+  await filter.fill('app02');assert.equal(await preview.locator('tbody tr:visible').count(),1,'matching sections open for preview filtering');
+  assert((await preview.locator('tbody tr:visible').textContent()).includes('APP02 <b>'),'filter searches escaped text');
+  await filter.fill('no match');assert((await preview.getByRole('status').textContent()).includes('No matching rows'));
+  await preview.getByRole('button',{name:'Clear preview filter'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'clear restores the prior collapsed state');
+  await preview.getByRole('button',{name:'Expand all'}).click();
+  assert.equal(await preview.locator('tbody tr:visible').count(),2,'all preview rows return');
+  await f.page.locator('[data-sr-tab="risks"]').click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).waitFor();
+  assert.equal(await preview.locator('details').count(),12);assert.equal(await preview.locator('tbody tr').count(),25);
+  assert((await preview.textContent()).includes('first 12 of 13 sections')&&(await preview.textContent()).includes('first 25 of 26 rows'),'bounded preview is labelled');
+  assert((await preview.locator('tbody tr').first().textContent()).includes('SQL'),'role badges are visible');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).selectOption('2');
+  assert.equal(await preview.locator('details[open] summary').textContent(),'Risk 3','jump opens the selected section');
+  assert(await preview.locator('details[open] summary').evaluate(s=>s===document.activeElement),'focus moves to the section');
   assert.equal((await f.page.locator('#srNext').textContent()).trim(),'Write 4 files');
   await f.page.locator('#srNext').click();await f.page.waitForSelector('#srDialog [data-sr-open="3"]');
   const wrote=f.customerCalls.filter(c=>c.body.kinds).pop();assert.deepEqual(wrote.body,{customer:'Contoso',kinds:['executive','risks'],formats:['html','pdf'],options:{detail:'summary',preparedFor:'Contoso IT'}});
@@ -7819,7 +7955,55 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const c of f.dcCalls){assert(!JSON.stringify(c.body).match(/"password":"[^"]/),'no password is sent with the current sign-in');}
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
+ await check('Alerts: migration activity stays separate from notification problems',async()=>{const f=await fixture(browser);try{
+  const p=f.page, badge=p.locator('#alertsBellBadge'), bell=p.locator('#alertsBell');
+  const row=(name,state)=>({key:'agent:'+name,kind:'agent',method:'Agent replication',name,state,stateText:state,percent:12,lagSeconds:-1,actions:[]});
+  f.servers.rows=[row('COPY01','seeding'),row('LATE01','behind'),row('FAILED01','failed'),row('OFFLINE01','unreachable')];
+  Object.assign(f.servers.summary,{total:4,states:{seeding:1,behind:1,failed:1,unreachable:1}});
+  await goTool(f,'servers');
+  await p.waitForFunction(()=>/1 active.*3 need attention/.test(document.querySelector('#activityPillText').textContent));
+  assert(await badge.isHidden(),'job failures, offline agents and late copies must stay out of the notification bell');
+  assert.equal(await bell.getAttribute('aria-label'),'Alerts');
+  await p.locator('#activityPill').click();
+  assert.match(await p.locator('#activityPopList').textContent(),/2 servers need attention/);
+  assert.match(await p.locator('#activityPopList').textContent(),/1 behind/);
+  await p.locator('#activityPill').click();
+  await goTool(f,'alerts');await p.waitForFunction(()=>/^Off/.test(document.querySelector('#alStatus').textContent));
+  assert(await badge.isHidden(),'a new installation has nothing to acknowledge');
+  assert.equal(await p.locator('#alertsBellDot:visible').count(),0);
+  assert.equal(f.alerts.calls.filter(c=>c.method!=='GET').length,0);
+ }finally{await f.close();}});
+ await check('Alerts: bell tracks the latest delivery per enabled channel and preserves history',async()=>{const f=await fixture(browser);try{
+  const p=f.page, badge=p.locator('#alertsBellBadge'), bell=p.locator('#alertsBell');
+  const channel=(id,enabled=true)=>({id,name:id.toUpperCase(),kind:'webhook',enabled});
+  const item=(channel,result)=>({channel,name:channel,subject:'Example',time:'2026-12-01T12:00:00Z',result});
+  f.alerts.settings.channels=[channel('ops'),channel('oncall'),channel('retired',false)];
+  f.alerts.settings.rules=[{id:'r1',name:'Operations',enabled:true,channels:['ops','oncall'],events:['jobfailed']}];
+  f.alerts.secrets.ops={url:'https://example.com/ops'};
+  f.alerts.secrets.oncall={url:'https://example.com/oncall'};
+  f.alerts.history=[item('removed','failed'),item('retired','failed'),item('ops','held'),item('ops','failed'),item('ops','retrying'),item('oncall','retrying')];
+  await goTool(f,'alerts');await p.waitForSelector('#alHistory tr:nth-child(6)');
+  assert(await badge.isHidden(),'disabled notifications keep their history without a warning');
+  await p.locator('#alEnabled').check();await p.locator('#alSave').click();
+  await p.waitForFunction(()=>document.querySelector('#alertsBellBadge').textContent==='2');
+  assert.equal(await p.locator('#alertsBellDot:visible').count(),0,'a count does not need a second red dot');
+  assert.match(await bell.getAttribute('title'),/OPS.*failed/i);
+  assert.match(await bell.getAttribute('title'),/ONCALL.*retry/i);
+  assert(!(await badge.evaluate(b=>b.classList.contains('is-warn'))));
+  f.alerts.history.unshift(item('ops','sent'));
+  await p.reload();
+  await p.waitForSelector('#alertsBellBadge.is-warn',{timeout:8000});
+  assert.equal(await badge.textContent(),'1','a successful send clears the failed channel before the drawer opens');
+  assert.equal(await p.locator('#alertsBellDot:visible').count(),0,'an amber warning never shows a red dot');
+  f.alerts.history.unshift(item('oncall','sent'));
+  await goTool(f,'alerts');await p.waitForSelector('#alHistory tr:nth-child(8)');
+  assert(await badge.isHidden(),'successful retries resolve the badge without deleting past failures');
+  assert.match(await p.locator('#alHistory').textContent(),/Failed/);
+  assert.equal(f.alerts.calls.filter(c=>c.method!=='GET').length,1,'viewing status never sends a test or clears history');
+ }finally{await f.close();}});
   await check('Alerts: add an e-mail and a Teams channel, a rule per event and plan, quiet hours that hold without moving anything, secrets never come back, Send test saves first and says what happened, and the OAuth sign-in waits for the browser',async()=>{const f=await fixture(browser);try{
+  f.uiPlace.saved={reports:{options:{preparedBy:'Example Services',preparedFor:'Private customer',accent:'purple',logo:'C:\\Brand\\example.png'}}};
+  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
   await goTool(f,'alerts');
   await f.page.waitForSelector('#alChannels .empty-state, #alChannels .nw-empty, #alChannels');
   assert.equal(await f.page.locator('#alEnabled').isChecked(),false,'alerts start off');
@@ -7827,13 +8011,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Channels and rules are one line each; the picked one is edited in the pane under the lists.
   const alRow=async(tb,i)=>{await f.page.locator('#'+tb+' tr[data-dp-id]').nth(i).locator('td').first().click();await f.page.waitForFunction(([t,n])=>{const r=document.querySelectorAll('#'+t+' tr[data-dp-id]')[n];return r&&r.classList.contains('dp-selected');},[tb,i]);};
   const mail=f.page.locator('#alPane [data-al-ch]');assert.equal(await f.page.locator('#alChannels tr[data-dp-id]').count(),1);
-  assert.equal(await mail.locator('input[type=text]').nth(1).inputValue(),'smtp.office365.com','Microsoft 365 is filled in');
-  assert(/Sign in with Microsoft/.test(await mail.textContent()),'Microsoft 365 suggests its own sign-in');
-  assert(/http:\/\/localhost/.test(await mail.textContent()),'the redirect to register is shown');
-  // Gmail with an app password.
+  assert.equal(await mail.locator('select').first().inputValue(),'m365');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Microsoft');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
   await mail.locator('select').first().selectOption('gmail');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Google');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
+  await mail.getByText('Company branding',{exact:true}).click();
+  const company=mail.getByPlaceholder('Company name'),logo=mail.getByLabel('Company logo',{exact:true});
+  await mail.getByRole('button',{name:'Use report branding'}).click({timeout:4000});
+  assert.equal(await company.inputValue(),'Example Services');
+  assert.equal(await logo.inputValue(),'C:\\Brand\\example.png');
+  assert.equal(await mail.locator('details select').inputValue(),'purple');
+  await mail.getByRole('button',{name:'Clear branding'}).click();
+  assert.equal(await logo.inputValue(),'');assert.equal(await company.inputValue(),'');
+  await company.fill('Operations');
+  await mail.locator('select').first().selectOption('other');
+  await mail.locator('select').nth(1).selectOption('gmail');
   const mail2=f.page.locator('#alPane [data-al-ch]');
-  assert.equal(await mail2.locator('select').nth(2).inputValue(),'password');
+  assert.equal(await mail2.locator('select').nth(3).inputValue(),'password');
   await mail2.locator('label:has-text("Account") input').fill('alerts@example.com');
   await mail2.locator('[data-al-secret="password"]').fill('app pass 1234');
   await mail2.locator('label:has-text("From") input').first().fill('alerts@example.com');
@@ -7895,13 +8091,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/not saved/.test(document.querySelector('#alStatus').textContent)&&!document.querySelector('#alSave').disabled);
   f.alerts.saveDelay=0;
   assert.equal(await f.page.locator('[data-al-ch]').first().locator('select').first().inputValue(),'m365','the change made during the save is kept');
-  await f.page.locator('[data-al-ch]').first().locator('label:has-text("client) ID") input').fill('11111111-2222-3333-4444-555555555555');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/Waiting for the sign-in/.test(document.querySelector('[data-al-oauth-status]').textContent));
   assert.equal(await f.page.locator('[data-al-oauth]').textContent(),'Stop the sign-in');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/stopped/.test(document.querySelector('[data-al-oauth-status]').textContent));
   // A refused save is explained beside Save.
+  await mail.locator('select').first().selectOption('other');
   await f.page.locator('[data-al-ch]').first().locator('label:has-text("From") input').first().fill('nope');
   await f.page.locator('#alSave').click();
   await f.page.waitForFunction(()=>/sender's e-mail address/.test(document.querySelector('#alStatus').textContent));
@@ -8884,6 +9080,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('[data-rp-test="ag1|j4"]'),null,{timeout:15000});
   assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j3"] .rp-progress-text').textContent(),'Failed, retries on its own');assert(!(await f.page.locator('#rpAgents').textContent()).includes('did not answer'),'the error itself is in the job details');
   const advice=async id=>{await f.page.locator('#rpAgents tr[data-rp-row="ag1|'+id+'"] td:first-child').click();await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails'));await f.page.waitForFunction(i=>document.querySelector('#rpDetailsAdvice').getAttribute('data-rp-advice')===i,id);const t=await f.page.locator('#rpDetailsAdvice').textContent();return t;};
+  assert((await advice('j4')).includes('initial copy is still running'));
   assert((await advice('j3')).includes('Error: the receiver at 192.0.2.50 did not answer'));
   // A long error (URL and certificate thumbprint) wraps: the row's Open button stays in view and a click anywhere on the row opens the job.
   const longError='disk 0: Post "https://192.0.2.50:44380/v1/hello": the receiver\'s certificate thumbprint is 9E:AB:8E:25:DF:2F:79:7C:BD:6A:7A:19:AD:34:DA:CC:7E:4D:19:48:6D:F6:F1:22:DE:ED:56:45:09:81:58:C0, not the one entered for this job';
@@ -8900,8 +9097,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"]').evaluate(e=>e.tagName),'BUTTON');assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"]').evaluate(e=>getComputedStyle(e).cursor),'pointer');
   await f.page.locator('#rpSummary [data-rp-filter="behind"]').click();
   assert.equal(await f.page.locator('#rpSummary [data-rp-filter="behind"]').getAttribute('aria-pressed'),'true');
-  assert.deepEqual(await f.page.locator('#rpAgents .rp-jobs tbody tr.rp-job-row td:first-child').allTextContents(),['PRINT01','FILE01']);assert((await advice('j4')).includes('initial copy is still running'));
-  assert((await advice('j2')).includes('over the 15-minute RPO'));assert((await f.page.locator('.rp-filter-bar').textContent()).includes('Jobs behind their RPO: 2 jobs'));
+  assert.deepEqual(await f.page.locator('#rpAgents .rp-jobs tbody tr.rp-job-row td:first-child').allTextContents(),['FILE01'],'only an overdue recovery point belongs under Behind');
+  assert((await advice('j2')).includes('over the 15-minute RPO'));assert((await f.page.locator('.rp-filter-bar').textContent()).includes('Jobs behind their RPO: 1 job'));
   await f.page.locator('#rpSummary [data-rp-filter="failing"]').click();
   assert.deepEqual(await f.page.locator('#rpAgents .rp-jobs tbody tr.rp-job-row td:first-child').allTextContents(),['SQL01']);assert((await advice('j3')).includes('the receiver at 192.0.2.50 did not answer'));
   await f.page.locator('#rpSummary [data-rp-filter="unreachable"]').click();
@@ -9370,7 +9567,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(retryCall.letters,['D'],'Retry shadow copy targets inspected drive D');
   await f.page.locator('#rpDrivePrimary').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpEditor').classList.contains('hidden'));
-  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id),'rpServices','List services to stop focuses #rpServices');
+  await f.page.waitForSelector('#svcDialog[open]');assert.match(await f.page.locator('#svcHost').innerText(),/FS01/);
+  await f.page.locator('#svcCancel').click();
   await f.page.locator('#rpJobCancel').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'));
   // Plans (All jobs) view: compact metadata strip, waiting files count, equal-height 3-col cards, Tasks, drawer -> Replicate link.
@@ -9497,6 +9695,77 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#asPane [data-as-disks] .rp-card[data-drive-key="file:C"]');
   assert.equal(await asPane.locator('[data-usable]').count(),0,'Plans hides Usable copy badge when a drive is failed');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: file pause distinguishes stopping, unconfirmed and paused drives',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gib=1073741824;
+  const job={spec:{id:'paused-files',name:'File sync',filesOnly:true,rpoMinutes:15,disks:[]},status:{state:'paused',rounds:2,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'TARGET',running:true},agents:[{id:'ag1',name:'SOURCE',os:'Windows',live:{reachable:true,computer:'SOURCE',platform:'Windows',jobs:[job],alerts:[]}}]});
+  f.volsync.running=true;
+  const pl=f.volsync.plan={source:'SOURCE',agent:'ag1',job:job.spec.id,systemMethod:'files',every:15,pairs:[
+   {letter:'C',dest:'C:\\stage',state:'running',usedBytes:2*gib,lastPass:now,lastOk:now,snapNow:{file:1,files:3,sent:gib,startedAt:now}},
+   {letter:'D',dest:'D:\\',state:'done',usedBytes:gib,lastPass:now,lastOk:now,rate:12*1048576,sampledAt:now}
+  ]};
+  await goTool(f,'replicate');
+  const row=f.page.locator('#rpAgents tr[data-rp-row="ag1|paused-files"]');
+  await row.locator('td:first-child').click();
+  const card=letter=>f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:'+letter+'"]');
+  const waitText=async(text)=>f.page.waitForFunction(t=>document.querySelector('#rpHeadMsg')?.textContent.includes(t),text,{timeout:12000});
+  await waitText('has not confirmed');
+  assert(!(await row.innerText()).includes('Every 15 min'));
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Shadow copy');
+  pl.paused=true;
+  await waitText('Stopping file copies');
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Stopping');
+  Object.assign(pl.pairs[0],{state:'waiting',resume:true,snapNow:null,rate:0});
+  await waitText('Choose Resume');
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Paused');
+  assert.equal(await card('D').locator('.rp-card-badge').textContent(),'In sync');
+  assert(!/Copies soon|Copies again in a moment/.test(await card('C').innerText()));
+  await card('C').click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert(await f.page.locator('#rpDriveRetry').isDisabled());
+  await f.page.locator('#rpDriveClose').click();
+  f.volsync.running=false;pl.pairs[1].rate=0;pl.paused=false;job.status.state='idle';f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|paused-files"]')?.innerText.includes('Now'),null,{timeout:12000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: successful NTFS journal passes keep the drive card healthy without masking warnings',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gib=1073741824;
+  const idle='NTFS journal checked 0 paths. Copied 0 files (0 GB transferred).';
+  const cases=[
+   ['D',{note:'Copied. 1 locked or restricted file(s) on the old server were copied from a shadow copy there (0.0 GB changed).'},'good'],
+   ['E',{note:idle},'good'],
+   ['F',{note:'NTFS journal checked 8 paths. Copied 2 files (1.5 GB transferred).',copied:2,bytes:1.5*gib},'good'],
+   ['G',{note:idle+' Review the skipped paths.'},'warn'],
+   ['H',{snapMissed:true},'warn'],
+   ['I',{snapError:'Snapshot unavailable'},'warn'],
+   ['J',{state:'failed',error:'Copy failed'},'danger'],
+   ['K',{restored:true},'warn'],
+   ['L',{failed:1,failedDetails:[{path:'L:\\busy.txt',code:'32',reason:'In use'}]},'warn'],
+   ['M',{error:'Destination unavailable'},'warn'],
+   ['N',{state:'running'},'muted']
+  ];
+  const job={spec:{id:'journal',name:'File sync',filesOnly:true,rpoMinutes:15,disks:[]},status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'TARGET',running:true},agents:[{id:'ag1',name:'SOURCE',os:'Windows',live:{reachable:true,computer:'SOURCE',platform:'Windows',jobs:[job],alerts:[]}}]});
+  f.volsync.plan={source:'SOURCE',agent:'ag1',job:'journal',systemMethod:'files',pairs:cases.map(([letter,fields])=>({
+   letter,dest:letter+':\\',state:'done',usedBytes:2*gib,sourceBytes:2*gib,syncedBytes:2*gib,files:10,syncedFiles:10,lastPass:now,lastOk:now,note:idle,...fields
+  }))};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|journal"] td:first-child').click();
+  const card=letter=>f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:'+letter+'"]');
+  for(const [letter,,tone] of cases){
+   const cue=card(letter).locator('[data-drive-cue]');
+   assert.equal(await cue.textContent(),tone==='good'?'Healthy':'Details \u25b8','drive '+letter);
+   assert(await cue.evaluate((e,t)=>e.classList.contains('cue-'+t),tone),'drive '+letter+' tone '+tone);
+   if(tone==='good')assert.equal(await card(letter).locator('.rp-card-badge').textContent(),'In sync');
+  }
+  await card('E').click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert((await f.page.locator('#rpDriveDiagTitle').textContent()).includes('in sync and healthy'));
+  assert.equal(await f.page.locator('#rpDriveDiagText').textContent(),idle);
+  await f.page.locator('#rpDriveClose').click();
+  assert.equal(await card('E').locator('[data-drive-cue]').textContent(),'Healthy');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: delta passes keep 100% verified progress, shadow copy tracks real file progress, and Drive Inspector shows Copy verification and excluded volume space',async()=>{const f=await fixture(browser);try{
@@ -9817,10 +10086,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
   assert.equal(remoteRead.target,'tgt-1');
+  assert.match(await f.page.locator('#rpShutdownLabel').innerText(),/source server PHYS01/);
+  assert.match(await f.page.locator('#rpShutdownHint').innerText(),/SCALE-VM01/);
+  await f.page.locator('#rpShutdown').uncheck();
+  await f.page.locator('#rpServices').fill('MSSQL$REPORTS');
   await f.page.locator('#rpJobSave').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const savedRemote=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop();
   assert.equal(savedRemote.body.target,'tgt-1');
+  assert.equal(savedRemote.body.spec.shutdownAfterCutover,false);
+  assert.deepEqual(savedRemote.body.spec.stopServices,['MSSQL$REPORTS']);
   assert.equal(savedRemote.body.spec.disks[0].source,'0');
   await f.page.waitForTimeout(300);
   const remoteBind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop();
@@ -9828,6 +10103,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await viaTask(f,'#rpCutOpen');
   await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert((await f.page.locator('#rpCutLiveText').textContent()).includes('SCALE-VM01'));
+  assert.match(await f.page.locator('#rpCutShutdown + span').textContent(),/source server PHYS01/);
+  assert.match(await f.page.locator('#rpCutRestart + span').textContent(),/target server SCALE-VM01/);
+  assert.equal(await f.page.locator('#rpCutShutdown').isChecked(),false,'respect an explicit manual shutdown');
+  await f.page.locator('#rpCutShutdown').check();
   await f.page.locator('#rpCutoverTyped').fill('PHYS01');
   await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>true);
@@ -10621,6 +10900,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').hover();
   await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
   assert((await f.page.locator('#simmTip').textContent()).includes('Final copy from source'));
+  // A scroll notification can be delivered after the pointer has already
+  // entered the icon at its final position. Compare synchronously so a
+  // subsequent job refresh cannot conceal a lost tooltip.
+  const tipScroll=await f.page.locator('#ivContent').evaluate(box=>{
+    const anchor=box.querySelector('[data-cutover-tip="1"]');
+    const open=()=>!!document.querySelector('#ivDialog #simmTip.is-open');
+    box.dispatchEvent(new Event('scroll'));
+    const stayed=open(),pad=document.createElement('div'),y=box.scrollTop;
+    pad.style.height='100vh';box.appendChild(pad);
+    const top=anchor.getBoundingClientRect().top;
+    box.scrollTop=y+40;
+    const moved=anchor.getBoundingClientRect().top!==top;
+    box.dispatchEvent(new Event('scroll'));
+    const dismissed=!open();
+    box.scrollTop=y;pad.remove();
+    return {stayed,moved,dismissed};
+  });
+  assert.deepEqual(tipScroll,{stayed:true,moved:true,dismissed:true});
+  await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').focus();
+  await f.page.waitForSelector('#ivDialog #simmTip.is-open',{timeout:5000});
   await f.page.keyboard.press('Escape');
   await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
   await f.page.keyboard.press('Escape');

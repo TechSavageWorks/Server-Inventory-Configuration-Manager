@@ -9,7 +9,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -56,6 +55,7 @@ func srFooterLine(version string) string {
 // writeStatusReportDocx writes the Word form.
 func writeStatusReportDocx(path string, doc srDoc, version string) error {
 	d := newVMDocx()
+	d.flowChapters = true
 	d.header = doc.Title + " · " + doc.Subtitle
 	d.footer = srFooterLine(version)
 	accent := srAccent(doc)
@@ -63,20 +63,23 @@ func writeStatusReportDocx(path string, doc srDoc, version string) error {
 		d.accent = accent
 	}
 	d.logo, d.logoType = doc.Look.Logo, doc.Look.LogoType
-	d.lead = "Select any entry to go to it. In Word, View > Navigation Pane lists every section. Right-click the contents and choose Update Field to add page numbers."
+	d.lead = "Ctrl+click an entry in Word to open it. Right-click this list and select Update Field to add page numbers."
 	var cover strings.Builder
 	cover.WriteString(srDocxLogo(doc.Look))
-	cover.WriteString(dxPara("Title", dxText(doc.Title)))
-	cover.WriteString(dxPara("Subtitle", dxText(doc.Subtitle)))
+	cover.WriteString(vmDocxBanner(doc.Title, doc.Subtitle))
 	rows := [][]vmDocxCell{}
 	for _, f := range doc.Facts {
-		rows = append(rows, []vmDocxCell{{XML: dxStyled(f[0], true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(f[1])}})
+		rows = append(rows, []vmDocxCell{vmDocxLabel(f[0]), {XML: dxText(f[1])}})
 	}
-	cover.WriteString(vmDocxTable(vmDocxPortraitWidth, []int{22, 78}, nil, rows, "ReportTable"))
+	if len(rows) > 0 {
+		cover.WriteString(vmDocxTable(vmDocxPortraitWidth, []int{22, 78}, nil, rows, "ReportTable"))
+	}
 	cover.WriteString(dxPara("Note", dxText("Written from what this application holds; nothing was changed on any server or VM to write it. Times are local time of the computer that wrote it.")))
 	sections := srTableSections(doc)
 	if len(doc.Tiles) > 0 {
-		d.heading(1, "summary", "Summary")
+		// The executive report already has its own "summary" section.
+		// Let Word assign a separate bookmark to the dashboard.
+		d.heading(1, "", "Summary")
 		d.tiles(srVMTiles(doc.Tiles), func(t vmReportTile) string { return sections[t.Target] })
 	}
 	if len(doc.Omitted) > 0 {
@@ -162,8 +165,11 @@ func srDocxTable(d *vmDocx, t *srTable) {
 			default:
 				xml = dxText(c.Text)
 			}
+			if c.Link != "" && (c.Tone != "" || len(c.Badges) > 0) {
+				xml = `<w:hyperlink w:anchor="` + d.mark(c.Link) + `" w:history="1">` + xml + `</w:hyperlink>`
+			}
 			if c.Sub != "" {
-				xml += `<w:r><w:br/></w:r>` + dxStyled(c.Sub, false, "52647C", 16)
+				xml += `<w:r><w:br/></w:r>` + dxStyled(c.Sub, false, "486078", 16)
 			}
 			cells = append(cells, vmDocxCell{XML: xml})
 		}
@@ -233,8 +239,8 @@ func srPDFChapter(p *vmPDF, anchor, text, accent string) {
 	p.pages[anchor] = p.f.PageNo()
 	x := p.f.GetX()
 	p.font(true, 16)
-	p.text("14274A")
-	p.f.CellFormat(p.width, 8, p.clean(text), "", 1, "L", false, 0, "")
+	p.text(pdfNavy)
+	p.headingLines(text, 8)
 	p.stroke(accent)
 	p.f.SetLineWidth(0.6)
 	p.f.Line(x, p.f.GetY()+0.5, x+p.width, p.f.GetY()+0.5)
@@ -245,46 +251,7 @@ func srPDFChapter(p *vmPDF, anchor, text, accent string) {
 func srPDFRender(p *vmPDF, doc srDoc, version string) {
 	p.footer = srFooterLine(version)
 	accent := srAccent(doc)
-	title := doc.Title + " · " + doc.Subtitle
-	p.f.SetHeaderFunc(func() {
-		if p.f.PageNo() == 1 {
-			return
-		}
-		p.font(false, 7)
-		p.text("6B7C91")
-		pageWidth, _ := p.f.GetPageSize()
-		p.f.SetXY(vmPDFMargin, 7)
-		p.f.CellFormat(pageWidth-2*vmPDFMargin, 4, p.clean(title), "", 0, "R", false, 0, "")
-		p.f.SetY(vmPDFMargin + 6)
-	})
-	p.f.SetFooterFunc(func() {
-		p.font(false, 7)
-		p.text("6B7C91")
-		h := p.pageHeight()
-		p.stroke("DBE3ED")
-		p.f.Line(vmPDFMargin, h-12, vmPDFMargin+p.width, h-12)
-		p.f.SetXY(vmPDFMargin, h-11)
-		p.f.CellFormat(p.width/2, 4, p.clean(p.footer), "", 0, "L", false, 0, "")
-		p.f.CellFormat(p.width/2, 4, fmt.Sprintf("Page %d of {nb}", p.f.PageNo()), "", 0, "R", false, 0, "")
-	})
-	p.f.AliasNbPages("{nb}")
-
-	// Cover with the facts and tiles.
-	p.addPage(false)
-	p.fill("14274A")
-	p.f.Rect(0, 0, 215.9, 60, "F")
-	p.fill(accent)
-	p.f.Rect(0, 60, 215.9, 1.5, "F")
-	p.font(true, 24)
-	p.text("FFFFFF")
-	p.f.SetXY(vmPDFMargin, 24)
-	p.f.CellFormat(p.width, 12, p.clean(doc.Title), "", 1, "L", false, 0, "")
-	p.font(false, 13)
-	p.text("C9D6EE")
-	p.f.SetX(vmPDFMargin)
-	p.f.CellFormat(p.width, 8, p.clean(doc.Subtitle), "", 1, "L", false, 0, "")
-	srPDFLogo(p, doc.Look)
-	p.f.SetY(70)
+	p.cover(doc.Title, doc.Subtitle, accent, doc.Look, len(doc.Sections) > 0)
 	p.kv(doc.Facts)
 	p.note("Written from what this application holds; nothing was changed on any server or VM to write it. Times are local time of the computer that wrote it.")
 	sections := srTableSections(doc)
@@ -295,39 +262,24 @@ func srPDFRender(p *vmPDF, doc srDoc, version string) {
 	for _, g := range srGroups(doc) {
 		groups[g.Name] = g
 	}
-	// Contents when there is more than a page's worth.
-	if len(doc.Sections) > 3 {
+	// Even short reports need a route from the cover to their detail.
+	if len(doc.Sections) > 0 {
 		p.f.Ln(2)
-		p.font(true, 13)
-		p.text("14274A")
-		p.f.CellFormat(p.width, 7, "Contents", "", 1, "L", false, 0, "")
-		line := func(id, text string, indent, size float64, bold bool) {
-			p.need(6)
-			page, link := "", 0
-			if p.tocAt != nil {
-				page, link = strconv.Itoa(p.tocAt[id]), p.link(id)
-			}
-			p.font(bold, size)
-			p.text("1D4ED8")
-			p.f.SetX(vmPDFMargin + indent)
-			p.f.CellFormat(p.width-indent-14, 5, p.clean(text), "", 0, "L", false, link, "")
-			p.text("52647C")
-			p.f.CellFormat(14, 5, page, "", 1, "R", false, link, "")
-		}
+		p.startContents()
 		group := ""
 		for _, s := range doc.Sections {
 			indent := 0.0
 			if g, ok := groups[s.Group]; ok && s.Group != "" {
 				if s.Group != group {
 					group = s.Group
-					line(g.ID, g.Name, 0, 10.5, true)
+					p.contentsRow(g.ID, g.Name, 0)
 				}
 				indent = 6
 			}
 			if s.Level <= 1 {
-				line(s.ID, s.Title, indent, 10, indent == 0)
+				p.contentsRow(s.ID, s.Title, indent)
 			} else {
-				line(s.ID, s.Title, indent+6, 9, false)
+				p.contentsRow(s.ID, s.Title, indent+6)
 			}
 		}
 	}
@@ -368,8 +320,8 @@ func srPDFRender(p *vmPDF, doc srDoc, version string) {
 			p.f.Bookmark(p.clean(s.Title), level, -1)
 			p.pages[s.ID] = p.f.PageNo()
 			p.font(true, 12.5)
-			p.text("1F3A68")
-			p.f.CellFormat(p.width, 7, p.clean(s.Title), "", 1, "L", false, 0, "")
+			p.text(pdfNavy)
+			p.headingLines(s.Title, 7)
 		}
 		if s.Lead != "" {
 			p.para(s.Lead, "52647C", 9, false)

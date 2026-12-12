@@ -138,7 +138,12 @@ var srAccents = []struct{ ID, Name, Hex string }{
 	{"slate", "Slate", "475569"},
 }
 
+const srDefaultAccent = "08796F"
+
 func srAccentHex(id string) string {
+	if id == "" {
+		return srDefaultAccent
+	}
 	for _, a := range srAccents {
 		if a.ID == id {
 			return a.Hex

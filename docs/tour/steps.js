@@ -64,7 +64,7 @@ window.TOUR_STEPS = [
   "title": "Server report",
   "where": "Server report (HTML, also Word and text)",
   "runs": "any computer, offline",
-  "lede": "The report opens on an executive summary: who the server is, what roles it runs, how complete the collection was and what needs attention first.",
+  "lede": "Start with collection health. Select a count to review the affected records, then use the section filter to find a specific dataset.",
   "shots": [
    {
     "name": "server-report",
@@ -83,8 +83,8 @@ window.TOUR_STEPS = [
      ],
      [
       ".metric-has-link",
-      "Counts that jump",
-      "Every tile is a link to its dataset."
+      "Linked counts",
+      "Select a count to open the corresponding dataset."
      ],
      [
       ".attention",
@@ -101,7 +101,7 @@ window.TOUR_STEPS = [
   ],
   "say": [
    "Open the report from the Saved reports library in the Reports pillar and search for a hotfix number or an IP address.",
-   "Show Print all: printing includes every retained row.",
+   "Filter a table, then use Print all to include every retained row.",
    "Mention it works fully offline: no external fonts or scripts."
   ],
   "guard": [
@@ -407,7 +407,7 @@ window.TOUR_STEPS = [
   "title": "Discovery and readiness reports",
   "where": "Readiness report (HTML, also Word and PDF)",
   "runs": "any computer",
-  "lede": "One model, three outputs. The HTML report is interactive like the app; the Word and PDF versions have a linked contents page, bookmarks and the same colours.",
+  "lede": "Select a status to see which VMs need attention. In the Word and PDF copies, follow the contents links to the same findings.",
   "shots": [
    {
     "name": "vmware-report",
@@ -532,7 +532,7 @@ window.TOUR_STEPS = [
      [
       "#nwStep *@@Checks",
       "Checks",
-      "This host, the vCenter sign-in, every network's switch, Cluster Shared Volumes and free space. Start stays off until every check passes, with the fix shown inside the check."
+      "Errors block Start. Verify any item marked Not checked. Recheck refreshes the plan. Save checklist includes all results, even when you hide passed checks."
      ],
      [
       "#pfNwPanel",
@@ -553,7 +553,7 @@ window.TOUR_STEPS = [
    "Mention saved defaults per customer (folders, network map, sync interval, bandwidth; never a password)."
   ],
   "guard": [
-   "Review blocks Start until every check passes, each with its fix inline.",
+   "Review shows what to fix, what needs verification and what passed. Recheck clears the start confirmation.",
    "VMware VMs with a virtual TPM need VDDK or \"copy at cutover\"; the wizard decides per VM and one plan mixes both.",
    "Every source and target goes through What, Where, How, When and Review and ends in a plan in Plans."
   ]
@@ -886,7 +886,7 @@ window.TOUR_STEPS = [
      [
       "#rpSummary",
       "Tiles that filter",
-      "Servers, not answering, jobs, up to date, behind, failing, paused, cut over and alerts."
+      "Select a tile to filter the job list. A first copy in progress stays out of Behind. Check Activity or Plans for jobs that need attention."
      ],
      [
       "#rpAddServer",
@@ -901,7 +901,7 @@ window.TOUR_STEPS = [
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",
       "Alerts",
-      "Open alerts show above the list: a recovery point older than its limit, three failed rounds in a row or a rolled-back cutover. Agents also write them to the Application event log."
+      "Select Alerts here to review replication problems. The bell on the top bar shows problems sending notifications. Hover over its count to see which channel needs attention."
      ],
      [
       "#rpRunbook",
@@ -917,13 +917,15 @@ window.TOUR_STEPS = [
    }
   ],
   "say": [
-   "Open the SQL01 job: its schedule, compression, bandwidth limit, the services stopped at cutover and the receiver.",
+   "Select FILE-SRV02 and open the Images drive. Its latest NTFS journal check found no changes. The card shows Healthy, and Drive Inspector keeps the file count and the journal summary.",
+   "Close Drive Inspector, select Pause for FILE-SRV02 and check that the target confirms it. Choose Resume to keep the existing copy schedule.",
+   "Open the SQL01 job and choose Change, then Select services. Review the source name, SQL services and their dependencies before saving.",
    "Show Find receivers: receivers on the network are listed, and pairing shows a six-digit check number on both screens."
   ],
   "guard": [
    "No kernel driver: each round reads a fresh Volume Shadow Copy and sends only changed 4 MB chunks.",
    "The agent runs no PowerShell, never deletes a shadow copy and is signed; docs/EDR-EXCLUSIONS.md lists exclusions for SentinelOne, Defender and CrowdStrike.",
-   "At cutover the listed services stop and a verified final round runs; any failure starts the services again and replication carries on."
+   "At cutover the agent checks running services and stops dependents first. If the copy fails, check the recovery result and source applications before resuming. Recovery after shutdown needs an operator."
   ],
   "limits": [
    "Local setup and pairing on real Windows and Linux servers, plus striped or mirrored dynamic Windows volumes, still need field validation."

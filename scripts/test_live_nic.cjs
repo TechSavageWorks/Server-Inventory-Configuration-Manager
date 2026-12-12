@@ -10,13 +10,14 @@ module.exports=async function({fixture,browser,goTool}){
     const nic=(name,mac,ip)=>({Name:name,MacAddress:mac,Status:'Up',Static:true,Addresses:[{Address:ip,PrefixLength:24}],Gateways:[{NextHop:'192.0.2.1'}],DnsServers:['192.0.2.53']});
     const source={adapters:[nic('Production','02-00-00-00-00-01','192.0.2.2'),nic('Backup','02-00-00-00-00-02','198.51.100.2')]};
     const target={adapters:[nic('Ethernet','02-00-00-00-01-01','198.51.100.41'),nic('Ethernet 2','02-00-00-00-01-02','192.0.2.41')]};
-    let saved;
+    let saved,warning='',failRead=false;
     await p.route('**/api/repl/volsync*',async route=>{
       const req=route.request(),body=req.method()==='POST'&&req.postDataJSON();
       if(!body||!body.action.endsWith('Adapters')){return route.continue();}
       if(body.action==='saveAdapters'){saved=body;f.volsync.plan.network=body.choices;}
       if(body.action==='resetAdapters'){f.volsync.plan.network=[];}
-      await route.fulfill({json:{ok:true,revision:'revision',source,target,network:f.volsync.plan.network||[]}});
+      if(failRead&&body.action==='readAdapters'){return route.fulfill({status:503,json:{error:'Adapter list unavailable'}});}
+      await route.fulfill({json:{ok:true,revision:'revision',source,target,warning,network:f.volsync.plan.network||[]}});
     });
     await p.setViewportSize({width:1024,height:768});
     await goTool(f,'replicate');
@@ -42,10 +43,28 @@ module.exports=async function({fixture,browser,goTool}){
     await rows.nth(1).selectOption(target.adapters[1].MacAddress);
     assert(await p.locator('#vsNetSave').isDisabled());
     await rows.nth(1).selectOption(target.adapters[0].MacAddress);
+    await p.locator('#vsNetRows details summary').first().click();
+    assert.match(await p.locator('#vsNetRows details').first().innerText(),/Mask 255\.255\.255\.0/);
+    assert.match(await p.locator('.vs-nic-result').first().textContent(),/Ethernet 2 will use 192\.0\.2\.2\/24/);
+    assert(await p.locator('#vsNetGrid').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    const read=async()=>{await p.locator('#vsNetRead').click();await p.waitForSelector('#vsNetRead:enabled');};
+    target.adapters[0].Addresses.push({Address:'192.0.2.2',PrefixLength:24});
+    await read();await rows.nth(0).selectOption(target.adapters[1].MacAddress);
+    await rows.nth(1).selectOption(target.adapters[0].MacAddress);
+    assert.match(await p.locator('.vs-nic-result').first().textContent(),/already belongs to Ethernet/);
+    assert(await p.locator('#vsNetSave').isDisabled());assert(!saved);
+    target.adapters[0].Addresses.pop();await read();
+    await rows.nth(0).selectOption(target.adapters[1].MacAddress);
+    await rows.nth(1).selectOption(target.adapters[0].MacAddress);
     await p.locator('#vsNetSave').click();
     await p.waitForFunction(()=>document.querySelector('#vsNetMode').textContent==='2 mapped');
     assert.equal(saved.revision,'revision');
     assert.deepEqual(saved.choices[0],{capture:source.adapters[0].MacAddress,mac:target.adapters[1].MacAddress});
+    target.adapters[1].Status='Disconnected';warning='The source network settings changed.';
+    await read();assert(await p.locator('#vsNetSave').isDisabled());
+    assert.match(await p.locator('#vsNetMessage').textContent(),/settings changed/);
+    assert.match(await p.locator('.vs-nic-result').first().textContent(),/connected target/);
+    failRead=true;await read();assert.equal(await rows.count(),0);assert(await p.locator('#vsNetSave').isDisabled());
     await p.locator('#vsNetReset').click();
     await p.waitForFunction(()=>document.querySelector('#vsNetMode').textContent==='Automatic');
     assert.deepEqual(f.errors,[]);

@@ -111,28 +111,19 @@ const hvCheckReportPage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>{{.Title}}</title>
-<style>
-body{font-family:"Segoe UI",Arial,sans-serif;margin:0;padding:24px;color:#172033;background:#f6f8fb}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:24px 0 8px;display:flex;gap:10px;align-items:center}
-.sub{color:#52647c;margin:0 0 16px}.tiles{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
-.tile{background:#fff;border:1px solid #d8dfea;border-radius:8px;padding:10px 16px;min-width:120px}.tile b{display:block;font-size:22px}
-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #d8dfea;table-layout:fixed}
-th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid #e6ebf2;font-size:13px;overflow-wrap:anywhere}
-th{background:#eef2f8;font-weight:600}td.s{width:96px}
-.chip{display:inline-block;border-radius:999px;padding:1px 10px;font-weight:700;font-size:12px}
-.pass{background:#e8f7ef;color:#1d6b43}.warn{background:#fff1d8;color:#8a5612}.fail{background:#fceceb;color:#a33b3b}.skip{background:#edf1f7;color:#52647c}
-ul{margin:4px 0 0;padding-left:18px;color:#52647c}
-@media print{body{background:#fff;padding:0}.tile{border-color:#999}}
-</style></head><body>
+<style>` + vmReportStylesheet + `th.s{width:14%}td .sub{font-size:12px;margin-top:4px}</style></head><body><main id="start"><header><div class="eyebrow">Hyper-V verification</div>
 <h1>{{.Title}}</h1>
-<p class="sub">Read {{.At}}. Every check only read the computers; nothing was changed.</p>
-<div class="tiles"><div class="tile"><b>{{.Pass}}</b>passed</div><div class="tile"><b>{{.Warn}}</b>to review</div><div class="tile"><b>{{.Fail}}</b>failed</div></div>
-{{range .Groups}}<h2><span class="chip {{.Worst}}">{{status .Worst}}</span>{{.Target}}</h2>
-<table><tr><th class="s"></th><th>Check</th><th>Expected</th><th>Found</th><th>Evidence</th></tr>
-{{range .Results}}<tr><td class="s"><span class="chip {{.Status}}">{{status .Status}}</span></td><td>{{if .Number}}{{.Number}}. {{end}}{{.Title}}{{if .Item}}: {{.Item}}{{end}}</td><td>{{.Expected}}</td><td>{{.Actual}}</td><td>{{if .Evidence}}<ul>{{range .Evidence}}{{if .}}<li>{{.}}</li>{{end}}{{end}}</ul>{{end}}<div class="sub">{{when .At}}</div></td></tr>
-{{end}}</table>
+<p class="sub">Read {{.At}}. Every check only read the computers; nothing was changed.</p></header>
+{{if .Groups}}<nav aria-label="Verification targets">{{range $i, $group := .Groups}}<a href="#target-{{$i}}">{{$group.Target}}</a>{{end}}
+` + reportDensityControl + `<label class="filter"><input id="focus" type="checkbox">Hide passed checks</label></nav>{{end}}
+<div class="cards"><div class="card good"><b>{{.Pass}}</b>passed</div><div class="card warn"><b>{{.Warn}}</b>to review</div><div class="card bad"><b>{{.Fail}}</b>failed</div></div>
+{{range $i, $group := .Groups}}<h2 id="target-{{$i}}"><span class="chip {{.Worst}}">{{status .Worst}}</span>{{.Target}}</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="target-{{$i}}"><table><thead><tr><th class="s">Result</th><th>Check</th><th>Expected</th><th>Found</th><th>Evidence</th></tr></thead><tbody>
+{{range .Results}}<tr{{if eq .Status "pass"}} class="quiet"{{end}}><td class="s"><span class="chip {{.Status}}">{{status .Status}}</span></td><td>{{if .Number}}{{.Number}}. {{end}}{{.Title}}{{if .Item}}: {{.Item}}{{end}}</td><td>{{.Expected}}</td><td>{{.Actual}}</td><td>{{if .Evidence}}<ul>{{range .Evidence}}{{if .}}<li>{{.}}</li>{{end}}{{end}}</ul>{{end}}<div class="sub">{{when .At}}</div></td></tr>
+{{end}}</tbody></table><p class="filter-empty">All checks passed for this target.</p></div>
+` + reportBackLink + `
 {{else}}<p>Nothing verified yet.</p>{{end}}
-</body></html>
+</main></body></html>
 `
 
 var hvCheckReportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{

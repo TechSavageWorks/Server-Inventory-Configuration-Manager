@@ -257,7 +257,66 @@
 +    return ($octets -join '.')
 +}
 +
-@@ -2210 +2454,11 @@
+@@ -2083 +2327,5 @@
+-        [int]$FontSizeHalfPoints = 0
++        [int]$FontSizeHalfPoints = 0,
++
++        [int]$Bookmark = -1,
++        [int]$Target = -1,
++        [switch]$ReturnToContents
+@@ -2093,0 +2342,4 @@
++    if ($KeepWithNext) {
++        $Writer.WriteStartElement('w', 'keepNext', $wordNamespace)
++        $Writer.WriteEndElement()
++    }
+@@ -2098,3 +2350,2 @@
+-    if ($KeepWithNext) {
+-        $Writer.WriteStartElement('w', 'keepNext', $wordNamespace)
+-        $Writer.WriteEndElement()
++    if ($ReturnToContents) {
++        $Writer.WriteRaw('<w:tabs><w:tab w:val="right" w:pos="14640"/></w:tabs>')
+@@ -2103,0 +2355 @@
++        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
+@@ -2107,0 +2360,10 @@
++    if ($Bookmark -ge 0) {
++        $Writer.WriteStartElement('w', 'bookmarkStart', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
++        $Writer.WriteAttributeString('w', 'name', $wordNamespace, ('Inventory' + $Bookmark))
++        $Writer.WriteEndElement()
++    }
++    if ($Target -ge 0) {
++        $Writer.WriteStartElement('w', 'hyperlink', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'anchor', $wordNamespace, ('Inventory' + $Target))
++    }
+@@ -2108,0 +2371,9 @@
++    if ($Target -ge 0) { $Writer.WriteEndElement() }
++    if ($Bookmark -ge 0) {
++        $Writer.WriteStartElement('w', 'bookmarkEnd', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
++        $Writer.WriteEndElement()
++    }
++    if ($ReturnToContents) {
++        $Writer.WriteRaw('<w:r><w:tab/></w:r><w:hyperlink w:anchor="Inventory0"><w:r><w:rPr><w:color w:val="08796F"/><w:sz w:val="19"/><w:u w:val="single"/></w:rPr><w:t>Contents</w:t></w:r></w:hyperlink>')
++    }
+@@ -2139,3 +2409,0 @@
+-    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
+-    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
+-    $Writer.WriteEndElement()
+@@ -2148 +2416 @@
+-        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'AAB7C4')
++        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'D2DFE7')
+@@ -2150,0 +2419,3 @@
++    $Writer.WriteEndElement()
++    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
++    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
+@@ -2187 +2458,2 @@
+-        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, 'D9E2EC')
++        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
++        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, '122C45')
+@@ -2190 +2462 @@
+-        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableText' -Bold
++        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableHeader' -Bold
+@@ -2210 +2482,11 @@
 -            Write-DocxParagraph -Writer $Writer -Text $cellText -Style 'TableText'
 +            # Flat snapshot cells share one invariant paragraph/run format. Keep
 +            # WriteString for XML escaping/character validation, never raw data.
@@ -270,19 +329,113 @@
 +            else {
 +                Write-DocxParagraph -Writer $Writer -Text $cellText -Style 'TableText'
 +            }
-@@ -2546,0 +2801 @@
+@@ -2245,0 +2528,4 @@
++        # Only the published chapter headings become link destinations. IDs
++        # are ordinal, independent of collected text and duplicate headings.
++        $chapters = @($Blocks | Where-Object { $_.Type -eq 'Heading' -and $_.Level -eq 1 })
++        $hasIndex = $chapters.Count -gt 1 -and $chapters[0].Text -eq 'Report Contents'
+@@ -2251,0 +2538 @@
++  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+@@ -2270,0 +2558 @@
++  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+@@ -2271,0 +2560,10 @@
++'@
++        $footerXml = @'
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
++  <w:p>
++    <w:pPr><w:pStyle w:val="Caption"/><w:pBdr><w:top w:val="single" w:sz="6" w:space="3" w:color="C9DCE4"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="14760"/></w:tabs></w:pPr>
++    <w:r><w:t>Server inventory   /   Confidential</w:t><w:tab/><w:t xml:space="preserve">Page </w:t></w:r>
++    <w:fldSimple w:instr="PAGE"/><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"/>
++  </w:p>
++</w:ftr>
+@@ -2277 +2575 @@
+-    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
++    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:color w:val="213E54"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
+@@ -2281,8 +2579,18 @@
+-  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486581"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="243B53"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="334E68"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="180" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="52667A"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="60" w:after="90" w:line="180" w:lineRule="auto"/><w:shd w:fill="F5F7FA"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:pPr><w:pBdr><w:top w:val="single" w:sz="26" w:space="8" w:color="08796F"/></w:pBdr><w:spacing w:before="190" w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="49"/><w:szCs w:val="49"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486078"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="10" w:space="3" w:color="08796F"/></w:pBdr><w:spacing w:before="200" w:after="145"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="08796F"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:left w:val="single" w:sz="22" w:space="5" w:color="08796F"/></w:pBdr><w:spacing w:before="165" w:after="85"/><w:ind w:left="150"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="232" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="TableHeader"><w:name w:val="Table header"/><w:basedOn w:val="TableText"/><w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="486078"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F1F6FA"/><w:spacing w:before="60" w:after="90" w:line="226" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="InventoryLink">
++    <w:name w:val="Section link"/><w:basedOn w:val="Normal"/>
++    <w:pPr><w:spacing w:before="55" w:after="55"/><w:ind w:left="120" w:right="80"/></w:pPr>
++    <w:rPr><w:b/><w:color w:val="08685F"/><w:sz w:val="20"/><w:u w:val="single"/></w:rPr>
++  </w:style>
++  <w:style w:type="table" w:default="1" w:styleId="InventoryTable">
++    <w:name w:val="Inventory table"/>
++    <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="F1F6FA"/></w:tcPr></w:tblStylePr>
++  </w:style>
+@@ -2295 +2602,0 @@
+-  <w:updateFields w:val="true"/>
+@@ -2319,0 +2627 @@
++        [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\footer1.xml'), $footerXml.TrimStart(), $encoding)
+@@ -2337 +2645 @@
+-            $firstLevelOne = $true
++            $chapter = -1
+@@ -2350,3 +2658,5 @@
+-                        if (($block.Level -eq 1) -and $firstLevelOne) {
+-                            $breakBefore = $false
+-                            $firstLevelOne = $false
++                        $bookmark = -1
++                        if ($block.Level -eq 1) {
++                            $chapter++
++                            if ($chapter -eq 0) { $breakBefore = $false }
++                            if ($hasIndex) { $bookmark = $chapter }
+@@ -2354 +2664,22 @@
+-                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext
++                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext -Bookmark $bookmark -ReturnToContents:($bookmark -gt 0)
++                        if ($bookmark -eq 0) {
++                            # A two-column linked index fits 14 chapters on a
++                            # landscape cover. The original bullets follow it.
++                            $writer.WriteRaw('<w:tbl><w:tblPr><w:tblW w:w="14760" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="7380"/><w:gridCol w:w="7380"/></w:tblGrid>')
++                            for ($i = 1; $i -lt $chapters.Count; $i += 2) {
++                                $writer.WriteRaw('<w:tr><w:trPr><w:cantSplit/></w:trPr>')
++                                for ($col = $i; $col -lt ($i + 2); $col++) {
++                                    $writer.WriteRaw('<w:tc><w:tcPr><w:tcW w:w="7380" w:type="dxa"/>')
++                                    if (($i % 4) -eq 1) { $writer.WriteRaw('<w:shd w:val="clear" w:fill="EAF5F3"/>') }
++                                    $writer.WriteRaw('</w:tcPr>')
++                                    if ($col -lt $chapters.Count) {
++                                        Write-DocxParagraph -Writer $writer -Text ([string]$chapters[$col].Text) -Style 'InventoryLink' -Target $col
++                                    } else {
++                                        $writer.WriteRaw('<w:p/>')
++                                    }
++                                    $writer.WriteRaw('</w:tc>')
++                                }
++                                $writer.WriteRaw('</w:tr>')
++                            }
++                            $writer.WriteRaw('</w:tbl>')
++                        }
+@@ -2379,0 +2711,3 @@
++            if ($chapters.Count -gt 0) {
++                $writer.WriteRaw('<w:footerReference w:type="default" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId3"/>')
++            }
+@@ -2546,0 +2881 @@
 +    $ipAddresses = @($ipAddresses | Where-Object { $null -ne $_ } | ForEach-Object { Add-Member -InputObject $_ -NotePropertyName SubnetMask -NotePropertyValue (ConvertTo-SubnetMaskText $_.PrefixLength ([string]$_.IPAddress)) -Force -PassThru })
-@@ -2692,0 +2948,6 @@
+@@ -2692,0 +3028,6 @@
 +    # BEGIN APPROVED ACL EXPORT RECOVERY GAP
 +    if ($script:aclExportsIncompleteCount -gt 0) {
 +        Add-RoleRecoveryGap -List $recoveryGaps -Severity 'High' -Requirement 'Complete recursive NTFS ACL export' -Reason ('{0} recursive ACL export(s) were timed out, skipped, failed, or unfinished. Incomplete files are not complete backups.' -f $script:aclExportsIncompleteCount) -Action 'Review the ACL export results and mapping. Obtain and validate complete backups separately; do not restore .incomplete files.'
 +    }
 +    # END APPROVED ACL EXPORT RECOVERY GAP
 +
-@@ -2722 +2983 @@
+@@ -2722 +3063 @@
 -        [pscustomobject]@{ Purpose = 'Recursive NTFS ACL backups'; Path = (Join-Path $paths.Shares 'Recursive-ICACLS-Backups'); Caution = 'Test ICACLS restore against the correct root paths.' },
 +        [pscustomobject]@{ Purpose = 'Recursive NTFS ACL backups'; Path = (Join-Path $paths.Shares 'Recursive-ICACLS-Backups'); Caution = 'Review ICACLS-Mapping.csv: only Completed rows reference complete .acl files. Never restore .incomplete files. Test restore against the correct root paths.' },
-@@ -2734,0 +2996,58 @@
+@@ -2734,0 +3076,58 @@
 +    # BEGIN APPROVED PROFILE NETWORK AND ACTIVATION
 +    # Executive summary TCP/IP and activation facts, derived only from data
 +    # this collection already saved. Each value says plainly when nothing was
@@ -341,7 +494,7 @@
 +    if ((Test-Path -LiteralPath ($activationPath + '.csv')) -or (Test-Path -LiteralPath ($activationPath + '.clixml'))) { $activationEmpty = 'No Windows license with a product key found' }
 +    # END APPROVED PROFILE NETWORK AND ACTIVATION
 +
-@@ -2749,0 +3069,8 @@
+@@ -2749,0 +3149,8 @@
 +        # BEGIN APPROVED PROFILE NETWORK AND ACTIVATION ROWS
 +        [pscustomobject]@{ Field = 'Activation status'; Value = (& $profileText $profileActivation $activationEmpty) },
 +        [pscustomobject]@{ Field = 'IPv4 addresses'; Value = (& $profileText $profileIPv4 'None found') },
@@ -350,25 +503,25 @@
 +        [pscustomobject]@{ Field = 'Default gateway'; Value = (& $profileText $profileGateways 'None found') },
 +        [pscustomobject]@{ Field = 'DNS servers'; Value = (& $profileText $profileDns 'None found') },
 +        # END APPROVED PROFILE NETWORK AND ACTIVATION ROWS
-@@ -2878 +3205 @@
+@@ -2878 +3285 @@
 -    Add-ReportTable -Title 'IP addresses' -Rows ($ipAddresses | Where-Object { $_.IPAddress -notmatch '^fe80:' }) -Columns @('InterfaceAlias', 'AddressFamily', 'IPAddress', 'PrefixLength', 'PrefixOrigin', 'SuffixOrigin', 'AddressState', 'SkipAsSource') -MaxRows 3000
 +    Add-ReportTable -Title 'IP addresses' -Rows ($ipAddresses | Where-Object { $_.IPAddress -notmatch '^fe80:' }) -Columns @('InterfaceAlias', 'AddressFamily', 'IPAddress', 'SubnetMask', 'PrefixLength', 'PrefixOrigin', 'SuffixOrigin', 'AddressState', 'SkipAsSource') -MaxRows 3000
-@@ -2952,0 +3280,4 @@
+@@ -2952,0 +3360,4 @@
 +    # BEGIN APPROVED ACL EXPORT REPORT TABLE
 +    Add-ReportTable -Title 'Recursive NTFS ACL export results' -Rows @($script:aclExportResults) -Columns @('ShareName', 'SourcePath', 'Status', 'ElapsedSeconds', 'TimeoutSeconds', 'ExitCode', 'AclFile', 'Note') -MaxRows 3000 -EmptyMessage 'Recursive ACL exports were not selected, or no eligible shares were present.'
 +    if ($script:aclExportsIncompleteCount -gt 0) { Add-ReportParagraph -Text 'One or more recursive ACL exports are incomplete. See the per-share results and ICACLS-Mapping.csv before considering any restore.' -Warning }
 +    # END APPROVED ACL EXPORT REPORT TABLE
-@@ -2993,3 +3324,3 @@
+@@ -2993,3 +3404,3 @@
 -        Add-ReportTable -Title 'DHCP policies' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Policies')) -MaxRows 10000
 -        Add-ReportTable -Title 'DHCP scope statistics' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Scope-Statistics')) -MaxRows 5000
 -        Add-ReportTable -Title 'DHCP bindings' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Bindings')) -MaxRows 1000
 +        Add-ReportTable -Title 'DHCP policies' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Policies')) -Columns @('Name', 'ScopeId', 'Enabled', 'ProcessingOrder', 'Condition', 'LeaseDuration', 'Description') -MaxRows 10000
 +        Add-ReportTable -Title 'DHCP scope statistics' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Scope-Statistics')) -Columns @('ScopeId', 'InUse', 'Free', 'PercentageInUse', 'Reserved', 'Pending', 'SuperscopeName') -MaxRows 5000
 +        Add-ReportTable -Title 'DHCP bindings' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Bindings')) -Columns @('InterfaceAlias', 'IPAddress', 'SubnetMask', 'BindingState') -MaxRows 1000
-@@ -3222 +3553 @@
+@@ -3222 +3633 @@
 -        [void]$summaryBuilder.AppendLine('- ' + [string]$address.InterfaceAlias + ': ' + [string]$address.IPAddress + '/' + [string]$address.PrefixLength)
 +        [void]$summaryBuilder.AppendLine('- ' + [string]$address.InterfaceAlias + ': ' + [string]$address.IPAddress + $(if ($address.SubnetMask) { ' / ' + [string]$address.SubnetMask + ' (/' + [string]$address.PrefixLength + ')' } else { '/' + [string]$address.PrefixLength }))
-@@ -3892,3 +4223,13 @@
+@@ -3892,3 +4303,13 @@
 -    if (Get-Command winrm.cmd -ErrorAction SilentlyContinue) {
 -        Invoke-NativeCapture -Command 'winrm.cmd' -Arguments @('enumerate', 'winrm/config/listener') -OutputFile (Join-Path $paths.Network 'WinRM-Listeners.txt') -AllowNonZeroExit
 -        Invoke-NativeCapture -Command 'winrm.cmd' -Arguments @('get', 'winrm/config/service') -OutputFile (Join-Path $paths.Network 'WinRM-Service-Configuration.txt') -AllowNonZeroExit
@@ -385,9 +538,9 @@
 +            }
 +            catch { ('Get-WSManInstance ' + $wsman.Uri + ' failed: ' + $_.Exception.Message) | Out-File -FilePath $wsmanPath -Encoding UTF8 }
 +        }
-@@ -4555,0 +4897 @@
+@@ -4555,0 +4977 @@
 +    # BEGIN APPROVED ACL EXPORT INVOCATION
-@@ -4557,22 +4899 @@
+@@ -4557,22 +4979 @@
 -        $aclBackupFolder = Join-Path $paths.Shares 'Recursive-ICACLS-Backups'
 -        New-Item -Path $aclBackupFolder -ItemType Directory -Force | Out-Null
 -        $aclMappings = New-Object System.Collections.ArrayList
@@ -411,16 +564,16 @@
 -        }
 -        $aclMappings | Export-Csv -Path (Join-Path $aclBackupFolder 'ICACLS-Mapping.csv') -NoTypeInformation -Encoding UTF8
 +        Invoke-RecursiveAclExports -Shares @($shares) -Destination (Join-Path $paths.Shares 'Recursive-ICACLS-Backups')
-@@ -4579,0 +4901 @@
+@@ -4579,0 +4981 @@
 +    # END APPROVED ACL EXPORT INVOCATION
-@@ -4581,0 +4904,6 @@
+@@ -4581,0 +4984,6 @@
 +# BEGIN APPROVED ACL EXPORT TERMINATION GUARD
 +if ($script:aclExportUnsafePending) {
 +    throw 'An owned ACL export child or output stream could not be confirmed stopped. Collection stopped; no completion marker or ZIP will be created. Partial ACL files are incomplete.'
 +}
 +# END APPROVED ACL EXPORT TERMINATION GUARD
 +
-@@ -5043 +5371,16 @@
+@@ -5043 +5451,16 @@
 -            Invoke-NativeCapture -Command $printBrm -Arguments @('-s', ('\\' + $env:COMPUTERNAME), '-b', '-f', $printerExport) -OutputFile (Join-Path $rolePath 'PrintBRM-Export.log')
 +            # BEGIN APPROVED PRINTBRM LOCAL EXPORT
 +            # PrintBrm -s \\server exits 0 without writing a file when no printer is
@@ -438,16 +591,16 @@
 +                Write-InventoryLog -Level 'WARN' -Message ('PrintBRM reported error ' + $Matches[0] + ' during the printer migration export; it may be incomplete. See Print-Server\PrintBRM-Export.log.')
 +            }
 +            # END APPROVED PRINTBRM LOCAL EXPORT
-@@ -5412 +5755 @@
+@@ -5412 +5835 @@
 -            Save-ObjectData -InputObject (Get-ADReplicationFailure -Target * -Scope Forest -ErrorAction SilentlyContinue) -BasePath (Join-Path $rolePath 'AD-Replication-Failures')
 +            Save-ObjectData -InputObject (Get-ADReplicationFailure -Target ([string]$forest.Name) -Scope Forest -ErrorAction SilentlyContinue) -BasePath (Join-Path $rolePath 'AD-Replication-Failures')
-@@ -5618 +5961 @@
+@@ -5618 +6041 @@
 -        $eventLogs = Get-WinEvent -ListLog * -ErrorAction SilentlyContinue |
 +        $eventLogs = Microsoft.PowerShell.Diagnostics\Get-WinEvent -ListLog * -ErrorAction SilentlyContinue |
-@@ -5623 +5966 @@
+@@ -5623 +6046 @@
 -            $events = Get-WinEvent -FilterHashtable @{
 +            $events = Microsoft.PowerShell.Diagnostics\Get-WinEvent -FilterHashtable @{
-@@ -5732,0 +6076,4 @@
+@@ -5732,0 +6156,4 @@
 +    # BEGIN APPROVED ACL EXPORT COMPLETION METADATA
 +    IncompleteAclExports = $script:aclExportsIncompleteCount
 +    AclExportStatus = $(if ($script:aclExportsIncompleteCount -gt 0) { 'Incomplete' } else { 'NoIncompleteExports' })

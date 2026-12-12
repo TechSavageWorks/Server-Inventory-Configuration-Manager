@@ -186,6 +186,24 @@ if($env:OS -eq 'Windows_NT'){
   $entry=$zip.GetEntry('word/document.xml');if(-not $entry){throw 'Word report body missing'}
   $reader=New-Object IO.StreamReader($entry.Open());try{$xml=$reader.ReadToEnd()}finally{$reader.Dispose()}
   if($xml -notmatch 'FINALROW-1500' -or $xml -notmatch 'LAST-RAW-LINE'){throw 'Word report lost data after HTML presentation'}
+  $word = [xml]$xml
+  $namespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  $targets = @{}
+  foreach($mark in $word.GetElementsByTagName('bookmarkStart',$namespace)){
+   $name = $mark.GetAttribute('name',$namespace)
+   if(!$name -or $targets.ContainsKey($name)){throw 'Missing or duplicate Word chapter destination'}
+   $targets[$name] = 0
+  }
+  foreach($link in $word.GetElementsByTagName('hyperlink',$namespace)){
+   $name = $link.GetAttribute('anchor',$namespace)
+   if(!$targets.ContainsKey($name)){throw "Broken Word chapter link $name"}
+   $targets[$name]++
+  }
+  if($targets.Count -ne 15 -or $targets['Inventory0'] -ne 14){throw 'Expected 14 Word chapters with links back to contents'}
+  for($n=1;$n -le 14;$n++){
+   if($targets['Inventory'+$n] -ne 1){throw "Expected one Word index link to chapter $n"}
+  }
+  if(!$zip.GetEntry('word/footer1.xml') -or !$word.GetElementsByTagName('footerReference',$namespace).Count){throw 'Word page footer missing'}
  }finally{$zip.Dispose()}
  $shadowDirectory=Join-Path $OutputDirectory 'cmdlet-shadow'
  New-Item -ItemType Directory -Path $shadowDirectory -Force|Out-Null
@@ -197,7 +215,7 @@ if($env:OS -eq 'Windows_NT'){
  if(-not (($unqualified|Out-String) -match 'document')){throw ('A Get-WinEvent file on PATH did not reproduce the field failure: '+($unqualified|Out-String))}
  if(($qualified|Out-String).Trim() -ne 'ok'){throw ('Module-qualified Get-WinEvent failed with a Get-WinEvent file on PATH: '+($qualified|Out-String))}
  $checks+='A Get-WinEvent file on PATH breaks the unqualified cmdlet in a fresh Windows PowerShell and not the module-qualified call the collector uses'
- $checks+='Unchanged Word generator preserves the final table row and multiline text'
+ $checks+='Word preserves final rows and multiline text, with chapter links in both directions'
 }
 $checks|ForEach-Object{Write-Host ('PASS: '+$_)}
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'generation-results.json'),(@{status='passed';checks=$checks;data='Synthetic only';rows=1500}|ConvertTo-Json -Depth 5),(New-Object Text.UTF8Encoding($false)))

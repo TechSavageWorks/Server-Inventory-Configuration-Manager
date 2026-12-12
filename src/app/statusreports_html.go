@@ -19,49 +19,41 @@ import (
 	"strings"
 )
 
-const srReportScript = `(function(){
-var d=document,root=d.documentElement;root.className+=' js';
-function all(s,c){return Array.prototype.slice.call((c||d).querySelectorAll(s));}
-function one(s,c){return (c||d).querySelector(s);}
-function has(el,c){return el&&el.classList&&el.classList.contains(c);}
-var pages=all('.pg'),side=one('.side'),title=d.title;
-function pageOf(el){while(el&&!has(el,'pg')){el=el.parentNode;}return el;}
-function reveal(a){var li=a.parentNode.parentNode;while(li&&li.tagName==='LI'){li.classList.add('open');li=li.parentNode.parentNode;}}
+const srReportScript = reportControls + `
 function select(id){all('.sel',side).forEach(function(a){a.classList.remove('sel');});var href='#'+id;all('a',side).forEach(function(a){if(a.getAttribute('href')===href){a.classList.add('sel');reveal(a);
  var r=a.getBoundingClientRect(),s=side.getBoundingClientRect();if(r.top<s.top){side.scrollTop-=s.top-r.top+40;}else if(r.bottom>s.bottom){side.scrollTop+=r.bottom-s.bottom+40;}}});}
 function go(){var id=decodeURIComponent(location.hash.slice(1))||'rpt-summary';var el=d.getElementById(id);if(!el||!pageOf(el)){id='rpt-summary';el=d.getElementById(id);}if(!el){return;}
+ track(id);
  var det=el;while(det&&det!==d.body){if(det.tagName==='DETAILS'){det.open=true;}det=det.parentNode;}
- var pg=pageOf(el);pages.forEach(function(p){p.hidden=p!==pg;});select(pg.id);if(el!==pg){select(el.id);}var h=one('h2',pg);d.title=(h?h.textContent.replace(/\s+/g,' ').trim()+' - ':'')+title;
+ var pg=pageOf(el);pages.forEach(function(p){p.hidden=p!==pg;});var section=el.closest('details.sec,.pg,section.card[id]');select(section?section.id:pg.id);var h=one('h2',pg);d.title=(h?h.textContent.replace(/\s+/g,' ').trim()+' - ':'')+title;
  if(el!==pg){el.scrollIntoView();el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');}else{window.scrollTo(0,0);}}
 window.addEventListener('hashchange',go);
-all('.tree li').forEach(function(li){if(!one('ul',li)){var t=one('.tw',li);if(t){t.classList.add('leaf');}}});
-all('.tree>li').forEach(function(li){li.classList.add('open');});
-all('.tree .tw').forEach(function(b){b.addEventListener('click',function(){var li=b.parentNode.parentNode;li.classList.toggle('open');b.setAttribute('aria-expanded',li.classList.contains('open')?'true':'false');});});
-var q=one('#q');
-function filterTree(){var text=q.value.trim().toLowerCase();all('.tree').forEach(function(tree){
- function walk(li){var a=one('a',li),own=!text||(a&&a.textContent.toLowerCase().indexOf(text)>=0),kids=false;all(':scope>ul>li',li).forEach(function(c){if(walk(c)){kids=true;}});var show=own||kids;li.classList.toggle('hide',!show);if(text&&kids){li.classList.add('open');}return show;}
- all(':scope>li',tree).forEach(walk);});}
-if(q){q.addEventListener('input',filterTree);q.addEventListener('keydown',function(e){if(e.key==='Enter'){var hit=null;all('.tree li').forEach(function(li){var a=one('a',li);if(!hit&&!li.classList.contains('hide')&&q.value&&a.textContent.toLowerCase().indexOf(q.value.trim().toLowerCase())>=0){hit=a;}});if(hit){location.hash=hit.getAttribute('href');}}else if(e.key==='Escape'){q.value='';filterTree();}});}
+all('.pg').forEach(function(pg){
+ var sections=all('details.sec',pg);
+ if(sections.length<2){return;}
+ var box=d.createElement('div'),button=d.createElement('button');
+ box.className='section-actions';box.textContent=sections.length+' sections';button.type='button';button.className='btn reset';
+ function sync(){button.textContent=sections.some(function(s){return s.open;})?'Collapse all':'Expand all';}
+ button.addEventListener('click',function(){
+  var expand=!sections.some(function(s){return s.open;});
+  sections.forEach(function(s){s.open=expand;});
+ });
+ sections.forEach(function(s){s.addEventListener('toggle',sync);});
+ box.appendChild(button);pg.insertBefore(box,sections[0]);sync();
+});
 var tools={};
 function apply(id){var t=tools[id];if(!t){return;}var text=t.input?t.input.value.trim().toLowerCase():'',shown=0;
  t.rows.forEach(function(r){var show=(!text||r._t.indexOf(text)>=0)&&(!t.tone||r.getAttribute('data-tone')===t.tone);r.classList.toggle('hide',!show);if(show){shown++;}});
+ if(t.reset){t.reset.hidden=!text&&!t.tone;}
  if(t.count){t.count.textContent=(text||t.tone)?shown+' of '+t.rows.length+' rows':t.rows.length+' rows';}
  all('.tile[data-sr-table="'+id+'"]').forEach(function(o){o.classList.toggle('on',!!t.tone&&o.getAttribute('data-sr-filter')===t.tone);});}
-function cellValue(td){var v=td.getAttribute('data-v');return v!==null?v:td.textContent.trim();}
-all('table.dt').forEach(function(t){var head=all('thead th',t),body=one('tbody',t);if(!body){return;}var list=all(':scope>tr',body);list.forEach(function(r){r._t=r.textContent.toLowerCase();});
- tools[t.id]={rows:list,tone:''};
- head.forEach(function(th,i){th.classList.add('sort');th.tabIndex=0;function sort(){var dir=th.classList.contains('asc')?-1:1;head.forEach(function(h){h.classList.remove('asc','desc');h.removeAttribute('aria-sort');});th.classList.add(dir>0?'asc':'desc');th.setAttribute('aria-sort',dir>0?'ascending':'descending');
-  var rows=all(':scope>tr',body),num=rows.every(function(r){var c=r.children[i];return !c||cellValue(c)===''||/^-?[\d.,]+\s*%?$/.test(cellValue(c));});
-  rows.sort(function(a,b){var x=a.children[i]?cellValue(a.children[i]):'',y=b.children[i]?cellValue(b.children[i]):'';if(x===''&&y!==''){return 1;}if(y===''&&x!==''){return -1;}if(num){return ((parseFloat(x.replace(/,/g,''))||0)-(parseFloat(y.replace(/,/g,''))||0))*dir;}return x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'})*dir;});
-  rows.forEach(function(r){body.appendChild(r);});}
-  th.addEventListener('click',sort);th.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();sort();}});});
+all('table.dt').forEach(function(t){var body=one('tbody',t);if(!body){return;}var list=all(':scope>tr',body);list.forEach(function(r){r._t=r.textContent.toLowerCase();});
+ tools[t.id]={rows:list,tone:''};sortable(t,body);
  if(list.length<8&&!one('.tile[data-sr-table="'+t.id+'"]')){return;}
  var box=d.createElement('div');box.className='bar-tools';var input=d.createElement('input');input.type='search';input.className='tf';input.placeholder='Filter this table';input.setAttribute('aria-label','Filter this table');var count=d.createElement('span');count.className='count';box.appendChild(input);box.appendChild(count);
- var wrap=t.parentNode;wrap.parentNode.insertBefore(box,wrap);tools[t.id].input=input;tools[t.id].count=count;input.addEventListener('input',function(){apply(t.id);});apply(t.id);});
-all('.tile[data-sr-table]').forEach(function(a){a.addEventListener('click',function(){var id=a.getAttribute('data-sr-table'),t=tools[id];if(!t){return;}var f=a.getAttribute('data-sr-filter')||'';t.tone=t.tone===f?'':f;apply(id);});});
-window.addEventListener('beforeprint',function(){all('details').forEach(function(x){x.open=true;});});
-var p=one('#printAll');if(p){p.addEventListener('click',function(){window.print();});}
-d.addEventListener('keydown',function(e){if(e.key==='/'&&q&&d.activeElement!==q&&!/INPUT|SELECT|TEXTAREA/.test((d.activeElement||{}).tagName||'')){e.preventDefault();q.focus();}});
+ var wrap=t.parentNode;wrap.parentNode.insertBefore(box,wrap);tools[t.id].input=input;tools[t.id].count=count;count.setAttribute('role','status');
+ tools[t.id].reset=addReset(box,input,function(){tools[t.id].tone='';apply(t.id);});input.addEventListener('input',function(){apply(t.id);});apply(t.id);});
+all('.tile[data-sr-table]').forEach(function(a){a.addEventListener('click',function(){var id=a.getAttribute('data-sr-table'),t=tools[id];if(!t){return;}var f=a.getAttribute('data-sr-filter')||'';t.tone=t.tone===f?'':f;if(t.input){t.input.value='';}apply(id);if(a.hash===location.hash){go();}});});
 go();
 })();`
 
@@ -74,7 +66,7 @@ var srReportScriptHash = func() string {
 // Discovery report's style: role badges, charts of single bars, the logo,
 // group cards and the dark look.
 const srReportExtraStyle = `
-.top .mark img{max-width:34px;max-height:34px;border-radius:6px;background:#fff}
+.top .mark:has(img){width:auto;height:auto;padding:4px;background:#fff}.top .mark img{max-width:min(150px,20vw);max-height:36px;border-radius:5px}
 .top .mark svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .top .logo{max-height:40px;max-width:160px;background:#fff;border-radius:6px;padding:3px}
 .side h2.g{text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--brand-ink);margin-top:14px;padding-top:8px;border-top:1px solid var(--line)}
@@ -84,12 +76,12 @@ const srReportExtraStyle = `
 td .sub{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
 .tile[data-sr-table]{cursor:pointer}.tile.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand)}
 .tile.good:before{background:var(--ready-bar)}.tile.good b{color:var(--ready)}.tile.warn:before{background:var(--review-bar)}.tile.warn b{color:var(--review)}.tile.bad:before{background:var(--blocked-bar)}.tile.bad b{color:var(--blocked)}.tile.live:before{background:var(--brand)}
-.gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin:12px 0}
+.gcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;margin:12px 0}
 .gcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;position:relative;overflow:hidden}
 .gcard:before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--brand)}
 .gcard h3{margin:2px 0 2px;font-size:15px;display:flex;gap:8px;align-items:center}.gcard h3 .ic{color:var(--brand)}
 .gcard p{margin:0 0 8px;color:var(--muted);font-size:12px}.gcard ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px}.gcard li a{display:inline-block;background:#f0f4f9;border-radius:6px;padding:2px 9px;font-size:12.5px}
-.chart .bar-row{grid-template-columns:minmax(110px,220px) minmax(0,1fr) minmax(110px,max-content)}
+@container (min-width:731px){.chart .bar-row{grid-template-columns:minmax(110px,220px) minmax(0,1fr) minmax(110px,25%)}}
 .chart .bar .seg{background:var(--brand)}.chart .bar .seg.ready{background:var(--ready-bar)}.chart .bar .seg.review{background:var(--review-bar)}.chart .bar .seg.blocked{background:var(--blocked-bar)}
 .gnums{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 10px;font-size:12.5px;color:var(--muted)}.gnums b{color:var(--ink);font-size:15px}
 .pg>h2 .gi svg,.tr a .ic svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.pg>h2 .gi{color:var(--brand);width:20px;height:20px}.tr a .ic svg{width:15px;height:15px}
@@ -104,18 +96,20 @@ details.sec>summary h3{margin:0;font-size:15px}details.sec>summary em{font-style
 .omit{margin:12px 0;font-size:12.5px;color:var(--muted)}.omit summary{cursor:pointer;color:#1d4ed8}.omit ul{margin:6px 0 0;padding-left:18px}
 .notes{white-space:pre-wrap}
 .pg>.card:first-of-type{margin-top:14px}
+.section-actions{display:flex;align-items:center;justify-content:space-between;margin:16px 0 -4px;font-size:13px;color:var(--muted);font-weight:600}
+@media(max-width:480px){.sec-body{padding:10px}.gcard{padding:10px}}
 `
 
 // srReportDarkStyle is the dark look; "D " is replaced by the selector that
 // turns it on.
-const srReportDarkStyle = `D{--ink:#e3e9f2;--muted:#9fb0c6;--line:#2e3c52;--soft:#0f1724;--brand-ink:#cfe0ff;--ready:#9be3bd;--ready-bg:#173a2a;--review:#f3d48a;--review-bg:#3d3112;--blocked:#f5b1b1;--blocked-bg:#45191c;--skip:#b6c2d2;--skip-bg:#243042}
+const srReportDarkStyle = `D{--surface:#162131;--stripe:#192639;--link:#97d9d0;--tint:#21394c;--ink:#e3e9f2;--muted:#9fb0c6;--line:#2e3c52;--soft:#0f1724;--brand-ink:#cfe0ff;--ready:#9be3bd;--ready-bg:#173a2a;--review:#f3d48a;--review-bg:#3d3112;--blocked:#f5b1b1;--blocked-bg:#45191c;--skip:#b6c2d2;--skip-bg:#243042}
 D body{background:var(--soft)}D a{color:#8fb4ff}D .side,D .card,D .tile,D .gcard,D .note,D .tw-wrap,D table,D .tcard,D .issue{background:#162131;border-color:var(--line)}
 D th{background:#1c2a3e;color:#c6d3e6}D th,D td{border-top-color:#233247}D tbody tr:hover td{background:#1b2940}
 D .pages a,D .tr a{color:#d3deee}D .pages a:hover,D .tr a:hover,D .tw:hover{background:#22324a}D .pages a.sel,D .tr a.sel{background:#2a3f63;color:#fff}
 D .side h2{color:#9fb0c6}D .bar,D .meter{background:#243042}D .gcard li a{background:#22324a}
 D .badge{background:#26254a;color:#c7c9ff;border-color:#3f3f7a}D .badge.sql{background:#123640;color:#a5f3fc;border-color:#1f5866}D .badge.dc{background:#3a3112;color:#fde68a;border-color:#6b5a1d}
 D details.sec{background:#162131}D details.sec>summary{background:#1c2a3e}D .sec-body .card{background:#131d2c}
-D .chip.info{background:#16294a;color:#a9c6f5}D select,D .tf{background:#162131;color:var(--ink);border-color:var(--line)}
+D .btn.reset{color:var(--link);background:#162131}D .btn.reset:hover{background:var(--tint)}D .chip.info{background:#16294a;color:#a9c6f5}D select,D .tf{background:#162131;color:var(--ink);border-color:var(--line)}
 `
 
 func srReportCSS(accent string) template.CSS {
@@ -123,8 +117,8 @@ func srReportCSS(accent string) template.CSS {
 	dark = strings.ReplaceAll(dark, "D{", "html[data-theme=dark]{")
 	auto := strings.ReplaceAll(srReportDarkStyle, "D ", "html[data-theme=auto] ")
 	auto = strings.ReplaceAll(auto, "D{", "html[data-theme=auto]{")
-	css := vmReportStyle + srReportExtraStyle + ":root{--brand:" + accent + "}\n" + dark +
-		"@media (prefers-color-scheme:dark){" + auto + "}\n" +
+	css := vmReportStyle + srReportExtraStyle + ":root{--brand:" + accent + "}\n@media screen{" + dark + "}" +
+		"@media screen and (prefers-color-scheme:dark){" + auto + "}\n" +
 		"@media print{html[data-theme]{--ink:#172033;--muted:#52647c;--line:#dbe3ed;--soft:#f4f6fa}html[data-theme] body,html[data-theme] .card,html[data-theme] .tile,html[data-theme] .gcard,html[data-theme] table,html[data-theme] .tw-wrap{background:#fff;color:#172033}html[data-theme] th{background:#f0f4f9;color:#334156}.omit[open],.omit{display:block}}"
 	return template.CSS(css)
 }
@@ -250,15 +244,15 @@ var srReportPage = template.Must(template.New("sr").Funcs(template.FuncMap{
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src '{{.Hash}}'; img-src data:">
 <title>{{.Doc.Title}} - {{.Doc.Subtitle}}</title>
 <style>{{.Style}}</style></head><body>
-<header class="top"><span class="mark">{{if .Logo}}<img src="{{.Logo}}" alt="">{{else}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 6h6M5 8.5h6M5 11h4"/></svg>{{end}}</span>
+<header class="top">` + reportMenu + `<span class="mark">{{if .Logo}}<img src="{{.Logo}}" alt="">{{else}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 6h6M5 8.5h6M5 11h4"/></svg>{{end}}</span>
 <div><h1>{{.Doc.Title}}</h1><p class="sub">{{.Doc.Subtitle}}</p></div>
-<div class="tools"><input id="q" type="search" placeholder="Find a section (press /)" aria-label="Find a section"><button type="button" class="btn" id="printAll">Print</button></div></header>
-<div class="shell"><nav class="side" aria-label="Contents"><h2>Report</h2><ul class="pages"><li><a href="#rpt-summary">Summary{{with .Doc.Tiles}}<em>{{len .}}</em>{{end}}</a></li></ul>
+<div class="tools"><button class="btn" type="button" id="back" hidden>Back</button><input id="q" type="search" placeholder="Find a section (press /)" aria-label="Find a section">` + reportPrint + `</div></header>
+<div class="shell"><nav class="side" id="reportNav" aria-label="Contents"><h2>Report</h2><ul class="pages"><li><a href="#rpt-summary">Summary{{with .Doc.Tiles}}<em>{{len .}}</em>{{end}}</a></li></ul>
 {{with .Loose}}<h2>Sections</h2><ul class="tree on">{{range .}}{{template "navpage" .}}{{end}}</ul>{{end}}
 {{with .Groups}}<h2>Environments</h2><ul class="tree on">{{range .}}<li><div class="tr"><button type="button" class="tw" aria-label="Show or hide" aria-expanded="true">&#9654;</button><a href="#{{.ID}}" class="grp" title="{{.Note}}"><span class="ic">` + srGroupIcon + `</span><span>{{.Name}}</span><em>{{len .Pages}}</em></a></div><ul>{{range .Pages}}{{template "navpage" .}}{{end}}</ul></li>{{end}}</ul>{{end}}
 </nav>
 <main>
-<section class="pg" id="rpt-summary"><h2>{{.Doc.Title}}</h2><p class="lead">{{.Doc.Subtitle}}</p>
+<section class="pg" id="rpt-summary"><h2>Summary</h2><p class="lead">Generated {{when .Doc.Generated}}</p>
 {{with .Doc.Tiles}}{{template "tiles" .}}{{end}}
 {{with .Groups}}<div class="gcards">{{range .}}<div class="gcard"><h3><span class="ic">` + srGroupIcon + `</span><a href="#{{.ID}}">{{.Name}}</a></h3>{{if .Note}}<p>{{.Note}}</p>{{end}}{{with .Tiles}}<div class="gnums">{{range .}}<span><b>{{.Value}}</b> {{.Label}}</span>{{end}}</div>{{end}}<ul>{{range .Pages}}<li><a href="#{{.ID}}">{{.Title}}</a></li>{{end}}</ul></div>{{end}}</div>{{end}}
 {{range .Loose}}{{template "sec" .}}{{end}}
@@ -273,10 +267,7 @@ var srReportPage = template.Must(template.New("sr").Funcs(template.FuncMap{
 
 func srReportHTML(doc srDoc, version string) ([]byte, error) {
 	var out bytes.Buffer
-	accent := doc.Look.AccentHex
-	if accent == "" {
-		accent = srAccentHex("")
-	}
+	accent := srAccent(doc)
 	logo := template.URL("")
 	if len(doc.Look.Logo) > 0 && (doc.Look.LogoType == "png" || doc.Look.LogoType == "jpeg") {
 		logo = template.URL("data:image/" + doc.Look.LogoType + ";base64," + base64.StdEncoding.EncodeToString(doc.Look.Logo))

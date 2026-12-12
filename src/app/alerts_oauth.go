@@ -50,7 +50,7 @@ func (m *alManager) StartOAuth(channelID string, sender *alNetSender, open func(
 	}
 	sec := m.secretsLocked(c)
 	m.mu.Unlock()
-	p, err := sender.Endpoints(c.Auth, c.Tenant)
+	p, key, err := c.mailProvider(sender, sec)
 	if err != nil {
 		return alOAuthStatus{}, err
 	}
@@ -133,7 +133,7 @@ func (m *alManager) StartOAuth(channelID string, sender *alNetSender, open func(
 		}
 		xctx, xcancel := context.WithTimeout(context.Background(), alSendTimeout)
 		defer xcancel()
-		token, err := alExchangeCode(xctx, sender.HTTP, p, c.ClientID, sec.ClientSecret, got[0], redirect, pkce.Verifier)
+		token, err := alExchangeCode(xctx, sender.HTTP, p, c.ClientID, key, got[0], redirect, pkce.Verifier)
 		if err != nil {
 			finish("failed", err.Error()+".")
 			return
@@ -146,7 +146,17 @@ func (m *alManager) StartOAuth(channelID string, sender *alNetSender, open func(
 		if user == "" {
 			user = c.From
 		}
-		if err := m.SetOAuth(c.ID, token.Refresh, user); err != nil {
+		if c.CloudMail {
+			user = "Microsoft 365"
+			if c.Auth == alAuthGoogle {
+				user, err = alGoogleAddress(xctx, sender.HTTP, token.Access)
+				if err != nil {
+					finish("failed", err.Error())
+					return
+				}
+			}
+		}
+		if err := m.SetOAuth(c, token.Refresh, user); err != nil {
 			finish("failed", err.Error())
 			return
 		}

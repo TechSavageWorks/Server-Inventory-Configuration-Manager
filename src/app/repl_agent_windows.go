@@ -187,47 +187,111 @@ func replServiceWait(service *mgr.Service, want svc.State, timeout time.Duration
 	}
 }
 
-// StopServices stops each service and the services that depend on it.
-func (replWindowsPlatform) StopServices(names []string, log func(string)) error {
+// CutoverServices uses the local SCM on the paired source only. Request
+// query rights rather than full control for a read-only picker.
+func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 	manager, err := mgr.Connect()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer manager.Disconnect()
-	var stop func(name string, depth int) error
-	stop = func(name string, depth int) error {
-		service, err := manager.OpenService(name)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		defer service.Close()
-		if status, err := service.Query(); err == nil && status.State == svc.Stopped {
-			return nil
-		}
-		if depth < 4 {
-			if dependents, err := service.ListDependentServices(svc.Active); err == nil {
-				for _, dependent := range dependents {
-					if err := stop(dependent, depth+1); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		log("Stopped " + name + ".")
-		return nil
+	names, err := manager.ListServices()
+	if err != nil {
+		return nil, err
 	}
+	rows := make([]replServiceInfo, 0, len(names))
 	for _, name := range names {
-		if err := stop(name, 0); err != nil {
+		row := replServiceInfo{Name: name, State: "Unknown"}
+		n, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			continue
+		}
+		h, err := windows.OpenService(manager.Handle, n, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG|windows.SERVICE_ENUMERATE_DEPENDENTS)
+		if err != nil {
+			row.Blocked = "The source could not inspect this service."
+		} else {
+			service := &mgr.Service{Name: name, Handle: h}
+			cfg, configErr := service.Config()
+			row.Display = cfg.DisplayName
+			status, queryErr := service.Query()
+			switch {
+			case queryErr != nil:
+				row.Blocked = "The service state is unavailable."
+			case status.State == svc.Stopped:
+				row.State = "Stopped"
+			case status.State == svc.Running:
+				row.State = "Running"
+				row.Dependents, err = service.ListDependentServices(svc.Active)
+				switch {
+				case err != nil:
+					row.Blocked = "Could not check dependent services."
+				case status.Accepts&svc.AcceptStop == 0:
+					row.Blocked = "Windows does not allow this service to stop."
+				case configErr != nil || cfg.StartType == mgr.StartDisabled:
+					row.Blocked = "Could not confirm this service can restart."
+				}
+			default:
+				row.State = "Pending or paused"
+				row.Blocked = "Wait for a stable service state."
+			}
+			service.Close()
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// Query again on the same handle used to stop the service. A service that
+// became inactive since the inventory must not be started by rollback.
+func (p replWindowsPlatform) StopServices(names []string, log func(string)) error {
+	for _, name := range names {
+		if _, err := p.stopTrackedService(name, func() error { return nil }, log); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (replWindowsPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	if why := replServiceBlock(name); why != "" {
+		return false, errors.New(why)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(name)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	defer service.Close()
+	status, err := service.Query()
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	if status.State == svc.Stopped {
+		return false, nil
+	}
+	cfg, err := service.Config()
+	if status.State != svc.Running || status.Accepts&svc.AcceptStop == 0 || err != nil || cfg.StartType == mgr.StartDisabled {
+		return false, fmt.Errorf("recheck %s before stopping it. Its state or startup settings changed", name)
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	if _, err := service.Control(svc.Stop); err != nil {
+		if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			return false, nil
+		}
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	// A timeout after SCM accepted the request still needs recovery.
+	if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+		return true, fmt.Errorf("%s: %w", name, err)
+	}
+	log("Stopped " + name + ".")
+	return true, nil
 }
 
 // StartServices starts the services in reverse order, reporting every
@@ -244,6 +308,19 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 		if err != nil {
 			failures = append(failures, names[i]+": "+err.Error())
 			continue
+		}
+		if status, queryErr := service.Query(); queryErr == nil {
+			if status.State == svc.Running {
+				service.Close()
+				continue
+			}
+			if status.State == svc.StopPending {
+				if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+					failures = append(failures, names[i]+": "+err.Error())
+					service.Close()
+					continue
+				}
+			}
 		}
 		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			failures = append(failures, names[i]+": "+err.Error())
