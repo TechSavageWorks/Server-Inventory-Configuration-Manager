@@ -1,10 +1,11 @@
-## Report design and navigation (3.5.75 source, PR #880)
+## Report design and navigation (3.5.75 published and verified)
 
 - Scope includes server inventory, discovery, readiness, directory, comparison, status, migration history, host checks, copy verification and runbooks. Preserve existing branding. Use linked navigation for printable files and keep HTML usable offline. Preserve raw data exports.
 - The in-app preview supports section jumps, folding and filtering across the displayed rows only. Preview limits remain 12 sections and 25 rows per table. Report colors follow the selected accent, including Excel header bands and tabs.
 - The inventory HTML sources live in reporting/. Re-embed changes with scripts/embed_report_renderer.py. Inventory Word changes are scoped in docs/verification/collector-approved-changes.diff. The performance control applies only the expected table style and schema correction to the archived reference before comparing the entire document XML.
 - Local synthetic checks covered 23 status and tree pages, six standalone pages, 24 Word files, 21 native PDFs and 20 workbooks. The printed inventory retained all links and the last of 1,500 sample routes. Native desktop Word and Excel interaction was not exercised. The local event log probe required the Windows CI environment.
-- Use rule 57 for the batch and check the PR for the exact release state. Keep the application tour and README separate until the Windows release is published and verified.
+- PR #880 shipped in #882 and #884. Tag v3.5.75 points to 732d2da64a39853e58b169b66f6d4f29069208a9. [Publication and public verification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48950895405) passed. The timestamped Windows signature is valid. The updater download is 46,300,456 bytes and matches the feed and GitHub SHA-256 f52d3aa96750b8c53cd37c0f09e1c675edbccd5889ed538639295228cec80ef0.
+- The post-release documentation review covers the guide, README, fictional inventory and discovery files, rebuilt demo and tour. The server and VMware report chapters use captures from the refreshed files. Keep this follow-up separate from release builds.
 
 ## New migration review for 3.5.74
 

@@ -69,6 +69,13 @@ function tick(){list.forEach(function(s){var l=live[s.id];if(!l){return;}var st=
  if(i>=st.length){delete live[s.id];s.state='done';s.step='';s.percent=0;s.lastRead=iso(now());if(!res[s.id]){var r=JSON.parse(JSON.stringify(res[s.kind]));r.name=s.name;res[s.id]=r;s.title=s.title||s.name;s.bad=r.findings.filter(function(f){return f.severity==='bad';}).length;s.warn=r.findings.length-s.bad;s.summary={ad:'2 domain controllers, 162 users, 90 computers',exchange:'1 server, 2 databases, 180 mailboxes',online:'210 users, 175 mailboxes, 2 licenses'}[s.kind];}return;}
  s.state='reading';s.step=st[i];s.percent=Math.round(i*100/st.length);});}
 function view(){init();tick();return {view:{serial:1,sources:list.map(function(s){var v=JSON.parse(JSON.stringify(s));v.kindName=kindName[s.kind];v.hasPassword=true;return v;})}};}
+// Supply the same fictional sources and current findings to Write reports.
+X.directoryReportRows=function(){
+ init();
+ return list.filter(function(s){return !!res[s.id];}).map(function(s){
+  return {source:s.title||s.name,kind:kindName[s.kind],summary:s.summary,findings:res[s.id].findings||[]};
+ });
+};
 on('/api/directory',function(q){
  init();
  if(q.method==='GET'){var id=q.query.get('id');if(id){var r=res[id];return r?ok({result:r,offers:offersFor(id),changes:changes[id]||[]}):bad('Nothing has been read from that source yet.');}return ok(view());}

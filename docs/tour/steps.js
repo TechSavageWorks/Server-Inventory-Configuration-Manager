@@ -64,7 +64,7 @@ window.TOUR_STEPS = [
   "title": "Server report",
   "where": "Server report (HTML, also Word and text)",
   "runs": "any computer, offline",
-  "lede": "The report opens on an executive summary: who the server is, what roles it runs, how complete the collection was and what needs attention first.",
+  "lede": "Start with collection health. Select a count to review the affected records, then use the section filter to find a specific dataset.",
   "shots": [
    {
     "name": "server-report",
@@ -83,8 +83,8 @@ window.TOUR_STEPS = [
      ],
      [
       ".metric-has-link",
-      "Counts that jump",
-      "Every tile is a link to its dataset."
+      "Linked counts",
+      "Select a count to open the corresponding dataset."
      ],
      [
       ".attention",
@@ -101,7 +101,7 @@ window.TOUR_STEPS = [
   ],
   "say": [
    "Open the report from the Saved reports library in the Reports pillar and search for a hotfix number or an IP address.",
-   "Show Print all: printing includes every retained row.",
+   "Filter a table, then use Print all to include every retained row.",
    "Mention it works fully offline: no external fonts or scripts."
   ],
   "guard": [
@@ -407,7 +407,7 @@ window.TOUR_STEPS = [
   "title": "Discovery and readiness reports",
   "where": "Readiness report (HTML, also Word and PDF)",
   "runs": "any computer",
-  "lede": "One model, three outputs. The HTML report is interactive like the app; the Word and PDF versions have a linked contents page, bookmarks and the same colours.",
+  "lede": "Select a status to see which VMs need attention. In the Word and PDF copies, follow the contents links to the same findings.",
   "shots": [
    {
     "name": "vmware-report",
