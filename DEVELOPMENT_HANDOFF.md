@@ -1,3 +1,9 @@
+## File drive health after journal checks (3.5.77 candidate)
+
+Issue #890, branch fix/journal-drive-health, based on the 3.5.76 source. The dashboard recognizes a complete successful NTFS journal summary, including saved results, while preserving the original text in Drive Inspector. The copy engine and job format are unchanged.
+
+The synthetic Chromium case in scripts/test_workspace.cjs failed on the old card and passed after the fix. It covers successful shadow copies, empty and nonempty journal passes, appended warnings, missing snapshots, errors, restored destinations, pending files and active transfers. The delta progress and copy verification scenario, source checks and release note checks passed locally. Windows signing, installation and feed verification are pending. Keep release/VERSION separate and wait for the preceding publication.
+
 ## Source services at cutover (3.5.76 candidate)
 
 Part of #847, feat/cutover-service-recovery, release batch #887. Integrated the interrupted 3.5.71 service work on the 3.5.75 source. Keep release/VERSION separate until main passes. Keep this release's guide, demo and tour work after Windows verification.
