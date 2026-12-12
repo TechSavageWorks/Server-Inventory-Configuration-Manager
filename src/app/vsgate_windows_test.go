@@ -164,6 +164,21 @@ func TestVSStagedSharesRoundTrip(t *testing.T) {
 		if rc != 0 {
 			return syscall.Errno(rc)
 		}
+		before, e := os.ReadFile(file)
+		if e != nil {
+			return e
+		}
+		snapshot, e := vsReviewHive(context.Background(), stage)
+		if e != nil {
+			return e
+		}
+		after, e := os.ReadFile(file)
+		if e != nil {
+			return e
+		}
+		if string(before) != string(after) || snapshot.Permissions["HIDDEN$"] != "fixture" {
+			return fmt.Errorf("live check modified or misread staged settings")
+		}
 		for attempt := 0; attempt < 2; attempt++ {
 			got, e := vsStagedShares(stage)
 			if e != nil {

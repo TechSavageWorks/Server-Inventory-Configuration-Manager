@@ -525,6 +525,12 @@ async function fixture(browser,old=false){
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
    if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+    if(/^review/.test(data.action)){
+      if(data.action==='reviewStatus'){send(200,{ok:true,review:V.review||{}});return;}
+      const run=data.action==='reviewFull',repair=data.action==='reviewRepair';
+      V.review={ID:'fixture',Agent:data.agent,Job:data.job,Source:'LAB',Running:run,Mode:run?'Full':repair?'Repair':'Quick',Status:data.action==='reviewCancel'?'Cancelled':'Observation',Checked:3,Pending:1,Unreadable:0,Differences:1,Eligible:repair?0:1,Repaired:repair?1:0,Drives:{C:1,D:1,Shares:1},Rows:[{Drive:'C',Path:'Apps',State:'Different',Detail:'owner'},{Drive:'D',Path:'Folder',State:'Pending',Detail:'Missing'}]};
+      send(200,{ok:true,review:V.review});return;
+    }
     if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='system'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.method==='files'&&V.sysAuto!=='files'){send(400,{error:'This computer has no Windows Recovery image to start for the swap.'});return;}const m=data.method||V.sysAuto||'vhdx';V.plan.systemMethod=m;V.plan.systemSet=!!data.method;V.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':'Copied as files and swapped in at the restart.';V.plan.pairs[0].dest=m==='files'?'C:\\Moved server\\C\\':'';send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs.find(p=>p.letter==="E").dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
@@ -6010,6 +6016,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const disk=f.page.locator('#rpJobDisks [data-rp-disk="0"]'),interval=f.page.locator('#vsEvery');
   await f.page.waitForFunction(()=>document.querySelector('#vsEvery').value==='15');
   assert(await disk.isChecked(),'system drive copied as files is selected');
+  await f.page.locator('#rpChecks summary').click();
+  await f.page.locator('#rpQuick').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpReviewStatus').textContent.includes('1 pending'));
+  assert(await f.page.locator('#rpFix').isDisabled(),'active replication forbids repair');
+  await f.page.locator('#rpExportReview').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpJobStatus').textContent.includes('Report saved'));
+  assert(f.saveTextCalls.some(c=>c.name==='Replication verification'&&c.text.includes('C:\\Apps')&&c.text.includes('D:\\Folder')));
+  await f.page.locator('#rpFull').click();await f.page.locator('#rpCancelReview').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpReviewStatus').textContent.includes('Cancelled'));
+  assert(f.volsync.running,'cancel affects only the check');
+  const reviewCalls=()=>f.replCalls.filter(c=>c.action==='volsync'&&c.method==='POST').map(c=>c.body);
+  assert(reviewCalls().every(c=>/^review/.test(c.action)&&c.job==='files'&&c.agent==='ag1'&&!c.password&&!c.dest));
+  f.volsync.running=false;
+  await f.page.locator('#rpJobCancel').click();await open();
+  await f.page.locator('#rpChecks summary').click();await f.page.locator('#rpQuick').click();
+  await f.page.locator('#rpFix').click();await f.page.locator('#rpNoFix').click();
+  assert(!reviewCalls().some(c=>c.action==='reviewRepair'));
+  await f.page.locator('#rpFix').click();await f.page.locator('#rpDoFix').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpReviewStatus').textContent.includes('1 repaired'));
+  assert.equal(reviewCalls().filter(c=>c.action==='reviewRepair'&&c.confirm==='Repair listed permissions').length,1);
+  await f.page.locator('#rpChecks summary').click();
+
   assert(await f.page.locator('#rpJobDisks [data-rp-disk="1"]').isChecked());
   assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'sysfiles');
   for(const width of [1440,1024,800]){
