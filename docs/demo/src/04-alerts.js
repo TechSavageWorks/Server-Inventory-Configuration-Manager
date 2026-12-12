@@ -30,18 +30,41 @@ var oauth=null;
 function problem(c,s){if(c.kind==='smtp'){if(c.auth==='password'&&!s.password){return 'Type the password or app password.';}if((c.auth==='microsoft'||c.auth==='google')&&!s.refreshToken){return 'Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}return '';}return s.url?'':'Paste the webhook address.';}
 function view(){
  var chans=settings.channels.map(function(c){var s=secrets[c.id]||{},has={};NAMES.forEach(function(n){has[n]=!!s[n];});var x=JSON.parse(JSON.stringify(c));x.has=has;x.problem=problem(c,s);x.held=0;x.quietNow=false;return x;});
- return ok({alerts:{settings:{enabled:settings.enabled,repeatMinutes:settings.repeatMinutes,offlineMinutes:settings.offlineMinutes,channels:chans,rules:settings.rules},events:events,history:history.slice(0,50),queued:0,oauth:oauth||undefined},
+ return ok({alerts:{mailProviders:{m365:true,gmail:true},accents:[{id:'blue',name:'Blue'},{id:'purple',name:'Purple'}],
+  settings:{enabled:settings.enabled,repeatMinutes:settings.repeatMinutes,offlineMinutes:settings.offlineMinutes,channels:chans,rules:settings.rules},events:events,history:history.slice(0,50),queued:0,oauth:oauth||undefined},
   plans:[{id:'demo-plan-1',name:'Wave 1 - file and print'},{id:'demo-plan-2',name:'Wave 2 - line of business'}],computer:X.COMPUTER,redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
 }
 on('/api/alerts',function(){return view();});
 on('/api/alerts/save',function(q){var d=q.data||{};var chans=d.channels||[];
- for(var i=0;i<chans.length;i++){var c=chans[i];if(c.kind==='smtp'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.from||'')){return bad((c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.');}}
- chans.forEach(function(c){var s=secrets[c.id]||{};(c.clear||[]).forEach(function(n){delete s[n];});var sec=c.secrets||{};for(var n in sec){if(sec[n]){s[n]=sec[n];if(n==='url'){c.urlHint=String(sec[n]).replace(/^(https?:\/\/[^\/]+).*$/,'$1/…');}}}secrets[c.id]=s;delete c.secrets;delete c.clear;});
+ for(var i=0;i<chans.length;i++){var c=chans[i];if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.from||'')){return bad((c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.');}}
+ chans.forEach(function(c){var s=secrets[c.id]||{};(c.clear||[]).forEach(function(n){delete s[n];});var sec=c.secrets||{};for(var n in sec){if(sec[n]){s[n]=sec[n];if(n==='url'){c.urlHint=String(sec[n]).replace(/^(https?:\/\/[^\/]+).*$/,'$1/…');}}}if(!s.refreshToken){delete c.oauthUser;delete c.oauthAt;}
+  secrets[c.id]=s;delete c.secrets;delete c.clear;});
  settings={enabled:!!d.enabled,repeatMinutes:d.repeatMinutes||60,offlineMinutes:d.offlineMinutes||5,channels:chans,rules:d.rules||[]};return view();});
 on('/api/alerts/test',function(q){var c=settings.channels.filter(function(x){return x.id===q.data.channel;})[0];if(!c){return bad('Save the channel first.');}
+ if(c.kind==='smtp'&&!(c.to||[]).length){return bad('Enter a fictional recipient for this demo.');}
  var p=problem(c,secrets[c.id]||{});if(p){return bad('The test was not sent: '+p);}
  history.unshift({time:iso(),channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:'sent',test:true});X.demoToast('Demo: a test alert to '+c.name+' would be sent now. Nothing leaves this page.');return view();});
-on('/api/alerts/oauth',function(q){oauth={channel:q.data.channel,state:'waiting',started:iso(),url:'https://login.example.com/'};X.later(3000,function(){secrets[q.data.channel]=secrets[q.data.channel]||{};secrets[q.data.channel].refreshToken='x';oauth={channel:q.data.channel,state:'done',message:'Signed in.',started:iso()};});return ok({oauth:oauth});});
+// The demo never opens a provider page or sends mail. Keep the chosen
+// fictional sender on this channel and ignore cancelled or replaced requests.
+on('/api/alerts/oauth',function(q){
+ var id=q.data.channel,channel=settings.channels.find(function(c){return c.id===id;});
+ if(!channel){return bad('Save this channel first.');}
+ var request={channel:id,state:'waiting',started:iso(),message:'The demo will use a fictional mailbox.'};
+ oauth=request;
+ X.demoToast('Demo sign-in uses a fictional mailbox. No account is connected.');
+ X.later(3000,function(){
+  if(oauth!==request||request.state!=='waiting'){return;}
+  var current=settings.channels.find(function(c){return c.id===id;});
+  if(!current||current.auth!==channel.auth||current.cloudMail!==channel.cloudMail){oauth=null;return;}
+  var sender=current.auth==='google'?'google-alerts@example.com':'microsoft-alerts@example.com';
+  current.oauthUser=current.cloudMail?sender:(current.user||sender);
+  current.oauthAt=iso();
+  secrets[id]=secrets[id]||{};
+  secrets[id].refreshToken='x';
+  oauth={channel:id,state:'done',message:'Demo sign-in complete.',started:request.started};
+ });
+ return ok({oauth:oauth});
+});
 on('/api/alerts/oauth/cancel',function(){if(oauth){oauth.state='failed';oauth.message='The sign-in was stopped.';}return ok();});
 on('/api/alerts/mib',function(){X.demoToast('Demo: the MIB file would be saved where you choose.');return ok({path:'C:\\Reports\\SERVER-INVENTORY-MIGRATION-MIB.txt'});});
 /* Automation (rule 227): API keys, the HTTPS listener and the PowerShell module. */

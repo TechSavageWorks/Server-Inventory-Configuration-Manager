@@ -131,7 +131,7 @@ on('/api/vmlog',function(q){
  var acts=vm?[{at:iso(12),vm:vm,action:'Sync now',by:'CONTOSO\\admin',result:'started',where:'Wave 1'},{at:iso(95),vm:vm,action:'Start test cutover',by:'CONTOSO\\admin',result:'done',where:'Wave 1'},{at:iso(70),vm:vm,action:'End test',by:'CONTOSO\\admin',result:'done',where:'Wave 1'}].sort(function(a,b){return a.at<b.at?1:-1;}):[];
  return ok({vm:vm,text:lines.join('\n')+'\n',path:vm?base+'VMs\\'+name+'.log':base+'VMware.log',exists:true,actions:acts});
 });
-on('/api/pick',function(q){var k=q.data.kind;return ok({selected:true,path:k==='remote'?'C:\\ClusterStorage\\Volume1\\Hyper-V':k==='file'?(q.data.filter==='csv'?'C:\\Lists\\wave-1.csv':'D:\\Media\\SIMM-Receiver.iso'):'D:\\Migration'});});
+on('/api/pick',function(q){var k=q.data.kind;return ok({selected:true,path:k==='remote'?'C:\\ClusterStorage\\Volume1\\Hyper-V':k==='file'?(q.data.filter==='image'?'C:\\Brand\\example.png':q.data.filter==='csv'?'C:\\Lists\\wave-1.csv':'D:\\Media\\SIMM-Receiver.iso'):'D:\\Migration'});});
 on('/api/browse',function(){return ok({selected:true,path:'D:\\Reports'});});
 on('/api/browse-report',function(){S.loadedReportSerial++;S.loadedReportAvailable=true;S.loadedReportName='HV01_2026-11-27_1810';return ok({selected:true,path:S.loadedReportPath});});
 function demoReportsList(){

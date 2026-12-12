@@ -296,6 +296,22 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		}
 		s.agent.mu.Unlock()
 		vmReceiverJSON(w, answer)
+	case "services":
+		if request.Method != http.MethodGet {
+			vmReceiverError(w, http.StatusMethodNotAllowed, "use GET")
+			return
+		}
+		src, ok := s.agent.platform.(replServiceSource)
+		if !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "service listing is unavailable on this source")
+			return
+		}
+		rows, err := replServiceChoices(src)
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]interface{}{"services": rows})
 	case "disks":
 		disks, err := s.agent.platform.ListDisks()
 		if err != nil {
@@ -333,14 +349,20 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverJSON(w, view)
 	case "action":
 		var body struct {
-			ID     string `json:"id"`
-			Action string `json:"action"`
+			ID          string    `json:"id"`
+			Action      string    `json:"action"`
+			LiveAttempt string    `json:"liveAttempt"`
+			Finished    time.Time `json:"finished"`
 		}
 		if !decode(&body) {
 			return
 		}
-		if err := s.agent.Action(body.ID, body.Action); err != nil {
+		if err := s.agent.actionForAttempt(body.ID, body.Action, body.LiveAttempt, body.Finished); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if body.Action == "cutover" && body.LiveAttempt != "" {
+			vmReceiverJSON(w, map[string]interface{}{"ok": true, "liveAttempt": body.LiveAttempt})
 			return
 		}
 		vmReceiverJSON(w, map[string]bool{"ok": true})
@@ -626,6 +648,33 @@ func (c *replAgentClient) SaveJob(ctx context.Context, spec replJobSpec) (replJo
 
 func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
+}
+
+// Older agents accept the ordinary cutover request but do not echo the
+// attempt. In that case the target must leave recovery to the operator.
+type replLiveServiceClient interface {
+	beginLiveCutover(context.Context, string) (string, error)
+	recoverLiveCutover(context.Context, string, string, time.Time) error
+}
+
+func (c *replAgentClient) beginLiveCutover(ctx context.Context, id string) (string, error) {
+	attempt := replNewID()
+	var reply struct {
+		LiveAttempt string `json:"liveAttempt"`
+	}
+	err := c.call(ctx, http.MethodPost, "action", nil, map[string]string{
+		"id": id, "action": "cutover", "liveAttempt": attempt,
+	}, &reply)
+	if err != nil || reply.LiveAttempt != attempt {
+		return "", err
+	}
+	return attempt, nil
+}
+
+func (c *replAgentClient) recoverLiveCutover(ctx context.Context, id, attempt string, finished time.Time) error {
+	return c.call(ctx, http.MethodPost, "action", nil, map[string]interface{}{
+		"id": id, "action": "recover-final-pass", "liveAttempt": attempt, "finished": finished,
+	}, nil)
 }
 
 func (c *replAgentClient) Schedule(ctx context.Context, id string, at *time.Time) error {

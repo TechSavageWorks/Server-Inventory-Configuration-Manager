@@ -50,15 +50,16 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Discovery and inventory
 
 - **Inventory and exports:** choose inventory categories and optional configuration exports (DHCP, NPS, print, IIS, DNS, firewall, registry and more), with presets, search and saved choices.
-- **Clear reports:** an executive summary with collection issues first, searchable sections, offline HTML, printing and Word or text outputs, opened in the built-in **Report Viewer**.
+- **Interactive reports** open with the findings that need attention. Search and filter offline HTML, follow links in Word and PDF, or use a filterable Excel workbook for status reports. [Compare report formats](docs/USER_GUIDE.md#choosing-a-report-format).
 - **Other servers:** read other Windows servers over PowerShell remoting, each checked first with a plain fix for anything missing; nothing is installed on them.
 - **Active Directory and Exchange:** domain and forest health, replication, FSMO roles, Group Policy, Exchange Server and Exchange Online, with a few built-in fixes that are previewed, approved and recorded.
 - **vCenter, ESXi and Hyper-V:** any number of connections open in tabs, browsed like the vSphere Client, with live CPU, memory, network, disk and storage use, and every host ever read kept in **Recorded hosts**.
 
 ### Migration and replication
 
-- **New migration:** choose a full Windows server, files and folders, a restored copy or a migration plan. Review **Job checks** before starting a server copy.
-- **Direct disk mapping** lets you match source disks to boot-media targets, check capacity and review which disks will be overwritten.
+- In **New migration**, choose a full Windows server, files and folders, a restored copy or a migration plan. Open **Review** to recheck the plan, hide passed checks or save the full checklist.
+- **Migration history** includes a report with per-drive times, sync dates, errors and the four phases of cutover. Export all migrations or one job to HTML, PDF, Word and Excel.
+- **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
 - **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
 - **Replicate servers:** agents on Windows or Linux source servers keep every disk copied to the new machine until cutover.
@@ -71,7 +72,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
 - **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
-- **Alerts:** e-mail, Teams, Slack or webhook messages when a copy fails, falls behind or a cutover finishes.
+- **Alerts** can send a separate e-mail to each recipient through Microsoft 365, Google Workspace, Gmail or custom SMTP. Choose a sender and company branding for each channel. Teams, Slack and webhook notifications are also available.
 - **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
 - **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
 
@@ -81,6 +82,8 @@ Server Inventory and Migration Manager is for administrators who document Window
 <summary>New migration with server, folder, restored copy and VM options</summary>
 
 <img src="docs/images/new-migration.png" width="900" alt="New migration with three replication choices and two virtual machines selected">
+
+<img src="docs/images/migration-review.png" width="900" alt="Review showing a snapshot blocking Start, four passed checks and the Save checklist and Recheck buttons">
 
 </details>
 
@@ -103,9 +106,9 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 </details>
 
 <details>
-<summary>The HTML report opens on an executive summary</summary>
+<summary>Explore collection health and jump to issues in the HTML report</summary>
 
-<img src="docs/images/report-executive-summary.png" width="900" alt="HTML report executive summary">
+<img src="docs/images/report-executive-summary.png" width="900" alt="Offline server report with linked inventory counts, collection health and issues to review">
 
 </details>
 

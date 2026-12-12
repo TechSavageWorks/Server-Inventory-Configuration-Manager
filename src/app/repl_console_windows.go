@@ -1124,6 +1124,23 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "folder": folder, "disks": disks, "address": address, "from": "console"})
+	case "services":
+		raw, err := console.Client(input.ID)
+		if err == nil {
+			client, ok := raw.(interface {
+				CutoverServices(context.Context) ([]replServiceInfo, error)
+			})
+			if !ok {
+				a.replFail(response, http.StatusBadRequest, "Update the source agent to list services.")
+				return
+			}
+			var rows []replServiceInfo
+			if rows, err = client.CutoverServices(ctx); err == nil {
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "agent": input.ID, "services": rows})
+				return
+			}
+		}
+		a.replFail(response, http.StatusBadRequest, "Could not read services from the source: "+err.Error())
 	case "disks":
 		client, err := console.Client(input.ID)
 		if err == nil {
@@ -1177,6 +1194,10 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 	case "save":
 		if input.Spec == nil {
 			a.replFail(response, http.StatusBadRequest, "The job is missing.")
+			return
+		}
+		if err := checkCutoverServices(input.Spec.StopServices); err != nil {
+			a.replFail(response, http.StatusBadRequest, err.Error())
 			return
 		}
 		if input.Local {
