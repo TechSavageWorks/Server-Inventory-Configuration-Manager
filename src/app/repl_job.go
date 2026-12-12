@@ -363,7 +363,11 @@ type replJobStatus struct {
 	// failover on a platform clones them).
 	PauseAfterRound bool      `json:"pauseAfterRound,omitempty"`
 	CutoverAt       time.Time `json:"cutoverDone,omitempty"`
-	Notes           []string  `json:"notes,omitempty"`
+	// CutoverSetAt is when the scheduled cutover was set. A round that
+	// fails after it holds the schedule (AGENTS rule 260): the cutover is
+	// not started on a copy whose latest attempt failed.
+	CutoverSetAt time.Time `json:"cutoverSetAt,omitempty"`
+	Notes        []string  `json:"notes,omitempty"`
 	// LastProgress is when the running round last read or sent a chunk,
 	// and Phase what it was doing (copying, finishing); the console warns
 	// when it stops moving.
@@ -1503,6 +1507,11 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 		a.logLocked(job, "The scheduled cutover was cancelled.")
 	}
 	job.spec.CutoverAt = at
+	if at != nil {
+		job.status.CutoverSetAt = a.now().UTC()
+	} else {
+		job.status.CutoverSetAt = time.Time{}
+	}
 	return a.saveLocked()
 }
 
@@ -1533,6 +1542,17 @@ func (a *replAgent) Tick() {
 		if job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
+		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() && replScheduleHeld(job.status) {
+			// The copy's latest attempt failed after the cutover was
+			// scheduled: the approval was for a copy that is no longer
+			// current, so the cutover is not started (AGENTS rule 260).
+			job.spec.CutoverAt, job.status.CutoverSetAt = nil, time.Time{}
+			text := job.spec.Name + "'s scheduled cutover was not started: the latest round failed after it was scheduled (" + strings.TrimSuffix(job.status.LastError, ".") + "). Let a round finish, review the job's readiness and schedule the cutover again."
+			job.status.Message = text
+			a.logLocked(job, "%s", text)
+			a.alertLocked(job, "error", "cutover", text)
+			changed = true
+		}
 		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() {
 			job.cutover = true
 			job.spec.CutoverAt = nil
@@ -1552,6 +1572,11 @@ func (a *replAgent) Tick() {
 	if changed {
 		a.saveLocked()
 	}
+}
+
+// replScheduleHeld: a round failed after the cutover was scheduled.
+func replScheduleHeld(st replJobStatus) bool {
+	return st.Failures > 0 && !st.CutoverSetAt.IsZero() && st.LastEnd.After(st.CutoverSetAt)
 }
 
 func replAge(d time.Duration) string {

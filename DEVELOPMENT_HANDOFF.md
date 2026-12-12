@@ -1,3 +1,7 @@
+## Shared cutover readiness | candidate
+
+Migration priority 2 (docs/MIGRATION_PLAN.md, AGENTS rule 260). `src/app/readiness.go` keeps copy health apart from the cutover decision and gates Cut over, Schedule cutover and bulk Cut over in All jobs on the same result; `/api/repl/readiness` reads one job's result and records advisory exceptions; `/api/repl/state` carries `readiness` per job. Tests: `go test -run 'TestReadiness|TestScheduledCutoverHeld|TestBulkCutover|TestReplicationJob|TestAllServers' ./src/app`, `GOOS=windows go vet ./src/app`. Not rehearsed on paired Windows hosts. Next: priority 3, building on the live-target cutover PRs #921, #923 and #924.
+
 ## SIMM 3.5.80 and 3.5.81 published verification
 
 [3.5.80](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.80) (#908 per-source service review) and [3.5.81](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.81) (#881 drive badge, #915 post-release docs fallback) shipped December 12, 2026. See [release verification](docs/VALIDATION.md#simm-3581-published-verification). Actions may now open pull requests (organization and repository setting), so post-release documentation opens its review PR again. Closed without merging: #845, #848, #869 (already in main), #853 (stale 3.5.69 record). Next migration priority: shared readiness (docs/MIGRATION_PLAN.md).

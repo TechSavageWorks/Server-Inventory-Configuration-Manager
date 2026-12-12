@@ -296,6 +296,18 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	}
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
 		copyAction: a.replCopyAction,
+		cutoverGate: func(ctx context.Context, c replAgentAPI, row asRow) error {
+			jobs, err := c.Jobs(ctx)
+			if err != nil {
+				return errors.New("the source agent did not answer, so the job's readiness could not be checked: " + err.Error())
+			}
+			for _, view := range jobs.Jobs {
+				if view.Spec.ID == row.Job {
+					return a.rdyGateCutover(row.Agent, view, "bulk-cutover", "")
+				}
+			}
+			return errors.New("that job no longer exists")
+		},
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {

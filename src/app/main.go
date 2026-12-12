@@ -2790,6 +2790,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/readiness", a.handleReplReadiness)
 	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
 	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
