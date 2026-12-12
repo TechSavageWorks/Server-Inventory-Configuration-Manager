@@ -57,9 +57,10 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ### Migration and replication
 
-- **New migration:** pick the VMs, then where, how and when, on one set of screens, and watch it live through test and cutover.
+- **New migration:** choose a full Windows server, files and folders, a restored copy or a migration plan. Review **Job checks** before starting a server copy.
+- **Direct disk mapping** lets you match source disks to boot-media targets, check capacity and review which disks will be overwritten.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
-- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks.
+- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
 - **Replicate servers:** agents on Windows or Linux source servers keep every disk copied to the new machine until cutover.
 - **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
@@ -77,9 +78,20 @@ Server Inventory and Migration Manager is for administrators who document Window
 ## Screenshots
 
 <details>
-<summary>New migration: pick the VMs, then where, how and when</summary>
+<summary>New migration with server, folder, restored copy and VM options</summary>
 
-<img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
+<img src="docs/images/new-migration.png" width="900" alt="New migration with three replication choices and two virtual machines selected">
+
+</details>
+
+<details>
+<summary>Windows migration checks and cutover settings</summary>
+
+Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the fictional servers **APP03** and **APP03-NEW**. In **New migration**, select **Full Windows server** and choose those two servers. Select **Configure job**, then read the drives.
+
+<img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
+
+<img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
 
 </details>
 
@@ -115,7 +127,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 | File | What it is |
 | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
-| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1)). |
+| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
 | `update-manifest.json` | The update feed the application reads. You don't need to download it. |
 | `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
 | `Server-Inventory-Configuration-Manager-Illustrator.svg` | The editable Illustrator master of the icon. |

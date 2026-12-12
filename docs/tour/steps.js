@@ -448,7 +448,7 @@ window.TOUR_STEPS = [
   "title": "New migration",
   "where": "Migration and replication → + New migration",
   "runs": "the Hyper-V host, or an admin computer connected to it",
-  "lede": "One sequence of screens: What, Where, How, When, Review, Status. Only the chosen method's options appear, and any fix a VM needs (snapshots, decryption, VDDK) is offered inside the step.",
+  "lede": "Choose a full Windows server, folders or a restored copy to open the matching setup. For a migration plan, select the workload, destination and timing, then review the settings before starting.",
   "shots": [
    {
     "name": "new-migration",
@@ -876,7 +876,7 @@ window.TOUR_STEPS = [
   "title": "Replicate whole servers",
   "where": "Migration and replication → Replicate servers",
   "runs": "your admin computer; the agent on each source server",
-  "lede": "An agent keeps every disk of a Windows or Linux server, physical or virtual, copied to its new machine a few minutes behind until you cut over. Use it for physical servers, other hypervisors and anything that must stay in sync for days.",
+  "lede": "Review job checks before starting a copy. On a running Windows target you can map network adapters and copy small NTFS changes between scheduled passes. Select the job to see pending work and the last successful copy.",
   "shots": [
    {
     "name": "replicate",
