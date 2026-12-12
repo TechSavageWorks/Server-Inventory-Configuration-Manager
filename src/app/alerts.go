@@ -185,15 +185,16 @@ type alChannel struct {
 	Kind    string `json:"kind"`
 	Enabled bool   `json:"enabled"`
 	// SMTP.
-	Host     string   `json:"host,omitempty"`
-	Port     int      `json:"port,omitempty"`
-	Security string   `json:"security,omitempty"`
-	From     string   `json:"from,omitempty"`
-	To       []string `json:"to,omitempty"`
-	Auth     string   `json:"auth,omitempty"`
-	User     string   `json:"user,omitempty"`
-	Tenant   string   `json:"tenant,omitempty"`
-	ClientID string   `json:"clientId,omitempty"`
+	Host      string   `json:"host,omitempty"`
+	Port      int      `json:"port,omitempty"`
+	Security  string   `json:"security,omitempty"`
+	From      string   `json:"from,omitempty"`
+	To        []string `json:"to,omitempty"`
+	Auth      string   `json:"auth,omitempty"`
+	User      string   `json:"user,omitempty"`
+	Tenant    string   `json:"tenant,omitempty"`
+	CloudMail bool     `json:"cloudMail,omitempty"`
+	ClientID  string   `json:"clientId,omitempty"`
 	// OAuthUser is the account the OAuth sign-in was made with.
 	OAuthUser string    `json:"oauthUser,omitempty"`
 	OAuthAt   time.Time `json:"oauthAt,omitempty"`
@@ -490,7 +491,7 @@ func validateAlChannel(c *alChannel) error {
 			return errors.New("the port is 1 to 65535.")
 		}
 		c.From = strings.TrimSpace(c.From)
-		if !alValidAddress(c.From) {
+		if !c.CloudMail && !alValidAddress(c.From) {
 			return errors.New("type the sender's e-mail address, for example alerts@example.com.")
 		}
 		to := []string{}
@@ -504,7 +505,7 @@ func validateAlChannel(c *alChannel) error {
 			}
 			to = append(to, t)
 		}
-		if len(to) == 0 {
+		if len(to) == 0 && !c.CloudMail {
 			return errors.New("type at least one recipient.")
 		}
 		if len(to) > alMaxRecipients {
@@ -579,6 +580,9 @@ func validateAlChannel(c *alChannel) error {
 func alChannelProblem(c alChannel, sec alSecrets) string {
 	switch c.Kind {
 	case alKindSMTP:
+		if c.CloudMail && len(c.To) == 0 {
+			return "Add at least one recipient."
+		}
 		switch c.Auth {
 		case alAuthPassword:
 			if sec.Password == "" {
@@ -1124,6 +1128,18 @@ func (m *alManager) Save(in alSettingsInput) error {
 	secrets := make([]alSecrets, len(in.Channels))
 	for i, ci := range in.Channels {
 		c := ci.alChannel
+		if c.CloudMail {
+			if c.Kind != alKindSMTP || alCloudID(c.Auth) == "" {
+				return errors.New("Provider sign-in is unavailable in this build. Choose Custom SMTP.")
+			}
+			c.ClientID = alCloudID(c.Auth)
+			c.User, c.From, c.Tenant = "", "", ""
+			c.Host, c.Security, c.Port = "gmail.googleapis.com", alSecTLS, 443
+			if c.Auth == alAuthMicrosoft {
+				c.Tenant = "organizations"
+				c.Host = "graph.microsoft.com"
+			}
+		}
 		c.Sealed = ""
 		var sec alSecrets
 		if old, ok := m.channelLocked(c.ID); ok && c.ID != "" {
@@ -1132,7 +1148,7 @@ func (m *alManager) Save(in alSettingsInput) error {
 			if c.Kind == alKindSNMP && old.Kind == alKindSNMP && strings.TrimSpace(c.EngineID) == "" {
 				c.EngineID = old.EngineID
 			}
-			if old.Kind != c.Kind || old.Auth != c.Auth || old.ClientID != strings.TrimSpace(c.ClientID) || !strings.EqualFold(old.Tenant, strings.TrimSpace(c.Tenant)) {
+			if old.CloudMail != c.CloudMail || old.Kind != c.Kind || old.Auth != c.Auth || old.ClientID != strings.TrimSpace(c.ClientID) || !strings.EqualFold(old.Tenant, strings.TrimSpace(c.Tenant)) {
 				sec.RefreshToken, c.OAuthUser, c.OAuthAt = "", "", time.Time{}
 			}
 		} else {
@@ -1191,6 +1207,9 @@ func (m *alManager) Save(in alSettingsInput) error {
 			}
 		} else if c.Kind == alKindSMTP {
 			sec.URL, sec.HeaderValue, sec.SigningKey = "", "", ""
+			if c.CloudMail {
+				sec.ClientSecret = ""
+			}
 			if c.Auth != alAuthPassword {
 				sec.Password = ""
 			}
@@ -1231,13 +1250,16 @@ func (m *alManager) Save(in alSettingsInput) error {
 }
 
 // SetOAuth keeps a refresh token from a finished sign-in.
-func (m *alManager) SetOAuth(channelID, refresh, user string) error {
+func (m *alManager) SetOAuth(expected alChannel, refresh, user string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.settings.Channels {
 		c := &m.settings.Channels[i]
-		if c.ID != channelID {
+		if c.ID != expected.ID {
 			continue
+		}
+		if c.CloudMail != expected.CloudMail || c.Auth != expected.Auth || c.ClientID != expected.ClientID || c.Tenant != expected.Tenant || c.Host != expected.Host || !c.OAuthAt.Equal(expected.OAuthAt) {
+			return errors.New("Mail settings changed. Sign in again.")
 		}
 		sec := m.secretsLocked(*c)
 		sec.RefreshToken = refresh
@@ -1262,7 +1284,8 @@ type alChannelView struct {
 }
 
 type alView struct {
-	Settings struct {
+	MailProviders map[string]bool `json:"mailProviders"`
+	Settings      struct {
 		Enabled        bool            `json:"enabled"`
 		Channels       []alChannelView `json:"channels"`
 		Rules          []alRule        `json:"rules"`
@@ -1281,6 +1304,7 @@ func (m *alManager) View() alView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var v alView
+	v.MailProviders = map[string]bool{"m365": alCloudID(alAuthMicrosoft) != "", "gmail": alCloudID(alAuthGoogle) != ""}
 	now := m.now()
 	v.Settings.Enabled, v.Settings.Rules, v.Settings.RepeatMinutes, v.Settings.OfflineMinutes = m.settings.Enabled, m.settings.Rules, m.settings.RepeatMinutes, m.settings.OfflineMinutes
 	v.Settings.Channels = []alChannelView{}
@@ -1458,7 +1482,7 @@ func (m *alManager) deliver(d alDelivery) {
 		var updated alSecrets
 		updated, err = m.sender.Send(c, sec, d.Events)
 		if err == nil && updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
-			_ = m.SetOAuth(c.ID, updated.RefreshToken, c.OAuthUser)
+			_ = m.SetOAuth(c, updated.RefreshToken, c.OAuthUser)
 		}
 	}
 	m.mu.Lock()
@@ -1500,7 +1524,7 @@ func (m *alManager) SendTest(channelID string) error {
 	ev := alEvent{ID: alNewID(), Kind: alTestSend, Title: "Test message", Severity: "info", Name: "Alert channel " + c.Name, Reason: "This is a test. Real alerts follow the rules you set.", Time: now}
 	updated, err := m.sender.Send(c, sec, []alEvent{ev})
 	if err == nil && updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
-		_ = m.SetOAuth(c.ID, updated.RefreshToken, c.OAuthUser)
+		_ = m.SetOAuth(c, updated.RefreshToken, c.OAuthUser)
 	}
 	m.mu.Lock()
 	h := alHistory{Time: m.now(), Channel: c.ID, Name: c.Name, Subject: alSubject([]alEvent{ev}), Kinds: []string{alTestSend}, Count: 1, Result: "sent", Test: true}

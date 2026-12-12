@@ -360,10 +360,10 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/rolecheck'){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};roleCalls.push({method:req.method,body:data});send(200,{ok:true,message:'SQL Server MSSQLSERVER maximum memory changed.'});return;}
   if(url.pathname==='/api/vcperf'){vcperf.calls.push({method:req.method,server:url.searchParams.get('server')});send(200,Object.assign({ok:true,host:url.searchParams.get('server'),account:'readonly@vsphere.local'},vcperf.view||{status:'starting'}));return;}
   if(url.pathname.startsWith('/api/alerts')){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};alerts.calls.push({method:req.method,path:url.pathname,body:data});
-   const view=()=>({settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
+   const view=()=>({mailProviders:{m365:true,gmail:true},settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
    const reply=()=>send(200,{ok:true,alerts:view(),plans:alerts.plans,computer:'HV01',redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
    if(req.method==='GET'){reply();return;}
-   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
+   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
     for(const c of data.channels){const sec=alerts.secrets[c.id]||{};for(const k of c.clear||[]){delete sec[k];}for(const k in (c.secrets||{})){if(c.secrets[k]){sec[k]=c.secrets[k];}}alerts.secrets[c.id]=sec;}
     alerts.settings={enabled:data.enabled,repeatMinutes:data.repeatMinutes||60,offlineMinutes:data.offlineMinutes||5,rules:data.rules,channels:data.channels.map(c=>{const x=Object.assign({},c);delete x.secrets;delete x.clear;return x;})};reply();return;}
    if(url.pathname==='/api/alerts/test'){const c=alerts.settings.channels.find(x=>x.id===data.channel);if(!c){send(400,{ok:false,error:'Save the channel first.'});return;}const fail=alerts.testFail[c.name];alerts.history.unshift({time:'2026-11-30T12:00:00Z',channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:fail?'failed':'sent',error:fail||'',test:true});if(fail){send(502,{ok:false,error:'The test was not sent: '+fail});return;}reply();return;}
@@ -7827,13 +7827,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Channels and rules are one line each; the picked one is edited in the pane under the lists.
   const alRow=async(tb,i)=>{await f.page.locator('#'+tb+' tr[data-dp-id]').nth(i).locator('td').first().click();await f.page.waitForFunction(([t,n])=>{const r=document.querySelectorAll('#'+t+' tr[data-dp-id]')[n];return r&&r.classList.contains('dp-selected');},[tb,i]);};
   const mail=f.page.locator('#alPane [data-al-ch]');assert.equal(await f.page.locator('#alChannels tr[data-dp-id]').count(),1);
-  assert.equal(await mail.locator('input[type=text]').nth(1).inputValue(),'smtp.office365.com','Microsoft 365 is filled in');
-  assert(/Sign in with Microsoft/.test(await mail.textContent()),'Microsoft 365 suggests its own sign-in');
-  assert(/http:\/\/localhost/.test(await mail.textContent()),'the redirect to register is shown');
-  // Gmail with an app password.
+  assert.equal(await mail.locator('select').first().inputValue(),'m365');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Microsoft');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
   await mail.locator('select').first().selectOption('gmail');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Google');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
+  await mail.locator('select').first().selectOption('other');
+  await mail.locator('select').nth(1).selectOption('gmail');
   const mail2=f.page.locator('#alPane [data-al-ch]');
-  assert.equal(await mail2.locator('select').nth(2).inputValue(),'password');
+  assert.equal(await mail2.locator('select').nth(3).inputValue(),'password');
   await mail2.locator('label:has-text("Account") input').fill('alerts@example.com');
   await mail2.locator('[data-al-secret="password"]').fill('app pass 1234');
   await mail2.locator('label:has-text("From") input').first().fill('alerts@example.com');
@@ -7895,13 +7898,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/not saved/.test(document.querySelector('#alStatus').textContent)&&!document.querySelector('#alSave').disabled);
   f.alerts.saveDelay=0;
   assert.equal(await f.page.locator('[data-al-ch]').first().locator('select').first().inputValue(),'m365','the change made during the save is kept');
-  await f.page.locator('[data-al-ch]').first().locator('label:has-text("client) ID") input').fill('11111111-2222-3333-4444-555555555555');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/Waiting for the sign-in/.test(document.querySelector('[data-al-oauth-status]').textContent));
   assert.equal(await f.page.locator('[data-al-oauth]').textContent(),'Stop the sign-in');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/stopped/.test(document.querySelector('[data-al-oauth-status]').textContent));
   // A refused save is explained beside Save.
+  await mail.locator('select').first().selectOption('other');
   await f.page.locator('[data-al-ch]').first().locator('label:has-text("From") input').first().fill('nope');
   await f.page.locator('#alSave').click();
   await f.page.waitForFunction(()=>/sender's e-mail address/.test(document.querySelector('#alStatus').textContent));

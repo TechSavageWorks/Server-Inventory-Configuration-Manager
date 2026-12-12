@@ -14352,7 +14352,17 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var g=el('div','hb-grid field-row');g.appendChild(alField('Name',alInput('text',c.name,function(v){c.name=v;if(dpPanes.al){dpPanes.al.title.textContent=v||alKindName[c.kind]||c.kind;}},{max:80,placeholder:'Ops team'})));card.appendChild(g);
     if(c.kind==='smtp'){
       var g1=el('div','hb-grid field-row');
-      g1.appendChild(alField('Mail service',alSelect([['m365','Microsoft 365'],['gmail','Gmail or Google Workspace'],['other','Another mail server']],alProviderOf(c),function(v){var p=alProviders[v];if(p){c.host=p.host;c.port=p.port;c.security=p.security;c.auth=p.auth;}else{c.host='';}alRender();})));
+      var providers=al.state.alerts.mailProviders||{}, service=c.cloudMail?(c.auth==='google'?'gmail':'m365'):'other';
+      var choices=[['other','Custom SMTP']];
+      if(providers.m365||service==='m365'){choices.push(['m365','Microsoft 365']);}
+      if(providers.gmail||service==='gmail'){choices.push(['gmail','Google Workspace or Gmail']);}
+      g1.appendChild(alField('Mail service',alSelect(choices,service,function(v){
+        c.cloudMail=v!=='other';c.auth=c.cloudMail?(v==='gmail'?'google':'microsoft'):'none';
+        c.host='';c.port=587;c.security='starttls';c.user='';c.from='';c.clientId='';c.tenant='';c.has={};c.secrets={};c.clear=['password','clientSecret','refreshToken'];alRender();
+      })));
+      if(!providers.m365||!providers.gmail){g1.appendChild(el('div','vm-note',(!providers.m365&&!providers.gmail?'Microsoft and Google':(!providers.m365?'Microsoft':'Google'))+' direct sign-in is unavailable in this build. You can use an SMTP relay.'));}
+      if(!c.cloudMail){
+      g1.appendChild(alField('SMTP preset',alSelect([['other','Custom server'],['gmail','Gmail with app password'],['m365','Microsoft 365 SMTP']],alProviderOf(c),function(v){var p=alProviders[v];c.host=p?p.host:'';c.port=587;c.security='starttls';c.auth=p?'password':'none';alRender();})));
       g1.appendChild(alField('Mail server',alInput('text',c.host,function(v){c.host=trimText(v);},{max:253,placeholder:'smtp.example.com'})));
       g1.appendChild(alField('Port',alInput('number',c.port||587,function(v){c.port=parseInt(v,10)||0;},{min:1,maxNum:65535})));
       g1.appendChild(alField('Encryption',alSelect([['starttls','STARTTLS (usually 587)'],['tls','TLS (usually 465)'],['none','None (an internal relay, usually 25)']],c.security||'starttls',function(v){c.security=v;if(v==='none'&&c.auth!=='none'){c.auth='none';}alRender();})));
@@ -14362,18 +14372,21 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(c.auth==='password'){g2.appendChild(alField('Account',alInput('text',c.user,function(v){c.user=trimText(v);},{max:256,placeholder:'alerts@example.com'})));g2.appendChild(alSecret(c,'password','Password or app password'));}
       if(c.auth==='microsoft'||c.auth==='google'){
         g2.appendChild(alField('Mailbox',alInput('text',c.user,function(v){c.user=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
-        g2.appendChild(alField('Application (client) ID',alInput('text',c.clientId,function(v){c.clientId=trimText(v);},{max:200})));
+        g2.appendChild(alField('Application (client) ID',alInput('text',c.clientId,function(v){c.clientId=trimText(v);},{max:200,id:'alClient-'+c.id,placeholder:'Required for sign-in'})));
         if(c.auth==='microsoft'){g2.appendChild(alField('Tenant',alInput('text',c.tenant||'organizations',function(v){c.tenant=trimText(v);},{max:253,placeholder:'organizations'})));}
         else{g2.appendChild(alSecret(c,'clientSecret','Client secret (desktop app)'));}
       }
       card.appendChild(g2);
-      if(c.auth==='microsoft'||c.auth==='google'){
+      }else{card.appendChild(g1);}
+      if((c.auth==='microsoft'||c.auth==='google')&&(!c.cloudMail||providers[service])){
+        if(!c.cloudMail){
         var redirect=al.state&&al.state.redirect?al.state.redirect[c.auth]:'';
         var rd=el('div','al-redirect');rd.appendChild(el('span','vm-note','Register this redirect address in the app registration ('+(c.auth==='microsoft'?'Mobile and desktop applications, with the SMTP.Send permission':'a Desktop app client')+'):'));rd.appendChild(el('code','selectable',redirect));var cp=el('button','secondary-button','Copy');cp.type='button';cp.addEventListener('click',function(){copyText(redirect,function(ok){cp.textContent=ok?'Copied':'Copy failed';});});rd.appendChild(cp);card.appendChild(rd);
+        }
         var sa=el('div','vm-move-actions al-actions');var sb=el('button','secondary-button',c.auth==='microsoft'?'Sign in with Microsoft':'Sign in with Google');sb.type='button';sb.setAttribute('data-al-oauth',c.id);sa.appendChild(sb);var ss=el('span','al-why');ss.setAttribute('data-al-oauth-status',c.id);sa.appendChild(ss);card.appendChild(sa);
       }
       var g3=el('div','hb-grid field-row');
-      g3.appendChild(alField('From',alInput('text',c.from,function(v){c.from=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
+      if(!c.cloudMail)g3.appendChild(alField('From',alInput('text',c.from,function(v){c.from=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
       g3.appendChild(alField('To (separate addresses with commas)',alInput('text',c.to.join(', '),function(v){c.to=String(v).split(/[,;]/).map(trimText).filter(function(x){return x;});},{max:2000,placeholder:'ops@example.com'}),'bk-path'));
       card.appendChild(g3);
     }else if(c.kind==='snmp'){
@@ -14484,7 +14497,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var t=e.target.closest?e.target.closest('button'):null;if(!t||!al.draft){return;}var d=al.draft;
     var kind=t.getAttribute('data-al-add');
     if(kind){var c={id:alNewId(),name:'',kind:kind,enabled:true,secrets:{},clear:[],to:[],quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true}};
-      if(kind==='smtp'){var p=alProviders.m365;c.host=p.host;c.port=p.port;c.security=p.security;c.auth=p.auth;c.tenant='organizations';}
+      if(kind==='smtp'){var available=al.state.alerts.mailProviders||{};c.cloudMail=!!(available.m365||available.gmail);c.auth=available.m365?'microsoft':(available.gmail?'google':'none');c.security='starttls';c.port=587;}
       if(kind==='snmp'){c.port=162;c.snmpVersion='v2c';c.snmpAuth='sha256';c.snmpPriv='aes';c.enterprise='1.3.6.1.4.1.32473.1';}
       c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook',snmp:'SNMP'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
       if(!d.rules.length){d.rules.push({id:alNewId(),name:'Failures, cutovers and tests',enabled:true,events:alDefaultEvents.slice(),channels:[c.id],plans:[],match:''});if(!d.enabled){d.enabled=true;}}
@@ -14503,7 +14516,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         request('POST','/api/alerts/test',{channel:test},function(err,data){delete al.testing[test];al.chMsg[test]=err?{error:true,text:err}:{text:'Test sent. Check that it arrived.'};if(data&&data.alerts){al.state.alerts=data.alerts;alRenderLive();}else{alRenderLive();alLoad();}});};
       if(al.dirty){alSave(go);}else{go();}return;}
     var oc=t.getAttribute('data-al-oauth');
-    if(oc){if(t.getAttribute('data-al-waiting')){request('POST','/api/alerts/oauth/cancel',{},function(){alLoad();});return;}
+    if(oc){if(t.getAttribute('data-al-waiting')==='1'){request('POST','/api/alerts/oauth/cancel',{},function(){alLoad();});return;}
+      var client=byId('alClient-'+oc);
+      if(client&&!trimText(client.value)){client.focus();client.setCustomValidity('Enter the Application (client) ID from your app registration to sign in.');client.reportValidity();client.setCustomValidity('');return;}
       var start=function(){request('POST','/api/alerts/oauth',{channel:oc},function(err){if(err){al.chMsg[oc]={error:true,text:err};alRenderLive();return;}delete al.chMsg[oc];alLoad();});};
       if(al.dirty){alSave(start);}else{start();}return;}
     if(t.id==='alHistoryClear'){request('POST','/api/alerts/history/clear',{},function(err,data){if(err){notice(err,true);return;}al.state.alerts=data.alerts;alRenderLive();});}

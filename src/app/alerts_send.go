@@ -358,14 +358,14 @@ func (s *alNetSender) accessToken(ctx context.Context, c alChannel, sec alSecret
 	s.mu.Lock()
 	t, ok := s.tokens[c.ID]
 	s.mu.Unlock()
-	if ok && t.Access != "" && time.Until(t.Expiry) > 2*time.Minute {
+	if ok && t.Refresh == sec.RefreshToken && t.Access != "" && time.Until(t.Expiry) > 2*time.Minute {
 		return t.Access, sec, nil
 	}
-	p, err := s.Endpoints(c.Auth, c.Tenant)
+	p, key, err := c.mailProvider(s, sec)
 	if err != nil {
 		return "", sec, err
 	}
-	t, err = alRefresh(ctx, s.HTTP, p, c.ClientID, sec.ClientSecret, sec.RefreshToken)
+	t, err = alRefresh(ctx, s.HTTP, p, c.ClientID, key, sec.RefreshToken)
 	if err != nil {
 		return "", sec, fmt.Errorf("%v. Sign in again in Alerts", err)
 	}
@@ -373,6 +373,7 @@ func (s *alNetSender) accessToken(ctx context.Context, c alChannel, sec alSecret
 		sec.RefreshToken = t.Refresh
 	}
 	s.mu.Lock()
+	t.Refresh = sec.RefreshToken
 	s.tokens[c.ID] = t
 	s.mu.Unlock()
 	return t.Access, sec, nil
@@ -394,6 +395,9 @@ func (s *alNetSender) sendMail(ctx context.Context, c alChannel, sec alSecrets, 
 			return sec, err
 		}
 		sec = updated
+		if c.CloudMail {
+			return sec, s.sendCloudMail(ctx, c, token, events)
+		}
 		if user == "" {
 			user = c.OAuthUser
 		}
