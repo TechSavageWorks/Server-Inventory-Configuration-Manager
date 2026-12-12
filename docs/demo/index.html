@@ -6328,6 +6328,69 @@ html[data-theme="dark"] .rp-here-section {
   border-color: #2f3b4f;
 }
 html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
+.rp-target-drives {
+  display: flex;
+  flex-direction: column;
+  gap: max(6px, calc(6 * var(--sp)));
+  margin-top: max(10px, calc(10 * var(--sp)));
+  padding: calc(10 * var(--sp)) calc(12 * var(--sp));
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  background: #f8f9fb;
+}
+.rp-target-drives-title {
+  margin: 0;
+  font-size: max(11.5px, calc(12 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+}
+.rp-target-drive-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: max(6px, calc(6 * var(--sp)));
+}
+.rp-target-drive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid #d7dfeb;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: max(11.5px, calc(12 * var(--fz)));
+  color: #1e293b;
+  overflow-wrap: anywhere;
+}
+.rp-target-drive-pill strong { color: #0f172a; font-weight: 650; }
+.rp-target-drive-state {
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 600;
+  color: #475569;
+}
+.rp-target-drive-pill.is-run { border-color: #9dc2f5; background: #eef5ff; }
+.rp-target-drive-pill.is-run .rp-target-drive-state { color: #1659b5; }
+.rp-target-drive-pill.is-ok { border-color: #9fd8b5; background: #eefaf3; }
+.rp-target-drive-pill.is-ok .rp-target-drive-state { color: #116b3b; }
+.rp-target-drive-pill.is-bad { border-color: #efb2b2; background: #fef1f1; }
+.rp-target-drive-pill.is-bad .rp-target-drive-state { color: #a82020; }
+html[data-theme="dark"] .rp-target-drives {
+  background: #171e2b;
+  border-color: #2f3b4f;
+}
+html[data-theme="dark"] .rp-target-drives-title { color: #e2e8f0; }
+html[data-theme="dark"] .rp-target-drive-pill {
+  background: #101622;
+  border-color: #2f3b4f;
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .rp-target-drive-pill strong { color: #f1f5f9; }
+html[data-theme="dark"] .rp-target-drive-state { color: #94a3b8; }
+html[data-theme="dark"] .rp-target-drive-pill.is-run { border-color: #365c96; background: #142238; }
+html[data-theme="dark"] .rp-target-drive-pill.is-run .rp-target-drive-state { color: #9bc5ff; }
+html[data-theme="dark"] .rp-target-drive-pill.is-ok { border-color: #276447; background: #10261c; }
+html[data-theme="dark"] .rp-target-drive-pill.is-ok .rp-target-drive-state { color: #8be0b0; }
+html[data-theme="dark"] .rp-target-drive-pill.is-bad { border-color: #7d3434; background: #2c1518; }
+html[data-theme="dark"] .rp-target-drive-pill.is-bad .rp-target-drive-state { color: #fca5a5; }
 @media (max-width: 760px) {
   .rp-role-switch,
   .rp-target-pane-grid {
@@ -6365,7 +6428,7 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.69. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.70. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8584,7 +8647,7 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.69</strong> · Collector <strong>v3.5.69</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.70</strong> · Collector <strong>v3.5.70</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9353,8 +9416,8 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.69 · Collector v3.5.69</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.69.</div></div>
+    <div class="about-versions">Interface v3.5.70 · Collector v3.5.70</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.70.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -21602,13 +21665,13 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
     request('POST',path,body,function(err,data){rpBusy=false;if(err){if(statusId){vmSetStatus(statusId,err,true);}else{notice(err,true);}}if(done){done(err,data||{});}syncRpButtons();rpRefresh();});
   }
   function rpHasFilesOnlyJob(){return rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).some(rpIsFilesOnly);});}
-  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
+  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
   // Rule 206: Jobs (one row per job, the default), Sources (one row per source server), or Targets (target services).
   var rpView=(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='targets'))?place.pick.rpView:'jobs';
-  function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}renderRpAgents();}
+  function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}if(rpView==='targets'&&rpLocalTargetEntry()&&!rpLocalVsState()){rpRefreshLocalVs();}renderRpAgents();}
   var rpFilterNames={alerts:'Jobs with open alerts',agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their RPO)',behind:'Jobs behind their RPO',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
   function rpJobBucket(j){
     var st=j.status||{};
@@ -21804,28 +21867,71 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
     var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale?'Agent not answering':rpStateText(j));
   }
+  function rpLocalVsState(){
+    if(typeof vs==='undefined'||!vs){return null;}
+    return vs.local||(!vs.target?vs.state:null);
+  }
   function rpLocalTargetEntry(){
     var loc=rpLocalInfo()||{},r=vmReceiverState()||{};
     if(!(loc.running||r.running||r.serviceRunning)){return null;}
     var name=rpHereName(),port=loc.port||r.port||44380;
     var addr=r.address||(loc.addresses&&loc.addresses[0])||name;
     if(addr&&String(addr).indexOf(':')<0&&port){addr=addr+':'+port;}
-    return {id:'_local',isLocal:true,name:name,address:addr,folder:loc.folder||r.folder||'',live:{reachable:true,info:{ok:true,computer:name,isHyperV:!!loc.hyperV,folder:loc.folder||r.folder||'',volSyncRunning:!!(vs&&vs.state&&vs.state.running),liveCutRunning:false,failoverCount:0}}};
+    var vsLoc=rpLocalVsState(),vsPlan=(vsLoc&&vsLoc.plan)||(loc&&loc.volSyncPlan)||null;
+    return {id:'_local',isLocal:true,name:name,address:addr,folder:loc.folder||r.folder||'',live:{reachable:true,info:{ok:true,computer:name,isHyperV:!!loc.hyperV,folder:loc.folder||r.folder||'',volSyncRunning:!!((vsLoc&&vsLoc.running)||(loc&&loc.volSyncRunning)),volSyncPlan:vsPlan,liveCutRunning:!!((loc&&loc.liveCutRunning)||(vsLoc&&vsLoc.cutover&&vsLoc.cutover.running)),failoverCount:0}}};
   }
-  function rpTargetJobsCount(t){
-    var n=0;
+  function rpTargetJobs(t){
+    var list=[];
     rpAgents().forEach(function(a){
       vmArr(a.live&&a.live.jobs).forEach(function(j){
         if(t&&t.isLocal){
           var rc=(j.spec&&j.spec.receiver)||{};
-          if((j.spec&&j.spec.local)||(rc.address&&rpIsLocalAddress(rc.address))){n++;}
+          if((j.spec&&j.spec.local)||(rc.address&&rpIsLocalAddress(rc.address))){list.push(j);}
         }else if(t){
           var m=rpTargetForJob(a.id,j);
-          if(m&&m.id===t.id){n++;}
+          if(m&&m.id===t.id){list.push(j);}
         }
       });
     });
-    return n;
+    return list;
+  }
+  function rpTargetJobsCount(t){return rpTargetJobs(t).length;}
+  function rpTargetStorage(t){
+    var info=t&&t.live&&t.live.info;
+    var imageFolder=trimText((info&&info.folder)||(t&&t.folder)||'');
+    var vsObj=(t&&t.isLocal)?rpLocalVsState():((typeof vs!=='undefined'&&vs&&vs.remote&&t&&t.id)?vs.remote[t.id]:null);
+    var plan=(info&&info.volSyncPlan)||(vsObj&&vsObj.plan)||null;
+    var drives=[];
+    vmArr(plan&&plan.pairs).forEach(function(p){
+      if(p&&p.system&&plan&&plan.systemMethod==='vhdx'){return;}
+      var dest=trimText(p&&p.dest);
+      if(!dest&&p&&p.system&&plan&&plan.systemMethod==='files'){dest='Moved server folder';}
+      if(!dest){return;}
+      var letter=trimText((p&&p.letter)||'').toUpperCase().replace(/:+$/,'');
+      var fails=Number(p&&p.failed)||vmArr(p&&p.failedFiles).length;
+      var stText='',tone='';
+      if(p.state==='running'){tone='is-run';stText=p.step==='final copy'?'Final copy':'Copying';}
+      else if(p.state==='failed'){tone='is-bad';stText='Failed';}
+      else if(fails>0){tone='is-bad';stText=fails+' skipped';}
+      else if(p.state==='waiting'&&p.full){tone='is-bad';stText='Drive full';}
+      else if(p.state==='waiting'){tone='is-run';stText='Queued';}
+      else if(p.finalOk){tone='is-ok';stText='Final copy';}
+      else if(p.state==='done'){tone='is-ok';stText=p.snapMissed?'Shadow pending':'In sync';}
+      drives.push({letter:letter,label:trimText((p&&p.label)||''),dest:dest,system:!!(p&&p.system),tone:tone,stateText:stText});
+    });
+    var jobs=t?rpTargetJobs(t):[];
+    var hasDiskJobs=jobs.some(function(j){return j&&j.spec&&vmArr(j.spec.disks).length>0;});
+    var driveSummary=drives.map(function(d){return (d.letter?(d.letter+': \u2192 '):'')+d.dest;}).join(', ');
+    var summary='';
+    if(drives.length){
+      summary=driveSummary+(hasDiskJobs&&imageFolder?' \u00b7 '+imageFolder+' (disk images)':'');
+    }else{
+      summary=imageFolder;
+    }
+    var tipParts=[];
+    if(drives.length){tipParts.push('Live drive destinations: '+driveSummary);}
+    if(imageFolder){tipParts.push('Virtual disk image folder: '+imageFolder);}
+    return {source:trimText((plan&&plan.source)||''),imageFolder:imageFolder,drives:drives,hasDiskJobs:hasDiskJobs,summary:summary,tip:tipParts.join('\n')};
   }
   function renderRpAgents(){
     var savedView=place.pick&&place.pick.rpView;
@@ -21838,7 +21944,7 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
         rpPaneRender();return;
       }
       var tt=el('table','vm-table rp-jobs dp-table'),tHead=el('thead'),tHr=el('tr'),tBody=el('tbody');tBody.id='rpRows';
-      ['Target','Address','Type','Status','Folder','Jobs',''].forEach(function(h){var th=el('th','',h);th.scope='col';tHr.appendChild(th);});
+      ['Target','Address','Type','Status','Destinations','Jobs',''].forEach(function(h){var th=el('th','',h);th.scope='col';tHr.appendChild(th);});
       tHead.appendChild(tHr);tt.appendChild(tHead);tt.setAttribute('data-sort-key','rp-targets');
       tList.forEach(function(t){
         var tr=el('tr','rp-target-item');tr.setAttribute('data-dp-id','target:'+t.id);tr.setAttribute('data-rp-target',t.id);
@@ -21854,7 +21960,7 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
         var stChip=el('span','rp-chip '+stCls,stTxt);
         if(!reach&&t.live&&t.live.error){stChip.title=t.live.error;}
         stCell.appendChild(stChip);stTd.appendChild(stCell);tr.appendChild(stTd);
-        tr.appendChild(el('td','',(info&&info.folder)||t.folder||''));
+        var stg=rpTargetStorage(t),destTd=el('td','',stg.summary);if(stg.tip){destTd.title=stg.tip;}tr.appendChild(destTd);
         tr.appendChild(el('td','',String(jc)));
         var actTd=el('td','rp-open-cell'),actCell=el('div','dp-cell'),fb=rpButton('Failover & prep','data-rp-target-open',t.isLocal?'_local':t.id);fb.classList.add('dp-fix');actCell.appendChild(fb);actTd.appendChild(actCell);tr.appendChild(actTd);
         tBody.appendChild(tr);
@@ -21961,19 +22067,33 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
       var ivd2=byId('ivDialog');if(ivd2&&ivd2.open&&ivd2._ivJobKey){actShow(ivd2,false);}
       rpDetail=null;rpParkDetails(d);
       var tid=want.slice(7),tObj=tid==='_local'?rpLocalTargetEntry():rpTargetById(tid);if(!tObj){return;}
-      var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj);
+      var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj),tStg=rpTargetStorage(tObj);
       var tStatus=!tReach?'Not answering':(tInfo&&tInfo.liveCutRunning?'Cutting over':(tInfo&&tInfo.volSyncRunning?'Copying drives':'Ready'));
       var tChip=el('span','mp-chip'+(tReach?' done':' warn'),tStatus);
-      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc]),function(f,lead){
+      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc,tStg]),function(f,lead){
         var fb=rpButton('Failover & prep','data-rp-target-open',tObj.isLocal?'_local':tObj.id,true);fb.setAttribute('data-dp-default','');lead.appendChild(fb);
         var tl=el('div','rp-tiles');
         tl.appendChild(rpTile('Role',tObj.isLocal?'This computer (target)':'Paired target'));
         tl.appendChild(rpTile('Type',(tInfo&&tInfo.isHyperV)?'Hyper-V host':'Windows target'));
         tl.appendChild(rpTile('Status',tStatus,tReach?'good':'warning'));
         tl.appendChild(rpTile('Address',tObj.address||''));
-        tl.appendChild(rpTile('Folder',(tInfo&&tInfo.folder)||tObj.folder||'Default'));
+        var imgTile=rpTile('Image folder',tStg.imageFolder||'Default');imgTile.title='Default receiver folder for virtual disk (.vhdx) image copies.';tl.appendChild(imgTile);
         tl.appendChild(rpTile('Jobs',String(tJc)));
         f.appendChild(tl);
+        if(tStg.drives.length){
+          var ds=el('div','rp-target-drives');
+          ds.appendChild(el('div','rp-target-drives-title','Live drive destinations'+(tStg.source?' (from '+tStg.source+')':'')));
+          var dl=el('div','rp-target-drive-list');
+          tStg.drives.forEach(function(dr){
+            var pill=el('div','rp-target-drive-pill'+(dr.tone?' '+dr.tone:''));
+            pill.appendChild(el('strong','',(dr.letter?(dr.letter+': \u2192 '):'')+dr.dest));
+            if(dr.stateText){pill.appendChild(el('span','rp-target-drive-state',dr.stateText));}
+            if(dr.label){pill.title=dr.letter+': '+dr.label;}
+            dl.appendChild(pill);
+          });
+          ds.appendChild(dl);
+          f.appendChild(ds);
+        }
         if(!tReach&&tObj.live&&tObj.live.error){var wn=el('div','rp-card-note');shortInto(wn,tObj.live.error);f.appendChild(wn);}
         var row=el('div','dp-actions');
         if(tObj.isLocal){
@@ -25058,7 +25178,7 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
   setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   // The old server's other drives (rule 195): copied as files into volumes of
   // this computer that need room only for the data they use.
-  var vs={state:null,poll:0,sign:null,remote:{},target:''};
+  var vs={state:null,local:null,poll:0,sign:null,remote:{},target:''};
   function vsCurrentTargetId(){
     if(rpEditing){return byId('rpTargetRemote').checked?rpEditorTargetId():'';}
     if(rpDetail){var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;if(t){return t.id;}}
@@ -25072,7 +25192,8 @@ html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan))){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}else{vs.local=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan)||rpView==='targets')){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function rpRefreshLocalVs(){var cur=typeof vs!=='undefined'&&vs?vs:{};if(cur._localReq){return;}cur._localReq=true;request('GET',vsUrl('',''),null,function(err,data){cur._localReq=false;if(err){return;}cur.local=data||{};if(rpState&&rpView==='targets'){renderRp();}});}
   // asDisksShown: All jobs and servers' pane shows a job's drives, so the
   // drive copies' state follows there too.
   function asDisksShown(){var x=document.querySelector('[data-as-disks]');return !!x&&!!x.offsetParent;}
