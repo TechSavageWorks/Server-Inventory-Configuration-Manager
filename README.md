@@ -116,7 +116,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 | File | What it is |
 | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
-| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1)). |
+| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
 | `update-manifest.json` | The update feed the application reads. You don't need to download it. |
 | `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
 | `Server-Inventory-Configuration-Manager-Illustrator.svg` | The editable Illustrator master of the icon. |

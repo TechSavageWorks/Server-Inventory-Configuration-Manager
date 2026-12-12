@@ -1,8 +1,16 @@
+## Replicate servers cutover workflow
+
+Cutover settings consolidates DNS and shadow copies in job creation, job details, final review and a saved checklist after cutover. Plans live in the console's existing per-agent and job DNS store with revision checks. Keep DNS preview, approval and rollback separate from saving intent. Apply shadow storage and schedules only through explicit target review. Network adapters, backup retargeting, client access and application checks remain operator tasks. Local Windows tests cover persistence and validation. Browser fixtures cover job editing, cutover review, checklist refresh and persistence, DNS approval and rollback, and shadow copy settings. No live customer cutover was performed.
+
 ## New migration - direct disk mapping
 
 For a single server replicating to boot media, Where now shows source drives and lets the operator select destination disks. The same mapping feeds navigation, Review and job creation. A new connection check clears the old choices and ignores late replies. Folder targets and local Hyper-V retain their existing workflows.
 
 The synthetic browser case "New migration: server replication" exercises duplicate and undersized targets, remapping and the saved request. Physical boot-media validation remains outstanding. Network mapping for server jobs and shared cutover settings remain separate work.
+
+## Staged Windows file moves for 3.5.69
+
+Tasks > Change restores a mapped system pair. The interval wraps beside the buttons. Live cutover checks source access before stopping services and runs the last copy again on retry. The receiving side compares the copied SYSTEM hive's persistent share records and binary permissions with the old server and checks each selected file tree. It repairs and reads back security on individual objects. Any unreadable or mismatched item stops the switch. No change to scheduled passes, emergency failover, VHDX moves or saved job format. Synthetic tests in vsgate_windows_test.go and test_workspace.cjs. Live two-server, restart and production-account validation outstanding. Do not install mid-pass.
 
 ## Release preparation for 3.5.68
 

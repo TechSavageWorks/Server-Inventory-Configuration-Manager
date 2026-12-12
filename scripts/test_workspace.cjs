@@ -540,7 +540,7 @@ async function fixture(browser,old=false){
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}repl.targets=repl.targets||[];const id='tgt-'+(repl.targets.length+1),up=data.computer.toUpperCase(),fo=data.folder||'C:\\Received',th='AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899';repl.targets.push({id,name:up,address:'198.51.100.40:44380',thumbprint:th,folder:fo,pushed:true,live:{reachable:true,info:{ok:true,computer:up,isHyperV:false,folder:fo}}});send(200,{ok:true,targetId:id,computer:up,address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:fo,thumbprint:th,code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='jobdns'){const k=(req.method==='GET'?url.searchParams.get('agent')+'|'+url.searchParams.get('job'):data.agent+'|'+data.job);const e=jobDns[k]||{agent:k.split('|')[0],job:k.split('|')[1],settings:{auto:true},status:{}};
     if(req.method==='GET'){send(200,{ok:true,entry:e});return;}
-    if(data.action==='save'){e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
+    if(data.action==='save'){if(data.plan){e.plan=data.plan;}else if(e.plan&&data.settings.enabled){e.plan.network='change';e.plan.address=data.settings.newAddress;}e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
     if(data.action==='preview'){e.status.preview={key:k,fqdn:'app01.example.com',old:'192.0.2.15',new:'10.20.0.15',changes:[{op:'add',type:'A',zone:'example.com',name:'app01',data:'10.20.0.15'},{op:'remove',type:'A',zone:'example.com',name:'app01',data:'192.0.2.15'}],notes:['No reverse zone holds 10.20.0.15, so no PTR record is added for it.'],hash:'h1'};send(200,{ok:true,entry:e});return;}
     if(data.confirm!=='APP01'){send(400,{ok:false,error:'Confirm with the job\'s name, APP01.'});return;}
     if(data.action==='approve'){e.settings.approved=data.hash;send(200,{ok:true,entry:e});return;}
@@ -554,7 +554,7 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
-   if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
+   if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:repl.logLines||['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
    if(action==='vss'){
     const tgtName=req.method==='GET'?(url.searchParams.get('target')||''):(data.target||'');
@@ -5836,7 +5836,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpRecvNote').textContent.includes('could not reach 10.10.100.11:44380'));
   await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="1"]').tagName==='SELECT');
   await f.page.locator('#rpInterval').selectOption('5');await f.page.locator('#rpLimit').fill('100');await f.page.locator('#rpBusinessLimit').fill('20');await f.page.locator('#rpBusinessStart').fill('8');await f.page.locator('#rpBusinessEnd').fill('18');
-  await f.page.locator('#rpServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#rpJobSave').click();
+  await f.page.locator('#rpServices').fill('MSSQLSERVER, W3SVC');
+  await f.page.locator('#rpcoEditor').click();
+  await f.page.locator('#rpcoNetwork').selectOption('keep');
+  assert(await f.page.locator('#rpcoDnsFields').isHidden());
+  await f.page.locator('#rpcoStorage').selectOption('skip');
+  await f.page.locator('#rpcoSave').click();
+  assert.equal(f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='save').length,0);
+  await f.page.locator('#rpJobSave').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpPane #rpDetails')&&document.querySelector('#rpEditor').classList.contains('hidden'));
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').map(c=>c.body),[{agent:'ag1',action:'save',spec:{id:'',name:'APP01',disks:[{source:'0',target:'disk-0',size:107374182400,serial:''},{source:'1',target:'disk-1',size:536870912000,serial:''}],receiver:{address:'198.51.100.9:44380',alternates:['10.10.100.11:44380'],thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',code:'K7QMZ-2RT4X-9WBNP-H3VDA'},intervalMinutes:5,rpoMinutes:15,compress:true,compressLevel:'',throttle:{limitMbps:100,businessMbps:20,businessStart:8,businessEnd:18},stopServices:['MSSQLSERVER','W3SVC'],shutdownAfterCutover:true,fullReadAtCutover:false,rescanFirst:false,allowLive:false,space:{reservePercent:10,reserveGB:20},also:[]}}]);
   assert(await f.page.locator('#rpEditor').isHidden());assert.equal(await f.page.locator('#rpRecvCode').inputValue(),'','the pairing code is cleared');
@@ -5844,7 +5851,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
   // DNS at cutover (rule 222): saved, read from the DNS server, approved by the job's name, made and put back.
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('DNS at cutover'));
-  await viaTask(f,'#jdOpen');await f.page.waitForFunction(()=>document.querySelector('#jdDialog').open);
+  await viaTask(f,'#rpcoTask');
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoSave').disabled);
+  assert.equal(await f.page.locator('#rpcoNetwork').inputValue(),'keep');
+  assert.equal(await f.page.locator('#rpcoStorage').inputValue(),'skip');
+  assert(!(await f.page.locator('#rpcoStatus').textContent()).includes('destination has changed'));
+  await f.page.locator('#rpcoDialog').screenshot({path:out+'/cutover-settings.png'});
+  await f.page.locator('#jdOpen').click();await f.page.waitForFunction(()=>document.querySelector('#jdDialog').open);
   await f.page.waitForFunction(()=>document.querySelector('#jdHost').value==='app01');
   assert(await f.page.locator('#jdServer').isDisabled(),'the fields wait for DNS changes to be turned on');
   await f.page.locator('#jdEnabled').check();await f.page.locator('#jdServer').fill('dc01.example.com');await f.page.locator('#jdZone').fill('example.com');await f.page.locator('#jdNew').fill('10.20.0.15 255.255.255.0');
@@ -5855,9 +5868,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#jdApply').click();await f.page.waitForFunction(()=>!document.querySelector('#jdUndo').disabled);
   await f.page.locator('#jdUndo').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Old records put back'));
   assert.deepEqual(await inlineActionForms(f.page),[],'DNS options open in their own window');
-  await f.page.locator('#jdClose').click();
+  await f.page.locator('#jdClose').click();await f.page.locator('#rpcoClose').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Moves app01'));
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options open in their own window');
+  await f.page.waitForFunction(()=>document.querySelector('#rpcoReviewRows').textContent.includes('Final synchronization'));
+  assert((await f.page.locator('#rpcoReviewRows').textContent()).includes('Configure 10.20.0.15'));
+  await f.page.locator('#rpCutForm').screenshot({path:out+'/cutover-review.png'});
   assert(await f.page.locator('#rpCutover').isDisabled(),'cutover needs the typed name');
   assert(await f.page.locator('#rpFinishByHand').isDisabled(),'finishing by hand needs the typed name');
   await f.page.locator('#rpCutoverTyped').fill('app01');assert(await f.page.locator('#rpCutover').isEnabled());assert(await f.page.locator('#rpFinishByHand').isEnabled());
@@ -5895,6 +5911,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.setViewportSize({width:1440,height:1000});await f.page.evaluate(()=>document.activeElement.blur());await f.page.locator('.rp-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/replication-1440x1000.png'});await f.page.locator('.rp-body').evaluate(e=>{const h=document.querySelector('#rpAgents');e.scrollTop=h.offsetTop-e.offsetTop-8;});await f.page.screenshot({path:out+'/replication-jobs-1440x1000.png'});
   await viaTask(f,'#rpCutOpen');await f.page.locator('#rpCutoverTyped').fill('app01');await f.page.locator('#rpCutover').click();await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Cutting over')&&!document.querySelector('#rpCutForm').open);
   assert.deepEqual(f.replCalls.filter(c=>c.action==='job'&&c.body.action==='cutover').map(c=>c.body),[{agent:'ag1',id:'a1b2c3d4e5f60718',action:'cutover',typed:'app01'}]);
+  f.repl.agents[0].live.jobs[0].status.state='cut-over'; f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&document.querySelector('[data-rpco-check="network"]'),null,{timeout:15000});
+  await f.page.locator('[data-rpco-check="network"]').check();
+  await f.page.locator('#rpcoVerify').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoVerify').disabled);
+  assert(await f.page.locator('[data-rpco-check="network"]').isChecked());
+  await f.page.locator('#rpcoSave').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
+  await viaTask(f,'#rpcoTask');
+  await f.page.waitForFunction(()=>document.querySelector('[data-rpco-check="network"]')?.checked);
+  await f.page.locator('#rpcoClose').click();
   assert(f.replCalls.every(c=>c.token==='workspace-test'));assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: Pair again fills driveAccount, posts remember, and uses heldAccount without opening the window',async()=>{const f=await fixture(browser);try{
@@ -5954,6 +5981,42 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpPairDialog').evaluate(d=>!!d.open),false,'rememberedAccounts updates directly without opening the dialog');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'oldsrv.example.com',user:'',password:'',remember:false,held:true,port:44390});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Replicate servers: Change restores the staged system drive and keeps the copy interval visible',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',os:'Windows',live:{reachable:true,computer:'LAB',platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,jobs:1,healthy:1}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'LAB',agent:'ag1',job:'files',every:15,systemSet:true,systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',lastPass:now},
+   {letter:'D',dest:'D:\\',state:'running'}]};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"] td:first-child').click();
+  const open=async()=>{await viaTask(f,'#rpEdit');await f.page.waitForSelector('[data-rp-how="0"]');};
+  await open();
+  const disk=f.page.locator('#rpJobDisks [data-rp-disk="0"]'),interval=f.page.locator('#vsEvery');
+  await f.page.waitForFunction(()=>document.querySelector('#vsEvery').value==='15');
+  assert(await disk.isChecked(),'system drive copied as files is selected');
+  assert(await f.page.locator('#rpJobDisks [data-rp-disk="1"]').isChecked());
+  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'sysfiles');
+  for(const width of [1440,1024,800]){
+   await f.page.setViewportSize({width,height:800});
+   await interval.scrollIntoViewIfNeeded();
+   assert(await interval.evaluate(s=>{
+    const label=s.parentElement,r=document.createRange();r.selectNodeContents(label.firstChild);
+    const b=s.getBoundingClientRect(),row=label.parentElement.getBoundingClientRect(),editor=document.querySelector('#rpEditor').getBoundingClientRect();
+    return r.getClientRects().length===1&&b.width>=90&&b.right<=Math.min(row.right,editor.right,innerWidth)+1;
+   }),'Copy again every fits at '+width);
+  }
+  await disk.uncheck();
+  await f.page.locator('#rpDisksRefresh').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDisksRefresh').disabled);
+  assert(!(await disk.isChecked()),'preserve an explicit edit');
+  await f.page.locator('#rpJobCancel').click();
+  await open();assert(await disk.isChecked(),'Cancel discards the edit');
+  await f.page.locator('#rpJobCancel').click();
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Replicate servers: FilesOnly job tracks drive copies instead of falsely showing Ready to cut over or Test failover',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();
@@ -9257,7 +9320,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
   const filesTasks=await labels('#rpPane');
-  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','DNS at cutover…','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Cutover settings…','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
   for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
   // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
   await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
@@ -10074,6 +10137,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes .vss-vol[data-vss-vol="D"]'));
   await f.page.locator('#rpVssTarget').fill('local');
   await f.page.locator('#rpVssCheckTarget').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpVssCheckTarget').disabled);
   await f.page.waitForFunction(()=>document.querySelector('#rpVssVolumes [data-vss-vol="D"] .vss-badge')?.textContent==='Needs attention');
   const dlgText=await f.page.locator('#rpVssDialog').textContent();
   for(const want of ['ShadowCopyVolume{11111111-2222-3333-4444-555555555555}','Re-point backup jobs on D:','Data Deduplication on D:']){
@@ -10115,12 +10179,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-tag'))>=4.5,'dark mode Drive Inspector VSS tag contrast');
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
-  await viaTask(f,'#rpVssOpen');
+  await viaTask(f,'#rpcoTask');
+  await f.page.waitForFunction(()=>document.querySelector('#rpcoDriveRows .rpco-drive'));
+  await f.page.locator('#rpcoStorage').selectOption('custom');
+  await f.page.locator('#rpcoDialog').screenshot({path:out+'/volume-settings.png'});
+  await f.page.locator('#rpcoSave').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
+  await viaTask(f,'#rpcoTask');
+  await f.page.locator('#rpVssOpen').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   assert((await contrastOf('#rpVssSummary'))>=4.5,'dark mode dialog summary contrast');
   assert((await contrastOf('#rpVssVolumes [data-vss-vol="D"] .vss-badge'))>=4.5,'dark mode dialog badge contrast');
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  await f.page.locator('#rpcoClose').click();
   await f.page.locator('#statusTheme').click();
   await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
 
