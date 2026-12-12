@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 15
+## Resume checkpoint 13 lab preparation after checkpoint 15
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -23,6 +23,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) | Checkpoint 13. Paired process transport, lab validation pending. Parent 3f9f331822ae52351cf9be472579130286d80dab. |
 | [d0f56215c4d8226d190c781d906956985d666bba](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0f56215c4d8226d190c781d906956985d666bba) | Checkpoint 14. Synthetic pacing and backlog measurement. Parent 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. |
 | [96367ea3195684827723c3f05762d0ebf4be3dfc](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/96367ea3195684827723c3f05762d0ebf4be3dfc) | Checkpoint 15. Read-only synthetic recovery checks. Parent 0c437e77f351159df60d31d3233306718e43a97c. |
+| [42b84259b99cdaea783c16c666d539d0d2a40669](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/42b84259b99cdaea783c16c666d539d0d2a40669) | Checkpoint 13 follow-up after checkpoint 15. Isolated two-guest harness. Parent 80dd9b6ab081c8fb84179f6a6445a26b177fd15b. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -285,7 +286,7 @@ A temporary four-byte image represents a two-step transfer between two balances.
 #### Remaining qualification gates
 
 1. Connect a local management session to SERVER2025 or Desktop and confirm the actual host. Inventory guest roles and the memory, storage, private switch and Windows media available for a disposable pair. Preserve BUILDVM01, BUILDVM02, existing runners and existing application jobs. No Hyper-V guest was created or changed from the cloud workspace.
-2. Exercise the authenticated transfer between the two guests on a private network. The current automated process test deliberately binds to loopback. Build the dedicated two-guest test configuration separately. Check interruption in both directions, independent host restart, cursor recovery, exact image equality and refusal of mismatched proofs. Repeat allocation and rollover with a constrained disposable NTFS volume and controlled shutdown.
+2. Exercise the authenticated transfer between the two guests on a private network. The current automated process test deliberately binds to loopback. Use the dedicated two-guest check below. Check interruption in both directions, independent host restart, cursor recovery, exact image equality and refusal of mismatched proofs. Repeat allocation and rollover with a constrained disposable NTFS volume and controlled shutdown.
 3. Measure sustained ingress, transfer and replay, physical byte counts, oldest outstanding change and recovery lag during throttling, disconnection and resumption. Keep synthetic CPU and local timing results separate from observed Windows throughput.
 4. Validate a real writer freeze and snapshot boundary with independent workload evidence, recovery, an operator-authorized rehearsal and rollback on disposable data. Never equate a Pause or a matching sequence with a quiesced application. Do not enter production integration, release signing, publication or follow-up documentation until the gates pass.
 
@@ -293,9 +294,61 @@ Go 1.20.14 on Linux amd64 passed 74 package tests at 90.1% statement coverage, t
 
 Only the isolated parts of checkpoints 13 through 15 have been exercised here. A two-process loopback test, local rate measurements and a synthetic invariant do not qualify a two-machine deployment, VSS recovery, application cutover or production release.
 
+At 80dd9b6ab081c8fb84179f6a6445a26b177fd15b, [Windows Go 1.20.14](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398919/job/150822598301) passed 76 isolated package tests with no skips, including both native file notification cases. The 128-change pacing test confirmed 524,800 logical bytes and drained the backlog in 4.792 seconds on the Windows runner. This measures temporary-file replay only. [Cross-agent handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398927) passed.
+
+A separate temporary Linux race-test overlay exercised 64 consecutive generations with 16 overlapping 4 KiB writes each. Every generation lost one reply, reloaded the source and target, checked the paused image against the writer, then interrupted the input journal allocation with ENOSPC and reopened. All 1,024 changes matched through cursor 4,124. Attempted payload was 4,460,800 bytes and confirmed payload was 4,198,400 bytes. The largest post-switch sample was 388,549 logical bytes against a 461,761-byte budget. The overlay alone used -vet=off because Go 1.20 vet cannot open overlay-only test paths. Normal vet passed on all committed sources.
+
+### Checkpoint 13 lab preparation after checkpoint 15
+
+A separate test build can now run the fixed workload on two disposable Windows guests. The target uses an ephemeral certificate, the existing pairing check and a single test route. The sender exits after validating receipt 16 and before saving it. The target reopens the journal, checks the first 16 changes and drops the next duplicate reply. The restarted source must drain all 64 changes, and the reopened target must match the independent image and chain through cursor 564.
+
+Local Go 1.20.14 on Linux amd64 passed 74 replication tests at 90.1% statement coverage, seven paired tests and four existing Pause and rollback tests under the race detector with no skips. The four lab tests also passed ten consecutive race runs. Linux and Windows vet passed for both test configurations. Production dependencies exclude the engine on both platforms. Layout, release notes, renderer, baseline, five layout tests, five sharding tests, formatting and whitespace checks passed. The package and both Windows amd64 application test binaries cross-compiled. Symbol checks found the two-guest entry only in the tagged binary. The tagged Linux build passed the loopback rehearsal, skipped the guest entry without settings and refused five invalid launches. Exact head and CI status are tracked in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). The shared workload passed on loopback. The tagged two-guest run, its PowerShell invocation and independent VM reboots remain unverified. No host, VM, runner, service, firewall rule, replication job or Pause behavior was changed for the lab. There is no production activation or release.
+
+For the portable rehearsal with no external listener, run the following command from the repository root. It covers invalid input, the single-route and source-address restrictions, cancellation and the full interrupted sender workload.
+
+    go test -buildvcs=false -race -count=10 -v -run '^TestContinuousReplicationPairedLab' ./src/app
+
+### Running the isolated two-guest check
+
+Use a local management session on the approved Hyper-V host. Verify its identity and inventory the VM roles, available memory and storage, switch and media before selecting guests. For example, these are read-only host checks.
+
+    hostname
+    Hyper-V\Get-VM | Select-Object Name, State, MemoryAssigned, ProcessorCount
+    Hyper-V\Get-VMSwitch | Select-Object Name, SwitchType
+    Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory, TotalVisibleMemorySize
+    Get-Volume | Select-Object DriveLetter, FileSystem, SizeRemaining
+
+Use two approved disposable Windows guests with distinct private IPv4 addresses on a private test network. Do not repurpose runners, production VMs, application jobs or production data. TCP 49591 must be available only from the selected source to the selected target for the test. The fixture makes no firewall, network, service or host changes. It uses new temporary directories on both guests and has a five-minute run deadline. Use the same reviewed Windows test binary in both guests and verify its SHA-256 after transfer. Build from this branch with Go 1.20.14 in a trusted development environment. No signed distribution or release artifact is produced.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\replication-lab.test.exe ./src/app
+    Get-FileHash ..\replication-lab.test.exe -Algorithm SHA256
+
+Use a fresh random 20-character lab pairing code from the base32 alphabet A-Z and 2-7. Never use a production code. Keep it off command lines, logs, disk, chat and issue threads. At each guest console, from the directory containing the test executable, set the same two guest addresses and enter that one-time code at the masked prompt. Use Windows PowerShell 5.1 or later.
+
+    $src = Read-Host 'Source guest IPv4'
+    $dst = Read-Host 'Target guest IPv4'
+    $labCode = Read-Host 'One-time test pairing code' -AsSecureString
+
+On the target guest only, start the receiver. It binds the given target address and accepts the synthetic stream path only from the given source address. The printed fingerprint is public.
+
+    try {
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe -test.v -test.run '^TestContinuousReplicationGuestLab$' -lab-role target -lab-source $src -lab-target $dst
+        if ($LASTEXITCODE -ne 0) { throw 'Target check failed' }
+    } finally { $labCode.Dispose() }
+
+On the source guest only, copy the exact public fingerprint from the target console. The sender pins that certificate. Each child process receives pairing details through its input pipe.
+
+    $pin = Read-Host 'Target SHA-256 fingerprint'
+    try {
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe -test.v -test.run '^TestContinuousReplicationGuestLab$' -lab-role source -lab-source $src -lab-target $dst -lab-pin $pin
+        if ($LASTEXITCODE -ne 0) { throw 'Source check failed' }
+    } finally { $labCode.Dispose() }
+
+Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c179fbb8840cf6d2a1db23200ae3decda9991e24f9cc on both consoles. Record both results, exact source and test binary hashes, OS builds and elapsed times. A mismatch, timeout, missing output or skipped test leaves this gate open. Start a new run with a new code, certificate and epoch after any failure. The target reopens its journal, while the listener and its certificate remain in memory. This check does not simulate a target VM reboot.
+
 ## Limits and next work
 
-1. Resume with access to two disposable Windows guests. Complete cross-host delivery and impairment testing, sustained backlog and application-consistency qualification before considering checkpoint 16. Keep all existing methods and Pause unchanged. No release or production activation is authorized by these results.
+1. Confirm two disposable guests in a local Hyper-V management session. Run the [two-guest check](#running-the-isolated-two-guest-check) and record both results. Continue the network interruption, guest restart, constrained NTFS, sustained lag and independent application recovery checks before checkpoint 16.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
