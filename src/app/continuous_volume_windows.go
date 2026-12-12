@@ -126,8 +126,14 @@ func (s *crVolumeSource) snapshot(ctx context.Context, since *continuousrepl.Bou
 	if err != nil {
 		return nil, fmt.Errorf("reading the change journal: %w", err)
 	}
-	if after.Journal != before.Journal || end < before.Next || end > after.Next {
-		return nil, fmt.Errorf("%w: the change journal changed while the shadow copy was taken", continuousrepl.ErrContinuity)
+	// A lower end only makes the next round list more again; a higher one
+	// would claim changes the shadow copy does not hold.
+	if after.Journal != before.Journal || end < before.Lowest || end > after.Next {
+		return nil, fmt.Errorf("%w: the change journal changed while the shadow copy was taken (journal %x then %x, shadow end %d, live %d to %d, oldest %d)",
+			continuousrepl.ErrContinuity, before.Journal, after.Journal, end, before.Next, after.Next, before.Lowest)
+	}
+	if end < before.Next {
+		s.log(fmt.Sprintf("%s: the shadow copy's journal ends at %d, before the live %d; the next round lists from there.", s.volume, end, before.Next))
 	}
 	c.boundary = continuousrepl.Boundary{Volume: s.volume, Journal: after.Journal, Next: end}
 	var base *crRoundBase
