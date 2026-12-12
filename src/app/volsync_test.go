@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -898,5 +899,92 @@ func TestVolSyncApplyAgentVolumesAndShadowStoragePreservation(t *testing.T) {
 	finalized := vsFinalizeReadPlan(plan, merged, nil)
 	if finalized.Pairs[1].ShadowStorageBytes != 300<<30 {
 		t.Fatalf("vsFinalizeReadPlan did not take fresher ShadowStorageBytes: %+v", finalized.Pairs[1])
+	}
+}
+
+func TestVolSyncServiceModeRefusesSystemWithoutCredentialsAndFindsRememberedAccount(t *testing.T) {
+	emptyUserPlan := &vsPlan{Source: "PCRODBROCNEW", Agent: "ag1"}
+	explicitUserPlan := &vsPlan{Source: "PCRODBROCNEW", Agent: "ag1", User: `CORP\svc_mig`}
+
+	if vsServiceCanRunPlan(true, nil, "") {
+		t.Fatal("nil plan cannot run")
+	}
+	if vsServiceCanRunPlan(true, emptyUserPlan, "") {
+		t.Fatal("serviceMode must refuse running as LocalSystem without credentials")
+	}
+	if vsServiceCanRunPlan(true, emptyUserPlan, "secret") {
+		t.Fatal("serviceMode must refuse plan with empty User")
+	}
+	if vsServiceCanRunPlan(true, explicitUserPlan, "") {
+		t.Fatal("serviceMode must refuse plan with empty password")
+	}
+	if !vsServiceCanRunPlan(true, explicitUserPlan, "secret") {
+		t.Fatal("serviceMode should allow plan with explicit User and password")
+	}
+	if !vsServiceCanRunPlan(false, emptyUserPlan, "") {
+		t.Fatal("interactive GUI mode should allow empty User to use current sign-in")
+	}
+	if vsServiceCanRunPlan(false, explicitUserPlan, "") {
+		t.Fatal("interactive GUI mode must wait for password when explicit User has no password")
+	}
+
+	identitySeal := func(b []byte) ([]byte, error) { return append([]byte(nil), b...), nil }
+	store := newVCRemember(filepath.Join(t.TempDir(), "vcenter-signins.json"), identitySeal, identitySeal)
+	if _, _, ok := vsFindRememberedAccountForSource(store, "PCRODBROCNEW"); ok {
+		t.Fatal("disabled store must not return accounts")
+	}
+	if err := store.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := store.Remember("repl:pcrodbrocnew.corp.local", `localuser`, "pw-repl-local", "", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Remember("repl:PCRODBROCNEW", `CORP\agent_push`, "pw-repl-dom", "", now); err != nil {
+		t.Fatal(err)
+	}
+	u, pw, ok := vsFindRememberedAccountForSource(store, "PCRODBROCNEW")
+	if !ok || u != `CORP\agent_push` || pw != "pw-repl-dom" {
+		t.Fatalf("expected domain repl account fallback, got (%q, %q, %v)", u, pw, ok)
+	}
+	if err := store.Remember("volsync:PCRODBROCNEW", "localadmin", "pw-vs-local", "", now); err != nil {
+		t.Fatal(err)
+	}
+	u, pw, ok = vsFindRememberedAccountForSource(store, "pcrodbrocnew.corp.local")
+	if !ok || u != "localadmin" || pw != "pw-vs-local" {
+		t.Fatalf("expected volsync entry before repl when present, got (%q, %q, %v)", u, pw, ok)
+	}
+	if err := store.Remember("volsync:PCRODBROCNEW.corp.local", "svc@corp.local", "pw-vs-dom", "", now); err != nil {
+		t.Fatal(err)
+	}
+	u, pw, ok = vsFindRememberedAccountForSource(store, "PCRODBROCNEW")
+	if !ok || u != "svc@corp.local" || pw != "pw-vs-dom" {
+		t.Fatalf("expected domain-qualified volsync account to win, got (%q, %q, %v)", u, pw, ok)
+	}
+}
+
+func TestVolSyncRootShareAccessDeniedSkipsShadowFallback(t *testing.T) {
+	rootDeniedLog := strings.Join([]string{
+		`2026/12/11 13:32:00 ERROR 5 (0x00000005) Accessing Source Directory \\PCRODBROCNEW\C$\`,
+		`Access is denied.`,
+		``,
+		`               Total    Copied   Skipped  Mismatch    FAILED    Extras`,
+		`    Dirs :         1         0         0         0         1         0`,
+		`   Files :         0         0         0         0         0         0`,
+		`   Bytes :         0         0         0         0         0         0`,
+	}, "\r\n")
+	sum := vsParseSummary(rootDeniedLog)
+	details := vsFailedFileDetails(rootDeniedLog, 100)
+	if !vsIsRootShareAccessDenied(details, `\\PCRODBROCNEW\C$\`, sum) {
+		t.Fatalf("expected root share ERROR 5 detection (details=%+v sum=%+v)", details, sum)
+	}
+	nonZeroSum := sum
+	nonZeroSum.Files[0] = 5
+	if vsIsRootShareAccessDenied(details, `\\PCRODBROCNEW\C$\`, nonZeroSum) {
+		t.Fatal("must return false once files were scanned")
+	}
+	subfileDetails := []vsFailedFile{{Path: `\\PCRODBROCNEW\C$\Windows\System32\secret.dat`, Code: "5"}}
+	if vsIsRootShareAccessDenied(subfileDetails, `\\PCRODBROCNEW\C$\`, sum) {
+		t.Fatal("per-file ERROR 5 inside share must not be classified as root share denial")
 	}
 }

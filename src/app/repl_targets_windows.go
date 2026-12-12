@@ -1,0 +1,349 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func (a *application) replTargetsLocked() *replTargetConsole {
+	if a.repl.targets == nil && a.repl.targetsLoadErr == "" {
+		seal := replSeal
+		if a.serviceMode {
+			seal = vmSealMachine
+		}
+		tc, err := newReplTargetConsole(filepath.Join(a.update.appDataRoot, "Replication", "targets.json"), seal, replUnseal)
+		if err != nil {
+			a.repl.targetsLoadErr = err.Error()
+			return nil
+		}
+		a.repl.targets = tc
+	}
+	return a.repl.targets
+}
+
+func (a *application) replTargets() *replTargetConsole {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.replTargetsLocked()
+}
+
+func (a *application) sourceLinkForAgent(agentID string) (targetSourceLink, bool) {
+	console := a.replConsole()
+	if console == nil || strings.TrimSpace(agentID) == "" {
+		return targetSourceLink{}, false
+	}
+	rec, ok := console.Record(strings.TrimSpace(agentID))
+	if !ok || rec.key == "" {
+		return targetSourceLink{}, false
+	}
+	return targetSourceLink{
+		ID:         rec.ID,
+		Name:       rec.Name,
+		Address:    rec.Address,
+		Thumbprint: rec.Thumbprint,
+		Key:        rec.key,
+	}, true
+}
+
+func (a *application) sourceLinkForSourceHost(host string) (targetSourceLink, bool) {
+	console := a.replConsole()
+	host = strings.TrimSpace(host)
+	if console == nil || host == "" {
+		return targetSourceLink{}, false
+	}
+	rows, _ := console.Rows()
+	for _, row := range rows {
+		if targetHostMatches(row.Name, host) || targetHostMatches(row.Address, host) || targetHostMatches(row.Live.Computer, host) {
+			return a.sourceLinkForAgent(row.ID)
+		}
+	}
+	return targetSourceLink{}, false
+}
+
+func (a *application) handleReplTargets(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	a.mu.Lock()
+	targets, loadErr := a.replTargetsLocked(), a.repl.targetsLoadErr
+	a.mu.Unlock()
+	if targets == nil {
+		if loadErr == "" {
+			loadErr = "The target list could not be opened."
+		}
+		writeJSON(response, http.StatusInternalServerError, map[string]any{"ok": false, "error": loadErr})
+		return
+	}
+	switch request.Method {
+	case http.MethodGet:
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "targets": targets.List()})
+	case http.MethodPost:
+		var input struct {
+			Action     string `json:"action"`
+			ID         string `json:"id"`
+			Address    string `json:"address"`
+			Thumbprint string `json:"thumbprint"`
+			Code       string `json:"code"`
+			Name       string `json:"name"`
+		}
+		if !decodeVMwareRequest(response, request, &input) {
+			return
+		}
+		defer func() { input.Code = "" }()
+		switch input.Action {
+		case "add":
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			rec, err := targets.Add(ctx, input.Address, input.Thumbprint, input.Code, input.Name, false)
+			if err != nil {
+				writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "id": rec.ID, "targets": targets.List()})
+		case "remove":
+			if err := targets.Remove(strings.TrimSpace(input.ID)); err != nil {
+				writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "targets": targets.List()})
+		case "refresh":
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if id := strings.TrimSpace(input.ID); id != "" {
+				targets.RefreshOne(ctx, id)
+			} else {
+				targets.Refresh(ctx)
+			}
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "targets": targets.List()})
+		default:
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "Unknown target action."})
+		}
+	default:
+		writeJSON(response, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET or POST is required."})
+	}
+}
+
+func (a *application) targetClientForRequest(targetID string) (replTargetAPI, bool, error) {
+	if a == nil || a.serviceMode {
+		return nil, false, nil
+	}
+	targetID = strings.TrimSpace(targetID)
+	if targetID != "" {
+		targets := a.replTargets()
+		if targets == nil {
+			return nil, true, errors.New("the paired target list could not be opened")
+		}
+		client, err := targets.Client(targetID)
+		return client, true, err
+	}
+	if loc, ok := a.localTargetServiceClient(); ok {
+		return loc, true, nil
+	}
+	return nil, false, nil
+}
+
+func (a *application) proxyToTarget(response http.ResponseWriter, request *http.Request, subPath string) bool {
+	targetID := strings.TrimSpace(request.URL.Query().Get("target"))
+	client, useRemote, err := a.targetClientForRequest(targetID)
+	if !useRemote {
+		return false
+	}
+	if err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return true
+	}
+	var body []byte
+	timeout := 30 * time.Second
+	if request.Method == http.MethodPost {
+		timeout = 10 * time.Minute
+		var rErr error
+		body, rErr = io.ReadAll(io.LimitReader(request.Body, 2<<20+1))
+		if rErr != nil || len(body) > 2<<20 {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The request could not be read or was too large."})
+			return true
+		}
+		if subPath == "volsync" && len(bytes.TrimSpace(body)) > 0 {
+			var fields map[string]any
+			if json.Unmarshal(body, &fields) == nil && fields != nil {
+				modified := false
+				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
+					if link, ok := a.sourceLinkForAgent(agentVal); ok {
+						fields["sourceLink"] = link
+						modified = true
+					}
+				} else if sourceVal, ok := fields["source"].(string); ok && strings.TrimSpace(sourceVal) != "" {
+					if link, ok := a.sourceLinkForSourceHost(sourceVal); ok {
+						fields["sourceLink"] = link
+						modified = true
+					}
+				}
+				var remotePlan *vsPlan
+				pwField, _ := fields["password"].(string)
+				needPlan := fields["sourceLink"] == nil || (targetID == "" && pwField == "")
+				if needPlan {
+					infoCtx, infoCancel := context.WithTimeout(context.Background(), 3*time.Second)
+					info, infoErr := client.Info(infoCtx)
+					infoCancel()
+					if infoErr == nil {
+						remotePlan = info.VolSyncPlan
+					}
+					if remotePlan == nil && targetID == "" {
+						remotePlan = a.vsPlanCopy()
+					}
+				}
+				if fields["sourceLink"] == nil && remotePlan != nil {
+					if remotePlan.Agent != "" {
+						if link, ok := a.sourceLinkForAgent(remotePlan.Agent); ok {
+							fields["sourceLink"] = link
+							modified = true
+						}
+					}
+					if fields["sourceLink"] == nil && remotePlan.Source != "" {
+						if link, ok := a.sourceLinkForSourceHost(remotePlan.Source); ok {
+							fields["sourceLink"] = link
+							modified = true
+						}
+					}
+				}
+				if pwField != "" {
+					if store := a.vcRememberStore(); store != nil && store.Enabled() {
+						fields["remember"] = true
+						modified = true
+					}
+				} else if targetID == "" && remotePlan != nil && strings.TrimSpace(remotePlan.Source) != "" {
+					var healUser, healPW string
+					a.volsync.mu.Lock()
+					guiPlan := a.vsLoadLocked()
+					if strings.TrimSpace(remotePlan.User) != "" && guiPlan != nil && ffSameServer(guiPlan.Source, remotePlan.Source) && strings.EqualFold(strings.TrimSpace(guiPlan.User), strings.TrimSpace(remotePlan.User)) && a.volsync.password != "" {
+						healUser, healPW = strings.TrimSpace(remotePlan.User), a.volsync.password
+					}
+					a.volsync.mu.Unlock()
+					if healPW == "" {
+						store := a.vcRememberStore()
+						if strings.TrimSpace(remotePlan.User) != "" {
+							if foundPW, ok := vsFindRememberedPassword(store, remotePlan.Source, remotePlan.User); ok {
+								healUser, healPW = strings.TrimSpace(remotePlan.User), foundPW
+							}
+						} else if foundUser, foundPW, ok := vsFindRememberedAccountForSource(store, remotePlan.Source); ok {
+							healUser, healPW = foundUser, foundPW
+						}
+					}
+					if healUser != "" && healPW != "" {
+						if curUser, _ := fields["user"].(string); strings.TrimSpace(curUser) == "" {
+							fields["user"] = healUser
+						}
+						fields["password"] = healPW
+						fields["remember"] = true
+						modified = true
+					}
+					healPW = ""
+				}
+				if modified {
+					if patched, mErr := json.Marshal(fields); mErr == nil {
+						body = patched
+					}
+				}
+			}
+		}
+	}
+	q := request.URL.Query()
+	q.Del("target")
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
+	if pErr != nil {
+		writeJSON(response, http.StatusBadGateway, map[string]any{"ok": false, "error": "The target service did not answer: " + pErr.Error()})
+		return true
+	}
+	if request.Method == http.MethodPost && status >= 200 && status < 300 && targetID != "" {
+		if targets := a.replTargets(); targets != nil {
+			go targets.RefreshOne(context.Background(), targetID)
+		}
+	}
+	if ct == "" {
+		ct = "application/json; charset=utf-8"
+	}
+	response.Header().Set("Content-Type", ct)
+	response.Header().Set("Cache-Control", "no-store")
+	response.WriteHeader(status)
+	_, _ = response.Write(respBody)
+	return true
+}
+
+func volSyncPlanMatchesJob(plan *vsPlan, agentID, jobID string) bool {
+	return plan != nil && plan.Job != "" && plan.Job == jobID && (plan.Agent == "" || plan.Agent == agentID)
+}
+
+func (a *application) watchRemoteLiveCutDNS(targetID, agentID, jobID string) {
+	targets := a.replTargets()
+	if targets == nil || targetID == "" {
+		return
+	}
+	deadline := time.Now().Add(30 * time.Minute)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		closing := a.closing
+		a.mu.Unlock()
+		if closing {
+			return
+		}
+		client, err := targets.Client(targetID)
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		info, err := client.Info(ctx)
+		cancel()
+		if err == nil && !info.LiveCutRunning {
+			if info.LiveCut != nil && info.LiveCut.Done && info.LiveCut.Error == "" && info.LiveCut.Job == jobID {
+				summary, dnsErr := a.jdAtCutover(agentID, jobID, "")
+				if dnsErr != "" {
+					a.vmwareLog("Remote live cutover DNS step for job %s: %s", jobID, dnsErr)
+				} else if summary != "" {
+					a.vmwareLog("Remote live cutover DNS step for job %s: %s", jobID, summary)
+				}
+			}
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+}
+
+func (a *application) watchTargetClientLiveCutDNS(client replTargetAPI, agentID, jobID string) {
+	if client == nil {
+		return
+	}
+	deadline := time.Now().Add(30 * time.Minute)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		closing := a.closing
+		a.mu.Unlock()
+		if closing {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		info, err := client.Info(ctx)
+		cancel()
+		if err == nil && !info.LiveCutRunning {
+			if info.LiveCut != nil && info.LiveCut.Done && info.LiveCut.Error == "" && info.LiveCut.Job == jobID {
+				summary, dnsErr := a.jdAtCutover(agentID, jobID, "")
+				if dnsErr != "" {
+					a.vmwareLog("Live cutover DNS step for job %s: %s", jobID, dnsErr)
+				} else if summary != "" {
+					a.vmwareLog("Live cutover DNS step for job %s: %s", jobID, summary)
+				}
+			}
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+}

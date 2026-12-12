@@ -69,6 +69,9 @@ type replRuntime struct {
 	update replAgentUpdateState
 	// monitor is failover monitoring of the jobs (repl_monitor.go).
 	monitor *rmStore
+	// targets holds paired target services (repl_targets_windows.go).
+	targets        *replTargetConsole
+	targetsLoadErr string
 }
 
 type replPushResult struct {
@@ -110,7 +113,11 @@ func replUnseal(sealed []byte) ([]byte, error) {
 // replConsoleLocked opens the console's records the first time. Caller holds a.mu.
 func (a *application) replConsoleLocked() *replConsole {
 	if a.repl.console == nil && a.repl.loadErr == "" {
-		console, err := newReplConsole(filepath.Join(a.update.appDataRoot, "Replication", "agents.json"), replSeal, replUnseal)
+		seal := replSeal
+		if a.serviceMode {
+			seal = vmSealMachine
+		}
+		console, err := newReplConsole(filepath.Join(a.update.appDataRoot, "Replication", "agents.json"), seal, replUnseal)
 		if err != nil {
 			a.repl.loadErr = err.Error()
 			return nil
@@ -119,7 +126,9 @@ func (a *application) replConsoleLocked() *replConsole {
 			mhIngestReplLive(mhStoreForDir(a.update.appDataRoot), agent, prev, cur)
 		}
 		a.repl.console = console
-		go a.replPoll()
+		if !a.serviceMode {
+			go a.replPoll()
+		}
 	}
 	return a.repl.console
 }
@@ -136,6 +145,11 @@ func (a *application) replPoll() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		console.Refresh(ctx)
 		cancel()
+		if targets := a.replTargets(); targets != nil {
+			tCtx, tCancel := context.WithTimeout(context.Background(), 45*time.Second)
+			targets.Refresh(tCtx)
+			tCancel()
+		}
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
 		a.rmTick(console)
@@ -538,7 +552,11 @@ func (a *application) replLog(text string) {
 	if len(a.repl.pushLog) > 300 {
 		a.repl.pushLog = a.repl.pushLog[len(a.repl.pushLog)-300:]
 	}
+	serviceLog := a.serviceLog
 	a.mu.Unlock()
+	if serviceLog != nil {
+		serviceLog(text)
+	}
 }
 
 func (a *application) handleReplState(response http.ResponseWriter, request *http.Request) {
@@ -575,6 +593,11 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
 	state["monitors"] = a.rmViews(rows)
+	if targets := a.replTargets(); targets != nil {
+		state["targets"] = targets.List()
+	} else {
+		state["targets"] = []replTargetRow{}
+	}
 	if task := replSeedSnapshot(); task != nil {
 		state["seed"] = task
 	}
@@ -593,7 +616,7 @@ func (a *application) handleReplRunbook(response http.ResponseWriter, request *h
 	}
 	rows, _ := console.Rows()
 	folder := a.vmwareOutputFolder("Replication")
-	htmlPath, docxPath, err := writeReplRunbook(folder, rows, time.Now(), appVersion)
+	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), time.Now(), appVersion)
 	if err != nil {
 		a.replFail(response, http.StatusBadRequest, "The runbook could not be written: "+err.Error()+".")
 		return
@@ -967,12 +990,16 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 		HostKey    string `json:"hostKey"`
 		// Alternates are the receiver's other addresses (receiverdisks).
 		Alternates []string `json:"alternates"`
+		// Target identifies a paired Target Service (receiverdisks) so its
+		// pairing code stays server-side.
+		Target string `json:"target"`
 		// Port is the agent's port for install-here (0 is the default).
 		Port int `json:"port"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
 	}
+	defer func() { input.Code, input.Password = "", "" }()
 	if input.Action == "install-here" {
 		a.replInstallHereRequest(response, input.Port)
 		return
@@ -1037,6 +1064,23 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "receiverdisks":
+		if targetID := strings.TrimSpace(input.Target); targetID != "" {
+			targets := a.replTargets()
+			if targets == nil {
+				a.replFail(response, http.StatusInternalServerError, "The paired target list could not be opened.")
+				return
+			}
+			rec, ok := targets.Record(targetID)
+			if !ok {
+				a.replFail(response, http.StatusBadRequest, "That target service is not listed.")
+				return
+			}
+			if strings.TrimSpace(input.Address) == "" {
+				input.Address = rec.Address
+			}
+			input.Thumbprint = rec.Thumbprint
+			input.Code = rec.code
+		}
 		address, err := vmReceiverAddress(input.Address)
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The receiver was not accepted: "+err.Error()+".")
@@ -1093,6 +1137,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		// needed) in Folder; the pairing code never reaches the page.
 		Local  bool   `json:"local"`
 		Folder string `json:"folder"`
+		// Target sends the job to a paired Target Service; its pairing code
+		// stays server-side.
+		Target string `json:"target"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1124,13 +1171,45 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 			link.Then = input.Spec.Receiver.Then // a hop from this computer's receiver
 			input.Spec.Receiver = link
+		} else if targetID := strings.TrimSpace(input.Target); targetID != "" {
+			targets := a.replTargets()
+			if targets == nil {
+				a.replFail(response, http.StatusInternalServerError, "The paired target list could not be opened.")
+				return
+			}
+			rec, ok := targets.Record(targetID)
+			if !ok {
+				a.replFail(response, http.StatusBadRequest, "That target service is not listed.")
+				return
+			}
+			if rec.code == "" {
+				a.replFail(response, http.StatusBadRequest, "The target pairing code could not be read; add or install the target service again.")
+				return
+			}
+			addrText := strings.TrimSpace(input.Spec.Receiver.Address)
+			if addrText == "" {
+				addrText = rec.Address
+			}
+			addr, err := vmReceiverAddress(addrText)
+			if err != nil {
+				a.replFail(response, http.StatusBadRequest, "The target receiver was not accepted: "+err.Error()+".")
+				return
+			}
+			input.Spec.Receiver = replReceiverLink{
+				Address:    addr,
+				Alternates: input.Spec.Receiver.Alternates,
+				Thumbprint: rec.Thumbprint,
+				Code:       rec.code,
+				Then:       input.Spec.Receiver.Then,
+			}
 		}
 		view, err := client.SaveJob(ctx, *input.Spec)
+		input.Spec.Receiver.Code = ""
 		if err != nil {
 			a.replFail(response, http.StatusBadRequest, "The job was not saved: "+err.Error()+".")
 			return
 		}
-		if input.Spec.FilesOnly {
+		if input.Spec.FilesOnly && strings.TrimSpace(input.Target) == "" {
 			// Every drive now goes as files: the virtual disk copy of the
 			// system drive is no longer needed (rule 226).
 			go a.vsReclaimSystemCopy(input.Spec.ID)
@@ -1151,9 +1230,11 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		name := ""
+		var matchedJob replJobView
 		for _, job := range jobs.Jobs {
 			if job.Spec.ID == input.ID {
 				name = job.Spec.Name
+				matchedJob = job
 			}
 		}
 		if name == "" {
@@ -1165,6 +1246,117 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		if input.Action == "cutover" {
+			// Remote Target Service live-target move: trigger and run cutover
+			// directly on the paired Target Service when it holds the live plan.
+			targets := a.replTargets()
+			targetID := strings.TrimSpace(input.Target)
+			if targets != nil {
+				rows := targets.List()
+				var matchedRow replTargetRow
+				hasRow := false
+				if targetID != "" {
+					for _, row := range rows {
+						if row.ID == targetID {
+							matchedRow, hasRow = row, true
+							break
+						}
+					}
+					if !hasRow {
+						a.replFail(response, http.StatusBadRequest, "That target service is not listed.")
+						return
+					}
+				} else if row, ok := targets.FindByReceiver(matchedJob.Spec.Receiver.Address, matchedJob.Spec.Receiver.Thumbprint); ok && row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, input.Agent, input.ID) {
+					matchedRow, hasRow = row, true
+				} else {
+					for _, row := range rows {
+						if row.Live.Info != nil && volSyncPlanMatchesJob(row.Live.Info.VolSyncPlan, input.Agent, input.ID) {
+							matchedRow, hasRow = row, true
+							break
+						}
+					}
+				}
+				if hasRow {
+					tClient, tErr := targets.Client(matchedRow.ID)
+					if tErr != nil {
+						a.replFail(response, http.StatusConflict, tErr.Error())
+						return
+					}
+					ownsPlan := matchedRow.Live.Info != nil && volSyncPlanMatchesJob(matchedRow.Live.Info.VolSyncPlan, input.Agent, input.ID)
+					if !ownsPlan && targetID != "" {
+						if liveInfo, iErr := tClient.Info(ctx); iErr == nil {
+							ownsPlan = volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID)
+						}
+					}
+					if ownsPlan || matchedJob.Spec.FilesOnly {
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
+							req.SourceLink = &link
+						}
+						cStatus, cBody, cErr := tClient.StartLiveCutover(ctx, req)
+						if req.SourceLink != nil {
+							req.SourceLink.Key = ""
+						}
+						if cErr != nil {
+							a.replFail(response, http.StatusBadGateway, "The target service did not start the cutover: "+cErr.Error())
+							return
+						}
+						if cStatus < 200 || cStatus >= 300 {
+							var problem struct {
+								Error string `json:"error"`
+							}
+							_ = json.Unmarshal(cBody, &problem)
+							msg := problem.Error
+							if msg == "" {
+								msg = "The target service refused the cutover."
+							}
+							a.replFail(response, cStatus, msg)
+							return
+						}
+						go targets.RefreshOne(context.Background(), matchedRow.ID)
+						if entry := a.jobDNS().Get(input.Agent, input.ID); entry != nil && entry.Settings.Enabled {
+							go a.watchRemoteLiveCutDNS(matchedRow.ID, input.Agent, input.ID)
+						}
+						writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true, "target": matchedRow.ID})
+						return
+					}
+				}
+			}
+			// Local SIMMReceiver service live-target move when this window is running alongside SIMMReceiver.
+			if targetID == "" {
+				if loc, ok := a.localTargetServiceClient(); ok {
+					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
+							req.SourceLink = &link
+						}
+						cStatus, cBody, cErr := loc.StartLiveCutover(ctx, req)
+						if req.SourceLink != nil {
+							req.SourceLink.Key = ""
+						}
+						if cErr != nil {
+							a.replFail(response, http.StatusBadGateway, "The local receiver service did not start the cutover: "+cErr.Error())
+							return
+						}
+						if cStatus < 200 || cStatus >= 300 {
+							var problem struct {
+								Error string `json:"error"`
+							}
+							_ = json.Unmarshal(cBody, &problem)
+							msg := problem.Error
+							if msg == "" {
+								msg = "The local receiver service refused the cutover."
+							}
+							a.replFail(response, cStatus, msg)
+							return
+						}
+						if entry := a.jobDNS().Get(input.Agent, input.ID); entry != nil && entry.Settings.Enabled {
+							go a.watchTargetClientLiveCutDNS(loc, input.Agent, input.ID)
+						}
+						writeJSON(response, http.StatusOK, map[string]any{"ok": true, "live": true})
+						return
+					}
+				}
+			}
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {

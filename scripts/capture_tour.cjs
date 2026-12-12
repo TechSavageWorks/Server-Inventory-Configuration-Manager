@@ -84,12 +84,12 @@ R['new-migration-how']={go:async p=>{await R['new-migration-where'].go(p);await 
 R['new-migration-review']={go:async p=>{await R['new-migration-how'].go(p);await click(p,'#nwNext');await sleep(1500);await click(p,'#nwNext');await sleep(2000);}};
 R['new-migration-status']={go:async p=>{await R['new-migration-review'].go(p);await p.locator('#nwConfirmTick').check();await sleep(400);await click(p,'#nwNext');await sleep(6000);}};
 R['migration-plans']={go:async p=>{await tool(p,'plans');}};
-R['migration-plans-waves']={go:async p=>{await tool(p,'plans');await scrollTo(p,'#mpGoBar',true);}};
+R['migration-plans-waves']={go:async p=>{await tool(p,'plans');await p.locator('#mpRows tr').filter({hasText:'DC01'}).first().click();await sleep(400);await scrollTo(p,'#mpGoBar',true);}};
 R['plan-rolling']={go:async p=>{await tool(p,'plan');await p.locator('#vmScenarios input[type=radio]').nth(1).check();await sleep(1500);await scrollTo(p,'#vmCapacityTitle',true);}};
 R['recorded-hosts']={go:async p=>{await tool(p,'hosts');await sleep(1200);await click(p,'#haTiles [data-ha-filter="removed"]');await click(p,'#haBody [data-ha-open]');await sleep(800);}};
 R['directory']={go:async p=>{await tool(p,'directory');await sleep(1200);await click(p,'#dxBody tr[data-dx-row]');await sleep(600);}};
 R['hvbuild']={go:async p=>{await quiet(p);await tool(p,'hvbuild');if(await p.locator('#hbModeNew').getAttribute('aria-pressed')!=='true'){await p.locator('#hbModeNew').click();}if(await p.locator('#hbUseVmware').isChecked()){await p.locator('#hbUseVmware').uncheck();}await p.locator('#hbBlank').scrollIntoViewIfNeeded();}};
-R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');await p.locator('#vmObjTabs').getByText(/^Move/).first().click();await sleep(1200);await scrollTo(p,'#vmPrepareButton',true);await p.evaluate(()=>window.scrollBy(0,-120));await p.evaluate(()=>{var b=document.querySelector('#vmPrepareButton');var s=b;while(s&&s.scrollHeight<=s.clientHeight+2){s=s.parentElement;}if(s){s.scrollTop-=140;}});await sleep(500);}};
+R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');await p.locator('#vmObjTabs').getByText(/^Move/).first().click();await sleep(1200);await scrollTo(p,'.vm-prepare',true);await p.evaluate(()=>window.scrollBy(0,-120));await p.evaluate(()=>{var b=document.querySelector('.vm-prepare');var s=b;while(s&&s.scrollHeight<=s.clientHeight+2){s=s.parentElement;}if(s){s.scrollTop-=140;}});await sleep(500);}};
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};

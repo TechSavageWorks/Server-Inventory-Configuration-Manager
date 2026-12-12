@@ -130,6 +130,11 @@ func (a *application) vsLoadLocked() *vsPlan {
 					if pw, ok := vsFindRememberedPassword(a.vcRememberStore(), plan.Source, plan.User); ok {
 						a.volsync.password = pw
 					}
+				} else if a.serviceMode && strings.TrimSpace(plan.User) == "" && a.volsync.password == "" {
+					if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+						plan.User = u
+						a.volsync.password = pw
+					}
 				}
 				if plan.User != "" && a.volsync.password == "" {
 					for i := range plan.Pairs {
@@ -811,7 +816,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
-	err := command.Run()
+	mark, incremental := a.vsTryJournal(ctx, source, p, final, links)
+	var err error
+	if !incremental {
+		err = command.Run()
+	}
 	// The sampler keeps running through the retry and the shadow copy of
 	// in-use files, so the row follows the drive filling until the pass ends.
 	defer func() {
@@ -822,7 +831,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	code := -1 // a robocopy that never started is a failure, never a pass
-	if command.ProcessState != nil {
+	if incremental {
+		code = 0
+	} else if command.ProcessState != nil {
 		code = command.ProcessState.ExitCode()
 	}
 	text := output.String()
@@ -873,7 +884,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	snapTried, snapWhy := false, ""
 	linksOK, linksErr := !linksNeed, ""
 	var shadowSeconds, linksSeconds float64
-	if (len(want) > 0 || linksNeed) && ctx.Err() == nil {
+	if (len(want) > 0 || linksNeed) && ctx.Err() == nil && !vsIsRootShareAccessDenied(failedDetails, source, summary) {
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
@@ -1031,10 +1042,18 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if outcome.State == "failed" || outcome.Failed > 0 || outcome.SnapError != "" {
 			q.ErrorCount++
 		}
-		vsApplyPassCounts(q, summary, snap, outcome)
+		if !incremental {
+			vsApplyPassCounts(q, summary, snap, outcome)
+		} else {
+			q.SnapBytes = vsSnapVerifiedBytes(snap)
+			q.Copied += int64(len(snap.Copied))
+			q.Bytes += snap.Bytes
+		}
 		q.State = outcome.State
 		q.Error = outcome.Error
-		q.Note = outcome.Note
+		if !incremental || outcome.Note != "" {
+			q.Note = outcome.Note
+		}
 		q.Failed = outcome.Failed
 		q.FailedFiles = failed
 		q.FailedDetails = outcome.FailedDetails
@@ -1053,6 +1072,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
 			q.LastOK = passEnded
+			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
+				q.Journal = mark
+			} else {
+				q.Journal = vsCursor{}
+			}
 		}
 		if final {
 			q.FinalAt, q.FinalOK = passEnded, q.State == "done"
@@ -1108,14 +1132,38 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		Error:            vmNonEmpty(outcome.Error, outcome.SnapError),
 		Note:             outcome.Note,
 	}, driveErrs)
+	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
+		for _, pair := range plan.Pairs {
+			if strings.EqualFold(pair.Letter, p.Letter) && pair.UsedBytes > pair.SourceBytes+(1<<30) {
+				a.vssRefreshSourceAsync(plan.Agent, plan.Source)
+				break
+			}
+		}
+	}
 	a.vmwareLog("Data drives: %s: robocopy code %d, %d files copied, %d failed (%d remaining).", p.Letter+":", code, summary.Files[1], summary.Files[4], outcome.Failed)
 }
 
 // volSyncScheduler copies the drives again every few minutes while the
 // application is open, until the final copy.
 func (a *application) volSyncScheduler() {
+	a.volSyncSchedulerCtx(context.Background())
+}
+
+func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 	for {
-		time.Sleep(30 * time.Second)
+		select {
+		case <-stopCtx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+		if stopCtx.Err() != nil {
+			return
+		}
+		if !a.serviceMode {
+			if _, running := a.localTargetServiceClient(); running {
+				continue
+			}
+		}
 		a.vsRebindToJob()
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
@@ -1135,7 +1183,7 @@ func (a *application) volSyncScheduler() {
 			}
 			a.vsSaveLocked()
 		}
-		if plan != nil && (plan.User == "" || a.volsync.password != "") {
+		if vsServiceCanRunPlan(a.serviceMode, plan, a.volsync.password) {
 			for i, p := range plan.Pairs {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
@@ -1176,6 +1224,9 @@ func (a *application) volSyncScheduler() {
 
 func (a *application) handleVolSync(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
+		return
+	}
+	if a.proxyToTarget(response, request, "volsync") {
 		return
 	}
 	fail := func(status int, m *userMsg) { writeUserError(response, status, m) }
@@ -1281,11 +1332,14 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.vsSaveLocked()
 		a.volsync.mu.Unlock()
-		if plan.Agent != "" {
+		if plan != nil && plan.Agent != "" {
 			a.vsRefreshSourceShadowStorage(request.Context())
 			if refreshed := a.vsPlanCopy(); refreshed != nil {
 				plan = refreshed
 			}
+		}
+		if plan != nil && (plan.Agent != "" || plan.Source != "") {
+			a.vssRefreshSourceAsync(plan.Agent, plan.Source)
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
 	case "set":
@@ -1425,8 +1479,26 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	case "sync", "final":
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
+		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
+			if strings.TrimSpace(input.User) != "" && input.Password != "" {
+				plan.User = strings.TrimSpace(input.User)
+				a.vsKeepPasswordLocked(input.Password)
+			} else if u, pw, ok := vsFindRememberedAccountForSource(a.vcRememberStore(), plan.Source); ok {
+				plan.User = u
+				a.volsync.password = pw
+				a.vsSaveLocked()
+			} else {
+				srcName := plan.Source
+				a.volsync.mu.Unlock()
+				fail(http.StatusBadRequest, &userMsg{
+					Say: "The background receiver service needs a saved Windows account for " + srcName + " to copy drives.",
+					Do:  "Open the application on this server or save an administrator account for " + srcName + " with Remember sign-ins turned on.",
+				})
+				return
+			}
+		}
 		running, idle := a.volsync.running, 0
-		needPass := plan != nil && plan.User != "" && a.volsync.password == "" && input.Password == ""
+		needPass := plan != nil && (strings.TrimSpace(plan.User) != "" || a.serviceMode) && a.volsync.password == "" && input.Password == ""
 		if input.Password != "" {
 			a.vsKeepPasswordLocked(input.Password)
 		}

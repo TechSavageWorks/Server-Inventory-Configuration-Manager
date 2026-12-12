@@ -450,6 +450,73 @@ func (c *replConsole) SetSSH(id string, port int, hostKey string) error {
 	return errors.New("that agent is not listed")
 }
 
+// UpsertLink records or updates a paired Source Agent's connection details and
+// key in agents.json without synchronously polling Hello (used when an Admin
+// Console pushes a Source Agent's link to a Target Service over pinned TLS).
+func (c *replConsole) UpsertLink(id, name, address, thumbprint, key string) error {
+	addr, err := replAgentAddress(address)
+	if err != nil {
+		return err
+	}
+	pinned := vmNormalizeThumbprint(thumbprint)
+	if pinned == "" {
+		return errors.New("enter the agent's certificate thumbprint (64 characters)")
+	}
+	key = strings.TrimSpace(key)
+	if len(key) < 20 {
+		return errors.New("enter the agent key the install printed")
+	}
+	sealed, err := c.seal([]byte(key))
+	if err != nil {
+		return fmt.Errorf("the agent key could not be protected: %w", err)
+	}
+	cleanID := strings.TrimSpace(id)
+	if cleanID == "" {
+		cleanID = replNewID()
+	}
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		cleanName = asHostOf(addr)
+	}
+	record := &replAgentRecord{
+		ID:         cleanID,
+		Name:       cleanName,
+		Address:    addr,
+		Thumbprint: pinned,
+		SealedKey:  base64.StdEncoding.EncodeToString(sealed),
+		OS:         "Windows",
+		Added:      time.Now().UTC(),
+		Pushed:     true,
+		key:        key,
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, existing := range c.agents {
+		if (id != "" && existing.ID == id) || existing.Thumbprint == pinned || strings.EqualFold(existing.Address, addr) {
+			oldID := existing.ID
+			if id == "" {
+				record.ID = oldID
+			}
+			if existing.Name != "" && record.Name == asHostOf(addr) {
+				record.Name = existing.Name
+			}
+			if existing.OS != "" {
+				record.OS = existing.OS
+			}
+			c.agents[i] = record
+			if oldID != record.ID {
+				if live := c.live[oldID]; live != nil {
+					c.live[record.ID] = live
+					delete(c.live, oldID)
+				}
+			}
+			return c.saveLocked()
+		}
+	}
+	c.agents = append(c.agents, record)
+	return c.saveLocked()
+}
+
 func (c *replConsole) Record(id string) (replAgentRecord, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -459,6 +526,20 @@ func (c *replConsole) Record(id string) (replAgentRecord, bool) {
 		}
 	}
 	return replAgentRecord{}, false
+}
+
+// Records returns a copy of every listed agent record.
+func (c *replConsole) Records() []replAgentRecord {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]replAgentRecord, 0, len(c.agents))
+	for _, record := range c.agents {
+		out = append(out, *record)
+	}
+	return out
 }
 
 // Client connects to one listed agent.

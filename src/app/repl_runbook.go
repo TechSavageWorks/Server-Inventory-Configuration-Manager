@@ -54,12 +54,25 @@ func replRunbookRoles() []vmMoveRole {
 }
 
 func replRunbookFor(rows []replAgentRow) []replRunbookServer {
+	return replRunbookForWithVSS(rows, nil)
+}
+
+func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAuditReport) []replRunbookServer {
 	servers := []replRunbookServer{}
 	for _, row := range rows {
 		platform := vmNonEmpty(row.Live.Platform, row.OS)
 		server := replRunbookServer{Name: vmNonEmpty(row.Live.Computer, row.Name)}
+		report := matchReplRunbookVSS(row, vssByServer)
+		vssBefore, vssVerify := vssRunbookNotes(report)
 		for _, job := range row.Live.Jobs {
-			server.Jobs = append(server.Jobs, replRunbookJobFor(server.Name, platform, job))
+			item := replRunbookJobFor(server.Name, platform, job)
+			if len(vssBefore) > 0 {
+				item.Before = append(item.Before, vssBefore...)
+			}
+			if len(vssVerify) > 0 {
+				item.Verify = append(item.Verify, vssVerify...)
+			}
+			server.Jobs = append(server.Jobs, item)
 		}
 		if len(server.Jobs) > 0 {
 			servers = append(servers, server)
@@ -67,6 +80,29 @@ func replRunbookFor(rows []replAgentRow) []replRunbookServer {
 	}
 	sort.SliceStable(servers, func(a, b int) bool { return strings.ToLower(servers[a].Name) < strings.ToLower(servers[b].Name) })
 	return servers
+}
+
+func matchReplRunbookVSS(row replAgentRow, vssByServer map[string]*vssAuditReport) *vssAuditReport {
+	if len(vssByServer) == 0 {
+		return nil
+	}
+	for _, key := range []string{row.ID, row.Live.Computer, row.Name, asHostOf(row.Address)} {
+		k := strings.ToLower(strings.TrimSpace(key))
+		if k != "" {
+			if rep := vssByServer[k]; rep != nil {
+				return rep
+			}
+		}
+	}
+	for k, rep := range vssByServer {
+		if rep == nil {
+			continue
+		}
+		if ffSameServer(k, row.Live.Computer) || ffSameServer(k, row.Name) || ffSameServer(k, asHostOf(row.Address)) {
+			return rep
+		}
+	}
+	return nil
 }
 
 func replRunbookJobFor(server, platform string, view replJobView) replRunbookJob {
@@ -196,7 +232,11 @@ var replRunbookTmpl = template.Must(template.New("replrunbook").Parse(replRunboo
 
 // writeReplRunbook writes the HTML and Word runbooks into folder.
 func writeReplRunbook(folder string, rows []replAgentRow, generated time.Time, version string) (string, string, error) {
-	servers := replRunbookFor(rows)
+	return writeReplRunbookWithVSS(folder, rows, nil, generated, version)
+}
+
+func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map[string]*vssAuditReport, generated time.Time, version string) (string, string, error) {
+	servers := replRunbookForWithVSS(rows, vssByServer)
 	jobs := 0
 	for _, server := range servers {
 		jobs += len(server.Jobs)
