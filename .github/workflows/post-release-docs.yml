@@ -61,5 +61,17 @@ jobs:
             git push origin "HEAD:refs/heads/$branch"
           fi
           if [ -z "$(gh pr list --base release/next --head "$branch" --json number --jq '.[].number')" ]; then
-            gh pr create --base release/next --head "$branch" --draft --title "Review demo and tour for $(git rev-parse --short HEAD^)" --body "Check README coverage and update the handoff before merging. No Windows release required."
+            title="Review demo and tour for $(git rev-parse --short HEAD^)"
+            # The repository may not allow GITHUB_TOKEN to open pull requests
+            # (Settings > Actions > General > Workflow permissions). The branch is
+            # already pushed, so report where to open the pull request instead of failing.
+            if ! gh pr create --base release/next --head "$branch" --draft --title "$title" --body "Check README coverage and update the handoff before merging. No Windows release required."; then
+              url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/release/next...$branch?expand=1"
+              echo "::warning title=Open the documentation pull request::GitHub Actions may not open pull requests in this repository. Branch $branch is pushed: $url"
+              {
+                echo "### Documentation branch ready"
+                echo
+                echo "Branch \`$branch\` holds the refreshed demo and tour. GitHub Actions is not allowed to open pull requests here, so open it from [this compare link]($url) (base \`release/next\`, title \`$title\`)."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
