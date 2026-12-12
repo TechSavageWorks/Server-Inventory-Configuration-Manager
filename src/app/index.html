@@ -26645,7 +26645,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function svcCutSummary(){
     var job=rpJob(rpDetail.agent,rpDetail.id),spec=job&&job.spec||{},src=svcSourceName(rpAgent(rpDetail.agent)||{});
     var names=vmArr(spec.stopServices);
-    return (names.length?'SIMM stops '+names.join(', ')+' on '+src+' before the final copy. ':'No source services selected. ')+(spec.shutdownAfterCutover?'SIMM shuts down source server '+src+' after verification succeeds.':'Keep '+src+' isolated before reusing its name or address.');
+    return (names.length?names.join(', ')+' will stop on '+src+' before the final copy. ':'No source services selected. ')+(spec.shutdownAfterCutover?'Source server '+src+' will shut down after verification succeeds.':'Isolate '+src+' before reusing its name or address.');
   }
   function svcLiveNames(plan,target){
     var agent=rpAgent(rpDetail.agent);
@@ -26662,7 +26662,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('rpCutSelf').nextElementSibling.textContent='I will shut down '+src+' before '+tName+' takes over its name and IP address';
     byId('rpCutRestart').nextElementSibling.textContent='Restart target server '+tName+' when the copy is ready';
     var different=pl.source&&!ffSameServer(src,pl.source);
-    byId('rpCutLiveText').textContent='Source: '+src+'. Target: '+tName+'. '+(different?'The drive plan names '+pl.source+'. Confirm that it is the same source before continuing. ':'')+'SIMM finishes the final copy of '+vmPlural(n,'drive')+' before preparing the target.';
+    byId('rpCutLiveText').textContent='Source: '+src+'. Target: '+tName+'. '+(different?'The drive plan names '+pl.source+'. Confirm that it is the same source before continuing. ':'')+'The final copy of '+vmPlural(n,'drive')+' must finish before target preparation starts.';
     byId('rpCutSelfBox').classList.toggle('hidden',byId('rpCutShutdown').checked);
   }
   byId('rpCutShutdown').addEventListener('change',function(){rpCutLiveSync();if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
@@ -27495,7 +27495,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked,hosts=svcLiveNames(pl,tgt);
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
-      cfmAsk({title:'Cut over '+n,text:['SIMM stops the selected services on '+hosts.source+' and completes the final copy. '+(down?'SIMM then shuts down '+hosts.source+'. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
+      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
     cfmAsk({title:'Cut over '+n,text:[svcCutSummary()],button:'Cut over now'},function(){rpJobAction('cutover',cutExtra);});});
   byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
