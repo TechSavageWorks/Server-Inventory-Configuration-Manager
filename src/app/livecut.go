@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -143,6 +144,99 @@ type lcRunner struct {
 	target    string
 	mode      string
 	onHistory func(lcHistoryEvent)
+	// carried lists the steps a stopped cutover of the same job finished
+	// once the old server was asked to shut down: the next Cut over skips
+	// them, because an old server that is off can no longer answer for its
+	// own final round (lcCarried).
+	carried map[string]bool
+}
+
+// lcNoter is an optional part of lcOps: what a finished step found, shown
+// beside it (the shutdown step says how the old server was seen to be off).
+type lcNoter interface {
+	Note(step string) string
+}
+
+// lcProgresser is an optional part of lcOps: a running step reports what it
+// is waiting for, shown beside it while it runs.
+type lcProgresser interface {
+	SetProgress(func(detail string))
+}
+
+// lcCarried returns the steps to skip on the next Cut over of a stopped
+// cutover. Only once the old server was asked to shut down (the shutdown
+// step done or failed) are the earlier steps final: before that, a failed
+// drive copy restarts the old server's services, so its final round must run
+// again.
+func lcCarried(prev *lcView, agent, job string) map[string]bool {
+	if prev == nil || prev.Done || prev.Running || prev.Agent != agent || prev.Job != job {
+		return nil
+	}
+	asked := false
+	for _, s := range prev.Steps {
+		if s.ID == "shutdown" && (s.State == "done" || s.State == "failed") {
+			asked = true
+		}
+	}
+	if !asked {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, s := range prev.Steps {
+		if s.State == "done" || s.State == "skipped" {
+			out[s.ID] = true
+		}
+	}
+	out["askedShutdown"] = true
+	return out
+}
+
+// lcOffChecks checks in a row, lcOffEvery apart, must find nothing of the
+// old server answering before it counts as off; lcOffWait is how long a
+// shutdown may take (SQL Server and Exchange can take many minutes).
+const (
+	lcOffChecks = 3
+	lcOffEvery  = 10 * time.Second
+	lcOffWait   = 20 * time.Minute
+)
+
+// lcWaitOff waits until probe finds nothing of the old server answering on
+// lcOffChecks checks in a row. probe returns what still answered ("" for
+// nothing); progress gets a line while it waits. It returns what the person
+// sees beside the finished step, or an error when the old server still
+// answers after wait: then nothing on this computer has changed, so it is
+// safe to turn the old server off and choose Cut over again.
+func lcWaitOff(probe func() string, progress func(string), wait, every time.Duration, sleep func(time.Duration), now func() time.Time) (string, error) {
+	start := now()
+	quiet, last := 0, ""
+	for {
+		if what := probe(); what != "" {
+			quiet, last = 0, what
+			if progress != nil {
+				progress("Waiting for it to turn off. Still answering: " + what + ".")
+			}
+		} else {
+			quiet++
+			if quiet >= lcOffChecks {
+				secs := int(now().Sub(start).Seconds() + 0.5)
+				return fmt.Sprintf("Confirmed off: nothing answered on %d checks in a row (%s after the request)", lcOffChecks, lcDurationText(secs)), nil
+			}
+			if progress != nil {
+				progress(fmt.Sprintf("No answer on %d of %d checks. Making sure it stays off.", quiet, lcOffChecks))
+			}
+		}
+		if now().Sub(start) >= wait {
+			return "", fmt.Errorf("the old server still answers (%s) %s after it was asked to shut down. Nothing on this computer was changed. Turn the old server off, then choose Cut over again", last, lcDurationText(int(wait.Seconds())))
+		}
+		sleep(every)
+	}
+}
+
+func lcDurationText(secs int) string {
+	if secs < 90 {
+		return fmt.Sprintf("%d seconds", secs)
+	}
+	return fmt.Sprintf("%d minutes", (secs+30)/60)
 }
 
 func (r *lcRunner) View() *lcView {
@@ -171,6 +265,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 			r.mode = "files"
 		}
 	}
+	r.carried = lcCarried(r.view, agent, job)
 	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now}
 	return nil
 }
@@ -186,6 +281,7 @@ func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time)
 	}
 	r.source = ""
 	r.mode = "failover"
+	r.carried = nil
 	steps := []lcStep{{ID: "prepare", Title: "Prepare this computer to start as the old server from its last copy (drivers, IP settings, drive letters)"}}
 	if restart {
 		steps = append(steps, lcStep{ID: "restart", Title: "Restart this computer into it"})
@@ -262,6 +358,9 @@ func (r *lcRunner) emitHistory(ops lcOps, final bool) {
 // Run runs the steps Begin listed, in order, and stops at the first failure.
 func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
+	r.mu.Lock()
+	carried := r.carried
+	r.mu.Unlock()
 	finish := func(err error) {
 		r.mu.Lock()
 		r.view.Running, r.view.Finished = false, now()
@@ -276,6 +375,10 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	for _, step := range steps {
 		var skip bool
 		var run func() error
+		if carried[step.ID] && step.ID != "dns" {
+			r.set(step.ID, "done", "Already done.")
+			continue
+		}
 		switch step.ID {
 		case "cutover":
 			checkAt := now()
@@ -320,6 +423,10 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			continue
 		}
 		r.startStep(step.ID, now())
+		if p, ok := ops.(lcProgresser); ok {
+			id := step.ID
+			p.SetProgress(func(detail string) { r.set(id, "running", detail) })
+		}
 		if step.ID == "restart" {
 			// Persist all completed cutover phases synchronously before OS
 			// restart can terminate the process.
@@ -332,7 +439,14 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			finish(err)
 			return
 		}
-		r.endStep(step.ID, "done", "", now())
+		note := ""
+		if n, ok := ops.(lcNoter); ok {
+			note = n.Note(step.ID)
+		}
+		r.endStep(step.ID, "done", note, now())
+		if note != "" {
+			log(step.Title + ": " + note + ".")
+		}
 	}
 	log("The cutover finished.")
 	finish(nil)
