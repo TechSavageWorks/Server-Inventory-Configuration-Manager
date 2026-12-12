@@ -396,10 +396,11 @@ type replAlert struct {
 // replJobView is what the agent shows the console: the spec without the
 // pairing code, and the status.
 type replJobView struct {
-	Spec      replJobSpec   `json:"spec"`
-	Status    replJobStatus `json:"status"`
-	RPOSecond int64         `json:"rpoSeconds"`
-	HasCode   bool          `json:"hasCode"`
+	CutoverBlock string        `json:"cutoverBlock,omitempty"`
+	Spec         replJobSpec   `json:"spec"`
+	Status       replJobStatus `json:"status"`
+	RPOSecond    int64         `json:"rpoSeconds"`
+	HasCode      bool          `json:"hasCode"`
 	// IdleSeconds is how long the running round has gone without reading
 	// or sending anything, measured on the agent's clock.
 	IdleSeconds int64 `json:"idleSeconds,omitempty"`
@@ -936,6 +937,7 @@ func (a *replAgent) viewLocked(job *replJob, now time.Time) replJobView {
 		spec = *job.pending
 	}
 	view := replJobView{Spec: spec, Status: job.status, HasCode: spec.Receiver.Code != ""}
+	view.CutoverBlock = job.cutoverBlock()
 	replHideCodes(&view.Spec)
 	view.Status.Also = append([]replTargetStatus(nil), job.status.Also...)
 	view.Spec.StopServices = append([]string(nil), spec.StopServices...)
@@ -1036,6 +1038,10 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 				}
 			}
 		}
+	}
+	if existing != nil && existing.spec.CutoverAt != nil && (replSpecChangesCopy(existing.spec, spec) || existing.spec.ShutdownAfterCutover != spec.ShutdownAfterCutover || existing.spec.FullReadAtCutover != spec.FullReadAtCutover || strings.Join(existing.spec.StopServices, "\x00") != strings.Join(spec.StopServices, "\x00")) {
+		existing.spec.CutoverAt, spec.CutoverAt = nil, nil
+		a.logLocked(existing, "Scheduled cutover cleared because the copy or service plan changed. Review and schedule again.")
 	}
 	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
 		// Nothing the running round copies changed (schedule, alerts,
@@ -1251,6 +1257,39 @@ func replDiskStatuses(spec replJobSpec, previous []replDiskStatus) []replDiskSta
 	return list
 }
 
+// cutoverBlock checks the source under the agent lock. The target must
+// separately verify its drives. A failed final attempt can be retried
+// after service recovery. A failed normal sync requires a clean pass.
+func (job *replJob) cutoverBlock() string {
+	st := &job.status
+	switch {
+	case job.recovering || job.restartServices:
+		return "wait for source service recovery to finish"
+	case job.pending != nil:
+		return "wait for the changed settings and review the plan again"
+	case st.State == replStateHeld:
+		return "end the test failover and sync the copy again"
+	case st.Rounds == 0 || st.RecoveryPoint.IsZero():
+		return "the job has not finished a round yet; let the first copy finish before cutting over"
+	case st.PauseAfterRound:
+		return "finish the requested pause and review the recovery point"
+	}
+	for i := len(st.RecentRounds) - 1; i >= 0; i-- {
+		last := st.RecentRounds[i]
+		if last.Final || last.Status == "canceled" {
+			continue
+		}
+		if last.Status == "warning" || last.Status == "failed" {
+			return "the last copy was incomplete; resolve the error and sync again before cutover"
+		}
+		break
+	}
+	if st.State == replStateIdle && st.LastError != "" && st.Failures == 0 {
+		return "resolve the copy hold and sync again before cutover"
+	}
+	return ""
+}
+
 // Action runs an operator action on a job: pause, resume, sync (now),
 // rescan (rebuild the receiver records on the next round), cutover,
 // cancel-cutover (a scheduled one), delete and clear (alerts).
@@ -1344,8 +1383,8 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 		if done || job.status.State == replStateCutover {
 			return errors.New("the job is " + job.status.State)
 		}
-		if job.status.Rounds == 0 || job.status.RecoveryPoint.IsZero() {
-			return errors.New("the job has not finished a round yet; let the first copy finish before cutting over")
+		if reason := job.cutoverBlock(); reason != "" {
+			return errors.New(reason)
 		}
 		if job.cancel != nil {
 			job.cancel()
@@ -1493,6 +1532,9 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 		return errors.New("the job has been cut over")
 	}
 	if at != nil {
+		if job.pending != nil || job.cutover || job.status.State == replStateCutover || job.recovering || job.restartServices {
+			return errors.New("wait for job changes or recovery to finish before scheduling cutover")
+		}
 		if at.Before(a.now().Add(-time.Minute)) {
 			return errors.New("choose a cutover time in the future")
 		}
@@ -1540,6 +1582,16 @@ func (a *replAgent) Tick() {
 			changed = true
 		}
 		if job.cutover {
+			// Recheck both queued and scheduled requests before stopping services.
+			if reason := job.cutoverBlock(); reason != "" {
+				job.cutover, job.liveAttempt, job.spec.CutoverAt = false, "", nil
+				job.status.Message = "Cutover blocked: " + reason + ". Review and schedule again."
+				a.logLocked(job, "%s", job.status.Message)
+				a.alertLocked(job, "error", "cutover-blocked", job.status.Message)
+				changed = true
+				continue
+			}
+			a.clearAlertsLocked(job, "cutover-blocked")
 			a.startLocked(job, true)
 			changed = true
 			continue
@@ -2036,7 +2088,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		job.status.Failures, job.status.LastError = 0, ""
 		if job.status.InitialCopyAt.IsZero() && len(leftOut) == 0 {
 			job.status.InitialCopyAt = a.now().UTC()
-			a.noteLocked(job, "seeded", fmt.Sprintf("Initial copy of %s is complete: the copy is whole and ready for a test failover or cutover. Changes keep replicating.", job.spec.Name))
+			a.noteLocked(job, "seeded", fmt.Sprintf("Initial copy of %s is complete: review the recovery point and test the copy before cutover. Changes keep replicating.", job.spec.Name))
 		}
 		if rescan {
 			job.status.RescanNext = false

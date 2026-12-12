@@ -77,7 +77,7 @@ var asStateText = map[string]string{
 	asUnreachable:   "Agent not answering",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
-	asInSync:        "In sync, ready to cut over",
+	asInSync:        "In sync",
 	asSyncing:       "Syncing",
 	asBehind:        "Behind",
 	asPaused:        "Paused",
@@ -755,6 +755,9 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			}
 		}
 	}
+	if seeded && job.CutoverBlock != "" && row.State != asCutOver && row.State != asCuttingOver {
+		row.Reason = "Cutover blocked: " + job.CutoverBlock + "."
+	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
 	switch row.State {
@@ -776,7 +779,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 			if !filesOnly {
 				acts = append(acts, asActTest)
 			}
-			if !hasDrives || (vs.seeded && vs.issueCount == 0 && row.State != asFailed) {
+			if job.CutoverBlock == "" && st.State != replStateHeld && (!hasDrives || (vs.seeded && vs.issueCount == 0 && row.State != asFailed)) {
 				acts = append(acts, asActCutover)
 			}
 		}

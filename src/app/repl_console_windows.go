@@ -1283,6 +1283,10 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			a.replFail(response, http.StatusBadRequest, "Type the job's name, "+name+", to confirm.")
 			return
 		}
+		if (input.Action == "cutover" || (input.Action == "schedule" && input.At != nil)) && matchedJob.Status.State != replStateCutDone && matchedJob.CutoverBlock != "" {
+			a.replFail(response, http.StatusConflict, "Cutover blocked: "+matchedJob.CutoverBlock+".")
+			return
+		}
 		if input.Action == "cutover" {
 			// Remote Target Service live-target move: trigger and run cutover
 			// directly on the paired Target Service when it holds the live plan.

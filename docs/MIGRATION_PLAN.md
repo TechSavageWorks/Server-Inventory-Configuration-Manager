@@ -9,7 +9,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 | Priority | State | Required evidence before closing |
 | --- | --- | --- |
 | 1. Per-source services | 3.5.80 candidate | One and multiple sources, manual and picker input, empty and deliberate no-stop decisions, recheck, export and resulting job agree. |
-| 2. Shared readiness | Next | Separate copy health from takeover approval. Show blockers, unknowns and stale results. Re-evaluate the exact job and target for immediate, scheduled and bulk actions. |
+| 2. Shared readiness | 3.5.81 candidate, source and drive checks | Separate copy health from takeover approval. Show blockers, unknowns and stale results. Re-evaluate the exact job and target for immediate, scheduled and bulk actions. |
 | 3. Cutover and rollback | Open | Prove isolation before identity activation. Preserve recovery before shutdown. Rehearse delayed or failed shutdown, client access and rollback including new writes. |
 | 4. Monitoring | Open | Distinguish measured bytes, observed paths, last complete comparison and recovery age. Treat unknown separately from zero. Preserve Pause. |
 | 5. Replication settings | Open | Show supported options per method. Validate limits, persistence and compatibility with older agents. |
@@ -19,6 +19,12 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 | 9. Continuous replication research | Open | Benchmark source reads, transfer bytes and target writes independently. Preserve full reconciliation. Require independent driver feasibility, signing and reliability evidence before any driver rollout. |
 
 ## Resume here
+
+- Priority 2. The source agent checks the latest normal round, test hold, recovery, pending edits, pause intent and recovery point before the final round. The console combines that reason with drive completion and identifies a changed plan before dispatch. A failed final attempt still uses its existing recovery and retry rules. Editing a copy or service plan invalidates its scheduled cutover.
+- Local Chromium passed the replication summary, job confirmation, history, local live target and paired remote target fixtures. Go tests passed for readiness, cutover and server lists. Repeat with the pinned Windows toolchain in CI. No real systems were moved.
+- Remaining section 7.1 evidence includes method-specific DNS approval, external application access, rollback and operator exception history. Keep those distinct from source checks. Next implement a stop before target preparation if source isolation is unconfirmed.
+
+### Earlier checkpoints
 
 - 3.5.78 changed notification and initial copy display. 3.5.79 added target Pause behavior. [3.5.79 publication](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49009393449) passed. Preserve both changes.
 - Priority 1 changes the console only. The wizard keeps the no-stop acknowledgment per source while editing. A saved job with no stops receives an empty service list. A future readiness check must not infer fresh approval from an empty list.

@@ -9031,6 +9031,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>{const n=document.querySelector('[data-vs-live="E"]');if(!n){return false;}const amt=n.querySelector('.rp-card-amount'),rate=n.querySelector('.rp-card-rate'),eta=n.querySelector('.rp-card-eta');return !!(amt&&rate&&eta&&amt.textContent.includes('176 GB of 3.0 TB copied')&&rate.textContent.includes('100 MB/s')&&/About \d+ h.*left/.test(eta.textContent));},null,{timeout:15000});
   assert(!(await f.page.locator('#rpLiveDrives').textContent()).includes('starts again by itself'),'a copy that is running hides the restart note');
   Object.assign(f.volsync.plan.pairs.find(p=>p.letter==="E"),{state:'',rate:0,note:''});
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutOpen').disabled,null,{timeout:12000});
+  for(const pair of f.volsync.plan.pairs.filter(p=>p.dest)){Object.assign(pair,{state:'done',lastOk:new Date().toISOString()});}
+  await f.page.waitForFunction(()=>!document.querySelector('#rpCutOpen').disabled,null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert(await f.page.locator('#rpCutLive').isVisible());assert(await f.page.locator('#rpCutShutdown').isChecked());assert(await f.page.locator('#rpSchedule').isHidden(),'a live move cuts over from here, not on a schedule');
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());
@@ -9069,7 +9072,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const rowText=await f.page.locator('#rpAgents .rp-progress').evaluateAll(n=>n.map(t=>[t.querySelector('.rp-progress-text').textContent,t.querySelector('[data-dp-pct]').textContent,t.title]));assert.deepEqual(rowText[0].slice(0,2),['Round 4','25%']);assert(rowText[0][2].startsWith('Round 4: 25% compared, 25.0 GB of 100 GB checked for changes, 4.0 GB of changes sent'),rowText[0][2]);assert.equal(rowText[1][0],'Initial copy');assert(rowText[1][2].startsWith('Initial copy: 25%, 12.5 GB of 50.0 GB copied'),rowText[1][2]);
   for(const tr of await f.page.locator('#rpAgents .rp-jobs tbody tr').all()){assert((await tr.boundingBox()).height<=44,'each job is one line: '+await tr.textContent());}
   // The initial copy milestone: a whole copy says so, with Test failover and Cut over; one still copying does not.
-  assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j2"] .rp-progress-text').textContent(),'Ready to cut over');
+  assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j2"] .rp-progress-text').textContent(),'Behind');
+  const sourceJob=f.repl.agents[0].live.jobs.find(j=>j.spec.id==='j2');
+  sourceJob.cutoverBlock='end the test failover and sync the copy again';
+  await f.page.waitForFunction(()=>!document.querySelector('[data-rp-goto-cutover="ag1|j2"]'),null,{timeout:15000});
+  delete sourceJob.cutoverBlock;
+  await f.page.waitForSelector('[data-rp-goto-cutover="ag1|j2"]',{timeout:15000});
   assert.deepEqual(await f.page.locator('#rpAgents [data-rp-goto-cutover]').evaluateAll(n=>n.map(b=>b.getAttribute('data-rp-goto-cutover'))),['ag1|j1','ag1|j2','ag1|j3']);assert.equal(await f.page.locator('[data-rp-test="ag1|j4"]').count(),0);
   assert((await f.page.locator('#rpSummary [data-rp-filter="healthy"]').getAttribute('title')).includes('initial copy is complete'));
   f.repl.agents[0].live.jobs[1].status=Object.assign({},f.repl.agents[0].live.jobs[1].status,{state:'idle',rounds:1,recoveryPoint:'2026-11-25T14:05:00Z',initialCopyAt:'2026-11-25T14:06:00Z',disks:[]});
@@ -10100,6 +10108,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForTimeout(300);
   const remoteBind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop();
   assert.equal(remoteBind.target,'tgt-1');
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutOpen').disabled,null,{timeout:12000});
+  for(const pair of f.volsync.plan.pairs.filter(p=>p.dest)){Object.assign(pair,{state:'done',lastOk:new Date().toISOString()});}
+  await f.page.waitForFunction(()=>!document.querySelector('#rpCutOpen').disabled,null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');
   await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert((await f.page.locator('#rpCutLiveText').textContent()).includes('SCALE-VM01'));

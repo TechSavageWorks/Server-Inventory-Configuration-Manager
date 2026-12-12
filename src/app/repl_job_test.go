@@ -507,3 +507,67 @@ func TestPausedFileRoundCannotCommitAfterImmediateResume(t *testing.T) {
 		t.Fatal("resume did not start a fresh round", view.Status)
 	}
 }
+
+func TestMigrationReadinessAtDispatch(t *testing.T) {
+	a, platform, clock, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	spec.ShutdownAfterCutover = false
+	v, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := v.Spec.ID
+	a.Tick()
+	v = replWaitIdle(t, a, id)
+	if v.CutoverBlock != "" {
+		t.Fatal(v.CutoverBlock)
+	}
+	when := clock.Now().Add(time.Minute)
+	if err := a.Schedule(id, &when); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	job := a.jobs[id]
+	job.status.State = replStateHeld
+	a.mu.Unlock()
+	if err := a.Action(id, "cutover"); err == nil || !strings.Contains(err.Error(), "test failover") {
+		t.Fatal(err)
+	}
+	clock.Add(2 * time.Minute)
+	a.Tick()
+	v = a.Jobs()[0]
+	if v.Spec.CutoverAt != nil || len(platform.stopped) != 0 || !strings.Contains(v.Status.Message, "Cutover blocked") {
+		t.Fatalf("unsafe dispatch: %+v", v.Status)
+	}
+	a.mu.Lock()
+	job.status.State = replStateIdle
+	job.status.RecentRounds = append(job.status.RecentRounds, replRoundRecord{Status: "warning"})
+	a.mu.Unlock()
+	if err := a.Action(id, "cutover"); err == nil {
+		t.Fatal("incomplete copy accepted")
+	}
+	if a.Jobs()[0].CutoverBlock == "" {
+		t.Fatal("missing source blocker")
+	}
+}
+
+func TestMigrationReadinessServiceChangeClearsSchedule(t *testing.T) {
+	a, _, clock, receiver, _ := replTestSetup(t)
+	v, err := a.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := clock.Now().Add(time.Hour)
+	if err := a.Schedule(v.Spec.ID, &when); err != nil {
+		t.Fatal(err)
+	}
+	spec := a.Jobs()[0].Spec
+	spec.StopServices = []string{"W3SVC"}
+	v, err = a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Spec.CutoverAt != nil {
+		t.Fatal("changed stop list inherited approval")
+	}
+}

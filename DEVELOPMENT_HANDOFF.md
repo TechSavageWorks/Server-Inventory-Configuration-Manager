@@ -1,3 +1,9 @@
+## Migration roadmap | 3.5.81 candidate
+
+Priority 2. The source rechecks job conditions before the final round. The console uses that reason alongside drive health, and rechecks its reviewed plan before dispatch. Tests cover scheduled holds, service edits, actual wizard and job controls, and mixed disk and file copies. DNS and role-specific checks remain separate. This does not certify application access, failback or physical isolation. Priority 3 is next.
+
+Follow [the active migration plan](docs/MIGRATION_PLAN.md) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use the active PR for exact CI and shipping status. Verify the Windows release and updater before the separate documentation update.
+
 ## Migration roadmap | 3.5.80 candidate
 
 Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
