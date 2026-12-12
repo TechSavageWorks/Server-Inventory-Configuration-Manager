@@ -6652,6 +6652,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();
   assert((await f.page.locator('#nwStep').textContent()).includes('every 5 minutes'));await f.page.locator('#nwNext').click();
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('is a Hyper-V host'),t);assert(t.includes('C:\\ClusterStorage\\Volume1\\Replicas'),t);}
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Cutover services: APP01 \(MSSQLSERVER, W3SVC\)/);
+  assert.doesNotMatch(await f.page.locator('#nwChecks').textContent(),/no services selected/i);
   assert.equal(await f.page.locator('#nwNext').textContent(),'Start');assert.equal(await f.page.locator('#nwWhy').textContent(),'Tick "I understand" to start replicating 1 server.');
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='createjob');i++){await new Promise(r=>setTimeout(r,50));}
@@ -6687,6 +6689,36 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('New migration: per-source service review, recheck and checklist',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.servers.rows=['APP01','WEB02'].map((name,i)=>({key:'agent:a'+(i+1),kind:'agent',method:'Agent replication',name,state:'agent',stateText:'Agent installed',host:name,os:i?'Linux':'Windows Server 2022',agent:'a'+(i+1),actions:['createjob']}));
+  await goTool(f,'wizard');await p.locator('[data-nw-source="servers"]').click();
+  for(const id of ['a1','a2']){await p.locator('[data-nw-srv="agent:'+id+'"]').check();}
+  await p.locator('#nwNext').click();await p.locator('[data-nw-target="here"]').click();await p.locator('#nwNext').click();
+  const field=p.locator('#nwSrvServices'),pick=p.locator('#nwSrvServicesSource'),none=p.locator('#nwSrvNoStops');
+  await pick.selectOption('a1');await field.fill(' W3SVC, W3SVC, ');
+  assert(await none.isDisabled());
+  await pick.selectOption('a2');await field.fill(' , ');
+  const review=async()=>{await p.locator('#nwNext').click();await p.locator('#nwNext').click();await p.waitForSelector('#nwRecheck:enabled');};
+  await review();
+  const checks=p.locator('#nwChecks');
+  assert.match(await checks.textContent(),/APP01 \(W3SVC\)/);
+  assert.match(await checks.textContent(),/WEB02 \(no services selected\)/);
+  await checks.locator('li').filter({hasText:'WEB02 (no services selected)'}).locator('button').click();
+  await pick.selectOption('a2');await none.check();
+  await pick.selectOption('a1');assert(!(await none.isChecked()));
+  await pick.selectOption('a2');assert(await none.isChecked());
+  await review();assert.match(await checks.textContent(),/WEB02 \(no stops required\)/);
+  await p.locator('#nwBack').click();await p.locator('#nwBack').click();
+  await pick.selectOption('a2');await field.fill('postgresql.service');assert(!(await none.isChecked()));
+  await review();await p.locator('#nwRecheck').click();await p.waitForSelector('#nwRecheck:enabled');
+  await p.locator('#nwSaveChecks').click();await p.waitForSelector('#nwChecklistStatus:not(:empty)');
+  for(const t of [await checks.textContent(),await p.locator('.nw-summary').textContent(),f.saveTextCalls.at(-1).text]){
+    assert.match(t,/APP01 \(W3SVC\)/);assert.match(t,/WEB02 \(postgresql.service\)/);
+    assert.doesNotMatch(t,/no services selected|no stops required/i);
+  }
+  assert(!f.serverCalls.some(c=>c.body.action==='createjob'));
  }finally{await f.close();}});
  await check('New migration: server replication creates or joins a plan, handles remote receivers on HyperCore/physical, and Open in Plans filters to that plan',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#cfmStyleSelect').selectOption('tick');

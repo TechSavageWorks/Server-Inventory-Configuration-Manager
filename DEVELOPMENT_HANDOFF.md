@@ -1,3 +1,9 @@
+## Migration roadmap | 3.5.80 candidate
+
+Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
+
+Follow [the active migration plan](docs/MIGRATION_PLAN.md) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use the active PR for exact CI and shipping status. Verify the Windows release and updater before the separate documentation update.
+
 ## Pause follows file copies to the target (3.5.79 candidate)
 
 The #900 candidate passed all seven new Go tests 20 times each on Windows. The accelerated scheduler replay held for 40 checks while paused. Resume selected each overdue drive once. Keep the stale reply, target restart and immediate Resume cases in the test suite.

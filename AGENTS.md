@@ -596,6 +596,10 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 The NTFS journal success summary in volincrement_windows.go can also appear in saved plans. Keep driveNoteNeedsReview in src/app/index.html and the successful NTFS journal browser case in scripts/test_workspace.cjs in sync with that format. Only a complete success summary is informational. Other drive flags and appended warnings still count.
 
+## Migration roadmap handoff
+
+For migration and replication work, read [the live plan](docs/MIGRATION_PLAN.md) and the linked baseline after DEVELOPMENT_HANDOFF.md. Check the active PR, its exact head and CI before resuming. Keep the plan, handoff and issue #847 synchronized at implementation, test, merge and verified release boundaries. Record limitations and the next action. Keep the original assessment as a dated snapshot.
+
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.
