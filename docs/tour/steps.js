@@ -891,12 +891,12 @@ window.TOUR_STEPS = [
      [
       "#rpAddServer",
       "Add a server",
-      "Opens in its own window:  agents already installed on this network, found and paired with one click; Pick servers from Active Directory or Discovery with installed agents marked; and Install agents through PowerShell remoting. Only source servers get the agent; the new machine runs a receiver."
+      "Add a Source server (to replicate from) or a Target server (to receive copies) in one window, find existing agents or receivers on the network, or open Set up this computer."
      ],
      [
-      "#rpHereOpen",
-      "This server",
-      "Shows this server's local role and opens a slide-over drawer to install the replication agent here in one click. The key and thumbprint show once, with Copy buttons."
+      "#roleChip",
+      "This computer's role",
+      "Shows this computer's role (Source agent, Target service, both, or Admin console) and opens This computer's role to install the Source agent or set up a Target receiver here."
      ],
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",

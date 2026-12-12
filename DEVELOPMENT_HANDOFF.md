@@ -1,3 +1,12 @@
+## Release preparation for 3.5.68
+
+Packages the simplified Replicate Servers entry points and unified Source/Target workflow (`AGENTS.md` rule 253) on top of `3.5.67` (`b90f429`):
+
+- **Clean toolbar & `Jobs | Sources | Targets` views (`src/app/index.html`):** Removes `#rpHereOpen`, `#rpTargetsOpen`, and `#rpTargetsDrawer` (keeping only `#rpBwBox` in `#rpToolbarUtil`), renames `[data-rp-view="agents"]` to `Sources` (keeping `'agents'` view compatibility), and adds `[data-rp-view="targets"]` (`Targets`) listing `This computer` (when the local Target service runs) alongside paired Target services with job counts, status chips, `#rpEmptyAddTarget` empty state, and `#rpPane` details/Tasks actions.
+- **Unified `Add a server` (`#rpSetupFold`):** Adds a `Source server` vs. `Target server` role switcher (`[data-rp-add-role]`) pairing existing Source agent discovery/install with `#rpTargetPushCard` (remote WinRM Target service install via `/api/repl/receiverpush` with auto-pairing) and `#rpTargetAddBox` (manual pairing via `/api/repl/targets` with finder and clipboard paste), plus footer `Set up this computer…` (`#rpSetupHereBtn`).
+- **Clickable header `#roleChip` & `This computer's role` (`#rpHereForm`):** Displays `<computer> · This computer` (`.is-idle`) when idle on Replicate servers, adds `.is-warn` when a local agent is stopped, refreshes via `renderRoleChip()` in `showToolPane()` and `switchTab()`, and opens `#rpHereForm` on click from any tab with structured **Use as a source server (sending)** and **Use as a target server (receiving)** (`#rpHereOpenDiskCopy`) sections.
+- **Release prep & verification (`3.5.68`):** Bumps `appVersion`, `collectorVersion`, and `$scriptVersion` to `3.5.68`, adds `docs/release-notes/3.5.68.md`, updates `docs/demo/index.html`, `docs/tour/steps.js`, tour captures, and `scripts/test_workspace.cjs` coverage across all toolbar, role-chip, `Add a server`, `Targets` view, and drawer checks. Windows CI (`windows-tests.yml`, `Test-Restore.ps1`, `Test-Migration.ps1`) and live-server validation remain required for release verification.
+
 ## Release preparation for 3.5.67
 
 Packages app-wide **Tasks** sidebar standardization across **Plans**, **All jobs**, **Move VMs**, **Discovery**, and **Move SQL databases** (`AGENTS.md` rule 252) on top of `3.5.66` (`088a9586`):
