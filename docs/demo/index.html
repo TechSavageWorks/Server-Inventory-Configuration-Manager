@@ -6537,6 +6537,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .ce-phase-basis, .ce-phase-drives { font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; overflow-wrap: anywhere; }
 .ce-assumptions { margin: 4px 0 0; padding-left: 18px; font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; }
 .theme-switching, .theme-switching * { transition: none !important; }
+#rpReview{margin-top:var(--s3);padding-top:var(--s2);border-top:1px solid #ccd6e3;min-width:0}
+#rpReviewRows{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:var(--s2);border:1px solid #ccd6e3}
+#rpReviewStatus{overflow-wrap:anywhere;margin-top:var(--s2)}
 </style>
 </head>
 <body>
@@ -8459,6 +8462,23 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 </div>
                 <div class="vm-note" id="rpCheckedAt"></div>
                 <div id="rpCheckList"></div>
+                <section class="hidden" id="rpReview" aria-labelledby="rpReviewTitle">
+                  <div class="rp-subhead" id="rpReviewTitle">Verify replication</div>
+                  <div class="vm-note">Quick checks persistent shares, share permissions and drive roots. Full also compares ownership, access, inheritance and auditing on copied files and folders. Both use the saved job and leave copying running. Full can add disk and network load. Reports show the first 500 findings.</div>
+                  <div class="migrate-row">
+                    <button class="secondary-button" type="button" id="rpQuick">Quick check</button>
+                    <button class="secondary-button" type="button" id="rpFull">Full check</button>
+                    <button class="secondary-button hidden" type="button" id="rpCancelReview">Cancel check</button>
+                    <button class="secondary-button" type="button" id="rpExportReview" disabled>Export report</button>
+                  </div>
+                  <div class="vm-note" role="status" id="rpReviewStatus"></div>
+                  <pre class="hidden" id="rpReviewRows" tabindex="0" aria-label="Verification findings"></pre>
+                  <div class="migrate-row hidden" id="rpFixRow"><button class="secondary-button" id="rpFix" type="button">Repair discrepancies</button><span class="vm-note" id="rpFixHelp"></span></div>
+                  <div id="rpFixConfirm" class="hidden"><p class="vm-note" id="rpFixText"></p><div class="migrate-row">
+                  <button type="button" class="secondary-button" id="rpNoFix">Cancel</button>
+                  <button type="button" class="secondary-button" id="rpDoFix">Apply permissions</button></div></div>
+                  <div class="vm-note">Live results can change. Recheck pending items after copying. The final cutover check is still required.</div>
+                </section>
               </details>
               <label class="vm-field">Job name<input id="rpJobName" type="text" maxlength="80" spellcheck="false" autocomplete="off"></label>
               <div class="rp-subhead">Where the copy goes</div>
@@ -22658,7 +22678,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function rpBrowseLocal(input,statusId){request('POST','/api/repl/local',{action:'browse'},function(err,data){if(err){vmSetStatus(statusId,err,true);return;}if(data&&data.selected){input.value=data.path;rpRenderChecks();}});}
   // The job editor opens in its own window (rule 206): it never pushes the jobs list.
-  function rpEditorClosed(){rpEditing=null;byId('rpRecvCode').value='';if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value='';}}
+  function rpEditorClosed(){rpReviewReset();rpEditing=null;byId('rpRecvCode').value='';if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value='';}}
   function rpEditorDone(){rpEditorClosed();actShow(byId('rpEditor'),false);}
   function openRpEditor(agentId,job){
     rpSetupClose();byId('rpJobDisks').removeAttribute('data-touched');
@@ -23082,6 +23102,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function rpRenderChecks(){
     if(!rpEditing){return;}
+    rpReviewBind();
     var checks=rpJobChecks(),hide=byId('rpIssuesOnly').checked,box=byId('rpCheckList'),totals=byId('rpCheckTotals');
     byId('rpRecheck').disabled=rpBusy;
     var signature=JSON.stringify([checks,hide,rpDisksAt]);
@@ -25435,6 +25456,77 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('rpAdd').addEventListener('click',function(){rpPost('/api/repl/agent',{action:'add',address:trimText(byId('rpAddAddress').value),thumbprint:vmThumbHex(byId('rpAddThumbprint').value),key:trimText(byId('rpAddKey').value)},'rpAddStatus',function(err,data){if(!err){byId('rpAddKey').value='';byId('rpSetup').open=false;vmSetStatus('rpAddStatus','Added '+(data.name||'the agent')+'.',false);}});});
   byId('rpEditor').addEventListener('change',rpRenderChecks);
   byId('rpEditor').addEventListener('input',rpRenderChecks);
+  var rpReviewSession=null;
+  function rpReviewReset(){
+    if(rpReviewSession){clearTimeout(rpReviewSession.timer);}
+    rpReviewSession=null;byId('rpReview').classList.add('hidden');byId('rpFixConfirm').classList.add('hidden');
+    byId('rpReviewRows').textContent='';byId('rpReviewStatus').textContent='';
+  }
+  function rpReviewBind(){
+    var e=rpEditing,plan=e&&rpEditPlan(),tid=rpEditorTargetId();
+    if(!e||!e.id||!plan||plan.job!==e.id||plan.agent!==e.agent||plan.systemMethod!=='files'||!rpSupportsFilesMode()){
+      rpReviewReset();return;
+    }
+    var s=rpReviewSession;
+    if(s&&s.edit===e&&s.tid===tid){rpReviewButtons(s);return;}
+    rpReviewReset();s=rpReviewSession={edit:e,tid:tid,result:{},busy:false};
+    byId('rpReview').classList.remove('hidden');rpReviewDraw(s);
+    if(byId('rpChecks').open){rpReviewRequest('reviewStatus');}
+  }
+  function rpReviewButtons(s){
+    var r=s.result,run=!!r.Running,copy=!!(rpEditorVsState()||{}).running;
+    byId('rpQuick').disabled=byId('rpFull').disabled=s.busy||run;
+    byId('rpCancelReview').classList.toggle('hidden',!run);
+    byId('rpExportReview').disabled=run||!r.ID;
+    byId('rpFixRow').classList.toggle('hidden',run||!r.Eligible||!!r.Partial||!!r.Stale);
+    byId('rpFix').disabled=byId('rpDoFix').disabled=copy||run||s.busy||!r.Eligible;
+    byId('rpFixHelp').textContent=copy?'Wait for the copy to finish.':'Only listed file permissions can be repaired. Share differences need a fresh copy or review.';
+    if(copy||run){byId('rpFixConfirm').classList.add('hidden');}
+  }
+  function rpReviewDraw(s){
+    var r=s.result,lines=[],rows=byId('rpReviewRows');
+    var summary=r.ID?r.Mode+' • '+r.Status+' '+r.Checked+' checked, '+r.Differences+' different, '+r.Pending+' pending, '+r.Unreadable+' not checked, '+r.Repaired+' repaired.':'';
+    if(r.Stale){summary+=' Earlier results. Run a new check.';}
+    if(r.Omitted){summary+=' '+r.Omitted+' more findings omitted.';}
+    Object.keys(r.Drives||{}).sort().forEach(function(k){lines.push(k+'   '+r.Drives[k]+' checked');});
+    (r.Rows||[]).forEach(function(x){lines.push(x.State+'   '+x.Drive+(x.Drive==='Shares'?'   ':':\\')+x.Path+'   '+x.Detail);});
+    byId('rpReviewStatus').textContent=summary;rows.textContent=lines.join('\n');rows.classList.toggle('hidden',!lines.length);
+    s.text=['Replication verification',r.Job,r.Source,r.Started,r.Finished,summary,'Live observation of saved file mappings. Normal copy exclusions apply. Final verification is still required.',''].concat(lines).join('\r\n');
+    rpReviewButtons(s);
+  }
+  function rpReviewRequest(action){
+    var s=rpReviewSession;if(!s||s.edit!==rpEditing||s.tid!==rpEditorTargetId()){return;}
+    if(s.busy&&action!=='reviewCancel'){return;}
+    clearTimeout(s.timer);s.busy=true;rpReviewButtons(s);
+    var n=s.seq=(s.seq||0)+1;
+    var body={action:action,job:s.edit.id,agent:s.edit.agent,revision:s.result.ID||''};
+    if(action==='reviewRepair'){body.confirm='Repair listed permissions';}
+    byId('rpFixConfirm').classList.add('hidden');
+    request('POST',vsUrl(s.tid,''),body,function(err,data){
+      if(rpReviewSession!==s||s.edit!==rpEditing||s.tid!==rpEditorTargetId()||s.seq!==n){return;}
+      s.busy=false;
+      if(err||!data||!data.review){s.result={};rpReviewDraw(s);byId('rpReviewStatus').textContent=err||'Update the receiver to check replication.';return;}
+      s.result=data.review;rpReviewDraw(s);
+      if(s.result.Running){s.timer=setTimeout(function(){rpReviewRequest('reviewStatus');},2000);}
+    });
+  }
+  byId('rpChecks').addEventListener('toggle',function(){if(this.open&&rpReviewSession){rpReviewRequest('reviewStatus');}});
+  byId('rpQuick').onclick=function(){rpReviewRequest('reviewQuick');};
+  byId('rpFull').onclick=function(){rpReviewRequest('reviewFull');};
+  byId('rpCancelReview').onclick=function(){rpReviewRequest('reviewCancel');};
+  byId('rpExportReview').onclick=function(){
+    var s=rpReviewSession;if(!s||!s.result.ID||s.result.Running){return;}
+    request('POST','/api/savetext',{name:'Replication verification',text:s.text},function(err,data){
+      if(s===rpReviewSession&&!(data&&data.cancelled)){vmSetStatus('rpJobStatus',err||'Report saved to '+data.path,!!err);}
+    });
+  };
+  byId('rpFix').onclick=function(){
+    var r=rpReviewSession.result;
+    byId('rpFixText').textContent='Apply the original permissions to '+r.Eligible+' listed items on the receiving computer for '+r.Job+'? This can change access, ownership and auditing. No files will be copied or shares published. Changes already applied will remain if cancelled.';
+    byId('rpFixConfirm').classList.remove('hidden');byId('rpNoFix').focus();
+  };
+  byId('rpNoFix').onclick=function(){byId('rpFixConfirm').classList.add('hidden');byId('rpFix').focus();};
+  byId('rpDoFix').onclick=function(){if(!byId('rpFixConfirm').classList.contains('hidden')){rpReviewRequest('reviewRepair');}};
   byId('rpSaveChecks').addEventListener('click',function(){
     if(!rpEditing){return;}
     var btn=this, edit=rpEditing, rows=rpJobChecks(), agent=rpAgent(edit.agent)||{};

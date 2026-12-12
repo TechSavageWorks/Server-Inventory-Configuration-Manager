@@ -96,6 +96,9 @@ func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) (key [4]string, err error)
 }
 
 func vsOpenSecurity(path string, write bool) (windows.Handle, windows.ByHandleFileInformation, error) {
+	return vsOpenWithSharing(path, write, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
+}
+func vsOpenWithSharing(path string, write bool, sharing uint32) (windows.Handle, windows.ByHandleFileInformation, error) {
 	var info windows.ByHandleFileInformation
 	w, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -105,7 +108,7 @@ func vsOpenSecurity(path string, write bool) (windows.Handle, windows.ByHandleFi
 	if write {
 		access |= windows.WRITE_OWNER | windows.WRITE_DAC
 	}
-	h, err := windows.CreateFile(w, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	h, err := windows.CreateFile(w, access, sharing, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return 0, info, err
 	}
