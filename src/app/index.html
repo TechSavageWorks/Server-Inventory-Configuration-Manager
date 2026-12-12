@@ -14356,7 +14356,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var company=alInput('text',c.company||'',function(v){c.company=v;},{max:120,placeholder:'Company name'});
     var logo=alInput('text',c.logoPath||'',function(v){c.logoPath=trimText(v);c.reloadLogo=true;},{max:1024,placeholder:'Choose a PNG or JPEG'});
     logo.setAttribute('aria-label','Company logo');
-    var colours=[['','SIMM default']].concat(vmArr(al.state.alerts.accents).map(function(a){return [a.id,a.name];}));
+    var colours=[['','Default (teal)']].concat(vmArr(al.state.alerts.accents).map(function(a){return [a.id,a.name];}));
     var accent=alSelect(colours,c.accent||'',function(v){c.accent=v;});
     body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent colour',accent));
     body.appendChild(alField('Company logo (PNG or JPEG, up to 1 MB)',logo,'bk-path'));
