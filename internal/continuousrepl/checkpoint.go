@@ -1,5 +1,5 @@
-// Package continuousrepl contains the opt-in continuous replication
-// protocol foundation. It has no capture, network, disk or service side effects.
+// Package continuousrepl implements an isolated protocol and file-backed test
+// stream. It has no capture, transport, service or application integration.
 package continuousrepl
 
 import (
