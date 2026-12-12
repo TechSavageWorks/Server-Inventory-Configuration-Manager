@@ -23648,8 +23648,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(disk){
       times.push(st.recoveryPoint);
       if(st.rounds>0&&typeof st.lastRead==='number'&&typeof st.lastSent==='number'){
-        out.rows.push(['Last disk round',formatBytesShort(st.lastRead)+' read, '+formatBytesShort(st.lastSent)+' sent']);
+        out.rows.push(['Last disk round',formatBytesShort(st.lastRead)+' read, '+formatBytesShort(st.lastSent)+' sent (measured)']);
       }
+      // The last round that compared every changed block and finished
+      // cleanly, apart from the round now running or the last failure.
+      var okRound=vmArr(st.recentRounds).filter(function(r){return r&&r.status==='ok'&&rpTime(r.finishedAt);}).pop();
+      var compared=okRound?okRound.finishedAt:(st.failures?'':rpTime(st.lastEnd));
+      out.rows.push(['Last complete comparison',compared?rpWhen(compared)+(st.failures?' · '+vmPlural(st.failures,'round')+' failed since':''):(st.rounds?'Not known from this agent':'None yet')]);
     }
     if(ds){
       if(!pairs.length){times.push('');out.rows.push(['File copies','Waiting for drive details']);return out;}
@@ -23683,10 +23688,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       out.at=times.reduce(function(a,b){return Date.parse(a)<Date.parse(b)?a:b;});
       out.age=Math.max(0,Math.round((Date.now()-Date.parse(out.at))/1000));
     }
+    if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
     if(watch){
       if(copying){out.waiting='Copying changes';}
       else if(out.pending){out.waiting=(out.unknown?'At least ':'')+vmPlural(out.pending,'path')+' pending';}
       else if(deferred){out.waiting='Changes deferred';}
+      else if(out.unknown){out.waiting='Unknown: quick checks have not reported, so this is not zero';}
       if(out.waiting){out.rows.unshift(['Observed changes',out.waiting+(deferred?' · Use Sync now to run the scheduled copy early.':'')]);}
     }
     return out;
