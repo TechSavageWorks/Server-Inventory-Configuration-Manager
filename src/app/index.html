@@ -27212,7 +27212,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     function edit(){if(rpcoSame(c)){rpcoOpen(false,post);}}
     if(post){
       var n=Object.keys(p.checked||{}).filter(function(k){return p.checked[k];}).length;
-      rpcoRow(box,'Post-cutover checklist',n?n+' confirmed':'Verify replacement','check',edit);return;
+      rpcoRow(box,'Post-cutover checklist',n?n+' confirmed':'Verify replacement','check',edit);
+      var ac=acCache[rpcoKey(c)];
+      if(!ac||Date.now()-ac.at>120000){acFetch(c,function(){if(box.isConnected&&rpcoSame(c)){var jj=rpJob(c.agent,c.id);if(jj&&box.id==='rpcoReadyRows'){rpcoRefreshJob(jj,true);}}});}
+      if(ac&&ac.checks){var bad=ac.checks.filter(function(x){return x.result==='fail';}).length,ok=ac.checks.filter(function(x){return x.result==='pass';}).length;
+        rpcoRow(box,'Moved server checks',bad?bad+' failed':ok+' of '+ac.checks.length+' pass',bad?'stop':ac.checks.length===ok?'ok':'check',edit);}
+      else if(ac&&ac.err){rpcoRow(box,'Moved server checks','Could not check: '+ac.err,'check',edit);}
+      else{rpcoRow(box,'Moved server checks','Checking','auto',edit);}
+      return;
     }
     if(!e){rpcoRow(box,'Cutover settings','Checking','auto',edit);return;}
     rpcoRow(box,'Network',p.network==='keep'?'Keep address':p.network==='change'?'Configure '+p.address:'Decide at cutover',p.network==='keep'?'ok':'check',edit);
@@ -27229,6 +27236,31 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }else{
       rpcoRow(box,'DNS rollback',st.record&&!st.undone?'Original records saved':s.enabled?'Saved before changes':'Not applicable','',edit);
     }
+    rpcoServiceRows(box,c,spec);
+  }
+  // The source's services the cutover stops, read from its agent (rule 258,
+  // rehearsal gap 1): after a cancelled or failed cutover each row shows
+  // whether it runs again, so nobody has to look on the server.
+  var rpcoSvcCache={};
+  function rpcoServiceRows(box,c,spec){
+    var names=vmArr(spec&&spec.stopServices);if(!names.length){return;}
+    var hit=rpcoSvcCache[c.agent],fresh=hit&&Date.now()-hit.at<60000;
+    if(!hit||!fresh){
+      if(!(hit&&hit.busy)){
+        rpcoSvcCache[c.agent]=Object.assign({},hit||{},{busy:true});
+        request('POST','/api/repl/agent',{action:'services',id:c.agent},function(err,data){
+          var map={};vmArr(data&&data.services).forEach(function(r){map[String(r.name).toLowerCase()]=r.state;});
+          rpcoSvcCache[c.agent]={at:Date.now(),err:err||'',map:map};
+          if(box.isConnected&&rpcoSame(c)){var j=rpJob(c.agent,c.id);if(j){if(box.id==='rpcoReadyRows'){rpcoRefreshJob(j,!!rpcoCutState[rpcoKey(c)]);}else{rpcoReview();}}}
+        });
+      }
+      if(!hit||!hit.map){rpcoRow(box,'Source services','Checking','auto');return;}
+    }
+    if(hit.err){rpcoRow(box,'Source services','Could not read: '+hit.err,'check');return;}
+    names.forEach(function(n){
+      var st=hit.map[String(n).toLowerCase()]||'';
+      rpcoRow(box,n+' on the source',st?st:'Not found',/^running$/i.test(st)?'ok':'check');
+    });
   }
   function rpcoGet(c,cb){
     if(!c.id){cb(null,{settings:{auto:true}});return;}
@@ -27324,11 +27356,54 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       lab.appendChild(el('span','',s.schedule&&s.schedule.enabled?'Restore existing schedule':'Create weekday copies at 7 AM and noon'));controls.appendChild(lab);row.appendChild(controls);box.appendChild(row);
     });rpcoSync();
   }
+  // After-cutover checks (rule 258): the moved server's own agent answers for
+  // its name, drives and services; this computer checks name resolution,
+  // file sharing, the shares, remote desktop and the web site. Read only.
+  var acCache={},acBusy={};
+  function acFetch(c,cb){
+    var k=rpcoKey(c);if(acBusy[k]){return;}acBusy[k]=true;
+    request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id},function(err,data){
+      delete acBusy[k];
+      acCache[k]={at:Date.now(),err:err||'',checks:err?null:vmArr(data&&data.checks)};
+      if(cb){cb(acCache[k]);}
+    });
+  }
+  function acDraw(results,c,ac){
+    var box=byId('rpcoAuto');if(!box){box=el('div','');box.id='rpcoAuto';}
+    results.insertBefore(box,results.firstChild);box.textContent='';
+    var head=el('div','rpco-row');head.appendChild(el('strong','','Checked by the app'));
+    var when=el('span','vm-note',ac&&ac.at?'Last checked '+fmtWhen(new Date(ac.at).toISOString(),{today:true}):'Checking the moved server...');head.appendChild(when);box.appendChild(head);
+    if(!ac){return;}
+    if(ac.err){rpcoRow(box,'Moved server','Could not check: '+ac.err,'check');return;}
+    vmArr(ac.checks).forEach(function(x){
+      var r=el('div','rpco-row');r.title=x.evidence||'';
+      var t=el('span','',x.name);r.appendChild(t);
+      r.appendChild(el('span','rpco-badge '+({pass:'ok',warn:'check',fail:'stop'}[x.result]||'check'),{pass:'Pass',warn:'Warn',fail:'Fail'}[x.result]||x.result));
+      box.appendChild(r);box.appendChild(el('div','vm-note',x.evidence||''));
+    });
+  }
+  function acCovered(ac){
+    var out={};vmArr(ac&&ac.checks).forEach(function(x){if(x.result==='pass'&&x.covers){out[x.covers]=true;}});return out;
+  }
   function rpcoPost(c,d){
     var results=byId('rpcoResults'),box=byId('rpcoManual'),plan=d.plan||{},vols=vmArr(plan.volumes),checks=c.plan.checked||{};
     checks=Object.assign({},checks);
     box.querySelectorAll('input').forEach(function(i){checks[i.dataset.rpcoCheck]=i.checked;});
     results.textContent='';box.textContent='';
+    var acKey=rpcoKey(c);acDraw(results,c,acCache[acKey]);
+    var acStart=Date.now(),acToken=c.acToken=(c.acToken||0)+1;
+    (function acLoop(){
+      acFetch(c,function(ac){
+        if(rpcoCurrent!==c||c.acToken!==acToken||!byId('rpcoDialog').open){return;}
+        acDraw(byId('rpcoResults'),c,ac);
+        var cov=acCovered(ac);
+        byId('rpcoManual').querySelectorAll('input[data-rpco-check]').forEach(function(i){
+          if(cov[i.dataset.rpcoCheck]&&!i.checked){i.checked=true;var lab=i.parentNode;if(lab&&!lab.querySelector('.ac-by')){lab.appendChild(el('span','vm-note ac-by',' (checked by the app)'));}}
+        });
+        var failing=vmArr(ac&&ac.checks).some(function(x){return x.result==='fail';})||!!(ac&&ac.err);
+        if(failing&&Date.now()-acStart<600000){setTimeout(function(){if(rpcoCurrent===c&&c.acToken===acToken&&byId('rpcoDialog').open){acLoop();}},20000);}
+      });
+    })();
     rpcoRow(results,'Target management',d.target&&d.target.computer?'Responded - '+d.target.computer:'Verify manually',d.target?'ok':'check');
     if(c.target==='local'&&d.target&&d.target.computer&&d.computer&&d.computer.toLowerCase()===d.target.computer.toLowerCase()){
       request('POST','/api/repl/jobdns',{action:'localServices',agent:c.agent,job:c.id},function(err,x){
