@@ -50,7 +50,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Discovery and inventory
 
 - **Inventory and exports:** choose inventory categories and optional configuration exports (DHCP, NPS, print, IIS, DNS, firewall, registry and more), with presets, search and saved choices.
-- **Clear reports:** an executive summary with collection issues first, searchable sections, offline HTML, printing and Word or text outputs, opened in the built-in **Report Viewer**.
+- **Interactive reports** open with the findings that need attention. Search and filter offline HTML, follow links in Word and PDF, or use a filterable Excel workbook for status reports. [Compare report formats](docs/USER_GUIDE.md#choosing-a-report-format).
 - **Other servers:** read other Windows servers over PowerShell remoting, each checked first with a plain fix for anything missing; nothing is installed on them.
 - **Active Directory and Exchange:** domain and forest health, replication, FSMO roles, Group Policy, Exchange Server and Exchange Online, with a few built-in fixes that are previewed, approved and recorded.
 - **vCenter, ESXi and Hyper-V:** any number of connections open in tabs, browsed like the vSphere Client, with live CPU, memory, network, disk and storage use, and every host ever read kept in **Recorded hosts**.
@@ -103,9 +103,9 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 </details>
 
 <details>
-<summary>The HTML report opens on an executive summary</summary>
+<summary>Explore collection health and jump to issues in the HTML report</summary>
 
-<img src="docs/images/report-executive-summary.png" width="900" alt="HTML report executive summary">
+<img src="docs/images/report-executive-summary.png" width="900" alt="Offline server report with linked inventory counts, collection health and issues to review">
 
 </details>
 

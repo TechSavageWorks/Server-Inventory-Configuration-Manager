@@ -175,7 +175,22 @@ New HTML reports open on an executive summary: the server profile (operating sys
 
 In the report, the section menu shows a badge counting failed, high-severity and warning items so you know where to look first, and it highlights the subsection you are reading. A table with problems shows **errors** and **warnings** buttons in its header: click one to jump to the affected row, and click again for the next. Numeric columns are right-aligned, and each section has **Print section** alongside Print all. The report stays legible on 800 × 600 and 1024 × 768 screens, standalone or in the Report Viewer. Pressing `Enter` again in report search moves to the next match (`Shift+Enter` goes back, `Esc` clears) and the message names the section. `[` and `]` move between sections, `/` focuses search, and a **Back to top** button appears on long sections.
 
-HTML reports work offline without external fonts, libraries, or image services. Existing reports remain readable in the viewer; **generate a new report to get the redesigned layout**. Word, text, and raw outputs remain available, and Report Viewer's **Open PDF** prints the report to a PDF (kept apart from the package, which is never changed). Every other report the application writes, from runbooks to Verify copy and Compare before and after, is saved as an interactive web page, Word and PDF.
+### Choosing a report format
+
+**Generate a new report to use the updated layout.** Existing files stay readable and keep their original formatting. Available formats depend on the report.
+
+| Format | How to use it |
+| --- | --- |
+| HTML | Open the file offline. Select a summary count to inspect the underlying records. Filter rows or collapse sections to focus your review. **Print all** includes the full report snapshot, even when a filter is active. |
+| PDF | Use the linked contents to jump to a section. In a discovery report, select a readiness bar to review its details. For a server inventory, **Open PDF** in Report Viewer creates a separate print copy and leaves the package intact. |
+| Word (DOCX) | Follow links from the contents and back. Use the Navigation Pane to browse headings. In a runbook, select a checkbox as you finish each step. |
+| Excel (XLSX) | Open a worksheet from the summary, filter its rows and use the return link to switch sections. Headers stay visible as you scroll. |
+| Markdown | Use the section links in a viewer that supports heading anchors. |
+| CSV, JSON and plain text | Use the original records for import, scripting or plain-text review. |
+
+In **All jobs and servers**, choose **Write reports** to set the logo, accent colour, sections and columns. The preview shows up to 12 sections and 25 rows per table. Its search and collapse controls affect only the preview. The export uses your report settings.
+
+Try the fictional [server inventory](https://migrationmanager.techsavage3d.com/demo/report.html) or compare the same readiness report in [HTML](https://migrationmanager.techsavage3d.com/demo/files/VMware-Readiness-Report.html), [Word](demo/files/Discovery-and-Readiness-Report.docx) and [PDF](demo/files/Discovery-and-Readiness-Report.pdf).
 
 ## Migration and replication
 
