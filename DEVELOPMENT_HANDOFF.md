@@ -1,10 +1,19 @@
-## Live verification in Job checks (next release after 3.5.71)
+## Release preparation for 3.5.72
 
-Release note for the next batch: Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
+Shows all mapped live drive destinations in **Replicate servers -> Targets** instead of displaying only the default virtual disk receiver folder (`AGENTS.md` rule 255) on top of `3.5.71` (`8aa5c08`):
+
+- **Per-target destination summary & local state isolation (`src/app/index.html`):** Adds `vs.local` (`rpLocalVsState`) alongside lightweight `rpRefreshLocalVs()` (`vsUrl('','')`, without `dests=1` or overwriting `vs.state`) and preserves `volSyncPlan` / `volSyncRunning` / `liveCutRunning` on `rpLocalTargetEntry()`, refreshing cleanly on `setRpView('targets')` and `rpRefresh()`. Adds `rpTargetJobs()` and `rpTargetStorage()` to gather mapped `plan.pairs` live drive destinations (omitting `vhdx` system pairs) and detect block-disk jobs.
+- **Targets table & details visibility (`src/app/index.html`):** Renames the `Folder` column header to `Destinations`, displays `C: → C:\Moved server\C\, D: → D:\, …` (with disk-image folder note only when block-disk jobs exist, or falling back to `imageFolder` on Hyper-V/unconfigured targets), labels the `#rpPane` tile `Image folder` with a `.vhdx` receiver tooltip, and renders `.rp-target-drives` / `.rp-target-drive-pill` items (`is-run`/`is-ok`/`is-bad`, light & dark theme styles) showing every mapped live drive destination and sync state.
+- **Release prep & verification (`3.5.72`):** Bumps `appVersion`, `collectorVersion`, and `$scriptVersion` to `3.5.72`, adds `docs/release-notes/3.5.72.md`, updates `docs/demo/src/04-migrate.js` / `docs/demo/index.html`, updates `docs/tour/shots/replicate.png` + `docs/tour/shots.js` (`capture_tour.cjs replicate`), and extends `scripts/test_workspace.cjs` coverage across remote multi-drive `SCALE-01`, local `_local` + `HV-01`, `Destinations` header, light/dark pill contrast, and `Image folder`. Windows CI (`windows-tests.yml`, `Test-Restore.ps1`, `Test-Migration.ps1`) and live-server validation remain required for release verification.
+
+## Live verification in Job checks (3.5.72)
+
+Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
 
 [PR #856](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/856) follows the 3.5.71 batch. Windows file sharing, temporary offline settings, read-only permissions, cancellation and plan-binding fixtures passed in [validation](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48921488078). This does not certify a live server pair, performance under a production copy, or post-restart access.
 
 Built on #850. For an existing Windows file-stage job, choose Tasks > Change > Job checks > Verify replication. Quick and Full are read-only, allow ongoing copies and use the saved job on the receiving side. The report is a point-in-time observation. It never counts as final verification. Persistent shares are checked against a private, temporary copy of the staged settings. Full checks the included source tree, skips the usual exclusions and does not follow links. Reports list up to 500 differences or unresolved items and indicate omissions. File repairs require explicit confirmation, a fresh report and idle copying. The receiving side rechecks identity, mapping and both permissions. No share is created or edited by these actions. A missing share or changed definition must be reconciled through the staged Windows copy. No live customer migration tested.
+
 
 ## 3.5.71 migration and replication readiness
 
