@@ -537,7 +537,7 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
-   if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}send(200,{ok:true,computer:data.computer.toUpperCase(),address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:data.folder||'C:\\Received',thumbprint:'AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899',code:'ABCDEFGHJKLMNPQRSTUV'});return;}
+   if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}repl.targets=repl.targets||[];const id='tgt-'+(repl.targets.length+1),up=data.computer.toUpperCase(),fo=data.folder||'C:\\Received',th='AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899';repl.targets.push({id,name:up,address:'198.51.100.40:44380',thumbprint:th,folder:fo,pushed:true,live:{reachable:true,info:{ok:true,computer:up,isHyperV:false,folder:fo}}});send(200,{ok:true,targetId:id,computer:up,address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:fo,thumbprint:th,code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='jobdns'){const k=(req.method==='GET'?url.searchParams.get('agent')+'|'+url.searchParams.get('job'):data.agent+'|'+data.job);const e=jobDns[k]||{agent:k.split('|')[0],job:k.split('|')[1],settings:{auto:true},status:{}};
     if(req.method==='GET'){send(200,{ok:true,entry:e});return;}
     if(data.action==='save'){e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
@@ -5707,17 +5707,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{computer:'SRC01.example.com',here:{installed:false,running:false}});
   await goTool(f,'replicate');const p=f.page;
   await p.waitForFunction(()=>(document.querySelector('#rpHereText')?.textContent||'').includes('SRC01.example.com: no agent installed'));
-  assert.equal(await p.locator('#rpHereOpen').getAttribute('data-here-state'),'none');
+  assert.equal(await p.locator('#rpHereOpen,#rpTargetsOpen,#rpTargetsDrawer').count(),0,'obsolete toolbar pills and #rpTargetsDrawer are removed');
+  assert.equal(await p.locator('#roleChip').getAttribute('data-here-state'),'none');
+  assert.equal(await p.locator('#roleChip').getAttribute('data-role-kind'),'idle');
   // Hovering anywhere in the pane never gives a box of controls a tooltip of its whole text (3.5.28).
   await p.setViewportSize({width:1008,height:690});
-  for(const sel of ['#rpHereOpen','#rpTargetsOpen','#tabReplication']){const b=await p.locator(sel).first().boundingBox();if(b){await p.mouse.move(b.x+5,b.y+5);}}
+  for(const sel of ['#roleChip','#rpNewJob','#rpAddServer','#tabReplication']){const b=await p.locator(sel).first().boundingBox();if(b){await p.mouse.move(b.x+5,b.y+5);}}
   await p.evaluate(()=>{document.querySelectorAll('#tabReplication *').forEach(n=>n.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));});
   const big=await p.evaluate(()=>[...document.querySelectorAll('[data-auto-title]')].filter(n=>n.title.length>400||n.querySelector('input,select,textarea,button')).map(n=>(n.id||n.className)+': '+n.title.slice(0,60)));
   if(big.length){throw new Error('panel-wide tooltips: '+big.join(' | '));}
   await p.setViewportSize({width:1350,height:690});
-  await p.locator('#rpHereOpen').click();
+  await p.locator('#roleChip').click();
   await p.waitForFunction(()=>!!document.querySelector('#rpHereForm[open]')&&!document.querySelector('#rpHereForm').classList.contains('hidden'));
   assert(await p.locator('#rpHereText').isVisible(),'status text visible inside #rpHereForm drawer');
+  assert(await p.locator('#rpHereOpenDiskCopy').isVisible(),'target receiver option visible inside #rpHereForm');
   const hb=await p.locator('#rpHereText').boundingBox();if(hb){await p.mouse.move(hb.x+5,hb.y+5);}
   assert((await p.locator('#rpHereTitle').textContent()).includes('SRC01.example.com'));
   assert(await p.locator('#rpHereGo').isDisabled(),'the install waits for the confirmation');
@@ -5740,8 +5743,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await p.locator('#rpAddAddress').inputValue(),'SRC01.example.com');assert.equal(await p.locator('#rpAddKey').inputValue(),'k3y-ABCDEFGHIJKLMNOP');
   await p.locator('#rpSetupClose').click();
   await p.waitForFunction(()=>(document.querySelector('#rpHereText')?.textContent||'').includes('the agent runs here'));
-  assert.equal(await p.locator('#rpHereOpen').getAttribute('data-here-state'),'running');
-  assert(await p.locator('#rpHereTag').evaluate(e=>e.classList.contains('hidden'))&&!(await p.locator('#rpHereTag').textContent()).trim());
+  assert.equal(await p.locator('#roleChip').getAttribute('data-here-state'),'running');
+  assert.equal(await p.locator('#roleChip').getAttribute('data-role-kind'),'send');
   assert((await p.locator('#roleChipText').textContent()).includes('Source agent'));
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
@@ -9619,7 +9622,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
- await check('Role chips show Admin console, Source agent, Target service, and Source & target',async()=>{const f=await fixture(browser);try{
+ await check('Role chips show idle on Replicate servers, hidden elsewhere, and Admin console, Source agent, Target service, and Source & target',async()=>{const f=await fixture(browser);try{
+  f.repl.agents=[];f.repl.targets=[];
+  await goTool(f,'replicate');
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip')&&!document.querySelector('#roleChip').classList.contains('hidden')&&document.querySelector('#roleChip').classList.contains('is-idle')&&document.querySelector('#roleChip').getAttribute('data-role-kind')==='idle');
+  assert.match(await f.page.locator('#roleChipText').textContent(),/This computer/);
+  await goTool(f,'servers');
+  await f.page.waitForFunction(()=>document.querySelector('#roleChip')&&document.querySelector('#roleChip').classList.contains('hidden'));
   f.repl.agents=[{id:'ag1',name:'PHYS01',address:'phys01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
   await goTool(f,'replicate');
   await f.page.waitForFunction(()=>document.querySelector('#roleChip')&&!document.querySelector('#roleChip').classList.contains('hidden')&&document.querySelector('#roleChip').classList.contains('is-console'));
@@ -9640,20 +9649,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.repl.agents=[{id:'ag1',name:'PHYS01',address:'phys01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
   f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
   await goTool(f,'replicate');
-  await f.page.waitForSelector('#rpTargetsOpen',{timeout:15000});
-  await f.page.locator('#rpTargetsOpen').click();
-  await f.page.waitForSelector('#rpTargetsDrawer[open]');
+  await f.page.waitForSelector('#rpAddServer',{timeout:15000});
+  await f.page.locator('#rpAddServer').click();
+  await f.page.waitForSelector('#rpSetupFold[open]');
+  await f.page.locator('[data-rp-add-role="target"]').click();
   await f.page.locator('#rpTargetAddAddr').fill('192.0.2.50:44380');
   await f.page.locator('#rpTargetAddThumb').fill('AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899');
   await f.page.locator('#rpTargetAddCode').fill('ABCD-EFGH-JKLM-NPQR-STUV');
   await f.page.locator('#rpTargetAddBtn').click();
-  await f.page.waitForFunction(()=>document.querySelector('#rpTargetsCount').textContent==='1'&&document.querySelector('#rpTargetsList').textContent.includes('SCALE-VM01'));
+  await f.page.waitForFunction(()=>(document.querySelector('#rpTargetAddStatus')?.textContent||'').includes('Paired target'));
   assert.equal(await f.page.locator('#rpTargetAddCode').inputValue(),'');
-  await f.page.locator('#rpTargetsRefresh').click();
+  await f.page.locator('#rpSetupClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpSetupFold').open);
+  await f.page.locator('[data-rp-view="targets"]').click();
+  await f.page.waitForFunction(()=>!!document.querySelector('tr[data-rp-target="tgt-1"]')&&(document.querySelector('#rpAgents')?.textContent||'').includes('SCALE-VM01'));
+  await viaTask(f,'#rpPane [data-rp-targets-refresh]');
   await f.page.waitForFunction(()=>true);
   assert(f.replCalls.some(c=>c.action==='targets'&&c.body.action==='refresh'));
-  await f.page.locator('#rpTargetsClose').click();
-  await f.page.waitForFunction(()=>!document.querySelector('#rpTargetsDrawer').open);
+  await f.page.locator('[data-rp-view="jobs"]').click();
   await f.page.locator('[data-rp-new="ag1"]').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('[data-rp-disk]').length===2);
   await f.page.locator('#rpTargetRemote').check();
@@ -9692,12 +9705,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(f.replCalls.some(c=>c.action==='boothere'&&c.target==='tgt-1'),'boothere routed to tgt-1');
   await f.page.waitForFunction(()=>document.querySelector('#fvFolder').textContent.includes('D:\\RemoteCopies'),null,{timeout:10000});
   await goTool(f,'replicate');
-  await f.page.locator('#rpTargetsOpen').click();
-  await f.page.waitForSelector('#rpTargetsDrawer[open]');
-  await f.page.locator('#rpTargetsDrawer [data-rp-target-remove="tgt-1"]').click();
-  await f.page.waitForFunction(()=>document.querySelector('#rpTargetsCount').textContent==='0');
-  await f.page.locator('#rpTargetsClose').click();
-  await f.page.waitForFunction(()=>!document.querySelector('#rpTargetsDrawer').open);
+  await f.page.locator('[data-rp-view="targets"]').click();
+  await viaTask(f,'#rpPane [data-rp-target-remove="tgt-1"]');
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpEmptyAddTarget'));
+  await f.page.locator('[data-rp-view="jobs"]').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Offline package restore onto another Windows server sends target fields and clears password, while This computer leaves scan payload clean',async()=>{const f=await fixture(browser);try{
@@ -9830,11 +9841,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const spaceInfo=await f.page.evaluate(()=>{
    const dock=document.querySelector('#rpDock').getBoundingClientRect();
    const agents=document.querySelector('#rpAgents').getBoundingClientRect();
-   const heights=['#rpNewJob','#rpAddServer','#rpHereOpen','#rpTargetsOpen'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().height));
-   return {gap:Math.round(agents.top-dock.bottom),heights,oldHere:document.querySelectorAll('#rpHere').length,oldTargetsCard:document.querySelectorAll('#rpTargetsCard').length};
+   const heights=['#rpNewJob','#rpAddServer','#rpRunbook'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().height));
+   const views=[...document.querySelectorAll('[data-rp-view]')].map(b=>b.textContent.trim());
+   return {gap:Math.round(agents.top-dock.bottom),heights,views,oldHere:document.querySelectorAll('#rpHere,#rpHereOpen').length,oldTargetsCard:document.querySelectorAll('#rpTargetsCard,#rpTargetsOpen,#rpTargetsDrawer').length};
   });
-  assert.equal(spaceInfo.oldHere,0,'bulky #rpHere banner removed');
-  assert.equal(spaceInfo.oldTargetsCard,0,'bulky #rpTargetsCard removed');
+  assert.equal(spaceInfo.oldHere,0,'bulky #rpHere banner and #rpHereOpen pill removed');
+  assert.equal(spaceInfo.oldTargetsCard,0,'bulky #rpTargetsCard, #rpTargetsOpen, and #rpTargetsDrawer removed');
+  assert.deepEqual(spaceInfo.views,['Jobs','Sources','Targets']);
   assert(spaceInfo.gap<=24,'#rpAgents starts compactly below #rpDock (gap='+spaceInfo.gap+'px)');
   assert(Math.max(...spaceInfo.heights)-Math.min(...spaceInfo.heights)<=1,'toolbar buttons match height within 1px: '+spaceInfo.heights.join(','));
 
@@ -9949,52 +9962,64 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.waitForFunction(()=>!document.querySelector('#rpBwBox details').open&&!document.querySelector('#rpDock').classList.contains('bw-has-open'));
   }
 
-  // 4. All 6 #rpHereOpen role states + all 4 #rpTargetsOpen badge states + drawer geometry & tool-switch close.
+  // 4. All 6 #roleChip data-here-state values + Targets view states + #rpSetupFold role switcher + drawer geometry.
   await f.page.setViewportSize({width:1440,height:900});
   const roleCases=[
-   {here:{installed:false,running:false},local:{computer:'SRV01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'none',wantTag:''},
-   {here:{installed:false,running:false},local:{computer:'HV01',hyperV:true,running:false},recv:{running:false,serviceRunning:false},wantState:'hyperv',wantTag:'Hyper-V'},
-   {here:{installed:false,running:false},local:{computer:'TGT01',hyperV:false,running:true,port:44380,folder:'C:\\Received'},recv:{running:true,serviceRunning:true,port:44380},wantState:'target',wantTag:''},
-   {here:{installed:true,running:true,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'running',wantTag:''},
-   {here:{installed:true,running:false,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'stopped',wantTag:'Agent stopped'},
-   {here:{installed:true,running:true,port:44390},local:{computer:'BOTH01',hyperV:false,running:true,port:44380},recv:{running:true,serviceRunning:true,port:44380},wantState:'both',wantTag:''}
+   {here:{installed:false,running:false},local:{computer:'SRV01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'none',wantWarn:false},
+   {here:{installed:false,running:false},local:{computer:'HV01',hyperV:true,running:false},recv:{running:false,serviceRunning:false},wantState:'hyperv',wantWarn:false},
+   {here:{installed:false,running:false},local:{computer:'TGT01',hyperV:false,running:true,port:44380,folder:'C:\\Received'},recv:{running:true,serviceRunning:true,port:44380},wantState:'target',wantWarn:false},
+   {here:{installed:true,running:true,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'running',wantWarn:false},
+   {here:{installed:true,running:false,port:44390},local:{computer:'SRC01',hyperV:false,running:false},recv:{running:false,serviceRunning:false},wantState:'stopped',wantWarn:true},
+   {here:{installed:true,running:true,port:44390},local:{computer:'BOTH01',hyperV:false,running:true,port:44380},recv:{running:true,serviceRunning:true,port:44380},wantState:'both',wantWarn:false}
   ];
   for(const rc of roleCases){
    f.repl.computer=rc.local.computer;f.repl.here=rc.here;f.repl.local=rc.local;
    f.state.vmware=Object.assign(f.state.vmware||{},{receiver:rc.recv});
    await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
-   await f.page.waitForFunction(s=>document.querySelector('#rpHereOpen').getAttribute('data-here-state')===s,rc.wantState,{timeout:10000});
-   assert.equal((await f.page.locator('#rpHereTag').textContent()).trim(),rc.wantTag,'#rpHereTag matches '+rc.wantState);
-   const hDiff=await f.page.evaluate(()=>{const a=document.querySelector('#rpNewJob').getBoundingClientRect().height,b=document.querySelector('#rpHereOpen').getBoundingClientRect().height;return Math.abs(a-b);});
-   assert(hDiff<=1,'#rpHereOpen keeps uniform toolbar height in state '+rc.wantState+' (diff='+hDiff+')');
+   await f.page.waitForFunction(s=>document.querySelector('#roleChip').getAttribute('data-here-state')===s,rc.wantState,{timeout:10000});
+   const isWarn=await f.page.locator('#roleChip').evaluate(el=>el.classList.contains('is-warn'));
+   assert.equal(isWarn,rc.wantWarn,'#roleChip .is-warn matches '+rc.wantState);
   }
-  await f.page.locator('#rpHereOpen').click();
+  await f.page.locator('#roleChip').click();
   await f.page.waitForSelector('#rpHereForm[open]');
   await checkDrawerGeom('#rpHereForm');
   assert(await f.page.locator('#rpHereText').isVisible()&&await f.page.locator('#rpHereLocalMeta').isVisible(),'#rpHereForm displays status card and local service metadata');
+  assert(await f.page.locator('#rpHereOpenDiskCopy').isVisible(),'#rpHereForm offers target receiver action');
   assert.deepEqual(await apartControls(f.page),[],'no apartControls violations with #rpHereForm open');
   await f.page.locator('#rpHereClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpHereForm').open);
 
+  f.repl.local={computer:'ADMIN01',hyperV:false,running:false};
+  f.state.vmware=Object.assign(f.state.vmware||{},{receiver:{running:false,serviceRunning:false}});
+  await f.page.locator('[data-rp-view="targets"]').click();
   const targetCases=[
-   {targets:[],wantState:'zero',wantCount:'0'},
-   {targets:[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}],wantState:'ready',wantCount:'1'},
-   {targets:[{id:'t1',name:'SCALE-01',address:'192.0.2.51:44380',live:{reachable:true,info:{isHyperV:false,volSyncRunning:true,folder:'C:\\Received'}}}],wantState:'active',wantCount:'1'},
-   {targets:[{id:'t1',name:'OFFLINE-01',address:'192.0.2.52:44380',live:{reachable:false,error:'Connection refused'}}],wantState:'warn',wantCount:'1'}
+   {targets:[],wantText:'No target servers yet'},
+   {targets:[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}],wantText:'Ready'},
+   {targets:[{id:'t1',name:'SCALE-01',address:'192.0.2.51:44380',live:{reachable:true,info:{isHyperV:false,volSyncRunning:true,folder:'C:\\Received'}}}],wantText:'Copying drives'},
+   {targets:[{id:'t1',name:'OFFLINE-01',address:'192.0.2.52:44380',live:{reachable:false,error:'Connection refused'}}],wantText:'Not answering'}
   ];
   for(const tc of targetCases){
    f.repl.targets=tc.targets;
    await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
-   await f.page.waitForFunction(s=>document.querySelector('#rpTargetsOpen').getAttribute('data-targets-state')===s,tc.wantState,{timeout:10000});
-   assert.equal((await f.page.locator('#rpTargetsCount').textContent()).trim(),tc.wantCount);
+   await f.page.waitForFunction(txt=>(document.querySelector('#rpAgents')?.textContent||'').includes(txt),tc.wantText,{timeout:10000});
   }
-  await f.page.locator('#rpTargetsOpen').click();
-  await f.page.waitForSelector('#rpTargetsDrawer[open]');
-  await checkDrawerGeom('#rpTargetsDrawer');
-  assert.deepEqual(await apartControls(f.page),[],'no apartControls violations with #rpTargetsDrawer open');
-  await f.page.locator('#rpTargetsDrawer [data-rp-target-open="t1"]').click();
-  await f.page.waitForFunction(()=>!document.querySelector('#rpTargetsDrawer').open&&!!document.querySelector('#fvTargetSelect')?.offsetParent&&document.querySelector('#fvTargetSelect').value==='t1');
+  f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}];
+  await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
+  await viaTask(f,'#rpPane [data-rp-target-open="t1"]');
+  await f.page.waitForFunction(()=>!!document.querySelector('#fvTargetSelect')?.offsetParent&&document.querySelector('#fvTargetSelect').value==='t1');
   await goTool(f,'replicate');
+  await f.page.locator('[data-rp-view="jobs"]').click();
+  await f.page.locator('#rpAddServer').click();
+  await f.page.waitForSelector('#rpSetupFold[open]');
+  await f.page.locator('[data-rp-add-role="target"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpSetupTargetPane').classList.contains('hidden')&&document.querySelector('#rpPush').classList.contains('hidden'));
+  await checkDrawerGeom('#rpSetupFold');
+  assert(await f.page.locator('#rpTargetPushBtn').isVisible(),'#rpTargetPushBtn visible under Target server role');
+  assert.deepEqual(await apartControls(f.page),[],'no apartControls violations in #rpSetupFold Target view');
+  await f.page.locator('[data-rp-add-role="source"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpPush').classList.contains('hidden'));
+  await f.page.locator('#rpSetupClose').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpSetupFold').open);
 
   // 5. Light & Dark themes x {1440x900 bottom & right-docked, 1008x690, 784x522} layout, overflow, min-font, and contrast sweep.
   for(const theme of ['light','dark']){
@@ -10301,7 +10326,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // 1. Clean bottom header/body and single top-right role chip without redundant banners.
   const cleanUi=await f.page.evaluate(()=>({
    roleChip:document.querySelector('#roleChipText').textContent,
-   hereTagHidden:document.querySelector('#rpHereTag').classList.contains('hidden'),
+   oldPillCount:document.querySelectorAll('#rpHereOpen,#rpTargetsOpen,#rpTargetsDrawer').length,
    paneTitle:document.querySelector('#rpPane .dp-title').textContent,
    headMsg:(document.querySelector('#rpHeadMsg')||{}).textContent||'',
    bodyHasRole:!!document.querySelector('#rpPane .dp-body #rpDetailsRole')?.offsetParent,
@@ -10310,7 +10335,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    cutSubheads:[...document.querySelectorAll('#rpPane .rp-subhead')].filter(e=>e.offsetParent!==null&&e.textContent.trim()==='Cut over').length
   }));
   assert(cleanUi.roleChip.includes('Admin console'),'top-right roleChip identifies Admin console: '+cleanUi.roleChip);
-  assert(cleanUi.hereTagHidden,'redundant #rpHereTag pill stays hidden when #roleChip already shows role');
+  assert.equal(cleanUi.oldPillCount,0,'redundant #rpHereOpen/#rpTargetsOpen pills and #rpTargetsDrawer are removed');
   assert(cleanUi.paneTitle.includes('SCALE-VM01'),'panel header identifies target server in Admin console mode: '+cleanUi.paneTitle);
   assert.equal(cleanUi.headMsg,'Copying drives as files on SCALE-VM01.','bottom panel header displays target-aware drive-copy message');
   assert(!cleanUi.bodyHasRole&&cleanUi.bodyHasServerFacts===0&&!cleanUi.bodyHasHeroTiles&&cleanUi.cutSubheads===0,'bottom panel body omits redundant role banner, bottom server tiles, hero card, and stray Cut over heading: '+JSON.stringify(cleanUi));
