@@ -1,9 +1,14 @@
 ## Pause follows file copies to the target (3.5.79 candidate)
 
-- #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
-- The console sends a job-specific change to the receiver after the source accepts it. An older or unreachable receiver cannot confirm Pause. Update the target service while idle and update the source agent for the late-round fix. A standalone drive copy has no source job.
-- Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
-- Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
+The #900 candidate passed all seven new Go tests 20 times each on Windows. The accelerated scheduler replay held for 40 checks while paused. Resume selected each overdue drive once. Keep the stale reply, target restart and immediate Resume cases in the test suite.
+
+## SIMM 3.5.79 published verification
+
+[Windows 3.5.79](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.79) shipped from 3422aa8ca56178d48761780b063a0ec32729a28c through #902, #904 and #905. See [release verification and test scope](docs/VALIDATION.md#simm-3579-published-verification).
+
+- #900. Check the matching source job before copying and keep Pause across restarts. Discard late source replies, queued passes and cancelled rounds even after an immediate Resume. Preserve the previous recovery point and the NTFS journal position. A confirmed final cutover pass can finish.
+- Update the source agent and launch the current app as administrator on the idle target to update the receiver. An older or unreachable receiver cannot confirm Pause. The dashboard distinguishes Source paused, Pausing and Paused.
+- The separate guide, tour and demo follow-up in #910 uses fictional FILE-SRV02. Pause while Data is copying. The cancelled timer must leave the previous copy time intact. Resume must restart only the interrupted drive and keep the interval.
 
 ## Notification bell and initial copy status (3.5.78 published and verified)
 

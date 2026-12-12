@@ -552,6 +552,14 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 **Live file copies on Windows.** Update both the source agent and the target service. After a successful full comparison, eligible NTFS drives use the existing USN change journal automatically. Look for "NTFS journal" in the drive note or log. A changed file is copied by name. Deletions and renames can require checking the affected folders. Existing plain files of at least 64 MiB with data-only changes can use a snapshot and send only changed 4 MiB chunks. Calculating those hashes still reads the selected file. Files previously locked by applications are checked again from a snapshot.
 
+<a id="pausing-file-copies"></a>
+
+**Pausing file copies.** Select the job and choose **Pause**. **Source paused** means the target has yet to confirm, so files may still be copying. **Pausing** means the target is stopping its workers. Wait for **Paused** before treating the job as stopped. A drive with a completed copy can still say **In sync**. A final copy already running for cutover continues.
+
+![Data is paused on FILE-SRV02. Images stays in sync, the C drive warning remains visible and Resume is available under Tasks.](images/file-copy-paused.png)
+
+**Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
+
 **Reading a drive card.** A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
 ![Example drive cards showing a failed copy, seven files in use and a healthy Images drive after a journal check](images/drive-journal-health.png)
