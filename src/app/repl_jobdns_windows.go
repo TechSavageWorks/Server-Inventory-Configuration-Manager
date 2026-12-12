@@ -411,12 +411,13 @@ func (a *application) handleReplJobDNS(response http.ResponseWriter, request *ht
 		return
 	}
 	var input struct {
-		Action   string     `json:"action"` // save, preview, approve, apply, undo
-		Agent    string     `json:"agent"`
-		Job      string     `json:"job"`
-		Settings jdSettings `json:"settings"`
-		Hash     string     `json:"hash"`
-		Confirm  string     `json:"confirm"`
+		Plan     *cutoverPlan `json:"plan"`
+		Action   string       `json:"action"` // save, preview, approve, apply, undo
+		Agent    string       `json:"agent"`
+		Job      string       `json:"job"`
+		Settings jdSettings   `json:"settings"`
+		Hash     string       `json:"hash"`
+		Confirm  string       `json:"confirm"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -451,11 +452,52 @@ func (a *application) handleReplJobDNS(response http.ResponseWriter, request *ht
 	}
 	switch input.Action {
 	case "save":
-		if _, err := store.SetSettings(input.Agent, input.Job, name, input.Settings); err != nil {
-			a.replFail(response, http.StatusBadRequest, "The DNS settings were not saved: "+err.Error()+".")
+		if _, err := store.saveCutover(input.Agent, input.Job, name, input.Settings, input.Plan); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The cutover settings were not saved: "+err.Error()+".")
 			return
 		}
 		answer()
+	case "localServices":
+		services := map[string]bool{}
+		rows, _ := console.Rows()
+		for _, row := range rows {
+			if !strings.EqualFold(row.ID, input.Agent) {
+				continue
+			}
+			for _, view := range row.Live.Jobs {
+				if !strings.EqualFold(view.Spec.ID, input.Job) || view.Status.State != "cut-over" {
+					continue
+				}
+				for _, name := range view.Spec.StopServices {
+					_, running := vmServiceStatus(name)
+					services[name] = running
+				}
+				if installed, running := vmServiceStatus("DFSR"); installed {
+					services["DFSR"] = running
+				}
+			}
+		}
+		writeJSON(response, 200, map[string]any{"services": services})
+	case "verify":
+		entry := store.Get(input.Agent, input.Job)
+		if entry == nil || !entry.Settings.Enabled {
+			a.replFail(response, 400, "DNS updates are off.")
+			return
+		}
+		ctx, cancel := context.WithTimeout(request.Context(), 5*time.Second)
+		defer cancel()
+		addresses, err := net.DefaultResolver.LookupHost(ctx, jdFQDN(entry.Settings))
+		if err != nil {
+			a.replFail(response, 400, "The new name could not be resolved.")
+			return
+		}
+		match := false
+		for _, address := range addresses {
+			if address == cxBareIP(entry.Settings.NewAddress) {
+				match = true
+			}
+		}
+		writeJSON(response, 200, map[string]any{"match": match, "addresses": addresses})
 	case "preview":
 		if _, _, err := a.jdPreview(input.Agent, input.Job); err != nil {
 			a.replFail(response, http.StatusBadRequest, "The DNS changes could not be worked out: "+err.Error()+".")
