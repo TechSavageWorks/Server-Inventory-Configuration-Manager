@@ -1,3 +1,7 @@
+## Replicate servers cutover workflow
+
+Cutover settings consolidates DNS and shadow copies in job creation, job details, final review and a saved checklist after cutover. Plans live in the console's existing per-agent and job DNS store with revision checks. Keep DNS preview, approval and rollback separate from saving intent. Apply shadow storage and schedules only through explicit target review. Network adapters, backup retargeting, client access and application checks remain operator tasks. Local Windows tests cover persistence and validation. Browser fixtures cover job editing, cutover review, checklist refresh and persistence, DNS approval and rollback, and shadow copy settings. No live customer cutover was performed.
+
 ## Release preparation for 3.5.67
 
 Packages app-wide **Tasks** sidebar standardization across **Plans**, **All jobs**, **Move VMs**, **Discovery**, and **Move SQL databases** (`AGENTS.md` rule 252) on top of `3.5.66` (`088a9586`):
