@@ -592,6 +592,10 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 256. Migration history report (2026-12-11, owner: "how do i produce a visually appealing and modern report form the history?" then "yes please. please make the build as quickly as possible"; `3.5.72`). The status report kind `history` (`src/app/statusreports_history.go`) is the only history export: keep it on the shared status-report writers (web page, Word, PDF, Excel, CSV, Markdown, JSON) rather than adding a separate renderer. It must keep the four cutover phases in their fixed order with best guess, range and confidence, total and per-drive times, every sync with local date and time through `uiWhen`, and errors grouped with a plain-language meaning. Read the history store only when this kind is written or previewed. `srOptions.History` limits it to one migration key. **Export report…** in Migration history (`#mhExport`) and the History drawer (`#mhDrawerExport`) write web page, PDF, Word and Excel and open the web page; never write outside `Status-Reports`, and never add credentials or file contents beyond the history store's sample paths.
 
+## File drive health
+
+The NTFS journal success summary in volincrement_windows.go can also appear in saved plans. Keep driveNoteNeedsReview in src/app/index.html and the successful NTFS journal browser case in scripts/test_workspace.cjs in sync with that format. Only a complete success summary is informational. Other drive flags and appended warnings still count.
+
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.

@@ -9615,6 +9615,44 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: successful NTFS journal passes keep the drive card healthy without masking warnings',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gib=1073741824;
+  const idle='NTFS journal checked 0 paths. Copied 0 files (0 GB transferred).';
+  const cases=[
+   ['D',{note:'Copied. 1 locked or restricted file(s) on the old server were copied from a shadow copy there (0.0 GB changed).'},'good'],
+   ['E',{note:idle},'good'],
+   ['F',{note:'NTFS journal checked 8 paths. Copied 2 files (1.5 GB transferred).',copied:2,bytes:1.5*gib},'good'],
+   ['G',{note:idle+' Review the skipped paths.'},'warn'],
+   ['H',{snapMissed:true},'warn'],
+   ['I',{snapError:'Snapshot unavailable'},'warn'],
+   ['J',{state:'failed',error:'Copy failed'},'danger'],
+   ['K',{restored:true},'warn'],
+   ['L',{failed:1,failedDetails:[{path:'L:\\busy.txt',code:'32',reason:'In use'}]},'warn'],
+   ['M',{error:'Destination unavailable'},'warn'],
+   ['N',{state:'running'},'muted']
+  ];
+  const job={spec:{id:'journal',name:'File sync',filesOnly:true,rpoMinutes:15,disks:[]},status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'TARGET',running:true},agents:[{id:'ag1',name:'SOURCE',os:'Windows',live:{reachable:true,computer:'SOURCE',platform:'Windows',jobs:[job],alerts:[]}}]});
+  f.volsync.plan={source:'SOURCE',agent:'ag1',job:'journal',systemMethod:'files',pairs:cases.map(([letter,fields])=>({
+   letter,dest:letter+':\\',state:'done',usedBytes:2*gib,sourceBytes:2*gib,syncedBytes:2*gib,files:10,syncedFiles:10,lastPass:now,lastOk:now,note:idle,...fields
+  }))};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|journal"] td:first-child').click();
+  const card=letter=>f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:'+letter+'"]');
+  for(const [letter,,tone] of cases){
+   const cue=card(letter).locator('[data-drive-cue]');
+   assert.equal(await cue.textContent(),tone==='good'?'Healthy':'Details \u25b8','drive '+letter);
+   assert(await cue.evaluate((e,t)=>e.classList.contains('cue-'+t),tone),'drive '+letter+' tone '+tone);
+   if(tone==='good')assert.equal(await card(letter).locator('.rp-card-badge').textContent(),'In sync');
+  }
+  await card('E').click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert((await f.page.locator('#rpDriveDiagTitle').textContent()).includes('in sync and healthy'));
+  assert.equal(await f.page.locator('#rpDriveDiagText').textContent(),idle);
+  await f.page.locator('#rpDriveClose').click();
+  assert.equal(await card('E').locator('[data-drive-cue]').textContent(),'Healthy');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replicate servers: delta passes keep 100% verified progress, shadow copy tracks real file progress, and Drive Inspector shows Copy verification and excluded volume space',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824,now=new Date().toISOString();
   const st={state:'idle',rounds:120,lastSent:0,totalSent:0,recoveryPoint:now,initialCopyAt:now,disks:[]};
