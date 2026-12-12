@@ -21,8 +21,9 @@ const (
 )
 
 type selection struct {
-	Original Stream
-	Active   Stream
+	Original, Active                  Stream
+	OriginalLimits, ReplacementLimits SlotLimits
+	Budget                            int64
 }
 
 func (s selection) slot() string {
@@ -47,64 +48,84 @@ type EpochSelector struct {
 	flush  func(string) error
 }
 
-// CreateSelector starts with an existing, seeded buffered pair in original.
-func CreateSelector(dir string, original Stream) (*EpochSelector, error) {
-	return selector(dir, original, true)
-}
-
-// OpenSelector never guesses an active epoch from directory contents.
-func OpenSelector(dir string, original Stream) (*EpochSelector, error) {
-	return selector(dir, original, false)
-}
-
-func selector(dir string, original Stream, create bool) (*EpochSelector, error) {
+// CreateSelector starts with a seeded buffered pair in original and a
+// logical byte ceiling for this private root. Filesystem allocation units,
+// snapshots held by the caller and actual free space are outside this limit.
+func CreateSelector(dir string, original Stream, budget int64) (*EpochSelector, error) {
 	if err := original.validate(); err != nil {
 		return nil, err
 	}
+	if budget <= 0 {
+		return nil, ErrBudget
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != 1 || entries[0].Name() != OriginalSlot || !entries[0].IsDir() {
+		return nil, ErrCheckpoint
+	}
+	q, t, err := openPair(filepath.Join(dir, OriginalSlot), original)
+	if err != nil {
+		return nil, err
+	}
+	c := selection{Original: original, Active: original, OriginalLimits: limitsOf(q, t), Budget: budget}
+	if err = c.checkBudget(nil); err != nil {
+		return nil, errors.Join(err, q.Close(), t.Close())
+	}
+	s, err := lockSelector(dir, true)
+	if err != nil {
+		return nil, errors.Join(err, q.Close(), t.Close())
+	}
+	s.choice = c
+	if err = errors.Join(s.publish(c), q.Close(), t.Close()); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	return s, nil
+}
+
+func lockSelector(dir string, create bool) (*EpochSelector, error) {
 	lock, err := openExclusive(filepath.Join(dir, "selector.lock"), create)
 	if err != nil {
 		return nil, err
 	}
-	s := &EpochSelector{dir: dir, lock: lock, choice: selection{original, original}, rename: os.Rename, flush: syncDirectory}
-	ok := false
-	defer func() {
-		if !ok {
-			lock.Close()
-		}
-	}()
-	if create {
-		if _, err = os.Lstat(s.path()); !errors.Is(err, os.ErrNotExist) {
-			if err == nil {
-				err = os.ErrExist
-			}
-			return nil, err
-		}
-	} else {
-		record, err := readSelection(s.path())
-		if err != nil {
-			return nil, errors.Join(ErrReconcile, err)
-		}
-		if err = original.check(record.Original); err != nil {
-			return nil, err
-		}
-		if record.Active != original {
-			if err = original.replacement(record.Active); err != nil {
-				return nil, errors.Join(ErrReconcile, err)
-			}
-		}
-		s.choice = record
+	return &EpochSelector{dir: dir, lock: lock, rename: os.Rename, flush: syncDirectory}, nil
+}
+
+// OpenSelector never guesses an active epoch or budget from directory contents.
+func OpenSelector(dir string, original Stream) (*EpochSelector, error) {
+	if err := original.validate(); err != nil {
+		return nil, err
 	}
-	q, t, err := s.open(s.choice)
+	s, err := lockSelector(dir, false)
 	if err != nil {
 		return nil, err
 	}
-	if create {
-		err = s.publish(s.choice)
-	} else {
-		err = syncDirectory(dir)
-		if err == nil {
-			err = s.confirm(s.choice)
+	ok := false
+	defer func() {
+		if !ok {
+			s.Close()
 		}
+	}()
+	record, err := readSelection(s.path())
+	if err != nil {
+		return nil, errors.Join(ErrReconcile, err)
+	}
+	if err = original.check(record.Original); err != nil {
+		return nil, err
+	}
+	if record.Active != original {
+		if err = original.replacement(record.Active); err != nil {
+			return nil, errors.Join(ErrReconcile, err)
+		}
+	}
+	s.choice = record
+	q, t, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	if err = syncDirectory(dir); err == nil {
+		err = s.confirm(record)
 	}
 	if err = errors.Join(err, q.Close(), t.Close()); err != nil {
 		return nil, err
@@ -164,22 +185,66 @@ func (s *EpochSelector) OpenActive() (Stream, *BufferedSource, *Target, error) {
 	if err := s.check(); err != nil {
 		return Stream{}, nil, nil, err
 	}
-	q, t, err := s.open(s.choice)
+	q, t, err := s.open()
 	if err != nil {
 		return Stream{}, nil, nil, err
 	}
 	return s.choice.Active, q, t, nil
 }
 
-func (s *EpochSelector) open(c selection) (*BufferedSource, *Target, error) {
-	dir := filepath.Join(s.dir, c.slot())
-	q, err := OpenBufferedSource(dir, c.Active)
+func (s *EpochSelector) open() (*BufferedSource, *Target, error) {
+	c := s.choice
+	q, t, err := openPair(filepath.Join(s.dir, c.slot()), c.Active)
 	if err != nil {
 		return nil, nil, err
 	}
-	t, err := OpenTarget(dir, c.Active)
+	want := c.OriginalLimits
+	if c.slot() == ReplacementSlot {
+		want = c.ReplacementLimits
+	}
+	if limitsOf(q, t) != want {
+		return nil, nil, errors.Join(ErrReconcile, ErrCheckpoint, q.Close(), t.Close())
+	}
+	return q, t, nil
+}
+
+// A slot is private to a single pair. Do not open redirected paths or
+// admit additional files whose space is not included in the reservation.
+func openSlot(dir string, id Stream) (*BufferedSource, *Target, error) {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil, ErrCheckpoint
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(files) != 4 {
+		return nil, nil, ErrCheckpoint
+	}
+	for _, f := range files {
+		if !f.Type().IsRegular() {
+			return nil, nil, ErrCheckpoint
+		}
+	}
+	q, err := OpenBufferedSource(dir, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	t, err := OpenTarget(dir, id)
 	if err != nil {
 		return nil, nil, errors.Join(err, q.Close())
+	}
+	return q, t, nil
+}
+
+func openPair(dir string, id Stream) (*BufferedSource, *Target, error) {
+	q, t, err := openSlot(dir, id)
+	if err != nil {
+		return nil, nil, err
 	}
 	if q.state.Phase != Streaming || t.state.Phase != Streaming {
 		err = ErrPhase
@@ -213,6 +278,24 @@ func matchPrefix(q *BufferedSource, t *Target) error {
 	return nil
 }
 
+func (s *EpochSelector) openOriginal(next Stream) (*BufferedSource, *Target, error) {
+	q, t, err := s.open()
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case q.state.Paused || t.state.Paused:
+		err = ErrPaused
+	case q.state.Pending != nil || t.state.Pending != nil:
+		err = ErrPhase
+	case next.Seed.Cursor != q.head().Cursor:
+		err = ErrSequence
+	default:
+		return q, t, nil
+	}
+	return nil, nil, errors.Join(err, q.Close(), t.Close())
+}
+
 // Switch selects a separately staged pair only after verifying the entire
 // synthetic image, including the queue and input-only suffix. Retry the same
 // request after reopening if publication returned an uncertain result.
@@ -229,37 +312,31 @@ func (s *EpochSelector) Switch(next Stream) (err error) {
 		if err = s.choice.Active.check(next); err != nil {
 			return err
 		}
-		q, t, e := s.open(s.choice)
+		q, t, e := s.open()
 		if e != nil {
 			return e
 		}
 		return errors.Join(q.Close(), t.Close())
 	}
-	q, t, err := s.open(s.choice)
+	q, t, err := s.openOriginal(next)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, q.Close(), t.Close()) }()
-	if q.state.Paused || t.state.Paused {
-		return ErrPaused
-	}
-	if q.state.Pending != nil || t.state.Pending != nil {
-		return ErrPhase
-	}
-	if next.Seed.Cursor != q.head().Cursor {
-		return ErrSequence
-	}
-	candidate := selection{s.choice.Original, next}
-	fresh, dst, err := s.open(candidate)
+	fresh, dst, err := openPair(filepath.Join(s.dir, ReplacementSlot), next)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, fresh.Close(), dst.Close()) }()
-	if fresh.state.Paused || dst.state.Paused {
-		return ErrPaused
+	if err = checkFresh(fresh, dst); err != nil {
+		return err
 	}
-	if fresh.input.state.Captured != 0 || fresh.state.Captured != 0 || dst.state.Captured != 0 || dst.state.Pending != nil {
-		return ErrPhase
+	// Recheck the actual capacities even for a separately prepared pair.
+	candidate := s.choice
+	candidate.Active = next
+	candidate.ReplacementLimits = limitsOf(fresh, dst)
+	if err = candidate.checkBudget(&candidate.ReplacementLimits); err != nil {
+		return err
 	}
 	if err = verifyReplacement(q, t, next.Seed); err != nil {
 		return err
@@ -353,7 +430,13 @@ func readSelection(path string) (selection, error) {
 	if !bytes.Equal(raw[:sha256.Size], digest[:]) || json.Unmarshal(raw[sha256.Size:], &c) != nil {
 		return selection{}, ErrCheckpoint
 	}
-	return c, nil
+	if c.slot() == OriginalSlot {
+		if c.ReplacementLimits != (SlotLimits{}) {
+			return selection{}, ErrCheckpoint
+		}
+		return c, c.checkBudget(nil)
+	}
+	return c, c.checkBudget(&c.ReplacementLimits)
 }
 
 // Only a fully flushed and read-back file may replace the selected record.
@@ -364,11 +447,23 @@ func (s *EpochSelector) publish(c selection) error {
 		return ErrCheckpoint
 	}
 	digest := sha256.Sum256(body)
-	f, err := os.CreateTemp(s.dir, "selection-*.tmp")
+	// One reserved scratch page. An exit before rename cannot accumulate
+	// more pages on repeated retries. Never reuse the former file's handle.
+	name := filepath.Join(s.dir, "selection.tmp")
+	if info, e := os.Lstat(name); e == nil {
+		if !info.Mode().IsRegular() || info.Size() > headerSize {
+			return ErrCheckpoint
+		}
+		if err = os.Remove(name); err != nil {
+			return err
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	f, err := openExclusive(name, true)
 	if err != nil {
 		return err
 	}
-	name := f.Name()
 	defer os.Remove(name)
 	var file journalFile = f
 	if s.wrap != nil {

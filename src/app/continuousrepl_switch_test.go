@@ -111,35 +111,36 @@ func exercisePairedSwitch(t *testing.T, restart, point string) {
 		}
 	}
 	root, folder := t.TempDir(), t.TempDir()
-	stage := func(slot, epoch, image string, cursor uint64) cr.Stream {
+	stream := func(epoch, image string, cursor uint64) cr.Stream {
 		t.Helper()
-		dir := filepath.Join(root, slot)
-		check(os.Mkdir(dir, 0700))
 		seed, err := cr.MeasureSeed(cursor, bytes.NewBufferString(image))
 		check(err)
-		id := cr.Stream{Job: "switch", Volume: "synthetic", Epoch: epoch, Seed: seed}
-		q, err := cr.CreateBufferedSource(dir, id, 256, 256)
-		check(err)
-		defer q.Close()
-		dst, err := cr.CreateTarget(dir, id, 256)
-		check(err)
-		defer dst.Close()
-		proof, err := dst.InstallSeed(id, bytes.NewBufferString(image))
-		check(err)
-		check(q.ConfirmSeed(proof))
-		if slot == cr.OriginalSlot {
-			// Only the input ring has the final patch. The switch must include it.
-			_, err = q.Capture(id.Boundary(), 5, func() ([]byte, error) { return []byte{0, 0, 0, 1, 'X'}, nil })
-			check(err)
-		}
-		check(q.Close())
-		check(dst.Close())
-		return id
+		return cr.Stream{Job: "switch", Volume: "synthetic", Epoch: epoch, Seed: seed}
 	}
-	pair := switchPair{stage(cr.OriginalSlot, "0123456789abcdef0123456789abcdef", "abcd", 10), stage(cr.ReplacementSlot, "abcdef0123456789abcdef0123456789", "aXcd", 11)}
-	sel, err := cr.CreateSelector(root, pair.Original)
+	pair := switchPair{
+		stream("0123456789abcdef0123456789abcdef", "abcd", 10),
+		stream("abcdef0123456789abcdef0123456789", "aXcd", 11),
+	}
+	dir := filepath.Join(root, cr.OriginalSlot)
+	check(os.Mkdir(dir, 0700))
+	q, err := cr.CreateBufferedSource(dir, pair.Original, 256, 256)
+	check(err)
+	defer q.Close()
+	dst, err := cr.CreateTarget(dir, pair.Original, 256)
+	check(err)
+	defer dst.Close()
+	proof, err := dst.InstallSeed(pair.Original, bytes.NewBufferString("abcd"))
+	check(err)
+	check(q.ConfirmSeed(proof))
+	// Only the input ring has the final patch. The switch must include it.
+	_, err = q.Capture(pair.Original.Boundary(), 5, func() ([]byte, error) { return []byte{0, 0, 0, 1, 'X'}, nil })
+	check(err)
+	check(q.Close())
+	check(dst.Close())
+	sel, err := cr.CreateSelector(root, pair.Original, 40<<10)
 	check(err)
 	defer func() { check(sel.Close()) }()
+	check(sel.Stage(pair.Replacement, cr.SlotLimits{Queue: 256, Input: 256, History: 256}, bytes.NewBufferString("aXcd")))
 	identity, err := vmNewReceiverIdentity("switch-test")
 	check(err)
 	address := "127.0.0.1:0"
@@ -257,7 +258,7 @@ func exercisePairedSwitch(t *testing.T, restart, point string) {
 	}
 	assertActive(pair.Replacement)
 	// A delayed retry after delivery must not reset the replacement.
-	_, q, dst, err := sel.OpenActive()
+	_, q, dst, err = sel.OpenActive()
 	check(err)
 	defer q.Close()
 	defer dst.Close()

@@ -32,6 +32,11 @@ func stagedPair(t *testing.T, dir string, id Stream, image string) (*BufferedSou
 
 func selectorFixture(t *testing.T, image string) (string, *EpochSelector, Stream, Stream, Record) {
 	t.Helper()
+	return budgetFixture(t, image, 64<<10)
+}
+
+func budgetFixture(t *testing.T, image string, budget int64) (string, *EpochSelector, Stream, Stream, Record) {
+	t.Helper()
 	dir := t.TempDir()
 	a, b := selectorIDs(t)
 	q, dst := stagedPair(t, filepath.Join(dir, OriginalSlot), a, "0000")
@@ -59,15 +64,13 @@ func selectorFixture(t *testing.T, image string) (string, *EpochSelector, Stream
 	produce(t, q, p, []byte{0, 0, 0, 3, '4'})
 	requireOK(t, q.Close())
 	requireOK(t, dst.Close())
-	s, err := CreateSelector(dir, a)
+	s, err := CreateSelector(dir, a, budget)
 	requireOK(t, err)
 	keep(t, s)
 	if image != "" {
 		b = measured(t, 94, []byte(image))
 		b.Epoch = otherEpoch
-		fresh, target := stagedPair(t, filepath.Join(dir, ReplacementSlot), b, image)
-		requireOK(t, fresh.Close())
-		requireOK(t, target.Close())
+		requireOK(t, s.Stage(b, SlotLimits{82, 128, 82}, bytes.NewBufferString(image)))
 	}
 	return dir, s, a, b, last
 }
@@ -241,17 +244,32 @@ func TestSelectorProcessExit(t *testing.T) {
 	}
 	for _, stage := range []string{"staged", "renamed", "flushed"} {
 		t.Run(stage, func(t *testing.T) {
-			dir, s, a, b, _ := selectorFixture(t, "1234")
+			dir, s, a, b, _ := budgetFixture(t, "1234", equalSlotBudget)
 			requireOK(t, s.Close())
 			exe, err := os.Executable()
 			requireOK(t, err)
-			cmd := exec.Command(exe, "-test.run=^TestSelectorProcessExit$")
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), key+"="+stage)
-			out, err := cmd.CombinedOutput()
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 42 {
-				t.Fatalf("child: %v %s", err, out)
+			attempts := 1
+			if stage == "staged" {
+				attempts = 3
+			}
+			for i := 0; i < attempts; i++ {
+				cmd := exec.Command(exe, "-test.run=^TestSelectorProcessExit$")
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), key+"="+stage)
+				out, err := cmd.CombinedOutput()
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 42 {
+					t.Fatalf("child: %v %s", err, out)
+				}
+				if stage == "staged" {
+					entries, err := os.ReadDir(dir)
+					requireOK(t, err)
+					info, err := os.Stat(filepath.Join(dir, "selection.tmp"))
+					requireOK(t, err)
+					if len(entries) != 5 || info.Size() > headerSize {
+						t.Fatal("publication exceeded the single scratch page")
+					}
+				}
 			}
 			s = reopenSelector(t, dir, a)
 			want := b
@@ -344,19 +362,7 @@ func TestSelectorInterruptedSeed(t *testing.T) {
 			if stage != "source-sync" {
 				requireError(t, s.Switch(b), ErrPhase)
 			}
-			q = resumeBuffered(t, slot, b)
-			dst, err = OpenTarget(slot, b)
-			requireOK(t, err)
-			keep(t, dst)
-			if dst.state.Phase == Seeding {
-				proof, err = dst.InstallSeed(b, bytes.NewReader([]byte("1234")))
-			} else {
-				proof, err = dst.SeedReceipt()
-			}
-			requireOK(t, err)
-			requireOK(t, q.ConfirmSeed(proof))
-			requireOK(t, q.Close())
-			requireOK(t, dst.Close())
+			requireOK(t, s.Stage(b, SlotLimits{128, 128, 128}, bytes.NewBufferString("1234")))
 			requireOK(t, s.Switch(b))
 			requireActive(t, s, b)
 		})

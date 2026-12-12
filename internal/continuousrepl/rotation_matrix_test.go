@@ -70,7 +70,7 @@ func TestSelectorWrappedOverlap(t *testing.T) {
 				}
 				requireOK(t, q.Close())
 				requireOK(t, dst.Close())
-				sel, err := CreateSelector(dir, id)
+				sel, err := CreateSelector(dir, id, 64<<10)
 				requireOK(t, err)
 				keep(t, sel)
 				if damage {
@@ -78,9 +78,7 @@ func TestSelectorWrappedOverlap(t *testing.T) {
 				}
 				next := measured(t, tip.Cursor, image)
 				next.Epoch = otherEpoch
-				b, d := stagedPair(t, filepath.Join(dir, ReplacementSlot), next, string(image))
-				requireOK(t, b.Close())
-				requireOK(t, d.Close())
+				requireOK(t, sel.Stage(next, SlotLimits{82, 128, 82}, bytes.NewReader(image)))
 				err = sel.Switch(next)
 				want := next
 				if damage {
