@@ -23821,6 +23821,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(p.state==='failed'&&vmArr(p.failedFiles).length){return String(vmArr(p.failedFiles)[0]);}
     return '';
   }
+  function driveNoteNeedsReview(note){
+    if(!note||/^(Copied\.|The agent answers again)/.test(note)){return false;}
+    // Match the complete success summary from volincrement_windows.go, including saved passes.
+    // A journal warning or extra text after the summary still needs review.
+    return !/^NTFS journal checked \d+ paths\. Copied \d+ files \(\d+(?:\.\d+)? [GT]B transferred\)\.$/.test(note);
+  }
   function drivePairMetrics(p,agentErr){
     var s=vsStateText(p),sn=vsSnapTelemetry(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
     var destUsed=Number(p.destUsed)||0,destShown=expected>0?Math.min(destUsed,expected):destUsed;
@@ -23920,7 +23926,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
     var inspectorSub=where+(srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
     var techError=driveTechError(p,agentErr);
-    var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||!!(p.note&&!/^(Copied\.|The agent answers again)/.test(p.note))||!!p.restored||waitingCount>0;
+    var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||driveNoteNeedsReview(p.note)||!!p.restored||waitingCount>0;
     var cueText='Healthy',cueCls='cue-good';
     if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
     else if(hasIssue){cueText='Details \u25b8';cueCls='cue-warn';}
