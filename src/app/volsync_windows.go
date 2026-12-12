@@ -725,7 +725,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
-	err := command.Run()
+	mark, incremental := a.vsTryJournal(ctx, source, p, final, links)
+	var err error
+	if !incremental {
+		err = command.Run()
+	}
 	// The sampler keeps running through the retry and the shadow copy of
 	// in-use files, so the row follows the drive filling until the pass ends.
 	defer func() {
@@ -736,7 +740,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	code := -1 // a robocopy that never started is a failure, never a pass
-	if command.ProcessState != nil {
+	if incremental {
+		code = 0
+	} else if command.ProcessState != nil {
 		code = command.ProcessState.ExitCode()
 	}
 	text := output.String()
@@ -902,10 +908,18 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		now := time.Now().UTC()
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		q.LastPass, q.LastFinal = now, final
-		vsApplyPassCounts(q, summary, snap, outcome)
+		if !incremental {
+			vsApplyPassCounts(q, summary, snap, outcome)
+		} else {
+			q.SnapBytes = vsSnapVerifiedBytes(snap)
+			q.Copied += int64(len(snap.Copied))
+			q.Bytes += snap.Bytes
+		}
 		q.State = outcome.State
 		q.Error = outcome.Error
-		q.Note = outcome.Note
+		if !incremental || outcome.Note != "" {
+			q.Note = outcome.Note
+		}
 		q.Failed = outcome.Failed
 		q.FailedFiles = failed
 		q.FailedDetails = outcome.FailedDetails
@@ -924,6 +938,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
 			q.LastOK = now
+			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
+				q.Journal = mark
+			} else {
+				q.Journal = vsCursor{}
+			}
 		}
 		if final {
 			q.FinalAt, q.FinalOK = now, q.State == "done"

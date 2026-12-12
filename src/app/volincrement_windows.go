@@ -1,0 +1,275 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type vsJournalReader interface {
+	replSnapReader
+	fileJournal(context.Context, vsJournalRequest) (vsJournalReply, error)
+}
+
+// A scoped mirror reconciles both sides of a rename or removal. Ordinary
+// file writes use exact names only, with no recursion or purge.
+type vsSelection struct {
+	folders map[string]bool
+	files   []vsChange
+}
+
+func vsSelectChanges(changes []vsChange, system bool) (vsSelection, error) {
+	s := vsSelection{folders: map[string]bool{}}
+	if len(changes) > vsChangeLimit {
+		return s, errVSJournal
+	}
+	for _, c := range changes {
+		if !vsJournalPath(c.Path) {
+			return s, errVSJournal
+		}
+		skip := false
+		for _, name := range strings.Split(c.Path, "\\") {
+			switch strings.ToLower(name) {
+			case "$recycle.bin", "system volume information":
+				skip = true
+			}
+		}
+		switch strings.ToLower(filepath.Base(c.Path)) {
+		case "pagefile.sys", "hiberfil.sys", "swapfile.sys":
+			skip = true
+		}
+		if skip || system && vsIsSystemExcludedPath(c.Path) {
+			continue
+		}
+		if c.Reason&0x10000 != 0 {
+			return s, errVSJournal
+		}
+		if c.Directory || c.Reason&(0x200|0x1000|0x2000|0x10000|0x100000) != 0 {
+			dir := filepath.Dir(c.Path)
+			if dir == "." || system {
+				return s, errVSJournal
+			}
+			s.folders[dir] = true
+		} else {
+			s.files = append(s.files, c)
+		}
+	}
+	return s, nil
+}
+
+func vsDeltaEligible(path string) bool {
+	h, err := replOpenAttributes(path)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var st windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &st) != nil || st.NumberOfLinks != 1 || st.FileAttributes & ^uint32(windows.FILE_ATTRIBUTE_ARCHIVE|windows.FILE_ATTRIBUTE_NORMAL) != 0 {
+		return false
+	}
+	if st.FileSizeHigh == 0 && st.FileSizeLow < 64<<20 {
+		return false
+	}
+	streams, err := replStreamNames(h)
+	return err == nil && len(streams) == 0
+}
+
+func vsSelectedArgs(src, dst string, names []string, links bool) []string {
+	args := []string{src, dst}
+	args = append(args, names...)
+	args = append(args, "/B", "/COPY:DATS", "/IS", "/IT", "/SECFIX", "/R:1", "/W:1", "/NP", "/NDL", "/NFL", "/BYTES")
+	if links {
+		args = append(args, "/SL", "/SJ")
+	} else {
+		args = append(args, "/XJ")
+	}
+	return args
+}
+
+func vsScopedCopy(ctx context.Context, args []string) (vsRobocopySummary, error) {
+	cmd := exec.CommandContext(ctx, robocopyPath(), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	output, err := cmd.CombinedOutput()
+	summary := vsParseSummary(string(output))
+	if ctx.Err() != nil {
+		return summary, ctx.Err()
+	}
+	if cmd.ProcessState == nil || !vsPassOK(cmd.ProcessState.ExitCode()) || !summary.Found || summary.Files[4] != 0 || summary.Dirs[4] != 0 {
+		if err != nil {
+			return summary, err
+		}
+		return summary, errVSJournal
+	}
+	return summary, nil
+}
+
+type vsDeltaCounts struct{ files, bytes, wire int64 }
+
+func vsApplySelection(ctx context.Context, reader replSnapReader, source string, p vsPair, s vsSelection, links bool, copyPaths func(context.Context, []string) (vsRobocopySummary, error)) (vsDeltaCounts, error) {
+	var counts vsDeltaCounts
+	groups := map[string][]string{}
+	var large []string
+	for _, c := range s.files {
+		if ctx.Err() != nil {
+			return counts, ctx.Err()
+		}
+		if !vsPlainPath(source, c.Path) || !vsPlainPath(p.Dest, c.Path) {
+			return counts, errVSJournal
+		}
+		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
+		info, err := os.Lstat(src)
+		if err != nil || !info.Mode().IsRegular() {
+			return counts, errVSJournal
+		}
+		// Only pure default-stream writes to existing plain files qualify.
+		// Security, stream, link and attribute changes stay with Robocopy.
+		if c.Reason & ^uint32(0x80000007) == 0 && c.Reason&7 != 0 && info.Size() >= 64<<20 && vsDeltaEligible(dst) && vsDeltaEligible(src) {
+			large = append(large, c.Path)
+			continue
+		}
+		dir := filepath.Dir(c.Path)
+		groups[dir] = append(groups[dir], filepath.Base(c.Path))
+	}
+	if len(groups)+len(s.folders) > 128 {
+		return counts, errVSJournal
+	}
+	if len(large) > 0 {
+		id, err := reader.SnapOpen(ctx, p.Letter)
+		if err != nil {
+			return counts, err
+		}
+		defer reader.SnapClose(context.Background(), id)
+		for _, rel := range large {
+			dst := filepath.Join(p.Dest, rel)
+			if !vsPlainPath(p.Dest, rel) || !vsDeltaEligible(dst) {
+				return counts, errVSJournal
+			}
+			sent, size, e := vsSnapCopyFileDetailed(ctx, reader, id, rel, dst, "", nil)
+			if e != nil {
+				return counts, e
+			}
+			counts.files++
+			counts.bytes += size
+			counts.wire += sent
+		}
+	}
+	run := func(args []string, expected int) error {
+		summary, err := copyPaths(ctx, args)
+		if err != nil {
+			return err
+		}
+		if expected > 0 && summary.Files[1] != int64(expected) {
+			return errVSJournal
+		}
+		counts.files += summary.Files[1]
+		counts.bytes += summary.Bytes[1]
+		counts.wire += summary.Bytes[1]
+		return nil
+	}
+	for dir, names := range groups {
+		sort.Strings(names)
+		if len(strings.Join(names, " ")) > 10000 {
+			return counts, errVSJournal
+		}
+		src, dst := filepath.Join(source, dir), filepath.Join(p.Dest, dir)
+		if dir != "." && (!vsPlainPath(source, dir) || !vsPlainPath(p.Dest, dir)) {
+			return counts, errVSJournal
+		}
+		if err := run(vsSelectedArgs(src, dst, names, links), len(names)); err != nil {
+			return counts, err
+		}
+	}
+	for dir := range s.folders {
+		if !vsPlainPath(source, dir) || !vsPlainPath(p.Dest, dir) {
+			return counts, errVSJournal
+		}
+		src, dst := filepath.Join(source, dir), filepath.Join(p.Dest, dir)
+		st, e := os.Stat(src)
+		if e != nil || !st.IsDir() {
+			return counts, errVSJournal
+		}
+		if err := run(vsRobocopyArgs(src, dst, false, links, vsThreadsFor(p)), 0); err != nil {
+			return counts, err
+		}
+	}
+	return counts, nil
+}
+
+func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair, final, links bool) (vsCursor, bool) {
+	if final || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
+		return vsCursor{}, false
+	}
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Agent == "" {
+		return vsCursor{}, false
+	}
+	raw, _ := a.vsSnapReader()
+	reader, ok := raw.(vsJournalReader)
+	if !ok {
+		return vsCursor{}, false
+	}
+	dest, err := vsFileIdentity(p.Dest)
+	if err != nil {
+		return vsCursor{}, false
+	}
+	sourceID, err := vsFileIdentity(source)
+	if err != nil {
+		return vsCursor{}, false
+	}
+	scope := fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
+	now := time.Now().UTC()
+	req := vsJournalRequest{Drive: p.Letter}
+	if p.canUseJournal(scope, now) {
+		req.Since = p.Journal
+	}
+	reply, err := reader.fileJournal(ctx, req)
+	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next <= 0 {
+		a.vmwareLog("Data drives: %s: journal unavailable, comparing all files.", p.Letter)
+		return vsCursor{}, false
+	}
+	mark := reply.Cursor
+	mark.Checked, mark.Scope = now, scope
+	if !reply.Incremental || req.Since.ID == "" || req.Since.ID != mark.ID || mark.Next < req.Since.Next {
+		return mark, false
+	}
+	selection, e := vsSelectChanges(reply.Changes, p.System)
+	if e == nil {
+		filtered := selection.files[:0]
+		for _, c := range selection.files {
+			if !containsFold(p.SnapFiles, c.Path) {
+				filtered = append(filtered, c)
+			}
+		}
+		selection.files = filtered
+		// Files still open can change without a new record until the handle closes.
+		// Keep the existing snapshot refresh on every round for those files.
+		if len(p.SnapFiles) > 0 {
+			for _, rel := range p.SnapFiles {
+				if !vsJournalPath(rel) || !vsPlainPath(p.Dest, rel) {
+					return mark, false
+				}
+			}
+		}
+		a.vsSetPair(p.Letter, func(q *vsPair) { q.Step = fmt.Sprintf("checking %d journal changes", len(reply.Changes)) })
+		counts, copyErr := vsApplySelection(ctx, reader, source, p, selection, links, vsScopedCopy)
+		if copyErr == nil && ctx.Err() == nil {
+			mark.Checked = req.Since.Checked
+			a.vmwareLog("Data drives: %s: NTFS journal, %d paths, %d files copied, %d bytes transferred.", p.Letter, len(reply.Changes), counts.files, counts.wire)
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.Copied, q.Bytes, q.SnapBytes = counts.files, counts.wire, 0
+				q.SkippedFiles, q.SkippedBytes = 0, 0
+				q.Note = fmt.Sprintf("NTFS journal checked %d paths. Copied %d files (%s transferred).", len(reply.Changes), counts.files, vmFormatBytes(counts.wire))
+			})
+			return mark, true
+		}
+	}
+	a.vmwareLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
+	return mark, false
+}

@@ -1,3 +1,7 @@
+## Live file replication for 3.5.66
+
+PR #838 targets release/next. The file-mode agent reads the existing NTFS journal before each pass. The target saves a per-pair checkpoint only after successful completion. See voljournal_windows.go and volincrement_windows.go. Tests cover selection, a scoped Robocopy mirror, a changed 4 MiB chunk in a 64 MiB file and a disposable NTFS disk. Local tests used an unprivileged temporary directory. Windows CI run 48900038138 passed TestVSJournalOnNTFS on a disposable VHDX, including rename, creation and journal replacement. That run hit an unrelated popover assertion on the 3.5.64 base. The release candidate includes the 3.5.65 fix. Field validation on a paired customer server remains outstanding.
+
 ## Release preparation for 3.5.65
 
 Packages the Admin Console multi-target Network Visualizer and Replicate Servers details cleanup (`AGENTS.md` rule 251) on top of `3.5.64`:
