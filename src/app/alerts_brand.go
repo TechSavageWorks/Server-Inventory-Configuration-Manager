@@ -86,11 +86,11 @@ func (v *alEmailView) applyBrand(c alChannel) {
 	v.LogoType = "image/" + kind
 	v.LogoName = "logo." + kind
 	scale := 1.0
-	if cfg.Width > 184 {
-		scale = 184 / float64(cfg.Width)
+	if cfg.Width > 108 {
+		scale = 108 / float64(cfg.Width)
 	}
-	if float64(cfg.Height)*scale > 64 {
-		scale = 64 / float64(cfg.Height)
+	if float64(cfg.Height)*scale > 56 {
+		scale = 56 / float64(cfg.Height)
 	}
 	v.Width = int(float64(cfg.Width)*scale + 0.5)
 	if v.Width < 1 {

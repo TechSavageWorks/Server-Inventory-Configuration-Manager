@@ -168,7 +168,7 @@ func TestAlertBrand(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(html)
-	for _, want := range []string{"cid:simm-logo@simm.local", "Ops &amp; Co", "#6B46C1", "width=\"184\""} {
+	for _, want := range []string{"cid:simm-logo@simm.local", "Ops &amp; Co", "#6B46C1", "width=\"108\""} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatal("missing", want)
 		}
@@ -184,5 +184,99 @@ func TestAlertBrand(t *testing.T) {
 	c.LogoPath = ""
 	if err := alSetBrand(&c, c, false); err != nil || len(c.LogoData) > 0 {
 		t.Fatal("logo was not cleared")
+	}
+}
+
+// Observe and Tick are called by the Windows watcher. Only the provider
+// network is replaced here. No manual test message is involved.
+func TestAlertAutomaticBrandedDelivery(t *testing.T) {
+	oldID, oldKey, oldMS := alGoogleID, alGoogleDesktopKey, alMicrosoftID
+	defer func() { alGoogleID, alGoogleDesktopKey, alMicrosoftID = oldID, oldKey, oldMS }()
+	alGoogleID, alGoogleDesktopKey, alMicrosoftID = "fixture.apps.googleusercontent.com", "fixture", "desktop"
+	for _, auth := range []string{alAuthGoogle, alAuthMicrosoft} {
+		t.Run(auth, func(t *testing.T) {
+			s := newAlNetSender("MONITOR")
+			m, now := alTestManager(t, s)
+			c := alChannel{ID: "ops", Name: "Operations", Kind: alKindSMTP, Enabled: true, Auth: auth, CloudMail: true, To: []string{"ops@example.com"}, Company: "North & West", Quiet: alQuiet{Enabled: true, Start: "22:00", End: "07:00"}}
+			if err := m.Save(alSettingsInput{Enabled: true, Channels: []alChannelInput{{alChannel: c}}, Rules: []alRule{{Name: "Failures", Enabled: true, Events: []string{alJobFailed}, Channels: []string{c.ID}}}}); err != nil {
+				t.Fatal(err)
+			}
+			c = m.View().Settings.Channels[0].alChannel
+			if err := m.SetOAuth(c, "fixture-refresh", "sender@example.com"); err != nil {
+				t.Fatal(err)
+			}
+			s.tokens[c.ID] = alToken{Access: "fixture", Refresh: "fixture-refresh", Expiry: time.Now().Add(time.Hour)}
+			var bodies []string
+			s.HTTP.Transport = alCloudTransport(func(req *http.Request) (*http.Response, error) {
+				var html string
+				if auth == alAuthGoogle {
+					var env struct{ Raw string }
+					if err := json.NewDecoder(req.Body).Decode(&env); err != nil {
+						t.Fatal(err)
+					}
+					raw, err := base64.RawURLEncoding.DecodeString(env.Raw)
+					if err != nil {
+						t.Fatal(err)
+					}
+					msg, err := mail.ReadMessage(bytes.NewReader(raw))
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, params, _ := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+					r := multipart.NewReader(msg.Body, params["boundary"])
+					if _, err = r.NextPart(); err != nil {
+						t.Fatal(err)
+					}
+					part, err := r.NextPart()
+					if err != nil {
+						t.Fatal(err)
+					}
+					b, err := io.ReadAll(part)
+					if err != nil {
+						t.Fatal(err)
+					}
+					html = string(b)
+				} else {
+					var env struct {
+						Message struct{ Body struct{ Content string } }
+					}
+					if err := json.NewDecoder(req.Body).Decode(&env); err != nil {
+						t.Fatal(err)
+					}
+					html = env.Message.Body.Content
+				}
+				if !strings.Contains(html, "North &amp; West") || strings.Contains(html, "DELIVERY TEST") || !strings.Contains(html, "MONITOR") {
+					t.Fatal("incorrect automatic alert content")
+				}
+				bodies = append(bodies, html)
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})
+			rows := []asRow{{Key: "job:a", Kind: asKindJob, Name: "FS01", State: asInSync}}
+			m.Observe(rows)
+			m.Tick()
+			if len(bodies) != 0 {
+				t.Fatal("initial state sent")
+			}
+			rows[0].State = asFailed
+			rows[0].Reason = "Volume full"
+			m.Observe(rows)
+			m.Tick()
+			if len(bodies) != 1 || !strings.Contains(bodies[0], "FS01") || !strings.Contains(bodies[0], "Volume full") {
+				t.Fatal("job failure missing", len(bodies), m.View().History)
+			}
+			*now = time.Date(2026, 11, 30, 23, 0, 0, 0, time.Local)
+			rows = append(rows, asRow{Key: "job:b", Kind: asKindJob, Name: "FS02", State: asFailed}, asRow{Key: "job:c", Kind: asKindJob, Name: "FS03", State: asFailed})
+			m.Observe(rows)
+			m.Tick()
+			if len(bodies) != 1 || m.View().Settings.Channels[0].Held != 2 {
+				t.Fatal("quiet hours")
+			}
+			*now = now.Add(9 * time.Hour)
+			m.Tick()
+			m.Tick()
+			if len(bodies) != 2 || !strings.Contains(bodies[1], "FS02") || !strings.Contains(bodies[1], "FS03") || !strings.Contains(bodies[1], "2 alerts") {
+				t.Fatal("digest missing or repeated", len(bodies))
+			}
+		})
 	}
 }
