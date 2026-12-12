@@ -468,7 +468,7 @@ on('/api/repl/reverse',function(q){var d=q.data;
 var JD={};
 on('/api/repl/jobdns',function(q){var d=q.data||{},a=q.method==='GET'?q.query.get('agent'):d.agent,j=q.method==='GET'?q.query.get('job'):d.job,k=a+'|'+j,e=JD[k]||{agent:a,job:j,settings:{auto:true},status:{}};
  if(q.method==='GET'){return ok({entry:clone(e)});}
- if(d.action==='save'){var s=d.settings||{};e.settings={enabled:!!s.enabled,server:s.server,hostName:(s.hostName||'').toLowerCase(),zone:(s.zone||'').toLowerCase(),newAddress:String(s.newAddress||'').replace(/\s+255\.255\.255\.0$/,'/24'),oldAddress:s.oldAddress||'',auto:!!s.auto,approved:''};e.status.preview=null;JD[k]=e;return ok({entry:clone(e)});}
+ if(d.action==='save'){if(d.plan){e.plan=clone(d.plan);}var s=d.settings||{};e.settings={enabled:!!s.enabled,server:s.server,hostName:(s.hostName||'').toLowerCase(),zone:(s.zone||'').toLowerCase(),newAddress:String(s.newAddress||'').replace(/\s+255\.255\.255\.0$/,'/24'),oldAddress:s.oldAddress||'',auto:!!s.auto,approved:''};e.status.preview=null;JD[k]=e;return ok({entry:clone(e)});}
  if(d.action==='preview'){var s2=e.settings,n=s2.hostName.split('.')[0],z=s2.zone||s2.hostName.split('.').slice(1).join('.'),nw=String(s2.newAddress).split('/')[0],old=s2.oldAddress||'192.0.2.15';
   e.status.preview={key:k,fqdn:n+'.'+z,old:old,new:nw,changes:[{op:'add',type:'A',zone:z,name:n,data:nw},{op:'remove',type:'A',zone:z,name:n,data:old}],notes:['No reverse zone holds '+nw+', so no PTR record is added for it.'],hash:'demo-'+nw};return ok({entry:clone(e)});}
  if(d.action==='approve'){e.settings.approved=d.hash;e.status.approvedAt=iso();return ok({entry:clone(e)});}
