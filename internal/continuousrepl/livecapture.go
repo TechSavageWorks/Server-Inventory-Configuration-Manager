@@ -308,7 +308,15 @@ type roundFile struct {
 const roundSlot = 512
 
 func createRoundFile(dir string, s roundState) (*roundFile, error) {
-	f, err := openExclusive(filepath.Join(dir, "capture.round"), true)
+	return createSlotFile(filepath.Join(dir, "capture.round"), dir, s)
+}
+
+func openRoundFile(dir string) (*roundFile, error) {
+	return openSlotFile(filepath.Join(dir, "capture.round"))
+}
+
+func createSlotFile(path, dir string, s roundState) (*roundFile, error) {
+	f, err := openExclusive(path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -325,8 +333,8 @@ func createRoundFile(dir string, s roundState) (*roundFile, error) {
 	return r, nil
 }
 
-func openRoundFile(dir string) (*roundFile, error) {
-	f, err := openExclusive(filepath.Join(dir, "capture.round"), false)
+func openSlotFile(path string) (*roundFile, error) {
+	f, err := openExclusive(path, false)
 	if err != nil {
 		return nil, err
 	}

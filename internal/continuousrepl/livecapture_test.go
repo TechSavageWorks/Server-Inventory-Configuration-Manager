@@ -468,3 +468,72 @@ func TestLiveCaptureLostStateWrite(t *testing.T) {
 		t.Fatalf("image differs after a lost state write: %+v", r.rounds)
 	}
 }
+
+type failingSync struct {
+	*os.File
+	fail bool
+}
+
+func (f *failingSync) Sync() error {
+	if f.fail {
+		return errors.New("flush failed")
+	}
+	return f.File.Sync()
+}
+
+// The copy only ever moves from one complete round to the next: a round
+// still arriving leaves it at the last round's volume, a failed flush or a
+// restart writes the same records again, and it ends equal to the volume.
+func TestImageApplierMovesOnlyToCompleteRounds(t *testing.T) {
+	dir := t.TempDir()
+	v := newFakeVolume(1 << 16)
+	l, r, _ := liveSetup(t, dir, v, 1<<20, 24<<10)
+	keep(t, l)
+	keep(t, r.dst)
+	l.chunk = 2048
+	imgFile, err := os.Create(filepath.Join(dir, "copy.img"))
+	requireOK(t, err)
+	img := &failingSync{File: imgFile}
+	defer img.Close()
+	a, err := CreateImageApplier(dir, r.dst, img, v.boundary())
+	requireOK(t, err)
+	image := func() []byte {
+		b, err := os.ReadFile(filepath.Join(dir, "copy.img"))
+		requireOK(t, err)
+		return b
+	}
+	if !bytes.Equal(image(), v.data) {
+		t.Fatal("seed not written to the copy")
+	}
+	for round := 1; round <= 3; round++ {
+		before := bytes.Clone(v.data)
+		v.writes(40)
+		// Fill the input mid-round and deliver what is there.
+		_, err := l.Step(context.Background())
+		requireError(t, err, ErrInputFull)
+		r.drain(t, l.Source())
+		p, err := a.Catch(r.dst)
+		requireOK(t, err)
+		if !bytes.Equal(image(), before) || p.Waiting == 0 || p.Round != uint64(round-1) {
+			t.Fatalf("round %d: copy moved to part of a round (%+v)", round, p)
+		}
+		step(t, l, r)
+		r.drain(t, l.Source())
+		if round == 2 {
+			img.fail = true
+			if _, err = a.Catch(r.dst); err == nil {
+				t.Fatal("failed flush accepted")
+			}
+			img.fail = false
+			requireOK(t, a.Close())
+			a, err = OpenImageApplier(dir, img)
+			requireOK(t, err)
+		}
+		p, err = a.Catch(r.dst)
+		requireOK(t, err)
+		if !bytes.Equal(image(), v.data) || p.Round != uint64(round) || p.Waiting != 0 {
+			t.Fatalf("round %d: copy differs from the volume (%+v)", round, p)
+		}
+	}
+	requireOK(t, a.Close())
+}
