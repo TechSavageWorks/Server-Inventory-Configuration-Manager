@@ -195,10 +195,14 @@ func vmVerifySummary(report vmVerifyReport) string {
 		}
 	}
 	parts := []string{}
-	if differ > 0 {
+	if differ == 1 {
+		parts = append(parts, "1 chunk differs from the record")
+	} else if differ > 1 {
 		parts = append(parts, fmt.Sprintf("%d chunks differ from the record", differ))
 	}
-	if missing > 0 {
+	if missing == 1 {
+		parts = append(parts, "1 chunk was never copied")
+	} else if missing > 1 {
 		parts = append(parts, fmt.Sprintf("%d chunks were never copied", missing))
 	}
 	if failed > 0 {
@@ -242,30 +246,26 @@ var vmVerifyTemplate = template.Must(template.New("verify").Funcs(template.FuncM
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>{{.Title}}</title>
-<style>
-body{font:14px/1.45 "Segoe UI",Arial,sans-serif;color:#1b2942;margin:24px;max-width:1100px}
-h1{font-size:22px;margin:0 0 4px}.sub{color:#52647c;margin:0 0 16px}
-.verdict{display:inline-block;padding:6px 14px;border-radius:8px;font-weight:700;font-size:16px;margin:8px 0 12px}
-.pass{background:#e4f4ea;color:#1f6a3a;border:1px solid #9fd3b1}.fail{background:#fbe9e7;color:#9b2c22;border:1px solid #e6a59d}
-table{border-collapse:collapse;width:100%;margin:10px 0 18px}th,td{border:1px solid #d7dfea;padding:6px 8px;text-align:left;vertical-align:top}
-th{background:#f3f6fa;font-weight:600}td.num{text-align:right;white-space:nowrap}code{font-family:Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
-.note{color:#52647c;font-size:12.5px}
-</style></head><body>
+<style>` + vmReportStylesheet + `</style></head><body><main id="start"><header><div class="eyebrow">Copy verification</div>
 <h1>{{.Title}}</h1>
-<p class="sub">{{.Subject}}{{if .Plan}} · migration plan {{.Plan}}{{end}}{{if .Where}} · {{.Where}}{{end}}</p>
+<p class="sub">{{.Subject}}{{if .Plan}} · migration plan {{.Plan}}{{end}}{{if .Where}} · {{.Where}}{{end}}</p></header>
+<nav aria-label="Report navigation"><a href="#copies">Disk copies</a><a href="#method">How this was checked</a>
+` + reportDensityControl + `<label class="filter"><input id="focus" type="checkbox">Hide passed copies</label></nav>
 <div class="verdict {{if .Passed}}pass{{else}}fail{{end}}">{{if .Passed}}PASSED{{else}}FAILED{{end}}</div>
 <p>{{summary .}}</p>
 <table><tr><th>Started</th><td>{{when .Started}}</td><th>Ended</th><td>{{when .Ended}}</td></tr></table>
-<table>
-<tr><th>Disk copy</th><th>Result</th><th>Size</th><th>Chunks checked</th><th>Differ</th><th>Never copied</th><th>Last copied</th><th>Read time</th></tr>
-{{range .Disks}}<tr><td><code>{{.Label}}</code>{{if .Source}}<div class="note">From <code>{{.Source}}</code></div>{{end}}</td>
-<td>{{if .Passed}}Passed{{else}}Failed{{if .Error}}: {{.Error}}{{end}}{{end}}</td>
+<h2 id="copies">Disk copies</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="copies"><table>
+<thead><tr><th>Disk copy</th><th>Result</th><th>Size</th><th>Chunks checked</th><th>Differ</th><th>Never copied</th><th>Last copied</th><th>Read time</th></tr></thead><tbody>
+{{range .Disks}}<tr{{if .Passed}} class="quiet"{{end}}><td><code>{{.Label}}</code>{{if .Source}}<div class="note">From <code>{{.Source}}</code></div>{{end}}</td>
+<td>{{if .Passed}}<span class="chip pass">Passed</span>{{else}}<span class="chip fail">Failed</span>{{if .Error}}: {{.Error}}{{end}}{{end}}</td>
 <td class="num">{{bytes .Size}}</td><td class="num">{{.Checked}} of {{.Chunks}}</td><td class="num">{{.Differ}}</td><td class="num">{{.NotCopied}}</td>
 <td>{{when .CopiedAt}}{{if .Passes}}<div class="note">{{.Passes}} copy passes</div>{{end}}</td><td class="num">{{seconds .ReadSecond}}</td></tr>
-{{if .Offsets}}<tr><td colspan="8" class="note">First differing chunks at: {{range $i, $o := .Offsets}}{{if $i}}, {{end}}{{bytes $o}}{{end}}</td></tr>{{end}}
-{{end}}</table>
-<p class="note">How this was checked: every chunk of each copy was read back and its SHA-256 compared with the hash recorded when that chunk was written by the copy. A pass shows the copy holds exactly what was copied from the source at its last round. Nothing on the copy, its record or the source was changed. Server Inventory and Migration Manager {{.Version}}.</p>
-</body></html>
+{{if .Offsets}}<tr{{if .Passed}} class="quiet"{{end}}><td colspan="8" class="note">First differing chunks at: {{range $i, $o := .Offsets}}{{if $i}}, {{end}}{{bytes $o}}{{end}}</td></tr>{{end}}
+{{else}}<tr><td colspan="8" class="muted">No disk copies were recorded.</td></tr>{{end}}</tbody></table>
+<p class="filter-empty">All disk copies passed.</p></div>
+<p class="note" id="method">How this was checked: every chunk of each copy was read back and its SHA-256 compared with the hash recorded when that chunk was written by the copy. A pass shows the copy holds exactly what was copied from the source at its last round. Nothing on the copy, its record or the source was changed. Server Inventory and Migration Manager {{.Version}}.</p>
+` + reportBackLink + `</main></body></html>
 `))
 
 // vmWriteVerifyReport writes the report as HTML, JSON, Word and PDF in folder and

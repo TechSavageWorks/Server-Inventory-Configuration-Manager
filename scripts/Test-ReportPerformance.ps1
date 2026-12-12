@@ -56,5 +56,12 @@ foreach($name in @('reference','candidate')){
  $zip=[IO.Compression.ZipFile]::OpenRead((Join-Path $output ($name+'.docx')))
  try{$reader=New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open());try{$documents+= $reader.ReadToEnd()}finally{$reader.Dispose()}}finally{$zip.Dispose()}
 }
-if($documents[0] -cne $documents[1]){throw 'DOCX document XML differs after fixed-format table fast path'}
-Write-Host 'PASS: DOCX document XML byte-identical for every fallback case, including multiline property errors.'
+# Bring just the archived table's presentation up to the new schema.
+# All data, including each paragraph and run, still has to be byte-identical.
+$layout = '<w:tblLayout w:type="fixed" />'
+$expected = $documents[0].Replace($layout+'<w:tblBorders>', '<w:tblBorders>').Replace('</w:tblBorders>', '</w:tblBorders>'+$layout)
+$expected = $expected.Replace('w:color="AAB7C4"', 'w:color="D2DFE7"')
+$expected = $expected.Replace('<w:shd w:fill="D9E2EC" />', '<w:shd w:val="clear" w:fill="122C45" />')
+$expected = $expected.Replace('<w:pStyle w:val="TableText" /></w:pPr><w:r><w:rPr><w:b />', '<w:pStyle w:val="TableHeader" /></w:pPr><w:r><w:rPr><w:b />')
+if($expected -cne $documents[1]){throw 'DOCX document XML differs after applying the exact table presentation changes'}
+Write-Host 'PASS: DOCX cell XML byte-identical for every fallback case, including multiline property errors.'

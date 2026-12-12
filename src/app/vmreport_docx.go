@@ -45,17 +45,19 @@ type vmDocxCell struct {
 }
 
 type vmDocx struct {
-	body      bytes.Buffer
-	bookmarks map[string]string
-	nextMark  int
-	nextID    int
-	toc       []vmDocxTOC
-	width     int
-	footer    string
-	header    string
+	body            bytes.Buffer
+	bookmarks       map[string]string
+	nextMark        int
+	previousChapter string
+	flowChapters    bool // short status sections can share a page
+	nextID          int
+	toc             []vmDocxTOC
+	width           int
+	footer          string
+	header          string
 	// lead is the line under Contents ("" for the discovery report's).
 	lead string
-	// accent replaces the blue of headings and notes ("" keeps it);
+	// accent replaces the teal rules on headings and notes ("" keeps it);
 	// logo and logoType add one picture (png or jpeg) as rIdLogo.
 	accent   string
 	logo     []byte
@@ -111,7 +113,7 @@ func dxStyled(text string, bold bool, color string, size int) string {
 }
 
 func dxBold(text string) string  { return dxStyled(text, true, "", 0) }
-func dxMuted(text string) string { return dxStyled(text, false, "52647C", 0) }
+func dxMuted(text string) string { return dxStyled(text, false, "486078", 0) }
 
 // link is a run that jumps to a report anchor's bookmark; text without an
 // anchor is plain.
@@ -119,7 +121,11 @@ func (d *vmDocx) link(anchor, text string) string {
 	if anchor == "" {
 		return dxText(text)
 	}
-	return `<w:hyperlink w:anchor="` + d.mark(anchor) + `" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">` + docxEscape(text) + `</w:t></w:r></w:hyperlink>`
+	return dxBookmarkLink(d.mark(anchor), text)
+}
+
+func dxBookmarkLink(mark, text string) string {
+	return `<w:hyperlink w:anchor="` + mark + `" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">` + docxEscape(text) + `</w:t></w:r></w:hyperlink>`
 }
 
 // chip is a status or severity label in its colours.
@@ -136,6 +142,21 @@ func dxPara(style, inner string) string {
 	return `<w:p>` + props + inner + `</w:p>`
 }
 
+// A single wrapping cell keeps long titles and their context together.
+// The spacer separates the banner from a following facts table in Word.
+func vmDocxBanner(title, subtitle string) string {
+	content := dxPara("Title", dxText(title))
+	if subtitle != "" {
+		content += dxPara("CoverSubtitle", dxText(subtitle))
+	}
+	return vmDocxTable(vmDocxPortraitWidth, []int{1}, nil, [][]vmDocxCell{{{XML: content, Fill: "122C45"}}}, "CoverTable") +
+		`<w:p><w:pPr><w:spacing w:after="0" w:line="180" w:lineRule="exact"/></w:pPr></w:p>`
+}
+
+func vmDocxLabel(text string) vmDocxCell {
+	return vmDocxCell{XML: dxStyled(text, true, "486078", 17), Fill: "F1F6FA"}
+}
+
 // Block content.
 
 func (d *vmDocx) para(style, inner string) { d.body.WriteString(dxPara(style, inner)) }
@@ -148,7 +169,21 @@ func (d *vmDocx) heading(level int, anchor, text string) {
 		mark = d.mark("heading-" + strconv.Itoa(len(d.toc)+1) + "-" + text)
 	}
 	id := d.id()
-	d.body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Heading` + strconv.Itoa(level) + `"/></w:pPr><w:bookmarkStart w:id="` + id + `" w:name="` + mark + `"/>` + dxText(text) + `<w:bookmarkEnd w:id="` + id + `"/></w:p>`)
+	layout := ""
+	if level == 1 && d.flowChapters {
+		layout = `<w:pageBreakBefore w:val="0"/><w:spacing w:before="240" w:after="120"/>`
+	}
+	d.body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Heading` + strconv.Itoa(level) + `"/>` + layout + `</w:pPr><w:bookmarkStart w:id="` + id + `" w:name="` + mark + `"/>` + dxText(text) + `<w:bookmarkEnd w:id="` + id + `"/></w:p>`)
+	if level == 1 {
+		// Keep the controls out of the heading so the Navigation Pane and
+		// a refreshed TOC show only the chapter name.
+		nav := dxBookmarkLink("r0", "Back to contents")
+		if d.previousChapter != "" {
+			nav += dxText("     /     ") + dxBookmarkLink(d.previousChapter, "Previous section")
+		}
+		d.para("SectionLinks", nav)
+		d.previousChapter = mark
+	}
 	d.toc = append(d.toc, vmDocxTOC{Level: level, Text: text, Mark: mark})
 }
 
@@ -203,18 +238,21 @@ func vmDocxTable(width int, weights []int, header []string, rows [][]vmDocxCell,
 		out.WriteString(xml + `</w:tc>`)
 	}
 	if header != nil {
-		out.WriteString(`<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>`)
+		out.WriteString(`<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>`)
 		for i, text := range header {
-			cell(i, vmDocxCell{XML: dxText(text), Fill: "E9EEF5"}, true)
+			cell(i, vmDocxCell{XML: dxText(text), Fill: "122C45"}, true)
 		}
 		out.WriteString(`</w:tr>`)
 	}
-	for _, row := range rows {
+	for n, row := range rows {
 		out.WriteString(`<w:tr><w:trPr><w:cantSplit/></w:trPr>`)
 		for i := range weights {
 			content := vmDocxCell{}
 			if i < len(row) {
 				content = row[i]
+			}
+			if header != nil && n%2 == 1 && content.Fill == "" {
+				content.Fill = "F1F6FA"
 			}
 			cell(i, content, false)
 		}
@@ -228,9 +266,9 @@ func vmDocxTable(width int, weights []int, header []string, rows [][]vmDocxCell,
 func (d *vmDocx) kv(pairs [][2]string) {
 	rows := [][]vmDocxCell{}
 	for i := 0; i < len(pairs); i += 2 {
-		row := []vmDocxCell{{XML: dxStyled(pairs[i][0], true, "52647C", 17), Fill: "F4F6FA"}, {XML: pairs[i][1]}}
+		row := []vmDocxCell{vmDocxLabel(pairs[i][0]), {XML: pairs[i][1]}}
 		if i+1 < len(pairs) {
-			row = append(row, vmDocxCell{XML: dxStyled(pairs[i+1][0], true, "52647C", 17), Fill: "F4F6FA"}, vmDocxCell{XML: pairs[i+1][1]})
+			row = append(row, vmDocxLabel(pairs[i+1][0]), vmDocxCell{XML: pairs[i+1][1]})
 		}
 		rows = append(rows, row)
 	}
@@ -239,7 +277,15 @@ func (d *vmDocx) kv(pairs [][2]string) {
 
 // tiles writes summary figures, four to a row, each linking to its detail.
 func (d *vmDocx) tiles(tiles []vmReportTile, anchorFor func(vmReportTile) string) {
-	const perRow = 4
+	if len(tiles) == 0 {
+		return
+	}
+	perRow := 4
+	if len(tiles) < perRow {
+		perRow = len(tiles)
+	} else if len(tiles) == 5 || len(tiles) == 6 {
+		perRow = 3
+	}
 	rows := [][]vmDocxCell{}
 	for start := 0; start < len(tiles); start += perRow {
 		row := []vmDocxCell{}
@@ -251,10 +297,14 @@ func (d *vmDocx) tiles(tiles []vmReportTile, anchorFor func(vmReportTile) string
 			tile := tiles[i]
 			colors := vmDocxStatus[tile.Tone]
 			if tile.Tone == "" || tile.Tone == "info" {
-				colors = [2]string{"F4F6FA", "172033"}
+				colors = [2]string{"F1F6FA", "172033"}
 			}
 			anchor := anchorFor(tile)
-			value := dxStyled(tile.Value, true, colors[1], 40)
+			size := 36
+			if len([]rune(tile.Value)) > 8 {
+				size = 24
+			}
+			value := dxStyled(tile.Value, true, colors[1], size)
 			label := dxStyled(tile.Label, true, "172033", 18)
 			if anchor != "" {
 				value = `<w:hyperlink w:anchor="` + d.mark(anchor) + `" w:history="1">` + value + `</w:hyperlink>`
@@ -262,13 +312,13 @@ func (d *vmDocx) tiles(tiles []vmReportTile, anchorFor func(vmReportTile) string
 			}
 			xml := dxPara("TileValue", value) + dxPara("TileLabel", label)
 			if tile.Detail != "" {
-				xml += dxPara("TileLabel", dxStyled(tile.Detail, false, "52647C", 16))
+				xml += dxPara("TileLabel", dxStyled(tile.Detail, false, "486078", 16))
 			}
 			row = append(row, vmDocxCell{XML: xml, Fill: colors[0]})
 		}
 		rows = append(rows, row)
 	}
-	d.body.WriteString(vmDocxTable(d.width, []int{1, 1, 1, 1}, nil, rows, "TileTable"))
+	d.body.WriteString(vmDocxTable(d.width, []int{1, 1, 1, 1}[:perRow], nil, rows, "TileTable"))
 	d.body.WriteString(`<w:p><w:pPr><w:spacing w:after="60"/></w:pPr></w:p>`)
 }
 
@@ -329,32 +379,36 @@ const vmDocxStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI" w:cs="Segoe UI" w:eastAsia="Segoe UI"/><w:color w:val="172033"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="1800" w:after="120"/></w:pPr><w:rPr><w:b/><w:color w:val="14274A"/><w:sz w:val="56"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="360"/></w:pPr><w:rPr><w:color w:val="52647C"/><w:sz w:val="26"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pageBreakBefore/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="2563EB"/></w:pBdr><w:spacing w:before="0" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="14274A"/><w:sz w:val="36"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A68"/><w:sz w:val="27"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="0" w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="46"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="CoverSubtitle"><w:name w:val="Cover Subtitle"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="DAEBF4"/><w:sz w:val="21"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160"/></w:pPr><w:rPr><w:color w:val="486078"/><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="SectionLinks"><w:name w:val="Section Links"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="160"/></w:pPr><w:rPr><w:color w:val="486078"/><w:sz w:val="17"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListStep"><w:name w:val="List Step"/><w:basedOn w:val="Normal"/><w:pPr><w:keepLines/><w:spacing w:after="80"/><w:ind w:left="360" w:hanging="360"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pageBreakBefore/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="08796F"/></w:pBdr><w:spacing w:before="0" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="36"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="27"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="DBE3ED"/></w:pBdr><w:spacing w:before="320" w:after="80"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="172033"/><w:sz w:val="24"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:color w:val="334156"/><w:sz w:val="20"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Lead"><w:name w:val="Lead"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="160"/></w:pPr><w:rPr><w:color w:val="52647C"/><w:sz w:val="20"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="2563EB"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F3F8FF"/><w:spacing w:before="80" w:after="160"/><w:ind w:left="200" w:right="100"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Fix"><w:name w:val="Fix"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F3F8FF"/><w:spacing w:after="80"/><w:ind w:left="200" w:right="100"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Lead"><w:name w:val="Lead"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="160"/></w:pPr><w:rPr><w:color w:val="486078"/><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="08796F"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F1F6FA"/><w:spacing w:before="80" w:after="160"/><w:ind w:left="200" w:right="100"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Fix"><w:name w:val="Fix"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F1F6FA"/><w:spacing w:after="80"/><w:ind w:left="200" w:right="100"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="IssueTitle"><w:name w:val="Issue Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="E0A526"/></w:pBdr><w:spacing w:before="200" w:after="60"/><w:ind w:left="200"/></w:pPr><w:rPr><w:b/><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="IssueBlocker"><w:name w:val="Issue Blocker"/><w:basedOn w:val="IssueTitle"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="D64545"/></w:pBdr></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListItem"><w:name w:val="List Item"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="50"/><w:ind w:left="360" w:hanging="200"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Cell"><w:name w:val="Cell"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="20" w:after="20" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="CellHead"><w:name w:val="Cell Head"/><w:basedOn w:val="Cell"/><w:rPr><w:b/><w:color w:val="334156"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="CellHead"><w:name w:val="Cell Head"/><w:basedOn w:val="Cell"/><w:pPr><w:keepNext/><w:spacing w:before="60" w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="BarCell"><w:name w:val="Bar Cell"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:rPr><w:sz w:val="15"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="TileValue"><w:name w:val="Tile Value"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="60" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TileLabel"><w:name w:val="Tile Label"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="20" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="17"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:pPr><w:pageBreakBefore/><w:spacing w:after="200"/></w:pPr><w:rPr><w:b/><w:color w:val="14274A"/><w:sz w:val="36"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:before="120" w:after="40"/></w:pPr><w:rPr><w:b/><w:sz w:val="21"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="30"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:before="120" w:after="40"/></w:pPr><w:rPr><w:b/><w:color w:val="066B64"/><w:sz w:val="21"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:after="30"/><w:ind w:left="300"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:pos="13680"/></w:tabs><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="6B7C91"/><w:sz w:val="15"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="right"/><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="6B7C91"/><w:sz w:val="15"/></w:rPr></w:style>
-<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="1D4ED8"/><w:u w:val="none"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="486078"/><w:sz w:val="16"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/><w:jc w:val="right"/></w:pPr><w:rPr><w:color w:val="486078"/><w:sz w:val="15"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="066B64"/><w:u w:val="none"/></w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
-<w:style w:type="table" w:styleId="ReportTable"><w:name w:val="Report Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="DBE3ED"/><w:left w:val="single" w:sz="4" w:color="DBE3ED"/><w:bottom w:val="single" w:sz="4" w:color="DBE3ED"/><w:right w:val="single" w:sz="4" w:color="DBE3ED"/><w:insideH w:val="single" w:sz="4" w:color="E6EBF2"/></w:tblBorders><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
-<w:style w:type="table" w:styleId="TileTable"><w:name w:val="Tile Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:insideV w:val="single" w:sz="36" w:color="FFFFFF"/><w:insideH w:val="single" w:sz="36" w:color="FFFFFF"/></w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="CoverTable"><w:name w:val="Cover Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:bottom w:val="single" w:sz="28" w:color="08796F"/></w:tblBorders><w:tblCellMar><w:top w:w="240" w:type="dxa"/><w:left w:w="300" w:type="dxa"/><w:bottom w:w="260" w:type="dxa"/><w:right w:w="300" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="ReportTable"><w:name w:val="Report Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="DBE3ED"/><w:left w:val="single" w:sz="4" w:color="DBE3ED"/><w:bottom w:val="single" w:sz="4" w:color="DBE3ED"/><w:right w:val="single" w:sz="4" w:color="DBE3ED"/><w:insideH w:val="single" w:sz="4" w:color="E6EBF2"/></w:tblBorders><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="TileTable"><w:name w:val="Tile Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:insideH w:val="single" w:sz="36" w:color="FFFFFF"/><w:insideV w:val="single" w:sz="36" w:color="FFFFFF"/></w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 <w:style w:type="table" w:styleId="BarTable"><w:name w:val="Bar Table"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:insideV w:val="single" w:sz="8" w:color="FFFFFF"/></w:tblBorders><w:tblCellMar><w:top w:w="10" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="10" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 </w:styles>`
 
@@ -363,12 +417,14 @@ const vmDocxStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 // Update Field in Word adds page numbers.
 func (d *vmDocx) save(path, title, cover string) error {
 	var toc strings.Builder
-	toc.WriteString(`<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr>` + dxText("Contents") + `</w:p>`)
+	// r0 is reserved for the contents. Generated section marks start at r1.
+	id := d.id()
+	toc.WriteString(dxPara("TOCHeading", `<w:bookmarkStart w:id="`+id+`" w:name="r0"/>`+dxText("Contents")+`<w:bookmarkEnd w:id="`+id+`"/>`))
 	lead := d.lead
 	if lead == "" {
-		lead = "Select any entry, name or figure to go to it. In Word, View > Navigation Pane lists every host, VM, datastore and network. Right-click the contents and choose Update Field to add page numbers."
+		lead = "Ctrl+click an entry to open it in Word. The Navigation Pane lists hosts, VMs, datastores and networks. Right-click this list and select Update Field to add page numbers."
 	}
-	toc.WriteString(`<w:p><w:pPr><w:pStyle w:val="Lead"/></w:pPr>` + dxText(lead) + `</w:p>`)
+	toc.WriteString(`<w:p><w:pPr><w:pStyle w:val="Lead"/><w:keepNext/></w:pPr>` + dxText(lead) + `</w:p>`)
 	first := true
 	for _, entry := range d.toc {
 		if entry.Level > 2 {
@@ -380,20 +436,24 @@ func (d *vmDocx) save(path, title, cover string) error {
 			toc.WriteString(`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-2" \h \z \u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`)
 			first = false
 		}
-		toc.WriteString(`<w:hyperlink w:anchor="` + entry.Mark + `" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">` + docxEscape(entry.Text) + `</w:t></w:r></w:hyperlink></w:p>`)
+		toc.WriteString(dxBookmarkLink(entry.Mark, entry.Text) + `</w:p>`)
 	}
-	if !first {
+	back := ""
+	if first {
+		toc.Reset()
+	} else {
 		toc.WriteString(`<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`)
+		back = dxBookmarkLink("r0", "Contents") + dxText("     /     ")
 	}
 	document := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>` + cover + toc.String() + d.body.String() + `<w:sectPr>` + d.sectProps(d.width == vmDocxLandscapeWidth) + `</w:sectPr></w:body></w:document>`
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"><w:body>` + cover + toc.String() + d.body.String() + `<w:sectPr>` + d.sectProps(d.width == vmDocxLandscapeWidth) + `</w:sectPr></w:body></w:document>`
 	footer := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Footer"/><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="DBE3ED"/></w:pBdr></w:pPr>` + dxText(d.footer+"   ·   Page ") + `<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>` + dxText(" of ") + `<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Footer"/><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="DBE3ED"/></w:pBdr></w:pPr>` + back + dxText(d.footer) + `<w:r><w:ptab w:alignment="right" w:relativeTo="margin" w:leader="none"/></w:r>` + dxText("Page ") + `<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>` + dxText(" of ") + `<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`
 	header := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr>` + dxText(d.header) + `</w:p></w:hdr>`
 	styles := vmDocxStyles
 	if d.accent != "" {
-		styles = strings.ReplaceAll(styles, `w:color="2563EB"`, `w:color="`+d.accent+`"`)
+		styles = strings.ReplaceAll(styles, `w:color="08796F"`, `w:color="`+d.accent+`"`)
 	}
 	media, mediaRel := "", ""
 	if len(d.logo) > 0 {
@@ -459,18 +519,17 @@ func writeVMReportDocx(path string, model *vmReportModel) error {
 
 	// Cover.
 	var cover strings.Builder
-	cover.WriteString(dxPara("Title", dxText(model.Title)))
-	cover.WriteString(dxPara("Subtitle", dxText(inv.ServerType+" "+inv.Server)))
+	cover.WriteString(vmDocxBanner(model.Title, strings.TrimSpace(inv.ServerType+" "+inv.Server)))
 	coverRows := [][]vmDocxCell{}
 	if inv.Customer != "" {
-		coverRows = append(coverRows, []vmDocxCell{{XML: dxStyled("Customer", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(inv.Customer)}})
+		coverRows = append(coverRows, []vmDocxCell{vmDocxLabel("Customer"), {XML: dxText(inv.Customer)}})
 	}
 	coverRows = append(coverRows, [][]vmDocxCell{
-		{{XML: dxStyled("Source", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(strings.TrimSpace(inv.ServerType + " " + inv.Server))}},
-		{{XML: dxStyled("Product", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(inv.Product)}},
-		{{XML: dxStyled("Read", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(strings.TrimSpace(vmReportDate(inv.CollectedAt) + " by " + inv.CollectedBy))}},
-		{{XML: dxStyled("Contents", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(fmt.Sprintf("%d VMs, %d hosts, %d %s, %d %s", len(model.VMs), len(inv.Hosts), len(inv.Datastores), strings.ToLower(words.Storage), len(inv.Networks), strings.ToLower(words.Networks)))}},
-		{{XML: dxStyled("Written", true, "52647C", 17), Fill: "F4F6FA"}, {XML: dxText(vmReportDate(model.Generated) + " by " + d.footer)}},
+		{vmDocxLabel("Source"), {XML: dxText(strings.TrimSpace(inv.ServerType + " " + inv.Server))}},
+		{vmDocxLabel("Product"), {XML: dxText(inv.Product)}},
+		{vmDocxLabel("Read"), {XML: dxText(strings.TrimSpace(vmReportDate(inv.CollectedAt) + " by " + inv.CollectedBy))}},
+		{vmDocxLabel("Contents"), {XML: dxText(fmt.Sprintf("%d VMs, %d hosts, %d %s, %d %s", len(model.VMs), len(inv.Hosts), len(inv.Datastores), strings.ToLower(words.Storage), len(inv.Networks), strings.ToLower(words.Networks)))}},
+		{vmDocxLabel("Written"), {XML: dxText(vmReportDate(model.Generated) + " by " + d.footer)}},
 	}...)
 	cover.WriteString(vmDocxTable(vmDocxPortraitWidth, []int{22, 78}, nil, coverRows, "ReportTable"))
 	cover.WriteString(dxPara("Note", dxText("Read-only: nothing in "+words.Platform+" was changed to write this report. Readiness is a guide based on the configuration "+words.Platform+" reports; confirm against your target's supported guest list and test a migration before moving production VMs.")))
@@ -606,7 +665,7 @@ func vmDocxIssues(d *vmDocx, model *vmReportModel) {
 			id := d.id()
 			d.body.WriteString(`<w:p><w:pPr><w:pStyle w:val="` + style + `"/></w:pPr><w:bookmarkStart w:id="` + id + `" w:name="` + d.mark(issue.Anchor) + `"/>` + dxChip(issue.Severity, vmReportSeverityLabel(issue.Severity)) + dxText(" "+issue.Message) + `<w:bookmarkEnd w:id="` + id + `"/></w:p>`)
 			if issue.Action != "" {
-				d.para("Fix", dxStyled("Fix: ", true, "1D4ED8", 0)+dxText(issue.Action))
+				d.para("Fix", dxStyled("Fix: ", true, "066B64", 0)+dxText(issue.Action))
 			}
 			if issue.Varies {
 				rows := [][]vmDocxCell{}
@@ -784,7 +843,7 @@ func vmDocxHost(d *vmDocx, model *vmReportModel, rel *vmRelHost) {
 		d.table([]int{14, 16, 34, 18, 18}, []string{"Adapter", "Kind", "Model", "Driver", "Status"}, rows)
 		rows = nil
 		for _, item := range details.LUNs {
-			rows = append(rows, []vmDocxCell{{XML: dxText(item.DisplayName) + dxPara("Cell", dxMuted(item.CanonicalName))}, {XML: dxText(strings.TrimSpace(item.Vendor + " " + item.Model))}, {XML: dxText(vmFormatBytes(item.CapacityBytes))}, {XML: dxText(vmYesNo(item.SSD))}, {XML: dxText(vmYesNo(item.Local))}, {XML: dxText(item.State)}})
+			rows = append(rows, []vmDocxCell{{XML: dxPara("Cell", dxText(item.DisplayName)) + dxPara("Cell", dxMuted(item.CanonicalName))}, {XML: dxText(strings.TrimSpace(item.Vendor + " " + item.Model))}, {XML: dxText(vmFormatBytes(item.CapacityBytes))}, {XML: dxText(vmYesNo(item.SSD))}, {XML: dxText(vmYesNo(item.Local))}, {XML: dxText(item.State)}})
 		}
 		d.table([]int{38, 20, 12, 8, 8, 14}, []string{"Device", "Vendor / model", "Capacity", "SSD", "Local", "State"}, rows)
 	}
@@ -883,7 +942,7 @@ func vmDocxVMs(d *vmDocx, model *vmReportModel) {
 			for _, finding := range status.Findings {
 				findings.WriteString(dxPara("Cell", dxChip(finding.Severity, vmReportSeverityLabel(finding.Severity))+dxText(" "+finding.Message)))
 				if finding.Action != "" {
-					findings.WriteString(dxPara("Cell", dxStyled("Fix: ", true, "1D4ED8", 0)+dxMuted(finding.Action)))
+					findings.WriteString(dxPara("Cell", dxStyled("Fix: ", true, "066B64", 0)+dxMuted(finding.Action)))
 				}
 			}
 			if findings.Len() == 0 {

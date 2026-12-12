@@ -24,7 +24,7 @@ func srAccent(doc srDoc) string {
 	if doc.Look.AccentHex != "" {
 		return strings.TrimPrefix(doc.Look.AccentHex, "#")
 	}
-	return "2563EB"
+	return srDefaultAccent
 }
 
 // srDocxChart draws a chart as a table: label, bar, value.
@@ -67,38 +67,50 @@ func srPDFChart(p *vmPDF, c *srChart, accent string) {
 	p.need(14)
 	if c.Title != "" {
 		p.font(true, 10)
-		p.text("172033")
-		p.f.CellFormat(p.width, 6, p.clean(c.Title), "", 1, "L", false, 0, "")
+		p.text(pdfNavy)
+		p.headingLines(c.Title, 6)
 	}
 	max := c.max()
 	labelW, barW := p.width*0.28, p.width*0.5
 	textW := p.width - labelW - barW - 4
 	for _, b := range c.Bars {
-		p.need(6)
-		x, y := p.f.GetX(), p.f.GetY()
-		p.font(false, 8.5)
-		p.text("172033")
-		p.f.CellFormat(labelW, 5, p.clean(b.Label), "", 0, "L", false, 0, "")
-		p.fill("E6EBF2")
-		p.f.Rect(x+labelW+2, y+1, barW, 3, "F")
-		if pct := srPercent(b, max); pct > 0 {
-			p.fill(srToneColor(b.Tone, accent))
-			p.f.Rect(x+labelW+2, y+1, barW*float64(pct)/100, 3, "F")
-		}
 		text := b.Text
 		if text == "" {
 			text = strconv.FormatFloat(b.Value, 'f', -1, 64) + " " + c.Unit
 		}
-		p.f.SetXY(x+labelW+barW+4, y)
-		p.text("52647C")
-		p.f.CellFormat(textW, 5, p.clean(strings.TrimSpace(text)), "", 1, "R", false, 0, "")
-		p.f.SetX(x)
+		p.font(false, 8.5)
+		labels := p.split(p.clean(b.Label), labelW)
+		values := p.split(p.clean(strings.TrimSpace(text)), textW)
+		n := len(labels)
+		if len(values) > n {
+			n = len(values)
+		}
+		height := 1 + 4.5*float64(n)
+		p.need(height)
+		x, y := vmPDFMargin, p.f.GetY()
+		p.text(pdfNavy)
+		for i, line := range labels {
+			p.f.SetXY(x, y+float64(i)*4.5)
+			p.f.CellFormat(labelW, 4.5, line, "", 0, "L", false, 0, "")
+		}
+		p.fill(pdfMist)
+		p.f.Rect(x+labelW+2, y+0.75, barW, 3, "F")
+		if pct := srPercent(b, max); pct > 0 {
+			p.fill(srToneColor(b.Tone, accent))
+			p.f.Rect(x+labelW+2, y+0.75, barW*float64(pct)/100, 3, "F")
+		}
+		p.text(pdfSlate)
+		for i, line := range values {
+			p.f.SetXY(x+labelW+barW+4, y+float64(i)*4.5)
+			p.f.CellFormat(textW, 4.5, line, "", 0, "R", false, 0, "")
+		}
+		p.f.SetY(y + height)
 	}
 	p.f.Ln(2)
 }
 
 // srPDFLogo puts the logo at the cover's right edge.
-func srPDFLogo(p *vmPDF, look srLook) {
+func srPDFLogo(p *vmPDF, look srLook, coverHeight float64) {
 	if len(look.Logo) == 0 {
 		return
 	}
@@ -116,12 +128,15 @@ func srPDFLogo(p *vmPDF, look srLook) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	height := 30.0
+	height := 24.0
 	width := w * height / h
-	if width > 60 {
-		width, height = 60, h*60/w
+	if width > 42 {
+		width, height = 42, h*42/w
 	}
-	p.f.ImageOptions("logo", 215.9-vmPDFMargin-width, 30-height/2, width, height, false, options, 0, "")
+	x, y := vmPDFMargin+p.width-width-3, (coverHeight-height)/2
+	p.fill("FFFFFF")
+	p.f.RoundedRect(x-3, y-3, width+6, height+6, 2, "1234", "F")
+	p.f.ImageOptions("logo", x, y, width, height, false, options, 0, "")
 }
 
 // srDocxLogo is the cover paragraph that shows the logo.

@@ -118,12 +118,10 @@ function Write-ConsolidatedHtmlReport {
             $total = $completed + $failed
             $percent = [Math]::Floor(($completed * 100) / $total)
             $okWidth = ([double]$completed * 100 / $total).ToString('0.##', $invariant)
-            $reviewWidth = ([double]$failed * 100 / $total).ToString('0.##', $invariant)
             $healthClass = 'health-figure'
             if ($failed -gt 0) { $healthClass += ' health-review' }
-            [void]$builder.AppendLine('<div class="' + $healthClass + '"><span class="health-percent">' + $percent + '%</span><p class="health-caption">of collectors completed (' + $completed + ' of ' + $total + ')</p></div>')
-            [void]$builder.AppendLine('<div class="health-bar" role="img" aria-label="' + $completed + ' collectors completed, ' + $failed + ' need review"><span class="health-ok" style="width:' + $okWidth + '%"></span><span class="health-fail" style="width:' + $reviewWidth + '%"></span></div>')
-            [void]$builder.AppendLine('<div class="health-legend"><span class="legend-ok">' + $completed + ' completed</span><span class="legend-fail">' + $failed + ' need review</span></div>')
+            [void]$builder.AppendLine('<div class="' + $healthClass + '"><span class="health-percent" style="--completed:' + $okWidth + '%">' + $percent + '%</span><div><p class="health-caption">' + $completed + ' of ' + $total + ' collectors completed</p>')
+            [void]$builder.AppendLine('<div class="health-legend"><span class="legend-ok">' + $completed + ' completed</span><span class="legend-fail">' + $failed + ' need review</span></div></div></div>')
         }
         else {
             [void]$builder.AppendLine('<div class="health-figure health-unknown"><span class="health-percent">Not collected</span><p class="health-caption">Collector results were not included in this report.</p></div>')
@@ -208,7 +206,7 @@ function Write-ConsolidatedHtmlReport {
         if ($Id -eq $summaryId) { $kicker = 'Overview' }
         elseif ($Title -match '^(\d+)\.') { $kicker = 'Section ' + ([int]$matches[1]).ToString('00') }
         [void]$builder.AppendLine('<section id="' + $Id + '" class="report-section">')
-        [void]$builder.AppendLine('<div class="section-head"><div class="section-kicker">' + $kicker + '</div><h2 class="section-title">' + (ConvertTo-HtmlText (Get-CleanReportTitle $Title)) + '</h2>')
+        [void]$builder.AppendLine('<div class="section-head"><a class="print-return" href="#print-contents" aria-label="Back to contents"></a><div class="section-kicker">' + $kicker + '</div><h2 class="section-title">' + (ConvertTo-HtmlText (Get-CleanReportTitle $Title)) + '</h2>')
         [void]$builder.AppendLine('<p class="section-intro">' + $intro + '</p></div>')
         if ($Id -eq $summaryId) { Write-SummaryOverview }
         [void]$builder.AppendLine('<div class="section-toolbar"><div class="section-stats"></div><div class="section-actions"><button type="button" class="quiet-button" data-details-action="expand">Expand section</button><button type="button" class="quiet-button" data-details-action="collapse">Collapse section</button></div></div>')
@@ -227,8 +225,14 @@ __REPORT_CSS__
     [void]$builder.AppendLine('<button class="nav-toggle" id="toggle-report-nav" aria-controls="report-nav" aria-expanded="false" type="button">Sections</button>')
     [void]$builder.AppendLine('<div class="standalone-tools"><form id="report-search-form" class="report-search" role="search"><input id="report-search-input" type="search" aria-label="Search the full report" placeholder="Search the full report"><button class="quiet-button" type="submit">Find</button><button id="report-print" class="quiet-button" type="button">Print all</button></form>')
     [void]$builder.AppendLine('<div class="search-controls"><button id="report-search-prev" class="quiet-button" type="button" disabled>Previous match</button><button id="report-search-next" class="quiet-button" type="button" disabled>Next match</button><button id="report-search-clear" class="quiet-button" type="button">Clear</button></div><div id="report-search-message" class="search-message" role="status" aria-live="polite">Search every section, including collapsed details.</div></div></header>')
-    [void]$builder.AppendLine('<div class="report-layout"><nav class="report-nav" id="report-nav" aria-label="Report sections" tabindex="0"><div class="nav-heading">Inventory sections</div>')
     $orderedEntries = @($entries | Where-Object { $_.Id -eq $summaryId }) + @($entries | Where-Object { ($_.Id -ne $summaryId) -and ($_.Id -ne 'section-overview') -and ($_.Title -ne 'Report Contents') }) + @($entries | Where-Object { ($_.Id -ne $summaryId) -and (($_.Id -eq 'section-overview') -or ($_.Title -eq 'Report Contents')) })
+    # Native fragment links survive Edge's print-to-PDF. Their labels use
+    # generated content so they add no duplicate search hits in the viewer.
+    [void]$builder.AppendLine('<nav id="print-contents" aria-label="Contents">')
+    foreach ($entry in $orderedEntries) {
+        [void]$builder.AppendLine('<a href="#' + $entry.Id + '" aria-label="' + (ConvertTo-HtmlText $entry.Title) + '"></a>')
+    }
+    [void]$builder.AppendLine('</nav><div class="report-layout"><nav class="report-nav" id="report-nav" aria-label="Report sections" tabindex="0"><div class="nav-filter"><label class="nav-heading" for="filter-sections">Inventory sections</label><input type="search" id="filter-sections" placeholder="Filter sections and datasets" aria-label="Filter sections and datasets" autocomplete="off"><span id="filter-status" role="status"></span></div>')
     $referenceStarted = $false
     foreach ($entry in $orderedEntries) {
         if ((-not $referenceStarted) -and (($entry.Id -eq 'section-overview') -or ($entry.Title -eq 'Report Contents')) -and ($entry.Id -ne $summaryId)) {

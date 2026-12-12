@@ -2,7 +2,7 @@
   "schema_version": 1,
   "compared_revision": "81e2a0e5a598df6e8edd7bb533e2f02b915a9c7b",
   "compared_release": "v3.2.10",
-  "approval": "Previously approved startup cyclic-table handling and bounded ACL export, plus user-requested final-report performance improvements, preservation of actual collection values in CSV-backed reports, and the user-approved (2026-11-12) printer migration export fix so PrintBRM backs up the local spooler and a missing export is reported.; and the user-requested (2026-11-18) executive summary TCP/IP and activation status facts; and the user-reported (2026-11-20) fix adding the missing column lists to the DHCP policies, scope statistics and bindings report tables, which stopped report generation on DHCP servers.; and the user-reported (2026-11-25) fixes for the Active Directory health collector (pass the forest name to Get-ADReplicationFailure instead of '*') and the event history collector (call the module-qualified Get-WinEvent so a same-named file on PATH cannot shadow it).; and the user-requested (2026-11-28) full subnet masks beside the prefix length in the IP addresses report table, the executive summary profile and the text summary. No unrelated collector behavior changes authorized.; and the owner-required (2026-12-06, SentinelOne lateral-movement alert on a domain controller read from another computer) removal of execution that endpoint protection flags: WSMan configuration is read with Get-WSManInstance instead of winrm.cmd (cmd.exe and cscript.exe), and the bounded ACL export child uses .NET process classes instead of Add-Type C# compiled into the user temp folder. No other collector behavior changes authorized.",
+  "approval": "Previously approved startup cyclic-table handling and bounded ACL export, plus user-requested final-report performance improvements, preservation of actual collection values in CSV-backed reports, and the user-approved (2026-11-12) printer migration export fix so PrintBRM backs up the local spooler and a missing export is reported.; and the user-requested (2026-11-18) executive summary TCP/IP and activation status facts; and the user-reported (2026-11-20) fix adding the missing column lists to the DHCP policies, scope statistics and bindings report tables, which stopped report generation on DHCP servers.; and the user-reported (2026-11-25) fixes for the Active Directory health collector (pass the forest name to Get-ADReplicationFailure instead of '*') and the event history collector (call the module-qualified Get-WinEvent so a same-named file on PATH cannot shadow it).; and the user-requested (2026-11-28) full subnet masks beside the prefix length in the IP addresses report table, the executive summary profile and the text summary. No unrelated collector behavior changes authorized.; and the owner-required (2026-12-06, SentinelOne lateral-movement alert on a domain controller read from another computer) removal of execution that endpoint protection flags: WSMan configuration is read with Get-WSManInstance instead of winrm.cmd (cmd.exe and cscript.exe), and the bounded ACL export child uses .NET process classes instead of Add-Type C# compiled into the user temp folder. No other collector behavior changes authorized. User-requested (2026-12-12) Word layout and chapter links affect presentation only.",
   "normalization": "Standalone scriptVersion normalized to3.0.0; separately pinned HTML renderer restored to original before region comparison.",
   "files": {
     "Export-ServerInventory.ps1": {
@@ -80,6 +80,116 @@
           "reason": "User-requested (2026-11-28): show the full subnet mask beside the prefix length in the IP addresses table, the executive summary profile and the text summary"
         },
         {
+          "before_start": 97224,
+          "before_end": 97261,
+          "before_start_line_normalized": 2083,
+          "before_end_line_normalized": 2083,
+          "before_sha256": "511f0c52a0407a1e39a76db811a9a23b44c35f7550205a686201a9d0a90d4244",
+          "after_length": 129,
+          "after_sha256": "cf554d68e73e75e0bf2eba0eea3129dd11ef9aaa77fccabce6b68036390f3ee2",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 97662,
+          "before_end": 97662,
+          "before_start_line_normalized": 2094,
+          "before_end_line_normalized": 2093,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 132,
+          "after_sha256": "205336030eedb24121794733537cc899fac7eaa43a7e2e6354c721a3b82587c9",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 97804,
+          "before_end": 97930,
+          "before_start_line_normalized": 2098,
+          "before_end_line_normalized": 2100,
+          "before_sha256": "5a3783dedbec1147b0da0f25c398e2b6b2d16a2a423055d025305aad26a6779a",
+          "after_length": 111,
+          "after_sha256": "40808457e085d609c7a1802a58a91984d0c8bac6be48e49d99f586f91a5ecb29",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 98018,
+          "before_end": 98018,
+          "before_start_line_normalized": 2104,
+          "before_end_line_normalized": 2103,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 74,
+          "after_sha256": "c44c1a75226b8f79666fba19c52d670740dfca792e535dffd0ac6e0b86edd8e4",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 98164,
+          "before_end": 98164,
+          "before_start_line_normalized": 2108,
+          "before_end_line_normalized": 2107,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 507,
+          "after_sha256": "0694af33a4bc530c70b2b7f34a4ce51636d2cb325c5af6f45a27c7ee950a3413",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 98278,
+          "before_end": 98278,
+          "before_start_line_normalized": 2109,
+          "before_end_line_normalized": 2108,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 514,
+          "after_sha256": "301198f78f5b5b9f0ee34701c1ea4e52d5e38f6873cb191d231724795a2a716d",
+          "reason": "Word navigation bookmarks and return links on chapter headings"
+        },
+        {
+          "before_start": 99361,
+          "before_end": 99526,
+          "before_start_line_normalized": 2139,
+          "before_end_line_normalized": 2141,
+          "before_sha256": "bf854dc9c9bf113ac6982c634dc86859d3647a8ca7f49b3cc109dd8d5e2512e4",
+          "after_length": 0,
+          "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "reason": "Word table property order, required shading values, borders and header contrast"
+        },
+        {
+          "before_start": 99964,
+          "before_end": 100041,
+          "before_start_line_normalized": 2148,
+          "before_end_line_normalized": 2148,
+          "before_sha256": "1fbeaa4921b0478181503471d8899d1e2b8629a0424542d6db2d06f4e84747b3",
+          "after_length": 77,
+          "after_sha256": "c4c958a6119975ee28558ad51345e96aabe7004ee8dcf56b0b3de2084f565ed5",
+          "reason": "Word table property order, required shading values, borders and header contrast"
+        },
+        {
+          "before_start": 100081,
+          "before_end": 100081,
+          "before_start_line_normalized": 2151,
+          "before_end_line_normalized": 2150,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 165,
+          "after_sha256": "f4370abfa09967383354d7aa58fa142ce2b9c9f2b2c1c94e5bf77c184543d9f3",
+          "reason": "Word table property order, required shading values, borders and header contrast"
+        },
+        {
+          "before_start": 101764,
+          "before_end": 101840,
+          "before_start_line_normalized": 2187,
+          "before_end_line_normalized": 2187,
+          "before_sha256": "bcb7f716fd9a16a65da839e8fe600f2c530741ab76cc9d589ff94270b5555534",
+          "after_length": 150,
+          "after_sha256": "71586cabadc1c54350d8243cf4b362036ec6b257dcf1b0c149e02047f59cd08c",
+          "reason": "Word table property order, required shading values, borders and header contrast"
+        },
+        {
+          "before_start": 101908,
+          "before_end": 102001,
+          "before_start_line_normalized": 2190,
+          "before_end_line_normalized": 2190,
+          "before_sha256": "acefe8e075d5b73c3e97177adcb2dd3afa1ebb5c2a082121bf6c4a95d79a2280",
+          "after_length": 95,
+          "after_sha256": "1a2cd8b9090c28b43fd0ce965d4f3f23e69cfac90488726c351526804273c83a",
+          "reason": "Word table property order, required shading values, borders and header contrast"
+        },
+        {
           "before_start": 102959,
           "before_end": 103042,
           "before_start_line_normalized": 2210,
@@ -88,6 +198,126 @@
           "after_length": 689,
           "after_sha256": "5aa5ae9e9b6173fd93e69bca15f1b811860913d815dd8479e61dfdc85e50eb14",
           "reason": "Fast fixed-format Word table paragraphs with validated XML text and original multiline fallback"
+        },
+        {
+          "before_start": 104366,
+          "before_end": 104366,
+          "before_start_line_normalized": 2246,
+          "before_end_line_normalized": 2245,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 332,
+          "after_sha256": "f7c669167fdf969571954df08d088214bb2a696da3c99e4e31e1ca7c4ade4fb8",
+          "reason": "Word chapter index built from the actual report headings"
+        },
+        {
+          "before_start": 104825,
+          "before_end": 104825,
+          "before_start_line_normalized": 2252,
+          "before_end_line_normalized": 2251,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 131,
+          "after_sha256": "aec933295afd51d157d9ed8cfffd6e880c147d2222d97618849190095767f1c0",
+          "reason": "Word page number footer, package relationships and chapter index"
+        },
+        {
+          "before_start": 106421,
+          "before_end": 106421,
+          "before_start_line_normalized": 2271,
+          "before_end_line_normalized": 2270,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 131,
+          "after_sha256": "7ade0acca51d4ed838555bf32f821245d021dc5c635fad271d4eedeb495efefc",
+          "reason": "Word page number footer, package relationships and chapter index"
+        },
+        {
+          "before_start": 106438,
+          "before_end": 106438,
+          "before_start_line_normalized": 2272,
+          "before_end_line_normalized": 2271,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 587,
+          "after_sha256": "8994423bb2a922beb8a86b378678ffb7820574945b7a6749dfea40908262fa37",
+          "reason": "Word page number footer, package relationships and chapter index"
+        },
+        {
+          "before_start": 106618,
+          "before_end": 106752,
+          "before_start_line_normalized": 2277,
+          "before_end_line_normalized": 2277,
+          "before_sha256": "93720dcdfedce4f2a288e60ccb6656e569315b120526019550abd0dedd9397c3",
+          "after_length": 159,
+          "after_sha256": "95063c64d46856b3baad27f31026ab404e7603fdda4e113c4994ca7d726747a6",
+          "reason": "Word report typography, chapter navigation styles and native field settings"
+        },
+        {
+          "before_start": 106986,
+          "before_end": 109190,
+          "before_start_line_normalized": 2281,
+          "before_end_line_normalized": 2288,
+          "before_sha256": "8bffc9742dbe4b63c24ebe0fe7dc33f47cdb3971facf4c40e5f08a3fb82cead5",
+          "after_length": 3242,
+          "after_sha256": "ee8c336726fbe075e94dd6cf7dbac79ede11526c287f88ac960b363b5da2725f",
+          "reason": "Word report typography, chapter navigation styles and native field settings"
+        },
+        {
+          "before_start": 109398,
+          "before_end": 109431,
+          "before_start_line_normalized": 2295,
+          "before_end_line_normalized": 2295,
+          "before_sha256": "f7dbfe7f3da7c917c4b340db88913c63da20f0ff73fb30a04886e27c60d6f197",
+          "after_length": 0,
+          "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "reason": "Word report typography, chapter navigation styles and native field settings"
+        },
+        {
+          "before_start": 111375,
+          "before_end": 111375,
+          "before_start_line_normalized": 2320,
+          "before_end_line_normalized": 2319,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 119,
+          "after_sha256": "9f29786149d9afebf8221459588f7b9e9517b222f1f97e8c025685bc749db8b5",
+          "reason": "Word page number footer, package relationships and chapter index"
+        },
+        {
+          "before_start": 112464,
+          "before_end": 112499,
+          "before_start_line_normalized": 2337,
+          "before_end_line_normalized": 2337,
+          "before_sha256": "f012753a46a4b6efab99860bf399880ef5f18f93915cc4256cdc9a1b577cd952",
+          "after_length": 26,
+          "after_sha256": "f69214e81a577ac4ae7139e59ff4d31d61475034b2d4713242e97cd46dbfde64",
+          "reason": "Word chapter index built from the actual report headings"
+        },
+        {
+          "before_start": 113316,
+          "before_end": 113490,
+          "before_start_line_normalized": 2350,
+          "before_end_line_normalized": 2352,
+          "before_sha256": "25ebbc95c73f87ea1c882f5cecdccd5d4431375bab30c009d57dc4a504c24a82",
+          "after_length": 270,
+          "after_sha256": "396bf2527e1f9a62d5e0987dd86768b0261a6d85d3b12dc1c62cb65c894529ae",
+          "reason": "Word chapter index built from the actual report headings"
+        },
+        {
+          "before_start": 113516,
+          "before_end": 113666,
+          "before_start_line_normalized": 2354,
+          "before_end_line_normalized": 2354,
+          "before_sha256": "302aa86ba22fccd52a671eb8f6084f5f358c461d1f8d83d06bba8fbef6b88d1f",
+          "after_length": 1786,
+          "after_sha256": "b2ac5dfb631d320d81b775e1b77264e59d657b946b5362015f2545ac61d3a8d8",
+          "reason": "Word chapter index built from the actual report headings"
+        },
+        {
+          "before_start": 115002,
+          "before_end": 115002,
+          "before_start_line_normalized": 2380,
+          "before_end_line_normalized": 2379,
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_length": 219,
+          "after_sha256": "1ea1d70a59931f43279261663bee5a4103ddf7415cc0a0d26e6c91e4acbf4e33",
+          "reason": "Word page number footer, package relationships and chapter index"
         },
         {
           "before_start": 122866,
@@ -281,7 +511,7 @@
         }
       ],
       "normalized_archive_sha256": "0828ac2d0504bbd7270e0e4252a48b7deded6e9832d79c2f413765c4e1be2b19",
-      "normalized_candidate_sha256": "ab8a7ea30886e4fecce67663c3271a089235c8fd062b40f0641255d65fd89d78"
+      "normalized_candidate_sha256": "b2b2b9564f6039ba5d0b4d526ba8501ee31e3d6d3fb59c26974b3d9fedee7390"
     },
     "Run-Inventory.ps1": {
       "archive_path": "baseline/v3.2.10/collectors/Run-Inventory.ps1",
@@ -314,6 +544,6 @@
   },
   "reviewed_diff": {
     "path": "docs/verification/collector-approved-changes.diff",
-    "sha256": "0c6794dca0bc773e1c55bed2ca1f2d171a6ac03b9fe3e25267596404b66d259f"
+    "sha256": "7aaadcf90879f50805c799e4bb63b8824478ac2956323b5bf3d12c10240e03a6"
   }
 }
