@@ -5966,6 +5966,42 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'oldsrv.example.com',user:'',password:'',remember:false,held:true,port:44390});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: Change restores the staged system drive and keeps the copy interval visible',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',os:'Windows',live:{reachable:true,computer:'LAB',platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,jobs:1,healthy:1}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'LAB',agent:'ag1',job:'files',every:15,systemSet:true,systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',lastPass:now},
+   {letter:'D',dest:'D:\\',state:'running'}]};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"] td:first-child').click();
+  const open=async()=>{await viaTask(f,'#rpEdit');await f.page.waitForSelector('[data-rp-how="0"]');};
+  await open();
+  const disk=f.page.locator('#rpJobDisks [data-rp-disk="0"]'),interval=f.page.locator('#vsEvery');
+  await f.page.waitForFunction(()=>document.querySelector('#vsEvery').value==='15');
+  assert(await disk.isChecked(),'system drive copied as files is selected');
+  assert(await f.page.locator('#rpJobDisks [data-rp-disk="1"]').isChecked());
+  assert.equal(await f.page.locator('[data-rp-how="0"]').inputValue(),'sysfiles');
+  for(const width of [1440,1024,800]){
+   await f.page.setViewportSize({width,height:800});
+   await interval.scrollIntoViewIfNeeded();
+   assert(await interval.evaluate(s=>{
+    const label=s.parentElement,r=document.createRange();r.selectNodeContents(label.firstChild);
+    const b=s.getBoundingClientRect(),row=label.parentElement.getBoundingClientRect(),editor=document.querySelector('#rpEditor').getBoundingClientRect();
+    return r.getClientRects().length===1&&b.width>=90&&b.right<=Math.min(row.right,editor.right,innerWidth)+1;
+   }),'Copy again every fits at '+width);
+  }
+  await disk.uncheck();
+  await f.page.locator('#rpDisksRefresh').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDisksRefresh').disabled);
+  assert(!(await disk.isChecked()),'preserve an explicit edit');
+  await f.page.locator('#rpJobCancel').click();
+  await open();assert(await disk.isChecked(),'Cancel discards the edit');
+  await f.page.locator('#rpJobCancel').click();
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Replicate servers: FilesOnly job tracks drive copies instead of falsely showing Ready to cut over or Test failover',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString();
   Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
