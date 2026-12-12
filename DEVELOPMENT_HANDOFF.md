@@ -9,7 +9,7 @@ User request (2026-12-11): "how do i produce a visually appealing and modern rep
 
 ## Live verification in Job checks (next release after 3.5.71)
 
-Release note for the next batch: Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
+Release note (shipped in 3.5.72): Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
 
 [PR #856](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/856) follows the 3.5.71 batch. Windows file sharing, temporary offline settings, read-only permissions, cancellation and plan-binding fixtures passed in [validation](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48921488078). This does not certify a live server pair, performance under a production copy, or post-restart access.
 
