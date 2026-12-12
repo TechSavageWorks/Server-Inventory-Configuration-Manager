@@ -16,7 +16,7 @@ import (
 
 const (
 	headerSize     = 4096
-	journalVersion = 2
+	journalVersion = 3 // A reader unaware of Pause must reject these journals.
 	sourceRole     = "source"
 	targetRole     = "target"
 )
@@ -25,9 +25,11 @@ const (
 // Source frames form a fixed ring. Target frames grow linearly. Only the
 // committed range counts, even when an interrupted write left a full frame.
 type diskState struct {
-	Version int
-	Role    string
-	ID      Stream
+	Paused          bool
+	PauseGeneration uint64
+	Version         int
+	Role            string
+	ID              Stream
 	Checkpoint
 	Capacity, Start, Used int64
 	Before, Tail          [32]byte
@@ -136,6 +138,8 @@ func (j *journal) Close() error {
 // Progress reports committed positions separately from a pending retry.
 // These are protocol counters, never a recovery-point assertion.
 type Progress struct {
+	Paused          bool
+	PauseGeneration uint64
 	Checkpoint
 	Pending                       bool
 	StoredBytes                   int64
@@ -153,8 +157,11 @@ func (j *journal) Progress() (Progress, error) {
 		return Progress{}, j.failed
 	}
 	s := j.state
-	p := Progress{Checkpoint: s.Checkpoint, Pending: s.Pending != nil, StoredBytes: s.Used,
-		CapturedCursor: s.ID.Seed.Cursor + s.Captured}
+	p := Progress{
+		Checkpoint: s.Checkpoint, Pending: s.Pending != nil, StoredBytes: s.Used,
+		Paused: s.Paused, PauseGeneration: s.PauseGeneration,
+		CapturedCursor: s.ID.Seed.Cursor + s.Captured,
+	}
 	if s.Phase == Streaming {
 		p.AppliedCursor = s.ID.Seed.Cursor + s.Applied
 	}
@@ -183,6 +190,9 @@ func (j *journal) check(id Stream) error {
 func (j *journal) streaming(id Stream) error {
 	if err := j.check(id); err != nil {
 		return err
+	}
+	if j.state.Paused {
+		return ErrPaused
 	}
 	if j.state.Phase != Streaming {
 		return ErrPhase
@@ -245,6 +255,9 @@ func (j *journal) restore(id Stream, role string, size int64) error {
 }
 
 func (s diskState) validRange(size int64) bool {
+	if s.Paused != (s.PauseGeneration%2 == 1) {
+		return false
+	}
 	if s.Used < 0 || s.Start < 0 || s.Captured > math.MaxUint64-s.ID.Seed.Cursor {
 		return false
 	}

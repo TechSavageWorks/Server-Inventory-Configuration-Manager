@@ -54,6 +54,9 @@ func (t *Target) InstallSeed(id Stream, snapshot io.Reader) (SeedReceipt, error)
 	if err := t.check(id); err != nil {
 		return SeedReceipt{}, err
 	}
+	if t.state.Paused {
+		return SeedReceipt{}, ErrPaused
+	}
 	if t.state.Phase != Seeding {
 		return SeedReceipt{}, ErrPhase
 	}
@@ -124,6 +127,9 @@ func (q *Source) ConfirmSeed(receipt SeedReceipt) error {
 			return q.reconcile(err)
 		}
 		return err
+	}
+	if q.state.Paused {
+		return ErrPaused
 	}
 	if q.state.Phase == Streaming {
 		return nil
