@@ -1996,7 +1996,7 @@ dialog.cmd-dialog input:focus-visible,
   background: #d08a14;
 }
 
-/* Alerts Bell Button (.bell-btn) + Unread Dot / Count Badge */
+/* Alerts bell and notification delivery count */
 .bell-btn {
   position: relative;
   height: 30px;
@@ -2025,23 +2025,6 @@ dialog.cmd-dialog input:focus-visible,
   background: #e3ebfb;
   border-color: #b9cdf2;
   color: #1d4ed8;
-}
-
-.bell-dot {
-  position: absolute;
-  top: 4px;
-  right: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #c2413a;
-  border: 1.5px solid #ffffff;
-  pointer-events: none;
-}
-
-.bell-dot[hidden],
-.bell-dot.hidden {
-  display: none;
 }
 
 .bell-badge {
@@ -6689,7 +6672,6 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         <!-- Global Alerts Bell (opens Global Alerts drawer or Alerts view) -->
         <button class="bell-btn" id="alertsBell" type="button" aria-label="Alerts" aria-expanded="false" title="Open Alerts">
           <span class="gh-ico-slot" data-icon="bellAlerts" aria-hidden="true"></span>
-          <span class="bell-dot" id="alertsBellDot" hidden aria-hidden="true"></span>
           <span class="bell-badge" id="alertsBellBadge" hidden>0</span>
         </button>
 
@@ -14371,7 +14353,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   // pick events and plans for each, quiet hours, Send test, and what was sent.
   // The page keeps a draft of the settings; Save sends it whole, with any
   // secret typed (blank keeps the saved one). Secrets never come back.
-  var al={state:null,draft:null,dirty:false,timer:null,busy:false,testing:{},chMsg:{}};
+  var al={state:null,draft:null,dirty:false,timer:null,busy:false,testing:{},chMsg:{},bellRevision:0,bellPending:false,watchBell:null};
   var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)',snmp:'SNMP traps'};
   var alProviders={m365:{host:'smtp.office365.com',port:587,security:'starttls',auth:'microsoft'},gmail:{host:'smtp.gmail.com',port:587,security:'starttls',auth:'password'}};
   var alDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -14606,7 +14588,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         var ob=document.querySelector('[data-al-oauth="'+c.id+'"]');if(ob){ob.textContent=o&&o.state==='waiting'?'Stop the sign-in':(c.auth==='microsoft'?'Sign in with Microsoft':'Sign in with Google');ob.setAttribute('data-al-waiting',o&&o.state==='waiting'?'1':'');}
         if(o&&o.state==='waiting'&&o.url){var cp=os.querySelector('button');if(!cp){var a=el('button','secondary-button','Copy the sign-in address');a.type='button';a.addEventListener('click',function(u){return function(){copyText(u,function(){});};}(o.url));os.appendChild(document.createTextNode(' '));os.appendChild(a);}}}
     }
-    setToolBadge('alertsBadge',v.settings.enabled?(problems?'Check':'On'):'');alRowStatus();if(typeof syncAlertsBell==='function'){syncAlertsBell();}
+    setToolBadge('alertsBadge',v.settings.enabled?(problems?'Check':'On'):'');alRowStatus();syncAlertsBell(v);
     var tb=byId('alHistory');tb.innerHTML='';var h=vmArr(v.history);
     if(!h.length){var tr=el('tr');var td=el('td','vm-note','Nothing sent yet.');td.colSpan=4;tr.appendChild(td);tb.appendChild(tr);}
     for(var j=0;j<h.length&&j<50;j++){var x=h[j];var row=el('tr');row.appendChild(el('td','',fmtWhen(x.time,{seconds:true})));row.appendChild(el('td','',x.name));var m=el('td','selectable',x.subject+(x.count>1?' ('+x.count+')':''));row.appendChild(m);var r=el('td','');r.appendChild(el('span','mp-chip'+(x.result==='sent'?' good':(x.result==='failed'?' danger':' warning')),{sent:'Sent',failed:'Failed',retrying:'Trying again',held:'Held for quiet hours'}[x.result]||x.result));if(x.test){r.appendChild(el('span','vm-note',' Test'));}if(x.error){r.appendChild(errLine(x.error,'mp-err','alh'+j));}row.appendChild(r);tb.appendChild(row);}
@@ -22095,7 +22077,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var fs=rpFilesSummary(j);
     if(fs){
       if(fs.state==='error'){return 'failing';}
-      if(fs.state==='syncing'){return fs.seeded?'syncing':'behind';}
+      if(fs.state==='syncing'){return fs.seeded?'syncing':'seeding';}
       if(!fs.seeded||rpBehind(j)){return 'behind';}
       return 'healthy';
     }
@@ -22103,10 +22085,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var ds=rpHybridDriveSummary(j);
     if(ds){
       if(ds.state==='error'){return 'failing';}
-      if(ds.state==='syncing'){return ds.seeded?'syncing':'behind';}
-      if(!ds.seeded){return 'behind';}
+      if(ds.state==='syncing'){return ds.seeded?'syncing':'seeding';}
+      if(!ds.seeded){return st.state==='syncing'?'seeding':'behind';}
     }
-    if(!st.recoveryPoint||/^0001-/.test(st.recoveryPoint)||(Number(j.rpoSeconds)||0)>(Number(j.spec&&j.spec.rpoMinutes)||15)*60){return 'behind';}
+    if(st.state==='syncing'&&!rpTime(st.recoveryPoint)){return 'seeding';}
+    if(!rpTime(st.recoveryPoint)||(Number(j.rpoSeconds)||0)>(Number(j.spec&&j.spec.rpoMinutes)||15)*60){return 'behind';}
     return 'healthy';
   }
   function rpJobMatches(j){if(rpFilter==='alerts'){return !!rpAlertJobs[j.spec&&j.spec.id];}return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
@@ -22117,14 +22100,21 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         return vmPlural(fs.failedFilesTotal,'file')+' held open on the old server could not be copied while running. Open the job to inspect or retry the shadow copy.';
       }
       if(b==='syncing'){return 'Drives are copying changes as files on this computer.';}
-      if(b==='behind'){if(!fs.seeded){return fs.state==='syncing'?'The drives are still copying as files. It is not ready to cut over until every drive finishes a clean first copy.':'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO.';}
+      if(b==='seeding'){return 'The drives are still copying as files. It is not ready to cut over until every drive finishes a clean first copy.';}
+      if(b==='behind'){if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO.';}
       return '';
     }
     if(ds&&ds.state==='error'){
       return (ds.firstError?'Error: '+ds.firstError+(ds.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives copied as files did not finish cleanly. Open the job to inspect the drives.';
     }
     if(b==='failing'){return (st.lastError?'Error: '+st.lastError+'. ':'')+'It retries on its own. Check that the receiver is running and reachable from '+(a.name||a.address)+', then Open the job and Sync now.';}
-    if(b==='behind'){if(!live.reachable){return 'The agent is not answering, so no rounds run. Check that '+(a.name||a.address)+' is on and the agent service is running.';}if(!st.recoveryPoint||/^0001-/.test(st.recoveryPoint)){return st.state==='syncing'?'The initial copy is still running. It is not ready to cut over until it completes.':'No round has finished yet. Open the job and Sync now.';}if(ds&&!ds.seeded){return 'The drives copied as files have not finished a clean first copy yet.';}return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');}
+    if((b==='behind'||b==='seeding')&&!live.reachable){return 'The agent is not answering, so no rounds run. Check that '+(a.name||a.address)+' is on and the agent service is running.';}
+    if(b==='seeding'){return 'The initial copy is still running. It is not ready to cut over until it completes.';}
+    if(b==='behind'){
+      if(!rpTime(st.recoveryPoint)){return 'No round has finished yet. Open the job and Sync now.';}
+      if(ds&&!ds.seeded){return 'The drives copied as files have not finished a clean first copy yet.';}
+      return 'The recovery point is '+rpAge(j.rpoSeconds)+' old, over the '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute RPO. '+(st.state==='syncing'?'A copy round is running now; it catches up and the alert clears when it finishes.':'Rounds may be too slow for the changes: raise the bandwidth limit, or Open the job and Sync now.');
+    }
     if(b==='paused'){return st.state==='held'?'Held while a test failover uses the copies. End the test to resume.':'Paused. Open the job and Resume to carry on.';}
     return '';}
   function setRpFilter(name){
@@ -28996,7 +28986,6 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!any){
       setActivityPopOpen(false);
       popList.textContent='';
-      syncAlertsBell();
       return;
     }
     // 3.5.57: "N active" for what runs, "N needs attention" (amber) for what
@@ -29029,37 +29018,53 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       b.addEventListener('click',function(){setActivityPopOpen(false);it.run();});
       popList.appendChild(b);
     });
-    syncAlertsBell();
   }
 
-  function syncAlertsBell(){
-    var bell=byId('alertsBell'),badge=byId('alertsBellBadge'),dot=byId('alertsBellDot');
-    if(!bell){return;}
-    var errs=0,warns=0;
-    // Alert channel problems or failed recent deliveries
-    if(typeof al!=='undefined'&&al&&al.state&&al.state.alerts){
-      var v=al.state.alerts;
-      if(v.loadError){errs++;}
-      if(v.warning){warns++;}
-      vmArr(v.settings&&v.settings.channels).forEach(function(c){if(c.enabled&&c.problem){errs++;}});
-      vmArr(v.history).slice(0,20).forEach(function(h){if(h.result==='failed'){errs++;}else if(h.result==='retrying'){warns++;}});
+  // Only saved notification settings and delivery results belong on the bell.
+  // Migration warnings stay in Activity, even when no channels are configured.
+  function syncAlertsBell(v){
+    var bell=byId('alertsBell'),badge=byId('alertsBellBadge');
+    if(!bell||!badge||!v||!v.settings){return;}
+    var errors=[],warnings=[],latest=Object.create(null),channels=vmArr(v.settings.channels);
+    al.bellRevision++;
+    al.watchBell=!!v.settings.enabled&&channels.length>0;
+    if(al.watchBell){
+      if(v.loadError){errors.push('Alert settings could not be read');}
+      if(v.warning){warnings.push(v.warning);}
+      // History arrives newest first. Holding a message during quiet hours
+      // says nothing about delivery. A later success resolves earlier attempts.
+      vmArr(v.history).forEach(function(h){
+        if(h.channel&&!latest[h.channel]&&(h.result==='sent'||h.result==='failed'||h.result==='retrying')){
+          latest[h.channel]=h.result;
+        }
+      });
+      channels.forEach(function(c){
+        if(!c.enabled){return;}
+        var name=c.name||'Channel',result=latest[c.id];
+        if(c.problem){errors.push(name+' needs setup');}
+        else if(result==='failed'){errors.push(name+' delivery failed');}
+        else if(result==='retrying'){warnings.push(name+' retrying delivery');}
+      });
     }
-    // Replication & job attention counts
-    if(typeof activityCounts==='function'){
-      var ac=activityCounts();
-      errs+=ac.failed||0;
-      warns+=ac.behind||0;
-    }
-    var total=errs+warns;
-    if(badge){
-      badge.hidden=total<=0;
-      badge.textContent=total>99?'99+':String(total);
-      badge.classList.toggle('is-warn',errs===0&&warns>0);
-    }
-    if(dot){dot.hidden=total<=0;}
-    var label=total>0?('Alerts ('+total+' need'+(total===1?'s':'')+' attention)'):'Alerts';
+    var total=errors.length+warnings.length;
+    badge.hidden=!total;
+    badge.textContent=total>99?'99+':String(total);
+    badge.classList.toggle('is-warn',!errors.length&&!!warnings.length);
+    var label=total?'Alerts ('+total+' need'+(total===1?'s':'')+' attention) - '+errors.concat(warnings).join(', '):'Alerts';
     bell.title=label;
     bell.setAttribute('aria-label',label);
+  }
+
+  // Read once on startup, then only while sending is enabled and the
+  // drawer's own polling is idle. Never overwrite the editor or a newer save.
+  function refreshAlertsBell(){
+    if(al.watchBell===false||al.bellPending||al.busy||byId('tabAlerts').classList.contains('active')){return;}
+    var revision=al.bellRevision;
+    al.bellPending=true;
+    request('GET','/api/alerts',null,function(err,data){
+      al.bellPending=false;
+      if(!err&&revision===al.bellRevision&&!al.busy){syncAlertsBell(data.alerts);}
+    });
   }
 
   function syncRoleChipTone(){
@@ -36136,11 +36141,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     if(appMenuOpen){appMenuSyncState();}
     syncRoleChipTone();
-    syncAlertsBell();
   }
 
   function phase2Init(){
     hydrateHeaderIcons();
+    refreshAlertsBell();
+    setInterval(refreshAlertsBell,30000);
 
     // 1. Global Header: Command Palette trigger
     var cmdBtn=byId('cmdTrigger');

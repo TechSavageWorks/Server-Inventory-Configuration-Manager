@@ -1,3 +1,9 @@
+## Notification bell and initial copy status (3.5.78 candidate)
+
+- #898 separates notification problems from Activity and Plans. The bell reads saved settings at startup and refreshes every 30 seconds when sending is configured. The open drawer already polls every five seconds. Only the latest delivery attempt per enabled channel counts. Quiet hours leave the last result intact.
+- Replicate servers excludes active initial copies from Behind. Existing cutover eligibility, delivery, storage and migration code stay unchanged.
+- Local Chromium reproduced the old behavior with synthetic data. The notification, first file copy and replication summary tests passed after the change. The original server's exact trigger remains unconfirmed. Verify Windows publication and the updater before refreshing the guide and tour.
+
 ## File drive health after journal checks (3.5.77 published and verified)
 
 [Windows 3.5.77](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.77) shipped from b272030b91a5d129f16c4471afe3f1745af92878 through #891, #892 and #894. [Verification and test scope](docs/VALIDATION.md#simm-3577-published-verification) include the signed download and updater checks.
