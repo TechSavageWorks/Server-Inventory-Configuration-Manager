@@ -917,13 +917,13 @@ window.TOUR_STEPS = [
    }
   ],
   "say": [
-   "Open the SQL01 job: its schedule, compression, bandwidth limit, the services stopped at cutover and the receiver.",
+   "Open the SQL01 job and choose Change, then Select services. Review the source name, SQL services and their dependencies before saving.",
    "Show Find receivers: receivers on the network are listed, and pairing shows a six-digit check number on both screens."
   ],
   "guard": [
    "No kernel driver: each round reads a fresh Volume Shadow Copy and sends only changed 4 MB chunks.",
    "The agent runs no PowerShell, never deletes a shadow copy and is signed; docs/EDR-EXCLUSIONS.md lists exclusions for SentinelOne, Defender and CrowdStrike.",
-   "At cutover the listed services stop and a verified final round runs; any failure starts the services again and replication carries on."
+   "At cutover the agent checks running services and stops dependents first. If the copy fails, check the recovery result and source applications before resuming. Recovery after shutdown needs an operator."
   ],
   "limits": [
    "Local setup and pairing on real Windows and Linux servers, plus striped or mirrored dynamic Windows volumes, still need field validation."
