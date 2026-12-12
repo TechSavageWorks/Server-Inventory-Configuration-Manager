@@ -110,6 +110,7 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 			}
 		}
 		in.Monitors = a.rmViews(in.Agents)
+		in.Readiness = a.rdyForRows(in.Agents)
 	}
 	in.Groups = groups.Snapshot()
 	if runner != nil {

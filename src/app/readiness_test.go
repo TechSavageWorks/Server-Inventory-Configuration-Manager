@@ -284,3 +284,23 @@ func TestBulkCutoverRefusesABlockedJob(t *testing.T) {
 		t.Fatalf("results %+v, calls %v", results, agents["a2"].calls)
 	}
 }
+
+// All jobs shows the same readiness as the job's page: a failed required
+// check takes Cut over off the row, a stale one leaves it for the bulk
+// gate to read again.
+func TestAllJobsRowsCarryTheSharedReadiness(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	in := asTestInput(now)
+	in.Readiness = map[string]rdyResult{"a1/j1": {Decision: rdyBlocked, Summary: "Not ready to cut over: 1 required check not passed.", Blockers: 1,
+		Checks: []rdyCheck{{ID: "latest-sync", Required: true, Status: rdyFail, Fix: "Let a round finish."}}}}
+	rows, _ := asBuild(in)
+	app := asByName(rows)["APP01"]
+	if app.Readiness == nil || app.Readiness.Decision != rdyBlocked || app.Readiness.Fix != "Let a round finish." || asHas(app, asActCutover) {
+		t.Fatalf("a failed required check: %+v %v", app.Readiness, app.Actions)
+	}
+	in.Readiness["a1/j1"] = rdyResult{Decision: rdyBlocked, Blockers: 1, Checks: []rdyCheck{{ID: "latest-sync", Required: true, Status: rdyStale, Fix: "Refresh."}}}
+	rows, _ = asBuild(in)
+	if app = asByName(rows)["APP01"]; !asHas(app, asActCutover) || app.Readiness.Decision != rdyBlocked {
+		t.Fatalf("stale evidence keeps the action for the bulk gate: %+v %v", app.Readiness, app.Actions)
+	}
+}
