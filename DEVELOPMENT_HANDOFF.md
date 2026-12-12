@@ -1,3 +1,9 @@
+## Continuous replication checkpoint 2 (2026-12-12, development only)
+
+- Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Storage and replay](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9) at 8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9 follows the [CI and layout fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd) at 1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd. Check the PR for the latest pushed head and exact CI run. The branch's app and release marker remain 3.5.79.
+- The isolated Go package now stores a bounded source queue and a synthetic target log with ordered replay and durable receipts. All 16 top-level tests passed on Linux Go 1.26.0 with the race detector and 93.3% statement coverage. Focused Linux and Windows vet and Windows amd64 test cross-compilation passed. See [test commands, failure cases and limitations](docs/CONTINUOUS_REPLICATION_HANDOFF.md).
+- Next, prove the seed and capture boundary with temporary fixtures before paired transport. No live capture, job or service integration, Pause change, release or verified recovery point. Keep existing engines and the Windows-first release gates intact.
+
 ## Pause follows file copies to the target (3.5.79 candidate)
 
 - #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
