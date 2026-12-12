@@ -77,6 +77,9 @@ func (a *application) startPlans() {
 	runner.guard = a.prodGuard
 	runner.hooks = &cxPlanHooks{a: a}
 	runner.onAgain = func(vm string) { a.fixups.Forget(vm) }
+	runner.onHistory = func(ev mbHistoryEvent) {
+		mhRecordMoveBatch(mhStoreForDir(a.update.appDataRoot), ev, a.computerName)
+	}
 	if a.update.appDataRoot != "" {
 		if err := a.cutovers.Open(filepath.Join(a.vmwareRoot(), "cutover-actions.json")); err != nil {
 			a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " The saved cutover actions could not be read: " + err.Error())
