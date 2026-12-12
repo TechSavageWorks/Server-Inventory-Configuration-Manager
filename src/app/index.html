@@ -6465,6 +6465,7 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
+.lm-bmc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end}
 [data-theme="dark"] .rpco-badge{background:#293749;color:#dbe6f5}
 [data-theme="dark"] .rpco-badge.ok{background:#153e36;color:#94efd1}
 [data-theme="dark"] .rpco-badge.check{background:#49361e;color:#ffdc93}
@@ -8887,10 +8888,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
             <div class="shortcuts-head"><h2 id="lmTitle">Roll back the move</h2><button class="secondary-button" id="lmClose" type="button">Close</button></div><div class="about-body">
             <p class="migrate-help">Brings the old server back after a move into a running computer. The moved server's copy is kept; nothing is deleted. The app checks each step itself.</p>
             <div id="lmSteps" aria-live="polite"></div>
+            <details class="hidden" id="lmBmcBox"><summary>Physical server: turn it on through its iDRAC or iLO</summary><div class="migrate-help">Used only when no VM of that name is on a host open in Discovery. The account is used once and not kept. Without it the app sends Wake-on-LAN to the adapters it saw before the cutover.</div>
+              <div class="lm-bmc"><label class="vm-field">iDRAC or iLO address<input id="lmBmc" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">User name<input id="lmBmcUser" type="text" autocomplete="off" spellcheck="false"></label><label class="vm-field">Password<input id="lmBmcPass" type="password" autocomplete="off"></label></div>
+              <label class="vm-check hidden" id="lmCertBox"><input type="checkbox" id="lmCert"> <span id="lmCertText"></span></label></details>
             <label class="vm-check hidden" id="lmOldBox"><input type="checkbox" id="lmOld"> The server that answers now is the old server (its agent is too old to say so)</label>
             <div class="vm-note" id="lmStatus" role="status"></div>
             </div>
-            <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch the moved server back</button><button class="primary-button danger-primary" id="lmRollback" type="button">Start the old server's services</button></div>
+            <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch the moved server back</button><button class="secondary-button" id="lmPower" type="button">Turn the old server on</button><button class="primary-button danger-primary" id="lmRollback" type="button">Start the old server's services</button></div>
           </dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="ttForm" aria-labelledby="ttFormTitle">
             <div class="shortcuts-head"><h2 id="ttFormTitle">Test failover on the target platform</h2><button class="secondary-button" id="ttFormClose" type="button">Close</button></div><div class="about-body" id="ttFormBody"></div>
@@ -27496,16 +27500,19 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   // computer answers; the page only shows the state and asks.
   var lm={agent:'',job:'',name:'',st:null,busy:false,timer:0};
   function lmOpen(agent,job){
-    var j=rpJob(agent,job);lm.agent=agent;lm.job=job;lm.name=(j&&j.spec&&j.spec.name)||'';lm.st=null;
+    var j=rpJob(agent,job),ag=rpAgent(agent);lm.agent=agent;lm.job=job;lm.name=(j&&j.spec&&j.spec.name)||'';lm.computer=(ag&&ag.name)||'';lm.st=null;lm.cert=null;byId('lmCertBox').classList.add('hidden');
     byId('lmTitle').textContent='Roll back the move of '+lm.name;byId('lmOld').checked=false;
     actShow(byId('lmDialog'),true,function(){clearTimeout(lm.timer);});lmDraw();lmCall('state');
   }
   function lmCall(action){
     if(lm.busy){return;}lm.busy=true;lmDraw();
     var who={agent:lm.agent,job:lm.job};
-    request('POST','/api/repl/livetarget-rollback',{agent:lm.agent,job:lm.job,action:action,oldConfirmed:byId('lmOld').checked},function(err,data){
+    var body={agent:lm.agent,job:lm.job,action:action,oldConfirmed:byId('lmOld').checked};
+    if(action==='power'){body.computer=lm.computer||lm.name;body.power={bmc:byId('lmBmc').value.trim(),bmcUser:byId('lmBmcUser').value.trim(),bmcPassword:byId('lmBmcPass').value,bmcThumbprint:(byId('lmCert').checked&&lm.cert)?lm.cert.thumbprint:''};}
+    request('POST','/api/repl/livetarget-rollback',body,function(err,data){
+      if(action==='power'){byId('lmBmcPass').value='';lm.cert=(err&&data&&data.certificate)||null;byId('lmCert').checked=false;byId('lmCertBox').classList.toggle('hidden',!lm.cert);if(lm.cert){byId('lmCertText').textContent='Trust this controller\'s certificate ('+lm.cert.thumbprint+'), then type the password again';}}
       if(lm.agent!==who.agent||lm.job!==who.job){return;}
-      lm.busy=false;lm.err=err||'';if(data&&data.state){lm.st=data.state;lm.at=new Date();}
+      lm.busy=false;lm.err=err||'';if(data&&data.state){lm.st=data.state;lm.at=new Date();if(data.state.computer&&!data.state.moved){lm.computer=lm.computer||data.state.computer;}}
       lmDraw();if(action!=='state'&&!err){rpRefresh();}
       clearTimeout(lm.timer);if(byId('lmDialog').open){lm.timer=setTimeout(function(){if(byId('lmDialog').open){lmCall('state');}},15000);}
     });
@@ -27514,11 +27521,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
     var moved=!!(st&&st.answering&&st.moved),old=!!(st&&st.answering&&!st.moved),cut=!!(st&&st.jobState==='cut-over');
     rpcoRow(box,'1. Switch the moved server back',!st?'Checking':moved?'Moved server is running':old?'Done':'Not answering (restarting or off)',!st?'auto':moved?'check':'ok');
-    rpcoRow(box,'2. Turn the old server on (by hand)',!st?'Checking':old?'Answers'+(st.computer?' - '+st.computer:''):moved?'Waits for step 1':'Waiting for it to answer',old?'ok':'check');
+    rpcoRow(box,'2. Turn the old server on',!st?'Checking':old?'Answers'+(st.computer?' - '+st.computer:''):moved?'Waits for step 1':'Waiting for it to answer',old?'ok':'check');
     var svc=old&&!cut&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'3. Start its services and pause the job',!old?'Waits for step 2':cut?'Ready':'Done'+(svc?' - '+svc:''),old&&!cut?'ok':'check');
     var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
     byId('lmOldBox').classList.toggle('hidden',!needTick);
+    var off=!!(st&&!st.answering);byId('lmPower').disabled=lm.busy||!off;byId('lmBmcBox').classList.toggle('hidden',!off);
     byId('lmLeave').disabled=lm.busy||!moved;byId('lmRollback').disabled=lm.busy||!old||!cut||(needTick&&!byId('lmOld').checked);byId('lmCheck').disabled=lm.busy;
     stat.className='vm-note'+(lm.err?' error':'');
     stat.textContent=lm.err?lm.err:lm.busy?'Working...':(st&&st.note)||(st&&st.error&&!st.answering?'Nothing answers at the server\'s address: '+st.error:'')||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
@@ -27529,6 +27537,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('lmOld').addEventListener('change',lmDraw);
   byId('lmLeave').addEventListener('click',function(){cfmAsk({title:'Switch '+lm.name+' back?',text:['The moved server restarts in about a minute into the computer\'s own Windows. Its copy is kept, so the move can be made again later.','Then turn the old server on by hand.'],names:[lm.name],button:'Switch back',force:true},function(){lmCall('leave');});});
   byId('lmRollback').addEventListener('click',function(){lmCall('rollback');});
+  byId('lmPower').addEventListener('click',function(){lmCall('power');});
   function rpcoOpen(editor,post){
     var ref=editor?rpEditing:rpDetail;if(!ref){return;}
     var c=rpcoCurrent={agent:ref.agent,id:ref.id,editor:editor,post:post};

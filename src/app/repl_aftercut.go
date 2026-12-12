@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // After a live target cutover (AGENTS.md rule 258) the console checks the
@@ -415,4 +417,107 @@ func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
 func lmNewAgent(version string) bool {
 	c, err := compareVersions(strings.TrimPrefix(strings.TrimSpace(version), "v"), "3.5.84")
 	return err == nil && c >= 0
+}
+
+// lmPower is how the console can turn an old server on again during a
+// rollback (rule 259): its network adapters' hardware addresses, read
+// from this computer's neighbour table while the old server answered
+// before its cutover, for Wake-on-LAN.
+type lmPower struct {
+	MACs []string  `json:"macs,omitempty"`
+	IPs  []string  `json:"ips,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+var lmPowerMu sync.Mutex
+
+func lmPowerPath(consolePath string) string {
+	return strings.TrimSuffix(consolePath, filepath.Ext(consolePath)) + "-power.json"
+}
+
+func lmLoadPower(consolePath string) map[string]lmPower {
+	out := map[string]lmPower{}
+	if raw, err := os.ReadFile(lmPowerPath(consolePath)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// lmSavePower keeps the old server's hardware addresses. Only call it while
+// the old server itself answers (never the moved server, which takes over
+// its IP address with other hardware).
+func lmSavePower(consolePath, agent string, ips, macs []string, now time.Time) {
+	if consolePath == "" || agent == "" || len(macs) == 0 {
+		return
+	}
+	sort.Strings(macs)
+	lmPowerMu.Lock()
+	defer lmPowerMu.Unlock()
+	all := lmLoadPower(consolePath)
+	if old, ok := all[agent]; ok && strings.Join(old.MACs, ",") == strings.Join(macs, ",") && now.Sub(old.At) < 24*time.Hour {
+		return
+	}
+	all[agent] = lmPower{MACs: macs, IPs: ips, At: now.UTC()}
+	if raw, err := json.MarshalIndent(all, "", "  "); err == nil {
+		_ = replWriteFileAtomic(lmPowerPath(consolePath), raw)
+	}
+}
+
+// lmMagicPacket is the Wake-on-LAN frame: six 0xFF bytes and the hardware
+// address sixteen times.
+func lmMagicPacket(mac string) ([]byte, error) {
+	hw, err := net.ParseMAC(mac)
+	if err != nil || len(hw) != 6 {
+		return nil, fmt.Errorf("%q is not a network adapter address", mac)
+	}
+	out := make([]byte, 0, 102)
+	for i := 0; i < 6; i++ {
+		out = append(out, 0xFF)
+	}
+	for i := 0; i < 16; i++ {
+		out = append(out, hw...)
+	}
+	return out, nil
+}
+
+// lmPickSourceVM finds the old server among the VMs of the hosts and
+// platforms open in Discovery, by VM name or the name Windows reports
+// inside it. More than one match is refused: starting the wrong VM is worse
+// than asking.
+func lmPickSourceVM(inventories []*vmInventory, computer string) (*vmMachine, string, error) {
+	want := acShort(computer)
+	if want == "" {
+		return nil, "", nil
+	}
+	var found []vmMachine
+	var servers []string
+	for _, inv := range inventories {
+		if inv == nil {
+			continue
+		}
+		for _, vm := range inv.VMs {
+			if vm.Template {
+				continue
+			}
+			if acShort(vm.Name) == want || (vm.GuestHostName != "" && acShort(vm.GuestHostName) == want) {
+				found = append(found, vm)
+				servers = append(servers, inv.Server)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, "", nil
+	case 1:
+		return &found[0], servers[0], nil
+	}
+	return nil, "", fmt.Errorf("%d VMs match %s (%s), so none was started; start the right one yourself", len(found), computer, strings.Join(servers, ", "))
+}
+
+// lmSourceKind maps a VM's platform to the rollback engine's source kind.
+func lmSourceKind(vm *vmMachine) string {
+	if vm.Source == "" {
+		return "vmware"
+	}
+	return vm.Source
 }

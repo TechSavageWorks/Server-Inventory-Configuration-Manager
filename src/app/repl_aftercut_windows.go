@@ -291,10 +291,12 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		return
 	}
 	var input struct {
-		Agent      string `json:"agent"`
-		Job        string `json:"job"`
-		Action     string `json:"action"`
-		OldConfirm bool   `json:"oldConfirmed"`
+		Agent      string       `json:"agent"`
+		Job        string       `json:"job"`
+		Action     string       `json:"action"`
+		OldConfirm bool         `json:"oldConfirmed"`
+		Computer   string       `json:"computer"`
+		Power      lmPowerInput `json:"power"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -332,6 +334,24 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		}
 		st = lmReadState(ctx, client, input.Job)
 		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
+	case "power":
+		if st.Answering {
+			a.replFail(response, http.StatusConflict, "Something already answers at the server's address ("+vmNonEmpty(st.Computer, "a computer")+"), so nothing was turned on.")
+			return
+		}
+		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
+		did, cert, err := a.lmPowerOn(pctx, console, record.ID, input.Computer, input.Power)
+		pcancel()
+		input.Power.BMCPass = ""
+		if err != nil {
+			body := map[string]any{"ok": false, "error": err.Error()}
+			if cert != nil {
+				body["certificate"] = cert
+			}
+			writeJSON(response, http.StatusBadRequest, body)
+			return
+		}
+		st.Note = did + " The dialog checks every 15 seconds until the old server answers."
 	case "rollback":
 		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
 			a.replFail(response, http.StatusConflict, why)
@@ -386,4 +406,149 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		}
 	}
 	return st
+}
+
+var lmSendARP = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SendARP")
+
+// lmArpMACs asks this computer's neighbour table (SendARP) for the
+// hardware address of each IPv4 address. Only addresses on this computer's
+// own network answer, which is also where Wake-on-LAN reaches.
+func lmArpMACs(ips []string) []string {
+	if lmSendARP.Find() != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, text := range ips {
+		ip := net.ParseIP(text).To4()
+		if ip == nil {
+			continue
+		}
+		var mac [8]byte
+		size := uint32(len(mac))
+		dest := *(*uint32)(unsafe.Pointer(&ip[0]))
+		if r, _, _ := lmSendARP.Call(uintptr(dest), 0, uintptr(unsafe.Pointer(&mac[0])), uintptr(unsafe.Pointer(&size))); r != 0 || size != 6 {
+			continue
+		}
+		s := net.HardwareAddr(mac[:6]).String()
+		if s != "00:00:00:00:00:00" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// lmRecordPower keeps the old server's hardware addresses while it answers
+// before its cutover (rule 259).
+func lmRecordPower(console *replConsole, agent string) {
+	if console == nil || agent == "" || acAgentCutOver(console, agent) {
+		return
+	}
+	rec, ok := console.Record(agent)
+	if !ok || rec.Address == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(rec.Address)
+	if err != nil {
+		host = rec.Address
+	}
+	host = strings.Trim(host, "[]")
+	ips := []string{host}
+	if net.ParseIP(host) == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ips, _ = net.DefaultResolver.LookupHost(ctx, host)
+		cancel()
+	}
+	if macs := lmArpMACs(ips); len(macs) > 0 {
+		lmSavePower(console.path, agent, ips, macs, time.Now())
+	}
+}
+
+type lmPowerInput struct {
+	BMC        string `json:"bmc"`
+	BMCUser    string `json:"bmcUser"`
+	BMCPass    string `json:"bmcPassword"`
+	Thumbprint string `json:"bmcThumbprint"`
+}
+
+// lmPowerOn turns the old server on from this console (rule 259), the
+// first way that applies: its VM on a host or platform open in Discovery,
+// its iDRAC or iLO when the person typed one (the account is used once and
+// never kept), then Wake-on-LAN to the addresses recorded before the
+// cutover. It returns what it did, or why none applies.
+func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent, computer string, in lmPowerInput) (string, *vmCertificateError, error) {
+	var lines []string
+	log := func(s string) { lines = append(lines, s) }
+	a.mu.Lock()
+	inventories := a.vmware.inventories()
+	a.mu.Unlock()
+	vm, server, err := lmPickSourceVM(inventories, computer)
+	if err != nil {
+		return "", nil, err
+	}
+	if vm != nil {
+		rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: lmSourceKind(vm), Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
+		if err := (&rbWindowsOps{a: a}).StartSource(ctx, rec, log); err != nil {
+			return "", nil, fmt.Errorf("%s could not be started on %s: %v", vm.Name, server, err)
+		}
+		return "Started the VM " + vm.Name + " on " + server + ".", nil, nil
+	}
+	if strings.TrimSpace(in.BMC) != "" {
+		rf, err := newHVRedfish(in.BMC, in.BMCUser, in.BMCPass, in.Thumbprint)
+		if err != nil {
+			return "", nil, err
+		}
+		view, err := rf.Read(ctx)
+		if err != nil {
+			if cert, ok := err.(*vmCertificateError); ok {
+				return "", cert, errors.New("confirm the controller's certificate, then turn it on again")
+			}
+			return "", nil, err
+		}
+		if strings.EqualFold(view.Power, "On") {
+			return "The controller " + view.Address + " says the server is already on.", nil, nil
+		}
+		if view.reset == "" || (len(view.ResetTypes) > 0 && !hvBuildContains(view.ResetTypes, "On")) {
+			return "", nil, errors.New("the controller offers no way to turn the server on; turn it on there yourself")
+		}
+		if _, _, err := rf.do(ctx, http.MethodPost, view.reset, map[string]any{"ResetType": "On"}, ""); err != nil {
+			return "", nil, err
+		}
+		return "Asked " + view.Address + " (" + vmNonEmpty(view.Model, vmNonEmpty(view.Vendor, "the controller")) + ") to turn the server on.", nil, nil
+	}
+	if p, ok := lmLoadPower(console.path)[agent]; ok && len(p.MACs) > 0 {
+		sent := 0
+		for _, mac := range p.MACs {
+			pkt, err := lmMagicPacket(mac)
+			if err != nil {
+				continue
+			}
+			for _, dst := range lmWakeTargets(p.IPs) {
+				if c, err := net.Dial("udp4", dst); err == nil {
+					if _, err := c.Write(pkt); err == nil {
+						sent++
+					}
+					c.Close()
+				}
+			}
+		}
+		if sent > 0 {
+			return "Sent Wake-on-LAN to " + strings.Join(p.MACs, ", ") + " (recorded " + uiWhen(p.At) + "). It works when the server's adapter and firmware allow waking and this computer is on its network.", nil, nil
+		}
+	}
+	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn it on yourself, or type its iDRAC or iLO")
+}
+
+// lmWakeTargets: the general broadcast and each recorded address's /24
+// broadcast, on ports 9 and 7.
+func lmWakeTargets(ips []string) []string {
+	out := []string{"255.255.255.255:9", "255.255.255.255:7"}
+	for _, text := range ips {
+		if ip := net.ParseIP(text).To4(); ip != nil {
+			b := net.IPv4(ip[0], ip[1], ip[2], 255).String()
+			out = append(out, b+":9")
+		}
+	}
+	return out
 }

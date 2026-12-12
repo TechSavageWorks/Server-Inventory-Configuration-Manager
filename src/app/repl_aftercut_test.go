@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func acFind(checks []acCheck, id string) acCheck {
@@ -220,5 +221,45 @@ func TestRollbackStepsRefuseTheWrongServer(t *testing.T) {
 	}
 	if why := lmRollbackRefusal(lmState{}, true); !strings.Contains(why, "Turn it on") {
 		t.Fatal(why)
+	}
+}
+
+func TestRollbackFindsTheOldServersVMByName(t *testing.T) {
+	invs := []*vmInventory{
+		{Server: "vc1", VMs: []vmMachine{{Name: "APP01-old", GuestHostName: "app01.corp.example.com", ID: "vm-1"}, {Name: "WEB01", ID: "vm-2"}}},
+		{Server: "hv1", VMs: []vmMachine{{Name: "DB01", ID: "g-3", Source: "hyperv"}}},
+	}
+	vm, server, err := lmPickSourceVM(invs, "APP01")
+	if err != nil || vm == nil || vm.ID != "vm-1" || server != "vc1" || lmSourceKind(vm) != "vmware" {
+		t.Fatalf("by guest name: %+v %q %v", vm, server, err)
+	}
+	vm, server, err = lmPickSourceVM(invs, "db01.corp.example.com")
+	if err != nil || vm == nil || server != "hv1" || lmSourceKind(vm) != "hyperv" {
+		t.Fatalf("by VM name: %+v %q %v", vm, server, err)
+	}
+	if vm, _, err := lmPickSourceVM(invs, "PHYS01"); vm != nil || err != nil {
+		t.Fatalf("no match must fall through: %+v %v", vm, err)
+	}
+	invs = append(invs, &vmInventory{Server: "px1", VMs: []vmMachine{{Name: "WEB01", ID: "101", Source: "proxmox"}}})
+	if _, _, err := lmPickSourceVM(invs, "WEB01"); err == nil || !strings.Contains(err.Error(), "2 VMs") {
+		t.Fatalf("two matches must be refused: %v", err)
+	}
+}
+
+func TestRollbackWakeOnLanPacketAndRecord(t *testing.T) {
+	pkt, err := lmMagicPacket("00:15:5d:01:02:03")
+	if err != nil || len(pkt) != 102 || pkt[0] != 0xFF || pkt[5] != 0xFF || pkt[6] != 0x00 || pkt[101] != 0x03 {
+		t.Fatalf("packet %x %v", pkt, err)
+	}
+	if _, err := lmMagicPacket("nope"); err == nil {
+		t.Fatal("bad address accepted")
+	}
+	path := filepath.Join(t.TempDir(), "agents.json")
+	now := time.Date(2026, 12, 12, 22, 0, 0, 0, time.UTC)
+	lmSavePower(path, "a1", []string{"10.0.0.5"}, []string{"00:15:5d:01:02:03"}, now)
+	lmSavePower(path, "a1", nil, nil, now) // nothing learned keeps the record
+	got := lmLoadPower(path)["a1"]
+	if len(got.MACs) != 1 || got.IPs[0] != "10.0.0.5" || !got.At.Equal(now) {
+		t.Fatalf("record %+v", got)
 	}
 }
