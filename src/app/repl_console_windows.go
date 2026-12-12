@@ -593,6 +593,7 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
 	state["monitors"] = a.rmViews(rows)
+	state["readiness"] = a.rdyForRows(rows)
 	if targets := a.replTargets(); targets != nil {
 		state["targets"] = targets.List()
 	} else {
@@ -1180,6 +1181,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		// Target sends the job to a paired Target Service; its pairing code
 		// stays server-side.
 		Target string `json:"target"`
+		// Reviewed is the readiness revision the page showed when the
+		// operator confirmed a cutover (AGENTS rule 260).
+		Reviewed string `json:"reviewed"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1258,7 +1262,16 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// system drive is no longer needed (rule 226).
 			go a.vsReclaimSystemCopy(input.Spec.ID)
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": view})
+		answer := map[string]any{"ok": true, "job": view}
+		if dropped := replSettingsNotKept(*input.Spec, view.Spec); len(dropped) > 0 {
+			version := ""
+			if hello, herr := client.Hello(ctx); herr == nil {
+				version = hello.Version
+			}
+			answer["notKept"] = replNotKeptText(dropped, version)
+			a.replLog("Job " + view.Spec.Name + ": " + replNotKeptText(dropped, version))
+		}
+		writeJSON(response, http.StatusOK, answer)
 	case "log":
 		lines, err := client.Log(ctx, input.ID)
 		if err != nil {
@@ -1288,6 +1301,14 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		if (input.Action != "schedule" || input.At != nil) && !strings.EqualFold(strings.TrimSpace(input.Typed), name) {
 			a.replFail(response, http.StatusBadRequest, "Type the job's name, "+name+", to confirm.")
 			return
+		}
+		if input.Action == "cutover" || (input.Action == "schedule" && input.At != nil) {
+			// One readiness decision for immediate, scheduled and bulk
+			// cutovers, read from the agent's answer just now.
+			if err := a.rdyGateCutover(input.Agent, matchedJob, input.Action, strings.TrimSpace(input.Reviewed)); err != nil {
+				a.replFail(response, http.StatusConflict, "The cutover was not started: "+err.Error()+".")
+				return
+			}
 		}
 		if input.Action == "cutover" {
 			// Remote Target Service live-target move: trigger and run cutover

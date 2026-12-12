@@ -77,7 +77,7 @@ var asStateText = map[string]string{
 	asUnreachable:   "Agent not answering",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
-	asInSync:        "In sync, ready to cut over",
+	asInSync:        "In sync",
 	asSyncing:       "Syncing",
 	asBehind:        "Behind",
 	asPaused:        "Paused",
@@ -166,11 +166,12 @@ type asRow struct {
 	// method, what change tracking reported, and why it read more).
 	LastRound *asLastRound `json:"lastRound,omitempty"`
 	// LagSeconds is the age of the newest whole copy (-1 when none).
-	LagSeconds int64     `json:"lagSeconds"`
-	LimitMins  int       `json:"limitMinutes,omitempty"`
-	Overdue    bool      `json:"overdue,omitempty"` // the last whole copy is older than its limit
-	Wave       int       `json:"wave"`
-	CutoverAt  time.Time `json:"cutoverAt,omitempty"`
+	LagSeconds int64        `json:"lagSeconds"`
+	LimitMins  int          `json:"limitMinutes,omitempty"`
+	Overdue    bool         `json:"overdue,omitempty"` // the last whole copy is older than its limit
+	Wave       int          `json:"wave"`
+	CutoverAt  time.Time    `json:"cutoverAt,omitempty"`
+	Readiness  *asReadiness `json:"readiness,omitempty"`
 	// CutOver is when a plan VM was cut over (zero until then), shown in
 	// the Cutover column as Migration plans shows it.
 	CutOver time.Time `json:"cutOver,omitempty"`
@@ -249,7 +250,20 @@ type asInput struct {
 	// state rather than the agent's 0-disk heartbeat.
 	VolSync  *vsPlan
 	VolSyncs []*vsPlan
-	Now      time.Time
+	// Readiness is each agent job's shared cutover readiness
+	// (readiness.go), keyed agent/job.
+	Readiness map[string]rdyResult
+	Now       time.Time
+}
+
+// asReadiness is the part of a job's shared readiness its row shows, so
+// the list, the job's page and bulk Cut over say the same (rule 260).
+type asReadiness struct {
+	Decision string `json:"decision"`
+	Summary  string `json:"summary"`
+	Fix      string `json:"fix,omitempty"`
+	Blockers int    `json:"blockers"`
+	Open     int    `json:"open"`
 }
 
 // asTaskRow is a one-off task of this computer: running, or finished or
@@ -792,6 +806,27 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		acts = append(acts, asActCancelCut)
 	}
 	row.Actions = acts
+	if res, ok := in.Readiness[agent.ID+"/"+job.Spec.ID]; ok {
+		row.Readiness = &asReadiness{Decision: res.Decision, Summary: res.Summary, Blockers: res.Blockers, Open: res.Open}
+		failed := false
+		for _, c := range res.Checks {
+			if c.Status == rdyPass || c.Status == rdyNA || c.Status == rdyPending || c.Status == rdyException {
+				continue
+			}
+			if row.Readiness.Fix == "" && c.Fix != "" && (c.Required || res.Decision != rdyBlocked) {
+				row.Readiness.Fix = c.Fix
+			}
+			if c.Required && c.Status == rdyFail {
+				failed = true
+			}
+		}
+		// A required check that failed takes Cut over off the row; one that
+		// is only stale or unknown leaves it, because bulk Cut over reads
+		// the agent again and refuses it then.
+		if failed {
+			row.Actions = asRemoveAction(row.Actions, asActCutover)
+		}
+	}
 	if m, ok := in.Monitors[rmKey(agent.ID, job.Spec.ID)]; ok && m.Short != "" {
 		row.Failover, row.FailoverWhy = m.Short, m.Summary
 		if m.Status.State == rmDown || m.Status.State == rmFailFailed {
@@ -1324,6 +1359,10 @@ type asRunner struct {
 	testJob       func(ctx context.Context, row asRow, testSwitch string) error
 	endTestJob    func(ctx context.Context, row asRow) error
 	now           func() time.Time
+	// cutoverGate, when set, refuses a job's cutover whose readiness is
+	// blocked (AGENTS rule 260): the same check Cut over and Schedule
+	// cutover make on the job's own page.
+	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
 }
 
 // asActionLabels name each bulk action in results and refusals.
@@ -1520,7 +1559,10 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			immediate := base.IsZero() && !at.After(now().Add(30*time.Second))
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
+				if c, err = client(row); err == nil && r.cutoverGate != nil {
+					err = r.cutoverGate(callCtx, c, row)
+				}
+				if err == nil {
 					if immediate {
 						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
 					} else {

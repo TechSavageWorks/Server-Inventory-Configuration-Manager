@@ -509,3 +509,35 @@ func jdEarlierChanges(status jdStatus) ([]cxDNSChange, string, error) {
 	}
 	return out, old.Server, nil
 }
+
+// jdOldAnswers reports whether the old address still answers. It only opens
+// and closes connections on the ports rmProbePorts lists.
+var jdOldAnswers = func(address string) bool {
+	return rmAnswers(address, rmProbePorts, 3*time.Second)
+}
+
+// jdIsolationWait is the pause between the two looks at the old address.
+var jdIsolationWait = 5 * time.Second
+
+// jdIsolated decides whether the cutover may point the name at the new
+// address on its own (AGENTS rule 261): the old address must answer on
+// none of the probe ports at two looks in a row, so two servers never
+// answer for one name. Same old and new address (the new server takes the
+// old address) cannot be told apart and is left to the cutover's own
+// shutdown step.
+func jdIsolated(p cxDNSPreview) (bool, string) {
+	oldIP := strings.TrimSpace(strings.SplitN(p.Old, "/", 2)[0])
+	newIP := strings.TrimSpace(strings.SplitN(p.New, "/", 2)[0])
+	if oldIP == "" || net.ParseIP(oldIP) == nil || oldIP == newIP {
+		return true, ""
+	}
+	for look := 0; look < 2; look++ {
+		if look > 0 {
+			time.Sleep(jdIsolationWait)
+		}
+		if jdOldAnswers(oldIP) {
+			return false, "Nothing was changed: the old server still answers at " + oldIP + ", so " + vmNonEmpty(p.FQDN, "the name") + " would point at two running servers. Shut the old server down or disconnect it, then choose Make the changes now."
+		}
+	}
+	return true, ""
+}
