@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 12
+## Resume checkpoint 13
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -20,6 +20,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [568665dceafdab5f130b0e9ddd5192084a873089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/568665dceafdab5f130b0e9ddd5192084a873089) | Checkpoint 10. Interrupted replacement allocation. Parent 23326c7119f06bea3300d5c57495a1865f6c87de. |
 | [501ec6a2a3806178be0a215efeb3c7f95f861728](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/501ec6a2a3806178be0a215efeb3c7f95f861728) | Checkpoint 11. Two-slot synthetic history rollover. Parent 11283de989a422310b082952266ef994e5eba75f. |
 | [9b6ca01bd04a0bc5439d28af5f6ce5ab76124799](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9b6ca01bd04a0bc5439d28af5f6ce5ab76124799) | Checkpoint 12. Windows cooperative file observation. Parent 4c5ff3518734b50848f387e167bcda73fa7ca9d4. |
+| [52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) | Checkpoint 13. Paired process transport, lab validation pending. Parent 3f9f331822ae52351cf9be472579130286d80dab. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -243,9 +244,23 @@ Go 1.20.14 on Linux amd64 passed 69 package tests at 90.7% statement coverage, b
 
 This prototype relies on a cooperative writer and a fixed file. It cannot infer or recover arbitrary intermediate writes. Local testing exercised portable validation. Windows notification execution must be checked in CI. No production listener, driver, host provisioning or release was added.
 
+### Checkpoint 13 verification
+
+Drain sends through a fixed input cursor and advances only after validating the exact receiver receipt. TestContinuousReplicationPairedProcesses runs the sender in a child process over the pinned loopback receiver. At record 16 the sender exited after verifying the reply but before committing it. Both sides reopened, a second reply was lost and all 64 changes were confirmed at cursor 564.
+
+Run the checkpoint 9 commands with cp13 outputs. The paired expression includes the new child process test. The source receives this run's temporary pairing settings over an anonymous pipe. The test exposes no production endpoint. The target has a separate temporary directory and a four KiB seed. A two-frame source queue and eight-frame producer ring exercise bounded catch-up. At each process boundary the parent checks all bytes and the independent expected chain position. No source queue bytes or pending handoff remained after recovery.
+
+The owner serializes delivery. Capture may proceed during a send. Drain stops at the head from entry, releases all journal locks around the send, and leaves uncertain records available after cancellation, Pause, a lost reply or malformed proof. The caller controls reconnection. FixtureImage verifies the synthetic baseline and history on readback. It grants no promotion permissions.
+
+The next lab requires two authorized disposable Windows guests with direct private connectivity. Reproduce the seeded sender, lost-reply and receiver restart cases across them and verify both saved cursors and image digests after each failure. Do not claim that a loopback pass establishes network interruption behavior between hosts. [Checkpoint 12 CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49032616461) was still pending for the native tests during local validation.
+
+Go 1.20.14 on Linux amd64 passed 70 package tests at 90.2% statement coverage, three paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+The two processes shared a Linux machine. Two disposable Windows guests have not been connected. The user identified SERVER2025 and Desktop as possible Hyper-V hosts. This cloud workspace has no Hyper-V management channel. Never repurpose production build guests or change existing runners for the test.
+
 ## Limits and next work
 
-1. Next, test sustained paired transport in separate processes with disconnects and lost receipts. A genuine two-machine run requires access to two disposable Windows guests. Keep production disabled and retain the later performance and application-consistency gates.
+1. Keep the two-guest qualification open. In parallel, measure synthetic backlog and add cancellable payload pacing without changing production jobs.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
