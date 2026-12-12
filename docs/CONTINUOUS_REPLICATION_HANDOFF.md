@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 4
+## Resume checkpoint 5
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -11,19 +11,22 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9) | Checkpoint 2 implementation and tests in internal/continuousrepl. The handoff commit follows it. |
 | [f30eb77e0222b44089f5f8982e7e9ff77e7594d3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f30eb77e0222b44089f5f8982e7e9ff77e7594d3) | Checkpoint 3. Verified synthetic seed, independent capture history, restart gates and reconstruction tests. |
 | [e53fe14f067b8bf068132c35e19139b1dc8920db](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e53fe14f067b8bf068132c35e19139b1dc8920db) | Checkpoint 4. Ordered pause, bound replies and a loopback test through the paired receiver. |
+| [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
 
 ## What is implemented
 
 Only the application test binary imports this package. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. There is no driver, production transport, automatic promotion or release.
 
 - MeasureSeed hashes a frozen synthetic snapshot. Its length, SHA-256 and last included absolute cursor are part of Stream along with job, volume and unique epoch. The first subsequent change maps to sequence 1. The fixture supplies the snapshot and cursor together. This package does not acquire a Windows snapshot.
-- CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 3. Older fixtures lack either a seed binding or pause state. Older readers must refuse a paused journal. Use a fresh directory and a new epoch to reconcile.
+- CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 4. Previous test formats lack one or more of the seed, pause or history limits. Readers refuse other versions. Use a fresh directory and a new epoch to reconcile.
 - InstallSeed writes the exact snapshot to a reserved region after the target header, flushes, independently hashes it from storage and commits before issuing a SeedReceipt. Retry an incomplete transfer from byte zero. OpenTarget verifies confirmed seed bytes at restart. Target.SeedReceipt checks the bytes again after a lost reply. Only Source.ConfirmSeed with a matching receipt permits delivery.
 - The independent CaptureLog owner must retain its durable head, loss status and all changes after the last persisted capture. Persist input before CatchUp and persist a loss before MarkCaptureLost. OpenSource checks the committed chain against the retained suffix and pending intent before returning a handle. A gap, fork or missing proof requires a fresh epoch. A failed first write can leave no evidence in the queue itself.
 - CatchUp can queue changes during the copy. On ErrFull keep unqueued input, drain confirmed changes and retry. DeferredThrough records the last verified input still owed. Next returning EOF only describes the ring. Progress reports an absolute AppliedCursor only during Streaming. These values do not prove a current recovery point.
 - SetPaused stores an ordered control generation on each side. Pause the source first. Resume the receiver first. Repeat the same command after a lost response. A stale or skipped generation fails. Capture continues while paused. Seed transitions, delivery, apply and acknowledgments wait for Resume. The operation serializes behind in-flight writes, including a seed transfer.
 - Only an authenticated paired channel can supply replies to VerifySeedReply and VerifyReply. The binary replies identify the seed or the exact record. The application test uses a bounded JSON envelope and the existing receiver on loopback. The handler and route exist only in src/app/continuousrepl_test.go.
 - source.crq has a 4 KiB checksummed header and a fixed ring of the requested logical capacity, up to 1 TiB. Each frame costs 36 bytes plus 1 byte to 4 MiB of payload. The append order, previous digest and stream identity bind each SHA-256 chain. ErrFull leaves the committed range intact. Retain and retry the same input or record capture loss. Never skip an input to free space.
+- CreateTarget requires a maximum history size in bytes, including frame headers. The file grows on demand. The 4 KiB checkpoint and exact seed length are separate. ErrTargetFull withholds a receipt before another intent can be written. Preserve both directories and retained input. A fresh snapshot must cover any remaining unacknowledged input before it can replace the old baseline. No automatic switch, deletion or compaction exists.
+- The target indexes the offsets and digests of the 64 most recent committed frames. It verifies the requested frame from storage before repeating a receipt. Older duplicates use the prefix scan. Reopen validates the full committed chain and rebuilds the index. A retry checks the requested frame, without scrubbing unrelated earlier frames.
 - Source.Next returns the oldest unacknowledged record. Target.Apply verifies the chain and writes opaque bytes after the verified baseline in target.crq. It accepts the next sequence or an exact committed replay. A delivery gap requires the missing record. A conflicting history or lost source sequence requires full reconciliation with a fresh epoch. Source.Acknowledge validates the cumulative receipt against the retained prefix before committing the new ring head.
 - Each append flushes and reads back a pending digest and length, the data, then the new checkpoint. Progress distinguishes pending retries from committed bytes. After a write or flush failure, close and reopen. Recovery checks the header, size, identity, range and all retained frames, then flushes before allowing a receipt. Retry a pending append with identical bytes only. A torn checkpoint or corrupt committed data fails closed. Never reset an existing epoch or guess an earlier position.
 
@@ -59,10 +62,36 @@ Linux amd64 Go 1.20.14 and 1.26.0 passed all 28 isolated tests and the paired lo
 
 The loopback fixture aborts three TLS responses after durable commits. It reconnects with the same ephemeral receiver identity, confirms the baseline, retries a change once without duplicating it, then repeats a lost pause. It checks a stale command, a foreign volume, a stale record and pending changes across restart. The producer fixture stays in memory during this test. Separate package tests reopen retained input from disk. After missing change 94, the paired test refuses the old source, verifies a fresh epoch, applies change 95 and checks the old target still ends at 93. This is a synthetic state transition. No application data was moved.
 
+### Checkpoint 5 verification
+
+All 31 isolated tests and TestContinuousReplicationPairedLoopback passed with the Linux amd64 Go 1.20.14 race detector. The isolated package reported 92.9% statement coverage. Linux and Windows vet and both Windows amd64 test cross-compilations passed. Consult [PR checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) for actual Windows results.
+
+TestTargetRecentIndexRebuiltFromVerifiedFrames exercises index wrap, older duplicates, exact read counts before and after restart and damage to an indexed payload. TestTargetHistoryLimitAndInterruptedReplacement fills a journal exactly, loses a replacement seed write and checks the original file byte for byte. TestTargetCapacityWithPendingAppend recovers a partial frame at the limit.
+
+A temporary Linux Go 1.20.14 measurement overlay compared checkpoint 4 with checkpoint 5. It generated 1,024 overlapping 4,096-byte changes against a 1 MiB synthetic snapshot using random seed 909911, a 32,000 starting cursor, an eight-frame source ring and batches of 16. It dropped every sixteenth reply. Both reconstructed images matched the independently changed input. These are logical byte counts at the journal interfaces after seeding. The experiment excludes TLS framing, OS caching and physical I/O. The overlay was temporary. The package tests retain the per-retry read assertions.
+
+| Measurement | Checkpoint 4 | Checkpoint 5 |
+| --- | ---: | ---: |
+| Requested change bytes | 4,194,304 | 4,194,304 |
+| Retained input bytes read | 6,291,456 | 6,291,456 |
+| Source journal bytes read | 25,803,008 | 25,803,008 |
+| Source journal bytes written | 17,076,224 | 17,076,224 |
+| Payload bytes offered including retries | 4,456,448 | 4,456,448 |
+| Target journal bytes written | 12,619,776 | 12,619,776 |
+| Target journal bytes read for 64 retries | 137,512,960 | 264,448 |
+| Total target journal bytes read | 150,132,736 | 12,884,224 |
+
+## Windows capture research
+
+- [Microsoft's journal record description](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records) explains why repeated writes can collapse into one change reason. USNs are byte offsets. Keep them separate from the consecutive synthetic event cursor. The existing repl_track_windows.go and volincrement_windows.go paths remain useful for selecting changed files and reconciling them. They cannot supply all intermediate write payloads.
+- For a future capture owner, preserve the volume identity and [journal identity and readable range](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_journal_data_v0) independently. An unavailable range, journal reset or unprovable boundary requires reconciliation. A new epoch cannot repair the missing history without a verified copy.
+- A [VSS snapshot set](https://learn.microsoft.com/en-us/windows-server/storage/file-server/volume-shadow-copy-service) can supply a candidate baseline. A timestamp or a journal query before or after VSS cannot prove the exact boundary by itself. On disposable hosts, compare an independently logged writer sequence against snapshot content and the durable capture position across freeze, thaw and restart. Record writer failures and require complete coverage of participating volumes.
+- Evaluate a signed capture provider separately only if necessary. The [Windows filter callback model](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fltkernel/ns-fltkernel-_flt_operation_registration) distinguishes cached and paging operations. Test overlapping writes, mapped files, flushes, metadata changes, volume changes and failure ordering. This branch contains no filter or driver installation.
+
 ## Limits and next work
 
-1. Bound target storage and duplicate lookup before sustained replay. Preserve acknowledged data and the last confirmed image across interrupted rollover. Measure read, transfer and write costs with temporary data. No new production endpoints.
-2. A stale but internally consistent rollback of both the external log and queue cannot be detected here. CatchUp checks the entire outstanding suffix even on a full queue. The synthetic target retains its full history. Duplicate verification scans the prefix. Source space is logically recycled, without secure erasure. A single torn header deliberately requires reconciliation. Qualify NTFS creation, power loss, real disk exhaustion, sustained load and outage recovery on disposable Windows hosts.
-3. Evaluate Windows capture separately. A change journal identifies changes without preserving every write payload. Measure source reads, transferred bytes, target writes and recovery lag. Validate metadata, paging, flush order, VSS boundaries, any signed capture component and explicitly approved cutover before claiming application consistency.
+1. Prototype a durable synthetic capture owner. Bound its outstanding input independently of the source ring and prove that its durable head survives interruptions before the first queue intent and during loss recording. Reopen must never silently accept stale input. Keep this separate from the real Windows engines.
+2. Retention is bounded per target epoch. Automated rollover, reclamation of old copies and a durable active-epoch selector are unimplemented. A coordinated rollback of all valid artifacts remains undetectable without an independent authority. CatchUp still checks the entire outstanding suffix. A torn header deliberately requires reconciliation.
+3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
