@@ -21246,7 +21246,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     });
   }
   function vmChangeText(c){
-    var verb={added:'New',removed:'Gone',changed:'Changed'}[c.kind]||c.kind,fields=vmArr(c.fields).map(function(f){return f.name+': '+(f.before||'(empty)')+' → '+(f.after||'(empty)');});
+    var verb={added:'New',removed:'Gone',changed:'Changed',incompatible:'Not compatible',unverified:'Not verified'}[c.kind]||c.kind,fields=vmArr(c.fields).map(function(f){return f.name+': '+(f.before||'(empty)')+' → '+(f.after||'(empty)');});
+    if(c.incompatible){fields.unshift(c.incompatible);}if(c.unverified){fields.unshift(c.unverified);}
     return verb+': '+c.item+(fields.length?' ('+fields.join('; ')+')':'');
   }
   function renderVmCompare(){
@@ -21257,6 +21258,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('vmCompareFactAttention').textContent=vmPlural(r.attentionCount,'change');byId('vmCompareFactExpected').textContent=vmPlural(r.expectedCount,'change');
     var list=byId('vmCompareAttention');list.textContent='';
     vmArr(r.attention).slice(0,100).forEach(function(c){list.appendChild(el('li',c.important?'blocker':'warning',c.label+'. '+vmChangeText(c)));});
+    vmArr(r.notCompared).forEach(function(n){list.appendChild(el('li','warning','Not compared, so unknown: '+n+'.'));});
     if(!list.childNodes.length){list.appendChild(el('li','good','Nothing needs checking. Every difference is one you would expect from a move.'));}
     byId('vmCompareAttentionTitle').textContent=r.attentionCount>100?'Check these (first 100 of '+formatCount(r.attentionCount)+', all are in the report)':'Check these';
     var body=byId('vmCompareBody');body.textContent='';
