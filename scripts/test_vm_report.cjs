@@ -40,9 +40,21 @@ const url=name=>'file:///'+path.resolve(folder,name).replace(/\\/g,'/');
     await page.locator('#vmFilter').fill('SQL01');
     assert.strictEqual(await page.locator('table.vt tbody tr:not(.hide)').count(),1,'text filter');
     await page.locator('#vmFilter').fill('');
+    assert.strictEqual(await page.locator('table.vt tbody tr:not(.hide)').count(),all,'clearing the text filter');
+    await page.locator('.fchip[data-status="blocked"]').click();
+    await page.locator('#vmFilter').fill('SQL01');
+    await page.locator('#vms .btn.reset').click();
+    assert.strictEqual(await page.locator('#vmFilter').inputValue(),'','Clear filters resets table search');
+    assert.strictEqual(await page.locator('table.vt tbody tr:not(.hide)').count(),all,'reset shows every VM');
     // Sorting by a column.
-    await page.locator('table.vt th',{hasText:'vCPU'}).click();
-    await page.locator('table.vt th',{hasText:'vCPU'}).click();
+    const cpuHeader=page.locator('table.vt th',{hasText:'vCPU'});
+    await cpuHeader.click();
+    await cpuHeader.click();
+    assert.strictEqual(await cpuHeader.getAttribute('aria-sort'),'descending','second click reverses sort');
+    await cpuHeader.press(' ');
+    assert.strictEqual(await cpuHeader.getAttribute('aria-sort'),'ascending','space sorts the focused column');
+    await cpuHeader.press('Enter');
+    assert.strictEqual(await cpuHeader.getAttribute('aria-sort'),'descending','keyboard sorting announces direction');
     const cpus=await page.locator('table.vt tbody tr td:nth-child(4)').allTextContents();
     assert.deepStrictEqual(cpus.map(Number),cpus.map(Number).slice().sort((a,b)=>b-a),'sorts numerically');
 
@@ -62,6 +74,9 @@ const url=name=>'file:///'+path.resolve(folder,name).replace(/\\/g,'/');
     assert.strictEqual(await page.locator('.tree.on a.sel').count(),1,'the tree shows the open VM');
     await vmPage.locator('.tabs button[data-tab="disks"]').click();
     assert.strictEqual(await vmPage.locator('.pane[data-pane="disks"]').isVisible(),true,'tabs switch');
+    await vmPage.locator('.tabs button[data-tab="disks"]').press('ArrowLeft');
+    assert.strictEqual(await vmPage.locator('.pane[data-pane="disks"]').isVisible(),false,'keyboard switches tabs');
+    assert.strictEqual(await vmPage.locator('.tabs [aria-selected=true]').count(),1,'one active tab');
     await vmPage.locator('.crumb a').last().click();
     await onPage('vm-',true);
     assert.match(await page.locator('.pg:not([hidden])').getAttribute('id'),/^host-|^vms$/,'breadcrumb opens the host');
@@ -75,6 +90,12 @@ const url=name=>'file:///'+path.resolve(folder,name).replace(/\\/g,'/');
     assert.ok(await page.locator('.tg:not([hidden]) .issue').count()>0,'issues for the target');
     assert.strictEqual(await page.locator('.tg:not([hidden])').count(),1,'one target at a time');
     assert.ok(await page.locator('.tg:not([hidden]) .issue .fix').count()>0,'fixes shown');
+
+    await page.locator('#toggleNav').click();
+    assert.strictEqual(await page.locator('.side').isVisible(),false,'navigation can be hidden for wide tables');
+    await page.keyboard.press('/');
+    assert.strictEqual(await page.locator('.side').isVisible(),true,'search reopens the navigation');
+    assert.ok(await page.locator('#q').evaluate(e=>document.activeElement===e),'focus is in tree search');
 
     // Tree search.
     await page.locator('.views button[data-view="vms"]').click();
@@ -126,18 +147,32 @@ const url=name=>'file:///'+path.resolve(folder,name).replace(/\\/g,'/');
     await page.goto(url('VMware-Discovery-Report.html'));
     assert.strictEqual(await page.locator('#hosts').isVisible(),true,'discovery report opens at the hosts');
 
+    // A selected target and live table filters must not limit the printed report.
+    await page.locator('.pages a[href="#vms"]').click();
+    await onPage('vms');
+    await page.locator('#vmFilter').fill('No such VM');
+    assert.strictEqual(await page.locator('.vt tr.hide').count(),all,'test fixture filters out every VM');
+
     // Printing shows every page and tab.
     await page.emulateMedia({media:'print'});
-    const hidden=await page.evaluate(()=>Array.from(document.querySelectorAll('.pg,.pane')).filter(e=>getComputedStyle(e).display==='none').length);
+    const hidden=await page.evaluate(()=>Array.from(document.querySelectorAll('.pg,.pane,.tg,.vt tbody tr')).filter(e=>getComputedStyle(e).display==='none').length);
     assert.strictEqual(hidden,0,'print shows everything');
     await page.emulateMedia({media:'screen'});
 
+    assert.strictEqual(await page.locator('.vt tr.hide').count(),all,'returning to screen keeps filters');
     // Low resolution: nothing wider than the window.
-    for(const size of [{width:1008,height:690},{width:784,height:522}]){
+    for(const size of [{width:1008,height:690},{width:784,height:522},{width:390,height:844}]){
       await page.setViewportSize(size);
       await page.goto(url('VMware-Readiness-Report.html')+'#overview');
       const wide=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth);
       assert.ok(wide<=1,'no horizontal scroll at '+size.width+': '+wide);
+      if(size.width===390){
+        assert.strictEqual(await page.locator('.side').isVisible(),false,'phone opens on report content');
+        await page.locator('#toggleNav').click();
+        await page.locator('.pages a[href="#vms"]').click();
+        await onPage('vms');
+        assert.strictEqual(await page.locator('.side').isVisible(),false,'selecting a page folds phone navigation');
+      }
     }
 
     // Without script the whole report is still there to read.

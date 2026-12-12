@@ -165,11 +165,11 @@ const trReportIcons = `<svg width="0" height="0" style="position:absolute" aria-
 const trReportTemplate = `<!DOCTYPE html>
 <html lang="en" data-start="{{.R.Start}}" data-view="{{.FirstView}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src '{{.ScriptHash}}'"><title>{{.R.Title}}{{if .R.Sub}} - {{.R.Sub}}{{end}}</title><style>{{.Style}}</style></head>
 <body>{{.Icons}}{{.MoreIcons}}{{$r := .R}}
-<header class="top"><div class="mark"><svg width="20" height="20" viewBox="0 0 16 16" style="fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M8 1.5l5.5 2.2v4c0 3.4-2.4 5.8-5.5 6.8-3.1-1-5.5-3.4-5.5-6.8v-4z"/></svg></div>
+<header class="top">` + reportMenu + `<div class="mark"><svg width="20" height="20" viewBox="0 0 16 16" style="fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round"><path d="M8 1.5l5.5 2.2v4c0 3.4-2.4 5.8-5.5 6.8-3.1-1-5.5-3.4-5.5-6.8v-4z"/></svg></div>
 <div><h1>{{$r.Title}}</h1>{{if $r.Sub}}<p class="sub">{{$r.Sub}}</p>{{end}}</div>
-<div class="tools"><button class="btn" type="button" id="back" hidden>Back</button><input type="search" id="q" placeholder="{{$r.Find}}  ( / )" aria-label="{{$r.Find}}" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="printAll">Print or save as PDF</button></div></header>
+<div class="tools"><button class="btn" type="button" id="back" hidden>Back</button><input type="search" id="q" placeholder="Find in this view (press /)" aria-label="{{$r.Find}}" autocomplete="off" spellcheck="false">` + reportPrint + `</div></header>
 <div class="shell">
-<nav class="side" aria-label="Report navigation">
+<nav class="side" id="reportNav" aria-label="Report navigation">
 <h2>Report</h2>
 <ul class="pages">{{range $r.Nav}}<li><a href="#{{.Href}}">{{.Text}}{{if .Count}} <em>{{.Count}}</em>{{end}}</a></li>{{end}}</ul>
 <h2>Inventory</h2>

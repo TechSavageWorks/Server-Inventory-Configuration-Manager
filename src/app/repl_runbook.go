@@ -217,21 +217,23 @@ func replStateText(state string) string {
 
 const replRunbookTemplate = `<!DOCTYPE html>
 <html lang="en" data-runbook="replication|{{.Generated}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src '{{.ScriptHash}}'"><title>Replication runbook</title><style>{{.Style}}</style></head>
-<body><main>
+<body><main id="start"><header><div class="eyebrow">Operations checklist</div>
 <h1>Replication runbook</h1>
-<p class="sub">{{len .Servers}} servers, {{.Jobs}} jobs · written {{.Generated}} · {{.Generator}} {{.Version}}</p>
+<p class="sub">{{len .Servers}} server{{if ne (len .Servers) 1}}s{{end}}, {{.Jobs}} job{{if ne .Jobs 1}}s{{end}} · written {{.Generated}} · {{.Generator}} {{.Version}}</p></header>
+<nav aria-label="Runbook navigation"><a href="#roles">Roles</a><a href="#jobs">Jobs</a>
+` + reportDensityControl + `<label class="pending"><input id="pending" type="checkbox">Hide completed steps</label></nav>
 <div class="note">Work through each job in order. Keep every old server powered off but intact until the application owner signs off, so each cutover can be rolled back.</div>
 <div class="tools" id="tools" hidden><span>Tick each step as it is done. Ticks are saved in this browser for this runbook. <b class="progress" id="progressAll"></b></span><button type="button" id="printRunbook">Print</button><button type="button" id="clearTicks">Clear all ticks</button></div>
-<h2>Where each part runs</h2>
-<table><tr><th>Computer</th><th>What runs there</th><th>What it needs</th></tr>{{range .Roles}}<tr><td><b>{{.Where}}</b></td><td>{{.Does}}</td><td>{{.Needs}}</td></tr>{{end}}</table>
-<h2>Jobs</h2>
-<table><tr><th>Server</th><th>Job</th><th>Disks and drives</th><th>State when written</th><th>Done</th></tr>{{range $s, $server := .Servers}}{{range $server.Jobs}}<tr><td>{{$server.Name}}</td><td>{{.Name}}</td><td>{{len .Disks}}</td><td>{{.State}}</td><td><span class="progress" data-wave-row="server-{{$s}}"></span></td></tr>{{end}}{{end}}</table>
+<h2 id="roles">Where each part runs</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="roles"><table class="summary"><thead><tr><th>Computer</th><th>What runs there</th><th>What it needs</th></tr></thead><tbody>{{range .Roles}}<tr><td><b>{{.Where}}</b></td><td>{{.Does}}</td><td>{{.Needs}}</td></tr>{{end}}</tbody></table></div>
+<h2 id="jobs">Jobs</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="jobs"><table><thead><tr><th>Server</th><th>Job</th><th>Disks and drives</th><th>State when written</th><th>Done</th></tr></thead><tbody>{{range $s, $server := .Servers}}{{range $server.Jobs}}<tr><td><a href="#server-{{$s}}">{{$server.Name}}</a></td><td>{{.Name}}</td><td>{{len .Disks}}</td><td>{{.State}}</td><td><span class="progress" data-wave-row="server-{{$s}}"></span></td></tr>{{end}}{{end}}</tbody></table></div>
 {{range $s, $server := .Servers}}<section class="wave" id="server-{{$s}}"><h2>{{$server.Name}} <span class="progress"></span></h2>
 {{range $server.Jobs}}{{$id := .ID}}<div class="vm"><h3>{{.Name}} <span class="progress"></span></h3>
 <table>{{range .Facts}}<tr><th>{{index . 0}}</th><td>{{index . 1}}</td></tr>{{end}}<tr><th>Disks and drives</th><td>{{range $i, $d := .Disks}}{{if $i}}; {{end}}{{$d}}{{end}}</td></tr></table>
 <div class="grid2"><div><h3>Before cutover</h3><ol class="steps">{{range .Before}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|before|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Test failover</h3><ol class="steps">{{range .Test}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|test|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Cutover</h3><ol class="steps">{{range .Cutover}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|cutover|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Verify</h3><ol class="steps">{{range .Verify}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|verify|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Roll back or fail back</h3><ol>{{range .Back}}<li>{{.}}</li>{{end}}</ol></div></div>
-</div>{{end}}</section>{{end}}
-</main><script>{{.Script}}</script></body></html>`
+</div>{{end}}<a class="back" href="#jobs">Back to jobs</a></section>{{end}}
+` + reportBackLink + `</main><script>{{.Script}}</script></body></html>`
 
 var replRunbookTmpl = template.Must(template.New("replrunbook").Parse(replRunbookTemplate))
 
