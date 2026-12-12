@@ -68,14 +68,22 @@ func (s *EpochSelector) Stage(next Stream, limits SlotLimits, snapshot io.Reader
 	if err = s.check(); err != nil {
 		return err
 	}
-	if s.choice.slot() != OriginalSlot {
+	if s.choice.Generation != 0 {
 		return ErrPhase
 	}
-	if err = s.choice.Original.replacement(next); err != nil {
+	return s.stage(next, limits, snapshot)
+}
+
+func (s *EpochSelector) stage(next Stream, limits SlotLimits, snapshot io.Reader) (err error) {
+	if err = s.choice.Active.replacement(next); err != nil {
 		return err
 	}
-	if err = s.choice.checkBudget(&limits); err != nil {
-		return err
+	if s.choice.Generation == 0 {
+		if err = s.choice.checkBudget(&limits); err != nil {
+			return err
+		}
+	} else if limits != s.choice.activeLimits() || limits != s.choice.OriginalLimits {
+		return ErrCheckpoint
 	}
 	if snapshot == nil {
 		return ErrSeed

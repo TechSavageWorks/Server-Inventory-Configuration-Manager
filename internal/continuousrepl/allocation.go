@@ -84,7 +84,7 @@ func (s *EpochSelector) checkAllocated(next Stream, limits SlotLimits) error {
 }
 
 func (s *EpochSelector) stageSlot(next Stream, limits SlotLimits) (*BufferedSource, *Target, error) {
-	dir := filepath.Join(s.dir, ReplacementSlot)
+	dir := filepath.Join(s.dir, s.choice.spare())
 	plan := allocationPlan{next, limits}
 	got, err := s.readAllocation()
 	if err != nil {

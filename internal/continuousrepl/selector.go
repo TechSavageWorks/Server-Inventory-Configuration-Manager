@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,8 +13,7 @@ import (
 	"sync"
 )
 
-// One explicit switch between two private fixture directories. Neither
-// directory is deleted or promoted to a production volume.
+// Private synthetic slots. Only RollIfFull may reclaim a retired pair.
 const (
 	OriginalSlot    = "original"
 	ReplacementSlot = "replacement"
@@ -24,13 +24,22 @@ type selection struct {
 	Original, Active                  Stream
 	OriginalLimits, ReplacementLimits SlotLimits
 	Budget                            int64
+	Generation                        uint64
+	Retired                           retirement
 }
 
 func (s selection) slot() string {
-	if s.Active == s.Original {
+	if s.Generation%2 == 0 {
 		return OriginalSlot
 	}
 	return ReplacementSlot
+}
+
+func (s selection) spare() string {
+	if s.slot() == OriginalSlot {
+		return ReplacementSlot
+	}
+	return OriginalSlot
 }
 
 // EpochSelector serializes choice and open. Use OpenActive for every pair.
@@ -47,6 +56,7 @@ type EpochSelector struct {
 	rename         func(string, string) error
 	flush          func(string) error
 	mkdir          func(string, os.FileMode) error
+	remove         func(string) error
 	openAllocation func(string, bool) (*os.File, error)
 	wrapAllocation func(string, journalFile) journalFile
 }
@@ -97,7 +107,7 @@ func lockSelector(dir string, create bool) (*EpochSelector, error) {
 		return nil, err
 	}
 	return &EpochSelector{
-		dir: dir, lock: lock, mkdir: os.Mkdir, openAllocation: openExclusive,
+		dir: dir, lock: lock, mkdir: os.Mkdir, remove: os.Remove, openAllocation: openExclusive,
 		rename: os.Rename, flush: syncDirectory,
 	}, nil
 }
@@ -124,7 +134,7 @@ func OpenSelector(dir string, original Stream) (*EpochSelector, error) {
 	if err = original.check(record.Original); err != nil {
 		return nil, err
 	}
-	if record.Active != original {
+	if record.Generation > 0 {
 		if err = original.replacement(record.Active); err != nil {
 			return nil, errors.Join(ErrReconcile, err)
 		}
@@ -208,11 +218,7 @@ func (s *EpochSelector) open() (*BufferedSource, *Target, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	want := c.OriginalLimits
-	if c.slot() == ReplacementSlot {
-		want = c.ReplacementLimits
-	}
-	if limitsOf(q, t) != want {
+	if limitsOf(q, t) != c.activeLimits() {
 		return nil, nil, errors.Join(ErrReconcile, ErrCheckpoint, q.Close(), t.Close())
 	}
 	return q, t, nil
@@ -318,7 +324,7 @@ func (s *EpochSelector) Switch(next Stream) (err error) {
 	if err = s.choice.Original.replacement(next); err != nil {
 		return err
 	}
-	if s.choice.slot() == ReplacementSlot {
+	if s.choice.Generation > 0 {
 		if err = s.choice.Active.check(next); err != nil {
 			return err
 		}
@@ -328,12 +334,16 @@ func (s *EpochSelector) Switch(next Stream) (err error) {
 		}
 		return errors.Join(q.Close(), t.Close())
 	}
+	return s.switchTo(next, false)
+}
+
+func (s *EpochSelector) switchTo(next Stream, rolling bool) (err error) {
 	q, t, err := s.openOriginal(next)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, q.Close(), t.Close()) }()
-	fresh, dst, err := openPair(filepath.Join(s.dir, ReplacementSlot), next)
+	fresh, dst, err := openPair(filepath.Join(s.dir, s.choice.spare()), next)
 	if err != nil {
 		return err
 	}
@@ -344,15 +354,27 @@ func (s *EpochSelector) Switch(next Stream) (err error) {
 	// Recheck the actual capacities even for a separately prepared pair.
 	candidate := s.choice
 	candidate.Active = next
-	candidate.ReplacementLimits = limitsOf(fresh, dst)
+	candidate.Generation++
+	limits := limitsOf(fresh, dst)
+	if candidate.Generation == 1 {
+		candidate.ReplacementLimits = limits
+	} else if limits != candidate.activeLimits() {
+		return ErrCheckpoint
+	}
 	if err = candidate.checkBudget(&candidate.ReplacementLimits); err != nil {
 		return err
 	}
-	if err = s.checkAllocated(next, candidate.ReplacementLimits); err != nil {
+	if err = s.checkAllocated(next, limits); err != nil {
 		return err
 	}
 	if err = verifyReplacement(q, t, next.Seed); err != nil {
 		return err
+	}
+	if rolling {
+		candidate.Retired, err = s.retirement(q, t)
+		if err != nil {
+			return err
+		}
 	}
 	if err = s.publish(candidate); err != nil {
 		s.failed = err
@@ -375,15 +397,17 @@ func (s *EpochSelector) confirm(c selection) error {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
-	if c.slot() == OriginalSlot {
+	if c.Generation == 0 {
 		if n != 0 {
 			return ErrReconcile
 		}
 		return nil
 	}
 	digest := c.Active.genesis()
-	if n == 0 {
-		// Restart between rename and confirmation, or first confirmation.
+	if (c.Generation == 1 && n == 0) ||
+		(c.Generation > 1 && n == sha256.Size && hex.EncodeToString(buf[:n]) == c.Retired.Previous) {
+		// The lock may still name the immediately preceding epoch after
+		// publication. Never accept a missing or unrelated later commitment.
 		j := journal{file: s.lock}
 		return j.writeAndSync(0, digest[:], nil)
 	}
@@ -396,9 +420,24 @@ func (s *EpochSelector) confirm(c selection) error {
 // Only the synthetic fixture format is supported: big-endian uint32 byte
 // offset followed by replacement bytes. Each input frame is visited once.
 func verifyReplacement(q *BufferedSource, t *Target, want Seed) error {
-	image := make([]byte, want.Bytes)
-	if _, err := t.file.ReadAt(image, headerSize); err != nil {
+	image, err := syntheticImage(q, t)
+	if err != nil {
 		return err
+	}
+	if sha256.Sum256(image) != want.Digest {
+		return ErrSeed
+	}
+	return nil
+}
+
+func syntheticImage(q *BufferedSource, t *Target) ([]byte, error) {
+	size := t.state.ID.Seed.Bytes
+	if size > maxFixtureImage {
+		return nil, ErrSeed
+	}
+	image := make([]byte, size)
+	if _, err := t.file.ReadAt(image, headerSize); err != nil {
+		return nil, err
 	}
 	for _, j := range []*journal{t.journal, q.journal, q.input} {
 		_, _, err := j.scan(j.state.Captured, func(r Record) error {
@@ -409,20 +448,17 @@ func verifyReplacement(q *BufferedSource, t *Target, want Seed) error {
 				return ErrPayload
 			}
 			off := int64(binary.BigEndian.Uint32(r.Payload))
-			if off+int64(len(r.Payload)-4) > want.Bytes {
+			if off+int64(len(r.Payload)-4) > size {
 				return ErrPayload
 			}
 			copy(image[off:], r.Payload[4:])
 			return nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if sha256.Sum256(image) != want.Digest {
-		return ErrSeed
-	}
-	return nil
+	return image, nil
 }
 
 func readSelection(path string) (selection, error) {
@@ -443,11 +479,14 @@ func readSelection(path string) (selection, error) {
 	if !bytes.Equal(raw[:sha256.Size], digest[:]) || json.Unmarshal(raw[sha256.Size:], &c) != nil {
 		return selection{}, ErrCheckpoint
 	}
-	if c.slot() == OriginalSlot {
-		if c.ReplacementLimits != (SlotLimits{}) {
+	if c.Generation == 0 {
+		if c.Active != c.Original || c.Retired != (retirement{}) || c.ReplacementLimits != (SlotLimits{}) {
 			return selection{}, ErrCheckpoint
 		}
 		return c, c.checkBudget(nil)
+	}
+	if c.Generation > 1 && c.Retired == (retirement{}) {
+		return selection{}, ErrCheckpoint
 	}
 	return c, c.checkBudget(&c.ReplacementLimits)
 }

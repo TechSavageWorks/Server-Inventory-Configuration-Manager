@@ -13,7 +13,7 @@ import (
 
 var allocationLimits = SlotLimits{101, 157, 211}
 
-func checkFootprint(t *testing.T, dir string) {
+func checkFootprint(t *testing.T, dir string, budget int64) {
 	t.Helper()
 	var total int64
 	requireOK(t, filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
@@ -22,27 +22,27 @@ func checkFootprint(t *testing.T, dir string) {
 		}
 		return err
 	}))
-	if total > pairedBudget {
-		t.Fatalf("allocated %d logical bytes, budget %d", total, pairedBudget)
+	if total > budget {
+		t.Fatalf("allocated %d logical bytes, budget %d", total, budget)
 	}
 }
 
 func resumeAllocation(t *testing.T, dir string, a, b Stream, unchanged func()) {
 	t.Helper()
-	checkFootprint(t, dir)
+	checkFootprint(t, dir, pairedBudget)
 	s := reopenSelector(t, dir, a)
 	requireActive(t, s, a)
 	unchanged()
 	requireOK(t, s.Stage(b, allocationLimits, bytes.NewBufferString("1234")))
 	unchanged()
 	requireOK(t, s.Close())
-	checkFootprint(t, dir)
+	checkFootprint(t, dir, pairedBudget)
 	s = reopenSelector(t, dir, a)
 	requireOK(t, s.Stage(b, allocationLimits, unreadSeed{t}))
 	requireOK(t, s.Switch(b))
 	requireActive(t, s, b)
 	requireOK(t, s.Close())
-	checkFootprint(t, dir)
+	checkFootprint(t, dir, pairedBudget)
 }
 
 func TestAllocationDiskFull(t *testing.T) {
