@@ -1,3 +1,16 @@
+## 3.5.72 migration history report
+
+User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
+
+- New status report kind `history` (`srKindHistory`, group operations) in `src/app/statusreports_history.go`: tiles (total time copying, time on all drives, syncs, errors, data copied, estimated cutover with range), a Migrations table, one section per migration (facts, four-phase cutover chart and table with best guess, range, how it was worked out and basis, warnings and assumptions, per-drive chart and table), Sync timeline (oldest first, `uiWhen`), Each drive in each sync, and Errors grouped by migration, code and first sentence with times seen, drives, files, first/last seen, a plain-language meaning and up to three sample files. Tables cap at 5000 rows.
+- `srInput.History`/`Estimates` are read only when the history kind is written or previewed (`srHistoryInput` in `writeStatusReportsFor`), from `mhStoreForDir(a.update.appDataRoot)` plus `ceEstimateMigration`/`mhLoadEstimateContext`. `srOptions.History` (cleaned, 400 characters) limits the report to one migration key. Customer scope filters by source, target or name.
+- UI: **Export report…** (`#mhExport`, status `#mhExportStatus`) in the Migration history toolbar and `#mhDrawerExport` in the History drawer post `/api/servers/report {kinds:["history"], formats:["html","pdf","docx","xlsx"], options:{history?}}`, refresh the Reports library and open the written web page through `statusreport:N`. Demo `SR_KINDS` lists the kind; `scripts/test_workspace.cjs` check "Migration history Export report writes the history report and opens the web page".
+- Tests: `TestHistoryReportBuildsPhasesDrivesSyncsAndErrors` (phases, drives, syncs, error grouping, all four writers, empty history, option limit) and `TestHistoryDurationsReadLikeTheHistoryTab`.
+
+## Live verification in Job checks (next release after 3.5.71)
+
+Release note (shipped in 3.5.72): Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
+
 ## Release preparation for 3.5.72
 
 Shows all mapped live drive destinations in **Replicate servers -> Targets** instead of displaying only the default virtual disk receiver folder (`AGENTS.md` rule 255) on top of `3.5.71` (`8aa5c08`):
