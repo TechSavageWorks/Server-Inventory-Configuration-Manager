@@ -77,11 +77,16 @@ func (s *alNetSender) sendCloudMail(ctx context.Context, c alChannel, token stri
 	} else {
 		// Graph supplies the signed-in mailbox identity and converts the HTML body for transport.
 		v := alEmailContent(events, s.Computer)
-		payload = map[string]any{"message": map[string]any{
+		v.applyBrand(c)
+		message := map[string]any{
 			"subject":      v.Subject,
 			"body":         map[string]string{"contentType": "HTML", "content": v.html()},
 			"toRecipients": []any{map[string]any{"emailAddress": map[string]string{"address": c.To[0]}}},
-		}}
+		}
+		if v.LogoType != "" {
+			message["attachments"] = []any{map[string]any{"@odata.type": "#microsoft.graph.fileAttachment", "contentType": v.LogoType, "name": v.LogoName, "contentId": "simm-logo@simm.local", "isInline": true, "contentBytes": c.LogoData}}
+		}
+		payload = map[string]any{"message": message}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

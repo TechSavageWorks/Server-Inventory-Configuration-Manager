@@ -14348,6 +14348,28 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     dpShow(pane,c?(c.name||alKindName[c.kind]):(r.name||'Rule'),null,sig,function(f,lead){var card=c?alChannelCard(c):alRuleCard(r),head=card.querySelector('.al-head');if(head){Array.prototype.slice.call(head.children).forEach(function(x){if(x.tagName!=='STRONG'){lead.appendChild(x);}});head.parentNode.removeChild(head);}f.appendChild(card);});
     alRenderLive();
   }
+  function alBrandPanel(c){
+    var panel=el('details',''),summary=el('summary','','Company branding'),body=el('div','hb-grid field-row');
+    panel.style.margin='10px 0';summary.style.cursor='pointer';summary.style.fontWeight='600';panel.appendChild(summary);
+    var report=srRemembered().options||{},actions=el('div','sr-tools'),copy=el('button','secondary-button','Use report branding'),clear=el('button','secondary-button','Clear branding');
+    copy.type=clear.type='button';actions.appendChild(copy);actions.appendChild(clear);
+    var company=alInput('text',c.company||'',function(v){c.company=v;},{max:120,placeholder:'Company name'});
+    var logo=alInput('text',c.logoPath||'',function(v){c.logoPath=trimText(v);c.reloadLogo=true;},{max:1024,placeholder:'Choose a PNG or JPEG'});
+    logo.setAttribute('aria-label','Company logo');
+    var colours=[['','SIMM default']].concat(vmArr(al.state.alerts.accents).map(function(a){return [a.id,a.name];}));
+    var accent=alSelect(colours,c.accent||'',function(v){c.accent=v;});
+    body.appendChild(alField('Company name',company,'bk-path'));body.appendChild(alField('Accent colour',accent));
+    body.appendChild(alField('Company logo (PNG or JPEG, up to 1 MB)',logo,'bk-path'));
+    pathBrowse(logo,{kind:'file',filter:'image',title:'Choose the company logo for this email channel'});
+    function apply(name,path,colour){company.value=c.company=name;logo.value=c.logoPath=path;accent.value=c.accent=colour;c.reloadLogo=true;alSetDirty();}
+    copy.disabled=!(report.preparedBy||report.logo||report.accent);
+    copy.addEventListener('click',function(){apply(report.preparedBy||'',report.logo||'',report.accent||'blue');});
+    clear.addEventListener('click',function(){apply('','','');});
+    panel.appendChild(el('div','al-why',copy.disabled?'Choose branding here or set a logo, colour or Prepared by in Reports first.':'Copy the logo, colour and Prepared by from Reports, or enter your own.'));
+    panel.appendChild(actions);panel.appendChild(body);
+    panel.appendChild(el('div','al-why','Saving keeps a copy for every email on this channel. Later edits to reports will not change it.'));
+    return panel;
+  }
   function alChannelCard(c){
     var card=el('div','al-item'+(c.enabled?'':' off'));card.setAttribute('data-al-ch',c.id);
     var head=el('div','al-head');head.appendChild(el('strong','',alKindName[c.kind]||c.kind));
@@ -14392,7 +14414,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var g3=el('div','hb-grid field-row');
       if(!c.cloudMail)g3.appendChild(alField('From',alInput('text',c.from,function(v){c.from=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
       g3.appendChild(alField('To (separate addresses with commas)',alInput('text',c.to.join(', '),function(v){c.to=String(v).split(/[,;]/).map(trimText).filter(function(x){return x;});},{max:2000,placeholder:'ops@example.com'}),'bk-path'));
-      card.appendChild(g3);
+      card.appendChild(g3);card.appendChild(alBrandPanel(c));
     }else if(c.kind==='snmp'){
       var v3=(c.snmpVersion||'v2c')==='v3';
       var n1=el('div','hb-grid field-row');

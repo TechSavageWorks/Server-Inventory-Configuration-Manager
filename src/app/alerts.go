@@ -180,10 +180,14 @@ type alQuiet struct {
 }
 
 type alChannel struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Enabled bool   `json:"enabled"`
+	Company  string `json:"company,omitempty"`
+	LogoPath string `json:"logoPath,omitempty"`
+	Accent   string `json:"accent,omitempty"`
+	LogoData []byte `json:"logoData,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Enabled  bool   `json:"enabled"`
 	// SMTP.
 	Host      string   `json:"host,omitempty"`
 	Port      int      `json:"port,omitempty"`
@@ -1110,6 +1114,7 @@ func (m *alManager) channelLocked(id string) (alChannel, bool) {
 // alChannelInput is a channel as the page sends it: secrets to set (blank
 // keeps the saved one) and secrets to clear.
 type alChannelInput struct {
+	ReloadLogo bool `json:"reloadLogo,omitempty"`
 	alChannel
 	Secrets map[string]string `json:"secrets,omitempty"`
 	Clear   []string          `json:"clear,omitempty"`
@@ -1133,6 +1138,10 @@ func (m *alManager) Save(in alSettingsInput) error {
 	secrets := make([]alSecrets, len(in.Channels))
 	for i, ci := range in.Channels {
 		c := ci.alChannel
+		oldBrand, _ := m.channelLocked(c.ID)
+		if err := alSetBrand(&c, oldBrand, ci.ReloadLogo); err != nil {
+			return fmt.Errorf("%s: %w", alCleanText(c.Name, 80), err)
+		}
 		if c.CloudMail {
 			if c.Kind != alKindSMTP || alCloudID(c.Auth) == "" {
 				return errors.New("Provider sign-in is unavailable in this build. Choose Custom SMTP.")
@@ -1289,7 +1298,8 @@ type alChannelView struct {
 }
 
 type alView struct {
-	MailProviders map[string]bool `json:"mailProviders"`
+	Accents       []map[string]string `json:"accents"`
+	MailProviders map[string]bool     `json:"mailProviders"`
 	Settings      struct {
 		Enabled        bool            `json:"enabled"`
 		Channels       []alChannelView `json:"channels"`
@@ -1309,6 +1319,9 @@ func (m *alManager) View() alView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var v alView
+	for _, a := range srAccents {
+		v.Accents = append(v.Accents, map[string]string{"id": a.ID, "name": a.Name})
+	}
 	v.MailProviders = map[string]bool{"m365": alCloudID(alAuthMicrosoft) != "", "gmail": alCloudID(alAuthGoogle) != ""}
 	now := m.now()
 	v.Settings.Enabled, v.Settings.Rules, v.Settings.RepeatMinutes, v.Settings.OfflineMinutes = m.settings.Enabled, m.settings.Rules, m.settings.RepeatMinutes, m.settings.OfflineMinutes
@@ -1317,6 +1330,7 @@ func (m *alManager) View() alView {
 		sec := m.secretsLocked(c)
 		cv := alChannelView{alChannel: c, Has: map[string]bool{}, Problem: alChannelProblem(c, sec), Held: len(m.store.Held[c.ID]), Quiet: alInQuiet(c.Quiet, now.Local())}
 		cv.Sealed = ""
+		cv.LogoData = nil
 		for _, n := range alSecretNames {
 			cv.Has[n] = sec.get(n) != ""
 		}

@@ -254,6 +254,7 @@ func alMailMessage(c alChannel, events []alEvent, computer string, now time.Time
 		return nil
 	}
 	v := alEmailContent(events, computer)
+	v.applyBrand(c)
 	var b bytes.Buffer
 	m := multipart.NewWriter(&b)
 	b.WriteString("From: SIMM Notifications <" + c.From + ">\r\n")
@@ -264,14 +265,21 @@ func alMailMessage(c alChannel, events []alEvent, computer string, now time.Time
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: multipart/alternative;\r\n boundary=\"" + m.Boundary() + "\"\r\n")
 	b.WriteString("Auto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n\r\n")
-	for _, part := range [][2]string{{"text/plain", v.plain()}, {"text/html", v.html()}} {
-		out, _ := m.CreatePart(textproto.MIMEHeader{"Content-Type": {part[0] + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}})
-		w := quotedprintable.NewWriter(out)
-		_, _ = w.Write([]byte(part[1]))
-		_ = w.Close()
+	alTextPart(m, "text/plain", v.plain())
+	if v.LogoType != "" {
+		alRelated(m, v.html(), v, c.LogoData)
+	} else {
+		alTextPart(m, "text/html", v.html())
 	}
 	_ = m.Close()
 	return b.Bytes()
+}
+
+func alTextPart(m *multipart.Writer, typ, content string) {
+	out, _ := m.CreatePart(textproto.MIMEHeader{"Content-Type": {typ + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}})
+	w := quotedprintable.NewWriter(out)
+	_, _ = w.Write([]byte(content))
+	_ = w.Close()
 }
 
 type alLoginAuth struct{ user, password string }
