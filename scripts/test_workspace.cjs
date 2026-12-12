@@ -1428,7 +1428,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(/<b>not markup<\/b>/.test(await f.page.locator('.restore-component[data-component="GPO"] .restore-warnings').textContent()));assert.equal(await f.page.locator('.restore-warnings b').count(),0);
   assert.equal(await f.page.locator('.restore-component[data-component="DHCP"] details').count(),0,'single-item components have no item list');
   await f.page.setViewportSize({width:1440,height:900});await f.page.locator('input[data-restore-component="DHCP"]').check();await f.page.locator('input[data-restore-component="Registry"]').check();await f.page.locator('.restore-component[data-component="Registry"] summary').click();await f.page.screenshot({path:out+'/restore-components-1440x900.png'});await f.page.locator('input[data-restore-component="DHCP"]').uncheck();await f.page.locator('input[data-restore-component="Registry"]').uncheck();
-  await f.page.locator('#restoreBrowse').click();await f.page.waitForTimeout(1100);assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
+  // Browse starts a second request. Wait for that scan, not a fixed delay
+  // that can elapse before a busy browser has processed the folder choice.
+  const [scanned]=await Promise.all([
+    f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/restore/scan'&&r.request().method()==='POST',{timeout:15000}),
+    f.page.locator('#restoreBrowse').click()
+  ]);
+  assert(scanned.ok());assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
   assert(f.restoreCalls.tokens.every(t=>t==='workspace-test'));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Restore item and component checkboxes stay in sync and survive state polls',async()=>{const f=await fixture(browser);try{
@@ -4312,6 +4318,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('');
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Name the plan/);
+  await f.page.locator('#nwChecks .block button').click();assert(await f.page.locator('#nwName').evaluate(el=>document.activeElement===el));
+  await f.page.locator('#nwName').fill('Review only');assert.equal(await f.page.locator('#nwChecks .block').count(),0);
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert(await f.page.locator('#nwChecksEmpty').isVisible());
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert(await f.page.locator('#nwIssuesOnly').isChecked());assert.equal(await f.page.locator('#nwName').inputValue(),'Review only');
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  assert.match(f.saveTextCalls.at(-1).text,/Passed +1 VM chosen/);
+  assert.equal(f.serverCalls.filter(c=>c.body.action==='newplan').length,0);
   await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
@@ -6556,6 +6573,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('runs the migration and is connected to cluster HVCLU01'),t);assert(t.includes('created on HV02'),t);}
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Every network has a switch cluster HVCLU01 has'),t);}
   assert((await f.page.locator('.nw-summary').textContent()).includes('Hyper-V host HV02 in cluster HVCLU01, run from this computer'));
+  // Rechecking a remote host must not lose the separate list of VMs in active plans.
+  f.plans.plans.push({id:'racing',name:'Existing migration',vms:[{id:'vm-app01',name:'APP01',state:'waiting'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks .block').first().textContent(),/already in another migration/);
+  await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const report=f.saveTextCalls.at(-1);assert.equal(report.name,'Migration readiness');
+  assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
+  assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
+  f.plans.plans.pop();
+  await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
+  assert(await f.page.locator('#nwNext').isDisabled());assert(!/checked again at/.test(await f.page.locator('#nwChecksHead').textContent()));
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.equal(await f.page.locator('#nwChecks .block').count(),0);assert.equal(await f.page.locator('#nwConfirm').inputValue(),'');
   const name=await f.page.locator('#nwName').inputValue();await f.page.locator('#nwConfirm').fill(name);await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan is created');
@@ -6696,6 +6731,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await second.selectOption('disk-0');
   assert(await f.page.locator('#nwNext').isDisabled());
   assert.match(await f.page.locator('#nwWhy').textContent(),/too small/);
+  assert.equal(await second.getAttribute('aria-invalid'),'true');
+  assert.match(await f.page.locator('#nwDiskFit1').textContent(),/too small/);
+  await f.page.locator('#nwDiskSuggest').click();
+  assert.match(await f.page.locator('#nwDiskPreview').textContent(),/Disk 0.*to disk-0/);
+  assert.equal(await second.inputValue(),'disk-0','preview keeps the current selections');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwDiskApply').click();
+  assert.equal(await first.inputValue(),'disk-0');assert.equal(await second.inputValue(),'disk-1');
+  assert.equal(await second.getAttribute('aria-invalid'),'false');
+  assert(await f.page.locator('#nwNext').isEnabled());
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
+  await first.selectOption('disk-1');
   await second.selectOption('spare');
   assert(await f.page.locator('#nwNext').isEnabled());
   await f.page.locator('#nwNext').click();
@@ -6704,6 +6751,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
   assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();
+  await f.page.locator('#nwIssuesOnly').check();
+  assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert.match(await f.page.locator('#nwChecks').textContent(),/spanned volume/);
+  const review=async()=>{await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');};
+  f.repl.bootDisks.reverse();await review();
+  assert(!(await f.page.locator('#nwSrvConfirmTick').isChecked()),'recheck clears consent');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/Overwrite disk-1.*Overwrite spare/s);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const savedChecks=f.saveTextCalls.at(-1).text,receiver=f.replCalls.filter(c=>c.body.action==='receiverdisks').at(-1).body;
+  assert.match(savedChecks,/Passed +Disk 1.*fits spare/);assert.match(savedChecks,/Warning +Disk 1 has a spanned/);
+  assert(!savedChecks.includes(receiver.code)&&!savedChecks.includes(receiver.thumbprint));
+  f.repl.bootDisks[0].identity='replaced';await review();
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Choose a unique target for disk 1/);
+  await f.page.locator('#nwSrvConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwChecks .block button').click();
+  assert.equal(await first.inputValue(),'disk-1');assert.equal(await second.inputValue(),'');
+  await second.selectOption('spare');
+  for(let n=0;n<3;n++){await f.page.locator('#nwNext').click();}
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
@@ -10635,6 +10702,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').hover();
   await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
   assert((await f.page.locator('#simmTip').textContent()).includes('Final copy from source'));
+  // A scroll notification can be delivered after the pointer has already
+  // entered the icon at its final position. Compare synchronously so a
+  // subsequent job refresh cannot conceal a lost tooltip.
+  const tipScroll=await f.page.locator('#ivContent').evaluate(box=>{
+    const anchor=box.querySelector('[data-cutover-tip="1"]');
+    const open=()=>!!document.querySelector('#ivDialog #simmTip.is-open');
+    box.dispatchEvent(new Event('scroll'));
+    const stayed=open(),pad=document.createElement('div'),y=box.scrollTop;
+    pad.style.height='100vh';box.appendChild(pad);
+    const top=anchor.getBoundingClientRect().top;
+    box.scrollTop=y+40;
+    const moved=anchor.getBoundingClientRect().top!==top;
+    box.dispatchEvent(new Event('scroll'));
+    const dismissed=!open();
+    box.scrollTop=y;pad.remove();
+    return {stayed,moved,dismissed};
+  });
+  assert.deepEqual(tipScroll,{stayed:true,moved:true,dismissed:true});
+  await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').focus();
+  await f.page.waitForSelector('#ivDialog #simmTip.is-open',{timeout:5000});
   await f.page.keyboard.press('Escape');
   await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
   await f.page.keyboard.press('Escape');
