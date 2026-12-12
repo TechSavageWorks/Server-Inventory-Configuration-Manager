@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 6
+## Resume checkpoint 7
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -13,6 +13,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [e53fe14f067b8bf068132c35e19139b1dc8920db](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e53fe14f067b8bf068132c35e19139b1dc8920db) | Checkpoint 4. Ordered pause, bound replies and a loopback test through the paired receiver. |
 | [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
 | [6476635232e5e836c2b2785f8ee2ccf3e9762768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) | Checkpoint 6. Independent bounded input, interrupted capture and paired recovery. Parent [checkpoint 5 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). |
+| [3dee8ba7ada7337c298bc517be6655f3ddec0f7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3dee8ba7ada7337c298bc517be6655f3ddec0f7c) | Checkpoint 7. One explicit selection between two synthetic epochs. Parent 60a6d7ac17f161b9057cafb15291470751eaae4b. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -117,6 +118,24 @@ The first loopback compile overlapped a checkout update from checkpoint 4 to 5 a
 
 A temporary Linux race-test overlay repeated the checkpoint 5 workload with a 16-frame input ring. It reconstructed the same 1 MiB synthetic image after 1,024 patches and 64 dropped replies. Removing the second input scan reduced logical input reads from 23,721,984 to 19,490,816 bytes. The input journal wrote 13,144,064 bytes and made 3,200 sync calls. The head file read and wrote 65,536 bytes each and made 2,048 sync calls. Target retry reads remained 264,448 bytes. These counts exclude startup, seed, reopen, TLS overhead and physical disk behavior. The overlay was temporary. TestBufferedSinglePassReclamation keeps the one-scan check in CI.
 
+### Checkpoint 7 verification and restart procedure
+
+Linux amd64 Go 1.20.14 passed 46 package tests with no skips and 92.2% statement coverage, paired loopback and four Pause and rollback regressions under the race detector. Package vet passed on Linux and Windows, the Windows amd64 package tests cross-compiled, and both production dependency lists exclude the engine. Go formatting, repository layout, five layout tests, baseline verification and whitespace checks passed. The [PR](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) records Windows execution separately. Repeat the package and focused application race commands above with the new source, then run the package checks below.
+
+    go test -race -count=1 -run '^TestSelector' ./internal/continuousrepl
+    go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o ../cp7.exe ./internal/continuousrepl
+
+1. Use a private temporary root. Put a confirmed BufferedSource and Target together in the original subdirectory. Close both. CreateSelector records the initial stream. Use OpenSelector with the same original stream on every restart. Never infer the choice from folders or leftover temporary files.
+2. Use OpenActive for all delivery access. A target ahead of the source acknowledgment must match its queued digest. A separate fresh pair in replacement must have a confirmed seed, a different epoch, the same job and volume, no changes, and the exact old InputHead cursor. Stop intake and close both pairs before Switch. A paused pair blocks selection.
+3. Switch replays the verified original target history, the unacknowledged queue beyond the target, then input-only changes. Fixtures use a four-byte big-endian offset and replacement bytes in a fixed image up to 8 MiB. The reconstructed SHA-256 must match the verified replacement. The original target file and outstanding changes remain available.
+4. The selector flushes and reads back a temporary record before replacing active.crs in the same directory. It confirms the selected digest in selector.lock. After uncertain publication close and reopen, then repeat the same request. A complete new decision can survive a failed flush. A missing, torn or inconsistent decision or damaged selected pair stops recovery. Do not reset either file or fall back to the old target.
+
+Seven new tests cover a full target at cursor 92, a lost receipt, queued change 93 and input-only change 94. The accepted image was 1234. A separately verified 1230 image at the same cursor was rejected. Forced exits after staging, rename and directory flush recovered original, replacement and replacement respectively. Additional tests injected six seed and confirmation failures and seven publication failures, restored an older selector, damaged the active pair and exercised stale records, receipts, malformed patches and Pause.
+
+This assumes one cooperative owner and same-directory atomic replacement. Direct low-level opens can bypass the selector. The Windows directory sync helper remains a no-op. Process exits and injected failures do not prove NTFS power-loss behavior. Staging can leave temporary files. The selector performs one switch, keeps both copies and does not limit total disk usage or coordinate separate hosts.
+
 ## Windows capture research
 
 - [Microsoft's journal record description](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records) explains why repeated writes can collapse into one change reason. USNs are byte offsets. Keep them separate from the consecutive synthetic event cursor. The existing repl_track_windows.go and volincrement_windows.go paths remain useful for selecting changed files and reconciling them. They cannot supply all intermediate write payloads.
@@ -126,7 +145,7 @@ A temporary Linux race-test overlay repeated the checkpoint 5 workload with a 16
 
 ## Limits and next work
 
-1. Prototype a durable active-epoch selector with two temporary target directories. On ErrTargetFull, preserve the previous target and pending input. Require a fresh verified seed covering the outstanding cursor before switching. Interrupt each staging and selection write and flush. Verify the last accepted image and reject stale replies after restart. No automatic promotion or deletion.
+1. Exercise the selector over the test-only paired loopback with lost switch replies and independent restarts. Keep automatic rollover, pruning, production capture and promotion disabled. Real NTFS power loss, physical disk exhaustion and application consistency remain unverified. Test response loss on each side of selection and require the old and new stream identities on retries. Keep the route in the application test binary only.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Bound the total space across epochs before any automated rollover.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 

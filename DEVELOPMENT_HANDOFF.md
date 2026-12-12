@@ -13,6 +13,13 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Continuous replication checkpoint 7 (2026-12-12, development only)
+
+- Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Source 3dee8ba7ada7337c298bc517be6655f3ddec0f7c](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3dee8ba7ada7337c298bc517be6655f3ddec0f7c) follows 60a6d7ac17f161b9057cafb15291470751eaae4b. The PR records the exact handoff head and CI.
+- The isolated selector switches once between two synthetic epochs. It checks the old target and every outstanding patch against the proposed seed, rejects stale cursors and replies, and preserves both directories. A corrupt decision blocks recovery. Existing replication, Pause, release files and the branch's 3.5.79 application baseline are unchanged.
+- Linux amd64 Go 1.20.14 passed 46 package tests with no skips and 92.2% statement coverage, paired loopback and four Pause and rollback regressions under the race detector. Package vet passed on Linux and Windows, the Windows amd64 package tests cross-compiled, and both production dependency lists exclude the engine. See the [recovery contract and test commands](docs/CONTINUOUS_REPLICATION_HANDOFF.md).
+- Exercise the selector over the test-only paired loopback with lost switch replies and independent restarts. Keep automatic rollover, pruning, production capture and promotion disabled. Real NTFS power loss, physical disk exhaustion and application consistency remain unverified.
+
 ## Continuous replication checkpoint 6 (2026-12-12, development only)
 
 - Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Independent input retention](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) at 6476635232e5e836c2b2785f8ee2ccf3e9762768 follows [checkpoint 5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). The PR lists the exact handoff commit and its native CI results.
