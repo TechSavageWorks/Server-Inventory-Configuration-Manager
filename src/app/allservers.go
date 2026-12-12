@@ -77,7 +77,7 @@ var asStateText = map[string]string{
 	asUnreachable:   "Agent not answering",
 	asSeeding:       "Initial copy",
 	asAtCutover:     "Copies at cutover",
-	asInSync:        "In sync, ready to cut over",
+	asInSync:        "In sync",
 	asSyncing:       "Syncing",
 	asBehind:        "Behind",
 	asPaused:        "Paused",
@@ -1324,6 +1324,10 @@ type asRunner struct {
 	testJob       func(ctx context.Context, row asRow, testSwitch string) error
 	endTestJob    func(ctx context.Context, row asRow) error
 	now           func() time.Time
+	// cutoverGate, when set, refuses a job's cutover whose readiness is
+	// blocked (AGENTS rule 260): the same check Cut over and Schedule
+	// cutover make on the job's own page.
+	cutoverGate func(ctx context.Context, c replAgentAPI, row asRow) error
 }
 
 // asActionLabels name each bulk action in results and refusals.
@@ -1520,7 +1524,10 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 			immediate := base.IsZero() && !at.After(now().Add(30*time.Second))
 			if row.Kind == asKindJob {
 				var c replAgentAPI
-				if c, err = client(row); err == nil {
+				if c, err = client(row); err == nil && r.cutoverGate != nil {
+					err = r.cutoverGate(callCtx, c, row)
+				}
+				if err == nil {
 					if immediate {
 						err, text = c.Action(callCtx, row.Job, "cutover"), "Cutting over now."
 					} else {

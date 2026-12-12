@@ -2721,7 +2721,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
   // Natural order by what a column holds: dates, sizes, addresses, states.
   await f.page.evaluate(()=>{const t=document.createElement('table');t.id='tsProbe';t.innerHTML='<thead><tr><th>Name</th><th>When</th><th>Size</th><th>Address</th><th>State</th><th>Last copy</th></tr></thead><tbody>'+
-   [['srv10','2026-11-30 06:15','1.5 TB','192.0.2.100','Cut over','5 min ago'],['srv9','2026-01-02 10:00','90 GB','192.0.2.9','Initial copy','2 h ago'],['SRV2','','512 MB','10.0.0.2','Failed','None yet'],['srv1','2025-12-31 23:59','2.0 GB','192.0.2.10','In sync, ready to cut over','under a minute']].map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>';
+   [['srv10','2026-11-30 06:15','1.5 TB','192.0.2.100','Cut over','5 min ago'],['srv9','2026-01-02 10:00','90 GB','192.0.2.9','Initial copy','2 h ago'],['SRV2','','512 MB','10.0.0.2','Failed','None yet'],['srv1','2025-12-31 23:59','2.0 GB','192.0.2.10','In sync','under a minute']].map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>';
    document.querySelector('.tab-panel.active').appendChild(t);});
   const probe=col=>f.page.evaluate(col=>[...document.querySelectorAll('#tsProbe tbody tr')].map(r=>r.cells[col].textContent),col);
   const head=label=>f.page.locator('#tsProbe th[data-tsort="'+label+'"] [data-tsort-button]');
@@ -2731,7 +2731,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await head('When').click();assert.deepEqual(await probe(1),['2026-11-30 06:15','2026-01-02 10:00','2025-12-31 23:59',''],'empty stays last going down');
   await head('Size').click();assert.deepEqual(await probe(2),['512 MB','2.0 GB','90 GB','1.5 TB'],'sizes by bytes');
   await head('Address').click();assert.deepEqual(await probe(3),['10.0.0.2','192.0.2.9','192.0.2.10','192.0.2.100'],'addresses by number');
-  await head('State').click();assert.deepEqual(await probe(4),['Failed','Initial copy','In sync, ready to cut over','Cut over'],'states in lifecycle order, problems first');
+  await head('State').click();assert.deepEqual(await probe(4),['Failed','Initial copy','In sync','Cut over'],'states in lifecycle order, problems first');
   await head('Last copy').click();assert.deepEqual(await probe(5),['2 h ago','5 min ago','under a minute','None yet'],'relative times by when');
   assert.equal(await f.page.locator('#tsProbe th[data-tsort="Last copy"]').getAttribute('aria-sort'),'ascending');
   await head('Last copy').click();await head('Last copy').click();
@@ -6980,7 +6980,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const base={kind:'plan',method:'Migration plan',detail:'Plan Wave 1',plan:'p1',percent:-1,lagSeconds:600,wave:1,limitMinutes:60,actions:['sync','pause','cutover','wave']};
   f.servers.rows=[Object.assign({},base,{key:'plan:p1|a',vm:'a',name:'EPIC01',state:'syncing',stateText:'Syncing',reason:'A sync is copying the changes since the last one. A whole copy exists, so it can be cut over.',percent:1,bytesPerSecond:9800000,secondsLeft:4260,lastSync:iso(now-110*60000)}),
    Object.assign({},base,{key:'plan:p1|b',vm:'b',name:'DC02',state:'syncing',stateText:'Syncing',overdue:true,reason:'A sync is copying the changes since the last one. A whole copy exists, so it can be cut over. The last sync is older than twice the plan\'s interval; this one brings it up to date.',percent:3,bytesPerSecond:20200000,secondsLeft:2460,lastSync:iso(now-132*60000),lagSeconds:7920}),
-   Object.assign({},base,{key:'plan:p1|c',vm:'c',name:'APP03',state:'insync',stateText:'In sync, ready to cut over',reason:'Seeded and kept in sync. Test it, then cut over.',lastSync:iso(now-600000)})];
+   Object.assign({},base,{key:'plan:p1|c',vm:'c',name:'APP03',state:'insync',stateText:'In sync',reason:'Seeded and kept in sync. Test it, then cut over.',lastSync:iso(now-600000)})];
   f.servers.summary={total:3,states:{syncing:2,insync:1},scheduled:0,methods:{plan:3}};
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length>=3,null,{timeout:15000});
   assert.equal(await f.page.locator('#asRows .vm-track').count(),3,'each row shows its step strip');
@@ -7026,7 +7026,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const now=Date.now(),iso=t=>new Date(t).toISOString();
   const base={kind:'plan',method:'Migration plan',plan:'p1',percent:-1,lagSeconds:600,wave:1,limitMinutes:60,actions:['sync','pause','cutover','wave']};
   f.servers.rows=[Object.assign({},base,{key:'plan:p1|a',vm:'a',name:'APP01',detail:'Plan Contoso wave',state:'failed',stateText:'Failed',reason:'The last round failed.',customer:'Contoso',customerTag:'plan:p1'}),
-   Object.assign({},base,{key:'plan:p1|b',vm:'b',name:'APP02',detail:'Plan Contoso wave',state:'insync',stateText:'In sync, ready to cut over',customer:'Contoso',customerTag:'plan:p1',lastSync:iso(now-600000)}),
+   Object.assign({},base,{key:'plan:p1|b',vm:'b',name:'APP02',detail:'Plan Contoso wave',state:'insync',stateText:'In sync',customer:'Contoso',customerTag:'plan:p1',lastSync:iso(now-600000)}),
    {key:'agent:a2',kind:'agent',method:'Agent replication',name:'FS01',detail:'fs01.example.com:44390',state:'seeding',stateText:'Initial copy',percent:20,lagSeconds:-1,wave:0,actions:[],customer:'Fabrikam',customerTag:'agent:a2'},
    {key:'vm:v9',kind:'vm',method:'Not configured',name:'WEB09',detail:'vc01.example.com',state:'notconfigured',stateText:'Not configured',percent:-1,lagSeconds:-1,wave:0,actions:[],customerTag:'server:vc01.example.com'}];
   f.servers.summary={total:4,states:{failed:1,insync:1,seeding:1,notconfigured:1},scheduled:0,methods:{plan:2,agent:1,vm:1},customers:[{name:'Contoso',total:2,worst:'failed',worstText:'Failed',worstCount:1,states:{failed:1,insync:1}},{name:'Fabrikam',total:1,worst:'seeding',worstText:'Initial copy',worstCount:1,states:{seeding:1}},{name:'',total:1,worst:'notconfigured',worstText:'Not configured',worstCount:1,states:{notconfigured:1}}]};
@@ -8749,7 +8749,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.rows=[
    row({key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'rolledback',stateText:'Rolled back',reason:'Rolled back: the old VM runs again. Preparing to migrate again.',percent:0,wave:1,rolledBack:{at:ago(300),newId:'id-7',newName:'DESK07',deleted:ago(60),step:'again',percent:0,message:'DESK07 is rolled back.'}}),
    row({key:'plan:p1|vm-8',kind:'plan',method:'Migration plan',name:'APP08',detail:'Plan Wave 1',plan:'p1',vm:'vm-8',state:'syncing',stateText:'Syncing',reason:'A sync is copying the changes since the last one.',percent:0,seeded:true,live:{phase:'snapshot',stagePercent:-1,percent:0,elapsed:12},wave:1,actions:['sync','pause','wave']}),
-   row({key:'plan:p1|vm-9',kind:'plan',method:'Migration plan',name:'DC09',detail:'Plan Wave 1',plan:'p1',vm:'vm-9',state:'insync',stateText:'In sync, ready to cut over',reason:'Seeded and kept in sync.',wave:1,actions:['sync','pause','test','cutover','wave']})];
+   row({key:'plan:p1|vm-9',kind:'plan',method:'Migration plan',name:'DC09',detail:'Plan Wave 1',plan:'p1',vm:'vm-9',state:'insync',stateText:'In sync',reason:'Seeded and kept in sync.',wave:1,actions:['sync','pause','test','cutover','wave']})];
   f.servers.summary={total:3,states:{rolledback:1,syncing:1,insync:1},scheduled:0,methods:{}};
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===3,null,{timeout:15000});
   const r7='#asRows tr[data-as-key="plan:p1|vm-7"]',r8='#asRows tr[data-as-key="plan:p1|vm-8"]';
@@ -8778,9 +8778,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const now=new Date(),iso=d=>new Date(d).toISOString(),ago=m=>iso(now.getTime()-m*60000);
   const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:''},o);
   f.servers.rows=[
-   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',detail:'Plan Wave 1',plan:'p1',vm:'vm-10',state:'insync',stateText:'In sync, ready to cut over',reason:'Seeded and kept in sync. Test it, then cut over.',lastSync:ago(20),lagSeconds:1200,limitMinutes:60,wave:1,actions:['sync','pause','test','cutover','wave']}),
+   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',detail:'Plan Wave 1',plan:'p1',vm:'vm-10',state:'insync',stateText:'In sync',reason:'Seeded and kept in sync. Test it, then cut over.',lastSync:ago(20),lagSeconds:1200,limitMinutes:60,wave:1,actions:['sync','pause','test','cutover','wave']}),
    row({key:'plan:p1|vm-11',kind:'plan',method:'Migration plan',name:'PRINT01',detail:'Plan Wave 1',plan:'p1',vm:'vm-11',state:'seeding',stateText:'Initial copy',reason:'The first full copy has not finished yet.',percent:40,bytesPerSecond:104857600,secondsLeft:600,wave:2,actions:['sync','pause','wave']}),
-   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',detail:'Job APP01 on app01.example.com:44390',agent:'a1',job:'j1',host:'app01.example.com',state:'insync',stateText:'In sync, ready to cut over',reason:'A whole copy exists and stays current.',lastSync:ago(2),lagSeconds:120,limitMinutes:15,wave:2,actions:['sync','pause','test','cutover','wave']}),
+   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',detail:'Job APP01 on app01.example.com:44390',agent:'a1',job:'j1',host:'app01.example.com',state:'insync',stateText:'In sync',reason:'A whole copy exists and stays current.',lastSync:ago(2),lagSeconds:120,limitMinutes:15,wave:2,actions:['sync','pause','test','cutover','wave']}),
    row({key:'job:a2|j2',kind:'job',method:'Agent replication',name:'SQL01',detail:'Job SQL01 on 192.0.2.20:44390',agent:'a2',job:'j2',state:'failed',stateText:'Failed',reason:'The last round failed: the receiver went away & stopped answering.',actions:['sync','pause','wave']}),
    row({key:'agent:a4',kind:'agent',method:'Agent replication',name:'WEB01',detail:'web01:44390',agent:'a4',host:'web01',state:'agent',stateText:'Agent installed, no job',reason:'The agent answers. Create a replication job to start copying.',actions:['createjob']}),
    row({key:'vm:vm-31',kind:'vm',method:'Not configured',name:'NEW01',detail:'vc01.example.com',vm:'vm-31',host:'new01.example.com',state:'notconfigured',stateText:'Not configured',reason:'Nothing moves this VM yet.',actions:['install']}),
@@ -8847,9 +8847,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('Plans: replication jobs join a plan, are grouped under its header with plan actions, and ticked rows put their actions in Tasks (rule 207)',async()=>{const f=await fixture(browser);try{
   const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:''},o);
   f.servers.rows=[
-   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',plan:'p1',vm:'vm-10',group:'p1',groupName:'Wave plan',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']}),
-   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']}),
-   row({key:'job:a2|j2',kind:'job',method:'Agent replication',name:'SQL01',agent:'a2',job:'j2',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']})];
+   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',plan:'p1',vm:'vm-10',group:'p1',groupName:'Wave plan',state:'insync',stateText:'In sync',actions:['sync','pause','test','cutover','wave']}),
+   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'insync',stateText:'In sync',actions:['sync','pause','test','cutover','wave']}),
+   row({key:'job:a2|j2',kind:'job',method:'Agent replication',name:'SQL01',agent:'a2',job:'j2',state:'insync',stateText:'In sync',actions:['sync','pause','test','cutover','wave']})];
   f.servers.summary={total:3,states:{insync:3},plans:[{id:'p1',name:'Wave plan',kind:'migration',count:1,done:0,worst:'insync'}]};
   await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-as-plan="p1"]');
   assert.equal(await f.page.locator('[data-tool="plans"]').count(),0,'one Plans entry in the tool list');
@@ -8876,15 +8876,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
  await check('Plans: agents without jobs, Move VMs rows, and one-off tasks join a plan, and Open in Plans selects each tool row',async()=>{const f=await fixture(browser);try{
   const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:''},o);
   f.servers.rows=[
-   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',plan:'p1',vm:'vm-10',group:'p1',groupName:'Wave plan',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']}),
+   row({key:'plan:p1|vm-10',kind:'plan',method:'Migration plan',name:'DC01',plan:'p1',vm:'vm-10',group:'p1',groupName:'Wave plan',state:'insync',stateText:'In sync',actions:['sync','pause','test','cutover','wave']}),
    row({key:'agent:a4',kind:'agent',method:'Agent replication',name:'APP04',agent:'a4',state:'agent',stateText:'Agent installed, no job',actions:['createjob']}),
    row({key:'move:vm-app01',kind:'move',method:'Move VMs',name:'APP01',vm:'vm-app01',state:'insync',stateText:'Copied'}),
    row({key:'task:shares',kind:'task',method:'Move file shares',name:'FS01',state:'finished',stateText:'Finished'}),
    row({key:'task:convert',kind:'task',method:'Disk conversion',name:'APP01.vmdk',state:'finished',stateText:'Finished'}),
    row({key:'task:restore',kind:'task',method:'Restore',name:'WEB01',state:'finished',stateText:'Finished'}),
    row({key:'task:sql:q1',kind:'task',method:'Move SQL databases',name:'Finance SQL',state:'failed',stateText:'Failed'}),
-   row({key:'task:dc:d1',kind:'task',method:'Move a domain controller',name:'HQ DC refresh',state:'insync',stateText:'In sync, ready to cut over'}),
-   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'insync',stateText:'In sync, ready to cut over',actions:['sync','pause','test','cutover','wave']})];
+   row({key:'task:dc:d1',kind:'task',method:'Move a domain controller',name:'HQ DC refresh',state:'insync',stateText:'In sync'}),
+   row({key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'insync',stateText:'In sync',actions:['sync','pause','test','cutover','wave']})];
   f.servers.summary={total:9,states:{insync:4,agent:1,finished:3,failed:1},plans:[{id:'p1',name:'Wave plan',kind:'migration',count:1,done:0,worst:'insync'}]};
   await goTool(f,'servers');await f.page.waitForSelector('#asRows tr[data-as-plan="p1"]');
   // Migration-plan VM alone cannot join another plan.
@@ -9385,8 +9385,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.repl.agents=[{id:'a1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'APP01',disks:[{source:'0',target:'APP01-disk0.vhdx'}],receiver:{address:'192.0.2.40:44380'},intervalMinutes:15,rpoMinutes:15,compress:true,throttle:{}},status:{state:'idle',rounds:2,recoveryPoint:'2026-12-09T09:00:00Z',disks:[{source:'0',target:'APP01-disk0.vhdx',bytes:42949672960}]},rpoSeconds:60}],alerts:[]}}];
   const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:1,actions:['sync','pause','test','cutover','delete'],detail:'Plan Wave 1',reason:'In sync and ready to cut over.'},o);
   f.servers.rows=[
-   row({key:'plan:p1|v1',kind:'plan',method:'Migration plan',name:'APP01',plan:'p1',vm:'v1',state:'insync',stateText:'In sync, ready to cut over'}),
-   row({key:'plan:p1|v2',kind:'plan',method:'Migration plan',name:'WEB01',plan:'p1',vm:'v2',state:'insync',stateText:'In sync, ready to cut over'})
+   row({key:'plan:p1|v1',kind:'plan',method:'Migration plan',name:'APP01',plan:'p1',vm:'v1',state:'insync',stateText:'In sync'}),
+   row({key:'plan:p1|v2',kind:'plan',method:'Migration plan',name:'WEB01',plan:'p1',vm:'v2',state:'insync',stateText:'In sync'})
   ];
   f.servers.summary={total:2,states:{insync:2},scheduled:0,methods:{plan:2}};
   await f.page.setViewportSize({width:1440,height:900});

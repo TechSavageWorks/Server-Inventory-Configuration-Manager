@@ -8671,7 +8671,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 <div class="rp-tiles rp-tiles-small" id="rpJobServerTiles"></div>
                 <div class="rp-card-note hidden" id="rpJobServerNote"></div>
               </div>
-              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rpcoReadyRows"></div></section>
+              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div></section>
             </div></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
@@ -8805,9 +8805,20 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
             <div class="ce-box hidden" id="rpCutEstBox" aria-live="polite"></div>
             <label class="vm-field">At (this computer's time), only to schedule<input id="rpCutoverAt" type="datetime-local"></label>
             <label class="vm-field">Type the job name to confirm<input id="rpCutoverTyped" type="text" spellcheck="false" autocomplete="off"></label>
+            <div id="rdyCutBox"></div>
             <div class="fv-why" id="rpCutWhy"></div>
             <div class="migrate-inline-status" id="rpCutStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="rpCutover" type="button">Cut over now</button><button class="secondary-button" id="rpSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="rpFinishByHand" type="button" title="Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes.">Finish cutover by hand</button><button class="secondary-button" id="rpCutCancel" type="button">Cancel</button></div>
+          </div></dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="rdyExForm" aria-labelledby="rdyExTitle">
+            <div class="shortcuts-head"><h2 id="rdyExTitle">Accept a readiness check</h2><button class="secondary-button" id="rdyExClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help" id="rdyExText"></p>
+            <label class="vm-field">Who accepts it<input id="rdyExOwner" type="text" maxlength="120" autocomplete="off"></label>
+            <label class="vm-field">Why it is safe to go ahead<textarea id="rdyExReason" rows="3" maxlength="1000"></textarea></label>
+            <label class="vm-field">Accepted for<select id="rdyExDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label>
+            <p class="vm-note">The exception ends sooner if the job's target, drives, services or network change. Required checks cannot be accepted.</p>
+            <div class="migrate-inline-status" id="rdyExStatus" role="status" aria-live="polite"></div>
+            <div class="about-actions"><button class="primary-button" id="rdyExSave" type="button">Accept the check</button><button class="secondary-button" id="rdyExCancel" type="button">Cancel</button></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rpUnForm" aria-labelledby="rpUnTitle">
             <div class="shortcuts-head"><h2 id="rpUnTitle">Uninstall agent</h2><button class="secondary-button" id="rpUnClose" type="button">Close</button></div><div class="about-body">
@@ -13955,7 +13966,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       S('Add the agent to your endpoint protection exclusions','source','Before the first round, add the replication agent\'s exclusions to the endpoint protection (EDR or antivirus) on the server being moved, as listed in EDR-EXCLUSIONS.md in the project\'s docs folder. The agent reads every disk through shadow copies and runs as a service, which some products stop without them.',null,null,{manual:true});
       S('Install the agent on the server being moved','admin','In Replicate servers, Install the agent on the servers you are copying: Windows through its administrative share, Linux over SSH. Only the source gets the agent; the new machine runs the receiver.',gdAgentCheck,'replicate');
       S('Create the replication job','admin','Choose New job on the server, type the receiver\'s address, thumbprint and pairing code and Check receiver. Replicate every disk, including the one it starts from, set the schedule, the RPO alert and the services to stop at cutover.',gdJobCheck,'replicate');
-      S('Wait for the initial copy to complete','admin','The first round copies every disk in full. Replicate servers shows its progress in the job row, then "Initial copy complete, ready to cut over" with the time, and a notice when it finishes. Changes keep replicating after that.',gdSeededCheck,'replicate');
+      S('Wait for the initial copy to complete','admin','The first round copies every disk in full. Replicate servers shows its progress in the job row, then "Initial copy complete" with the time, the cutover readiness of the job below it, and a notice when it finishes. Changes keep replicating after that.',gdSeededCheck,'replicate');
       S('Test failover',tgt==='hyperv'?'hvhost':'admin',tgt==='hyperv'?'On the Hyper-V host: Start VMs from copies. The finished disks are ticked, the VM is named NAME-TEST and sized from the source; choose Create the VM. It runs on differencing disks with no network, so the copies stay untouched. Follow the checklist that appears (Windows shows not activated while isolated: expected, do not activate it), then End test; replication catches up by itself.':'In the job\'s details, Test failover on the target platform: the receiver VM is cloned, the clone is isolated from the network and started, and deleted when the test ends.'+(tgt==='physical'?' (Not available for a physical server: test after cutover.)':''),null,tgt==='hyperv'?'failover':'replicate',{manual:true});
       S('Cut over','admin','In the job\'s details, Cut over now or schedule it (confirm when asked). The selected services stop on the source before the final copy. The source shuts down after verification if you selected automatic shutdown. Check service recovery if the copy fails.',gdCutCheck,'replicate');
       S(tgt==='hyperv'?'Start the production VM':'Start the new machine from its disk',tgt==='hyperv'?'hvhost':(tgt==='physical'?'console':'platform'),tgt==='hyperv'?'On the Hyper-V host: Start VMs from copies, Production (available once the job says Cut over). It is built with the source\'s processors, memory, firmware and network adapters, and runs from the copies themselves; in a failover cluster tick Make it highly available.':'Stop the receiver, remove the media, set the machine to start from its first disk and start it.',null,tgt==='hyperv'?'failover':null,{manual:true});
@@ -22052,13 +22063,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   // target jobs, every chosen drive must have finished a clean copy.
   function rpTime(t){return t&&!/^0001-/.test(t)?t:'';}
   function rpSeeded(j){var fs=rpFilesSummary(j);if(fs){return fs.seeded;}var st=(j&&j.status)||{},base=!!(rpTime(st.initialCopyAt)||(st.rounds&&rpTime(st.recoveryPoint)));var ds=rpHybridDriveSummary(j);return base&&(!ds||ds.seeded);}
-  function rpSeededLine(j){var fs=rpFilesSummary(j);if(fs){return 'Initial copy of '+vmPlural(fs.count,'drive')+' complete'+(fs.oldestPass?' '+rpWhen(fs.oldestPass):'')+((j.status&&j.status.state==='cut-over')?'.':', ready to cut over.');}var st=j.status||{},at=rpTime(st.initialCopyAt);return 'Initial copy complete'+(at?' '+rpWhen(at):'')+(st.state==='cut-over'?'.':', ready to cut over.');}
+  function rpSeededLine(j){var fs=rpFilesSummary(j);if(fs){return 'Initial copy of '+vmPlural(fs.count,'drive')+' complete'+(fs.oldestPass?' '+rpWhen(fs.oldestPass):'')+'.';}var st=j.status||{},at=rpTime(st.initialCopyAt);return 'Initial copy complete'+(at?' '+rpWhen(at):'')+'.';}
   var rpSeenSeeded=null;
   function rpNoticeSeeded(){
     var first=rpSeenSeeded===null,seen=rpSeenSeeded||{},done=[];
     vmArr(rpState&&rpState.agents).forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){var key=a.id+'|'+j.spec.id,now=rpSeeded(j);if(!first&&now&&seen[key]===false&&j.status.state!=='cut-over'){done.push(j.spec.name+' on '+(a.name||a.address));}seen[key]=now;});});
     rpSeenSeeded=seen;
-    if(done.length){notice('Initial copy complete: '+done.join(', ')+'. '+(done.length===1?'It is':'They are')+' ready for a test failover or cutover, and changes keep replicating.');}
+    if(done.length){notice('Initial copy complete: '+done.join(', ')+'. Changes keep replicating. Open '+(done.length===1?'the job':'each job')+' to see its cutover readiness before a test failover or cutover.');}
   }
   function rpFileHold(j,ds){
     var plan=ds&&ds.plan,state=j&&j.status&&j.status.state;
@@ -25081,6 +25092,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     else if(j&&busy){reasons.push('Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.');}
     else if(j&&paused){reasons.push('Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.');}
     if(j&&!done&&!busy&&!canCut){reasons.push(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.');}
+    var rdy=j?rdyFor(rpDetail.agent,spec.id):null;
+    if(j&&!done&&!busy&&canCut&&rdy&&rdy.decision==='blocked'){canCut=false;reasons.push('Cutover is off: '+rdyBlockText(rdy));}
 
     byId('rpButtonsReason').textContent=reasons.join(' ');byId('rpButtonsReason').classList.toggle('hidden',!reasons.length);
     byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpPause').classList.toggle('hidden',!j||done||busy);
@@ -25089,8 +25102,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lvCv.done||lvCv.running))),cutDone=done&&!resume;
     byId('rpCutover').disabled=rpBusy||!j||cutDone||busy||!canCut||!typed;byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
-    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.'):'')));
-    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
+    if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
     byId('rpcoTask').disabled=rpBusy||!j||busy;byId('rpcoTask').classList.toggle('hidden',!j);
     if(j){rpcoRefreshJob(j,cutDone&&!(lvMine&&lvCv.running));}
@@ -25209,12 +25222,68 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       });
     });
   }
+  // Shared cutover readiness (readiness.go, AGENTS rule 260): copy health
+  // is kept apart from the decision, and the console evaluates the same
+  // checks for Cut over, Schedule cutover and bulk cutover.
+  var RDY_STATUS={pass:['ok','Pass'],warn:['warn','Review'],fail:['block','Fail'],unknown:['unknown','Unknown'],stale:['warn','Stale'],na:['ok','Not needed'],exception:['warn','Accepted'],pending:['unknown','At cutover']};
+  var RDY_DECISION={ready:'Ready to cut over',review:'Ready after review',blocked:'Cutover blocked',done:'Cut over'};
+  var rdyEx=null;
+  function rdyFor(agent,id){var m=rpState&&rpState.readiness;return m?(m[agent+'/'+id]||null):null;}
+  function rdyBlockText(res){var n=vmArr(res&&res.checks).filter(function(c){return c.required&&(c.status==='fail'||c.status==='unknown'||c.status==='stale');}).map(function(c){return c.title.toLowerCase();});return n.length?'these required checks have not passed: '+n.join(', ')+'.':'its readiness is blocked.';}
+  function rdyDraw(box,res,opts){
+    if(!box){return;}opts=opts||{};
+    var sig=JSON.stringify([res,opts]);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);box.textContent='';
+    if(!res){if(!opts.cut){box.appendChild(el('p','vm-note','Readiness shows here once the source agent answers.'));}return;}
+    var head=el('div','nw-checks-head');head.appendChild(el('span','nw-checks-count',(RDY_DECISION[res.decision]||res.decision)+(res.copy&&res.copy.text?'. Copy: '+res.copy.text:'')));box.appendChild(head);
+    if(res.summary){box.appendChild(el('p','vm-note',res.summary));}
+    var ul=el('ul','nw-checks'+(opts.issuesOnly?' issues-only':''));
+    vmArr(res.checks).forEach(function(c){
+      var s=RDY_STATUS[c.status]||['unknown',c.status],li=el('li','nw-check '+s[0]);
+      li.appendChild(el('strong','',s[1]));
+      li.appendChild(el('span','nw-check-text',c.title+(c.required?'':' (advisory)')+': '+(c.detail||'')));
+      var more=[];if(c.source){more.push('From '+c.source);}if(rpTime(c.observedAt)){more.push('seen '+rpWhen(c.observedAt));}if(rpTime(c.expiresAt)){more.push('good until '+rpWhen(c.expiresAt));}
+      if(c.exception){more.push('accepted by '+c.exception.owner+' until '+rpWhen(c.exception.expires)+': '+c.exception.reason);}
+      if(c.fix&&c.status!=='pass'&&c.status!=='na'){more.push('To fix: '+c.fix);}
+      if(more.length){li.appendChild(el('span','nw-check-more vm-note',more.join('; ')));}
+      if(opts.actions&&!c.required&&c.status!=='pending'){
+        if(c.exception){var w=el('button','secondary-button','Withdraw');w.type='button';w.setAttribute('data-rdy-unexcept',c.id);li.appendChild(w);}
+        else if(c.status==='warn'||c.status==='unknown'||c.status==='stale'){var b=el('button','secondary-button','Accept for now…');b.type='button';b.setAttribute('data-rdy-except',c.id);li.appendChild(b);}
+      }
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    if(res.approval&&res.approval.at&&!opts.cut){box.appendChild(el('p','vm-note','Last confirmed '+rpWhen(res.approval.at)+(res.approval.current?' on these settings.':' on settings that have since changed.')));}
+  }
+  function rdyPost(body,done){
+    request('POST','/api/repl/readiness',body,function(err,data){
+      if(!err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}
+      done(err);
+    });
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('[data-rdy-except],[data-rdy-unexcept]');if(!b||!rpDetail){return;}
+    var id=b.getAttribute('data-rdy-except')||b.getAttribute('data-rdy-unexcept'),res=rdyFor(rpDetail.agent,rpDetail.id),c=vmArr(res&&res.checks).filter(function(x){return x.id===id;})[0];if(!c){return;}
+    if(b.hasAttribute('data-rdy-unexcept')){cfmAsk({title:'Withdraw the exception',text:['The '+c.title.toLowerCase()+' check needs review again before cutover.'],button:'Withdraw'},function(){rdyPost({agent:rpDetail.agent,id:rpDetail.id,action:'unexcept',check:id},function(err){if(err){vmSetStatus('rpDetailsStatus',err,true);}});});return;}
+    rdyEx={agent:rpDetail.agent,id:rpDetail.id,check:id};
+    byId('rdyExTitle').textContent='Accept "'+c.title+'"';byId('rdyExText').textContent=c.detail||'';byId('rdyExReason').value='';byId('rdyExDays').value='1';vmSetStatus('rdyExStatus','',false);
+    actShow(byId('rdyExForm'),true);
+  });
+  function rdyExHide(){rdyEx=null;actShow(byId('rdyExForm'),false);}
+  byId('rdyExClose').addEventListener('click',rdyExHide);byId('rdyExCancel').addEventListener('click',rdyExHide);
+  byId('rdyExSave').addEventListener('click',function(){
+    var x=rdyEx;if(!x){return;}var owner=trimText(byId('rdyExOwner').value),reason=trimText(byId('rdyExReason').value);
+    if(!owner){vmSetStatus('rdyExStatus','Enter who accepts the check.',true);return;}
+    if(reason.length<8){vmSetStatus('rdyExStatus','Say why it is safe to go ahead (at least 8 characters).',true);return;}
+    byId('rdyExSave').disabled=true;vmSetStatus('rdyExStatus','Saving.',false);
+    rdyPost({agent:x.agent,id:x.id,action:'except',check:x.check,owner:owner,reason:reason,days:Number(byId('rdyExDays').value)||1},function(err){byId('rdyExSave').disabled=false;if(err){vmSetStatus('rdyExStatus',err,true);return;}rdyExHide();});
+  });
   function rpJobAction(action,extra){
     if(!rpDetail){return;}
     if(action==='log'){openRpLogDrawer();return;}
     var body={agent:rpDetail.agent,id:rpDetail.id,action:action};Object.keys(extra||{}).forEach(function(k){body[k]=extra[k];});
     if(action==='cutover'&&!body.target){var jCut=rpJob(rpDetail.agent,rpDetail.id),tCut=jCut?rpTargetForJob(rpDetail.agent,jCut):null;if(tCut){body.target=tCut.id;}}
     var inCut=action==='cutover'||action==='schedule'||action==='finish-by-hand';
+    if(action==='cutover'||action==='schedule'){var rv=rdyFor(rpDetail.agent,rpDetail.id);if(rv&&rv.revision){body.reviewed=rv.revision;}}
     rpPost('/api/repl/job',body,'rpDetailsStatus',function(err,data){
       if(inCut){vmSetStatus('rpCutStatus',err?byId('rpDetailsStatus').textContent:'',!!err);}
       if(err){return;}
@@ -27617,6 +27686,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var c={agent:rpDetail.agent,id:rpDetail.id},k=rpcoKey(c),old=rpcoCutState[k];
     rpcoCutState[k]=done;
     byId('rpcoTask').textContent=done?'Post-cutover checklist…':'Cutover settings…';
+    rdyDraw(byId('rdyBox'),rdyFor(c.agent,c.id),{actions:!done});
     rpcoSummary(byId('rpcoReadyRows'),c,j,jdCache[k],done);
     if(!done){delete rpcoPending[k];}
     if(done&&old===false){rpcoPending[k]=true;}
@@ -29148,7 +29218,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       items.push({name:c.testing+' in test',meta:'Test failover VM running',pct:null,tone:'verify',filter:'testing',run:function(){openPlansFilter('testing');}});
     }
     if(c.insync){
-      items.push({name:c.insync+' in sync, ready to cut over',meta:'Copies are current',pct:null,tone:'verify',filter:'insync',run:function(){openPlansFilter('insync');}});
+      items.push({name:c.insync+' in sync',meta:'Copies are current',pct:null,tone:'verify',filter:'insync',run:function(){openPlansFilter('insync');}});
     }
     if(c.next){
       items.push({name:'Next cutover '+mpTime(c.next.at),meta:c.next.name,pct:null,tone:'run',filter:'scheduled',run:function(){openPlansFilter('scheduled');}});
