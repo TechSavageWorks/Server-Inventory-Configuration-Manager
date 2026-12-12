@@ -75,11 +75,13 @@ func (s *alNetSender) sendCloudMail(ctx context.Context, c alChannel, token stri
 		endpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 		payload = map[string]string{"raw": base64.RawURLEncoding.EncodeToString(alMailMessage(c, events, s.Computer, time.Now()))}
 	} else {
-		recipients := make([]map[string]any, 0, len(c.To))
-		for _, addr := range c.To {
-			recipients = append(recipients, map[string]any{"emailAddress": map[string]string{"address": addr}})
-		}
-		payload = map[string]any{"message": map[string]any{"subject": alSubject(events), "body": map[string]string{"contentType": "Text", "content": alText(events, s.Computer)}, "toRecipients": recipients}}
+		// Graph supplies the signed-in mailbox identity and converts the HTML body for transport.
+		v := alEmailContent(events, s.Computer)
+		payload = map[string]any{"message": map[string]any{
+			"subject":      v.Subject,
+			"body":         map[string]string{"contentType": "HTML", "content": v.html()},
+			"toRecipients": []any{map[string]any{"emailAddress": map[string]string{"address": c.To[0]}}},
+		}}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

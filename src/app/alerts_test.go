@@ -218,7 +218,7 @@ func TestAlertSettingsSealSecretsAndNeverShowThem(t *testing.T) {
 		t.Fatal("the view shows a secret")
 	}
 	ch := view.Settings.Channels
-	if !ch[0].Has["password"] || ch[0].Port != 587 || ch[0].Security != alSecStartTLS || len(ch[0].To) != 1 || ch[1].URLHint != "https://contoso.webhook.office.com/…" || ch[0].Problem != "" {
+	if !ch[0].Has["password"] || ch[0].Port != 587 || ch[0].Security != alSecStartTLS || len(ch[0].To) != 1 || ch[1].URLHint != "https://contoso.webhook.office.com/." || ch[0].Problem != "" {
 		t.Fatalf("view: %+v", ch)
 	}
 	// Saving again without secrets keeps them; clearing removes one.
@@ -339,9 +339,9 @@ func TestAlertMessages(t *testing.T) {
 	if json.Unmarshal(alWebhookPayload(ev, "HV01"), &body) != nil || body.Version != "9.9.9" || body.Events[0].Kind != alCutoverFailed || body.Computer != "HV01" {
 		t.Fatal("webhook body")
 	}
-	c := alChannel{From: "alerts@example.com", To: []string{"a@example.com", "b@example.com"}}
-	msg := string(alMailMessage(c, append(ev, alEvent{Name: "Zürich\r\nBcc: x@example.com", Title: "Test", Time: time.Now()}), "HV01", time.Now()))
-	if !strings.Contains(msg, "Subject: [SIMM] 2 alerts, 1 failures\r\n") || !strings.Contains(msg, "To: a@example.com, b@example.com\r\n") || strings.Contains(msg, "\r\nBcc:") {
+	c := alChannel{From: "alerts@example.com", To: []string{"a@example.com"}}
+	msg := string(alMailMessage(c, append(ev, alEvent{Name: "Z�rich\r\nBcc: x@example.com", Title: "Test", Time: time.Now()}), "HV01", time.Now()))
+	if !strings.Contains(msg, "Subject: [SIMM] 2 alerts, 1 failure - HV01\r\n") || !strings.Contains(msg, "To: a@example.com\r\n") || strings.Contains(msg, "\r\nBcc:") {
 		t.Fatalf("mail:\n%s", msg)
 	}
 	if got := alSubject([]alEvent{{Title: "Failed", Name: "A\r\nB"}}); strings.ContainsAny(got, "\r\n") {

@@ -340,7 +340,7 @@ func alURLHint(raw string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host + "/…"
+	return u.Scheme + "://" + u.Host + "/."
 }
 
 // alCheckWebhookURL refuses anything but an absolute http(s) URL; Teams and
@@ -814,7 +814,11 @@ func alSubject(events []alEvent) string {
 	}
 	s := fmt.Sprintf("[SIMM] %d alerts", len(events))
 	if errs > 0 {
-		s += fmt.Sprintf(", %d failures", errs)
+		if errs == 1 {
+			s += ", 1 failure"
+		} else {
+			s += fmt.Sprintf(", %d failures", errs)
+		}
 	}
 	return s
 }
@@ -929,7 +933,7 @@ func alSlackPayload(events []alEvent, computer string) []byte {
 		}
 		text := b.String()
 		if len(text) > 2900 {
-			text = text[:2900] + "…"
+			text = text[:2900] + "."
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}})
 	}
@@ -971,6 +975,7 @@ type alHistory struct {
 }
 
 type alDelivery struct {
+	Pending []string  `json:"pending,omitempty"`
 	Channel string    `json:"channel"`
 	Events  []alEvent `json:"events"`
 	Attempt int       `json:"attempt"`
@@ -1468,6 +1473,26 @@ func (m *alManager) deliver(d alDelivery) {
 		m.mu.Unlock()
 		return
 	}
+	if len(d.Pending) > 0 {
+		if c.Kind != alKindSMTP {
+			m.mu.Unlock()
+			return
+		}
+		var remaining []string
+		for _, addr := range c.To {
+			for _, failed := range d.Pending {
+				if strings.EqualFold(addr, failed) {
+					remaining = append(remaining, addr)
+					break
+				}
+			}
+		}
+		if len(remaining) == 0 {
+			m.mu.Unlock()
+			return
+		}
+		c.To = remaining
+	}
 	sec := m.secretsLocked(c)
 	m.mu.Unlock()
 	kinds := []string{}
@@ -1481,7 +1506,7 @@ func (m *alManager) deliver(d alDelivery) {
 	} else {
 		var updated alSecrets
 		updated, err = m.sender.Send(c, sec, d.Events)
-		if err == nil && updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
+		if updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
 			_ = m.SetOAuth(c, updated.RefreshToken, c.OAuthUser)
 		}
 	}
@@ -1493,6 +1518,9 @@ func (m *alManager) deliver(d alDelivery) {
 		m.logf("Alerts: sent %q to %s.", h.Subject, c.Name)
 	} else {
 		h.Error = alCleanText(err.Error(), 400)
+		if failed, ok := err.(*alMailFailure); ok {
+			d.Pending = failed.pending
+		}
 		if d.Attempt < len(alRetryDelays) {
 			h.Result = "retrying"
 			d.NextAt = h.Time.Add(alRetryDelays[d.Attempt])
@@ -1523,7 +1551,7 @@ func (m *alManager) SendTest(channelID string) error {
 	}
 	ev := alEvent{ID: alNewID(), Kind: alTestSend, Title: "Test message", Severity: "info", Name: "Alert channel " + c.Name, Reason: "This is a test. Real alerts follow the rules you set.", Time: now}
 	updated, err := m.sender.Send(c, sec, []alEvent{ev})
-	if err == nil && updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
+	if updated.RefreshToken != "" && updated.RefreshToken != sec.RefreshToken {
 		_ = m.SetOAuth(c, updated.RefreshToken, c.OAuthUser)
 	}
 	m.mu.Lock()
