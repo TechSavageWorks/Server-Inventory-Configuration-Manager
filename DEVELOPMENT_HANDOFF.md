@@ -13,6 +13,13 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Continuous replication checkpoint 14 (2026-12-12, development only)
+
+- Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Synthetic pacing and backlog measurement d0f56215c4d8226d190c781d906956985d666bba](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0f56215c4d8226d190c781d906956985d666bba) follows 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. The PR records the exact handoff head and CI results.
+- DrainPaced limits logical payload bytes per second, charges retries, supports cancellation and rechecks the Pause generation before sending. Statistics separate attempted and confirmed payloads and count outstanding source cursors before and after delivery.
+- Go 1.20.14 on Linux amd64 passed 72 package tests at 90.0% statement coverage, three paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. See [the replication handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md).
+- The local timer and byte counts exclude TLS and physical I/O overhead. No two-host throughput, production RPO or sustained load target is established. Keep the two-guest lab gate open. Exercise an independent writer boundary and read-only application invariant on synthetic data, without enabling promotion or production cutover. Production jobs, services, Pause, pairing and release files remain unchanged.
+
 ## Continuous replication checkpoint 13 (2026-12-12, development only)
 
 - Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Paired process transport, lab validation pending 52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) follows 3f9f331822ae52351cf9be472579130286d80dab. The PR records the exact handoff head and CI results.

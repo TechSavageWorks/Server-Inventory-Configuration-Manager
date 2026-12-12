@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 13
+## Resume checkpoint 14
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -21,6 +21,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [501ec6a2a3806178be0a215efeb3c7f95f861728](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/501ec6a2a3806178be0a215efeb3c7f95f861728) | Checkpoint 11. Two-slot synthetic history rollover. Parent 11283de989a422310b082952266ef994e5eba75f. |
 | [9b6ca01bd04a0bc5439d28af5f6ce5ab76124799](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9b6ca01bd04a0bc5439d28af5f6ce5ab76124799) | Checkpoint 12. Windows cooperative file observation. Parent 4c5ff3518734b50848f387e167bcda73fa7ca9d4. |
 | [52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) | Checkpoint 13. Paired process transport, lab validation pending. Parent 3f9f331822ae52351cf9be472579130286d80dab. |
+| [d0f56215c4d8226d190c781d906956985d666bba](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0f56215c4d8226d190c781d906956985d666bba) | Checkpoint 14. Synthetic pacing and backlog measurement. Parent 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -258,9 +259,23 @@ Go 1.20.14 on Linux amd64 passed 70 package tests at 90.2% statement coverage, t
 
 The two processes shared a Linux machine. Two disposable Windows guests have not been connected. The user identified SERVER2025 and Desktop as possible Hyper-V hosts. This cloud workspace has no Hyper-V management channel. Never repurpose production build guests or change existing runners for the test.
 
+### Checkpoint 14 verification
+
+DrainPaced limits logical payload bytes per second, charges retries, supports cancellation and rechecks the Pause generation before sending. Statistics separate attempted and confirmed payloads and count outstanding source cursors before and after delivery.
+
+TestPacedBacklogRecovery admitted 128 overlapping 4 KiB changes into temporary storage, closed the source, reopened with an eight-frame delivery queue and applied them at a logical ceiling of 2 MiB/s. The 524,800 payload bytes include four bytes of offset per change. Backlog fell from 128 to zero and the target bytes and chain matched. The full Linux race run logged 528.413 ms elapsed including 301.709 ms waiting. A separate focused run measured 445.849 ms including 287.071 ms waiting. These are individual observations on temporary local files. They are not a bandwidth or latency guarantee.
+
+The deterministic tests verify upward rounding at three bytes per second and the maximum integer rate, interrupted waits, a Pause and Resume during a wait, lost receipts, accounting and rejection of zero rate. Use the checkpoint 9 commands with cp14 outputs and the checkpoint 6 platform checks. To collect just the local timing run the following command.
+
+    go test -buildvcs=false -race -count=1 -v -run '^TestPaced' ./internal/continuousrepl
+
+Go 1.20.14 on Linux amd64 passed 72 package tests at 90.0% statement coverage, three paired tests and four Pause and rollback regressions under the race detector with no skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+The local timer and byte counts exclude TLS and physical I/O overhead. No two-host throughput, production RPO or sustained load target is established.
+
 ## Limits and next work
 
-1. Keep the two-guest qualification open. In parallel, measure synthetic backlog and add cancellable payload pacing without changing production jobs.
+1. Keep the two-guest lab gate open. Exercise an independent writer boundary and read-only application invariant on synthetic data, without enabling promotion or production cutover.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
