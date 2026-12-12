@@ -1,0 +1,361 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"time"
+)
+
+// The live target cutover (AGENTS.md rules 195 and 197): one Cut over of the
+// replication job runs every step on this computer, in order: the job's
+// verified final round, the data drives' last copy, the old server's
+// shutdown, the switch of this computer to the copy and, when asked, the
+// restart. livecut.go holds the order; this file does each step.
+
+const (
+	lcCutoverWait = 6 * time.Hour
+	lcPrepareWait = 2 * time.Hour
+	lcPoll        = 5 * time.Second
+)
+
+type lcWindowsOps struct {
+	a      *application
+	client replAgentAPI
+	agent  string
+	job    string
+	plan   *vsPlan
+	// Only this attempt may request service recovery. Never reactivate a
+	// previously cut-over source when resuming later takeover steps.
+	sourceCutover time.Time
+	liveAttempt   string
+}
+
+// DNS changes the job's DNS records at the cutover (rule 223).
+func (o *lcWindowsOps) DNS() (string, string) {
+	return o.a.jdAtCutover(o.agent, o.job, "")
+}
+
+// RecordLiveCutHistory writes the live cutover or failover phase record to the
+// console's migration history store (including synchronously before Restart).
+func (o *lcWindowsOps) RecordLiveCutHistory(ev lcHistoryEvent) {
+	if o == nil || o.a == nil {
+		return
+	}
+	if ev.Source == "" && o.plan != nil {
+		ev.Source = o.plan.Source
+	}
+	if ev.Target == "" {
+		ev.Target = o.a.computerName
+	}
+	mhRecordLiveCut(mhStoreForDir(o.a.update.appDataRoot), ev)
+}
+
+func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
+	jobs, err := o.client.Jobs(ctx)
+	if err != nil {
+		return replJobView{}, err
+	}
+	for _, j := range jobs.Jobs {
+		if j.Spec.ID == o.job {
+			return j, nil
+		}
+	}
+	return replJobView{}, errors.New("the replication job no longer exists on the old server")
+}
+
+func (o *lcWindowsOps) JobCutDone() (bool, error) {
+	if err := o.verifyFiles(false); err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	j, err := o.status(ctx)
+	if err != nil {
+		return false, err
+	}
+	return j.Status.State == replStateCutDone, nil
+}
+
+func (o *lcWindowsOps) checkNICBinding() error {
+	if o.plan == nil {
+		return nil // A disk-only failover has no live drive plan.
+	}
+	current := o.a.vsPlanCopy()
+	if len(o.plan.Network) == 0 && (current == nil || len(current.Network) == 0) {
+		return nil
+	}
+	if current == nil || current.Job != o.job || current.Agent != o.agent ||
+		current.Source != o.plan.Source || !reflect.DeepEqual(current.Network, o.plan.Network) {
+		return errors.New("the adapter plan changed. Review this job before cutover")
+	}
+	return nil
+}
+
+func (o *lcWindowsOps) Cutover() error {
+	// Re-read both endpoints before asking the source to stop any services.
+	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
+	if o.plan != nil && len(o.plan.Network) != 0 {
+		from, to, err := liveNICRead(context.Background(), o.client, o.plan.Source)
+		if err != nil {
+			return err
+		}
+		if err := liveNICCheck(o.plan.Network, from, to); err != nil {
+			return err
+		}
+	}
+	// A last copy made before this cutover (a rehearsal while the old
+	// server's applications still ran) is not the last copy: the drives are
+	// copied again once the old server's final round has finished.
+	for _, letter := range o.letters() {
+		o.a.vsSetPair(letter, func(q *vsPair) { q.FinalOK = false })
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	j, err := o.status(ctx)
+	if err == nil && j.Spec.ShutdownAfterCutover {
+		// This cutover shuts the old server down itself, after the data
+		// drives' last copy; the agent must not do it before.
+		spec := j.Spec
+		spec.ShutdownAfterCutover = false
+		_, err = o.client.SaveJob(ctx, spec)
+	}
+	startedHere := err == nil && j.Status.State != replStateCutover
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	if startedHere {
+		if client, ok := o.client.(replLiveServiceClient); ok && len(j.Spec.StopServices) > 0 {
+			o.liveAttempt, err = client.beginLiveCutover(ctx, o.job)
+		} else {
+			err = o.client.Action(ctx, o.job, "cutover")
+		}
+	}
+	cancel()
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(lcCutoverWait)
+	for time.Now().Before(deadline) {
+		time.Sleep(lcPoll)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		j, err := o.status(ctx)
+		cancel()
+		if err != nil {
+			continue // the agent is busy with its final round
+		}
+		switch j.Status.State {
+		case replStateCutDone:
+			if startedHere && len(j.Spec.StopServices) > 0 {
+				o.sourceCutover = j.Status.CutoverAt
+			}
+			return nil
+		case replStateCutover:
+			continue
+		default:
+			msg := j.Status.LastError
+			if msg == "" {
+				msg = j.Status.Message
+			}
+			return errors.New("the old server's cutover stopped. Check the source services. " + msg)
+		}
+	}
+	return errors.New("the old server's final round did not finish within 6 hours")
+}
+
+func (o *lcWindowsOps) letters() []string {
+	var out []string
+	for _, p := range o.plan.Pairs {
+		if p.Dest != "" {
+			out = append(out, p.Letter)
+		}
+	}
+	return out
+}
+
+func (o *lcWindowsOps) DrivesDone() bool {
+	if vsFilesSystem(o.plan) {
+		return false
+	}
+	plan := o.a.vsPlanCopy()
+	return plan == nil || vsReadyForPrepare(plan) == ""
+}
+
+// FinalPass is the last step before the source may be shut down. A failed
+// file copy/verification must not strand the services stopped by this run.
+// Never request automatic rollback once shutdown or target preparation starts.
+func (o *lcWindowsOps) FinalPass() error {
+	if err := o.copyFinalDrives(); err != nil {
+		return o.recoverFinalPass(err)
+	}
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	return nil
+}
+
+func (o *lcWindowsOps) recoverFinalPass(copyErr error) error {
+	if o.sourceCutover.IsZero() {
+		return copyErr
+	}
+	at, attempt := o.sourceCutover, o.liveAttempt
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	client, ok := o.client.(replLiveServiceClient)
+	if !ok || attempt == "" {
+		return fmt.Errorf("%w. Could not confirm support for automatic recovery. Check source services manually before retrying", copyErr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := client.recoverLiveCutover(ctx, o.job, attempt, at); err != nil {
+		return fmt.Errorf("%w. Could not confirm source service recovery: %v. Check the source before retrying", copyErr, err)
+	}
+	return fmt.Errorf("%w. The source job is paused. Service recovery requested. Verify the source services and resume replication before retrying", copyErr)
+}
+
+func (o *lcWindowsOps) copyFinalDrives() error {
+	for attempt := 0; attempt < 120; attempt++ {
+		o.a.volsync.mu.Lock()
+		busy := o.a.volsync.running
+		o.a.volsync.mu.Unlock()
+		if !busy {
+			o.a.vsRunPassesWithTrigger(o.letters(), true, "cutover")
+			if why := vsReadyForPrepare(o.a.vsPlanCopy()); why == "" {
+				return o.verifyFiles(true)
+			} else if !strings.Contains(why, "being copied now") {
+				o.a.volsync.mu.Lock()
+				err := o.a.volsync.lastErr
+				o.a.volsync.mu.Unlock()
+				if err != "" {
+					return errors.New(err)
+				}
+				return errors.New(vsDriveNames(o.plan) + " did not finish their last copy. See each drive's failed files")
+			}
+		}
+		// A scheduled pass is running; wait for it, then copy once more.
+		time.Sleep(30 * time.Second)
+	}
+	return errors.New("another copy of the drives kept running for an hour")
+}
+
+func (o *lcWindowsOps) Shutdown() error {
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return o.client.Action(ctx, o.job, "shutdown")
+}
+
+func (o *lcWindowsOps) Prepared() bool {
+	if vsFilesSystem(o.plan) {
+		return sfReady(o.a.sfLoadRecord())
+	}
+	rec := o.a.bhLoadRecord()
+	return rec != nil && !rec.Removed
+}
+
+func (o *lcWindowsOps) Prepare() error {
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	if err := o.checkNICBinding(); err != nil {
+		return err
+	}
+	if vsFilesSystem(o.plan) {
+		return o.a.sfPrepare(o.job)
+	}
+	_, copies, _, err := o.a.bhCopies()
+	if err != nil {
+		return err
+	}
+	name, m := bhJobCopy(copies, o.job)
+	if m != nil {
+		return errors.New(m.Text())
+	}
+	if status, m := o.a.bhStartPrepare(name); m != nil {
+		_ = status
+		return errors.New(m.Text())
+	}
+	deadline := time.Now().Add(lcPrepareWait)
+	for time.Now().Before(deadline) {
+		time.Sleep(2 * time.Second)
+		o.a.boothere.mu.Lock()
+		running, lastErr := o.a.boothere.running, o.a.boothere.lastErr
+		o.a.boothere.mu.Unlock()
+		if running == "" {
+			if lastErr != "" {
+				return errors.New(lastErr)
+			}
+			if !o.Prepared() {
+				return errors.New("the copy was checked but no boot entry was made")
+			}
+			return nil
+		}
+	}
+	return errors.New("preparing the copy did not finish within 2 hours")
+}
+
+func (o *lcWindowsOps) Restart() error {
+	if vsFilesSystem(o.plan) {
+		if m := o.a.sfRestart(); m != nil {
+			return errors.New(m.Text())
+		}
+		return nil
+	}
+	if m := o.a.bhRestart(); m != nil {
+		return errors.New(m.Text())
+	}
+	return nil
+}
+
+func lcExt(name string) string {
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		return name[i:]
+	}
+	return ""
+}
+
+// lcBoundPlan is the data drives' plan when it belongs to this job.
+func (a *application) lcBoundPlan(agent, job string) *vsPlan {
+	plan := a.vsPlanCopy()
+	if plan == nil || job == "" || plan.Job != job {
+		return nil
+	}
+	if plan.Agent != agent && agent != "" {
+		// The agent's record changed (updated or paired again): the drives
+		// belong to the job, so they follow it to the record that reports it.
+		a.volsync.mu.Lock()
+		if p := a.vsLoadLocked(); p != nil && p.Job == job {
+			p.Agent = agent
+			a.vsSaveLocked()
+		}
+		a.volsync.mu.Unlock()
+		plan.Agent = agent
+	}
+	return plan
+}
+
+// startLiveCutover runs the whole cutover in the background. It is a
+// critical operation: closing and update install wait for it.
+func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan) error {
+	if !isAdministrator() {
+		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
+	}
+	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
+		copied := *plan
+		copied.DNS = true
+		plan = &copied
+	}
+	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
+		return err
+	}
+	if !a.beginCriticalOperation() {
+		a.livecut.mu.Lock()
+		a.livecut.view.Running, a.livecut.view.Error = false, "An update is being installed."
+		a.livecut.mu.Unlock()
+		return errors.New("an update is being installed; try again after it finishes")
+	}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
+	go func() {
+		defer a.endCriticalOperation()
+		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)
+	}()
+	return nil
+}

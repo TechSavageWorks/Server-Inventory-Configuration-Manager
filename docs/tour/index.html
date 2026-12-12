@@ -1,0 +1,290 @@
+<meta charset="utf-8">
+<title>SIMM Feature Tour</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+/* Layout: sticky presenter bar, chapter rail on the left, one chapter on stage (screenshot with numbered callouts, then talking points). */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --sunk:#e8ecf2; --line:#d5dbe4; --fg:#16202e; --muted:#566275;
+  --accent:#1f5fbf; --accent-soft:#e3ecfa; --accent-fg:#ffffff;
+  --ok:#1d7a4a; --ok-soft:#e1f3e9; --warn:#9a5b00; --warn-soft:#fbefd9; --bad:#b3261e; --bad-soft:#fbe4e2;
+  --pin:#e0592a; --shadow:0 1px 2px rgba(20,30,50,.06),0 8px 24px rgba(20,30,50,.07);
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f141c; --panel:#161d28; --sunk:#1d2532; --line:#2b3545; --fg:#e6ebf2; --muted:#9aa6b8;
+  --accent:#6ea2f0; --accent-soft:#1c2a42; --accent-fg:#0b1220;
+  --ok:#5cc58c; --ok-soft:#15291f; --warn:#e3a94a; --warn-soft:#2c2213; --bad:#f08a80; --bad-soft:#321a19;
+  --pin:#f07a4a; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f141c; --panel:#161d28; --sunk:#1d2532; --line:#2b3545; --fg:#e6ebf2; --muted:#9aa6b8;
+  --accent:#6ea2f0; --accent-soft:#1c2a42; --accent-fg:#0b1220;
+  --ok:#5cc58c; --ok-soft:#15291f; --warn:#e3a94a; --warn-soft:#2c2213; --bad:#f08a80; --bad-soft:#321a19;
+  --pin:#f07a4a; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--panel)}
+a{color:var(--accent)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--panel);border-bottom:1px solid var(--line);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 260px}
+.logo{width:30px;height:30px;border-radius:7px;background:var(--accent);display:grid;place-items:center;flex:none}
+.logo svg{width:18px;height:18px}
+.brand b{font-family:var(--f-display);font-size:17px;letter-spacing:.01em;display:block;line-height:1.15}
+.brand span{font-size:12.5px;color:var(--muted)}
+.prog{flex:1 1 220px;display:flex;align-items:center;gap:10px;min-width:0}
+.prog .track{flex:1;height:6px;background:var(--sunk);border-radius:3px;overflow:hidden}
+.prog .fill{height:100%;background:var(--accent);width:0;transition:width .25s}
+.prog .count{font-family:var(--f-mono);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.nav{display:flex;gap:6px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:14px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:default}
+.wrap{display:grid;grid-template-columns:270px minmax(0,1fr);gap:0;min-height:calc(100vh - 60px)}
+.rail{border-right:1px solid var(--line);background:var(--panel);padding:16px 10px 40px max(10px,env(safe-area-inset-left,0px));position:sticky;top:61px;align-self:start;max-height:calc(100vh - 61px);overflow:auto}
+.rail h4{font-family:var(--f-display);font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:16px 8px 6px}
+.rail h4:first-child{margin-top:0}
+.rail button{display:flex;gap:9px;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:14px;line-height:1.3;align-items:baseline}
+.rail button .n{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);width:20px;flex:none;font-variant-numeric:tabular-nums}
+.rail button:hover{background:var(--sunk)}
+.rail button[aria-current="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.rail button[aria-current="true"] .n{color:var(--accent)}
+.mobilenav{display:none}
+main{padding-block:26px 60px;padding-left:max(16px,min(4vw,48px));padding-right:max(16px,env(safe-area-inset-right,0px),min(4vw,48px));min-width:0}
+.eyebrow{font-family:var(--f-display);font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.15}
+h2{font-size:clamp(26px,3.2vw,34px);margin:4px 0 8px}
+h3{font-size:16px;letter-spacing:.01em;margin-bottom:8px}
+.lede{font-size:16.5px;color:var(--muted);max-width:75ch;margin:0 0 6px}
+.runs{display:inline-flex;gap:6px;flex-wrap:wrap;margin:8px 0 18px}
+.tag{font-size:12.5px;border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:2px 10px;color:var(--muted)}
+.tag b{color:var(--fg);font-weight:600}
+.tag.ok{border-color:transparent;background:var(--ok-soft);color:var(--ok)}
+.tag.warn{border-color:transparent;background:var(--warn-soft);color:var(--warn)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:start}
+.shot{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;min-width:0}
+.shotbar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line);background:var(--sunk);font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.shotbar .dots{display:flex;gap:5px}.shotbar .dots i{width:9px;height:9px;border-radius:50%;background:var(--line);display:block}
+.shotbar .what{font-family:var(--f-mono);min-width:0;overflow-wrap:anywhere}
+.alts{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.alts button{border:1px solid var(--line);background:var(--panel);border-radius:5px;font-size:12px;padding:2px 8px;cursor:pointer}
+.alts button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.frame{position:relative;max-width:100%}
+.frame img{display:block;width:100%;height:auto}
+.pin{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:var(--pin);color:#fff;border:2px solid #fff;
+  font-weight:700;font-size:13px;display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);padding:0;font-family:var(--f-mono)}
+.pin[aria-pressed="true"]{background:var(--accent);transform:translate(-50%,-50%) scale(1.15)}
+.pin::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:2px solid var(--pin);opacity:.0;animation:ping 2.4s ease-out infinite}
+.pin[aria-pressed="true"]::after{border-color:var(--accent)}
+@keyframes ping{0%{opacity:.6;transform:scale(.7)}80%,100%{opacity:0;transform:scale(1.5)}}
+@media (prefers-reduced-motion:reduce){.pin::after{animation:none}.prog .fill{transition:none}}
+.notes{display:flex;flex-direction:column;gap:8px;min-width:0}
+.note{display:flex;gap:10px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px 12px;cursor:pointer;width:100%}
+.note .k{flex:none;width:22px;height:22px;border-radius:50%;background:var(--pin);color:#fff;font-weight:700;font-size:12px;display:grid;place-items:center;font-family:var(--f-mono);margin-top:1px}
+.note b{display:block;font-size:14.5px;margin-bottom:2px}
+.note span{font-size:13.5px;color:var(--muted);line-height:1.45}
+.note[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.note[aria-pressed="true"] .k{background:var(--accent)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:24px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.box ul,.box ol{margin:0;padding-left:20px}
+.box li{margin:4px 0;font-size:14.5px}
+.box.say h3{color:var(--accent)}
+.box.guard h3{color:var(--ok)}
+.box.limits h3{color:var(--warn)}
+.foot{display:flex;justify-content:space-between;gap:12px;margin-top:30px;flex-wrap:wrap}
+.foot .btn{padding:9px 14px}
+code,.mono{font-family:var(--f-mono);font-size:.92em}
+/* intro */
+.flow{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 8px;align-items:stretch}
+.step{flex:1 1 120px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;position:relative;min-width:0}
+.step small{font-family:var(--f-mono);color:var(--muted);font-size:11.5px}
+.step b{display:block;font-family:var(--f-display);font-size:16px}
+.step span{font-size:13px;color:var(--muted);display:block;line-height:1.4}
+.step.back{border-style:dashed}
+.matrix-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:10px}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:13.5px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-family:var(--f-display);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--sunk)}
+tr:last-child td{border-bottom:0}
+td b{font-weight:600}
+.chip{display:inline-block;font-size:11.5px;border-radius:4px;padding:1px 6px;margin:1px 2px 1px 0;background:var(--sunk);color:var(--muted);white-space:nowrap}
+.chip.live{background:var(--ok-soft);color:var(--ok)}
+.chip.off{background:var(--warn-soft);color:var(--warn)}
+.scenario{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+.scenario .box{padding:12px 14px}
+.scenario dt{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-family:var(--f-display)}
+.scenario dd{margin:0 0 8px;font-family:var(--f-mono);font-size:13px}
+@media (max-width:1180px){.stage{grid-template-columns:minmax(0,1fr)}.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+@media (max-width:860px){
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  .rail{display:none}
+  .mobilenav{display:block;margin-bottom:14px}
+  .mobilenav select{width:100%;font:inherit;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+  .pin{width:22px;height:22px;font-size:11px}
+}
+@media print{.bar,.rail,.mobilenav,.foot{display:none}.wrap{display:block}}
+</style>
+
+<header class="bar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><circle cx="7" cy="7" r=".8" fill="#fff"/><circle cx="7" cy="17" r=".8" fill="#fff"/></svg></div>
+    <div><b>Server Inventory and Migration Manager</b><span>Feature tour, version <span id="tourVersion"></span> · fictional sample data</span></div>
+  </div>
+  <div class="prog" aria-hidden="true"><div class="track"><div class="fill" id="fill"></div></div><span class="count" id="count">1 / 1</span></div>
+  <div class="nav"><button class="btn" id="prev" type="button">← Back</button><button class="btn primary" id="next" type="button">Next →</button></div>
+</header>
+
+<div class="wrap">
+  <nav class="rail" id="rail" aria-label="Chapters"></nav>
+  <main id="main">
+    <div class="mobilenav"><label for="jump" class="eyebrow">Chapter</label><select id="jump"></select></div>
+    <div id="chapter"></div>
+    <div class="foot"><button class="btn" id="prev2" type="button">← Back</button><button class="btn primary" id="next2" type="button">Next →</button></div>
+  </main>
+</div>
+
+<script src="steps.js"></script>
+<script src="shots.js"></script>
+<script>
+(function(){
+'use strict';
+var IMG='shots/',SHOTS=(window.TOUR_SHOTS||{shots:{}}),VERSION=SHOTS.version||'';
+document.getElementById('tourVersion').textContent=VERSION;
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+var intro={id:'start',group:'Start',title:'The tour',render:function(){
+  return '<div class="eyebrow">Start here</div>'+
+  '<h2>One Windows app for discovery, migration planning and the move itself</h2>'+
+  '<p class="lede">Server Inventory and Migration Manager is a single portable, signed Windows EXE. It documents servers, reads VMware and Hyper-V estates, plans waves, copies VMs and whole servers while they run, cuts them over and can roll them back. Nothing is uploaded anywhere; everything runs on your own computers.</p>'+
+  '<div class="runs"><span class="tag"><b>Runs on</b> Windows Server 2012 or later, x64</span><span class="tag"><b>Interface</b> local browser window or built-in WebView2</span><span class="tag ok">Signed with Azure Artifact Signing</span></div>'+
+  '<h3>The lifecycle the app walks you through</h3>'+
+  '<div class="flow">'+
+   step('1','Discover','Document a server, or read vCenter, ESXi or Hyper-V')+
+   step('2','Assess','Readiness per VM and per target, with the fix for each finding')+
+   step('3','Plan','Waves, network map, sizing, new hosts, runbook')+
+   step('4','Copy and sync','Live copies; later rounds send only changed blocks')+
+   step('5','Test','Isolated test VM on differencing disks')+
+   step('6','Cut over','Guest shut down cleanly, final verified copy, new VM created')+
+   step('7','Fix up','IPs carried over, VMware Tools removed, Windows activated')+
+   '<div class="step back"><small>if needed</small><b>Roll back</b><span>New VM off and disconnected, original started again</span></div>'+
+  '</div>'+
+  '<h3 style="margin-top:22px">Which way of moving fits which job</h3>'+
+  '<p class="lede" style="font-size:14.5px">The app keeps several methods and labels each with what it works with and when to pick it. New migration recommends one and shows only its options.</p>'+
+  '<div class="matrix-wrap"><table><thead><tr><th>Method</th><th>From</th><th>To</th><th>How</th><th>Pick it when</th></tr></thead><tbody>'+
+   row('Migration plans','Many VMware or Hyper-V VMs','This Hyper-V host or its failover cluster, or a remote Hyper-V host or cluster','<span class="chip">Agentless</span><span class="chip live">Live</span>','Many VMs move on a schedule, stay in sync and cut over together in a maintenance window.')+
+   row('Move VMs','VMware (vCenter or ESXi) or Hyper-V VMs','Hyper-V, Scale HyperCore, Nutanix AHV, Proxmox VE, physical','<span class="chip">Agentless</span><span class="chip live">Live</span>','You want nothing installed in the VM: the hypervisor\'s own snapshot or checkpoint copies the disks while it runs.')+
+   row('Replicate servers','Any running Windows or Linux server, physical or virtual','Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, physical','<span class="chip">Agent on source</span><span class="chip live">Live</span>','The source is physical, on another hypervisor, has encrypted disks, or must stay minutes behind for days.')+
+   row('Send disks by hand','A running Windows computer','Same targets as above','<span class="chip">Run inside source</span><span class="chip live">Live</span>','A one-off copy without installing a service.')+
+   row('Convert disk images','VMDK, VHD, VHDX, qcow2, raw, or this computer\'s disks (P2V)','Hyper-V, ESXi/vCenter, HyperCore, Nutanix, Proxmox','<span class="chip">Agentless</span><span class="chip off">Offline</span>','The VM is shut down or exported and you have its disk files.')+
+   row('Move a server live','A running Windows server\'s roles: IIS sites and files, certificates, accounts, shares, DNS, DHCP','A new Windows server (this one or another)','<span class="chip">Agentless</span><span class="chip live">Live</span>','The old server keeps running and you pick which roles, sites, folders and accounts move; only those are copied.')+
+   row('Move file shares','Windows file server shares, files and NTFS permissions','A new Windows file server (this one or another)','<span class="chip">Agentless</span><span class="chip live">Live</span>','Only the shares move, not the whole server.')+
+   row('Move SQL databases','SQL Server databases with their logins, jobs and linked servers','A new SQL Server','<span class="chip">Agentless</span><span class="chip live">Live</span>','The database moves, not the server: log shipping keeps it minutes behind, or it is backed up and restored at cutover.')+
+   row('Move a domain controller','A domain controller and its FSMO roles, time source and DNS clients','A new Windows Server promoted as a domain controller','<span class="chip">Agentless</span><span class="chip live">Live</span>','A DC should be replaced, never copied: the new one is promoted, takes the roles and the old one is demoted.')+
+  '</tbody></table></div>'+
+  '<h3 style="margin-top:22px">The fictional estate used in every screenshot</h3>'+
+  '<div class="scenario">'+
+   '<div class="box"><dl><dt>Source</dt><dd>vcenter.example.com · vCenter Server 8.0</dd><dt>Hosts</dt><dd>esx01, esx02, esx03 in cluster Production (Head Office); esx-br01 in Branch-Cluster</dd></dl></div>'+
+   '<div class="box"><dl><dt>VMs</dt><dd>DC01 · DC02 · FS01 · SQL01 · APP01 · APP02 · WEB01 · WEB02 · PRINT01 · LEGACY-ERP · MON01 · BR-FS01 · BR-APP01</dd><dt>Target</dt><dd>Hyper-V host HV01 in a cluster with Cluster Shared Volumes</dd></dl></div>'+
+   '<div class="box"><dl><dt>Addresses</dt><dd>192.0.2.x, 198.51.100.x and 10.x</dd><dt>Domain</dt><dd>example.com</dd></dl></div>'+
+  '</div>'+
+  '<div class="cols"><div class="box say"><h3>How to use this tour</h3><ul><li>Use <b>Next</b> or the arrow keys to move between chapters.</li><li>Click a numbered pin on a screenshot, or press its number, to read what it shows.</li><li>Every screenshot is captured from the <a href="../demo/">browser demo</a>: the real interface of this version with fictional data. Try any screen there yourself.</li></ul></div>'+
+  '<div class="box guard"><h3>Ground rules the app follows everywhere</h3><ul><li>Reading vCenter, ESXi or Hyper-V changes nothing there.</li><li>Every changing step asks first (tick box, prompt or typed name, your choice in Help → Settings).</li><li>No forced power-off of a source VM, ever. Guests shut down through VMware Tools or the Hyper-V shutdown service.</li><li>Passwords stay in memory unless you opt in to remembered sign-ins, which are sealed with Windows DPAPI.</li></ul></div></div>';
+  function step(n,b,s){return '<div class="step"><small>'+n+'</small><b>'+b+'</b><span>'+s+'</span></div>';}
+  function row(a,b,c,d,e){return '<tr><td><b>'+a+'</b></td><td>'+b+'</td><td>'+c+'</td><td>'+d+'</td><td>'+e+'</td></tr>';}
+}};
+
+// The chapters live in steps.js; shots.js records the screen each screenshot shows and where its pins sit
+// (both checked by scripts/check_tour.py, written by scripts/capture_tour.cjs).
+var C=[intro].concat(window.TOUR_STEPS||[]);
+
+var groups=[];C.forEach(function(c){if(groups.indexOf(c.group)<0)groups.push(c.group);});
+var rail=document.getElementById('rail'),jump=document.getElementById('jump'),chap=document.getElementById('chapter');
+var cur=0,activePin=-1,altIdx=0;
+(function build(){
+  var h='';groups.forEach(function(g){h+='<h4>'+esc(g)+'</h4>';C.forEach(function(c,i){if(c.group===g){h+='<button type="button" data-i="'+i+'"><span class="n">'+String(i+1).padStart(2,'0')+'</span><span>'+esc(c.title)+'</span></button>';}});});
+  rail.innerHTML=h;
+  jump.innerHTML=C.map(function(c,i){return '<option value="'+i+'">'+(i+1)+'. '+esc(c.title)+'</option>';}).join('');
+})();
+rail.addEventListener('click',function(e){var b=e.target.closest('button[data-i]');if(b)go(+b.dataset.i);});
+jump.addEventListener('change',function(){go(+jump.value);});
+['prev','prev2'].forEach(function(id){document.getElementById(id).addEventListener('click',function(){go(cur-1);});});
+['next','next2'].forEach(function(id){document.getElementById(id).addEventListener('click',function(){go(cur+1);});});
+
+function illustration(kind){
+  if(kind==='safety'){return '<div class="cols" style="margin-top:6px">'+
+    '<div class="box guard"><h3>Never</h3><ul><li>Force a source VM off. Guests shut down through VMware Tools or the Hyper-V shutdown service only.</li><li>Install anything in a VM being moved by Move VMs or Migration plans, or on a SQL Server, domain controller or file server being moved. Fix-ups use PowerShell Direct or remoting.</li><li>Use CredSSP, encoded commands, scheduled tasks or WMI process creation (behaviours EDR flags).</li><li>Change vSphere beyond its own snapshot, the opt-in prepare steps, and after a cutover the adapter disconnect and the MIGRATED name (both can be unticked).</li><li>Download, install or restart an update on its own.</li><li>Upload inventory anywhere.</li></ul></div>'+
+    '<div class="box"><h3>Always</h3><ul><li>Save the current state before changing it (restore, fix-up, adapters, permissions, guest settings).</li><li>Verify copies chunk by chunk with SHA-256.</li><li>Ask before any change, in the confirmation style you choose.</li><li>Say which computer each step runs on.</li><li>Keep passwords in memory; remembered sign-ins are opt in and DPAPI-sealed.</li></ul></div>'+
+    '<div class="box limits"><h3>Not yet proven on real hardware</h3><ul><li>HyperCore, Nutanix Prism and Proxmox VE clients (tested against fakes from their public APIs).</li><li>VM consoles, Copy out and guest file transfer on real hosts.</li><li>Hyper-V checkpoints, RCT and reference points on a real host.</li><li>Build Hyper-V hosts on real nodes and SANs; a full rolling conversion.</li><li>VDDK reads of a real VM with a virtual TPM.</li><li>Moving SQL databases, domain controllers and a server\'s roles live between real servers in a domain.</li></ul></div></div>'+
+    '<div class="box" style="margin-top:16px"><h3>Where to get it</h3><p style="margin:0;font-size:14.5px">Releases and source: <a href="https://github.com/TechSavage1989/Server-Inventory-Configuration-Manager/releases/latest" target="_blank" rel="noopener">github.com/TechSavage1989/Server-Inventory-Configuration-Manager</a>. One portable EXE; run it as administrator for collection, restore and migration steps. Before replicating, add the agent exclusions in <span class="mono">docs/EDR-EXCLUSIONS.md</span> to your endpoint protection.</p></div>';}
+  return '';
+}
+
+function render(){
+  var c=C[cur];activePin=-1;
+  if(c.render){chap.innerHTML=c.render();return after();}
+  var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
+  h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'')+'</div>';
+  if(c.id==='safety'){chap.innerHTML=h+illustration('safety');return after();}
+  var shots=c.shots||[],s=shots[Math.min(altIdx,Math.max(shots.length-1,0))],pins=s?(s.pins||[]):[];
+  var at=s&&SHOTS.shots[s.name]?SHOTS.shots[s.name].pins:[];
+  var side='';
+  if(pins.length){side='<div class="notes" id="notes">'+pins.map(function(p,i){return '<button type="button" class="note" data-pin="'+i+'" aria-pressed="false"><span class="k">'+(i+1)+'</span><span><b>'+esc(p[1])+'</b><span>'+esc(p[2])+'</span></span></button>';}).join('')+'</div>';}
+  if(c.points){side=(side?side.replace(/<\/div>$/,''):'<div class="notes">')+c.points.map(function(p,i){return '<div class="note" style="cursor:default"><span class="k" style="background:var(--accent)">'+(i+1)+'</span><span><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></span></div>';}).join('')+'</div>';}
+  var main='';
+  if(s){
+    main='<div class="shot"><div class="shotbar"><span class="dots"><i></i><i></i><i></i></span><span class="what">'+esc(s.screen||c.where||'')+'</span>'+
+      (shots.length>1?'<span class="alts" role="group" aria-label="Screens">'+shots.map(function(x,i){return '<button type="button" data-alt="'+i+'" aria-pressed="'+(i===altIdx)+'">'+esc(x.label)+'</button>';}).join('')+'</span>':'')+
+      '</div><div class="frame"><img src="'+IMG+s.name+'.png" alt="'+esc(c.title+': '+s.label)+'" loading="eager">'+
+      pins.map(function(p,i){var q=at[i];return q?'<button type="button" class="pin" data-pin="'+i+'" aria-pressed="false" style="left:'+q[0]+'%;top:'+q[1]+'%" aria-label="'+esc(p[1])+'">'+(i+1)+'</button>':'';}).join('')+
+      '</div></div>';
+  }
+  h+='<div class="stage"><div style="min-width:0">'+main+'</div>'+side+'</div>';
+  h+='<div class="cols">';
+  if(c.say)h+='<div class="box say"><h3>Show this</h3><ol>'+c.say.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ol></div>';
+  if(c.guard)h+='<div class="box guard"><h3>Guard rails</h3><ul>'+c.guard.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>';
+  if(c.limits)h+='<div class="box limits"><h3>Good to know</h3><ul>'+c.limits.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>';
+  h+='</div>';
+  chap.innerHTML=h;after();
+}
+function after(){
+  rail.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-current',String(+b.dataset.i===cur));});
+  jump.value=String(cur);
+  document.getElementById('fill').style.width=((cur)/(C.length-1)*100)+'%';
+  document.getElementById('count').textContent=(cur+1)+' / '+C.length;
+  ['prev','prev2'].forEach(function(id){document.getElementById(id).disabled=cur===0;});
+  ['next','next2'].forEach(function(id){document.getElementById(id).disabled=cur===C.length-1;});
+  var cb=rail.querySelector('[aria-current="true"]');if(cb&&cb.scrollIntoView){try{cb.scrollIntoView({block:'nearest'});}catch(e){}}
+}
+function setPin(i){
+  activePin=(activePin===i)?-1:i;
+  chap.querySelectorAll('[data-pin]').forEach(function(el){el.setAttribute('aria-pressed',String(+el.dataset.pin===activePin));});
+  if(activePin>=0){var n=chap.querySelector('.note[data-pin="'+activePin+'"]');if(n&&window.innerWidth<1180){try{n.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}}}
+}
+chap.addEventListener('click',function(e){
+  var a=e.target.closest('[data-alt]');if(a){altIdx=+a.dataset.alt;render();return;}
+  var p=e.target.closest('[data-pin]');if(p)setPin(+p.dataset.pin);
+});
+function go(i){
+  if(i<0||i>=C.length)return;cur=i;altIdx=0;render();
+  try{history.replaceState(null,'','#'+C[i].id);}catch(e){location.hash=C[i].id;}
+  window.scrollTo(0,0);
+}
+document.addEventListener('keydown',function(e){
+  if(e.target.closest&&e.target.closest('select,input,textarea'))return;
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'){go(cur+1);e.preventDefault();}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){go(cur-1);e.preventDefault();}
+  else if(/^[1-9]$/.test(e.key)&&C[cur].shots&&C[cur].shots[altIdx]&&(C[cur].shots[altIdx].pins||[]).length>=+e.key){setPin(+e.key-1);}
+});
+function fromHash(){var h=(location.hash||'').slice(1);var i=C.findIndex(function(c){return c.id===h;});cur=i<0?0:i;altIdx=0;render();}
+window.addEventListener('hashchange',function(){var h=location.hash.slice(1);if(C[cur].id!==h)fromHash();});
+fromHash();
+})();
+</script>

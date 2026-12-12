@@ -1,0 +1,622 @@
+--- published-v3.2.10-normalized/Export-ServerInventory.ps1
++++ candidate-normalized/Export-ServerInventory.ps1
+@@ -112 +112,6 @@
+-    [bool]$CreateZip = $true
++    [bool]$CreateZip = $true,
++
++    # BEGIN APPROVED ACL EXPORT PARAMETERS
++    [Parameter()][ValidateRange(30, 3600)][int]$AclExportTimeoutSeconds = 120,
++    [Parameter()][string]$AclControlPath = ''
++    # END APPROVED ACL EXPORT PARAMETERS
+@@ -197,0 +203,6 @@
++# BEGIN APPROVED ACL EXPORT STATE
++$script:aclSkipRemaining = $false
++$script:aclExportResults = @()
++$script:aclExportsIncompleteCount = 0
++$script:aclExportUnsafePending = $false
++# END APPROVED ACL EXPORT STATE
+@@ -493 +504,16 @@
+-            $items | Export-Csv -Path ($BasePath + '.csv') -NoTypeInformation -Encoding UTF8 -Force
++            # Export-Csv stringifies array properties as System.String[] (and
++            # similar type names), losing values before the consolidated report
++            # reads this CSV. Flatten collection cells without mutating the typed
++            # objects already saved to CLIXML; retain scalar CSV formatting.
++            $items | ForEach-Object {
++                if ($null -eq $_) { return }
++                $csvRow = [ordered]@{}
++                foreach ($property in $_.PSObject.Properties) {
++                    $value = $property.Value
++                    if (($value -is [System.Collections.IEnumerable]) -and -not ($value -is [string])) {
++                        $value = ConvertTo-ReportText -Value $value -MaxLength 0
++                    }
++                    $csvRow[$property.Name] = $value
++                }
++                [pscustomobject]$csvRow
++            } | Export-Csv -Path ($BasePath + '.csv') -NoTypeInformation -Encoding UTF8 -Force
+@@ -569,0 +596,197 @@
++# BEGIN APPROVED ACL EXPORT HELPERS
++function New-AclExportProcess {
++    # One owned ICACLS child whose output streams are copied to files as they
++    # arrive. Built only from .NET classes Windows already has: Add-Type would
++    # compile C# into a DLL in the user's temp folder, which endpoint
++    # protection reports as a threat (SentinelOne on a domain controller,
++    # 2026-12-06), above all during a read from another computer.
++    $owned = New-Object PSObject -Property @{ Process = $null; OutputFile = $null; ErrorFile = $null; OutputCopy = $null; ErrorCopy = $null; Started = $false }
++    $owned | Add-Member -MemberType ScriptProperty -Name HasExited -Value { $this.Process.HasExited }
++    $owned | Add-Member -MemberType ScriptProperty -Name Id -Value { $this.Process.Id }
++    $owned | Add-Member -MemberType ScriptProperty -Name ExitCode -Value { $this.Process.ExitCode }
++    $owned | Add-Member -MemberType ScriptMethod -Name Start -Value {
++        param([string]$Executable, [string[]]$Arguments, [string]$OutputPath, [string]$ErrorPath)
++        if ($null -ne $this.Process) { throw 'An ACL export process can only be started once.' }
++        $this.OutputFile = New-Object System.IO.FileStream($OutputPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read, 1, $true)
++        $this.ErrorFile = New-Object System.IO.FileStream($ErrorPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read, 1, $true)
++        $quoted = New-Object System.Collections.ArrayList
++        foreach ($argument in @($Arguments)) {
++            $value = [string]$argument
++            $text = New-Object System.Text.StringBuilder
++            [void]$text.Append([char]34)
++            $slashes = 0
++            foreach ($c in $value.ToCharArray()) {
++                if ($c -eq [char]92) { $slashes++; continue }
++                if ($c -eq [char]34) { [void]$text.Append([char]92, ($slashes * 2 + 1)); [void]$text.Append($c); $slashes = 0; continue }
++                if ($slashes -gt 0) { [void]$text.Append([char]92, $slashes) }
++                $slashes = 0
++                [void]$text.Append($c)
++            }
++            if ($slashes -gt 0) { [void]$text.Append([char]92, ($slashes * 2)) }
++            [void]$text.Append([char]34)
++            [void]$quoted.Add($text.ToString())
++        }
++        $info = New-Object System.Diagnostics.ProcessStartInfo
++        $info.FileName = $Executable
++        $info.Arguments = ($quoted.ToArray() -join ' ')
++        $info.UseShellExecute = $false
++        $info.CreateNoWindow = $true
++        $info.RedirectStandardOutput = $true
++        $info.RedirectStandardError = $true
++        $child = New-Object System.Diagnostics.Process
++        $child.StartInfo = $info
++        $this.Process = $child
++        if (-not $child.Start()) { throw 'The ACL export process could not start.' }
++        $this.Started = $true
++        $this.OutputCopy = $child.StandardOutput.BaseStream.CopyToAsync($this.OutputFile, 65536)
++        $this.ErrorCopy = $child.StandardError.BaseStream.CopyToAsync($this.ErrorFile, 65536)
++    }
++    $owned | Add-Member -MemberType ScriptMethod -Name StopOwned -Value {
++        if ($null -eq $this.Process -or -not $this.Started) { return $true }
++        if (-not $this.Process.HasExited) { $this.Process.Kill() }
++        return $this.Process.WaitForExit(2000)
++    }
++    $owned | Add-Member -MemberType ScriptMethod -Name FinishOutput -Value {
++        if (-not $this.Process.HasExited) { return $false }
++        return [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($this.OutputCopy, $this.ErrorCopy), 2000)
++    }
++    $owned | Add-Member -MemberType ScriptMethod -Name Dispose -Value {
++        if ($null -ne $this.Process -and $this.Started -and -not $this.Process.HasExited) {
++            if (-not $this.StopOwned()) { throw 'Owned ACL process termination is still pending.' }
++        }
++        if ($null -ne $this.OutputFile) { $this.OutputFile.Dispose() }
++        if ($null -ne $this.ErrorFile) { $this.ErrorFile.Dispose() }
++        if ($null -ne $this.Process) { $this.Process.Dispose() }
++    }
++    return $owned
++}
++
++function Test-AclExportSkipRequested {
++    if ($script:aclSkipRemaining) { return $true }
++    if ([string]::IsNullOrWhiteSpace($AclControlPath) -or [string]::IsNullOrWhiteSpace($RunId)) { return $false }
++    try {
++        $info = New-Object System.IO.FileInfo($AclControlPath)
++        if ($info.Exists -and $info.Length -le 4096) {
++            $control = [IO.File]::ReadAllText($AclControlPath) | ConvertFrom-Json
++            if (([string]$control.RunId -ceq $RunId) -and ($control.SkipRemaining -eq $true)) {
++                $script:aclSkipRemaining = $true
++                return $true
++            }
++        }
++    }
++    catch { } # An absent, partially written, or stale control file is not a skip.
++    return $false
++}
++
++function Write-AclExportStatus {
++    param([string]$State, [int]$ShareIndex, [int]$ShareCount, [string]$ShareName, [int]$ElapsedSeconds, [int]$TimeoutSeconds)
++    $status = [ordered]@{ RunId=$RunId; State=$State; ShareIndex=$ShareIndex; ShareCount=$ShareCount; ShareName=$ShareName; ElapsedSeconds=$ElapsedSeconds; TimeoutSeconds=$TimeoutSeconds }
++    Write-Host ('@@ACL_EXPORT@@' + ($status | ConvertTo-Json -Compress -Depth 3))
++}
++
++function Invoke-BoundedAclProcess {
++    param(
++        [Parameter(Mandatory=$true)][string]$Command,
++        [Parameter(Mandatory=$true)][string[]]$Arguments,
++        [Parameter(Mandatory=$true)][string]$OutputFile,
++        [Parameter(Mandatory=$true)][ValidateRange(1,3600)][int]$TimeoutSeconds,
++        [int]$ShareIndex=1, [int]$ShareCount=1, [string]$ShareName=''
++    )
++    $process = New-AclExportProcess
++    $watch = [Diagnostics.Stopwatch]::StartNew()
++    $state = 'Failed'; $exitCode = $null; $reason = ''; $nextHeartbeat = 0
++    try {
++        if (Test-AclExportSkipRequested) { $state='Skipped'; $reason='Skipped by the operator before starting.' }
++        else {
++            $process.Start($Command, $Arguments, $OutputFile, ($OutputFile + '.stderr.txt'))
++            while (-not $process.HasExited) {
++                $elapsed = [int][Math]::Floor($watch.Elapsed.TotalSeconds)
++                if ($watch.Elapsed.TotalSeconds -ge $nextHeartbeat) {
++                    Write-AclExportStatus -State 'Running' -ShareIndex $ShareIndex -ShareCount $ShareCount -ShareName $ShareName -ElapsedSeconds $elapsed -TimeoutSeconds $TimeoutSeconds
++                    Write-InventoryLog -Message ('Recursive ACL export: share {0}/{1} ({2}), elapsed {3}s, limit {4}s. File traversal progress is unknown.' -f $ShareIndex,$ShareCount,$ShareName,$elapsed,$TimeoutSeconds)
++                    $nextHeartbeat = $watch.Elapsed.TotalSeconds + 5
++                }
++                if (Test-AclExportSkipRequested) { $state='Skipped'; $reason='Operator skipped the remaining recursive ACL exports.'; break }
++                if ($watch.Elapsed.TotalSeconds -ge $TimeoutSeconds) { $state='TimedOut'; $reason=('Per-share time limit of {0}s reached.' -f $TimeoutSeconds); break }
++                Start-Sleep -Milliseconds 250
++            }
++            if (-not $process.HasExited) {
++                if (-not $process.StopOwned()) { throw 'The owned ACL export process did not stop within two seconds.' }
++            }
++            $exitCode = $process.ExitCode
++            if (-not $process.FinishOutput()) { throw 'ACL export output streams did not finish within two seconds.' }
++            if ($state -ne 'Skipped' -and $state -ne 'TimedOut') {
++                if ($exitCode -eq 0) { $state='Completed' }
++                else { $state='Failed'; $reason=('ICACLS exited with code {0}; the ACL export is incomplete.' -f $exitCode) }
++            }
++        }
++    }
++    catch { $state='Failed'; $reason=$_.Exception.Message }
++    finally {
++        try { $process.Dispose() } catch { $state='Failed'; $reason=('ACL child cleanup failed: ' + $_.Exception.Message); $script:aclSkipRemaining=$true; $script:aclExportUnsafePending=$true }
++        $watch.Stop()
++    }
++    $elapsed = [int][Math]::Floor($watch.Elapsed.TotalSeconds)
++    # Final Completed is emitted by the caller only after the ACL file is validated and promoted.
++    return [pscustomobject]@{ Status=$state; ExitCode=$exitCode; ElapsedSeconds=$elapsed; Reason=$reason }
++}
++
++function Invoke-RecursiveAclExports {
++    param([AllowEmptyCollection()][object[]]$Shares, [Parameter(Mandatory=$true)][string]$Destination)
++    New-Item -Path $Destination -ItemType Directory -Force | Out-Null
++    # Do not Test-Path each share here: a blocked filesystem probe would bypass the native timeout.
++    $selected = @($Shares | Where-Object { (-not $_.Special) -and $_.Path })
++    $mappingPath = Join-Path $Destination 'ICACLS-Mapping.csv'
++    $rows = New-Object System.Collections.ArrayList
++    for ($i=0; $i -lt $selected.Count; $i++) {
++        $name = '{0:D4}-{1}' -f ($i+1),(Get-SafeFileName -Name $selected[$i].Name)
++        [void]$rows.Add([pscustomobject]@{
++            ShareName=$selected[$i].Name; SourcePath=$selected[$i].Path; AclFile=($name+'.acl.incomplete')
++            Status='Incomplete'; ExitCode=$null; ElapsedSeconds=0; TimeoutSeconds=$AclExportTimeoutSeconds
++            Note='Not finished. Do not use an incomplete ACL file for restoration.'
++        })
++    }
++    # Persist unfinished state before starting any child, including when the whole collection is canceled.
++    $rows | Export-Csv -LiteralPath $mappingPath -NoTypeInformation -Encoding UTF8
++    try {
++        for ($i=0; $i -lt $selected.Count; $i++) {
++            $row=$rows[$i]; $share=$selected[$i]
++            if (Test-AclExportSkipRequested) {
++                $row.Status='Skipped'; $row.Note='Operator skipped this recursive ACL export; no complete ACL backup exists.'
++                Write-AclExportStatus -State 'Skipped' -ShareIndex ($i+1) -ShareCount $selected.Count -ShareName $share.Name -ElapsedSeconds 0 -TimeoutSeconds $AclExportTimeoutSeconds
++            }
++            else {
++                $partialPath=Join-Path $Destination $row.AclFile
++                $logPath=Join-Path $Destination ($row.AclFile + '.log.txt')
++                $native=Join-Path $env:SystemRoot 'System32\icacls.exe'
++                Write-InventoryLog -Message ('Starting recursive ACL export: share {0}/{1} ({2}), limit {3}s.' -f ($i+1),$selected.Count,$share.Name,$AclExportTimeoutSeconds)
++                $result=Invoke-BoundedAclProcess -Command $native -Arguments @([string]$share.Path,'/save',$partialPath,'/t','/c','/q') -OutputFile $logPath -TimeoutSeconds $AclExportTimeoutSeconds -ShareIndex ($i+1) -ShareCount $selected.Count -ShareName $share.Name
++                $row.Status=$result.Status; $row.ExitCode=$result.ExitCode; $row.ElapsedSeconds=$result.ElapsedSeconds; $row.Note=$result.Reason
++                if ($row.Status -eq 'Completed') {
++                    $row.Status='Incomplete'
++                    try {
++                    if ((Test-Path -LiteralPath $partialPath -PathType Leaf) -and ((Get-Item -LiteralPath $partialPath).Length -gt 0)) {
++                        $completeName=$row.AclFile.Substring(0,$row.AclFile.Length-'.incomplete'.Length)
++                        Move-Item -LiteralPath $partialPath -Destination (Join-Path $Destination $completeName) -ErrorAction Stop
++                        $row.AclFile=$completeName
++                        $row.Status='Completed'
++                        $row.Note='ICACLS completed successfully. Review its logs and test restore against the correct root before relying on this file.'
++                    }
++                    else { $row.Status='Failed'; $row.Note='ICACLS did not create a nonempty ACL file. No complete ACL backup exists.' }
++                    } catch { $row.Status='Failed'; $row.Note=('ACL file promotion failed: ' + $_.Exception.Message) }
++                }
++            }
++            Write-AclExportStatus -State $row.Status -ShareIndex ($i+1) -ShareCount $selected.Count -ShareName $share.Name -ElapsedSeconds $row.ElapsedSeconds -TimeoutSeconds $AclExportTimeoutSeconds
++            $rows | Export-Csv -LiteralPath $mappingPath -NoTypeInformation -Encoding UTF8
++            if ($row.Status -ne 'Completed') { Write-InventoryLog -Level 'WARN' -Message ('Recursive ACL export incomplete for {0}: {1}. {2}' -f $row.ShareName,$row.Status,$row.Note) }
++            else { Write-InventoryLog -Message ('Completed recursive ACL export: ' + $row.ShareName) }
++        }
++    }
++    finally {
++        $script:aclExportResults=@($rows.ToArray())
++        $script:aclExportsIncompleteCount=@($script:aclExportResults | Where-Object { $_.Status -ne 'Completed' }).Count
++        Write-AclExportStatus -State 'Idle' -ShareIndex 0 -ShareCount $selected.Count -ShareName '' -ElapsedSeconds 0 -TimeoutSeconds $AclExportTimeoutSeconds
++    }
++}
++# END APPROVED ACL EXPORT HELPERS
++
+@@ -1158,0 +1382,5 @@
++    elseif ($Value -is [string]) {
++        # CSV and report snapshots are already strings. Avoid one PowerShell
++        # function invocation per cell while retaining the exact normalization below.
++        $text = $Value
++    }
+@@ -1289 +1517,7 @@
+-        return $property.Value
++        # Emit the property as one object, not as a PowerShell pipeline collection.
++        # Enumerating here loses collection identity before ConvertTo-ReportText
++        # can apply its reference/nesting guards. In particular, the startup table
++        # self-test passes a cyclic ArrayList through this helper on Windows 5.1.
++        # A unary-comma envelope is unwrapped once by the pipeline; the original
++        # value (including an empty or cyclic collection) remains intact.
++        return ,$property.Value
+@@ -1320,0 +1555,10 @@
++# Subnet masks are shown in full beside the prefix length (owner, 2026-11-28).
++function ConvertTo-SubnetMaskText {
++    param($PrefixLength, [string]$Address)
++    $prefix = -1
++    if ($Address -match ':' -or -not [int]::TryParse([string]$PrefixLength, [ref]$prefix) -or $prefix -lt 0 -or $prefix -gt 32) { return '' }
++    $octets = @()
++    for ($i = 0; $i -lt 4; $i++) { $bits = [Math]::Min(8, [Math]::Max(0, $prefix - (8 * $i))); $octets += [string](256 - [Math]::Pow(2, 8 - $bits)) }
++    return ($octets -join '.')
++}
++
+@@ -2083 +2327,5 @@
+-        [int]$FontSizeHalfPoints = 0
++        [int]$FontSizeHalfPoints = 0,
++
++        [int]$Bookmark = -1,
++        [int]$Target = -1,
++        [switch]$ReturnToContents
+@@ -2093,0 +2342,4 @@
++    if ($KeepWithNext) {
++        $Writer.WriteStartElement('w', 'keepNext', $wordNamespace)
++        $Writer.WriteEndElement()
++    }
+@@ -2098,3 +2350,2 @@
+-    if ($KeepWithNext) {
+-        $Writer.WriteStartElement('w', 'keepNext', $wordNamespace)
+-        $Writer.WriteEndElement()
++    if ($ReturnToContents) {
++        $Writer.WriteRaw('<w:tabs><w:tab w:val="right" w:pos="14640"/></w:tabs>')
+@@ -2103,0 +2355 @@
++        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
+@@ -2107,0 +2360,10 @@
++    if ($Bookmark -ge 0) {
++        $Writer.WriteStartElement('w', 'bookmarkStart', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
++        $Writer.WriteAttributeString('w', 'name', $wordNamespace, ('Inventory' + $Bookmark))
++        $Writer.WriteEndElement()
++    }
++    if ($Target -ge 0) {
++        $Writer.WriteStartElement('w', 'hyperlink', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'anchor', $wordNamespace, ('Inventory' + $Target))
++    }
+@@ -2108,0 +2371,9 @@
++    if ($Target -ge 0) { $Writer.WriteEndElement() }
++    if ($Bookmark -ge 0) {
++        $Writer.WriteStartElement('w', 'bookmarkEnd', $wordNamespace)
++        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
++        $Writer.WriteEndElement()
++    }
++    if ($ReturnToContents) {
++        $Writer.WriteRaw('<w:r><w:tab/></w:r><w:hyperlink w:anchor="Inventory0"><w:r><w:rPr><w:color w:val="08796F"/><w:sz w:val="19"/><w:u w:val="single"/></w:rPr><w:t>Contents</w:t></w:r></w:hyperlink>')
++    }
+@@ -2139,3 +2409,0 @@
+-    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
+-    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
+-    $Writer.WriteEndElement()
+@@ -2148 +2416 @@
+-        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'AAB7C4')
++        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'D2DFE7')
+@@ -2150,0 +2419,3 @@
++    $Writer.WriteEndElement()
++    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
++    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
+@@ -2187 +2458,2 @@
+-        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, 'D9E2EC')
++        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
++        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, '122C45')
+@@ -2190 +2462 @@
+-        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableText' -Bold
++        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableHeader' -Bold
+@@ -2210 +2482,11 @@
+-            Write-DocxParagraph -Writer $Writer -Text $cellText -Style 'TableText'
++            # Flat snapshot cells share one invariant paragraph/run format. Keep
++            # WriteString for XML escaping/character validation, never raw data.
++            # Exceptional/raw caller values retain the general multiline path.
++            if (($cellText -notmatch '[\x00-\x1F]') -and ($cellText -ceq $cellText.Trim())) {
++                $Writer.WriteRaw('<w:p><w:pPr><w:pStyle w:val="TableText" /></w:pPr><w:r><w:t xml:space="preserve">')
++                $Writer.WriteString($cellText)
++                $Writer.WriteRaw('</w:t></w:r></w:p>')
++            }
++            else {
++                Write-DocxParagraph -Writer $Writer -Text $cellText -Style 'TableText'
++            }
+@@ -2245,0 +2528,4 @@
++        # Only the published chapter headings become link destinations. IDs
++        # are ordinal, independent of collected text and duplicate headings.
++        $chapters = @($Blocks | Where-Object { $_.Type -eq 'Heading' -and $_.Level -eq 1 })
++        $hasIndex = $chapters.Count -gt 1 -and $chapters[0].Text -eq 'Report Contents'
+@@ -2251,0 +2538 @@
++  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+@@ -2270,0 +2558 @@
++  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+@@ -2271,0 +2560,10 @@
++'@
++        $footerXml = @'
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
++  <w:p>
++    <w:pPr><w:pStyle w:val="Caption"/><w:pBdr><w:top w:val="single" w:sz="6" w:space="3" w:color="C9DCE4"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="14760"/></w:tabs></w:pPr>
++    <w:r><w:t>Server inventory   /   Confidential</w:t><w:tab/><w:t xml:space="preserve">Page </w:t></w:r>
++    <w:fldSimple w:instr="PAGE"/><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"/>
++  </w:p>
++</w:ftr>
+@@ -2277 +2575 @@
+-    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
++    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:color w:val="213E54"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
+@@ -2281,8 +2579,18 @@
+-  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486581"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="243B53"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="334E68"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="180" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="52667A"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
+-  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="60" w:after="90" w:line="180" w:lineRule="auto"/><w:shd w:fill="F5F7FA"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:pPr><w:pBdr><w:top w:val="single" w:sz="26" w:space="8" w:color="08796F"/></w:pBdr><w:spacing w:before="190" w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="49"/><w:szCs w:val="49"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486078"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="10" w:space="3" w:color="08796F"/></w:pBdr><w:spacing w:before="200" w:after="145"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="08796F"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:left w:val="single" w:sz="22" w:space="5" w:color="08796F"/></w:pBdr><w:spacing w:before="165" w:after="85"/><w:ind w:left="150"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="232" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="TableHeader"><w:name w:val="Table header"/><w:basedOn w:val="TableText"/><w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="486078"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F1F6FA"/><w:spacing w:before="60" w:after="90" w:line="226" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
++  <w:style w:type="paragraph" w:styleId="InventoryLink">
++    <w:name w:val="Section link"/><w:basedOn w:val="Normal"/>
++    <w:pPr><w:spacing w:before="55" w:after="55"/><w:ind w:left="120" w:right="80"/></w:pPr>
++    <w:rPr><w:b/><w:color w:val="08685F"/><w:sz w:val="20"/><w:u w:val="single"/></w:rPr>
++  </w:style>
++  <w:style w:type="table" w:default="1" w:styleId="InventoryTable">
++    <w:name w:val="Inventory table"/>
++    <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="F1F6FA"/></w:tcPr></w:tblStylePr>
++  </w:style>
+@@ -2295 +2602,0 @@
+-  <w:updateFields w:val="true"/>
+@@ -2319,0 +2627 @@
++        [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\footer1.xml'), $footerXml.TrimStart(), $encoding)
+@@ -2337 +2645 @@
+-            $firstLevelOne = $true
++            $chapter = -1
+@@ -2350,3 +2658,5 @@
+-                        if (($block.Level -eq 1) -and $firstLevelOne) {
+-                            $breakBefore = $false
+-                            $firstLevelOne = $false
++                        $bookmark = -1
++                        if ($block.Level -eq 1) {
++                            $chapter++
++                            if ($chapter -eq 0) { $breakBefore = $false }
++                            if ($hasIndex) { $bookmark = $chapter }
+@@ -2354 +2664,22 @@
+-                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext
++                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext -Bookmark $bookmark -ReturnToContents:($bookmark -gt 0)
++                        if ($bookmark -eq 0) {
++                            # A two-column linked index fits 14 chapters on a
++                            # landscape cover. The original bullets follow it.
++                            $writer.WriteRaw('<w:tbl><w:tblPr><w:tblW w:w="14760" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="7380"/><w:gridCol w:w="7380"/></w:tblGrid>')
++                            for ($i = 1; $i -lt $chapters.Count; $i += 2) {
++                                $writer.WriteRaw('<w:tr><w:trPr><w:cantSplit/></w:trPr>')
++                                for ($col = $i; $col -lt ($i + 2); $col++) {
++                                    $writer.WriteRaw('<w:tc><w:tcPr><w:tcW w:w="7380" w:type="dxa"/>')
++                                    if (($i % 4) -eq 1) { $writer.WriteRaw('<w:shd w:val="clear" w:fill="EAF5F3"/>') }
++                                    $writer.WriteRaw('</w:tcPr>')
++                                    if ($col -lt $chapters.Count) {
++                                        Write-DocxParagraph -Writer $writer -Text ([string]$chapters[$col].Text) -Style 'InventoryLink' -Target $col
++                                    } else {
++                                        $writer.WriteRaw('<w:p/>')
++                                    }
++                                    $writer.WriteRaw('</w:tc>')
++                                }
++                                $writer.WriteRaw('</w:tr>')
++                            }
++                            $writer.WriteRaw('</w:tbl>')
++                        }
+@@ -2379,0 +2711,3 @@
++            if ($chapters.Count -gt 0) {
++                $writer.WriteRaw('<w:footerReference w:type="default" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId3"/>')
++            }
+@@ -2546,0 +2881 @@
++    $ipAddresses = @($ipAddresses | Where-Object { $null -ne $_ } | ForEach-Object { Add-Member -InputObject $_ -NotePropertyName SubnetMask -NotePropertyValue (ConvertTo-SubnetMaskText $_.PrefixLength ([string]$_.IPAddress)) -Force -PassThru })
+@@ -2692,0 +3028,6 @@
++    # BEGIN APPROVED ACL EXPORT RECOVERY GAP
++    if ($script:aclExportsIncompleteCount -gt 0) {
++        Add-RoleRecoveryGap -List $recoveryGaps -Severity 'High' -Requirement 'Complete recursive NTFS ACL export' -Reason ('{0} recursive ACL export(s) were timed out, skipped, failed, or unfinished. Incomplete files are not complete backups.' -f $script:aclExportsIncompleteCount) -Action 'Review the ACL export results and mapping. Obtain and validate complete backups separately; do not restore .incomplete files.'
++    }
++    # END APPROVED ACL EXPORT RECOVERY GAP
++
+@@ -2722 +3063 @@
+-        [pscustomobject]@{ Purpose = 'Recursive NTFS ACL backups'; Path = (Join-Path $paths.Shares 'Recursive-ICACLS-Backups'); Caution = 'Test ICACLS restore against the correct root paths.' },
++        [pscustomobject]@{ Purpose = 'Recursive NTFS ACL backups'; Path = (Join-Path $paths.Shares 'Recursive-ICACLS-Backups'); Caution = 'Review ICACLS-Mapping.csv: only Completed rows reference complete .acl files. Never restore .incomplete files. Test restore against the correct root paths.' },
+@@ -2734,0 +3076,58 @@
++    # BEGIN APPROVED PROFILE NETWORK AND ACTIVATION
++    # Executive summary TCP/IP and activation facts, derived only from data
++    # this collection already saved. Each value says plainly when nothing was
++    # found or collected.
++    $profileText = {
++        param($Items, [string]$Empty)
++        $list = @($Items | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -Unique)
++        if ($list.Count -eq 0) { return $Empty }
++        if ($list.Count -gt 6) { return (($list[0..5] -join '; ') + ('; and {0} more' -f ($list.Count - 6))) }
++        return ($list -join '; ')
++    }
++    $profileIsIPv4 = { param($Family) [string]$Family -eq 'IPv4' -or [string]$Family -eq '2' }
++    $profileIPv4 = @(); $profileIPv6 = @(); $profileAliases = @{}
++    foreach ($address in $ipAddresses) {
++        $ip = [string]$address.IPAddress
++        if ([string]::IsNullOrWhiteSpace($ip) -or $ip -match '^(127\.|169\.254\.|::1$|fe80:)') { continue }
++        $text = $ip
++        if (-not [string]::IsNullOrWhiteSpace([string]$address.PrefixLength)) { $mask = ConvertTo-SubnetMaskText $address.PrefixLength $ip; if ($mask) { $text += ' / ' + $mask + ' (/' + [string]$address.PrefixLength + ')' } else { $text += '/' + [string]$address.PrefixLength } }
++        if (-not [string]::IsNullOrWhiteSpace([string]$address.InterfaceAlias)) { $text += ' (' + [string]$address.InterfaceAlias + ')' }
++        if ((& $profileIsIPv4 $address.AddressFamily) -or ($ip -notmatch ':')) { $profileIPv4 += $text; $profileAliases[[string]$address.InterfaceAlias] = $true }
++        else { $profileIPv6 += $text }
++    }
++    $profileGateways = @(foreach ($route in $routes) {
++        $prefix = [string]$route.DestinationPrefix
++        $hop = [string]$route.NextHop
++        if (($prefix -eq '0.0.0.0/0' -or $prefix -eq '::/0' -or $prefix -eq '0.0.0.0 mask 0.0.0.0') -and $hop -and $hop -ne '0.0.0.0' -and $hop -ne '::') {
++            $text = $hop
++            if (-not [string]::IsNullOrWhiteSpace([string]$route.InterfaceAlias)) { $text += ' (' + [string]$route.InterfaceAlias + ')' }
++            $text
++        }
++    })
++    $profileDns = @(foreach ($client in $dnsClients) {
++        if (-not (& $profileIsIPv4 $client.AddressFamily)) { continue }
++        if ($profileAliases.Count -and -not $profileAliases.ContainsKey([string]$client.InterfaceAlias)) { continue }
++        foreach ($server in ([string]$client.ServerAddresses -split '[;,\s{}]+')) { if ($server) { $server } }
++    })
++    $profileAssignment = @(foreach ($interface in $ipInterfaces) {
++        if (-not (& $profileIsIPv4 $interface.AddressFamily) -or -not $profileAliases.ContainsKey([string]$interface.InterfaceAlias)) { continue }
++        $dhcp = [string]$interface.Dhcp
++        if ($dhcp -eq 'Enabled' -or $dhcp -eq 'True' -or $dhcp -eq '1') { 'DHCP (' + [string]$interface.InterfaceAlias + ')' }
++        elseif ($dhcp) { 'Static (' + [string]$interface.InterfaceAlias + ')' }
++    })
++    $activationNames = @{ '0' = 'Unlicensed'; '1' = 'Licensed (activated)'; '2' = 'Initial grace period'; '3' = 'Additional grace period'; '4' = 'Non-genuine grace period'; '5' = 'Notification (not activated)'; '6' = 'Extended grace period' }
++    $activationPath = Join-Path $paths.System 'Windows-Activation-Metadata'
++    $profileActivation = @(foreach ($license in @(Get-ReportData -BasePath $activationPath)) {
++        $code = ([string]$license.LicenseStatus).Trim()
++        $state = [string]$activationNames[$code]
++        if (-not $state) { $state = 'Unknown status ' + $code }
++        $minutes = 0
++        [void][int]::TryParse(([string]$license.GracePeriodRemaining).Trim(), [ref]$minutes)
++        if ($code -ne '1' -and $minutes -gt 0) { $state += (', {0} day(s) left' -f [Math]::Floor($minutes / 1440)) }
++        if (-not [string]::IsNullOrWhiteSpace([string]$license.Name)) { $state += ' - ' + [string]$license.Name }
++        $state
++    })
++    $activationEmpty = 'Not collected'
++    if ((Test-Path -LiteralPath ($activationPath + '.csv')) -or (Test-Path -LiteralPath ($activationPath + '.clixml'))) { $activationEmpty = 'No Windows license with a product key found' }
++    # END APPROVED PROFILE NETWORK AND ACTIVATION
++
+@@ -2749,0 +3149,8 @@
++        # BEGIN APPROVED PROFILE NETWORK AND ACTIVATION ROWS
++        [pscustomobject]@{ Field = 'Activation status'; Value = (& $profileText $profileActivation $activationEmpty) },
++        [pscustomobject]@{ Field = 'IPv4 addresses'; Value = (& $profileText $profileIPv4 'None found') },
++        [pscustomobject]@{ Field = 'IPv6 addresses'; Value = (& $profileText $profileIPv6 'None found') },
++        [pscustomobject]@{ Field = 'IP assignment'; Value = (& $profileText $profileAssignment 'Not collected') },
++        [pscustomobject]@{ Field = 'Default gateway'; Value = (& $profileText $profileGateways 'None found') },
++        [pscustomobject]@{ Field = 'DNS servers'; Value = (& $profileText $profileDns 'None found') },
++        # END APPROVED PROFILE NETWORK AND ACTIVATION ROWS
+@@ -2878 +3285 @@
+-    Add-ReportTable -Title 'IP addresses' -Rows ($ipAddresses | Where-Object { $_.IPAddress -notmatch '^fe80:' }) -Columns @('InterfaceAlias', 'AddressFamily', 'IPAddress', 'PrefixLength', 'PrefixOrigin', 'SuffixOrigin', 'AddressState', 'SkipAsSource') -MaxRows 3000
++    Add-ReportTable -Title 'IP addresses' -Rows ($ipAddresses | Where-Object { $_.IPAddress -notmatch '^fe80:' }) -Columns @('InterfaceAlias', 'AddressFamily', 'IPAddress', 'SubnetMask', 'PrefixLength', 'PrefixOrigin', 'SuffixOrigin', 'AddressState', 'SkipAsSource') -MaxRows 3000
+@@ -2952,0 +3360,4 @@
++    # BEGIN APPROVED ACL EXPORT REPORT TABLE
++    Add-ReportTable -Title 'Recursive NTFS ACL export results' -Rows @($script:aclExportResults) -Columns @('ShareName', 'SourcePath', 'Status', 'ElapsedSeconds', 'TimeoutSeconds', 'ExitCode', 'AclFile', 'Note') -MaxRows 3000 -EmptyMessage 'Recursive ACL exports were not selected, or no eligible shares were present.'
++    if ($script:aclExportsIncompleteCount -gt 0) { Add-ReportParagraph -Text 'One or more recursive ACL exports are incomplete. See the per-share results and ICACLS-Mapping.csv before considering any restore.' -Warning }
++    # END APPROVED ACL EXPORT REPORT TABLE
+@@ -2993,3 +3404,3 @@
+-        Add-ReportTable -Title 'DHCP policies' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Policies')) -MaxRows 10000
+-        Add-ReportTable -Title 'DHCP scope statistics' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Scope-Statistics')) -MaxRows 5000
+-        Add-ReportTable -Title 'DHCP bindings' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Bindings')) -MaxRows 1000
++        Add-ReportTable -Title 'DHCP policies' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Policies')) -Columns @('Name', 'ScopeId', 'Enabled', 'ProcessingOrder', 'Condition', 'LeaseDuration', 'Description') -MaxRows 10000
++        Add-ReportTable -Title 'DHCP scope statistics' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Scope-Statistics')) -Columns @('ScopeId', 'InUse', 'Free', 'PercentageInUse', 'Reserved', 'Pending', 'SuperscopeName') -MaxRows 5000
++        Add-ReportTable -Title 'DHCP bindings' -Rows (Get-ReportData -BasePath (Join-Path $paths.Roles 'DHCP\IPv4-Bindings')) -Columns @('InterfaceAlias', 'IPAddress', 'SubnetMask', 'BindingState') -MaxRows 1000
+@@ -3222 +3633 @@
+-        [void]$summaryBuilder.AppendLine('- ' + [string]$address.InterfaceAlias + ': ' + [string]$address.IPAddress + '/' + [string]$address.PrefixLength)
++        [void]$summaryBuilder.AppendLine('- ' + [string]$address.InterfaceAlias + ': ' + [string]$address.IPAddress + $(if ($address.SubnetMask) { ' / ' + [string]$address.SubnetMask + ' (/' + [string]$address.PrefixLength + ')' } else { '/' + [string]$address.PrefixLength }))
+@@ -3892,3 +4303,13 @@
+-    if (Get-Command winrm.cmd -ErrorAction SilentlyContinue) {
+-        Invoke-NativeCapture -Command 'winrm.cmd' -Arguments @('enumerate', 'winrm/config/listener') -OutputFile (Join-Path $paths.Network 'WinRM-Listeners.txt') -AllowNonZeroExit
+-        Invoke-NativeCapture -Command 'winrm.cmd' -Arguments @('get', 'winrm/config/service') -OutputFile (Join-Path $paths.Network 'WinRM-Service-Configuration.txt') -AllowNonZeroExit
++    # WSMan's own cmdlet, not winrm.cmd: winrm.cmd starts cmd.exe and
++    # cscript.exe, which endpoint protection reports as lateral movement when
++    # another computer reads this server (SentinelOne, 2026-12-06).
++    if (Get-Command Get-WSManInstance -ErrorAction SilentlyContinue) {
++        foreach ($wsman in @(@{ Uri = 'winrm/config/listener'; Enumerate = $true; File = 'WinRM-Listeners.txt' }, @{ Uri = 'winrm/config/service'; Enumerate = $false; File = 'WinRM-Service-Configuration.txt' })) {
++            $wsmanPath = Join-Path $paths.Network $wsman.File
++            try {
++                if ($wsman.Enumerate) { $wsmanItems = @(Get-WSManInstance -ResourceURI $wsman.Uri -Enumerate -ErrorAction Stop) }
++                else { $wsmanItems = @(Get-WSManInstance -ResourceURI $wsman.Uri -ErrorAction Stop) }
++                $wsmanItems | Format-List * | Out-File -FilePath $wsmanPath -Encoding UTF8 -Width 4096
++            }
++            catch { ('Get-WSManInstance ' + $wsman.Uri + ' failed: ' + $_.Exception.Message) | Out-File -FilePath $wsmanPath -Encoding UTF8 }
++        }
+@@ -4555,0 +4977 @@
++    # BEGIN APPROVED ACL EXPORT INVOCATION
+@@ -4557,22 +4979 @@
+-        $aclBackupFolder = Join-Path $paths.Shares 'Recursive-ICACLS-Backups'
+-        New-Item -Path $aclBackupFolder -ItemType Directory -Force | Out-Null
+-        $aclMappings = New-Object System.Collections.ArrayList
+-
+-        foreach ($share in ($shares | Where-Object { (-not $_.Special) -and $_.Path -and (Test-Path -LiteralPath $_.Path) })) {
+-            $safeShareName = Get-SafeFileName -Name $share.Name
+-            $aclFile = Join-Path $aclBackupFolder ($safeShareName + '.acl')
+-            $aclLog = Join-Path $aclBackupFolder ($safeShareName + '.log.txt')
+-
+-            Invoke-NativeCapture -Command 'icacls.exe' -Arguments @($share.Path, '/save', $aclFile, '/t', '/c', '/q') -OutputFile $aclLog -AllowNonZeroExit | Out-Null
+-            $exitCode = $LASTEXITCODE
+-            if ($null -eq $exitCode) { $exitCode = 0 }
+-
+-            [void]$aclMappings.Add([pscustomobject]@{
+-                ShareName  = $share.Name
+-                SourcePath = $share.Path
+-                AclFile    = Split-Path -Path $aclFile -Leaf
+-                ExitCode   = $exitCode
+-                Note       = 'Review the ICACLS log and test restoration before relying on this file.'
+-            })
+-        }
+-        $aclMappings | Export-Csv -Path (Join-Path $aclBackupFolder 'ICACLS-Mapping.csv') -NoTypeInformation -Encoding UTF8
++        Invoke-RecursiveAclExports -Shares @($shares) -Destination (Join-Path $paths.Shares 'Recursive-ICACLS-Backups')
+@@ -4579,0 +4981 @@
++    # END APPROVED ACL EXPORT INVOCATION
+@@ -4581,0 +4984,6 @@
++# BEGIN APPROVED ACL EXPORT TERMINATION GUARD
++if ($script:aclExportUnsafePending) {
++    throw 'An owned ACL export child or output stream could not be confirmed stopped. Collection stopped; no completion marker or ZIP will be created. Partial ACL files are incomplete.'
++}
++# END APPROVED ACL EXPORT TERMINATION GUARD
++
+@@ -5043 +5451,16 @@
+-            Invoke-NativeCapture -Command $printBrm -Arguments @('-s', ('\\' + $env:COMPUTERNAME), '-b', '-f', $printerExport) -OutputFile (Join-Path $rolePath 'PrintBRM-Export.log')
++            # BEGIN APPROVED PRINTBRM LOCAL EXPORT
++            # PrintBrm -s \\server exits 0 without writing a file when no printer is
++            # shared (error 0x80043333, print$ unavailable). Back up the local spooler
++            # directly, and report an export PrintBRM did not finish as a warning.
++            $printBrmLog = Join-Path $rolePath 'PrintBRM-Export.log'
++            Invoke-NativeCapture -Command $printBrm -Arguments @('-b', '-f', $printerExport) -OutputFile $printBrmLog -AllowNonZeroExit
++            $printBrmOutput = ''
++            if (Test-Path -LiteralPath $printBrmLog) { $printBrmOutput = [string](Get-Content -LiteralPath $printBrmLog -Raw) }
++            # PrintBRM text is localized; its error code (0x8xxxxxxx) and the file are not.
++            if (-not (Test-Path -LiteralPath $printerExport)) {
++                Write-InventoryLog -Level 'WARN' -Message 'PrintBRM did not write the printer migration export. See Print-Server\PrintBRM-Export.log.'
++            }
++            elseif ($printBrmOutput -match '0x8[0-9A-Fa-f]{7}') {
++                Write-InventoryLog -Level 'WARN' -Message ('PrintBRM reported error ' + $Matches[0] + ' during the printer migration export; it may be incomplete. See Print-Server\PrintBRM-Export.log.')
++            }
++            # END APPROVED PRINTBRM LOCAL EXPORT
+@@ -5412 +5835 @@
+-            Save-ObjectData -InputObject (Get-ADReplicationFailure -Target * -Scope Forest -ErrorAction SilentlyContinue) -BasePath (Join-Path $rolePath 'AD-Replication-Failures')
++            Save-ObjectData -InputObject (Get-ADReplicationFailure -Target ([string]$forest.Name) -Scope Forest -ErrorAction SilentlyContinue) -BasePath (Join-Path $rolePath 'AD-Replication-Failures')
+@@ -5618 +6041 @@
+-        $eventLogs = Get-WinEvent -ListLog * -ErrorAction SilentlyContinue |
++        $eventLogs = Microsoft.PowerShell.Diagnostics\Get-WinEvent -ListLog * -ErrorAction SilentlyContinue |
+@@ -5623 +6046 @@
+-            $events = Get-WinEvent -FilterHashtable @{
++            $events = Microsoft.PowerShell.Diagnostics\Get-WinEvent -FilterHashtable @{
+@@ -5732,0 +6156,4 @@
++    # BEGIN APPROVED ACL EXPORT COMPLETION METADATA
++    IncompleteAclExports = $script:aclExportsIncompleteCount
++    AclExportStatus = $(if ($script:aclExportsIncompleteCount -gt 0) { 'Incomplete' } else { 'NoIncompleteExports' })
++    # END APPROVED ACL EXPORT COMPLETION METADATA
+--- published-v3.2.10-normalized/Run-Inventory.ps1
++++ candidate-normalized/Run-Inventory.ps1
+@@ -41 +41,6 @@
+-    [switch]$IncludeSensitive
++    [switch]$IncludeSensitive,
++
++    # BEGIN APPROVED ACL EXPORT PARAMETERS
++    [Parameter()][ValidateRange(30, 3600)][int]$AclExportTimeoutSeconds = 120,
++    [Parameter()][string]$AclControlPath = ''
++    # END APPROVED ACL EXPORT PARAMETERS
+@@ -155,0 +161,4 @@
++        # BEGIN APPROVED ACL EXPORT FORWARDING
++        AclExportTimeoutSeconds = $AclExportTimeoutSeconds
++        AclControlPath = $AclControlPath
++        # END APPROVED ACL EXPORT FORWARDING

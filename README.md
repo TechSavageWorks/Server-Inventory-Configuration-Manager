@@ -1,0 +1,249 @@
+<p align="center">
+  <img src="src/app/assets/icons/server-inventory.svg" width="112" alt="Server Inventory and Migration Manager icon">
+</p>
+
+<h1 align="center">Server Inventory and Migration Manager</h1>
+
+<p align="center"><b>Discover servers and virtual estates, plan the move, then migrate, replicate or restore them with one portable app.</b></p>
+
+<p align="center">
+  <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest"><img src="https://img.shields.io/github/v/release/TechSavageWorks/Server-Inventory-Configuration-Manager?label=latest&color=1765c5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-0b1f43" alt="Windows x64">
+  <img src="https://img.shields.io/badge/target-Windows%20Server%202012%2B-0b1f43" alt="Target: Windows Server 2012 and newer">
+  <img src="https://img.shields.io/badge/portable-single%20EXE-ff8b17" alt="Portable single EXE">
+  <img src="https://img.shields.io/badge/code-signed-08b9f2" alt="Code-signed">
+</p>
+
+<p align="center">
+  <a href="https://migrationmanager.techsavage3d.com/demo/"><img src="https://img.shields.io/badge/%E2%96%B6%20Try%20the%20live%20demo-in%20your%20browser-2563eb?style=for-the-badge" alt="Try the live demo in your browser" height="40"></a>
+  &nbsp;
+  <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
+  <br>
+  <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> · <a href="#getting-started">Get started</a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#updates-and-settings">Updates</a> · <a href="#development">Development</a> · <a href="docs/USER_GUIDE.md">User guide</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/hero.png" width="900" alt="All jobs and servers: every server and VM being moved or replicated, with its state, change-tracked syncs, waves and console buttons">
+</p>
+
+## Features
+
+Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V with live utilization, plus Proxmox VE, KVM, Nutanix AHV and Scale HyperCore.</td>
+    <td width="33%" valign="top"><h3>📋 Collect and report</h3>Inventory and configuration exports in an offline HTML report that opens on an executive summary, plus Word and text.</td>
+    <td width="33%" valign="top"><h3>♻️ Restore</h3>Put chosen configuration back onto the same server or a new one, with a rollback copy saved first.</td>
+  </tr>
+  <tr>
+    <td valign="top"><h3>🚚 Migrate</h3>Move VMs off VMware, Hyper-V, Proxmox VE, KVM, Nutanix AHV or HyperCore to Hyper-V, HyperCore, Nutanix AHV, Proxmox VE, Azure, EC2 or a physical server, plus file shares, SQL databases and domain controllers.</td>
+    <td valign="top"><h3>🔁 Replicate and cut over</h3>Keep VMs and whole Windows or Linux servers in sync, test them, cut over in waves and roll back in one click.</td>
+    <td valign="top"><h3>🛡️ Stay in control</h3>A portable, code-signed EXE in an isolated browser session, updates only when you choose, and production space and bandwidth protected.</td>
+  </tr>
+</table>
+
+### Discovery and inventory
+
+- **Inventory and exports:** choose inventory categories and optional configuration exports (DHCP, NPS, print, IIS, DNS, firewall, registry and more), with presets, search and saved choices.
+- **Interactive reports** open with the findings that need attention. Search and filter offline HTML, follow links in Word and PDF, or use a filterable Excel workbook for status reports. [Compare report formats](docs/USER_GUIDE.md#choosing-a-report-format).
+- **Other servers:** read other Windows servers over PowerShell remoting, each checked first with a plain fix for anything missing; nothing is installed on them.
+- **Active Directory and Exchange:** domain and forest health, replication, FSMO roles, Group Policy, Exchange Server and Exchange Online, with a few built-in fixes that are previewed, approved and recorded.
+- **vCenter, ESXi and Hyper-V:** any number of connections open in tabs, browsed like the vSphere Client, with live CPU, memory, network, disk and storage use, and every host ever read kept in **Recorded hosts**.
+
+### Migration and replication
+
+- In **New migration**, choose a full Windows server, files and folders, a restored copy or a migration plan. Open **Review** to recheck the plan, hide passed checks or save the full checklist.
+- **Migration history** includes a report with per-drive times, sync dates, errors and the four phases of cutover. Export all migrations or one job to HTML, PDF, Word and Excel.
+- **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
+- **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
+- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
+- In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down.
+- **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
+- **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
+- **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, a domain controller replaced phase by phase, and a server's roles restored onto a new server.
+
+### Tools around the move
+
+- **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
+- **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
+- **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
+- **Alerts** can send a separate e-mail to each recipient through Microsoft 365, Google Workspace, Gmail or custom SMTP. Choose a sender and company branding for each channel. Teams, Slack and webhook notifications are also available. Hover over the bell to see which channels need attention. Check Activity or Plans for migration problems.
+- **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
+- **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
+
+## Screenshots
+
+<details>
+<summary>New migration with server, folder, restored copy and VM options</summary>
+
+<img src="docs/images/new-migration.png" width="900" alt="New migration with three replication choices and two virtual machines selected">
+
+<img src="docs/images/migration-review.png" width="900" alt="Review showing a snapshot blocking Start, four passed checks and the Save checklist and Recheck buttons">
+
+</details>
+
+<details>
+<summary>Windows migration checks and cutover settings</summary>
+
+Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the fictional servers **APP03** and **APP03-NEW**. In **New migration**, select **Full Windows server** and choose those two servers. Select **Configure job**, then read the drives.
+
+<img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
+
+<img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
+
+</details>
+
+<details>
+<summary>Migration plans: every VM in sync, with cutover controls</summary>
+
+<img src="docs/images/migration-plans.png" width="900" alt="A migration plan with pinned summary tiles and actions, one line per VM, the selected VM's details pane and the pinned cutover controls">
+
+</details>
+
+<details>
+<summary>Explore collection health and jump to issues in the HTML report</summary>
+
+<img src="docs/images/report-executive-summary.png" width="900" alt="Offline server report with linked inventory counts, collection health and issues to review">
+
+</details>
+
+<details>
+<summary>Browse vCenter, ESXi or Hyper-V like the vSphere Client</summary>
+
+<img src="docs/images/vmware-browse.png" width="900" alt="The inventory tree beside the vCenter's summary page">
+
+</details>
+
+More than forty more screenshots, one for each tool, are in the [user guide's screenshot gallery](docs/USER_GUIDE.md#screenshots).
+
+## Download
+
+<p>
+  <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest"><b>⬇️ Get the latest release</b></a> · <a href="https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases">All releases</a>
+</p>
+
+| File | What it is |
+| --- | --- |
+| `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
+| `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
+| `update-manifest.json` | The update feed the application reads. You don't need to download it. |
+| `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
+| `Server-Inventory-Configuration-Manager-Illustrator.svg` | The editable Illustrator master of the icon. |
+| `Report-Preview.png`, `Application-Preview.png` | Previews of the report and the interface from the release's own tests, on synthetic data. |
+| `go-test-results.txt` | The release's Go test results. |
+| `*.sha256.txt` | A SHA-256 checksum for each file above. |
+
+The historical PS1 application is not the current product.
+
+## Requirements
+
+- **Windows x64**, with Windows Server 2012+ as the compatibility target. Older Windows/PowerShell and individual server roles still require field validation; see [docs/VALIDATION.md](docs/VALIDATION.md).
+- **Built-in Windows PowerShell** for inventory collection and the permissions required to query/export the selected scope. Run with administrator rights for administrator-only data.
+- **Microsoft Edge or Chrome**, version 109 or later (109 is the last release for Windows Server 2012 and 2012 R2). Where company policy turns off guest browsing, or no supported browser is installed, the app opens in its own built-in window instead. That needs the **Microsoft Edge WebView2 Runtime**, which is part of Windows 10 and 11 and a separate free install from Microsoft on Windows Server 2012–2019. The app never changes browser policies.
+- A display of **800×600 or larger**. On small screens the tabs, status bar and panels become compact so the settings, log and report stay reachable.
+- A writable application location and output folder. Go, Python, and Node.js are **build tools**, not normal application requirements.
+
+## Getting started
+
+1. Download **`Server-Inventory-Configuration-Manager.exe`** from the [latest release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest). Use its checksum file if you want to verify downloaded bytes.
+2. Keep the EXE in a permanent writable folder, then launch it with the permissions appropriate to your authorized server work.
+3. In **Discovery → Servers → This server**, choose the **Output parent directory**. Pick **Inventory only**, **Core server**, or **Maximum capture**, then review the individual categories and optional exports.
+4. Use **Save choices** to remember the configuration, or start collection to save and run it. In **Collection**, search the log, filter warnings/errors, or pause **Follow live** to inspect earlier output.
+5. Open **Report Viewer**, inspect collection failures/recovery gaps first, then search the details and supporting files in your output folder.
+
+> **Protect your exports.** Inventory and configuration files can contain sensitive infrastructure information. Review the scope and sensitive-data options before collecting; store and share the output securely. Configuration exports and recovery references are not a substitute for a tested backup, and no restore runs unless you choose it on the **Restore** tab and confirm it.
+
+**Coming from an older version?** The original v3.0.10 EXE and historical v3.1.0 PS1 application need one manual download of the maintained EXE. The PS1 application is historical—not the current product or build baseline. Existing executable updates preserve the installed path, including custom filenames.
+
+## How to use
+
+- **Menu bar:** File, View, Go, Tools and Help reach every tool; the icon buttons beside it open New migration, Migration plans, All jobs and servers, Replicate servers, Discovery and Roll back in one click.
+- **Right-click any row** of a list for that VM, server or job's actions. Actions that don't apply right now are greyed: point at one to see why and what to do.
+- **Details pane:** the pane under each list has a **Tasks** column with every action for the selected item.
+- **Migration and replication** (Alt+5) holds every migration tool, grouped, with what each is for and which computer it runs on. **New migration** is where it opens.
+- **Confirmations:** before an action changes a server, VM, plan or job, the app asks you to confirm the way you chose under **Help → Settings…** (tick a box, a dialog, type the name, or don't ask).
+- **Light and Dark** buttons in the status bar switch the appearance; **View → Customize toolbar…** picks and orders the toolbar's tools.
+
+| Keys | What they do |
+| --- | --- |
+| `?` | Show the keyboard shortcuts (also **Help → Keyboard shortcuts**) |
+| `Alt+1` to `Alt+5` | Discovery, Collection, Report Viewer, Restore, Migration and replication |
+| `/` or `Ctrl+K` | Focus the current tab's search |
+| `Ctrl+S` / `Ctrl+Enter` | Save choices / start collection, from **Discovery → Servers → This server** |
+| `F5` | Read the source again (beside "Moving from"), or refresh a list |
+| Menu key or `Shift+F10` | Open the right-click menu for a row |
+| `Ctrl+Shift+Left` / `Right` | Move the focused tab |
+| `N` | Next warning or error in the Collection log |
+| `Enter` / `Shift+Enter` (or `F3` / `Shift+F3`) | Next / previous match in Report Viewer search; `Esc` clears it |
+| `[` / `]` | Previous / next section in a report |
+
+Each tool has its own walkthrough in the user guide:
+
+- [Setup, collection and reports](docs/USER_GUIDE.md#how-to-use)
+- [Migration and replication](docs/USER_GUIDE.md#migration-and-replication-1) and [VM consoles](docs/USER_GUIDE.md#vm-consoles)
+- [Restore configuration](docs/USER_GUIDE.md#restore-configuration), including [onto a new server](docs/USER_GUIDE.md#restoring-onto-a-new-server)
+- [Move SQL databases](docs/USER_GUIDE.md#move-sql-databases-to-a-new-sql-server) · [Replace a domain controller](docs/USER_GUIDE.md#replace-a-domain-controller) · [Move file shares](docs/USER_GUIDE.md#move-file-shares-to-a-new-server)
+- [Move VMs off VMware](docs/USER_GUIDE.md#move-vms-off-vmware-1) · [Build Hyper-V hosts and clusters](docs/USER_GUIDE.md#build-hyper-v-hosts-and-clusters) · [Convert virtual disks](docs/USER_GUIDE.md#convert-virtual-disks)
+- [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) · [All jobs and servers](docs/USER_GUIDE.md#all-jobs-and-servers) · [Roll back a cutover](docs/USER_GUIDE.md#roll-back-a-cutover)
+- [Alerts](docs/USER_GUIDE.md#alerts-by-e-mail-teams-slack-or-webhook) · [Backups and identity after a cutover](docs/USER_GUIDE.md#backups-and-identity-after-a-cutover) · [Command line](docs/USER_GUIDE.md#command-line)
+
+## Updates and settings
+
+The update bar appears only when an update is available; then use **Download → Install and restart**. To check yourself, or to see the installed version and the result of the last check, choose **Help → Check for updates…**. Checks also run after the interface renders, every five active minutes, and after focus return when at least two minutes have elapsed. Download, installation, and restart always require explicit actions, and installation is blocked during collection and report/folder operations. The updater checks the download's hosts, size, SHA-256 and Windows metadata, and restores the previous EXE if the new one doesn't start properly. Updates preserve your executable path and shortcut targets.
+
+| What | Where |
+| --- | --- |
+| Settings, logs, cache, staging, rollback and browser-session files | `%LOCALAPPDATA%\Server Inventory Configuration Manager\` |
+| Confirmation style and 12- or 24-hour times | `Settings\interface.json` in that folder |
+| Window position, and each tool's remembered place | `Settings\window.json`, `Settings\ui-place.json` |
+| Update channel, and the optional VDDK folder | `Settings\update-channel.json`, `Settings\vddk.json` |
+| Alert channels (secrets encrypted for your Windows account) | `Settings\alerts.json` |
+| Reports and inventory packages | The output folder you choose |
+
+Protect production, confirmations, times, the update channel, faster VMware copies with VDDK and the desktop behavior are described in full in the [user guide](docs/USER_GUIDE.md#updates-and-settings). The application was renamed from Server Inventory Configuration Manager in 3.2.20; the EXE, settings folder and download address keep their original names so existing copies keep updating.
+
+## Troubleshooting
+
+- **The interface opens in its own window instead of Edge or Chrome:** guest browsing is turned off by policy or no supported browser was found, so the app uses Microsoft Edge WebView2. If WebView2 isn't installed either (a separate free install on Windows Server 2012–2019), the app says why it could not open, including the blocking policy.
+- **A button or menu item is greyed out:** point at it to see why it is off and what to do.
+- **Administrator-only data is missing from a report:** run the application with administrator rights and collect again.
+- **An older report doesn't show the new layout:** generate a new report; existing reports stay readable in the viewer.
+- **Endpoint protection blocks the replication agent:** add the exclusions listed in [docs/EDR-EXCLUSIONS.md](docs/EDR-EXCLUSIONS.md).
+- **Something else went wrong:** **Help → Export support bundle…** writes one ZIP of the logs, recent actions, settings and state, with passwords, keys and pairing codes removed.
+
+## Development
+
+Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) first. [docs/VALIDATION.md](docs/VALIDATION.md) records provenance, hosted test evidence, and field-testing limits. The maintained application preserves the original executable's collectors and behavior; `legacy` is historical material, not the build source.
+
+The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
+
+Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
+
+```bash
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app
+go test -v ./...
+python scripts/check_layout.py
+```
+
+<details>
+<summary><b>Full build and validation steps</b></summary>
+
+The updater is native Go/Win32. Inventory collection uses built-in Windows PowerShell as in the original executable.
+
+1. Run `npm ci --prefix scripts/icon-tools` and `node scripts/build_icons.cjs --check`, then `python scripts/verify_baseline.py`.
+2. Run `python scripts/embed_report_renderer.py --check` and `scripts/Test-Report.ps1`. Generate fixture reports before Go tests; run `scripts/test_report.cjs` with Playwright/Edge before packaging.
+3. Run `python scripts/build_resources.py --version <source-version>` using the version in `src/app/main.go`.
+4. Run `scripts/Test-Source.ps1`.
+5. Run `go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app`
+6. Run `go test -v ./...` and `go vet ./...`.
+7. Run `scripts/Test-Binary.ps1` and `scripts/Test-UpdateInstall.ps1` with the EXE path and expected version.
+
+The original collector is committed directly. Original icon bytes are retained under `baseline/v3.0.10/icons`. The new SVG-derived icon and Windows version metadata are linked during compilation, without patching the built EXE.
+</details>
+
+Icon editing, the report renderer and the repository layout are described in the [user guide's development notes](docs/USER_GUIDE.md#development-notes). Signing is described in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).

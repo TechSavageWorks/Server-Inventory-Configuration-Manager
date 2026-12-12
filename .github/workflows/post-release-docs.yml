@@ -1,0 +1,65 @@
+name: Post-release documentation
+on:
+  workflow_run:
+    workflows: [Publish Release]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          # Dry runs skip the public feed verification step.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[].steps[]? | select(.name == "Verify public feed and downloads" and .conclusion == "success") | "ready=true"' >> "$GITHUB_OUTPUT"
+  refresh:
+    needs: verify
+    if: needs.verify.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh and validate the published interface
+        run: |
+          npm install --prefix build/ui-tools playwright@1.58.2 --no-audit --no-fund
+          npx --prefix build/ui-tools playwright install --with-deps chromium
+          export NODE_PATH=$(realpath build/ui-tools/node_modules)
+          python3 scripts/build_demo.py
+          python3 scripts/build_demo.py --check
+          node scripts/capture_tour.cjs
+          python3 scripts/check_tour.py
+          node scripts/capture_tour.cjs --check
+      - name: Prepare documentation review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add docs/demo/index.html docs/tour
+          if git diff --cached --quiet; then exit 0; fi
+          branch="docs/verified-$GITHUB_RUN_ID"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh demo and tour for verified Windows release"
+          if ! git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          if [ -z "$(gh pr list --base release/next --head "$branch" --json number --jq '.[].number')" ]; then
+            gh pr create --base release/next --head "$branch" --draft --title "Review demo and tour for $(git rev-parse --short HEAD^)" --body "Check README coverage and update the handoff before merging. No Windows release required."
+          fi

@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "source": "assets/icons/server-inventory.svg",
+  "source_sha256": "21d338c351408e8dfd3ce320e50c4e9f6e1429876e3243870cf16398e6ebc576",
+  "editable_source": "src/app/assets/icons/source/server-inventory-illustrator.svg",
+  "editable_source_sha256": "4eb6eb78435ebaf64dbc5b71c836af8f1b6544235bba3adbfcd0a7e2a7c3a775",
+  "palette": [
+    "#132F4C",
+    "#2563EB",
+    "#FFFFFF",
+    "#13B8A6"
+  ],
+  "ico_sizes": [
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64,
+    96,
+    128,
+    256
+  ],
+  "renderer": "@resvg/resvg-js@2.6.2",
+  "assets": {
+    "favicon.ico": {
+      "sha256": "033daa7a992a6054541f2a99a21c1c22a563d65ce775f1053fea79f4d29d0183",
+      "size": 17732
+    },
+    "server_inventory.ico": {
+      "sha256": "033daa7a992a6054541f2a99a21c1c22a563d65ce775f1053fea79f4d29d0183",
+      "size": 17732
+    },
+    "app-icon.png": {
+      "sha256": "5275e28ef45ababecede026f979c301ceaeda4a7e4c1526955da570870636b7f",
+      "size": 6148
+    }
+  }
+}
