@@ -32,10 +32,12 @@ type vsState struct {
 	plan      *vsPlan
 	loaded    bool
 	password  string
-	verifying bool                          // a live cutover owns the file trees during the security pass
-	running   bool                          // any drive copies now
-	active    map[string]context.CancelFunc // drives copying now, by letter
-	links     int                           // 0 unknown, 1 robocopy copies links, 2 it does not
+	verifying bool                               // a live cutover owns the file trees during the security pass
+	running   bool                               // any drive copies now
+	active    map[string]context.CancelFunc      // drives copying now, by letter
+	ordinary  map[string]context.CancelCauseFunc // only the passes Pause can stop
+	jobEpoch  uint64                             // invalidate queued passes and stale source replies
+	links     int                                // 0 unknown, 1 robocopy copies links, 2 it does not
 	linksAt   time.Time
 	linksWhy  string
 	lastErr   string
@@ -505,6 +507,18 @@ func (a *application) vsRunPasses(letters []string, final bool) {
 }
 
 func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigger string) {
+	// Only the live cutover runner can invoke this final pass directly.
+	// A manual request, including Final copy, checks the job in handleVolSync.
+	if final {
+		a.vsRunCheckedPasses(letters, true, trigger, nil)
+		return
+	}
+	if check, err := a.vsCheckCopyJob(context.Background()); err == nil {
+		a.vsRunCheckedPasses(letters, false, trigger, &check)
+	}
+}
+
+func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger string, check *vsCopyCheck) {
 	type vsRun struct {
 		p      vsPair
 		ctx    context.Context
@@ -512,12 +526,9 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 	}
 	a.volsync.mu.Lock()
 	plan := a.vsLoadLocked()
-	if plan == nil || a.volsync.verifying {
+	if plan == nil || a.volsync.verifying || (check == nil && !final) || (check != nil && !check.allowedLocked(&a.volsync)) {
 		a.volsync.mu.Unlock()
 		return
-	}
-	if a.volsync.active == nil {
-		a.volsync.active = map[string]context.CancelFunc{}
 	}
 	host, user, password := plan.Source, plan.User, a.volsync.password
 	migMeta := a.vsHistoryMetaLocked(plan)
@@ -530,8 +541,7 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 		if _, busy := a.volsync.active[key]; busy {
 			continue
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		a.volsync.active[key] = cancel
+		ctx, cancel := a.vsRegisterCopyLocked(context.Background(), key, final)
 		runs = append(runs, vsRun{p: p, ctx: ctx, cancel: cancel})
 	}
 	if len(runs) > 0 {
@@ -546,8 +556,7 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 	done := func(r vsRun) {
 		r.cancel()
 		a.volsync.mu.Lock()
-		delete(a.volsync.active, strings.ToUpper(r.p.Letter))
-		a.volsync.running = len(a.volsync.active) > 0
+		a.vsUnregisterCopyLocked(strings.ToUpper(r.p.Letter))
 		a.volsync.mu.Unlock()
 	}
 	// Shared, so one drive's pass ending never drops the connection another
@@ -555,16 +564,23 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 	closer, err := replConnectIPCShared(host, user, password)
 	if err != nil {
 		failAt := time.Now().UTC()
-		a.volsync.mu.Lock()
-		a.volsync.lastErr = err.Error()
-		a.volsync.mu.Unlock()
 		var failedDrives []mhDriveSync
 		for _, r := range runs {
+			paused := false
 			a.vsSetPair(r.p.Letter, func(q *vsPair) {
+				paused = errors.Is(context.Cause(r.ctx), errVSJobPaused)
+				if paused {
+					vsRestorePausedPair(q, r.p)
+					return
+				}
+				a.volsync.lastErr = err.Error()
 				q.State, q.Error = "failed", err.Error()
 				q.ErrorCount++
 			})
 			done(r)
+			if paused {
+				continue
+			}
 			failedDrives = append(failedDrives, mhDriveSync{
 				Key:        mhNormDriveKey(r.p.Letter),
 				Label:      r.p.Label,
@@ -576,6 +592,9 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 				Status:     "failed",
 				Error:      err.Error(),
 			})
+		}
+		if len(failedDrives) == 0 {
+			return
 		}
 		runKind := "sync"
 		if final {
@@ -602,6 +621,10 @@ func (a *application) vsRunPassesWithTrigger(letters []string, final bool, trigg
 		go func(r vsRun) {
 			defer wg.Done()
 			defer done(r)
+			if errors.Is(context.Cause(r.ctx), errVSJobPaused) {
+				a.vsSetPair(r.p.Letter, func(q *vsPair) { vsRestorePausedPair(q, r.p) })
+				return
+			}
 			a.vsPass(r.ctx, host, r.p, final, links, batchID, trigger, migMeta)
 		}(r)
 	}
@@ -764,6 +787,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	passStarted := time.Now().UTC()
 	passStartMono := time.Now()
 	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
+	if errors.Is(context.Cause(ctx), errVSJobPaused) {
+		a.vsSetPair(p.Letter, func(q *vsPair) { vsRestorePausedPair(q, p) })
+		return
+	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
@@ -774,7 +801,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
-	if !p.RootACL && !p.System {
+	if ctx.Err() == nil && !p.RootACL && !p.System {
 		if err := vsCopyRootSecurity(source, p.Dest); err != nil {
 			a.vmwareLog("Data drives: %s: %v", p.Letter, err)
 		} else {
@@ -814,7 +841,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}()
 	linksCachePath := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter, "links.json")
-	if p.System && !links {
+	if ctx.Err() == nil && p.System && !links {
 		vsPrepareStageLinksForRobocopy(p.Dest, linksCachePath)
 	}
 	// Source and destination are passed as robocopy arguments, never through a shell.
@@ -1041,8 +1068,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		totalDur = 0
 	}
 	var usedBytes, shadowStorageBytes int64
+	paused := false
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
+		if errors.Is(context.Cause(parent), errVSJobPaused) {
+			paused = true
+			vsRestorePausedPair(q, p)
+			usedBytes, shadowStorageBytes = q.UsedBytes, q.ShadowStorageBytes
+			return
+		}
 		q.LastPass, q.LastFinal = passEnded, final
 		q.LastDurationSeconds = totalDur
 		q.TotalDurationSeconds += totalDur
@@ -1096,6 +1130,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// Record drive sync history outside a.volsync.mu (leaf-lock discipline).
 	driveStatus := "ok"
 	switch {
+	case paused:
+		driveStatus = "stopped"
+		outcome = vsPassResult{Note: "Paused by the operator."}
+		linksErr = ""
 	case outcome.Full || outcome.State == "waiting":
 		driveStatus = "warning"
 	case outcome.State == "failed" && ctx.Err() != nil && !fullHit:
@@ -1141,6 +1179,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		Error:            vmNonEmpty(outcome.Error, outcome.SnapError),
 		Note:             outcome.Note,
 	}, driveErrs)
+	if paused {
+		a.vmwareLog("Data drives: %s: paused. The last completed copy is unchanged.", p.Letter+":")
+		return
+	}
 	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
 		for _, pair := range plan.Pairs {
 			if strings.EqualFold(pair.Letter, p.Letter) && pair.UsedBytes > pair.SourceBytes+(1<<30) {
@@ -1175,9 +1217,17 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			}
 		}
 		a.vsRebindToJob()
+		check, err := a.vsCheckCopyJob(stopCtx)
+		if err != nil {
+			continue
+		}
 		answers := a.vsAgentAnswers()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
+		if !check.allowedLocked(&a.volsync) || stopCtx.Err() != nil {
+			a.volsync.mu.Unlock()
+			continue
+		}
 		due := []string{}
 		var upgrades []string
 		// Keep every drive's figures current, also between copies, so a row
@@ -1228,7 +1278,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			a.vmwareLog("%s", line)
 		}
 		if len(due) > 0 {
-			go a.vsRunPassesWithTrigger(due, false, "scheduled")
+			go a.vsRunCheckedPasses(due, false, "scheduled", &check)
 		}
 		if watch {
 			// Never let an old probe build up a queue of timers or hold
@@ -1306,6 +1356,14 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	}
 	if !isAdministrator() {
 		fail(http.StatusForbidden, &userMsg{Say: "Copying the old server's drives with their permissions needs administrator rights.", Do: "Start the application as an administrator."})
+		return
+	}
+	if input.Action == "pause-job" || input.Action == "resume-job" {
+		if err := a.vsNotifyPause(input.Agent, input.Job, input.Action == "pause-job"); err != nil {
+			fail(http.StatusConflict, &userMsg{Say: "The target could not confirm the drive plan for this job.", Details: err.Error()})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": input.Job})
 		return
 	}
 	if strings.HasPrefix(input.Action, "review") {
@@ -1533,8 +1591,18 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "sync", "final":
+		check, err := a.vsCheckCopyJob(request.Context())
+		if err != nil {
+			fail(http.StatusConflict, vsCheckMessage(err))
+			return
+		}
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
+		if !check.allowedLocked(&a.volsync) {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, vsCheckMessage(errVSJobChanged))
+			return
+		}
 		if a.serviceMode && plan != nil && strings.TrimSpace(plan.User) == "" {
 			if strings.TrimSpace(input.User) != "" && input.Password != "" {
 				plan.User = strings.TrimSpace(input.User)
@@ -1595,7 +1663,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if final {
 			trigger = "cutover"
 		}
-		go a.vsRunPassesWithTrigger(letters, final, trigger)
+		go a.vsRunCheckedPasses(letters, final, trigger, &check)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "stop":
 		a.volsync.mu.Lock()

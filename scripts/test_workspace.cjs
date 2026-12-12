@@ -9665,6 +9665,39 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await asPane.locator('.as-drives-sum').textContent()).includes('4 files not copied'),'Plans drive summary says 4 files not copied for error 5');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: file pause distinguishes stopping, unconfirmed and paused drives',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gib=1073741824;
+  const job={spec:{id:'paused-files',name:'File sync',filesOnly:true,rpoMinutes:15,disks:[]},status:{state:'paused',rounds:2,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'TARGET',running:true},agents:[{id:'ag1',name:'SOURCE',os:'Windows',live:{reachable:true,computer:'SOURCE',platform:'Windows',jobs:[job],alerts:[]}}]});
+  f.volsync.running=true;
+  const pl=f.volsync.plan={source:'SOURCE',agent:'ag1',job:job.spec.id,systemMethod:'files',every:15,pairs:[
+   {letter:'C',dest:'C:\\stage',state:'running',usedBytes:2*gib,lastPass:now,lastOk:now,snapNow:{file:1,files:3,sent:gib,startedAt:now}},
+   {letter:'D',dest:'D:\\',state:'done',usedBytes:gib,lastPass:now,lastOk:now,rate:12*1048576,sampledAt:now}
+  ]};
+  await goTool(f,'replicate');
+  const row=f.page.locator('#rpAgents tr[data-rp-row="ag1|paused-files"]');
+  await row.locator('td:first-child').click();
+  const card=letter=>f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:'+letter+'"]');
+  const waitText=async(text)=>f.page.waitForFunction(t=>document.querySelector('#rpHeadMsg')?.textContent.includes(t),text,{timeout:12000});
+  await waitText('has not confirmed');
+  assert(!(await row.innerText()).includes('Every 15 min'));
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Shadow copy');
+  pl.paused=true;
+  await waitText('Stopping file copies');
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Stopping');
+  Object.assign(pl.pairs[0],{state:'waiting',resume:true,snapNow:null,rate:0});
+  await waitText('Choose Resume');
+  assert.equal(await card('C').locator('.rp-card-badge').textContent(),'Paused');
+  assert.equal(await card('D').locator('.rp-card-badge').textContent(),'In sync');
+  assert(!/Copies soon|Copies again in a moment/.test(await card('C').innerText()));
+  await card('C').click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert(await f.page.locator('#rpDriveRetry').isDisabled());
+  await f.page.locator('#rpDriveClose').click();
+  f.volsync.running=false;pl.pairs[1].rate=0;pl.paused=false;job.status.state='idle';f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|paused-files"]')?.innerText.includes('Now'),null,{timeout:12000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replicate servers: successful NTFS journal passes keep the drive card healthy without masking warnings',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString(),gib=1073741824;
   const idle='NTFS journal checked 0 paths. Copied 0 files (0 GB transferred).';

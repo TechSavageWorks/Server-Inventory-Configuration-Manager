@@ -1417,7 +1417,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "pause", "resume", "sync", "rescan", "clear", "cancel-cutover":
-		if err := client.Action(ctx, input.ID, input.Action); err != nil {
+		if err := a.replCopyAction(ctx, client, input.Agent, input.ID, input.Action); err != nil {
 			a.replFail(response, http.StatusConflict, err.Error())
 			return
 		}
