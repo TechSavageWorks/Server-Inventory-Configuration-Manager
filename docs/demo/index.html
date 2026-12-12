@@ -6635,7 +6635,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.76. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.77. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8986,7 +8986,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.76</strong> · Collector <strong>v3.5.76</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.77</strong> · Collector <strong>v3.5.77</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9803,8 +9803,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.76 · Collector v3.5.76</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.76.</div></div>
+    <div class="about-versions">Interface v3.5.77 · Collector v3.5.77</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.77.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -23835,6 +23835,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(p.state==='failed'&&vmArr(p.failedFiles).length){return String(vmArr(p.failedFiles)[0]);}
     return '';
   }
+  function driveNoteNeedsReview(note){
+    if(!note||/^(Copied\.|The agent answers again)/.test(note)){return false;}
+    // Match the complete success summary from volincrement_windows.go, including saved passes.
+    // A journal warning or extra text after the summary still needs review.
+    return !/^NTFS journal checked \d+ paths\. Copied \d+ files \(\d+(?:\.\d+)? [GT]B transferred\)\.$/.test(note);
+  }
   function drivePairMetrics(p,agentErr){
     var s=vsStateText(p),sn=vsSnapTelemetry(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
     var destUsed=Number(p.destUsed)||0,destShown=expected>0?Math.min(destUsed,expected):destUsed;
@@ -23934,7 +23940,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
     var inspectorSub=where+(srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
     var techError=driveTechError(p,agentErr);
-    var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||!!(p.note&&!/^(Copied\.|The agent answers again)/.test(p.note))||!!p.restored||waitingCount>0;
+    var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||driveNoteNeedsReview(p.note)||!!p.restored||waitingCount>0;
     var cueText='Healthy',cueCls='cue-good';
     if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
     else if(hasIssue){cueText='Details \u25b8';cueCls='cue-warn';}

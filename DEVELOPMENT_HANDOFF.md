@@ -1,8 +1,10 @@
-## File drive health after journal checks (3.5.77 candidate)
+## File drive health after journal checks (3.5.77 published and verified)
 
-Issue #890, branch fix/journal-drive-health, based on the 3.5.76 source. The dashboard recognizes a complete successful NTFS journal summary, including saved results, while preserving the original text in Drive Inspector. The copy engine and job format are unchanged.
+[Windows 3.5.77](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.77) shipped from b272030b91a5d129f16c4471afe3f1745af92878 through #891, #892 and #894. [Verification and test scope](docs/VALIDATION.md#simm-3577-published-verification) include the signed download and updater checks.
 
-The synthetic Chromium case in scripts/test_workspace.cjs failed on the old card and passed after the fix. It covers successful shadow copies, empty and nonempty journal passes, appended warnings, missing snapshots, errors, restored destinations, pending files and active transfers. The delta progress and copy verification scenario, source checks and release note checks passed locally. Windows signing, installation and feed verification are pending. Keep release/VERSION separate and wait for the preceding publication.
+- Issue #890 affected the drive card only. The complete journal success summary is informational even when loaded from a saved plan. Keep the summary in Drive Inspector. Additional text, independent errors, skipped files and restored destinations still prompt review.
+- The Chromium regression failed on the old card and passed with the fix. Windows CI passed the Edge and native tests. An isolated check of the published dashboard covered 225 combinations of messages and drive flags. The copy engine and saved job format are unchanged.
+- The post-release guide explains how to read the journal result. The tour uses fictional FILE-SRV02 on HV01. Select Images to see a healthy drive with a zero-change journal pass beside a drive with open files. Keep the 3.5.76 service picker fixtures intact.
 
 ## Source services at cutover (3.5.76 published and verified)
 
