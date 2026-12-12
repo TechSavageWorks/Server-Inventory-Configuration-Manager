@@ -761,3 +761,14 @@ Edit the presentation sources under reporting, then run python scripts/embed_rep
 ### Repository layout
 
 Application sources, embedded collectors, UI and icons live together in `src/app/`; Go tests stay beside their package. `scripts/` holds build/validation tools, `tests/` shared fixtures, `reporting/` editable report templates, and `docs/` validation, provenance and release notes. `baseline/` and `legacy/` retain historical originals; neither is a replacement application baseline. Build output belongs in ignored `build/` and `dist/`. Run `python scripts/check_layout.py` before committing.
+
+## Check a running Windows file migration
+
+Select a saved job in Replicate servers. Open **Tasks > Change > Job checks** and find **Verify replication**. This is available when Windows is staged as files. Update the receiver between copy passes to use the new checks. You need the same share and audit access as the final check.
+
+- **Quick check** compares drive-root permissions and persistent share definitions and permissions against staged Windows settings.
+- **Full check** also walks the included files and folders. It compares owners, groups, access rules, inheritance and auditing. It can increase disk and network load. It leaves scheduled copies running. Cancel check stops only verification.
+- **Export report** saves a text file with drive counts and up to 500 findings. Keep this file private because it contains paths. Recheck pending, missing or unreadable items after the copy finishes. Results are kept in memory until another check or receiver restart.
+- **Repair discrepancies** requires confirmation and an idle receiver. Only eligible listed NTFS permissions can change. No files are recopied and no shares are published. A changed file or stale check requires a fresh comparison. Check the results again after repair. For missing or changed shares, resolve the source or staged copy before switching.
+
+These checks do not start cutover. The mandatory final comparison still runs during a planned switch.
