@@ -439,9 +439,16 @@ func syntheticImage(q *BufferedSource, t *Target) ([]byte, error) {
 	if _, err := t.file.ReadAt(image, headerSize); err != nil {
 		return nil, err
 	}
-	for _, j := range []*journal{t.journal, q.journal, q.input} {
+	if sha256.Sum256(image) != t.state.ID.Seed.Digest {
+		return nil, ErrReconcile
+	}
+	journals := []*journal{t.journal}
+	if q != nil {
+		journals = append(journals, q.journal, q.input)
+	}
+	for _, j := range journals {
 		_, _, err := j.scan(j.state.Captured, func(r Record) error {
-			if j == q.journal && r.Sequence <= t.state.Applied {
+			if q != nil && j == q.journal && r.Sequence <= t.state.Applied {
 				return nil
 			}
 			if len(r.Payload) <= 4 {
