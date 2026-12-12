@@ -1256,7 +1256,16 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// system drive is no longer needed (rule 226).
 			go a.vsReclaimSystemCopy(input.Spec.ID)
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": view})
+		answer := map[string]any{"ok": true, "job": view}
+		if dropped := replSettingsNotKept(*input.Spec, view.Spec); len(dropped) > 0 {
+			version := ""
+			if hello, herr := client.Hello(ctx); herr == nil {
+				version = hello.Version
+			}
+			answer["notKept"] = replNotKeptText(dropped, version)
+			a.replLog("Job " + view.Spec.Name + ": " + replNotKeptText(dropped, version))
+		}
+		writeJSON(response, http.StatusOK, answer)
 	case "log":
 		lines, err := client.Log(ctx, input.ID)
 		if err != nil {
