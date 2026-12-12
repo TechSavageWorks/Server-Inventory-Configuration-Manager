@@ -141,6 +141,8 @@ Use Go 1.20.14, Python 3, and Windows PowerShell for build validation. The updat
 
 Keep root limited to README, AGENTS, DEVELOPMENT_HANDOFF, go.mod, go.sum and repository configuration plus the established directories. go.sum joined the root on 2026-11-11 with the first module dependency (the WebView2 built-in window); Go requires it beside go.mod. Do not add root-level source, assets, reports or release notes. Production Go files and their embedded input names live together in `src/app/`; package tests remain there. Build with `go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/Server-Inventory-Configuration-Manager.exe ./src/app`. Generate resources into that package. Keep build outputs in ignored `build/` or `dist/`. Run `python scripts/check_layout.py` and existing validation before commits. New root exceptions require an explicit layout decision and corresponding guard update. Preserve logical filenames/hashes in provenance JSON; active icon paths are resolved relative to `src/app`, original archived paths relative to repository root.
 
+The internal/continuousrepl directory is reserved for the isolated Go replication package and its tests (#909). The layout guard accepts only Go files directly in that package. Keep it disconnected from application jobs, services and Pause until the integration and reliability gates in docs/CONTINUOUS_REPLICATION_HANDOFF.md pass. Exercise storage with synthetic temporary files only.
+
 ## Repository standards (all contributors and AI tools)
 
 This repository follows the shared TechSavage1989 standard in [`docs/REPOSITORY_STANDARDS.md`](docs/REPOSITORY_STANDARDS.md), the same file in every app repository. Read it before changing anything. In short:

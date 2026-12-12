@@ -11,16 +11,16 @@ import (
 type Phase string
 
 const (
-	Seeding Phase = "seeding"
-	Streaming Phase = "streaming"
+	Seeding           Phase = "seeding"
+	Streaming         Phase = "streaming"
 	ReconcileRequired Phase = "reconcile-required"
 )
 
 var (
 	ErrCheckpoint = errors.New("invalid continuous replication checkpoint")
-	ErrEpoch = errors.New("continuous replication epoch mismatch")
-	ErrSequence = errors.New("continuous replication sequence mismatch")
-	ErrPhase = errors.New("continuous replication phase does not permit operation")
+	ErrEpoch      = errors.New("continuous replication epoch mismatch")
+	ErrSequence   = errors.New("continuous replication sequence mismatch")
+	ErrPhase      = errors.New("continuous replication phase does not permit operation")
 )
 
 // Checkpoint is metadata only. Captured is the highest contiguous sequence
@@ -30,10 +30,10 @@ var (
 // proves an application-consistent recovery point. The type itself is not a
 // storage engine; callers must serialize access and provide durability.
 type Checkpoint struct {
-	Epoch string
-	Phase Phase
+	Epoch    string
+	Phase    Phase
 	Captured uint64
-	Applied uint64
+	Applied  uint64
 }
 
 // NewCheckpoint starts a fresh seed with a unique, caller-generated epoch.

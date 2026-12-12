@@ -16,6 +16,12 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(['build/app.exe', 'dist/source.zip'], layout.violations(['build/app.exe', 'dist/source.zip']))
     def test_new_directory_needs_decision(self):
         self.assertEqual(['misc/scratch.txt'], layout.violations(['misc/scratch.txt']))
+    def test_isolated_replication_package(self):
+        self.assertEqual([], layout.violations(['internal/continuousrepl/checkpoint.go',
+                                                'internal/continuousrepl/checkpoint_test.go']))
+        bad = ['internal/scratch.go', 'internal/other/main.go',
+               'internal/continuousrepl/debug.log', 'internal/continuousrepl/misc/other.go']
+        self.assertEqual(sorted(bad), layout.violations(bad))
 
 if __name__ == '__main__':
     unittest.main()
