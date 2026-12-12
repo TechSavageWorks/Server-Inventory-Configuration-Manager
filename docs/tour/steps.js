@@ -532,7 +532,7 @@ window.TOUR_STEPS = [
      [
       "#nwStep *@@Checks",
       "Checks",
-      "This host, the vCenter sign-in, every network's switch, Cluster Shared Volumes and free space. Start stays off until every check passes, with the fix shown inside the check."
+      "Errors block Start. Verify any item marked Not checked. Recheck refreshes the plan. Save checklist includes all results, even when you hide passed checks."
      ],
      [
       "#pfNwPanel",
@@ -553,7 +553,7 @@ window.TOUR_STEPS = [
    "Mention saved defaults per customer (folders, network map, sync interval, bandwidth; never a password)."
   ],
   "guard": [
-   "Review blocks Start until every check passes, each with its fix inline.",
+   "Review shows what to fix, what needs verification and what passed. Recheck clears the start confirmation.",
    "VMware VMs with a virtual TPM need VDDK or \"copy at cutover\"; the wizard decides per VM and one plan mixes both.",
    "Every source and target goes through What, Where, How, When and Review and ends in a plan in Plans."
   ]
