@@ -360,10 +360,10 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/rolecheck'){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};roleCalls.push({method:req.method,body:data});send(200,{ok:true,message:'SQL Server MSSQLSERVER maximum memory changed.'});return;}
   if(url.pathname==='/api/vcperf'){vcperf.calls.push({method:req.method,server:url.searchParams.get('server')});send(200,Object.assign({ok:true,host:url.searchParams.get('server'),account:'readonly@vsphere.local'},vcperf.view||{status:'starting'}));return;}
   if(url.pathname.startsWith('/api/alerts')){let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};alerts.calls.push({method:req.method,path:url.pathname,body:data});
-   const view=()=>({settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
+   const view=()=>({accents:[{id:'blue',name:'Blue'},{id:'purple',name:'Purple'}],mailProviders:{m365:true,gmail:true},settings:{enabled:alerts.settings.enabled,repeatMinutes:alerts.settings.repeatMinutes,offlineMinutes:alerts.settings.offlineMinutes,rules:alerts.settings.rules,channels:alerts.settings.channels.map(c=>{const sec=alerts.secrets[c.id]||{};const has={};for(const k of ['password','clientSecret','refreshToken','url','headerValue','signingKey']){has[k]=!!sec[k];}let problem='';if(c.kind==='smtp'&&c.auth==='password'&&!sec.password){problem='Type the password or app password.';}if(c.kind==='smtp'&&(c.auth==='microsoft'||c.auth==='google')&&!sec.refreshToken){problem='Sign in with '+(c.auth==='microsoft'?'Microsoft':'Google')+' first.';}if(c.kind!=='smtp'&&!sec.url){problem='Paste the webhook address.';}return Object.assign({},c,{has,problem,held:0,quietNow:false,urlHint:sec.url?sec.url.replace(/^(https?:\/\/[^/]+).*$/,'$1/…'):''});})},events:[{id:'jobfailed',title:'Job or copy failed',desc:'',severity:'error'},{id:'rpo',title:'Copy older than its RPO',desc:'',severity:'warning'},{id:'cutoverdone',title:'Cutover done',desc:'',severity:'success'},{id:'cutoverfailed',title:'Cutover failed',desc:'',severity:'error'},{id:'testready',title:'Test ready',desc:'',severity:'info'},{id:'verifyfailed',title:'Verification failed',desc:'',severity:'error'},{id:'agentoffline',title:'Agent offline',desc:'',severity:'error'},{id:'cleared',title:'Problem cleared',desc:'',severity:'success'}],history:alerts.history,queued:0,oauth:alerts.oauth||undefined});
    const reply=()=>send(200,{ok:true,alerts:view(),plans:alerts.plans,computer:'HV01',redirect:{microsoft:'http://localhost',google:'http://127.0.0.1'}});
    if(req.method==='GET'){reply();return;}
-   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
+   if(url.pathname==='/api/alerts/save'){if(alerts.saveDelay){await new Promise(r=>setTimeout(r,alerts.saveDelay));}for(const c of data.channels){if(c.kind==='smtp'&&!c.cloudMail&&!/^[^@\s]+@[^@\s]+$/.test(c.from||'')){send(400,{ok:false,error:(c.name||'E-mail')+': type the sender\'s e-mail address, for example alerts@example.com.'});return;}}
     for(const c of data.channels){const sec=alerts.secrets[c.id]||{};for(const k of c.clear||[]){delete sec[k];}for(const k in (c.secrets||{})){if(c.secrets[k]){sec[k]=c.secrets[k];}}alerts.secrets[c.id]=sec;}
     alerts.settings={enabled:data.enabled,repeatMinutes:data.repeatMinutes||60,offlineMinutes:data.offlineMinutes||5,rules:data.rules,channels:data.channels.map(c=>{const x=Object.assign({},c);delete x.secrets;delete x.clear;return x;})};reply();return;}
    if(url.pathname==='/api/alerts/test'){const c=alerts.settings.channels.find(x=>x.id===data.channel);if(!c){send(400,{ok:false,error:'Save the channel first.'});return;}const fail=alerts.testFail[c.name];alerts.history.unshift({time:'2026-11-30T12:00:00Z',channel:c.id,name:c.name,subject:'[SIMM] Test message: Alert channel '+c.name,kinds:['test'],count:1,result:fail?'failed':'sent',error:fail||'',test:true});if(fail){send(502,{ok:false,error:'The test was not sent: '+fail});return;}reply();return;}
@@ -1428,7 +1428,13 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(/<b>not markup<\/b>/.test(await f.page.locator('.restore-component[data-component="GPO"] .restore-warnings').textContent()));assert.equal(await f.page.locator('.restore-warnings b').count(),0);
   assert.equal(await f.page.locator('.restore-component[data-component="DHCP"] details').count(),0,'single-item components have no item list');
   await f.page.setViewportSize({width:1440,height:900});await f.page.locator('input[data-restore-component="DHCP"]').check();await f.page.locator('input[data-restore-component="Registry"]').check();await f.page.locator('.restore-component[data-component="Registry"] summary').click();await f.page.screenshot({path:out+'/restore-components-1440x900.png'});await f.page.locator('input[data-restore-component="DHCP"]').uncheck();await f.page.locator('input[data-restore-component="Registry"]').uncheck();
-  await f.page.locator('#restoreBrowse').click();await f.page.waitForTimeout(1100);assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
+  // Browse starts a second request. Wait for that scan, not a fixed delay
+  // that can elapse before a busy browser has processed the folder choice.
+  const [scanned]=await Promise.all([
+    f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/restore/scan'&&r.request().method()==='POST',{timeout:15000}),
+    f.page.locator('#restoreBrowse').click()
+  ]);
+  assert(scanned.ok());assert.equal(f.restoreCalls.browse,1);assert.deepEqual(f.restoreCalls.scan[1],{packagePath:'D:\\Restore\\FS-OLD-07',changes:{ip:{},path:{}}});assert.equal(await f.page.locator('#restorePackagePath').textContent(),'D:\\Restore\\FS-OLD-07');
   assert(f.restoreCalls.tokens.every(t=>t==='workspace-test'));assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Restore item and component checkboxes stay in sync and survive state polls',async()=>{const f=await fixture(browser);try{
@@ -4312,6 +4318,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('');
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Name the plan/);
+  await f.page.locator('#nwChecks .block button').click();assert(await f.page.locator('#nwName').evaluate(el=>document.activeElement===el));
+  await f.page.locator('#nwName').fill('Review only');assert.equal(await f.page.locator('#nwChecks .block').count(),0);
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert(await f.page.locator('#nwChecksEmpty').isVisible());
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert(await f.page.locator('#nwIssuesOnly').isChecked());assert.equal(await f.page.locator('#nwName').inputValue(),'Review only');
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  assert.match(f.saveTextCalls.at(-1).text,/Passed +1 VM chosen/);
+  assert.equal(f.serverCalls.filter(c=>c.body.action==='newplan').length,0);
   await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
@@ -6556,6 +6573,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('runs the migration and is connected to cluster HVCLU01'),t);assert(t.includes('created on HV02'),t);}
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Every network has a switch cluster HVCLU01 has'),t);}
   assert((await f.page.locator('.nw-summary').textContent()).includes('Hyper-V host HV02 in cluster HVCLU01, run from this computer'));
+  // Rechecking a remote host must not lose the separate list of VMs in active plans.
+  f.plans.plans.push({id:'racing',name:'Existing migration',vms:[{id:'vm-app01',name:'APP01',state:'waiting'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks .block').first().textContent(),/already in another migration/);
+  await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const report=f.saveTextCalls.at(-1);assert.equal(report.name,'Migration readiness');
+  assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
+  assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
+  f.plans.plans.pop();
+  await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
+  assert(await f.page.locator('#nwNext').isDisabled());assert(!/checked again at/.test(await f.page.locator('#nwChecksHead').textContent()));
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.equal(await f.page.locator('#nwChecks .block').count(),0);assert.equal(await f.page.locator('#nwConfirm').inputValue(),'');
   const name=await f.page.locator('#nwName').inputValue();await f.page.locator('#nwConfirm').fill(name);await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan is created');
@@ -6696,6 +6731,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await second.selectOption('disk-0');
   assert(await f.page.locator('#nwNext').isDisabled());
   assert.match(await f.page.locator('#nwWhy').textContent(),/too small/);
+  assert.equal(await second.getAttribute('aria-invalid'),'true');
+  assert.match(await f.page.locator('#nwDiskFit1').textContent(),/too small/);
+  await f.page.locator('#nwDiskSuggest').click();
+  assert.match(await f.page.locator('#nwDiskPreview').textContent(),/Disk 0.*to disk-0/);
+  assert.equal(await second.inputValue(),'disk-0','preview keeps the current selections');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwDiskApply').click();
+  assert.equal(await first.inputValue(),'disk-0');assert.equal(await second.inputValue(),'disk-1');
+  assert.equal(await second.getAttribute('aria-invalid'),'false');
+  assert(await f.page.locator('#nwNext').isEnabled());
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
+  await first.selectOption('disk-1');
   await second.selectOption('spare');
   assert(await f.page.locator('#nwNext').isEnabled());
   await f.page.locator('#nwNext').click();
@@ -6704,6 +6751,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
   assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();
+  await f.page.locator('#nwIssuesOnly').check();
+  assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert.match(await f.page.locator('#nwChecks').textContent(),/spanned volume/);
+  const review=async()=>{await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');};
+  f.repl.bootDisks.reverse();await review();
+  assert(!(await f.page.locator('#nwSrvConfirmTick').isChecked()),'recheck clears consent');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/Overwrite disk-1.*Overwrite spare/s);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const savedChecks=f.saveTextCalls.at(-1).text,receiver=f.replCalls.filter(c=>c.body.action==='receiverdisks').at(-1).body;
+  assert.match(savedChecks,/Passed +Disk 1.*fits spare/);assert.match(savedChecks,/Warning +Disk 1 has a spanned/);
+  assert(!savedChecks.includes(receiver.code)&&!savedChecks.includes(receiver.thumbprint));
+  f.repl.bootDisks[0].identity='replaced';await review();
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Choose a unique target for disk 1/);
+  await f.page.locator('#nwSrvConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwChecks .block button').click();
+  assert.equal(await first.inputValue(),'disk-1');assert.equal(await second.inputValue(),'');
+  await second.selectOption('spare');
+  for(let n=0;n<3;n++){await f.page.locator('#nwNext').click();}
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
@@ -7820,6 +7887,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
   await check('Alerts: add an e-mail and a Teams channel, a rule per event and plan, quiet hours that hold without moving anything, secrets never come back, Send test saves first and says what happened, and the OAuth sign-in waits for the browser',async()=>{const f=await fixture(browser);try{
+  f.uiPlace.saved={reports:{options:{preparedBy:'Example Services',preparedFor:'Private customer',accent:'purple',logo:'C:\\Brand\\example.png'}}};
+  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
   await goTool(f,'alerts');
   await f.page.waitForSelector('#alChannels .empty-state, #alChannels .nw-empty, #alChannels');
   assert.equal(await f.page.locator('#alEnabled').isChecked(),false,'alerts start off');
@@ -7827,13 +7896,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Channels and rules are one line each; the picked one is edited in the pane under the lists.
   const alRow=async(tb,i)=>{await f.page.locator('#'+tb+' tr[data-dp-id]').nth(i).locator('td').first().click();await f.page.waitForFunction(([t,n])=>{const r=document.querySelectorAll('#'+t+' tr[data-dp-id]')[n];return r&&r.classList.contains('dp-selected');},[tb,i]);};
   const mail=f.page.locator('#alPane [data-al-ch]');assert.equal(await f.page.locator('#alChannels tr[data-dp-id]').count(),1);
-  assert.equal(await mail.locator('input[type=text]').nth(1).inputValue(),'smtp.office365.com','Microsoft 365 is filled in');
-  assert(/Sign in with Microsoft/.test(await mail.textContent()),'Microsoft 365 suggests its own sign-in');
-  assert(/http:\/\/localhost/.test(await mail.textContent()),'the redirect to register is shown');
-  // Gmail with an app password.
+  assert.equal(await mail.locator('select').first().inputValue(),'m365');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Microsoft');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
   await mail.locator('select').first().selectOption('gmail');
+  assert.equal(await mail.locator('[data-al-oauth]').textContent(),'Sign in with Google');
+  assert(!/client|tenant|redirect|Mail server/i.test(await mail.textContent()));
+  await mail.getByText('Company branding',{exact:true}).click();
+  const company=mail.getByPlaceholder('Company name'),logo=mail.getByLabel('Company logo',{exact:true});
+  await mail.getByRole('button',{name:'Use report branding'}).click({timeout:4000});
+  assert.equal(await company.inputValue(),'Example Services');
+  assert.equal(await logo.inputValue(),'C:\\Brand\\example.png');
+  assert.equal(await mail.locator('details select').inputValue(),'purple');
+  await mail.getByRole('button',{name:'Clear branding'}).click();
+  assert.equal(await logo.inputValue(),'');assert.equal(await company.inputValue(),'');
+  await company.fill('Operations');
+  await mail.locator('select').first().selectOption('other');
+  await mail.locator('select').nth(1).selectOption('gmail');
   const mail2=f.page.locator('#alPane [data-al-ch]');
-  assert.equal(await mail2.locator('select').nth(2).inputValue(),'password');
+  assert.equal(await mail2.locator('select').nth(3).inputValue(),'password');
   await mail2.locator('label:has-text("Account") input').fill('alerts@example.com');
   await mail2.locator('[data-al-secret="password"]').fill('app pass 1234');
   await mail2.locator('label:has-text("From") input').first().fill('alerts@example.com');
@@ -7895,13 +7976,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/not saved/.test(document.querySelector('#alStatus').textContent)&&!document.querySelector('#alSave').disabled);
   f.alerts.saveDelay=0;
   assert.equal(await f.page.locator('[data-al-ch]').first().locator('select').first().inputValue(),'m365','the change made during the save is kept');
-  await f.page.locator('[data-al-ch]').first().locator('label:has-text("client) ID") input').fill('11111111-2222-3333-4444-555555555555');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/Waiting for the sign-in/.test(document.querySelector('[data-al-oauth-status]').textContent));
   assert.equal(await f.page.locator('[data-al-oauth]').textContent(),'Stop the sign-in');
   await f.page.locator('[data-al-oauth]').click();
   await f.page.waitForFunction(()=>/stopped/.test(document.querySelector('[data-al-oauth-status]').textContent));
   // A refused save is explained beside Save.
+  await mail.locator('select').first().selectOption('other');
   await f.page.locator('[data-al-ch]').first().locator('label:has-text("From") input').first().fill('nope');
   await f.page.locator('#alSave').click();
   await f.page.waitForFunction(()=>/sender's e-mail address/.test(document.querySelector('#alStatus').textContent));
@@ -10621,6 +10702,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').hover();
   await f.page.waitForSelector('#simmTip.is-open',{timeout:5000});
   assert((await f.page.locator('#simmTip').textContent()).includes('Final copy from source'));
+  // A scroll notification can be delivered after the pointer has already
+  // entered the icon at its final position. Compare synchronously so a
+  // subsequent job refresh cannot conceal a lost tooltip.
+  const tipScroll=await f.page.locator('#ivContent').evaluate(box=>{
+    const anchor=box.querySelector('[data-cutover-tip="1"]');
+    const open=()=>!!document.querySelector('#ivDialog #simmTip.is-open');
+    box.dispatchEvent(new Event('scroll'));
+    const stayed=open(),pad=document.createElement('div'),y=box.scrollTop;
+    pad.style.height='100vh';box.appendChild(pad);
+    const top=anchor.getBoundingClientRect().top;
+    box.scrollTop=y+40;
+    const moved=anchor.getBoundingClientRect().top!==top;
+    box.dispatchEvent(new Event('scroll'));
+    const dismissed=!open();
+    box.scrollTop=y;pad.remove();
+    return {stayed,moved,dismissed};
+  });
+  assert.deepEqual(tipScroll,{stayed:true,moved:true,dismissed:true});
+  await f.page.locator('#rpHeroTiles [data-cutover-tip="1"]').focus();
+  await f.page.waitForSelector('#ivDialog #simmTip.is-open',{timeout:5000});
   await f.page.keyboard.press('Escape');
   await f.page.waitForFunction(()=>!document.querySelector('#simmTip.is-open'));
   await f.page.keyboard.press('Escape');

@@ -1,3 +1,14 @@
+## New migration review for 3.5.74
+
+TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-guided-checks, #864, part of #847. The Drive Inspector fix and history report went to main in #874 at ac895a2. This source adds the wizard changes to that baseline. Keep release/VERSION at 3.5.73 until source validation on main passes.
+
+- Review shows blockers, warnings, checks without evidence and passes for VM, server and task plans. It rechecks plan conflicts, clears confirmation and saves a complete checklist even when passed items are hidden. An active plan on a remote Hyper-V host blocks another move of the same VM.
+- For boot media, preview the smallest adequate unique destination disks before changing the draft. Reread both sides and preserve a choice only if the reported disks still match. For live Windows targets, preview IPv4 settings and check for duplicate or disconnected adapters. The receiver still validates the final choice.
+- [Prior combined CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48934768325) passed 25 jobs. The wizard and browser tests are unchanged. Previous local validation passed 58 targeted Go tests, 25 Chromium scenarios and 110,224 synthetic disk capacity combinations. Repeat release checks with the new version. No production migration or physical disk write was performed.
+- [Windows run 48938195901](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48938195901) exposed a pending scroll notification dismissing a newly opened estimate. Reproduced in Chromium. Only dismiss the tooltip when its anchor moves or disappears. Added a regression for delayed and real scrolls, keyboard focus and Escape. The new assertion failed before the fix and passed afterward.
+- Coordinate #870 with this release. Alert channels use the signed-in sender, keep SMTP available and can copy report branding. Preserve per-recipient delivery and retries. Direct Google sign-in is in testing and Microsoft publisher verification remains open. Use fixture accounts in tests. A prior development build sent Google mail, but delivery and renewal on this release and Microsoft sign-in remain unverified.
+- After signed Windows verification, record the published hash and workflow results and refresh the guide, README, tour, screenshots and demo separately.
+
 ## SIMM 3.5.72 published verification
 
 [3.5.72](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.72) was published on 2026-12-12 UTC at [cf372a7fe6cd2ce593afde20ea0327d454335f6b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf372a7fe6cd2ce593afde20ea0327d454335f6b). The signed Windows application is 45,996,328 bytes with SHA-256 3a9380c6fa2746ed845c236f0a941f1fd9f4b19786f91e690c2aa4772d01e256. The public manifest and GitHub asset agree.
@@ -6,7 +17,7 @@
 - [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
 - Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
 
-## 3.5.72 migration history report
+## 3.5.73 migration history report
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
 
