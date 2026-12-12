@@ -142,6 +142,19 @@ func vsCheckObject(src, dst windows.Handle, repair bool) error {
 	if err != nil {
 		return err
 	}
+	// Windows drops the AUTO_INHERITED state on a raw write unless the
+	// matching request bit accompanies it. Keep protected and inherited
+	// descriptors distinct and still compare the resulting flags on disk.
+	var request windows.SECURITY_DESCRIPTOR_CONTROL
+	if ctrl&windows.SE_DACL_AUTO_INHERITED != 0 {
+		request |= windows.SE_DACL_AUTO_INHERIT_REQ
+	}
+	if ctrl&windows.SE_SACL_AUTO_INHERITED != 0 {
+		request |= windows.SE_SACL_AUTO_INHERIT_REQ
+	}
+	if err := want.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
+		return err
+	}
 	mask := uint32(vsSecurityMask)
 	if ctrl&windows.SE_DACL_PROTECTED != 0 {
 		mask |= windows.PROTECTED_DACL_SECURITY_INFORMATION
