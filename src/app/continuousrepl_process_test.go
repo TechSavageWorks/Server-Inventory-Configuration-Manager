@@ -53,11 +53,9 @@ func TestContinuousReplicationPairedProcesses(t *testing.T) {
 	if os.Getenv(processChild) == "sender" {
 		var peer testPeer
 		check(json.NewDecoder(os.Stdin).Decode(&peer))
-		check(runProcessSource(ctx, peer, id, snapshot))
+		check(runProcessSource(ctx, "127.0.0.1", peer, id, snapshot))
 		return
 	}
-	exe, err := os.Executable()
-	check(err)
 	source, target, folder := t.TempDir(), t.TempDir(), t.TempDir()
 	identity, err := vmNewReceiverIdentity("synthetic-test")
 	check(err)
@@ -77,24 +75,16 @@ func TestContinuousReplicationPairedProcesses(t *testing.T) {
 		handler.drop.Store(resume)
 		r, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: folder, Identity: identity, TargetHandler: handler}, nil)
 		check(err)
-		peer, err := json.Marshal(testPeer{r.Port(), identity.Thumbprint, identity.Code, resume})
-		check(err)
-		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestContinuousReplicationPairedProcesses$")
-		cmd.Env = append(os.Environ(), processChild+"=sender")
-		cmd.Dir = source
-		cmd.Stdin = bytes.NewReader(peer)
-		out, childErr := cmd.CombinedOutput()
+		peer := testPeer{r.Port(), identity.Thumbprint, identity.Code, resume}
+		childErr := processAttempt(ctx, source, t.Name(), peer, resume)
 		check(r.Stop())
-		check(ctx.Err())
+		check(childErr)
+		if handler.drop.Load() {
+			t.Fatal("missing retry")
+		}
 		last := processChanges
 		if !resume {
 			last = 2 * processBatch
-			var exit *exec.ExitError
-			if !errors.As(childErr, &exit) || exit.ExitCode() != 42 {
-				t.Fatalf("sender did not stop at commit: %v %s", childErr, out)
-			}
-		} else if childErr != nil || handler.drop.Load() {
-			t.Fatalf("sender retry failed: %v %s", childErr, out)
 		}
 		for i := int(tip.Cursor-id.Seed.Cursor) + 1; i <= last; i++ {
 			patch := processPatch(i)
@@ -119,8 +109,38 @@ func TestContinuousReplicationPairedProcesses(t *testing.T) {
 	}
 }
 
-func runProcessSource(ctx context.Context, peer testPeer, id cr.Stream, snapshot []byte) error {
-	client, err := newReplTargetClient("127.0.0.1:"+strconv.Itoa(peer.Port), peer.Pin, peer.Code)
+// The source knows only its own working directory and the pinned endpoint.
+// Keep the pairing code in the input pipe, including on the restart attempt.
+func processAttempt(ctx context.Context, dir, name string, input any, restart bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^"+name+"$")
+	cmd.Env = append(os.Environ(), processChild+"=sender")
+	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(data)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if !restart {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 42 {
+			return fmt.Errorf("sender did not stop at commit: %v %s", err, out)
+		}
+	} else if err != nil {
+		return fmt.Errorf("sender retry failed: %w %s", err, out)
+	}
+	return nil
+}
+
+func runProcessSource(ctx context.Context, host string, peer testPeer, id cr.Stream, snapshot []byte) error {
+	client, err := newReplTargetClient(host+":"+strconv.Itoa(peer.Port), peer.Pin, peer.Code)
 	if err != nil {
 		return err
 	}
