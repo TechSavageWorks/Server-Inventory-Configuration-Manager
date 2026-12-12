@@ -1,11 +1,11 @@
-## New migration review for 3.5.73
+## New migration review for 3.5.74
 
-TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-guided-checks, #864, part of #847. Based on the 3.5.72 Targets and live verification batch at 300220c. The report in #863 landed through #871 after publication of 3.5.72. All 26 checks passed at 4c2f64f. The only later application change is the Drive Inspector line wrap from #868. Run the combined checks before publishing. Preserve the separate publication marker until source checks pass.
+TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-guided-checks, #864, part of #847. The Drive Inspector fix and history report went to main in #874 at ac895a2. This source adds the wizard changes to that baseline. Keep release/VERSION at 3.5.73 until source validation on main passes.
 
-- Review uses one set of counts, filters, refresh controls and checklist export for VM migrations, server replication and task plans. An active migration on a remote Hyper-V host now prevents a second plan for the same VM. Recheck uses existing application data and refreshes the plan or server list. A workload still needs its own discovery or application checks.
-- Boot media shows per-disk capacity checks and a preview of the smallest adequate destinations. Applying a complete suggestion edits the draft. Rechecking reads both disk lists and clears confirmation. Only unchanged disk descriptions retain their pairing. On live Windows targets, the adapter editor previews source addressing, current target settings and the proposed first boot, and flags duplicates or disconnected adapters before saving. The receiver remains authoritative.
-- On the combined Windows x64 source, the 49 focused Go tests and vet passed with Go 1.27.5. The locally compiled portable EXE passed the filename, identity, PE and Windows version checks. Chromium passed 20 New migration scenarios plus export and history checks on synthetic machines. Windows release CI uses Go 1.20.14. No live installation or migration.
-- Windows first per #865. The generated demo predates the one-line CSS change in #868. Refresh it together with the tour after publication. The checked-in gallery still contains the 3.5.72 screenshots. The README, guide, tour copy and refreshed images follow in a separate pull request after the signed download is verified. A local capture had already started before this instruction appeared. Do not hold publication for it.
+- Review shows blockers, warnings, checks without evidence and passes for VM, server and task plans. It rechecks plan conflicts, clears confirmation and saves a complete checklist even when passed items are hidden. An active plan on a remote Hyper-V host blocks another move of the same VM.
+- For boot media, preview the smallest adequate unique destination disks before changing the draft. Reread both sides and preserve a choice only if the reported disks still match. For live Windows targets, preview IPv4 settings and check for duplicate or disconnected adapters. The receiver still validates the final choice.
+- [Prior combined CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48934768325) passed 25 jobs. The wizard and browser tests are unchanged. Previous local validation passed 58 targeted Go tests, 25 Chromium scenarios and 110,224 synthetic disk capacity combinations. Repeat release checks with the new version. No production migration or physical disk write was performed.
+- After signed Windows verification, record the published hash and workflow results and refresh the guide, README, tour, screenshots and demo separately.
 
 ## SIMM 3.5.72 published verification
 
@@ -15,7 +15,7 @@ TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-guided-checks
 - [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
 - Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
 
-## Migration history report integrated for 3.5.73
+## 3.5.73 migration history report
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
 
