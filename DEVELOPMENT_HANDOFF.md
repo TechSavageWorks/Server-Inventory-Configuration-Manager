@@ -1,5 +1,9 @@
 ## Release preparation for 3.5.72
 
+## 3.5.73 - Drive Inspector and Windows release order
+
+Long diagnostic paths wrap without altering selected text. Chromium checks at 900, 440 and 320 pixels showed zero horizontal overflow. After verified stable publication, review the separate demo and tour PR and any README changes. Documentation failures belong to the follow-up workflow.
+
 Shows all mapped live drive destinations in **Replicate servers -> Targets** instead of displaying only the default virtual disk receiver folder (`AGENTS.md` rule 255) on top of `3.5.71` (`8aa5c08`):
 
 - **Per-target destination summary & local state isolation (`src/app/index.html`):** Adds `vs.local` (`rpLocalVsState`) alongside lightweight `rpRefreshLocalVs()` (`vsUrl('','')`, without `dests=1` or overwriting `vs.state`) and preserves `volSyncPlan` / `volSyncRunning` / `liveCutRunning` on `rpLocalTargetEntry()`, refreshing cleanly on `setRpView('targets')` and `rpRefresh()`. Adds `rpTargetJobs()` and `rpTargetStorage()` to gather mapped `plan.pairs` live drive destinations (omitting `vhdx` system pairs) and detect block-disk jobs.
