@@ -1,4 +1,8 @@
-## Migration roadmap | 3.5.80 candidate
+## Drive badge and post-release docs | 3.5.81 candidate
+
+3.5.80 published 2026-12-12 19:50 UTC (batch #913, publication #914). 3.5.81 carries #881 (idle drive change checks show only in the badge) and #915 (post-release documentation warns with a compare link instead of failing when Actions may not open pull requests; turn on "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings to restore automatic PRs). Closed as already shipped: #845, #848, #869. Closed as stale: #853.
+
+## Migration roadmap | 3.5.80
 
 Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
 
