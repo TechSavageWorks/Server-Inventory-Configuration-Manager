@@ -1,0 +1,114 @@
+package continuousrepl
+
+import (
+	"crypto/sha256"
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+var errUnbalanced = errors.New("synthetic transfer is incomplete")
+
+func checkBalance(image []byte) error {
+	if len(image) != 4 || int(image[0])+int(image[1]) != 100 {
+		return errUnbalanced
+	}
+	return nil
+}
+
+func freezePair(t *testing.T, dir string, finish bool) (*BufferedSource, *Target, FrozenFixture) {
+	t.Helper()
+	image := []byte{50, 50, 0, 0}
+	id := measured(t, 100, image)
+	q, dst := stagedPair(t, dir, id, string(image))
+	tip := id.Boundary()
+	for i, value := range []byte{40, 60} {
+		if i == 1 && !finish {
+			break
+		}
+		tip = produce(t, q, tip, []byte{0, 0, 0, byte(i), value})
+		image[i] = value
+		requireOK(t, q.CatchUp())
+		r, err := q.Next()
+		requireOK(t, err)
+		requireOK(t, q.Acknowledge(apply(t, dst, r)))
+	}
+	requireOK(t, q.SetPaused(id, 1, true))
+	requireOK(t, dst.SetPaused(id, 1, true))
+	return q, dst, FrozenFixture{tip, 1, sha256.Sum256(image)}
+}
+
+func TestFrozenFixtureConsistency(t *testing.T) {
+	for _, finish := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "pair")
+		q, dst, witness := freezePair(t, dir, finish)
+		requireOK(t, q.Close())
+		requireOK(t, dst.Close())
+		q = resumeBuffered(t, dir, witness.Tip.Stream)
+		dst, err := OpenTarget(dir, witness.Tip.Stream)
+		requireOK(t, err)
+		keep(t, dst)
+		err = q.InspectFrozen(dst, witness, checkBalance)
+		if finish {
+			requireOK(t, err)
+		} else {
+			requireError(t, err, errUnbalanced)
+		}
+		src, err := q.Progress()
+		requireOK(t, err)
+		target, err := dst.Progress()
+		requireOK(t, err)
+		if !src.Paused || !target.Paused || src.AppliedCursor != witness.Tip.Cursor || target.AppliedCursor != src.AppliedCursor {
+			t.Fatal("inspection changed the pair")
+		}
+	}
+}
+
+func TestFrozenFixtureGuards(t *testing.T) {
+	for _, stage := range []string{"no-validator", "wrong-hash", "wrong-tip", "stale-pause", "resumed", "new-input", "concurrent-input", "concurrent-resume", "tampered-copy", "damaged-head", "damaged-history"} {
+		t.Run(stage, func(t *testing.T) {
+			q, dst, witness := freezePair(t, filepath.Join(t.TempDir(), "pair"), true)
+			id := witness.Tip.Stream
+			verify := checkBalance
+			want := ErrReconcile
+			switch stage {
+			case "no-validator":
+				verify = nil
+				want = ErrCheckpoint
+			case "wrong-hash":
+				witness.ImageDigest[0] ^= 1
+			case "wrong-tip":
+				witness.Tip.Digest[0] ^= 1
+				want = ErrSequence
+			case "stale-pause":
+				witness.PauseGeneration = 3
+				want = ErrPaused
+			case "resumed":
+				requireOK(t, dst.SetPaused(id, 2, false))
+				want = ErrPaused
+			case "new-input":
+				produce(t, q, witness.Tip, []byte{0, 0, 0, 0, 39})
+				want = ErrSequence
+			case "concurrent-input":
+				verify = func([]byte) error { produce(t, q, witness.Tip, []byte{0, 0, 0, 0, 39}); return nil }
+				want = ErrSequence
+			case "concurrent-resume":
+				verify = func([]byte) error {
+					requireOK(t, dst.SetPaused(id, 2, false))
+					requireOK(t, dst.SetPaused(id, 3, true))
+					return nil
+				}
+				want = ErrPaused
+			case "tampered-copy":
+				verify = func(image []byte) error { image[1]++; return nil }
+			case "damaged-head":
+				_, err := q.fence.file.WriteAt(make([]byte, 32), 0)
+				requireOK(t, err)
+			case "damaged-history":
+				_, err := dst.file.WriteAt([]byte{0xff}, dst.state.dataOffset()+frameHeader)
+				requireOK(t, err)
+			}
+			requireError(t, q.InspectFrozen(dst, witness, verify), want)
+		})
+	}
+}
