@@ -6484,7 +6484,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.71. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.72. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8261,6 +8261,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <label class="as-inline">State<select id="mhStateFilter" aria-label="Filter by state"><option value="">All states</option><option value="active">Active</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="paused">Paused</option></select></label>
               <label class="as-inline"><input id="mhErrorsOnly" type="checkbox"><span>Errors only</span></label>
               <button class="secondary-button" id="mhRefresh" type="button">Refresh</button>
+              <button class="secondary-button" id="mhExport" type="button" title="Write the migration history and cutover estimate as a web page, PDF, Word and Excel report">Export report…</button>
+              <span class="migrate-inline-status" id="mhExportStatus" role="status" aria-live="polite"></span>
             </div>
           </div>
           <div class="mh-table-wrap"><table class="vm-table as-table dp-table mh-table" id="mhTable"><thead><tr><th scope="col">Migration</th><th scope="col">Kind</th><th scope="col">Syncs</th><th scope="col">Total time</th><th scope="col">Last sync</th><th scope="col">Errors</th><th scope="col">Est. cutover</th></tr></thead><tbody id="mhRows"></tbody></table></div>
@@ -8815,7 +8817,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.71</strong> · Collector <strong>v3.5.71</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.72</strong> · Collector <strong>v3.5.72</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9220,6 +9222,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="drawer-body mh-drawer-body" id="mhDrawerBody"></div>
   <div class="drawer-foot drive-insp-foot">
     <div class="migrate-inline-status drawer-foot-status" id="mhDrawerStatus" role="status" aria-live="polite"></div>
+    <button class="secondary-button" id="mhDrawerExport" type="button" title="Write this migration's history and cutover estimate as a web page, PDF, Word and Excel report">Export report…</button>
     <button class="secondary-button" id="mhDrawerOpenFull" type="button">Open Migration history</button>
     <button class="primary-button" id="mhDrawerDone" type="button">Close</button>
   </div>
@@ -9610,8 +9613,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.71 · Collector v3.5.71</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.71.</div></div>
+    <div class="about-versions">Interface v3.5.72 · Collector v3.5.72</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.72.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -39081,6 +39084,26 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
   }
 
+  /* Export report (user-requested 2026-12-11): writes the Migration history
+     and cutover timing report (status report kind "history") as a web page,
+     PDF, Word and Excel into Status-Reports and opens the web page. key ""
+     covers every migration; a history key covers one. */
+  function mhExportReport(key, statusId, btn) {
+    if (btn) { btn.disabled = true; }
+    vmSetStatus(statusId, 'Writing the migration history report\u2026', false);
+    var options = key ? { history: key } : {};
+    request('POST', '/api/servers/report', { customer: '', kinds: ['history'], formats: ['html', 'pdf', 'docx', 'xlsx'], options: options }, function (err, data) {
+      if (btn) { btn.disabled = false; }
+      if (err) { vmSetStatus(statusId, 'The report was not written: ' + ((data && data.say) || err), true); return; }
+      var files = vmArr(data && data.files), at = -1;
+      files.forEach(function (f, i) { if (at < 0 && f.format === 'html') { at = i; } });
+      if (typeof repLibLoad === 'function') { repLibLoad(true); }
+      if (at < 0) { vmSetStatus(statusId, 'The report was not written.' + (data && data.error ? ' ' + data.error : ''), true); return; }
+      vmSetStatus(statusId, 'Wrote the web page, PDF, Word and Excel report to ' + ((data && data.folder) || 'Status-Reports') + ', and opened the web page. Find them later in Reports.', false);
+      openKind('statusreport:' + at);
+    });
+  }
+
   function initMigrationHistoryUI() {
     ['mhSearch', 'mhKindFilter', 'mhStateFilter', 'mhErrorsOnly'].forEach(function (id) {
       var n = byId(id);
@@ -39095,6 +39118,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     if (byId('mhDrawerDone')) {
       byId('mhDrawerDone').addEventListener('click', function () { actShow(byId('migHistoryDrawer'), false); });
+    }
+    if (byId('mhExport')) {
+      byId('mhExport').addEventListener('click', function () { mhExportReport('', 'mhExportStatus', byId('mhExport')); });
+    }
+    if (byId('mhDrawerExport')) {
+      byId('mhDrawerExport').addEventListener('click', function () {
+        var m = mhState.drawerData && mhState.drawerData.migration;
+        if (!m || !m.id) { vmSetStatus('mhDrawerStatus', 'There is no history for this item yet, so there is nothing to export.', true); return; }
+        mhExportReport(m.id, 'mhDrawerStatus', byId('mhDrawerExport'));
+      });
     }
     if (byId('mhDrawerOpenFull')) {
       byId('mhDrawerOpenFull').addEventListener('click', function () {

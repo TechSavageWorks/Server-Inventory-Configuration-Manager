@@ -608,6 +608,12 @@ Every **Cut over…** dialog, dry run, **Replicate servers** **Cutover** summary
 3. **Final copy to destination:** destination preparation, driver/recovery configuration, share ACL verification, or second-hop relay forwarding without double-counting Phase 1 bytes.
 4. **Reboot into production on destination:** Windows Recovery swap and production boot duration on the target server or VM, or skipped when automatic start is turned off.
 
+### Export a history report
+
+Select **Export report…** in the **Migration history** toolbar to report on every migration. To report on one migration, select **Export report…** at the bottom of its **History…** drawer. The app writes the **Migration history and cutover timing** report as a web page, PDF, Word document and Excel workbook. It saves them to `Status-Reports` in the output folder and opens the web page. The report is also in **Reports**, and you can choose it in the **Reports** generator under **Operations and audit** with your own title, logo, colour and date range.
+
+The report shows the total time copying, the time spent on all drives, the number of syncs, errors, the amount of data copied and the estimated cutover window. For each migration it has a four-phase cutover chart with the best guess, likely range and confidence for each phase. It also has a per-drive timing chart and table, a timeline of every sync with its local date and time, each drive in each sync, and errors grouped with how often they happened and what they mean.
+
 ## Roll back a cutover
 
 **Roll back** (under **Start here** in **Migration and replication**) lists every cutover this computer made: Move VMs, Migration plans and New migration (to this Hyper-V host or to a remote host or cluster), moves to HyperCore, Nutanix AHV or Proxmox VE, and production VMs started from replication copies. **Roll back…** also appears beside each cut-over VM in those tools.

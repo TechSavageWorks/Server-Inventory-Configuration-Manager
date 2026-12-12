@@ -174,6 +174,9 @@ func (a *application) statusReportInput(customer string, options srOptions) srIn
 // formats in the output folder's Status-Reports folder.
 func (a *application) writeStatusReportsFor(response http.ResponseWriter, customer string, kinds, formats []string, preview string, options srOptions) {
 	in := a.statusReportInput(customer, options)
+	if preview == srKindHistory || srHasKind(kinds, srKindHistory) {
+		srHistoryInput(&in, a.update.appDataRoot, options.History)
+	}
 	if preview != "" {
 		doc, err := srBuild(preview, in)
 		if err != nil {
