@@ -33,9 +33,10 @@
     }
     function keepNavButtonVisible(button) {
         if (!nav || !button || nav.offsetParent === null || nav.clientHeight === 0) { return; }
-        var top = button.offsetTop, bottom = top + button.offsetHeight;
-        if (top < nav.scrollTop + 8) { nav.scrollTop = Math.max(0, top - 24); }
-        else if (bottom > nav.scrollTop + nav.clientHeight - 8) { nav.scrollTop = bottom - nav.clientHeight + 24; }
+        var bounds = button.getBoundingClientRect(), top = nav.querySelector('.nav-filter').getBoundingClientRect().bottom;
+        var bottom = nav.getBoundingClientRect().bottom;
+        if (bounds.top < top) { nav.scrollTop += bounds.top - top; }
+        else if (bounds.bottom > bottom) { nav.scrollTop += bounds.bottom - bottom + 12; }
     }
     function markSubsectionLink(anchor) {
         var links = document.querySelectorAll('.subsection-nav-button');
@@ -43,6 +44,7 @@
     }
     function activate(index, updateHash, anchor) {
         if (!buttons.length) { return; }
+        if (navFilter.value) { clearNavFilter(); }
         currentIndex = Math.max(0, Math.min(index, buttons.length-1));
         var selectedId = buttons[currentIndex].getAttribute('data-section');
         for (var i=0; i<sections.length; i++) {
@@ -222,7 +224,7 @@
     function reportText(container) {
         var chunks=[];
         function visit(node) {
-            if (node.nodeType !== 1 || node.matches('button,.dataset-tools,.section-toolbar,.section-overview,.copy-feedback,.review-links,.role-list,.health-legend,.health-bar')) { return; }
+            if (node.nodeType !== 1 || node.matches('button,.dataset-tools,.section-toolbar,.section-overview,.copy-feedback,.review-links,.role-list,.health-legend')) { return; }
             if (node.tagName === 'TABLE') { chunks.push(tableText(node)); return; }
             if (node.tagName === 'SUMMARY') {
                 var title=node.querySelector('.dataset-title'),count=node.querySelector('.dataset-count');
@@ -490,6 +492,42 @@
             });
         }(navGroups[ng]));
     }
+    // Filter only names in the sidebar. Keep the reading pane and the user's
+    // expanded branches intact, including when matching an empty dataset.
+    var navFilter = byId('filter-sections'), firstMatch = null;
+    function filterNav() {
+        var query = navFilter.value.trim().toLowerCase(), found = 0;
+        firstMatch = null;
+        nav.classList.toggle('filtering', !!query);
+        toArray(navGroups).forEach(function(group) {
+            var section = group.querySelector('.section-main-button');
+            var direct = section.getAttribute('data-title').toLowerCase().indexOf(query) !== -1;
+            var childMatch = false;
+            if (direct && !firstMatch) { firstMatch = section; }
+            toArray(group.querySelectorAll('.subsection-nav-button')).forEach(function(link) {
+                var match = link.textContent.toLowerCase().indexOf(query) !== -1;
+                link.hidden = !direct && !match;
+                if (!match) { return; }
+                childMatch = true;
+                if (!firstMatch) { firstMatch = link; }
+            });
+            group.hidden = !direct && !childMatch;
+            if (!group.hidden) { found++; }
+        });
+        var ref = nav.querySelector('.nav-reference');
+        if (ref) { ref.hidden = !ref.querySelector('.nav-group:not([hidden])'); }
+        byId('filter-status').textContent = query ? (found ? plural(found,'section','sections') : 'No matching sections or datasets') : '';
+        nav.scrollTop = 0;
+    }
+    function clearNavFilter() { navFilter.value = ''; filterNav(); }
+    navFilter.addEventListener('input', filterNav);
+    navFilter.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape') {
+            event.preventDefault(); clearNavFilter(); keepNavButtonVisible(buttons[currentIndex]);
+        } else if (event.key === 'Enter' && firstMatch && navFilter.value.trim()) {
+            event.preventDefault(); firstMatch.click(); content.focus({preventScroll:true});
+        }
+    });
     // Back returns through the sections and parts opened in this window.
     var coverActions = document.querySelector('.cover-actions');
     if (coverActions) {

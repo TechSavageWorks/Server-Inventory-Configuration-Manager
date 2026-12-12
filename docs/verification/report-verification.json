@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "approved_change": "HTML presentation only; original collectors, Word/text reports and block data preserved",
+  "approved_change": "HTML presentation only; Word presentation verified separately with the collector regions",
   "original_renderer": {
     "path": "baseline/v3.0.10/reports/Write-ConsolidatedHtmlReport.ps1",
     "sha256": "1cbe77519263c4d0c75cb0f5b28c7bb8564eda27cf665f9eb23a8e27b5f89f36"
   },
   "sources": {
-    "reporting/Write-ConsolidatedHtmlReport.ps1": "712d354126a0aee11088369251acdbfd3001560a37de7aaa7d1c947ab198c40b",
-    "reporting/report.css": "66a8fa6eac905f6539c2468309dad2d81f3d7654880965e3a36c38c2846d14a6",
-    "reporting/report.js": "ce08b06fd8f7e4261323da54961de8bd049f41384b9c3ce6b5d6591e8fd22f07"
+    "reporting/Write-ConsolidatedHtmlReport.ps1": "909ae9c273db2e93c3d7cc3ac5632ebd618a2de5c88b82951a0a1c06e4e0279d",
+    "reporting/report.css": "b4a3f4af6ea9b9d3a4c831ce511c67a45a46064f6c6e399ef05f0cbdde186443",
+    "reporting/report.js": "7d9659c813c0b497a6cfb52d4946892a9b6aae5549da1a75cdbc36b1b6f48a41"
   },
-  "embedded_renderer_sha256": "241dea6a3c214796311b8a95a5a806e58da86e24bd0a66ddbf2a75e5a68a2797"
+  "embedded_renderer_sha256": "df5e60b511e223bd18f115d1642cb750b24e0187ff73460354fc0926e1e16704"
 }

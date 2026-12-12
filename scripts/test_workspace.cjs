@@ -660,6 +660,11 @@ async function fixture(browser,old=false){
   if(url.pathname==='/api/report/savecopy'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'SAVECOPY',body:rb});send(200,{ok:true,path:'C:\\Users\\admin\\Documents\\copy-of-report'});return;}
   if(url.pathname==='/api/servers/report'){let body='';for await(const chunk of req)body+=chunk;const rb=JSON.parse(body||'{}');customerCalls.push({method:'REPORT',body:rb});
    if(rb.list){send(200,{ok:true,kinds:[{id:'executive',title:'Executive summary',what:'How far the move has come.',for:'Customers and managers',group:'migration'},{id:'status',title:'Migration status',what:'Every server with its state.',for:'Daily progress',group:'migration'},{id:'risks',title:'Readiness and risks',what:'What needs a decision.',for:'Review meetings',group:'migration'}],formats:[{id:'html',name:'Interactive web page',what:'Opens in any browser.'},{id:'docx',name:'Word',what:'A Word document.'},{id:'pdf',name:'PDF',what:'A PDF.'},{id:'xlsx',name:'Excel',what:'A workbook.'},{id:'csv',name:'CSV',what:'The main table.'}],options:{details:[{id:'',name:'Full detail'},{id:'summary',name:'Summary only'}],groups:[{id:'',name:'No grouping'},{id:'customer',name:'Customer'}],sorts:[{id:'',name:'As listed'},{id:'name',name:'Name'}],themes:[{id:'',name:'Light'},{id:'dark',name:'Dark'}],accents:[{id:'blue',name:'Blue'},{id:'green',name:'Green'}]},environments:[]});return;}
+   if(rb.preview==='risks'){
+    const rows=Array.from({length:26},(_,i)=>({cells:[{text:'Sample-'+(i+1)},{badges:['SQL','DC']}]}));
+    const sections=Array.from({length:13},(_,i)=>({id:'risk'+i,title:'Risk '+(i+1),level:1,blocks:i?[{kind:'para',text:'Review item'}]:[{kind:'table',table:{id:'risks',columns:['Name','Roles'],rows}}]}));
+    send(200,{ok:true,doc:{kind:rb.preview,title:'Readiness and risks',sections}});return;
+   }
    if(rb.preview){send(200,{ok:true,doc:{kind:rb.preview,title:rb.preview==='status'?'Migration status':'Executive summary',subtitle:'For '+(rb.customer||'all servers'),facts:[['Servers','2']],tiles:[{value:'50%',label:'Moved',tone:'good'}],sections:[{id:'s1',part:'s1',title:'Servers',level:1,blocks:[{kind:'chart',chart:{unit:'servers',bars:[{label:'Moved',value:1,tone:'good'},{label:'Left',value:1}]}},{kind:'table',table:{id:'t1',columns:['Server','State'],rows:[{cells:[{text:'APP01'},{text:'Failed',tone:'bad'}]},{cells:[{text:'APP02 <b>'},{text:'In sync',tone:'good'}]}]}}]}]}});return;}
    if(rb.kinds){const files=[];rb.kinds.forEach(k=>rb.formats.forEach(fm=>files.push({kind:k,title:k,format:fm,name:k+'-Contoso.'+fm,path:'C:\\Reports\\Status-Reports\\'+k+'-Contoso.'+fm})));send(200,{ok:true,files,folder:'C:\\Reports\\Status-Reports',rows:2});return;}
    send(200,{ok:true,path:'C:\\Reports\\Status-Reports\\Status-Contoso.html',rows:2});return;}
@@ -7004,6 +7009,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#srPreview b').count(),1,'only the fact label is bold, a name never becomes markup');
   assert.equal(await f.page.locator('#srPreview .sr-bar').count(),2,'charts are drawn in the preview');
   assert.equal(await f.page.locator('.sr-shape [data-sr-part="executive:s1"]').count(),1,'each section can be left out');
+  const preview=f.page.locator('#srPreview');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'preview sections collapse');
+  const filter=preview.getByRole('searchbox',{name:'Filter preview rows'});
+  await filter.fill('app02');assert.equal(await preview.locator('tbody tr:visible').count(),1,'matching sections open for preview filtering');
+  assert((await preview.locator('tbody tr:visible').textContent()).includes('APP02 <b>'),'filter searches escaped text');
+  await filter.fill('no match');assert((await preview.getByRole('status').textContent()).includes('No matching rows'));
+  await preview.getByRole('button',{name:'Clear preview filter'}).click();
+  assert.equal(await preview.locator('details[open]').count(),0,'clear restores the prior collapsed state');
+  await preview.getByRole('button',{name:'Expand all'}).click();
+  assert.equal(await preview.locator('tbody tr:visible').count(),2,'all preview rows return');
+  await f.page.locator('[data-sr-tab="risks"]').click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).waitFor();
+  assert.equal(await preview.locator('details').count(),12);assert.equal(await preview.locator('tbody tr').count(),25);
+  assert((await preview.textContent()).includes('first 12 of 13 sections')&&(await preview.textContent()).includes('first 25 of 26 rows'),'bounded preview is labelled');
+  assert((await preview.locator('tbody tr').first().textContent()).includes('SQL'),'role badges are visible');
+  await preview.getByRole('button',{name:'Collapse all'}).click();
+  await preview.getByRole('combobox',{name:'Jump to preview section'}).selectOption('2');
+  assert.equal(await preview.locator('details[open] summary').textContent(),'Risk 3','jump opens the selected section');
+  assert(await preview.locator('details[open] summary').evaluate(s=>s===document.activeElement),'focus moves to the section');
   assert.equal((await f.page.locator('#srNext').textContent()).trim(),'Write 4 files');
   await f.page.locator('#srNext').click();await f.page.waitForSelector('#srDialog [data-sr-open="3"]');
   const wrote=f.customerCalls.filter(c=>c.body.kinds).pop();assert.deepEqual(wrote.body,{customer:'Contoso',kinds:['executive','risks'],formats:['html','pdf'],options:{detail:'summary',preparedFor:'Contoso IT'}});
