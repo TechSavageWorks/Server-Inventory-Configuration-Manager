@@ -69,13 +69,14 @@ func (c *crSnapshot) Close() error {
 }
 
 func (s *crVolumeSource) snapshot(ctx context.Context, since *continuousrepl.Boundary) (snap continuousrepl.VolumeSnapshot, err error) {
+	liveDevice := strings.TrimSuffix(s.volume, `\`)
+	before, err := continuousrepl.QueryJournal(liveDevice)
+	if err != nil {
+		return nil, fmt.Errorf("reading the change journal: %w", err)
+	}
 	if since != nil {
 		// Prove continuity on the live journal before any shadow copy.
-		live, err := continuousrepl.QueryJournal(strings.TrimSuffix(s.volume, `\`))
-		if err != nil {
-			return nil, err
-		}
-		if err = live.Continuous(*since, s.volume); err != nil {
+		if err = before.Continuous(*since, s.volume); err != nil {
 			return nil, err
 		}
 	}
@@ -115,12 +116,20 @@ func (s *crVolumeSource) snapshot(ctx context.Context, since *continuousrepl.Bou
 		return nil, err
 	}
 	c.size = clusterSize * clusters
-	// The journal position inside the shadow copy is exactly what it holds.
-	pos, err := continuousrepl.QueryJournal(device)
+	// The journal's end inside the shadow copy is exactly what it holds.
+	// The same journal before and after the shadow copy proves its identity.
+	end, err := continuousrepl.JournalEnd(device)
 	if err != nil {
 		return nil, fmt.Errorf("reading the change journal in the shadow copy: %w", err)
 	}
-	c.boundary = continuousrepl.Boundary{Volume: s.volume, Journal: pos.Journal, Next: pos.Next}
+	after, err := continuousrepl.QueryJournal(liveDevice)
+	if err != nil {
+		return nil, fmt.Errorf("reading the change journal: %w", err)
+	}
+	if after.Journal != before.Journal || end < before.Next || end > after.Next {
+		return nil, fmt.Errorf("%w: the change journal changed while the shadow copy was taken", continuousrepl.ErrContinuity)
+	}
+	c.boundary = continuousrepl.Boundary{Volume: s.volume, Journal: after.Journal, Next: end}
 	var base *crRoundBase
 	if since != nil {
 		if c.boundary.Journal != since.Journal || c.boundary.Next < since.Next {

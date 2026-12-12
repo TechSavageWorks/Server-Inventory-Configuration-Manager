@@ -5,6 +5,7 @@ package continuousrepl
 import (
 	"encoding/binary"
 	"errors"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -52,4 +53,32 @@ func QueryJournal(device string) (JournalPosition, error) {
 // volume (CheckContinuity).
 func (p JournalPosition) Continuous(since Boundary, volume string) error {
 	return CheckContinuity(since, volume, p.Journal, p.Lowest, p.Next)
+}
+
+// JournalEnd reads the next change number frozen in a shadow copy: the
+// length of its $UsnJrnl:$J stream, since a change number is the record's
+// offset in that stream. Windows refuses FSCTL_QUERY_USN_JOURNAL on a
+// shadow copy device, so the stream is read instead. root is the shadow
+// copy device without a trailing backslash.
+func JournalEnd(root string) (int64, error) {
+	name, err := windows.UTF16PtrFromString(root + `\$Extend\$UsnJrnl:$J`)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(name, 0x80 /* FILE_READ_ATTRIBUTES */, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(h)
+	var info struct {
+		AllocationSize, EndOfFile int64
+		Links                     uint32
+		DeletePending, Directory  byte
+		_                         [2]byte
+	}
+	if err = windows.GetFileInformationByHandleEx(h, windows.FileStandardInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		return 0, err
+	}
+	return info.EndOfFile, nil
 }

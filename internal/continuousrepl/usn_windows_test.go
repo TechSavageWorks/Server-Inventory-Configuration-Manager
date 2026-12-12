@@ -23,8 +23,14 @@ func TestQueryJournalOnTheTestVolume(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		requireOK(t, os.WriteFile(filepath.Join(dir, "f.bin"), make([]byte, 4096*(i+1)), 0600))
 	}
+	end, err := JournalEnd(filepath.VolumeName(dir))
+	requireOK(t, err)
 	after, err := QueryJournal(device)
 	requireOK(t, err)
+	// The $J stream's length is the next change number.
+	if end <= before.Next || end > after.Next {
+		t.Fatalf("journal end %d is not between %d and %d", end, before.Next, after.Next)
+	}
 	if after.Journal != before.Journal || after.Next <= before.Next || after.Lowest > before.Next {
 		t.Fatalf("journal did not record the writes: before %+v after %+v", before, after)
 	}
