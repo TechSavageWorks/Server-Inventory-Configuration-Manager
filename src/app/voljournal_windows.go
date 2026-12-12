@@ -20,8 +20,9 @@ const vsChangeLimit = 4096
 var errVSJournal = errors.New("file journal requires a full comparison")
 
 type vsJournalRequest struct {
-	Drive string
-	Since vsCursor
+	Notify bool
+	Drive  string
+	Since  vsCursor
 }
 
 func init() {
@@ -55,6 +56,9 @@ func (c *replAgentClient) fileJournal(ctx context.Context, req vsJournalRequest)
 
 func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, error) {
 	var out vsJournalReply
+	if req.Notify {
+		return vsNotifyChanges(ctx, req)
+	}
 	root := strings.ToUpper(req.Drive) + ":\\"
 	vol, err := replOpenVolume("\\\\.\\" + root[:2])
 	if err != nil {

@@ -413,7 +413,7 @@ func (a *application) bhRun(action, folder string, picks []replCopyInfo, receive
 	engine, err := embeddedPayloads.ReadFile(guestEngineName)
 	var files map[string]string
 	if err == nil {
-		files, err = bhFiles(engine, guestOfflineNewRun())
+		files, err = liveBootFiles(engine, guestOfflineNewRun(), copy.Job, a.vsPlanCopy(), liveNICLocal)
 	}
 	if err != nil {
 		release()

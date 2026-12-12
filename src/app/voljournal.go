@@ -18,6 +18,7 @@ type vsChange struct {
 }
 
 type vsJournalReply struct {
+	Wake        bool `json:"wake,omitempty"`
 	Cursor      vsCursor
 	Incremental bool
 	Changes     []vsChange

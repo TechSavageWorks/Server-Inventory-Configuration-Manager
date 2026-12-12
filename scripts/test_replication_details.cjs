@@ -1,0 +1,95 @@
+// Standalone checks against the actual Replicate servers UI helpers.
+// Run with node scripts/test_replication_details.cjs from the repository root.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const html=fs.readFileSync('src/app/index.html','utf8').replace(/\r\n/g,'\n');
+const section=(a,b)=>{
+  const i=html.indexOf(a),j=html.indexOf(b,i);
+  assert(i>=0&&j>i,'Expected production UI section '+a);
+  return html.slice(i,j);
+};
+const state={
+  input:{addEventListener(_,fn){this.change=fn;}},
+  hint:{},rpEditing:{agent:'source',id:''},target:'destination',
+  plan:{source:'server',every:0,pairs:[{letter:'C',dest:'stage',fileSystem:'NTFS'}]},
+  rpEditorTargetId:()=>state.target,rpEditPlan:()=>state.plan,
+  byId:id=>id==='vsWatch'?state.input:state.hint,vmArr:a=>a||[],
+  vsPost:(body,done,target)=>{state.request={body,done,target};},
+  notice:message=>{state.message=message;},
+  rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,
+  rpIsFilesOnly:j=>j.spec.filesOnly,vmPlural:(n,x)=>n+' '+x+(n===1?'':'s'),
+  formatBytesShort:n=>n+' B'
+};
+vm.createContext(state);
+vm.runInContext(section('  function rpTransferSnapshot(','  function rpRenderTransfers(')+
+  section('  function vsWatchKey(','  // End of quick copy settings.'),state);
+
+const input=state.input;
+const render=()=>state.vsRenderWatch(state.plan,state.target);
+const save=()=>state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,state.rpEditing));
+render();
+assert(input.disabled,'An explicit fallback schedule is required');
+state.plan.every=15;
+render();
+assert(!input.disabled&&!input.checked);
+save();
+assert(!('watch' in state.request.body),'Leave existing jobs unchanged');
+input.checked=true;
+input.change();
+render();
+assert(input.checked,'A refresh preserves the draft choice');
+save();
+assert.equal(state.request.body.watch,true);
+assert.equal(state.request.target,'destination');
+const submitted=state.rpEditing;
+state.rpEditing=null;
+state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,submitted));
+assert.equal(state.request.body.watch,true,'A delayed reply binds the original choice after closing');
+state.rpEditing=submitted;
+state.request.done(null,{ok:true,watch:true});
+assert.equal(state.message,undefined);
+state.request.done(null,{ok:true});
+assert.match(state.message,/Update the target/);
+state.target='other';
+render();
+assert(!input.checked,'A different target must not inherit an opt-in');
+save();
+assert(!('watch' in state.request.body));
+state.plan.watch=true;
+render();
+input.checked=false;
+input.change();
+save();
+assert.equal(state.request.body.watch,false);
+state.plan.watch=false;
+state.plan.pairs[0].fileSystem='ReFS';
+render();
+assert(input.disabled);
+
+const ago=s=>new Date(Date.now()-s*1000).toISOString();
+const disk={spec:{filesOnly:false},status:{rounds:1,lastSent:64,lastRead:1024,recoveryPoint:ago(30)}};
+const files={spec:{filesOnly:true},status:disk.status};
+const first={letter:'C',fileSystem:'NTFS',state:'done',lastOk:ago(80),watchStatus:{mode:'idle',pending:0,checkedAt:ago(5),sentAt:ago(6),sentBytes:321,files:1}};
+const second={letter:'D',fileSystem:'NTFS',state:'done',lastOk:ago(60),watchStatus:{mode:'deferred',pending:4,checkedAt:ago(3),since:ago(20)}};
+const drives={pairs:[first,second],plan:{every:15,watch:true}};
+const snap=()=>state.rpTransferSnapshot(files,drives);
+assert.equal(snap().at,first.lastOk,'Journal polls do not advance the recovery point');
+assert.equal(snap().waiting,'4 paths pending');
+assert.match(JSON.stringify(snap().rows),/321 B/);
+assert.match(JSON.stringify(snap().rows),/Sync now/);
+assert.doesNotMatch(JSON.stringify(snap().rows),/Last disk round/);
+assert.equal(state.rpTransferSnapshot(disk,drives).at,first.lastOk,'Use the oldest completed drive for hybrid moves');
+assert.equal(state.rpTransferSnapshot(disk,null).at,disk.status.recoveryPoint);
+assert.match(JSON.stringify(state.rpTransferSnapshot(disk,null).rows),/64 B sent/);
+first.watchStatus={mode:'unavailable',pending:-1,checkedAt:ago(1)};
+assert.equal(snap().waiting,'At least 4 paths pending');
+second.watchStatus.pending=-1;
+assert.doesNotMatch(JSON.stringify(snap().rows),/0 paths pending/);
+second.state='failed';second.error='Target unavailable';delete second.lastOk;
+assert.equal(snap().age,null,'No recovery time without every drive');
+assert.match(JSON.stringify(snap().rows),/Target unavailable/);
+drives.plan.watch=false;
+assert.equal(snap().waiting,'');
+assert.doesNotMatch(JSON.stringify(snap().rows),/quick NTFS/);
+console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths and conservative recovery time');

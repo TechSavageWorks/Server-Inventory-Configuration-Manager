@@ -232,7 +232,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 	if err != nil {
 		return nil, err
 	}
-	files, err := bhFiles(engine, guestOfflineNewRun())
+	files, err := liveBootFiles(engine, guestOfflineNewRun(), job, plan, liveNICLocal)
 	if err != nil {
 		return nil, err
 	}

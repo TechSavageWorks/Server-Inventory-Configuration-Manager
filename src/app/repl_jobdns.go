@@ -155,11 +155,12 @@ func jdReconcile(record *cxDNSRecordFile, now []cxDNSChange) int {
 
 // jdEntry is one job's DNS settings and status.
 type jdEntry struct {
-	Agent    string     `json:"agent"`
-	Job      string     `json:"job"`
-	JobName  string     `json:"jobName,omitempty"`
-	Settings jdSettings `json:"settings"`
-	Status   jdStatus   `json:"status"`
+	Plan     *cutoverPlan `json:"plan,omitempty"`
+	Agent    string       `json:"agent"`
+	Job      string       `json:"job"`
+	JobName  string       `json:"jobName,omitempty"`
+	Settings jdSettings   `json:"settings"`
+	Status   jdStatus     `json:"status"`
 }
 
 func jdKey(agent, job string) string {
@@ -363,6 +364,9 @@ func (s *jdStore) List() []jdEntry {
 // SetSettings saves the job's settings. A change of what the records would
 // be drops the approval, so a new list is approved again.
 func (s *jdStore) SetSettings(agent, job, name string, settings jdSettings) (jdEntry, error) {
+	return s.saveCutover(agent, job, name, settings, nil)
+}
+func (s *jdStore) saveCutover(agent, job, name string, settings jdSettings, plan *cutoverPlan) (jdEntry, error) {
 	if err := jdCheck(&settings); err != nil {
 		return jdEntry{}, err
 	}
@@ -373,6 +377,26 @@ func (s *jdStore) SetSettings(agent, job, name string, settings jdSettings) (jdE
 		return jdEntry{}, errJDBusy
 	}
 	e := s.entries[key]
+	previous := e
+	if e != nil {
+		copy := *e
+		e = &copy
+	}
+	if plan != nil {
+		var rev uint64
+		if e != nil && e.Plan != nil {
+			rev = e.Plan.Revision
+		}
+		if plan.Revision != rev {
+			return jdEntry{}, errors.New("the cutover plan changed. Reopen it to see the latest settings")
+		}
+		next := *plan
+		if err := next.validate(settings); err != nil {
+			return jdEntry{}, err
+		}
+		next.Revision++
+		plan = &next
+	}
 	if e == nil {
 		e = &jdEntry{Agent: agent, Job: job}
 		s.entries[key] = e
@@ -388,7 +412,27 @@ func (s *jdStore) SetSettings(agent, job, name string, settings jdSettings) (jdE
 	}
 	e.JobName = vmNonEmpty(name, e.JobName)
 	e.Settings = settings
-	return *e, s.saveLocked()
+	if plan != nil {
+		e.Plan = plan
+	} else if e.Plan != nil {
+		next := *e.Plan
+		next.Revision++
+		if settings.Enabled {
+			next.Network = "change"
+			next.Address = settings.NewAddress
+		}
+		e.Plan = &next
+	}
+	s.entries[key] = e
+	if err := s.saveLocked(); err != nil {
+		if previous == nil {
+			delete(s.entries, key)
+		} else {
+			s.entries[key] = previous
+		}
+		return jdEntry{}, err
+	}
+	return *e, nil
 }
 
 // Approve keeps the hash of the change list the operator approved.

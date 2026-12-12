@@ -23,6 +23,7 @@ type vsJournalReader interface {
 type vsSelection struct {
 	folders map[string]bool
 	files   []vsChange
+	quick   bool // bounded exact-name updates only, without VSS or folder mirrors
 }
 
 func vsSelectChanges(changes []vsChange, system bool) (vsSelection, error) {
@@ -110,10 +111,14 @@ func vsScopedCopy(ctx context.Context, args []string) (vsRobocopySummary, error)
 	return summary, nil
 }
 
-type vsDeltaCounts struct{ files, bytes, wire int64 }
+type vsDeltaCounts struct{ files, bytes, wire, deferred int64 }
 
 func vsApplySelection(ctx context.Context, reader replSnapReader, source string, p vsPair, s vsSelection, links bool, copyPaths func(context.Context, []string) (vsRobocopySummary, error)) (vsDeltaCounts, error) {
 	var counts vsDeltaCounts
+	if s.quick && (len(s.folders) != 0 || len(s.files) > vsWatchPaths) {
+		return counts, errVSJournal
+	}
+	var quickBytes int64
 	groups := map[string][]string{}
 	var large []string
 	for _, c := range s.files {
@@ -128,6 +133,17 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		if err != nil || !info.Mode().IsRegular() {
 			return counts, errVSJournal
 		}
+		if s.quick {
+			if info.Size() >= 64<<20 || containsFold(p.SnapFiles, c.Path) {
+				counts.deferred++
+				continue
+			}
+			if quickBytes+info.Size() > vsWatchBytes {
+				counts.deferred++
+				continue
+			}
+			quickBytes += info.Size()
+		}
 		// Only pure default-stream writes to existing plain files qualify.
 		// Security, stream, link and attribute changes stay with Robocopy.
 		if c.Reason & ^uint32(0x80000007) == 0 && c.Reason&7 != 0 && info.Size() >= 64<<20 && vsDeltaEligible(dst) && vsDeltaEligible(src) {
@@ -137,7 +153,7 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		dir := filepath.Dir(c.Path)
 		groups[dir] = append(groups[dir], filepath.Base(c.Path))
 	}
-	if len(groups)+len(s.folders) > 128 {
+	if len(groups)+len(s.folders) > 128 || (s.quick && len(groups) > 8) {
 		return counts, errVSJournal
 	}
 	if len(large) > 0 {
@@ -202,6 +218,10 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 	return counts, nil
 }
 
+func vsJournalScope(plan *vsPlan, source string, p vsPair, dest string, links bool) string {
+	return fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
+}
+
 func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair, final, links bool) (vsCursor, bool) {
 	if final || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
 		return vsCursor{}, false
@@ -223,7 +243,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	if err != nil {
 		return vsCursor{}, false
 	}
-	scope := fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
+	scope := vsJournalScope(plan, source, p, dest, links)
 	now := time.Now().UTC()
 	req := vsJournalRequest{Drive: p.Letter}
 	if p.canUseJournal(scope, now) {

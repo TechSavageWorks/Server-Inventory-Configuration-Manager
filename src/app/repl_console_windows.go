@@ -616,7 +616,24 @@ func (a *application) handleReplRunbook(response http.ResponseWriter, request *h
 	}
 	rows, _ := console.Rows()
 	folder := a.vmwareOutputFolder("Replication")
-	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), time.Now(), appVersion)
+	var plans []*vsPlan
+	if targets := a.replTargets(); targets != nil {
+		plans = targets.VolSyncPlans()
+	}
+	local := a.vsPlanCopy()
+	if svc, ok := a.localTargetServiceClient(); ok {
+		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
+		info, err := svc.Info(ctx)
+		cancel()
+		local = nil
+		if err == nil {
+			local = info.VolSyncPlan
+		}
+	}
+	if local != nil {
+		plans = append(plans, local)
+	}
+	htmlPath, docxPath, err := writeReplRunbookWithVSS(folder, rows, a.vssProfiles().AllByServer(), time.Now(), appVersion, plans...)
 	if err != nil {
 		a.replFail(response, http.StatusBadRequest, "The runbook could not be written: "+err.Error()+".")
 		return

@@ -262,10 +262,15 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 }
 
 var vsJournalHandler http.HandlerFunc
+var liveNICHandler http.HandlerFunc
 
 // replServeSnap answers snapopen, snapfile, snaplinks and snapclose. It
 // returns false for any other action.
 func replServeSnap(w http.ResponseWriter, request *http.Request, action string) bool {
+	if action == "liveadapters" && liveNICHandler != nil {
+		liveNICHandler(w, request)
+		return true
+	}
 	if action == "filejournal" && vsJournalHandler != nil {
 		vsJournalHandler(w, request)
 		return true
@@ -436,6 +441,14 @@ func replSnapStreamCtx(ctx context.Context, w http.ResponseWriter, file io.Reade
 		flusher.Flush()
 	}
 	buffer := make([]byte, replSnapChunk)
+	var sparse *replSparseMap
+	if f, ok := file.(*os.File); ok && replSnapAllocation != nil {
+		sparse = replSnapAllocation(f, info)
+	}
+	var emptyHash [sha256.Size]byte
+	if sparse != nil {
+		emptyHash = sha256.Sum256(buffer)
+	}
 	var frame [12]byte
 	var skipped int64
 	lastSend := time.Now()
@@ -461,13 +474,23 @@ func replSnapStreamCtx(ctx context.Context, w http.ResponseWriter, file io.Reade
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
-		n, err := io.ReadFull(file, buffer)
+		hole, err := sparse.skip(int64(index) * replSnapChunk)
+		if err != nil {
+			return // no end frame, as for a failed read
+		}
+		n := replSnapChunk
+		if !hole {
+			n, err = io.ReadFull(file, buffer)
+		}
 		if n > 0 {
 			matched := false
 			if index >= hashBaseIndex {
 				at := (index - hashBaseIndex) * sha256.Size
 				if at+sha256.Size <= len(have) {
-					sum := sha256.Sum256(buffer[:n])
+					sum := emptyHash
+					if !hole {
+						sum = sha256.Sum256(buffer[:n])
+					}
 					matched = bytes.Equal(have[at:at+sha256.Size], sum[:])
 				}
 			}
@@ -484,6 +507,12 @@ func replSnapStreamCtx(ctx context.Context, w http.ResponseWriter, file io.Reade
 				binary.BigEndian.PutUint32(frame[8:], uint32(n))
 				if _, werr := w.Write(frame[:]); werr != nil {
 					return
+				}
+				if hole {
+					// A stale nonzero destination chunk still needs replacing.
+					for i := range buffer {
+						buffer[i] = 0
+					}
 				}
 				if _, werr := w.Write(buffer[:n]); werr != nil {
 					return
@@ -817,6 +846,7 @@ type vsSnapPartial struct {
 	DestSize       int64     `json:"destSize"`
 	DestModified   time.Time `json:"destModified"`
 	Hashes         string    `json:"hashes"`
+	PrefixDigest   string    `json:"prefixDigest,omitempty"`
 }
 
 func vsSnapHashFile(cacheDir, dest string) string {
@@ -912,7 +942,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 		if raw, perr := os.ReadFile(partPath); perr == nil && json.Unmarshal(raw, &partial) == nil &&
 			partial.Offset > 0 && partial.Offset%replSnapChunk == 0 && info.Size() >= partial.Offset &&
 			partial.DestSize == info.Size() && partial.DestModified.Equal(info.ModTime().UTC()) {
-			if decoded, derr := base64.StdEncoding.DecodeString(partial.Hashes); derr == nil && len(decoded) == int(partial.Offset/replSnapChunk)*sha256.Size {
+			if decoded := partial.prefix(partPath); decoded != nil {
 				prefixHashes = decoded
 				resumeOffset = partial.Offset
 				srcSize = partial.SourceSize
@@ -953,6 +983,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 		fileSize = srcSize
 	}
 
+	var prefixLog vsPrefixLog
 	savePartial := func() {
 		if partPath == "" || writeFailed {
 			return
@@ -974,18 +1005,18 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 			SourceModified: streamMeta.Modified,
 			DestSize:       st.Size(),
 			DestModified:   st.ModTime().UTC(),
-			Hashes:         base64.StdEncoding.EncodeToString(updated[:int(aligned/replSnapChunk)*sha256.Size]),
+		}
+		if os.MkdirAll(cacheDir, 0700) != nil || !prefixLog.save(partPath, &record, updated[:int(aligned/replSnapChunk)*sha256.Size]) {
+			return
 		}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			return
 		}
-		_ = os.MkdirAll(cacheDir, 0700)
 		tmp := partPath + ".tmp"
-		if os.WriteFile(tmp, raw, 0600) == nil {
-			_ = os.Rename(tmp, partPath)
+		if os.WriteFile(tmp, raw, 0600) == nil && os.Rename(tmp, partPath) == nil {
+			checkpointed = aligned
 		}
-		checkpointed = aligned
 	}
 
 	applyChunk := func(offset int64, data []byte) error {
@@ -1100,6 +1131,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 	}
 	if partPath != "" {
 		_ = os.Remove(partPath)
+		_ = os.Remove(partPath + ".sha256")
 	}
 	if cachePath != "" {
 		if after, err := os.Stat(dest); err == nil {

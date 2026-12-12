@@ -30,7 +30,7 @@ type replRunbookJob struct {
 	State    string
 	Facts    [][2]string
 	Disks    []string
-	Receiver string // hyperv or media
+	Receiver string // hyperv, media or live
 	Before   []string
 	Test     []string
 	Cutover  []string
@@ -47,9 +47,10 @@ type replRunbookServer struct {
 func replRunbookRoles() []vmMoveRole {
 	return []vmMoveRole{
 		{Where: "Your admin computer (the console)", Does: "Run this application here: Migration and replication, Replicate servers. Install agents, create jobs, watch recovery points and alerts, start cutovers and write this runbook. Disks do not pass through this computer.", Needs: "Windows, and HTTPS access to each server's agent port (44390). For Linux servers, SSH access and simm-agent-linux-amd64 beside this program."},
-		{Where: "Each server being replicated (the source)", Does: "The replication agent runs here as a service (SIMMReplicationAgent on Windows, simm-replication-agent on Linux). It reads every disk from snapshots each round and sends only what changed to the receiver.", Needs: "Administrator or root rights to install the agent, a few GB free for Volume Shadow Copy or LVM snapshots, a network path to the receiver (port 44380 by default), and endpoint protection exclusions for the agent (docs/EDR-EXCLUSIONS.md) added before the first round."},
+		{Where: "Each server being replicated (the source)", Does: "The replication agent runs here as a service (SIMMReplicationAgent on Windows, simm-replication-agent on Linux). Disk jobs send changes from snapshots. File jobs use the agent for change tracking and files held open by applications.", Needs: "Administrator or root rights to install the agent, a few GB free for Volume Shadow Copy or LVM snapshots, a network path to the receiver (port 44380 by default), and endpoint protection exclusions for the agent (docs/EDR-EXCLUSIONS.md) added before the first round."},
 		{Where: "The Hyper-V host, for a Hyper-V target", Does: "Run this application here as administrator: Migration and replication, Receive and send disks, Start receiving. Copies are written here as VHDX files. Test failovers and the production VM are started here (Start VMs from copies).", Needs: "The Hyper-V role and its PowerShell module, room for the disks, and the receiver port open to the servers."},
-		{Where: "The new VM or physical server, for any other target", Does: "Boot it from the receiver media. It shows its address, pairing code and certificate thumbprint and writes each disk onto its own blank disk. At cutover it is set to boot from its disks.", Needs: "Blank disks at least as large as the source disks, and its storage and network drivers on the media."},
+		{Where: "A running Windows target", Does: "The target service copies files to the mapped volumes. Windows can be staged as files or received as a virtual disk. Check the method for this job before cutover.", Needs: "A working target service, access to the source, enough free space for staging and a verified recovery plan."},
+		{Where: "The new VM or physical server, for receiver media", Does: "Boot it from the receiver media. It shows its address, pairing code and certificate thumbprint and writes each disk onto its own blank disk. At cutover it is set to boot from its disks.", Needs: "Blank disks at least as large as the source disks, and its storage and network drivers on the media."},
 	}
 }
 
@@ -57,7 +58,7 @@ func replRunbookFor(rows []replAgentRow) []replRunbookServer {
 	return replRunbookForWithVSS(rows, nil)
 }
 
-func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAuditReport) []replRunbookServer {
+func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAuditReport, plans ...*vsPlan) []replRunbookServer {
 	servers := []replRunbookServer{}
 	for _, row := range rows {
 		platform := vmNonEmpty(row.Live.Platform, row.OS)
@@ -66,6 +67,10 @@ func replRunbookForWithVSS(rows []replAgentRow, vssByServer map[string]*vssAudit
 		vssBefore, vssVerify := vssRunbookNotes(report)
 		for _, job := range row.Live.Jobs {
 			item := replRunbookJobFor(server.Name, platform, job)
+			plan, ambiguous := replRunbookPlan(plans, row.ID, job.Spec.ID)
+			if job.Spec.FilesOnly || plan != nil || ambiguous {
+				replRunbookLive(&item, job, plan)
+			}
 			if len(vssBefore) > 0 {
 				item.Before = append(item.Before, vssBefore...)
 			}
@@ -220,10 +225,10 @@ const replRunbookTemplate = `<!DOCTYPE html>
 <h2>Where each part runs</h2>
 <table><tr><th>Computer</th><th>What runs there</th><th>What it needs</th></tr>{{range .Roles}}<tr><td><b>{{.Where}}</b></td><td>{{.Does}}</td><td>{{.Needs}}</td></tr>{{end}}</table>
 <h2>Jobs</h2>
-<table><tr><th>Server</th><th>Job</th><th>Disks</th><th>State when written</th><th>Done</th></tr>{{range $s, $server := .Servers}}{{range $server.Jobs}}<tr><td>{{$server.Name}}</td><td>{{.Name}}</td><td>{{len .Disks}}</td><td>{{.State}}</td><td><span class="progress" data-wave-row="server-{{$s}}"></span></td></tr>{{end}}{{end}}</table>
+<table><tr><th>Server</th><th>Job</th><th>Disks and drives</th><th>State when written</th><th>Done</th></tr>{{range $s, $server := .Servers}}{{range $server.Jobs}}<tr><td>{{$server.Name}}</td><td>{{.Name}}</td><td>{{len .Disks}}</td><td>{{.State}}</td><td><span class="progress" data-wave-row="server-{{$s}}"></span></td></tr>{{end}}{{end}}</table>
 {{range $s, $server := .Servers}}<section class="wave" id="server-{{$s}}"><h2>{{$server.Name}} <span class="progress"></span></h2>
 {{range $server.Jobs}}{{$id := .ID}}<div class="vm"><h3>{{.Name}} <span class="progress"></span></h3>
-<table>{{range .Facts}}<tr><th>{{index . 0}}</th><td>{{index . 1}}</td></tr>{{end}}<tr><th>Disks</th><td>{{range $i, $d := .Disks}}{{if $i}}; {{end}}{{$d}}{{end}}</td></tr></table>
+<table>{{range .Facts}}<tr><th>{{index . 0}}</th><td>{{index . 1}}</td></tr>{{end}}<tr><th>Disks and drives</th><td>{{range $i, $d := .Disks}}{{if $i}}; {{end}}{{$d}}{{end}}</td></tr></table>
 <div class="grid2"><div><h3>Before cutover</h3><ol class="steps">{{range .Before}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|before|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Test failover</h3><ol class="steps">{{range .Test}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|test|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Cutover</h3><ol class="steps">{{range .Cutover}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|cutover|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Verify</h3><ol class="steps">{{range .Verify}}<li><label><input type="checkbox" class="step" data-step="{{$id}}|verify|{{.}}"><span>{{.}}</span></label></li>{{end}}</ol></div><div><h3>Roll back or fail back</h3><ol>{{range .Back}}<li>{{.}}</li>{{end}}</ol></div></div>
 </div>{{end}}</section>{{end}}
 </main><script>{{.Script}}</script></body></html>`
@@ -235,8 +240,8 @@ func writeReplRunbook(folder string, rows []replAgentRow, generated time.Time, v
 	return writeReplRunbookWithVSS(folder, rows, nil, generated, version)
 }
 
-func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map[string]*vssAuditReport, generated time.Time, version string) (string, string, error) {
-	servers := replRunbookForWithVSS(rows, vssByServer)
+func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map[string]*vssAuditReport, generated time.Time, version string, plans ...*vsPlan) (string, string, error) {
+	servers := replRunbookForWithVSS(rows, vssByServer, plans...)
 	jobs := 0
 	for _, server := range servers {
 		jobs += len(server.Jobs)
@@ -273,7 +278,7 @@ func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map
 		}
 	}
 	d.paragraph("Heading2", "Jobs")
-	d.table([]string{"Server", "Job", "Disks", "State when written"}, summary)
+	d.table([]string{"Server", "Job", "Disks and drives", "State when written"}, summary)
 	for _, server := range servers {
 		d.heading(1, server.Name)
 		for _, job := range server.Jobs {
@@ -282,7 +287,7 @@ func writeReplRunbookWithVSS(folder string, rows []replAgentRow, vssByServer map
 			for _, fact := range job.Facts {
 				facts = append(facts, []string{fact[0], fact[1]})
 			}
-			facts = append(facts, []string{"Disks", strings.Join(job.Disks, "; ")})
+			facts = append(facts, []string{"Disks and drives", strings.Join(job.Disks, "; ")})
 			d.table([]string{"", ""}, facts)
 			for _, section := range []struct {
 				title string
