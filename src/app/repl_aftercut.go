@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // After a live target cutover (AGENTS.md rule 258) the console checks the
@@ -331,4 +333,191 @@ func acAgentCutOver(console *replConsole, agent string) bool {
 		}
 	}
 	return false
+}
+
+// lmPickOwnEntry picks the computer's own Windows from the moved server's
+// boot entries (rule 259): the moved server starts from its copy (a VHD
+// entry, current), and the one other Windows entry that is neither a VHD,
+// Windows PE nor one of the "Moved server" entries is the computer's own.
+// Anything less certain is refused: a wrong default would start the wrong
+// Windows.
+func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
+	var cur *permBootEntry
+	for i := range entries {
+		if strings.EqualFold(entries[i].ID, current) {
+			cur = &entries[i]
+		}
+	}
+	if cur == nil {
+		return "", fmt.Errorf("the running Windows was not found among the boot entries")
+	}
+	if !cur.IsVHD {
+		return "", fmt.Errorf("this moved server was swapped in as files, not started from a copy of its disk, so there is no other Windows to switch back to here; follow the steps to roll back by hand")
+	}
+	var own []string
+	for _, e := range entries {
+		if strings.EqualFold(e.ID, current) || e.IsVHD || e.IsWinPE || strings.HasPrefix(strings.ToLower(e.Description), "moved server") {
+			continue
+		}
+		own = append(own, e.ID)
+	}
+	switch len(own) {
+	case 1:
+		return own[0], nil
+	case 0:
+		return "", fmt.Errorf("the computer's own Windows has no boot entry any more (was the move made permanent?)")
+	}
+	return "", fmt.Errorf("there are %d other Windows boot entries (%s), so the computer's own could not be told apart; choose it in the boot menu by hand", len(own), strings.Join(own, ", "))
+}
+
+// lmState is what a live move's rollback sees at the server's address.
+type lmState struct {
+	Answering     bool              `json:"answering"`
+	Error         string            `json:"error,omitempty"`
+	Computer      string            `json:"computer,omitempty"`
+	Version       string            `json:"version,omitempty"`
+	Moved         bool              `json:"moved"` // the moved server answers
+	JobState      string            `json:"jobState,omitempty"`
+	JobMessage    string            `json:"jobMessage,omitempty"`
+	Services      []string          `json:"services,omitempty"`
+	ServiceStates map[string]string `json:"serviceStates,omitempty"`
+	Note          string            `json:"note,omitempty"`
+}
+
+// lmLeaveRefusal says why the moved server may not be switched back now.
+func lmLeaveRefusal(st lmState) string {
+	switch {
+	case !st.Answering:
+		return "Nothing answers at the server's address, so the moved server is already off or restarting. Go on to the next step."
+	case !st.Moved:
+		return "The computer answering is not the moved server (its agent does not say it was moved), so nothing was switched."
+	}
+	return ""
+}
+
+// lmRollbackRefusal says why the old server's job may not be rolled back
+// now. A moved server's agent must never get it: it would start
+// replicating the moved server.
+func lmRollbackRefusal(st lmState, oldConfirmed bool) string {
+	switch {
+	case !st.Answering:
+		return "The old server does not answer yet. Turn it on, wait for it to start, then choose Check now."
+	case st.Moved:
+		return "The moved server still answers at this address. Switch it back first and wait until it stops answering."
+	case st.JobState != replStateCutDone:
+		return "The job on the old server is not cut over, so there is nothing to roll back."
+	case !oldConfirmed && !lmNewAgent(st.Version):
+		return "Its agent is too old to say whether it is the old server or the moved one. Tick that the old server is the one turned on, then try again."
+	}
+	return ""
+}
+
+// lmNewAgent: agents from 3.5.84 report movedFor in hello, so silence means
+// the old server.
+func lmNewAgent(version string) bool {
+	c, err := compareVersions(strings.TrimPrefix(strings.TrimSpace(version), "v"), "3.5.84")
+	return err == nil && c >= 0
+}
+
+// lmPower is how the console can turn an old server on again during a
+// rollback (rule 259): its network adapters' hardware addresses, read
+// from this computer's neighbour table while the old server answered
+// before its cutover, for Wake-on-LAN.
+type lmPower struct {
+	MACs []string  `json:"macs,omitempty"`
+	IPs  []string  `json:"ips,omitempty"`
+	At   time.Time `json:"at"`
+}
+
+var lmPowerMu sync.Mutex
+
+func lmPowerPath(consolePath string) string {
+	return strings.TrimSuffix(consolePath, filepath.Ext(consolePath)) + "-power.json"
+}
+
+func lmLoadPower(consolePath string) map[string]lmPower {
+	out := map[string]lmPower{}
+	if raw, err := os.ReadFile(lmPowerPath(consolePath)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// lmSavePower keeps the old server's hardware addresses. Only call it while
+// the old server itself answers (never the moved server, which takes over
+// its IP address with other hardware).
+func lmSavePower(consolePath, agent string, ips, macs []string, now time.Time) {
+	if consolePath == "" || agent == "" || len(macs) == 0 {
+		return
+	}
+	sort.Strings(macs)
+	lmPowerMu.Lock()
+	defer lmPowerMu.Unlock()
+	all := lmLoadPower(consolePath)
+	if old, ok := all[agent]; ok && strings.Join(old.MACs, ",") == strings.Join(macs, ",") && now.Sub(old.At) < 24*time.Hour {
+		return
+	}
+	all[agent] = lmPower{MACs: macs, IPs: ips, At: now.UTC()}
+	if raw, err := json.MarshalIndent(all, "", "  "); err == nil {
+		_ = replWriteFileAtomic(lmPowerPath(consolePath), raw)
+	}
+}
+
+// lmMagicPacket is the Wake-on-LAN frame: six 0xFF bytes and the hardware
+// address sixteen times.
+func lmMagicPacket(mac string) ([]byte, error) {
+	hw, err := net.ParseMAC(mac)
+	if err != nil || len(hw) != 6 {
+		return nil, fmt.Errorf("%q is not a network adapter address", mac)
+	}
+	out := make([]byte, 0, 102)
+	for i := 0; i < 6; i++ {
+		out = append(out, 0xFF)
+	}
+	for i := 0; i < 16; i++ {
+		out = append(out, hw...)
+	}
+	return out, nil
+}
+
+// lmPickSourceVM finds the old server among the VMs of the hosts and
+// platforms open in Discovery, by VM name or the name Windows reports
+// inside it. More than one match is refused: starting the wrong VM is worse
+// than asking.
+func lmPickSourceVM(inventories []*vmInventory, computer string) (*vmMachine, string, error) {
+	want := acShort(computer)
+	if want == "" {
+		return nil, "", nil
+	}
+	var found []vmMachine
+	var servers []string
+	for _, inv := range inventories {
+		if inv == nil {
+			continue
+		}
+		for _, vm := range inv.VMs {
+			if vm.Template {
+				continue
+			}
+			if acShort(vm.Name) == want || (vm.GuestHostName != "" && acShort(vm.GuestHostName) == want) {
+				found = append(found, vm)
+				servers = append(servers, inv.Server)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, "", nil
+	case 1:
+		return &found[0], servers[0], nil
+	}
+	return nil, "", fmt.Errorf("%d VMs match %s (%s), so none was started; start the right one yourself", len(found), computer, strings.Join(servers, ", "))
+}
+
+// lmSourceKind maps a VM's platform to the rollback engine's source kind.
+func lmSourceKind(vm *vmMachine) string {
+	if vm.Source == "" {
+		return "vmware"
+	}
+	return vm.Source
 }

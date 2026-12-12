@@ -421,6 +421,13 @@ func (o *lcWindowsOps) sourceProbe() func() string {
 		return nil
 	}
 	sort.Strings(ips)
+	// The old server still answers: keep its adapters' hardware addresses
+	// so a rollback can wake it from this console (rule 259).
+	if c := o.a.replConsole(); c != nil {
+		if macs := lmArpMACs(ips); len(macs) > 0 {
+			lmSavePower(c.path, o.agent, ips, macs, time.Now())
+		}
+	}
 	ports := append([]string{agentPort}, lcOffPorts...)
 	return func() string { return lcAnswering(ips, ports, agentPort) }
 }

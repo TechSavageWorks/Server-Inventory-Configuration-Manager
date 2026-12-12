@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func acFind(checks []acCheck, id string) acCheck {
@@ -116,5 +117,149 @@ func TestMovedServerAgentKeepsItsJobCutOver(t *testing.T) {
 	j := moved.jobs[id]
 	if j.status.State != replStateCutDone || j.restartServices || j.interrupted || !strings.Contains(j.status.Message, "moved server") || j.status.CutoverAt.IsZero() {
 		t.Fatalf("moved server's job %+v restart=%v", j.status, j.restartServices)
+	}
+}
+
+type lmLeaverFake struct {
+	*replFakePlatform
+	left int
+}
+
+func (f *lmLeaverFake) LeaveMovedServer(log func(string)) error {
+	f.left++
+	log("Own Windows set to start next.")
+	return nil
+}
+
+func TestRollbackPicksTheComputersOwnWindows(t *testing.T) {
+	own := permBootEntry{ID: "{11111111-1111-1111-1111-111111111111}", Description: "Windows Server"}
+	moved := permBootEntry{ID: "{22222222-2222-2222-2222-222222222222}", Description: "Moved server APP01", IsVHD: true}
+	pe := permBootEntry{ID: "{33333333-3333-3333-3333-333333333333}", Description: "Windows Setup", IsWinPE: true}
+	got, err := lmPickOwnEntry([]permBootEntry{own, moved, pe}, moved.ID)
+	if err != nil || got != own.ID {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if _, err := lmPickOwnEntry([]permBootEntry{own, moved}, own.ID); err == nil || !strings.Contains(err.Error(), "files") {
+		t.Fatalf("a files swap has no other Windows: %v", err)
+	}
+	if _, err := lmPickOwnEntry([]permBootEntry{moved}, moved.ID); err == nil || !strings.Contains(err.Error(), "permanent") {
+		t.Fatalf("no own entry: %v", err)
+	}
+	other := permBootEntry{ID: "{44444444-4444-4444-4444-444444444444}", Description: "Windows 10"}
+	if _, err := lmPickOwnEntry([]permBootEntry{own, other, moved}, moved.ID); err == nil || !strings.Contains(err.Error(), "boot menu") {
+		t.Fatalf("two candidates: %v", err)
+	}
+	if _, err := lmPickOwnEntry([]permBootEntry{own}, moved.ID); err == nil {
+		t.Fatal("unknown current entry must fail")
+	}
+}
+
+func TestOnlyTheMovedServerSwitchesBack(t *testing.T) {
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	if err := agent.Action(id, "leave-moved-server"); err == nil || !strings.Contains(err.Error(), "not the moved server") {
+		t.Fatalf("an unmarked agent must refuse: %v", err)
+	}
+	agent.mu.Lock()
+	agent.jobs[id].status.State = replStateCutover
+	agent.saveLocked()
+	agent.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(agent.dir, "moved-server.json"), []byte(`{"jobs":["`+id+`"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &lmLeaverFake{replFakePlatform: platform}
+	moved, err := newReplAgent(agent.dir, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := moved.movedJobs(); len(got) != 1 || got[0] != id {
+		t.Fatalf("movedFor %v", got)
+	}
+	if err := moved.Action(id, "leave-moved-server"); err != nil || fake.left != 1 {
+		t.Fatalf("leave: %v left=%d", err, fake.left)
+	}
+	if !strings.Contains(moved.jobs[id].status.Message, "own Windows") {
+		t.Fatalf("message %q", moved.jobs[id].status.Message)
+	}
+}
+
+func TestRollbackStepsRefuseTheWrongServer(t *testing.T) {
+	if why := lmLeaveRefusal(lmState{}); !strings.Contains(why, "Nothing answers") {
+		t.Fatal(why)
+	}
+	if why := lmLeaveRefusal(lmState{Answering: true}); !strings.Contains(why, "not the moved server") {
+		t.Fatal(why)
+	}
+	if why := lmLeaveRefusal(lmState{Answering: true, Moved: true}); why != "" {
+		t.Fatal(why)
+	}
+	old := lmState{Answering: true, JobState: replStateCutDone, Version: "3.5.84"}
+	if why := lmRollbackRefusal(old, false); why != "" {
+		t.Fatal(why)
+	}
+	moved := old
+	moved.Moved = true
+	if why := lmRollbackRefusal(moved, true); !strings.Contains(why, "Switch it back first") {
+		t.Fatal(why)
+	}
+	older := old
+	older.Version = "3.5.81"
+	if why := lmRollbackRefusal(older, false); !strings.Contains(why, "too old") {
+		t.Fatal(why)
+	}
+	if why := lmRollbackRefusal(older, true); why != "" {
+		t.Fatal(why)
+	}
+	idle := old
+	idle.JobState = "idle"
+	if why := lmRollbackRefusal(idle, true); !strings.Contains(why, "not cut over") {
+		t.Fatal(why)
+	}
+	if why := lmRollbackRefusal(lmState{}, true); !strings.Contains(why, "Turn it on") {
+		t.Fatal(why)
+	}
+}
+
+func TestRollbackFindsTheOldServersVMByName(t *testing.T) {
+	invs := []*vmInventory{
+		{Server: "vc1", VMs: []vmMachine{{Name: "APP01-old", GuestHostName: "app01.corp.example.com", ID: "vm-1"}, {Name: "WEB01", ID: "vm-2"}}},
+		{Server: "hv1", VMs: []vmMachine{{Name: "DB01", ID: "g-3", Source: "hyperv"}}},
+	}
+	vm, server, err := lmPickSourceVM(invs, "APP01")
+	if err != nil || vm == nil || vm.ID != "vm-1" || server != "vc1" || lmSourceKind(vm) != "vmware" {
+		t.Fatalf("by guest name: %+v %q %v", vm, server, err)
+	}
+	vm, server, err = lmPickSourceVM(invs, "db01.corp.example.com")
+	if err != nil || vm == nil || server != "hv1" || lmSourceKind(vm) != "hyperv" {
+		t.Fatalf("by VM name: %+v %q %v", vm, server, err)
+	}
+	if vm, _, err := lmPickSourceVM(invs, "PHYS01"); vm != nil || err != nil {
+		t.Fatalf("no match must fall through: %+v %v", vm, err)
+	}
+	invs = append(invs, &vmInventory{Server: "px1", VMs: []vmMachine{{Name: "WEB01", ID: "101", Source: "proxmox"}}})
+	if _, _, err := lmPickSourceVM(invs, "WEB01"); err == nil || !strings.Contains(err.Error(), "2 VMs") {
+		t.Fatalf("two matches must be refused: %v", err)
+	}
+}
+
+func TestRollbackWakeOnLanPacketAndRecord(t *testing.T) {
+	pkt, err := lmMagicPacket("00:15:5d:01:02:03")
+	if err != nil || len(pkt) != 102 || pkt[0] != 0xFF || pkt[5] != 0xFF || pkt[6] != 0x00 || pkt[101] != 0x03 {
+		t.Fatalf("packet %x %v", pkt, err)
+	}
+	if _, err := lmMagicPacket("nope"); err == nil {
+		t.Fatal("bad address accepted")
+	}
+	path := filepath.Join(t.TempDir(), "agents.json")
+	now := time.Date(2026, 12, 12, 22, 0, 0, 0, time.UTC)
+	lmSavePower(path, "a1", []string{"10.0.0.5"}, []string{"00:15:5d:01:02:03"}, now)
+	lmSavePower(path, "a1", nil, nil, now) // nothing learned keeps the record
+	got := lmLoadPower(path)["a1"]
+	if len(got.MACs) != 1 || got.IPs[0] != "10.0.0.5" || !got.At.Equal(now) {
+		t.Fatalf("record %+v", got)
 	}
 }

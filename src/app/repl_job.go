@@ -615,6 +615,26 @@ type replAgent struct {
 	// a clean stop (see replCheckPreviousStop); empty otherwise.
 	lastStop   string
 	lastStopAt time.Time
+	// moved lists the jobs cut over to the computer this agent runs in: it
+	// is the old server's agent, copied into the moved server (rule 258).
+	moved map[string]bool
+}
+
+// replMovedLeaver is the platform part of switching a moved server back to
+// the computer's own Windows (rule 259); Windows only.
+type replMovedLeaver interface {
+	LeaveMovedServer(log func(string)) error
+}
+
+// replMovedSpec is how the moved server answers hello: the job IDs it was
+// moved for, so a console never mistakes it for the old server.
+func (a *replAgent) movedJobs() []string {
+	var out []string
+	for id := range a.moved {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // replCrashLog receives the Go runtime's own output when the agent process
@@ -689,6 +709,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
 		moved, movedAt := replMovedServerJobs(dir)
+		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
 			if moved[item.Spec.ID] && job.status.State != replStateCutDone {
@@ -1433,6 +1454,27 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 				log("This server could not be shut down: " + err.Error())
 			}
 		}()
+	case "leave-moved-server":
+		// Roll back a live target move (rule 259): this agent runs in the
+		// moved server. Set the computer's own Windows to start again and
+		// restart into it; the moved server's copy is kept, untouched.
+		if !a.moved[id] {
+			return errors.New("this computer is not the moved server of this job")
+		}
+		leaver, ok := a.platform.(replMovedLeaver)
+		if !ok {
+			return errors.New("switching back is not supported on this computer")
+		}
+		var lines []string
+		err := leaver.LeaveMovedServer(func(text string) { lines = append(lines, text) })
+		for _, line := range lines {
+			a.logLocked(job, "%s", line)
+		}
+		if err != nil {
+			return err
+		}
+		job.status.Message = "Switching back: this computer restarts into its own Windows. The moved server's copy is kept."
+		a.logLocked(job, "Rolling the move back: this computer restarts into its own Windows.")
 	case "recover-final-pass":
 		if !done || attempt == "" || job.liveAttempt != attempt || finished.IsZero() ||
 			!job.status.CutoverAt.Equal(finished) || job.spec.ShutdownAfterCutover || job.recovery == nil {
