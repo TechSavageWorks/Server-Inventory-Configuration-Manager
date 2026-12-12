@@ -579,7 +579,7 @@ type replTrackedVolume struct {
 	track     replVolumeTrack
 	bitmap    []byte
 	locations []uint64      // where each MFT record's data lies (replMFTLocation)
-	hashes    []uint64      // each MFT record's hash (lighter rounds, rule 260)
+	hashes    []uint64      // each MFT record's hash (lighter rounds, rule 267)
 	raw       []byte        // the bitmap as the volume holds it, shadow storage included
 	tracked   []vmCopyRange // disk ranges tracking chose, for a check round
 	check     bool
@@ -740,7 +740,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					} else {
 						runs = append(runs, scan.Moved...)
 						if !resume && volume.hashes != nil {
-							// Lighter rounds (rule 260): only what changed in
+							// Lighter rounds (rule 267): only what changed in
 							// $MFT, $Bitmap and the journal; without the last
 							// round's record they are read whole, as before.
 							if prevHashes, prevRaw, loadErr := store.LoadRecords(key, len(volume.raw)); loadErr == nil {

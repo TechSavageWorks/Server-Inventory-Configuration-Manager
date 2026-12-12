@@ -10,7 +10,7 @@ import (
 	"sort"
 )
 
-// Lighter tracked rounds (rule 260). A tracked round used to read three
+// Lighter tracked rounds (rule 267). A tracked round used to read three
 // NTFS system files whole every round. On a large volume they dominate a
 // short round, so each is diffed against the last round instead:
 //   - $MFT: only the records whose bytes changed (a hash per record),

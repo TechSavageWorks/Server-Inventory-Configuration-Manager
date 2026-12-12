@@ -11,7 +11,7 @@ import (
 )
 
 // replScanRecords is replScanLocations that also hashes every MFT record and
-// returns the MFT's own runs and record size (lighter rounds, rule 260).
+// returns the MFT's own runs and record size (lighter rounds, rule 267).
 func replScanRecords(ctx context.Context, device string, previous []uint64) (locations []uint64, scan replMFTScan, hashes []uint64, mftRuns []replRun, recordSize int64, err error) {
 	reader, err := newReplMFTReader(device)
 	if err != nil {
