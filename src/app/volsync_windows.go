@@ -27,6 +27,7 @@ import (
 // vsState is the data drives' plan and the pass that runs. The password of a
 // different account stays here in memory only.
 type vsState struct {
+	review    *vsReview
 	mu        sync.Mutex
 	plan      *vsPlan
 	loaded    bool
@@ -1305,6 +1306,10 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	}
 	if !isAdministrator() {
 		fail(http.StatusForbidden, &userMsg{Say: "Copying the old server's drives with their permissions needs administrator rights.", Do: "Start the application as an administrator."})
+		return
+	}
+	if strings.HasPrefix(input.Action, "review") {
+		a.vsReviewRequest(response, input.Action, input.Agent, input.Job, input.Revision, input.Confirm)
 		return
 	}
 	a.volsync.mu.Lock()

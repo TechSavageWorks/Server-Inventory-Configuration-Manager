@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -173,7 +174,7 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 		}
 		if subPath == "volsync" && len(bytes.TrimSpace(body)) > 0 {
 			var fields map[string]any
-			if json.Unmarshal(body, &fields) == nil && fields != nil {
+			if json.Unmarshal(body, &fields) == nil && fields != nil && !strings.HasPrefix(fmt.Sprint(fields["action"]), "review") {
 				modified := false
 				if agentVal, ok := fields["agent"].(string); ok && strings.TrimSpace(agentVal) != "" {
 					if link, ok := a.sourceLinkForAgent(agentVal); ok {
