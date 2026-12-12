@@ -310,6 +310,12 @@ func (s diskState) validRange(size int64) bool {
 // prefix verifies a range from its retained chain anchor. Decode one bounded
 // frame at a time, including split headers or payloads at the end of the ring.
 func (j *journal) prefix(through uint64) (Record, int64, error) {
+	return j.scan(through, nil)
+}
+
+// scan optionally visits verified frames under the caller's exclusive access.
+// The visitor must discard its results if the final chain check fails.
+func (j *journal) scan(through uint64, visit func(Record) error) (Record, int64, error) {
 	s := j.state
 	seq := s.Applied
 	first := s.Capacity - s.Start
@@ -342,6 +348,11 @@ func (j *journal) prefix(through uint64) (Record, int64, error) {
 		}
 		if j.recent != nil && through == s.Captured && through-seq < recentCount {
 			j.recent.remember(r, s.dataOffset()+n)
+		}
+		if visit != nil {
+			if err := visit(r); err != nil {
+				return Record{}, 0, err
+			}
 		}
 		previous = r.Digest
 		n += frameHeader + length
