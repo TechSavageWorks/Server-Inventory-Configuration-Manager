@@ -1705,8 +1705,8 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	job.status.LogFolder = filepath.Join(a.dir, "Logs")
 	a.mu.Unlock()
 	// live reports whether this round still owns the job's status (caller
-	// holds a.mu): false once the watchdog abandoned it.
-	live := func() bool { return job.generation == generation && (final || job.status.State != replStatePaused) }
+	// holds a.mu). The parent stays cancelled even after an immediate Resume.
+	live := func() bool { return job.generation == generation && (final || ctx.Err() == nil) }
 	var activityMu sync.Mutex
 	lastActivity, phase := a.now(), "opening"
 	// lastShown is when the status last took the time: compared with it,
@@ -1976,7 +1976,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	job.generation++ // an abandoned round can no longer write here
 	// A late success or failure can race the operator's pause, particularly
 	// for a files-only round which has no disk I/O to observe cancellation.
-	if !final && job.status.State == replStatePaused {
+	if !final && (job.status.State == replStatePaused || ctx.Err() != nil) {
 		err = context.Canceled
 	}
 	job.lastErr = err

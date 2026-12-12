@@ -21979,7 +21979,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var there=expected>0?Math.min(destUsed,expected):destUsed;
       var sbSynced=Number(p.syncedBytes)||0;
       var ex=vsExcludedBreakdown(p);
-      var live=p.state==='running'||(p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
+      var live=vsPairIsLive(p,pl);
       var files=driveParseFiles(p),failNum=Math.max(Number(p.failed)||0,files.length);
       var ek=driveFileErrorKind(files);
       var inUseOnly=failNum>0&&ek.allInUse&&!p.snapMissed&&!p.full&&!p.error&&!p.snapError&&p.state!=='failed';
@@ -25340,7 +25340,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           if(!seenPlans[pk]){
             seenPlans[pk]=true;
             vmArr(pl.pairs).forEach(function(p){
-              var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p).cls==='run');
+              var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p,pl).cls==='run');
               if(includeIdle||!prefix||busy){
                 rows.push([(prefix?prefix+' \u00b7 ':'')+p.letter+': files to '+(p.dest||'this computer'),busy?r*8:0,'',meta]);
               }
@@ -25360,7 +25360,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           var a=entry.agent,oj=entry.job,t=entry.target;
           var ost=oj.status||{},orun=ost.state==='syncing'||ost.state==='cutting-over';
           var opl=rpLivePlanFor(a.id,oj.spec&&oj.spec.id);
-          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p).cls==='run');}));
+          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p,opl).cls==='run');}));
           var isCur=!!(rpDetail&&a.id===rpDetail.agent&&oj.spec&&oj.spec.id===rpDetail.id);
           var jobLbl=(tgtJobs.length>1||(rpDetail&&!isCur))?((oj.spec&&oj.spec.name)||a.name||a.address):'';
           if(isCur||orun||opBusy||tgtJobs.length===1){
@@ -25376,7 +25376,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           if(curJ&&rpDetail&&a.id===rpDetail.agent&&oj.spec&&oj.spec.id===rpDetail.id){return;}
           var ost=oj.status||{},orun=ost.state==='syncing'||ost.state==='cutting-over';
           var opl=rpLivePlanFor(a.id,oj.spec&&oj.spec.id);
-          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p).cls==='run');}));
+          var opBusy=!!(opl&&vmArr(opl.pairs).some(function(p){return p.state==='running'||(vsPairRate(p)>0&&vsStateText(p,opl).cls==='run');}));
           if(orun||opBusy){
             var ot=rpTargetForJob(a.id,oj);
             var jn=(oj.spec&&oj.spec.name)||a.name||a.address;
@@ -25387,7 +25387,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       });
       if(!curJ&&vs&&vs.state&&vs.state.plan&&!seenPlans[(vs.state.plan.agent||'')+'|'+(vs.state.plan.job||'')]){
         vmArr(vs.state.plan.pairs).forEach(function(p){
-          var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p).cls==='run');
+          var r=vsPairRate(p),busy=p.state==='running'||(r>0&&vsStateText(p,vs.state.plan).cls==='run');
           if(busy){rows.push([p.letter+': files to '+(p.dest||'this computer'),r*8]);}
         });
       }
@@ -26307,10 +26307,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var r=Number(p&&p.rate)||0;
     return r>=1024?r:0;
   }
+  function vsPairIsLive(p,plan){
+    // A recent disk sample can outlive a copy. Keep showing a real worker until it stops.
+    if(p.state==='running'){return true;}
+    if(plan&&(plan.paused||plan.jobUnavailable)){return false;}
+    return p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000;
+  }
   function vsStateText(p,plan){
     if(plan&&plan.paused&&p.state==='waiting'&&!p.full){return {cls:'',text:'Paused'};}
     if(plan&&plan.jobUnavailable&&p.state==='waiting'&&!p.full){return {cls:'',text:'Waiting for the source job'};}
-    var live=p.state==='running'||(p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000);
+    var live=vsPairIsLive(p,plan);
     if(live){
       var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
       var there=expected>0?Math.min(destUsed,expected):destUsed;

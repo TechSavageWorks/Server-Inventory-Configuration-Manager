@@ -479,3 +479,31 @@ func TestPausedFileRoundCannotOverwritePause(t *testing.T) {
 		t.Fatal("resume did not schedule a new round", view.Status)
 	}
 }
+
+func TestPausedFileRoundCannotCommitAfterImmediateResume(t *testing.T) {
+	agent, platform, _, receiver, _ := replTestSetup(t)
+	spec := replTestSpec(receiver)
+	spec.Disks, spec.FilesOnly = nil, true
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	platform.mu.Lock()
+	agent.Tick()
+	if err = agent.Action(id, "pause"); err == nil {
+		err = agent.Action(id, "resume")
+	}
+	platform.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = replWaitIdle(t, agent, id)
+	if view.Status.State != replStateIdle || view.Status.Rounds != 0 || !view.Status.RecoveryPoint.IsZero() || !view.Status.NextRun.IsZero() || view.Status.Failures != 0 {
+		t.Fatal("a cancelled round committed after an immediate Resume", view.Status)
+	}
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.State != replStateIdle || view.Status.Rounds != 1 {
+		t.Fatal("resume did not start a fresh round", view.Status)
+	}
+}
