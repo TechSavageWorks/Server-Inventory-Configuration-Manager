@@ -48,6 +48,9 @@ func (o *lcWindowsOps) status(ctx context.Context) (replJobView, error) {
 }
 
 func (o *lcWindowsOps) JobCutDone() (bool, error) {
+	if err := o.verifyFiles(false); err != nil {
+		return false, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	j, err := o.status(ctx)
@@ -116,6 +119,9 @@ func (o *lcWindowsOps) letters() []string {
 }
 
 func (o *lcWindowsOps) DrivesDone() bool {
+	if vsFilesSystem(o.plan) {
+		return false
+	}
 	plan := o.a.vsPlanCopy()
 	return plan == nil || vsReadyForPrepare(plan) == ""
 }
@@ -128,7 +134,7 @@ func (o *lcWindowsOps) FinalPass() error {
 		if !busy {
 			o.a.vsRunPasses(o.letters(), true)
 			if why := vsReadyForPrepare(o.a.vsPlanCopy()); why == "" {
-				return nil
+				return o.verifyFiles(true)
 			} else if !strings.Contains(why, "being copied now") {
 				o.a.volsync.mu.Lock()
 				err := o.a.volsync.lastErr

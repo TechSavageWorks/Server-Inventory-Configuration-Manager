@@ -1,3 +1,7 @@
+## Staged Windows file moves for 3.5.68
+
+Tasks > Change restores a mapped system pair. The interval wraps beside the buttons. Live cutover checks source access before stopping services and runs the last copy again on retry. The receiving side compares the copied SYSTEM hive's persistent share records and binary permissions with the old server and checks each selected file tree. It repairs and reads back security on individual objects. Any unreadable or mismatched item stops the switch. No change to scheduled passes, emergency failover, VHDX moves or saved job format. Synthetic tests in vsgate_windows_test.go and test_workspace.cjs. Live two-server, restart and production-account validation outstanding. Do not install mid-pass.
+
 ## Release preparation for 3.5.67
 
 Packages app-wide **Tasks** sidebar standardization across **Plans**, **All jobs**, **Move VMs**, **Discovery**, and **Move SQL databases** (`AGENTS.md` rule 252) on top of `3.5.66` (`088a9586`):
