@@ -42,6 +42,8 @@ const (
 	srKindRoles     = "roles"
 	srKindRollbacks = "rollbacks"
 	srKindChangeLog = "changelog"
+	// Migration history and cutover timing (statusreports_history.go).
+	srKindHistory = "history"
 )
 
 // Report groups, in the order the picker shows them. These are IDs: the
@@ -84,6 +86,7 @@ var srKinds = []srKindInfo{
 	{ID: srKindDirectory, Title: "Active Directory and Exchange", What: "Each domain, Exchange organization and Microsoft 365 tenant read: domain controllers, replication, policies, mailboxes, licenses and what needs attention.", For: "Handover and health checks", Group: srGroupEnvironment, Needs: "directory"},
 	{ID: srKindBackups, Title: "Backup coverage", What: "Which backup plan covers each migrated VM, its last good backup and what is missing.", For: "Backup reviews", Group: srGroupOperations, Needs: "backups"},
 	{ID: srKindRoles, Title: "SQL Server and domain controller health", What: "Every VM with a SQL Server or domain controller role: its checks before and after the move and what to look at.", For: "Application owners", Group: srGroupOperations},
+	{ID: srKindHistory, Title: "Migration history and cutover timing", What: "Each migration's total time, the time per drive, every sync with its date and time, the errors seen and how long the cutover should take, phase by phase.", For: "Cutover planning and handover", Group: srGroupOperations},
 	{ID: srKindRollbacks, Title: "Roll back history", What: "Every cutover that can be rolled back and every roll back done, with its steps and outcome.", For: "Change records", Group: srGroupOperations},
 	{ID: srKindChangeLog, Title: "Change log", What: "Who did what and when to each VM, with the result: syncs, tests, cutovers, fix-ups and roll backs.", For: "Audits", Group: srGroupOperations},
 }
@@ -252,6 +255,11 @@ type srInput struct {
 	Actions []vmAction
 	// Directory holds the last read of each Directory and Exchange source.
 	Directory []dxResult
+	// History is the migration history (migration_history.go) and
+	// Estimates each migration's cutover estimate by ID; only read when
+	// the history report is written.
+	History   []mhMigration
+	Estimates map[string]ceResult
 }
 
 // srScope is the part of the input that belongs to the chosen customer.
@@ -416,6 +424,8 @@ func srBuild(kind string, in srInput) (srDoc, error) {
 		srBuildChanges(&doc, s)
 	case srKindExecutive:
 		srBuildExecutive(&doc, s)
+	case srKindHistory:
+		srBuildHistory(&doc, s)
 	}
 	if kind == srKindAsBuilt && len(in.Directory) > 0 && !(len(doc.Sections) == 1 && doc.Sections[0].ID == "none") {
 		doc.Sections = append(doc.Sections, dxAsBuiltSections(in)...)
@@ -1150,7 +1160,7 @@ func srBuildExecutive(doc *srDoc, s *srScope) {
 func srFileName(kind, customer string, now time.Time) string {
 	name := map[string]string{srKindStatus: "Status", srKindVMs: "VM-Detail", srKindCutovers: "Cutovers", srKindRisks: "Risks", srKindChanges: "Changes", srKindExecutive: "Executive-Summary",
 		srKindSchedule: "Cutover-Schedule", srKindCustomers: "Customers", srKindAsBuilt: "As-Built", srKindCapacity: "Capacity", srKindHardware: "Hardware", srKindStorage: "Storage", srKindNetwork: "Networks",
-		srKindLicensing: "Licensing", srKindBackups: "Backups", srKindRoles: "Role-Health", srKindRollbacks: "Rollbacks", srKindChangeLog: "Change-Log", srKindDirectory: "Directory"}[kind]
+		srKindLicensing: "Licensing", srKindBackups: "Backups", srKindRoles: "Role-Health", srKindRollbacks: "Rollbacks", srKindChangeLog: "Change-Log", srKindDirectory: "Directory", srKindHistory: "Migration-History"}[kind]
 	return name + strings.TrimPrefix(asReportFileName(customer, now), "Status")
 }
 

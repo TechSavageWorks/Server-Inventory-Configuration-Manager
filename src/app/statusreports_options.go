@@ -60,6 +60,9 @@ type srOptions struct {
 	Notes string `json:"notes,omitempty"`
 	// Logo is the full path of a PNG or JPEG file put on the cover.
 	Logo string `json:"logo,omitempty"`
+	// History limits the migration history report to one migration, by
+	// its history key; "" covers every migration.
+	History string `json:"history,omitempty"`
 }
 
 // srLook is how a report is drawn, carried on the srDoc.
@@ -275,6 +278,9 @@ func srCheckOptions(o srOptions) (srOptions, error) {
 		return o, err
 	}
 	if o.Environment, err = srCleanText("The environment", o.Environment, 260); err != nil {
+		return o, err
+	}
+	if o.History, err = srCleanText("The migration", o.History, 400); err != nil {
 		return o, err
 	}
 	if len(o.Skip) > srSkipLimit || len(o.HideColumns) > srColumnsLimit {

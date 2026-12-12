@@ -1120,6 +1120,24 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .nw-check .nw-check-text,.nw-check-status{overflow-wrap:anywhere}
 .nw-check-scope{flex-basis:100%}
 .nw-check-status:empty{display:none}
+html[data-theme="dark"] .nw-checks-count{color:#dce8fa}
+html[data-theme="dark"] .nw-check.unknown{background:#1b293b;color:#c7d5e7}
+html[data-theme="dark"] .nw-check.ok{background:#103329;color:#a8eccb}
+html[data-theme="dark"] .nw-check.warn{background:#392d1d;color:#ffda99}
+html[data-theme="dark"] .nw-check.block{background:#43272d;color:#ffbec3}
+#vsNetGrid table{table-layout:fixed;min-width:0;width:100%}
+#vsNetGrid th,#vsNetGrid td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#vsNetGrid select{width:100%;min-width:0;max-width:100%}
+#vsNetGrid .vs-nic-details{margin-top:5px}
+#vsNetGrid .vs-nic-details summary{cursor:pointer}
+#vsNetGrid .vs-nic-result{font-weight:600}
+.nw-disk-grid{display:grid;gap:var(--s2);margin:var(--s2) 0}
+.nw-disk-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--s2);border-top:1px solid var(--border);padding-top:var(--s2);align-items:center}
+.nw-disk-pair>div,.nw-disk-pair .vm-field{min-width:0;overflow-wrap:anywhere}
+.nw-disk-pair select{width:100%;min-width:0}
+.nw-disk-pair .nw-disk-fit{display:block;font-size:max(11px,calc(12*var(--fz)));margin-top:4px;white-space:normal}
+.nw-disk-preview{margin:var(--s2) 0}
+@media(max-width:880px){.nw-disk-pair{grid-template-columns:minmax(0,1fr)}}
 .nw-check-icon{min-width:34px;font-weight:700;font-size:max(10.5px,calc(11*var(--fz)));text-transform:uppercase}
 .nw-status-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(4*var(--sp)) calc(12*var(--sp))}.nw-status-title strong{font-size:max(10.5px,calc(15*var(--fz)))}.nw-status-tools{margin-left:auto;display:flex;flex-wrap:wrap;gap:calc(6*var(--sp)) calc(12*var(--sp));align-items:center}
 .nw-tiles{margin:calc(8*var(--sp)) 0 calc(4*var(--sp))}
@@ -6558,7 +6576,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.72. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.73. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8335,6 +8353,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <label class="as-inline">State<select id="mhStateFilter" aria-label="Filter by state"><option value="">All states</option><option value="active">Active</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="paused">Paused</option></select></label>
               <label class="as-inline"><input id="mhErrorsOnly" type="checkbox"><span>Errors only</span></label>
               <button class="secondary-button" id="mhRefresh" type="button">Refresh</button>
+              <button class="secondary-button" id="mhExport" type="button" title="Write the migration history and cutover estimate as a web page, PDF, Word and Excel report">Export report…</button>
+              <span class="migrate-inline-status" id="mhExportStatus" role="status" aria-live="polite"></span>
             </div>
           </div>
           <div class="mh-table-wrap"><table class="vm-table as-table dp-table mh-table" id="mhTable"><thead><tr><th scope="col">Migration</th><th scope="col">Kind</th><th scope="col">Syncs</th><th scope="col">Total time</th><th scope="col">Last sync</th><th scope="col">Errors</th><th scope="col">Est. cutover</th></tr></thead><tbody id="mhRows"></tbody></table></div>
@@ -8542,7 +8562,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                     <button class="secondary-button" type="button" id="vsNetRead">Read adapters</button>
                     <button class="secondary-button hidden" type="button" id="vsNetReset">Use automatic matching</button>
                   </div>
-                  <div class="vm-table-wrap hidden" id="vsNetGrid"><table class="vm-table"><thead><tr><th>Source settings</th><th>Target adapter</th></tr></thead><tbody id="vsNetRows"></tbody></table></div>
+                  <div class="vm-table-wrap hidden" id="vsNetGrid"><table class="vm-table"><thead><tr><th>Source settings</th><th>Target adapter now</th><th>At cutover</th></tr></thead><tbody id="vsNetRows"></tbody></table></div>
                   <div class="migrate-row">
                     <button class="secondary-button hidden" type="button" id="vsNetSave">Save adapter choices</button>
                     <span class="vm-note" id="vsNetMessage" role="status" aria-live="polite"></span>
@@ -8906,7 +8926,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.72</strong> · Collector <strong>v3.5.72</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.73</strong> · Collector <strong>v3.5.73</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9311,6 +9331,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="drawer-body mh-drawer-body" id="mhDrawerBody"></div>
   <div class="drawer-foot drive-insp-foot">
     <div class="migrate-inline-status drawer-foot-status" id="mhDrawerStatus" role="status" aria-live="polite"></div>
+    <button class="secondary-button" id="mhDrawerExport" type="button" title="Write this migration's history and cutover estimate as a web page, PDF, Word and Excel report">Export report…</button>
     <button class="secondary-button" id="mhDrawerOpenFull" type="button">Open Migration history</button>
     <button class="primary-button" id="mhDrawerDone" type="button">Close</button>
   </div>
@@ -9701,8 +9722,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.72 · Collector v3.5.72</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.72.</div></div>
+    <div class="about-versions">Interface v3.5.73 · Collector v3.5.73</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.73.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -23079,7 +23100,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                      jobs:jobs,disks:disks,read:!!rpDisks,first:disks.length?'pick:0':'rpDisksRefresh'},add);
     if(pl&&vsNetPlan()){
       var mapped=vmArr(pl.network).length;
-      add(mapped?'pass':'unknown','Network plan',mapped?vmPlural(mapped,'adapter')+' mapped. The settings will be checked again at cutover.':'Automatic matching. Review static addresses if the server has multiple networks.','vsNetRead');
+      var review=vsNet.key===vsNetKey(vsNetPlan())&&vsNet.warning;
+      add(review?'warn':mapped?'pass':'unknown','Network plan',review||(mapped?vmPlural(mapped,'adapter')+' mapped. The settings will be checked again at cutover.':'Automatic matching. Review static addresses if the server has multiple networks.'),'vsNetRead');
     }
     if(box.querySelector('[data-rp-disk-gone]')){add('warn','Missing disks','Saving removes missing disks from this job. Reconnect them and refresh to keep them.','rpDisksRefresh');}
     if(byId('rpLive').checked){add('warn','Snapshot fallback','A live read can produce an inconsistent copy if a snapshot fails.','rpLive');}
@@ -26068,7 +26090,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('vsNetRead').disabled=!pl||vsNet.pending;
     byId('vsNetReset').classList.toggle('hidden',!count);
     if(vsNet.key===key&&vsNet.ready){return;}
-    vsNet.key=key;vsNet.ready=true;vsNet.serial++;vsNet.pending=false;vsNet.revision='';
+    vsNet.key=key;vsNet.ready=true;vsNet.serial++;vsNet.pending=false;vsNet.revision='';vsNet.inventory=null;vsNet.warning='';
     byId('vsNetRead').disabled=!pl;byId('vsNetReset').disabled=false;
     byId('vsNetRows').textContent='';byId('vsNetGrid').classList.add('hidden');
     byId('vsNetSave').classList.add('hidden');
@@ -26079,63 +26101,108 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       return {capture:sel.getAttribute('data-vs-nic'),mac:sel.value};
     });
   }
+  function vsNicIPs(nic){
+    return vmArr(nic.Addresses).map(function(a){return a.Address+'/'+a.PrefixLength;}).join(', ')||'No IPv4 address';
+  }
+  function vsNicDetails(box,nic){
+    box.textContent='';if(!nic){return;}
+    var details=el('details','vs-nic-details vm-note');
+    details.appendChild(el('summary','','Adapter details'));
+    var masks=vmArr(nic.Addresses).map(function(a){
+      var n=Number(a.PrefixLength);if(!Number.isInteger(n)||n<1||n>32){return '';}
+      return [0,8,16,24].map(function(offset){return 256-Math.pow(2,8-Math.max(0,Math.min(8,n-offset)));}).join('.');
+    }).filter(Boolean);
+    function line(k,v){if(v){details.appendChild(el('div','',k+' '+v));}}
+    line('MAC',nic.MacAddress);line('Mask',masks.join(', '));
+    line('Gateway',vmArr(nic.Gateways).map(function(x){return x.NextHop;}).join(', '));
+    line('DNS',vmArr(nic.DnsServers).join(', '));line('DNS suffix',nic.DnsSuffix);
+    line('Adapter',nic.Description);line('Link',nic.Status);
+    box.appendChild(details);
+  }
   function vsNetCheck(){
-    var rows=vsNetChoices(),used={},bad='';
-    rows.forEach(function(r){
-      if(!r.mac){bad='Choose a target for each static IPv4 adapter.';}
-      else if(used[r.mac]){bad='Choose a different target for each source.';}
-      used[r.mac]=true;
+    var rows=vsNetChoices(),inv=vsNet.inventory||{},targets=vmArr(inv.target&&inv.target.adapters);
+    var sources=vmArr(inv.source&&inv.source.adapters).filter(function(n){return n.Static;}),bad='';
+    var selects=byId('vsNetRows').querySelectorAll('[data-vs-nic]');
+    rows.forEach(function(r,i){
+      var src=sources[i],dest=targets.filter(function(t){return t.MacAddress===r.mac;});
+      var problem='',out=selects[i].closest('tr').querySelector('.vs-nic-result');
+      if(!src||src.MacAddress!==r.capture||!r.capture||src.Dhcp||src.Status!=='Up'||!vmArr(src.Addresses).length){
+        problem='Check this source adapter and read both servers again.';
+      }else if(!r.mac){problem='Choose a target for each static IPv4 adapter.';}
+      else if(dest.length!==1||dest[0].Status!=='Up'){problem='Choose a connected target with a unique MAC address.';}
+      else if(rows.some(function(other,j){return i!==j&&other.mac===r.mac;})){problem='Choose a different target for each source.';}
+      else{
+        vmArr(src.Addresses).forEach(function(addr){
+          if(sources.some(function(n){return n!==src&&vmArr(n.Addresses).some(function(a){return a.Address===addr.Address;});})){
+            problem=addr.Address+' is assigned to multiple source adapters.';
+          }
+          targets.forEach(function(t){
+            if(t.MacAddress!==r.mac&&vmArr(t.Addresses).some(function(a){return a.Address===addr.Address;})){
+              problem=addr.Address+' already belongs to '+t.Name+' on the target.';
+            }
+          });
+        });
+      }
+      if(problem&&!bad){bad=problem;}
+      selects[i].setAttribute('aria-invalid',String(!!problem));
+      out.classList.toggle('error',!!problem);
+      out.textContent=problem||dest[0].Name+' will use '+vsNicIPs(src)+'.';
+      var note=out.nextElementSibling;
+      note.textContent=problem?'':(vmArr(src.DnsServers).length?'Source DNS: '+src.DnsServers.join(', '):'Review DNS after startup.');
     });
-    byId('vsNetSave').disabled=!rows.length||!!bad||vsNet.pending;
+    byId('vsNetSave').disabled=!rows.length||!!bad||vsNet.pending||!vsNet.revision;
     byId('vsNetMessage').textContent=rows.length?(bad||'Save to use these choices at cutover. No address changes now.'):'No static IPv4 adapters to map. Automatic matching is available.';
+    return !bad;
   }
   function vsNetPopulate(data){
     var rows=byId('vsNetRows'),saved=vmArr(data.network),targets=vmArr(data.target&&data.target.adapters);
-    rows.textContent='';vsNet.revision=data.revision;
-    function ips(nic){return vmArr(nic.Addresses).map(function(a){return a.Address+'/'+a.PrefixLength;}).join(', ')||'No IPv4 address';}
-    function settings(nic){
-      var g=vmArr(nic.Gateways).map(function(a){return a.NextHop;}).join(', '),d=vmArr(nic.DnsServers).join(', ');
-      return [nic.MacAddress,g?'Gateway '+g:'',d?'DNS '+d:''].filter(Boolean).join(' / ');
-    }
+    rows.textContent='';vsNet.revision=data.revision;vsNet.inventory=data;vsNet.warning=data.warning||'';
     vmArr(data.source&&data.source.adapters).forEach(function(nic){
-      var row=el('tr'),a=el('td'),b=el('td');
-      a.appendChild(el('div','',nic.Name+' ('+ips(nic)+')'));
-      a.appendChild(el('div','vm-note',settings(nic)));
-      if(!nic.Static){b.textContent=nic.Dhcp?'DHCP stays automatic':'No static IPv4 address';}
+      var row=el('tr'),a=el('td'),b=el('td'),result=el('td'),sourceInfo=el('div');
+      a.appendChild(el('strong','',nic.Name));a.appendChild(el('div','',vsNicIPs(nic)));
+      vsNicDetails(sourceInfo,nic);a.appendChild(sourceInfo);
+      if(!nic.Static){b.textContent='Automatic';result.textContent=nic.Dhcp?'DHCP stays automatic':'No static IPv4 address';}
       else{
         var sel=el('select'),blank=el('option','','Choose target adapter'),note=el('div','vm-note');
         blank.value='';sel.appendChild(blank);sel.setAttribute('data-vs-nic',nic.MacAddress);sel.setAttribute('aria-label','Target adapter for '+nic.Name);
         targets.forEach(function(dst){
-          var opt=el('option','',dst.Name+' ('+ips(dst)+')'+(dst.Status==='Up'?'':' - disconnected'));
+          var opt=el('option','',dst.Name+' ('+vsNicIPs(dst)+')'+(dst.Status==='Up'?'':' - disconnected'));
           opt.value=dst.MacAddress;opt.disabled=dst.Status!=='Up';sel.appendChild(opt);
         });
         saved.forEach(function(m){if(m.capture===nic.MacAddress){sel.value=m.mac;}});
-        function update(){var t=targets.filter(function(x){return x.MacAddress===sel.value;})[0];note.textContent=t?settings(t):'';}
+        function update(){var t=targets.find(function(x){return x.MacAddress===sel.value;});vsNicDetails(note,t);}
         sel.addEventListener('change',function(){update();vsNetCheck();});update();
         b.appendChild(sel);b.appendChild(note);
+        result.appendChild(el('div','vs-nic-result'));result.appendChild(el('div','vm-note'));
       }
-      row.appendChild(a);row.appendChild(b);rows.appendChild(row);
+      row.appendChild(a);row.appendChild(b);row.appendChild(result);rows.appendChild(row);
     });
     byId('vsNetGrid').classList.toggle('hidden',!rows.childNodes.length);
     byId('vsNetSave').classList.toggle('hidden',!vsNetChoices().length);
-    vsNetCheck();
+    var valid=vsNetCheck();
     if(data.warning){byId('vsNetMessage').textContent=data.warning;}
-    else if(saved.length){byId('vsNetMessage').textContent='Saved adapter choices match the current servers.';}
+    else if(valid&&saved.length&&saved.length===vsNetChoices().length){byId('vsNetMessage').textContent='Saved adapter choices match the current servers.';}
+    if(rpEditing){rpRenderChecks();}
   }
   function vsNetAction(action){
     var pl=vsNetPlan(),key=vsNetKey(pl),tid=rpEditorTargetId();
     if(!pl||vsNet.pending||key!==vsNet.key){vsNetRender();return;}
     var serial=++vsNet.serial,body={action:action,agent:pl.agent,job:pl.job||'',source:pl.source};
-    if(action==='saveAdapters'){body.revision=vsNet.revision;body.choices=vsNetChoices();}
+    if(action==='saveAdapters'){if(!vsNetCheck()||!vsNet.revision){return;}body.revision=vsNet.revision;body.choices=vsNetChoices();}
     vsNet.pending=true;
     ['vsNetRead','vsNetSave','vsNetReset'].forEach(function(id){byId(id).disabled=true;});
     byId('vsNetMessage').textContent=action==='readAdapters'?'Reading both servers...':'Saving choices...';
     request('POST',vsUrl(tid,''),body,function(err,data){
       if(serial!==vsNet.serial||key!==vsNetKey(vsNetPlan())){vsNetRender();return;}
       vsNet.pending=false;byId('vsNetRead').disabled=false;byId('vsNetReset').disabled=false;vsNetCheck();
-      if(err||!data||!data.ok){byId('vsNetMessage').textContent=err||'Update both services to review adapters.';return;}
+      if(err||!data||!data.ok){
+        vsNet.revision='';vsNet.warning='Adapter settings could not be verified. Read both servers again.';
+        byId('vsNetSave').disabled=true;byId('vsNetMessage').textContent=err||'Update both services to review adapters.';
+        byId('vsNetGrid').classList.add('hidden');byId('vsNetRows').textContent='';vsNet.inventory=null;
+        if(rpEditing){rpRenderChecks();}return;
+      }
       if(action==='readAdapters'){vsNetPopulate(data);return;}
-      vsNetPlan().network=data.network||[];vsNetRender();
+      vsNetPlan().network=data.network||[];vsNet.ready=false;vsNetRender();if(rpEditing){rpRenderChecks();}
       byId('vsNetMessage').textContent=action==='saveAdapters'?'Saved on the target. Both servers will be checked again before cutover.':'Automatic matching restored.';
       vsLoad(tid);
     });
@@ -30763,7 +30830,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var safe=nwSafeFixes(checks);
       var fa=button('nwFixAll','Fix all'+(safe.length?' ('+safe.length+')':''),!safe.length||vmLocked()||nw.vddkBusy||nw.reviewRequest);
       fa.title='Review eligible fixes below. Snapshot removal still needs confirmation.';
-      head.appendChild(el('span','vm-note nw-fixall-why',safe.length?'Fix all: '+safe.map(function(f){return f.label;}).join(', ')+'.':'Choose any required changes beside the checks.'));
+      head.appendChild(el('span','vm-note nw-fixall-why',safe.length?'Fix all: '+safe.map(function(f){return f.label;}).join(', ')+'.':(checks.some(function(c){return c.s==='block';})?'Use the controls beside each failed check.':'')));
     }
     var scope=el('span','vm-note nw-check-scope',nwReviewScope());
     if(nw.recheckedAt){scope.appendChild(document.createTextNode(' Results checked again at '+nw.recheckedAt+'.'));}
@@ -31490,7 +31557,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   // One mapping drives the Where controls, final review and saved job.
   function nwDiskPlan(s,picked){
-    var rows=[],used=[],error='',sources=[];
+    var rows=[],used=[],error='',sources=[],issues=[];
     if(s.recvChecking||!s.recvOk||picked.length!==1||s.diskAgent!==picked[0].agent||!s.agentDisks.length){
       return {rows:[],error:'Check the source and target disks in Where.'};
     }
@@ -31504,33 +31571,98 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       else if(target.size<d.size){why=name+' is too small for disk '+d.id+'. Choose at least '+formatBytesShort(d.size)+'.';}
       sources.push(String(d.id));used.push(name);
       if(!error){error=why;}
+      issues.push(why);
       rows.push({source:d.id,target:name});
     });
-    return {rows:rows,error:error};
+    return {rows:rows,error:error,issues:issues};
   }
   function nwDiskLabel(d){
     var drives=[];
     vmArr(d.volumes).forEach(function(v){drives=drives.concat(vmArr(v.mounts));});
     return 'Disk '+d.id+(d.system?' (system)':'')+(drives.length?' · '+drives.join(', '):'')+' · '+formatBytesShort(d.size);
   }
+  // Preview only. Largest first, then the smallest unused disk that fits.
+  // A valid manual choice wins ties. No partial proposal may be applied.
+  function nwDiskSuggestion(s){
+    var remaining=s.recvDisks.filter(function(t){
+      return t.name&&t.size>0&&s.recvDisks.filter(function(x){return x.name===t.name;}).length===1;
+    });
+    var result=[],order=s.agentDisks.map(function(d,i){return i;});
+    order.sort(function(a,b){return s.agentDisks[b].size-s.agentDisks[a].size||a-b;});
+    for(var n=0;n<order.length;n++){
+      var i=order[n],d=s.agentDisks[i],best=-1;
+      if(!(d.size>0)){return [];}
+      remaining.forEach(function(t,j){
+        if(t.size<d.size){return;}
+        if(best<0||t.size<remaining[best].size||(t.size===remaining[best].size&&t.name===s.diskTargets[i])){best=j;}
+      });
+      if(best<0){return [];}
+      result[i]=remaining.splice(best,1)[0].name;
+    }
+    return result;
+  }
   function renderNwDiskMap(box,s){
     box.appendChild(nwHeading('Disk mapping'));
-    box.appendChild(el('p','vm-note','Each selected target disk will be overwritten. Match each source to a separate disk of the same size or larger.'));
-    var grid=el('div','rp-two');
+    box.appendChild(el('p','vm-note','Each selected target disk will be overwritten. Match the full source disk size, even when only part of the disk is used.'));
+    var grid=el('div','nw-disk-grid'),controls=[],preview=el('div','nw-disk-preview hidden');
+    var suggest=el('button','secondary-button','Preview size matches');suggest.type='button';suggest.id='nwDiskSuggest';
+    preview.id='nwDiskPreview';preview.setAttribute('aria-live','polite');
+    function refresh(){
+      preview.textContent='';preview.classList.add('hidden');suggest.setAttribute('aria-expanded','false');
+      var plan=nwDiskPlan(s,nwSrvPicked());
+      controls.forEach(function(c,i){
+        var why=plan.issues?plan.issues[i]:plan.error;
+        var target=s.recvDisks.find(function(t){return t.name===s.diskTargets[i];});
+        c.sel.setAttribute('aria-invalid',String(!!why));
+        c.fit.className='nw-disk-fit '+(why?'helper error':'vm-note');
+        c.fit.textContent=why||(target&&target.size===s.agentDisks[i].size?'Same size':target?formatBytesShort(target.size-s.agentDisks[i].size)+' larger':'Choose a target disk.');
+      });
+      renderNwNav();
+    }
     s.agentDisks.forEach(function(d,i){
-      var sel=document.createElement('select');
-      sel.id='nwDiskTarget'+i;
+      var row=el('div','nw-disk-pair'),src=el('div',''),sel=document.createElement('select'),fit=el('span','nw-disk-fit');
+      src.appendChild(el('strong','',nwDiskLabel(d)));
+      var used=0,known=false;
+      vmArr(d.volumes).forEach(function(v){if(v.used>0){known=true;used+=v.used;}});
+      if(known){src.appendChild(el('div','vm-note',formatBytesShort(used)+' used on volumes reporting usage'));}
+      if(d.system){src.appendChild(el('div','vm-note','Required for startup.'));}
+      row.appendChild(src);
+      sel.id='nwDiskTarget'+i;sel.setAttribute('aria-label','Target for '+nwDiskLabel(d));
       sel.appendChild(new Option('Choose a target disk',''));
       s.recvDisks.forEach(function(t){
         sel.appendChild(new Option(t.name+' · '+formatBytesShort(t.size)+(t.label?' · '+t.label:'')+(t.size<d.size?' (too small)':''),t.name));
       });
-      sel.value=s.diskTargets[i];
-      sel.addEventListener('change',function(){
-        s.diskTargets[i]=sel.value;s.confirm='';renderNwNav();
-      });
-      grid.appendChild(nwField(nwDiskLabel(d),sel));
+      sel.value=s.diskTargets[i]||'';
+      fit.id='nwDiskFit'+i;sel.setAttribute('aria-describedby',fit.id);
+      sel.addEventListener('change',function(){s.diskTargets[i]=sel.value;s.confirm='';refresh();});
+      var field=nwField('Destination disk',sel);field.appendChild(fit);row.appendChild(field);
+      controls.push({sel:sel,fit:fit});grid.appendChild(row);
     });
-    box.appendChild(grid);
+    suggest.setAttribute('aria-controls',preview.id);
+    suggest.addEventListener('click',function(){
+      if(!preview.classList.contains('hidden')){refresh();return;}
+      var choices=nwDiskSuggestion(s);
+      preview.classList.remove('hidden');suggest.setAttribute('aria-expanded','true');
+      if(!choices.length||nwDiskPlan(Object.assign({},s,{diskTargets:choices}),nwSrvPicked()).error){
+        preview.appendChild(el('p','vm-note','No complete match. Check disk sizes and the number of available targets. Your selections are unchanged.'));return;
+      }
+      var changed=choices.some(function(t,i){return t!==s.diskTargets[i];});
+      preview.appendChild(el('strong','',changed?'Proposed destinations by capacity':'The current selections already match by capacity.'));
+      choices.forEach(function(t,i){
+        var dest=s.recvDisks.find(function(x){return x.name===t;});
+        preview.appendChild(el('div','vm-note',nwDiskLabel(s.agentDisks[i])+' to '+t+' ('+formatBytesShort(dest.size)+')'+
+          (t===s.diskTargets[i]?' - unchanged':s.diskTargets[i]?' - replaces '+s.diskTargets[i]:'')));
+      });
+      if(!changed){return;}
+      preview.appendChild(el('p','vm-note','Confirm the physical disks before starting. Applying these selections only changes this plan.'));
+      var apply=el('button','secondary-button','Use these matches');apply.id='nwDiskApply';apply.type='button';
+      apply.addEventListener('click',function(){
+        if(!preview.isConnected||nw.srv!==s||nwDiskPlan(Object.assign({},s,{diskTargets:choices}),nwSrvPicked()).error){return;}
+        s.diskTargets=choices;s.confirm='';controls.forEach(function(c,i){c.sel.value=choices[i];});refresh();suggest.focus();
+      });
+      preview.appendChild(apply);
+    });
+    box.appendChild(grid);box.appendChild(suggest);box.appendChild(preview);refresh();
   }
   function nwSrvInt(v,min,max){v=trimText(v);return /^[0-9]+$/.test(v)&&Number(v)>=min&&Number(v)<=max;}
   function nwSrvHowWhy(){
@@ -39467,6 +39599,26 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
   }
 
+  /* Export report (user-requested 2026-12-11): writes the Migration history
+     and cutover timing report (status report kind "history") as a web page,
+     PDF, Word and Excel into Status-Reports and opens the web page. key ""
+     covers every migration; a history key covers one. */
+  function mhExportReport(key, statusId, btn) {
+    if (btn) { btn.disabled = true; }
+    vmSetStatus(statusId, 'Writing the migration history report\u2026', false);
+    var options = key ? { history: key } : {};
+    request('POST', '/api/servers/report', { customer: '', kinds: ['history'], formats: ['html', 'pdf', 'docx', 'xlsx'], options: options }, function (err, data) {
+      if (btn) { btn.disabled = false; }
+      if (err) { vmSetStatus(statusId, 'The report was not written: ' + ((data && data.say) || err), true); return; }
+      var files = vmArr(data && data.files), at = -1;
+      files.forEach(function (f, i) { if (at < 0 && f.format === 'html') { at = i; } });
+      if (typeof repLibLoad === 'function') { repLibLoad(true); }
+      if (at < 0) { vmSetStatus(statusId, 'The report was not written.' + (data && data.error ? ' ' + data.error : ''), true); return; }
+      vmSetStatus(statusId, 'Wrote the web page, PDF, Word and Excel report to ' + ((data && data.folder) || 'Status-Reports') + ', and opened the web page. Find them later in Reports.', false);
+      openKind('statusreport:' + at);
+    });
+  }
+
   function initMigrationHistoryUI() {
     ['mhSearch', 'mhKindFilter', 'mhStateFilter', 'mhErrorsOnly'].forEach(function (id) {
       var n = byId(id);
@@ -39481,6 +39633,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     if (byId('mhDrawerDone')) {
       byId('mhDrawerDone').addEventListener('click', function () { actShow(byId('migHistoryDrawer'), false); });
+    }
+    if (byId('mhExport')) {
+      byId('mhExport').addEventListener('click', function () { mhExportReport('', 'mhExportStatus', byId('mhExport')); });
+    }
+    if (byId('mhDrawerExport')) {
+      byId('mhDrawerExport').addEventListener('click', function () {
+        var m = mhState.drawerData && mhState.drawerData.migration;
+        if (!m || !m.id) { vmSetStatus('mhDrawerStatus', 'There is no history for this item yet, so there is nothing to export.', true); return; }
+        mhExportReport(m.id, 'mhDrawerStatus', byId('mhDrawerExport'));
+      });
     }
     if (byId('mhDrawerOpenFull')) {
       byId('mhDrawerOpenFull').addEventListener('click', function () {
