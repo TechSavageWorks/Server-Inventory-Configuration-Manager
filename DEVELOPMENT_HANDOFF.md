@@ -1,4 +1,4 @@
-## Shared cutover readiness | candidate
+## Shared cutover readiness and migration roadmap 2 to 8 | ships in 3.5.85
 
 Migration priority 2 (docs/MIGRATION_PLAN.md, AGENTS rule 260). `src/app/readiness.go` keeps copy health apart from the cutover decision and gates Cut over, Schedule cutover and bulk Cut over in All jobs on the same result; `/api/repl/readiness` reads one job's result and records advisory exceptions; `/api/repl/state` carries `readiness` per job. Tests: `go test -run 'TestReadiness|TestScheduledCutoverHeld|TestBulkCutover|TestReplicationJob|TestAllServers' ./src/app`, `GOOS=windows go vet ./src/app`. Not rehearsed on paired Windows hosts. Next: priority 3, building on the live-target cutover PRs #921, #923 and #924.
 
