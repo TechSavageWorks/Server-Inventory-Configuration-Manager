@@ -14,6 +14,8 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
 | [6476635232e5e836c2b2785f8ee2ccf3e9762768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) | Checkpoint 6. Independent bounded input, interrupted capture and paired recovery. Parent [checkpoint 5 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). |
 
+The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
+
 ## What is implemented
 
 Only the application test binary imports this package. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. There is no driver, production transport, automatic promotion or release.

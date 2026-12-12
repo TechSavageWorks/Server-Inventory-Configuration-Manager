@@ -1,3 +1,18 @@
+## Pause follows file copies to the target (3.5.79 candidate)
+
+- #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
+- The console sends a job-specific change to the receiver after the source accepts it. An older or unreachable receiver cannot confirm Pause. Update the target service while idle and update the source agent for the late-round fix. A standalone drive copy has no source job.
+- Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
+- Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
+
+## Notification bell and initial copy status (3.5.78 published and verified)
+
+[Windows 3.5.78](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.78) shipped from fe782d2e3e11818232a05372183e239fee78e1e6 through #899, #901 and #903. [Verification and test scope](docs/VALIDATION.md#simm-3578-published-verification) include the signed download and updater.
+
+- #898 separates notification problems from migration activity. The bell reads saved settings at startup and refreshes every 30 seconds with configured sending. The open drawer polls every five seconds. Count the latest attempt per enabled channel. Quiet hours leave that result intact.
+- Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
+- The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
+
 ## Continuous replication checkpoint 6 (2026-12-12, development only)
 
 - Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Independent input retention](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) at 6476635232e5e836c2b2785f8ee2ccf3e9762768 follows [checkpoint 5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). The PR lists the exact handoff commit and its native CI results.
@@ -28,21 +43,6 @@
 - Resume [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Storage and replay](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9) at 8f7eb3a2d580df2bb9a7125fd68454e3d7a7a6e9 follows the [CI and layout fix](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd) at 1db5fcb16fd0cff0b2c8db5af7b81e231b0db6bd. Check the PR for the latest pushed head and exact CI run. The branch's app and release marker remain 3.5.79.
 - The isolated Go package now stores a bounded source queue and a synthetic target log with ordered replay and durable receipts. All 16 top-level tests passed on Linux Go 1.26.0 with the race detector and 93.3% statement coverage. Focused Linux and Windows vet and Windows amd64 test cross-compilation passed. See [test commands, failure cases and limitations](docs/CONTINUOUS_REPLICATION_HANDOFF.md).
 - Next, prove the seed and capture boundary with temporary fixtures before paired transport. No live capture, job or service integration, Pause change, release or verified recovery point. Keep existing engines and the Windows-first release gates intact.
-
-## Pause follows file copies to the target (3.5.79 candidate)
-
-- #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
-- The console sends a job-specific change to the receiver after the source accepts it. An older or unreachable receiver cannot confirm Pause. Update the target service while idle and update the source agent for the late-round fix. A standalone drive copy has no source job.
-- Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
-- Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
-
-## Notification bell and initial copy status (3.5.78 published and verified)
-
-[Windows 3.5.78](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.78) shipped from fe782d2e3e11818232a05372183e239fee78e1e6 through #899, #901 and #903. [Verification and test scope](docs/VALIDATION.md#simm-3578-published-verification) include the signed download and updater.
-
-- #898 separates notification problems from migration activity. The bell reads saved settings at startup and refreshes every 30 seconds with configured sending. The open drawer polls every five seconds. Count the latest attempt per enabled channel. Quiet hours leave that result intact.
-- Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
-- The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
 ## File drive health after journal checks (3.5.77 published and verified)
 
