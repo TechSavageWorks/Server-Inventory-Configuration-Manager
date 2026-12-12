@@ -340,7 +340,7 @@ func alURLHint(raw string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host + "/."
+	return u.Scheme + "://" + u.Host + "/…"
 }
 
 // alCheckWebhookURL refuses anything but an absolute http(s) URL; Teams and
@@ -933,7 +933,7 @@ func alSlackPayload(events []alEvent, computer string) []byte {
 		}
 		text := b.String()
 		if len(text) > 2900 {
-			text = text[:2900] + "."
+			text = text[:2900] + "…"
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}})
 	}
