@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 func TestVSShareCoverage(t *testing.T) {
@@ -94,6 +99,79 @@ func TestVSLastPassOnSyntheticFiles(t *testing.T) {
 		cancel()
 		if vsCheckTree(stop, vsPair{Dest: dst}, src, "", &n) == nil {
 			t.Error("ignored cancellation")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Use only a synthetic key on the hosted Windows runner, never a live
+// server's share settings, and unload it before the temp directory goes.
+func TestVSStagedSharesRoundTrip(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || !isAdministrator() {
+		t.Skip("hosted Windows administrator fixture")
+	}
+	stage := t.TempDir()
+	file := filepath.Join(stage, `Windows\System32\config\SYSTEM`)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("SIMMTest%d", time.Now().UnixNano())
+	root, existing, err := registry.CreateKey(registry.CURRENT_USER, name, registry.ALL_ACCESS)
+	if err != nil || existing {
+		t.Fatal("cannot create isolated fixture", err)
+	}
+	defer registry.DeleteKey(registry.CURRENT_USER, name)
+	defer root.Close()
+	makeKey := func(parent registry.Key, path string) registry.Key {
+		k, _, err := registry.CreateKey(parent, path, registry.ALL_ACCESS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	sel := makeKey(root, "Select")
+	if err := sel.SetDWordValue("Default", 1); err != nil {
+		t.Fatal(err)
+	}
+	sel.Close()
+	defer registry.DeleteKey(root, "Select")
+	parent := root
+	for _, part := range []string{"ControlSet001", "Services", "LanmanServer", "Shares", "Security"} {
+		k := makeKey(parent, part)
+		defer registry.DeleteKey(parent, part)
+		defer k.Close()
+		if part == "Shares" {
+			if err := k.SetStringsValue("Hidden$", []string{`Path=D:\Shared`, "Type=0"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if part == "Security" {
+			if err := k.SetBinaryValue("Hidden$", []byte("fixture")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		parent = k
+	}
+	err = vsSecuritySession(func() error {
+		dst, e := windows.UTF16PtrFromString(file)
+		if e != nil {
+			return e
+		}
+		rc, _, _ := windows.NewLazySystemDLL("advapi32.dll").NewProc("RegSaveKeyW").Call(uintptr(root), uintptr(unsafe.Pointer(dst)), 0)
+		if rc != 0 {
+			return syscall.Errno(rc)
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			got, e := vsStagedShares(stage)
+			if e != nil {
+				return e
+			}
+			if got.Permissions["HIDDEN$"] != "fixture" || len(got.Definitions["Hidden$"]) != 2 {
+				return fmt.Errorf("incomplete share information")
+			}
 		}
 		return nil
 	})

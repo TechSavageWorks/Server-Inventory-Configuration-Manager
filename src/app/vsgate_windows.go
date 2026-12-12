@@ -61,7 +61,11 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 	}
 	o.a.volsync.mu.Lock()
 	password := o.a.volsync.password
-	busy := o.a.volsync.running
+	busy := o.a.volsync.running || o.a.volsync.verifying
+	if !busy {
+		o.a.volsync.verifying = true
+		defer func() { o.a.volsync.mu.Lock(); o.a.volsync.verifying = false; o.a.volsync.mu.Unlock() }()
+	}
 	o.a.volsync.mu.Unlock()
 	if busy {
 		return errors.New("wait for the current file copy to finish before checking permissions")
@@ -91,7 +95,11 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			}
 		}
 		if !final {
-			_, err := vsSourceShares(plan.Source)
+			shares, err := vsSourceShares(plan.Source)
+			if err != nil {
+				return err
+			}
+			_, err = vsSharePaths(plan, shares, shares)
 			return err
 		}
 		total, err := vsVerifyShares(plan)
@@ -110,7 +118,7 @@ func (o *lcWindowsOps) verifyFiles(final bool) error {
 			}
 			o.a.vmwareLog("Verified permissions on %d items on %s:.", n, p.Letter)
 		}
-		if !vsSameTargets(plan, o.a.vsPlanCopy()) {
+		if live := o.a.vsPlanCopy(); !vsSameTargets(plan, live) || vsReadyForPrepare(live) != "" {
 			return errors.New("drive mappings changed during verification")
 		}
 		if _, err := vsVerifyShares(plan); err != nil {

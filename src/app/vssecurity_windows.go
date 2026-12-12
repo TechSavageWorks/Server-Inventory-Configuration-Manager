@@ -138,7 +138,22 @@ func vsCheckObject(src, dst windows.Handle, repair bool) error {
 	if !repair {
 		return errors.New("permissions differ on the receiving drive; no change was made to this protected location")
 	}
-	ok, _, err := vsSetObjectSecurity.Call(uintptr(dst), uintptr(vsSecurityMask), uintptr(unsafe.Pointer(want)))
+	ctrl, _, err := want.Control()
+	if err != nil {
+		return err
+	}
+	mask := uint32(vsSecurityMask)
+	if ctrl&windows.SE_DACL_PROTECTED != 0 {
+		mask |= windows.PROTECTED_DACL_SECURITY_INFORMATION
+	} else {
+		mask |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+	}
+	if ctrl&windows.SE_SACL_PROTECTED != 0 {
+		mask |= windows.PROTECTED_SACL_SECURITY_INFORMATION
+	} else {
+		mask |= windows.UNPROTECTED_SACL_SECURITY_INFORMATION
+	}
+	ok, _, err := vsSetObjectSecurity.Call(uintptr(dst), uintptr(mask), uintptr(unsafe.Pointer(want)))
 	runtime.KeepAlive(want)
 	if ok == 0 {
 		return err

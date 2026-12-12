@@ -1,6 +1,6 @@
 // Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).
 window.TOUR_SHOTS = {
- "version": "3.5.67",
+ "version": "3.5.68",
  "width": 1440,
  "height": 900,
  "shots": {
@@ -629,7 +629,7 @@ window.TOUR_SHOTS = {
   },
   "replicate": {
    "screen": "Migration and replication → Replicate servers",
-   "sha256": "88ed5c56fbdb07c656db04eadc9c867da8d0776877099e3a5505863fed8134a1",
+   "sha256": "480641c4f7d8b92333a2c8b08c706cc6303c0603f8c6dfe543d0ad72a0b04f00",
    "selectors": [
     "#rpSummary",
     "#rpAddServer",
@@ -644,11 +644,11 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     34.1,
+     33.8,
      19.4
     ],
     [
-     44.7,
+     46.5,
      23
     ],
     [
@@ -656,11 +656,11 @@ window.TOUR_SHOTS = {
      14.4
     ],
     [
-     41.2,
+     40.7,
      19.4
     ],
     [
-     77,
+     75.3,
      31.3
     ]
    ]
