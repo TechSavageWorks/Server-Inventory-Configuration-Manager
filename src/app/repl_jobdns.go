@@ -520,7 +520,7 @@ var jdOldAnswers = func(address string) bool {
 var jdIsolationWait = 5 * time.Second
 
 // jdIsolated decides whether the cutover may point the name at the new
-// address on its own (AGENTS rule 261): the old address must answer on
+// address on its own (AGENTS rule 267): the old address must answer on
 // none of the probe ports at two looks in a row, so two servers never
 // answer for one name. Same old and new address (the new server takes the
 // old address) cannot be told apart and is left to the cutover's own

@@ -1,3 +1,7 @@
+## Last rehearsal gaps | 3.5.86 candidate
+
+Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 267): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
+
 ## Shared cutover readiness | candidate
 
 Migration priority 2 (docs/MIGRATION_PLAN.md, AGENTS rule 260). `src/app/readiness.go` keeps copy health apart from the cutover decision and gates Cut over, Schedule cutover and bulk Cut over in All jobs on the same result; `/api/repl/readiness` reads one job's result and records advisory exceptions; `/api/repl/state` carries `readiness` per job. Tests: `go test -run 'TestReadiness|TestScheduledCutoverHeld|TestBulkCutover|TestReplicationJob|TestAllServers' ./src/app`, `GOOS=windows go vet ./src/app`. Not rehearsed on paired Windows hosts. Next: priority 3, building on the live-target cutover PRs #921, #923 and #924.

@@ -1174,6 +1174,9 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		Spec   *replJobSpec `json:"spec"`
 		At     *time.Time   `json:"at"`
 		Typed  string       `json:"typed"`
+		// RehearseFailFinal fails the final drive copy of this cutover on
+		// purpose (rule 267), for rehearsals only.
+		RehearseFailFinal bool `json:"rehearseFailFinal"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.
 		Local  bool   `json:"local"`
@@ -1353,7 +1356,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 						}
 					}
 					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, Rehearse: input.RehearseFailFinal}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1390,7 +1393,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			if targetID == "" {
 				if loc, ok := a.localTargetServiceClient(); ok {
 					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, Rehearse: input.RehearseFailFinal}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1425,7 +1428,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan); err != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, input.RehearseFailFinal); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}

@@ -63,6 +63,45 @@ type acFacts struct {
 	SharesErr  string
 	Web        string // "" not checked, else the HTTP status line or error
 	WebOK      bool
+
+	// SQL is one result per SQL Server instance the cutover stopped,
+	// signed in with this computer's Windows sign-in (rule 267).
+	SQL    []acSQLResult
+	SQLErr string
+	// Trust is the moved server's domain secure channel: "" not checked,
+	// "workgroup", "ok", "broken" or "unknown"; TrustText the evidence.
+	Trust     string
+	TrustText string
+}
+
+type acSQLResult struct {
+	Instance string `json:"instance"`
+	OK       bool   `json:"ok"`
+	Login    bool   `json:"login"` // the sign-in has no SQL login: SQL answered
+	Offline  int    `json:"offline"`
+	Text     string `json:"text"`
+}
+
+// acSQLInstances maps the SQL Server services the cutover stops to the
+// instance names to sign in to on the moved server.
+func acSQLInstances(target string, services []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range services {
+		up := strings.ToUpper(strings.TrimSpace(s))
+		name := ""
+		switch {
+		case up == "MSSQLSERVER":
+			name = target
+		case strings.HasPrefix(up, "MSSQL$") && len(up) > 6:
+			name = target + `\` + strings.TrimSpace(s)[6:]
+		}
+		if name != "" && !seen[strings.ToLower(name)] {
+			seen[strings.ToLower(name)] = true
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func acShort(name string) string {
@@ -215,6 +254,30 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		} else {
 			add("web", "clients", "Web site", "fail", f.Web+".", "")
 		}
+	}
+	if f.SQLErr != "" {
+		add("sql", "apps", "SQL Server", "warn", "Could not run the sign-in check: "+f.SQLErr, "")
+	}
+	for _, r := range f.SQL {
+		id, name := "sql:"+strings.ToLower(r.Instance), "SQL Server "+r.Instance
+		switch {
+		case r.OK && r.Offline == 0:
+			add(id, "apps", name, "pass", "Signed in with this computer's Windows sign-in: "+r.Text+".", "apps")
+		case r.OK:
+			add(id, "apps", name, "warn", "Signed in, but "+r.Text+".", "")
+		case r.Login:
+			add(id, "apps", name, "warn", "SQL Server answers, but this Windows sign-in has no SQL login, so its databases were not read: "+r.Text, "")
+		default:
+			add(id, "apps", name, "fail", "Could not sign in: "+r.Text, "")
+		}
+	}
+	switch f.Trust {
+	case "ok":
+		add("trust", "identity", "Domain trust", "pass", f.TrustText, "")
+	case "broken":
+		add("trust", "identity", "Domain trust", "fail", f.TrustText+" Reset the computer account (Test-ComputerSecureChannel -Repair on the moved server).", "")
+	case "unknown":
+		add("trust", "identity", "Domain trust", "warn", "Could not check: "+f.TrustText, "")
 	}
 	// Clients can connect when it answers and nothing about reaching it failed.
 	reach := true
@@ -520,4 +583,52 @@ func lmSourceKind(vm *vmMachine) string {
 		return "vmware"
 	}
 	return vm.Source
+}
+
+// acTrustVerdict reads acTrust's output: the domain line, then nltest's.
+func acTrustVerdict(text string) (string, string) {
+	text = strings.ReplaceAll(text, "\r", "")
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) == 0 || lines[0] == "" {
+		return "unknown", "no answer"
+	}
+	first := strings.TrimSpace(lines[0])
+	switch {
+	case first == "WORKGROUP":
+		return "workgroup", ""
+	case strings.HasPrefix(first, "UNKNOWN"):
+		return "unknown", strings.TrimSpace(strings.TrimPrefix(first, "UNKNOWN"))
+	case !strings.HasPrefix(first, "DOMAIN "):
+		return "unknown", first
+	}
+	domain := strings.TrimSpace(strings.TrimPrefix(first, "DOMAIN "))
+	var status, dc string
+	for _, l := range lines[1:] {
+		l = strings.TrimSpace(l)
+		low := strings.ToLower(l)
+		switch {
+		case strings.HasPrefix(low, "trusted dc connection status"):
+			status = l
+		case strings.HasPrefix(low, "trusted dc name"):
+			dc = strings.TrimSpace(l[len("Trusted DC Name"):])
+		}
+	}
+	if status == "" {
+		for _, l := range lines[1:] {
+			if l = strings.TrimSpace(l); strings.Contains(strings.ToUpper(l), "ERROR_") || strings.Contains(strings.ToLower(l), "failed") {
+				if strings.Contains(strings.ToUpper(l), "ACCESS_DENIED") {
+					return "unknown", "this sign-in may not query the moved server (" + l + ")"
+				}
+				return "broken", "The secure channel to " + domain + " does not work: " + l + "."
+			}
+		}
+		return "unknown", "nltest gave no status"
+	}
+	if strings.Contains(status, "= 0 ") || strings.HasSuffix(status, "NERR_Success") {
+		if dc != "" {
+			dc = " (domain controller " + dc + ")"
+		}
+		return "ok", "The secure channel to " + domain + " works" + dc + "."
+	}
+	return "broken", "The secure channel to " + domain + " does not work: " + status + "."
 }

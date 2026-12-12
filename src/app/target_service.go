@@ -30,6 +30,9 @@ type targetLiveCutRequest struct {
 	Agent      string            `json:"agent"`
 	Job        string            `json:"job"`
 	SourceLink *targetSourceLink `json:"sourceLink,omitempty"`
+	// Rehearse fails the final drive copy on purpose once the source
+	// services are stopped, to rehearse service recovery (rule 267).
+	Rehearse bool `json:"rehearseFailFinal,omitempty"`
 }
 
 // targetSyncFileIfNewer copies src to dst when dst does not exist or src has a
