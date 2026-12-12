@@ -240,9 +240,22 @@ jobs:
           key: signed-scripts-${{ github.run_id }}
       - name: Build stable executable
         shell: powershell
+        # Public native-app identifiers only. Never use confidential web app credentials.
+        env:
+          MS_DESKTOP_ID: ${{ vars.SIMM_MICROSOFT_DESKTOP_ID }}
+          GOOGLE_DESKTOP_ID: ${{ vars.SIMM_GOOGLE_DESKTOP_ID }}
+          GOOGLE_DESKTOP_KEY: ${{ secrets.SIMM_GOOGLE_DESKTOP_KEY }}
         run: |
           New-Item -ItemType Directory .\build -Force|Out-Null
-          go build -trimpath -ldflags "-s -w -H=windowsgui" -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
+          $flags = '-s -w -H=windowsgui'
+          foreach ($value in @($env:MS_DESKTOP_ID, $env:GOOGLE_DESKTOP_ID, $env:GOOGLE_DESKTOP_KEY)) {
+            if ($value -and $value -notmatch '^[a-zA-Z0-9._-]{1,200}$') { throw 'Invalid desktop OAuth setting' }
+          }
+          if ($env:MS_DESKTOP_ID) { $flags += " -X main.alMicrosoftID=$env:MS_DESKTOP_ID" }
+          if ($env:GOOGLE_DESKTOP_ID -and $env:GOOGLE_DESKTOP_KEY) {
+            $flags += " -X main.alGoogleID=$env:GOOGLE_DESKTOP_ID -X main.alGoogleDesktopKey=$env:GOOGLE_DESKTOP_KEY"
+          }
+          go build -trimpath -ldflags $flags -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
       - name: Sign the executable before validation and checksums
         if: steps.signing.outputs.enabled == 'true'
         shell: powershell
