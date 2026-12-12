@@ -6,6 +6,13 @@
 - [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
 - Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
 
+## Report design and navigation (2026-12-12, PR #880)
+
+- Scope includes server inventory, discovery, readiness, directory, comparison, status, migration history, host checks, copy verification and runbooks. Preserve existing branding. Use linked navigation for printable files and keep HTML usable offline. Preserve raw data exports.
+- The inventory HTML sources live in reporting/. Re-embed changes with scripts/embed_report_renderer.py. Inventory Word changes are scoped in docs/verification/collector-approved-changes.diff. The performance control applies only the expected table style and schema correction to the archived reference before comparing the entire document XML.
+- Local synthetic checks covered 23 status and tree pages, six standalone pages, 24 Word files, 21 native PDFs and 20 workbooks. The printed inventory retained all links and the last of 1,500 sample routes. Native desktop Word and Excel interaction was not exercised. The local event log probe required the Windows CI environment.
+- Use rule 57 for the batch and check the PR for the exact release state. Keep the application tour and README separate until the Windows release is published and verified.
+
 ## 3.5.72 migration history report
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).

@@ -32,11 +32,19 @@ type vmPDF struct {
 	model  *vmReportModel
 	width  float64 // usable width of the current page
 	footer string
+	accent string
 }
 
 const (
 	vmPDFMargin = 15.0
 	vmPDFFont   = "simm"
+	pdfNavy     = "122C45"
+	pdfTeal     = "08796F"
+	pdfMist     = "F1F6FA"
+	pdfSlate    = "486078"
+	pdfRule     = "D9E4EA"
+	pdfCover    = "pdf-cover"
+	pdfContents = "pdf-contents"
 )
 
 func vmPDFColor(hex string) (int, int, int) {
@@ -141,6 +149,167 @@ func (p *vmPDF) addPage(landscape bool) {
 	p.width = w - 2*vmPDFMargin
 }
 
+// Running titles are abbreviated only on repeated headers and footers.
+// The cover carries the entire title and subtitle.
+func (p *vmPDF) runningTitle(text string, width float64) string {
+	s := p.clean(text)
+	if p.f.GetStringWidth(s)+2*p.f.GetCellMargin() <= width {
+		return s
+	}
+	return p.split(s, width-p.f.GetStringWidth("..."))[0] + "..."
+}
+
+// navButton links the whole button, including the padding, without relying
+// on JavaScript, a PDF form or any viewer-specific toolbar.
+func (p *vmPDF) navButton(x, y, width float64, label, target string) {
+	p.fill("E3F5F2")
+	p.f.RoundedRect(x, y, width, 7, 1.5, "1234", "F")
+	p.font(true, 8)
+	p.text("065F57")
+	p.f.SetXY(x, y)
+	p.f.CellFormat(width, 7, label, "", 0, "C", false, 0, "")
+	if id := p.link(target); id != 0 {
+		p.f.Link(x, y, width, 7, id)
+	}
+}
+
+// cover sets the page furniture for both PDF writers. The running header
+// uses the current page size because landscape sections change it.
+func (p *vmPDF) cover(title, subtitle, accent string, look srLook, contents bool) {
+	p.accent = accent
+	running := title
+	if subtitle == title {
+		subtitle = ""
+	} else if subtitle != "" {
+		running += "  /  " + subtitle
+	}
+	p.f.SetHeaderFunc(func() {
+		if p.f.PageNo() == 1 {
+			return
+		}
+		w, _ := p.f.GetPageSize()
+		p.navButton(vmPDFMargin, 7, 17, "Cover", pdfCover)
+		if contents {
+			p.navButton(vmPDFMargin+19, 7, 22, "Contents", pdfContents)
+		}
+		p.font(false, 8)
+		p.text(pdfSlate)
+		p.f.SetXY(vmPDFMargin+44, 7)
+		available := w - 2*vmPDFMargin - 44
+		p.f.CellFormat(available, 7, p.runningTitle(running, available), "", 0, "R", false, 0, "")
+		p.stroke(pdfRule)
+		p.f.Line(vmPDFMargin, 17, w-vmPDFMargin, 17)
+		p.f.SetY(vmPDFMargin + 6)
+	})
+	p.f.SetFooterFunc(func() {
+		w, h := p.f.GetPageSize()
+		w -= 2 * vmPDFMargin
+		p.stroke(pdfRule)
+		p.f.Line(vmPDFMargin, h-14, vmPDFMargin+w, h-14)
+		p.f.SetXY(vmPDFMargin, h-12)
+		p.font(false, 7.5)
+		p.text(pdfSlate)
+		p.f.CellFormat(w-38, 5, p.runningTitle(p.footer, w-38), "", 0, "L", false, 0, "")
+		p.font(true, 8)
+		p.text(pdfNavy)
+		p.f.CellFormat(38, 5, fmt.Sprintf("Page %d of {nb}", p.f.PageNo()), "", 0, "R", false, 0, "")
+	})
+	p.f.AliasNbPages("{nb}")
+	p.addPage(false)
+	p.f.SetY(2)
+	p.place(pdfCover)
+	p.font(true, 24)
+	p.f.Bookmark("Cover", 0, 0)
+	width := p.width
+	if len(look.Logo) > 0 {
+		width -= 56
+	}
+	titles := p.split(p.clean(title), width)
+	p.font(false, 12)
+	var subtitles []string
+	if subtitle != "" {
+		subtitles = p.split(p.clean(subtitle), width)
+	}
+	height := 36 + 10*float64(len(titles)) + 6*float64(len(subtitles))
+	p.fill(pdfNavy)
+	p.f.Rect(0, 0, p.width+2*vmPDFMargin, height, "F")
+	p.fill(accent)
+	p.f.Rect(0, height, p.width+2*vmPDFMargin, 1.5, "F")
+	p.f.SetY(11)
+	p.font(true, 8.5)
+	p.text("9CE2D7")
+	p.f.CellFormat(width, 5, "SERVER INVENTORY AND MIGRATION MANAGER", "", 1, "L", false, 0, "")
+	p.f.Ln(3)
+	p.font(true, 24)
+	p.text("FFFFFF")
+	for _, line := range titles {
+		p.f.CellFormat(width, 10, line, "", 1, "L", false, 0, "")
+	}
+	p.f.Ln(1)
+	p.font(false, 12)
+	p.text("D3E5EC")
+	for _, line := range subtitles {
+		p.f.CellFormat(width, 6, line, "", 1, "L", false, 0, "")
+	}
+	srPDFLogo(p, look, height)
+	if contents {
+		p.navButton(vmPDFMargin, height-12, 30, "View contents", pdfContents)
+	}
+	p.f.SetY(height + 9)
+}
+
+func (p *vmPDF) startContents() {
+	p.need(24)
+	p.place(pdfContents)
+	p.font(true, 16)
+	p.f.Bookmark("Contents", 0, -1)
+	p.text(pdfNavy)
+	p.f.CellFormat(p.width, 9, "Contents", "", 1, "L", false, 0, "")
+	p.f.Ln(1)
+}
+
+// Reserve space for the page number on both passes so wrapped names
+// never shift subsequent links. The entire row opens its destination.
+func (p *vmPDF) contentsRow(id, title string, indent float64) {
+	main := indent == 0
+	if main {
+		p.font(true, 10)
+	} else {
+		p.font(false, 9)
+	}
+	width := p.width - indent - 20
+	lines := p.split(p.clean(title), width)
+	height := 1.5 + 4.6*float64(len(lines))
+	p.need(height + 1)
+	x, y := vmPDFMargin, p.f.GetY()
+	p.text(pdfTeal)
+	if main {
+		p.fill(pdfMist)
+		p.f.RoundedRect(x, y, p.width, height, 1, "1234", "F")
+		p.text(pdfNavy)
+	}
+	for i, line := range lines {
+		p.f.SetXY(x+indent+2, y+0.75+float64(i)*4.6)
+		p.f.CellFormat(width, 4.6, line, "", 0, "L", false, 0, "")
+	}
+	if link := p.link(id); link != 0 {
+		p.font(true, 9)
+		p.text(pdfTeal)
+		p.f.SetXY(x+p.width-17, y)
+		p.f.CellFormat(15, height, strconv.Itoa(p.tocAt[id]), "", 0, "R", false, 0, "")
+		p.f.Link(x, y, p.width, height, link)
+	}
+	p.f.SetY(y + height + 0.6)
+}
+
+// Section names can include long customer, host and migration names.
+func (p *vmPDF) headingLines(text string, height float64) {
+	for _, line := range p.split(p.clean(text), p.width) {
+		p.need(height)
+		p.f.CellFormat(p.width, height, line, "", 1, "L", false, 0, "")
+	}
+}
+
 func (p *vmPDF) heading(level int, anchor, text string) {
 	key := anchor
 	if key == "" {
@@ -168,29 +337,29 @@ func (p *vmPDF) heading(level int, anchor, text string) {
 	switch level {
 	case 1:
 		p.font(true, 20)
-		p.text("14274A")
-		p.f.CellFormat(p.width, 10, p.clean(text), "", 1, "L", false, 0, "")
-		p.stroke("2563EB")
+		p.text(pdfNavy)
+		p.headingLines(text, 10)
+		p.stroke(p.accent)
 		p.f.SetLineWidth(0.7)
 		p.f.Line(x, p.f.GetY()+1, x+p.width, p.f.GetY()+1)
 		p.f.Ln(5)
 	case 2:
 		p.font(true, 14)
-		p.text("1F3A68")
-		p.f.CellFormat(p.width, 8, p.clean(text), "", 1, "L", false, 0, "")
+		p.text(pdfNavy)
+		p.headingLines(text, 8)
 		p.f.Ln(1)
 	case 3:
-		p.stroke("DBE3ED")
+		p.stroke(pdfRule)
 		p.f.SetLineWidth(0.3)
 		p.f.Line(x, y, x+p.width, y)
 		p.f.Ln(2)
 		p.font(true, 12.5)
 		p.text("172033")
-		p.f.CellFormat(p.width, 7, p.clean(text), "", 1, "L", false, 0, "")
+		p.headingLines(text, 7)
 	default:
 		p.font(true, 10)
 		p.text("334156")
-		p.f.CellFormat(p.width, 6, p.clean(text), "", 1, "L", false, 0, "")
+		p.headingLines(text, 6)
 	}
 	p.f.SetLineWidth(0.2)
 }
@@ -207,16 +376,16 @@ func (p *vmPDF) para(text string, color string, size float64, bold bool) {
 	p.f.Ln(1.5)
 }
 
-// note writes a shaded note with a blue bar.
+// note writes a shaded note with an accent bar.
 func (p *vmPDF) note(text string) {
 	p.font(false, 9)
 	lines := p.split(p.clean(text), p.width-8)
 	height := float64(len(lines))*4.6 + 4
 	p.need(height)
 	x, y := p.f.GetX(), p.f.GetY()
-	p.fill("F3F8FF")
+	p.fill("ECF7F5")
 	p.f.Rect(x, y, p.width, height, "F")
-	p.fill("2563EB")
+	p.fill(p.accent)
 	p.f.Rect(x, y, 1.2, height, "F")
 	p.text("172033")
 	p.f.SetY(y + 2)
@@ -269,7 +438,7 @@ func (p *vmPDF) flow(runs []vmPDFRun, size float64) {
 		link := p.link(run.Anchor)
 		switch {
 		case link != 0:
-			p.text("1D4ED8")
+			p.text(pdfTeal)
 		case run.Color != "":
 			p.text(run.Color)
 		default:
@@ -309,98 +478,124 @@ func (p *vmPDF) table(weights []float64, header []string, rows [][]vmPDFCell) {
 		widths[i] = p.width * w / total
 	}
 	const pad, lineHeight = 1.4, 3.7
+	// Measure the header once, even on a many-page table. Keep it with
+	// the first row rather than leaving a lone header at a page break.
+	heading := make([][]string, len(header))
+	headerHeight := 0.0
+	p.font(true, 7.5)
+	for i, text := range header {
+		heading[i] = p.split(p.clean(text), widths[i]-2*pad+2*p.f.GetCellMargin())
+		if h := float64(len(heading[i]))*lineHeight + 2*pad; h > headerHeight {
+			headerHeight = h
+		}
+	}
 	drawHeader := func() {
-		if header == nil {
+		if headerHeight == 0 {
 			return
 		}
-		p.font(true, 7.5)
-		height := 0.0
-		lines := make([][]string, len(header))
-		for i, text := range header {
-			lines[i] = p.split(p.clean(text), widths[i]-2*pad+p.f.GetCellMargin()*2)
-			if h := float64(len(lines[i]))*lineHeight + 2*pad; h > height {
-				height = h
-			}
-		}
 		x, y := vmPDFMargin, p.f.GetY()
-		p.fill("E9EEF5")
-		p.f.Rect(x, y, p.width, height, "F")
-		p.text("334156")
-		for i := range header {
-			for n, line := range lines[i] {
-				p.f.SetXY(x+pad, y+pad+float64(n)*lineHeight)
+		p.fill(pdfNavy)
+		p.f.Rect(x, y, p.width, headerHeight, "F")
+		p.font(true, 7.5)
+		p.text("FFFFFF")
+		for i, lines := range heading {
+			for n, line := range lines {
+				p.f.SetXY(x+pad-p.f.GetCellMargin(), y+pad+float64(n)*lineHeight)
 				p.f.CellFormat(widths[i]-2*pad, lineHeight, line, "", 0, "L", false, 0, "")
 			}
 			x += widths[i]
 		}
-		p.f.SetY(y + height)
+		p.f.SetY(y + headerHeight)
 	}
-	p.need(14)
-	drawHeader()
-	for _, row := range rows {
+	if len(rows) == 0 {
+		p.need(headerHeight)
+		drawHeader()
+	}
+	bottom := p.pageHeight() - vmPDFMargin - 8
+	fullPage := int((bottom - vmPDFMargin - 6 - headerHeight - 2*pad) / lineHeight)
+	if fullPage < 1 {
+		fullPage = 1
+	}
+	for rowIndex, row := range rows {
 		cells := make([][]string, len(weights))
-		subs := make([][]string, len(weights))
-		height := 0.0
+		mainLines := make([]int, len(weights))
+		count := 1
 		for i := range weights {
 			if i >= len(row) {
 				continue
 			}
+			width := widths[i] - 2*pad + 2*p.f.GetCellMargin()
 			p.font(row[i].Bold, 8)
-			cells[i] = p.split(p.clean(row[i].Text), widths[i]-2*pad+p.f.GetCellMargin()*2)
-			h := float64(len(cells[i])) * lineHeight
+			cells[i] = p.split(p.clean(row[i].Text), width)
+			mainLines[i] = len(cells[i])
 			if row[i].Sub != "" {
 				p.font(false, 7)
-				subs[i] = p.split(p.clean(row[i].Sub), widths[i]-2*pad+p.f.GetCellMargin()*2)
-				h += float64(len(subs[i])) * 3.3
+				cells[i] = append(cells[i], p.split(p.clean(row[i].Sub), width)...)
 			}
-			if h+2*pad > height {
-				height = h + 2*pad
+			if len(cells[i]) > count {
+				count = len(cells[i])
 			}
 		}
-		if p.f.GetY()+height > p.pageHeight()-vmPDFMargin-8 {
-			p.addPage(p.width > 200)
-			p.f.SetY(vmPDFMargin + 6)
-			drawHeader()
-		}
-		x, y := vmPDFMargin, p.f.GetY()
-		for i := range weights {
-			if i < len(row) {
-				cell := row[i]
-				if cell.Fill != "" {
-					p.fill(cell.Fill)
-					p.f.Rect(x, y, widths[i], height, "F")
-				}
-				link := p.link(cell.Anchor)
-				p.font(cell.Bold, 8)
-				switch {
-				case link != 0:
-					p.text("1D4ED8")
-				case cell.Color != "":
-					p.text(cell.Color)
-				default:
-					p.text("172033")
-				}
-				for n, line := range cells[i] {
-					p.f.SetXY(x+pad, y+pad+float64(n)*lineHeight)
-					p.f.CellFormat(widths[i]-2*pad, lineHeight, line, "", 0, "L", false, 0, "")
-				}
-				if link != 0 {
-					p.f.Link(x, y, widths[i], height, link)
-				}
-				if len(subs[i]) > 0 {
-					p.font(false, 7)
-					p.text("52647C")
-					for n, line := range subs[i] {
-						p.f.SetXY(x+pad, y+pad+float64(len(cells[i]))*lineHeight+float64(n)*3.3)
-						p.f.CellFormat(widths[i]-2*pad, 3.3, line, "", 0, "L", false, 0, "")
+		// Keep ordinary rows intact. A single very long detail (e.g. a
+		// list of findings) must continue below a fresh header on each page.
+		for offset := 0; offset < count; {
+			first := rowIndex == 0 && offset == 0
+			lines := count - offset
+			if lines > fullPage {
+				lines = fullPage
+			}
+			height := float64(lines)*lineHeight + 2*pad
+			needed := height
+			if first {
+				needed += headerHeight
+			}
+			if p.f.GetY()+needed > bottom {
+				p.addPage(p.width > 200)
+				drawHeader()
+			} else if first {
+				drawHeader()
+			}
+			x, y := vmPDFMargin, p.f.GetY()
+			if len(header) > 0 && rowIndex%2 == 1 {
+				p.fill("F6FAFC")
+				p.f.Rect(x, y, p.width, height, "F")
+			}
+			for i, width := range widths {
+				if i < len(row) {
+					cell := row[i]
+					if cell.Fill != "" {
+						p.fill(cell.Fill)
+						p.f.Rect(x, y, width, height, "F")
+					}
+					link := p.link(cell.Anchor)
+					p.font(cell.Bold, 8)
+					switch {
+					case link != 0:
+						p.text(pdfTeal)
+					case cell.Color != "":
+						p.text(cell.Color)
+					default:
+						p.text("172033")
+					}
+					for n := offset; n < offset+lines && n < len(cells[i]); n++ {
+						if n >= mainLines[i] {
+							p.font(false, 7)
+							p.text(pdfSlate)
+						}
+						p.f.SetXY(x+pad-p.f.GetCellMargin(), y+pad+float64(n-offset)*lineHeight)
+						p.f.CellFormat(width-2*pad, lineHeight, cells[i][n], "", 0, "L", false, 0, "")
+					}
+					if link != 0 && offset < len(cells[i]) {
+						p.f.Link(x, y, width, height, link)
 					}
 				}
+				x += width
 			}
-			x += widths[i]
+			p.stroke(pdfRule)
+			p.f.Line(vmPDFMargin, y+height, vmPDFMargin+p.width, y+height)
+			p.f.SetY(y + height)
+			offset += lines
 		}
-		p.stroke("E6EBF2")
-		p.f.Line(vmPDFMargin, y+height, vmPDFMargin+p.width, y+height)
-		p.f.SetY(y + height)
 	}
 	p.f.Ln(4)
 }
@@ -409,9 +604,9 @@ func (p *vmPDF) table(weights []float64, header []string, rows [][]vmPDFCell) {
 func (p *vmPDF) kv(pairs [][2]string) {
 	rows := [][]vmPDFCell{}
 	for i := 0; i < len(pairs); i += 2 {
-		row := []vmPDFCell{{Text: pairs[i][0], Bold: true, Color: "52647C", Fill: "F4F6FA"}, {Text: pairs[i][1]}}
+		row := []vmPDFCell{{Text: pairs[i][0], Bold: true, Color: pdfSlate, Fill: pdfMist}, {Text: pairs[i][1]}}
 		if i+1 < len(pairs) {
-			row = append(row, vmPDFCell{Text: pairs[i+1][0], Bold: true, Color: "52647C", Fill: "F4F6FA"}, vmPDFCell{Text: pairs[i+1][1]})
+			row = append(row, vmPDFCell{Text: pairs[i+1][0], Bold: true, Color: pdfSlate, Fill: pdfMist}, vmPDFCell{Text: pairs[i+1][1]})
 		}
 		rows = append(rows, row)
 	}
@@ -420,38 +615,71 @@ func (p *vmPDF) kv(pairs [][2]string) {
 
 // tiles draws summary figures, four to a row; each opens what it counts.
 func (p *vmPDF) tiles(tiles []vmReportTile, anchorFor func(vmReportTile) string) {
-	const perRow, gap, height = 4, 3.0, 21.0
-	width := (p.width - gap*(perRow-1)) / perRow
+	const perRow, gap = 4, 3.0
+	columns := perRow
+	if len(tiles) < perRow && len(tiles) > 0 {
+		columns = len(tiles)
+	}
+	width := (p.width - gap*float64(columns-1)) / float64(columns)
+	inner := width - 6
+	// Durations and estimate ranges can be substantially longer than counts.
+	// Measure all four cards before drawing so their lower edges stay aligned.
+	type card struct {
+		size                 float64
+		value, label, detail []string
+	}
 	for start := 0; start < len(tiles); start += perRow {
+		var cards [perRow]card
+		height := 19.0
+		for i := start; i < start+perRow && i < len(tiles); i++ {
+			tile := tiles[i]
+			c := &cards[i-start]
+			value := p.clean(tile.Value)
+			for c.size = 17; ; c.size -= 1 {
+				p.font(true, c.size)
+				if c.size <= 11 || p.f.GetStringWidth(value)+2*p.f.GetCellMargin() <= inner {
+					break
+				}
+			}
+			c.value = p.split(value, inner)
+			p.font(true, 8.5)
+			c.label = p.split(p.clean(tile.Label), inner)
+			if tile.Detail != "" {
+				p.font(false, 7.5)
+				c.detail = p.split(p.clean(tile.Detail), inner)
+			}
+			if h := 5 + float64(len(c.value))*8 + float64(len(c.label)+len(c.detail))*4; h > height {
+				height = h
+			}
+		}
 		p.need(height + gap)
 		y := p.f.GetY()
 		for i := start; i < start+perRow && i < len(tiles); i++ {
 			tile := tiles[i]
+			c := &cards[i-start]
 			x := vmPDFMargin + float64(i-start)*(width+gap)
 			colors := vmDocxStatus[tile.Tone]
 			bar := vmDocxBar[tile.Tone]
 			if tile.Tone == "" || tile.Tone == "info" {
-				colors, bar = [2]string{"F7F9FC", "172033"}, "C7D3E3"
+				colors, bar = [2]string{pdfMist, pdfNavy}, p.accent
 			}
 			p.fill(colors[0])
-			p.stroke("DBE3ED")
+			p.stroke(pdfRule)
 			p.f.RoundedRect(x, y, width, height, 2, "1234", "FD")
 			p.fill(bar)
-			p.f.Rect(x+0.2, y+1.5, 1.4, height-3, "F")
-			p.font(true, 17)
-			p.text(colors[1])
-			p.f.SetXY(x+4, y+2)
-			p.f.CellFormat(width-6, 8, p.clean(tile.Value), "", 0, "L", false, 0, "")
-			p.font(true, 8.5)
-			p.text("172033")
-			p.f.SetXY(x+4, y+10.5)
-			p.f.CellFormat(width-6, 4, p.clean(tile.Label), "", 0, "L", false, 0, "")
-			if tile.Detail != "" {
-				p.font(false, 7.5)
-				p.text("52647C")
-				p.f.SetXY(x+4, y+15)
-				p.f.CellFormat(width-6, 4, p.clean(tile.Detail), "", 0, "L", false, 0, "")
+			p.f.RoundedRect(x+1.4, y+2, 1.1, height-4, 0.5, "1234", "F")
+			p.f.SetY(y + 2)
+			draw := func(lines []string, size, lineHeight float64, bold bool, color string) {
+				p.font(bold, size)
+				p.text(color)
+				for _, line := range lines {
+					p.f.SetX(x + 4)
+					p.f.CellFormat(inner, lineHeight, line, "", 1, "L", false, 0, "")
+				}
 			}
+			draw(c.value, c.size, 8, true, colors[1])
+			draw(c.label, 8.5, 4, true, pdfNavy)
+			draw(c.detail, 7.5, 4, false, pdfSlate)
 			if link := p.link(anchorFor(tile)); link != 0 {
 				p.f.Link(x, y, width, height, link)
 			}
@@ -469,9 +697,12 @@ func (p *vmPDF) bars(targets []vmReportTarget) {
 		p.need(8)
 		x, y := vmPDFMargin, p.f.GetY()
 		p.font(true, 8.5)
-		p.text("1D4ED8")
+		p.text(pdfTeal)
 		p.f.SetXY(x, y)
-		p.f.CellFormat(label, 6, p.clean(target.Label), "", 0, "L", false, p.link("issues-"+target.ID), "")
+		p.f.CellFormat(label, 6, p.clean(target.Label), "", 0, "L", false, 0, "")
+		if id := p.link("issues-" + target.ID); id != 0 {
+			p.f.Link(x, y, p.width, 6, id)
+		}
 		bx := x + label + 2
 		p.fill("EDF1F7")
 		p.f.Rect(bx, y+0.8, barWidth, 4.4, "F")
@@ -491,7 +722,7 @@ func (p *vmPDF) bars(targets []vmReportTarget) {
 			bx += w
 		}
 		p.font(false, 7.5)
-		p.text("52647C")
+		p.text(pdfSlate)
 		p.f.SetXY(x+label+barWidth+4, y)
 		p.f.CellFormat(numbers, 6, fmt.Sprintf("%d ready · %d review · %d blocked · %d not moved", target.Ready, target.Review, target.Blocked, target.Skip), "", 0, "L", false, 0, "")
 		p.f.SetY(y + 7.5)
@@ -607,42 +838,7 @@ func vmReportPDFBytes(model *vmReportModel, useFonts bool) (data []byte, err err
 func (p *vmPDF) render() {
 	model, inv := p.model, p.model.Inventory
 	p.footer = strings.TrimPrefix(vmReportGeneratorLine, "Generated by ") + " " + inv.AppVersion + " · " + inv.Server
-	p.f.SetHeaderFunc(func() {
-		if p.f.PageNo() == 1 {
-			return
-		}
-		p.font(false, 7)
-		p.text("6B7C91")
-		pageWidth, _ := p.f.GetPageSize()
-		p.f.SetXY(vmPDFMargin, 7)
-		p.f.CellFormat(pageWidth-2*vmPDFMargin, 4, p.clean(model.Title+" · "+inv.Server), "", 0, "R", false, 0, "")
-		p.f.SetY(vmPDFMargin + 6)
-	})
-	p.f.SetFooterFunc(func() {
-		p.font(false, 7)
-		p.text("6B7C91")
-		h := p.pageHeight()
-		p.stroke("DBE3ED")
-		p.f.Line(vmPDFMargin, h-12, vmPDFMargin+p.width, h-12)
-		p.f.SetXY(vmPDFMargin, h-11)
-		p.f.CellFormat(p.width/2, 4, p.clean(p.footer), "", 0, "L", false, 0, "")
-		p.f.CellFormat(p.width/2, 4, fmt.Sprintf("Page %d of {nb}", p.f.PageNo()), "", 0, "R", false, 0, "")
-	})
-	p.f.AliasNbPages("{nb}")
-
-	// Cover.
-	p.addPage(false)
-	p.fill("14274A")
-	p.f.Rect(0, 0, 215.9, 70, "F")
-	p.font(true, 26)
-	p.text("FFFFFF")
-	p.f.SetXY(vmPDFMargin, 30)
-	p.f.CellFormat(p.width, 12, p.clean(model.Title), "", 1, "L", false, 0, "")
-	p.font(false, 13)
-	p.text("C9D6EE")
-	p.f.SetX(vmPDFMargin)
-	p.f.CellFormat(p.width, 8, p.clean(inv.ServerType+" "+inv.Server), "", 1, "L", false, 0, "")
-	p.f.SetY(82)
+	p.cover(model.Title, strings.TrimSpace(inv.ServerType+" "+inv.Server), pdfTeal, srLook{}, true)
 	if inv.Customer != "" {
 		p.kv([][2]string{{"Customer", inv.Customer}})
 	}
@@ -661,30 +857,16 @@ func (p *vmPDF) render() {
 
 	// Contents, with page numbers from the first pass.
 	p.addPage(false)
-	p.f.SetY(vmPDFMargin + 6)
-	p.font(true, 20)
-	p.text("14274A")
-	p.f.CellFormat(p.width, 10, "Contents", "", 1, "L", false, 0, "")
+	p.startContents()
 	p.para("Select any entry, name, figure or bar to go to it. The bookmarks pane of your PDF reader lists every host, VM, datastore and network.", "52647C", 9, false)
 	// The first pass draws the same lines without page numbers, so both
 	// passes take the same room.
 	for _, entry := range vmPDFContents(model) {
-		p.need(7)
-		indent, size, bold := 6.0, 9.0, false
-		if entry.Level == 1 {
-			p.f.Ln(1.5)
-			indent, size, bold = 0, 10.5, true
+		indent := 0.0
+		if entry.Level > 1 {
+			indent = 6
 		}
-		page, link := "", 0
-		if p.tocAt != nil {
-			page, link = strconv.Itoa(p.tocAt[entry.Mark]), p.link(entry.Mark)
-		}
-		p.font(bold, size)
-		p.text("1D4ED8")
-		p.f.SetX(vmPDFMargin + indent)
-		p.f.CellFormat(p.width-indent-14, 5.5, p.clean(entry.Text), "", 0, "L", false, link, "")
-		p.text("52647C")
-		p.f.CellFormat(14, 5.5, page, "", 1, "R", false, link, "")
+		p.contentsRow(entry.Mark, entry.Text, indent)
 	}
 
 	vmPDFOverview(p)
@@ -770,10 +952,14 @@ func vmPDFVMTable(p *vmPDF) {
 	p.heading(1, "vms", "VMs and readiness")
 	p.para("Every VM with its readiness for each target. Select a VM for its findings, disks and network adapters, or a host to open it.", "52647C", 9.5, false)
 	header := []string{"VM", "Power", "Guest OS", "vCPU", "Memory", "Used", "Host"}
-	weights := []float64{14, 5, 17, 4.5, 6.5, 6.5, 14}
+	weights := []float64{12, 5.5, 16.5, 4.5, 6.5, 6.5, 16}
 	for _, profile := range vmTargetProfiles {
 		header = append(header, profile.Short)
-		weights = append(weights, 7)
+		weight := 7.0
+		if profile.ID == vmTargetScale {
+			weight = 8.5 // fit HyperCore as one word
+		}
+		weights = append(weights, weight)
 	}
 	rows := [][]vmPDFCell{}
 	for _, vm := range model.VMs {
@@ -874,9 +1060,9 @@ func (p *vmPDF) noteFix(text string) {
 	height := float64(len(lines))*4.2 + 3
 	p.need(height)
 	y := p.f.GetY()
-	p.fill("F3F8FF")
+	p.fill("ECF7F5")
 	p.f.Rect(x, y, p.width, height, "F")
-	p.text("1F3A68")
+	p.text(pdfNavy)
 	for n, line := range lines {
 		p.f.SetXY(x+3, y+1.5+float64(n)*4.2)
 		p.f.CellFormat(p.width-6, 4.2, line, "", 0, "L", false, 0, "")

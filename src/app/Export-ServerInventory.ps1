@@ -1979,12 +1979,10 @@ function Write-ConsolidatedHtmlReport {
             $total = $completed + $failed
             $percent = [Math]::Floor(($completed * 100) / $total)
             $okWidth = ([double]$completed * 100 / $total).ToString('0.##', $invariant)
-            $reviewWidth = ([double]$failed * 100 / $total).ToString('0.##', $invariant)
             $healthClass = 'health-figure'
             if ($failed -gt 0) { $healthClass += ' health-review' }
-            [void]$builder.AppendLine('<div class="' + $healthClass + '"><span class="health-percent">' + $percent + '%</span><p class="health-caption">of collectors completed (' + $completed + ' of ' + $total + ')</p></div>')
-            [void]$builder.AppendLine('<div class="health-bar" role="img" aria-label="' + $completed + ' collectors completed, ' + $failed + ' need review"><span class="health-ok" style="width:' + $okWidth + '%"></span><span class="health-fail" style="width:' + $reviewWidth + '%"></span></div>')
-            [void]$builder.AppendLine('<div class="health-legend"><span class="legend-ok">' + $completed + ' completed</span><span class="legend-fail">' + $failed + ' need review</span></div>')
+            [void]$builder.AppendLine('<div class="' + $healthClass + '"><span class="health-percent" style="--completed:' + $okWidth + '%">' + $percent + '%</span><div><p class="health-caption">' + $completed + ' of ' + $total + ' collectors completed</p>')
+            [void]$builder.AppendLine('<div class="health-legend"><span class="legend-ok">' + $completed + ' completed</span><span class="legend-fail">' + $failed + ' need review</span></div></div></div>')
         }
         else {
             [void]$builder.AppendLine('<div class="health-figure health-unknown"><span class="health-percent">Not collected</span><p class="health-caption">Collector results were not included in this report.</p></div>')
@@ -2069,7 +2067,7 @@ function Write-ConsolidatedHtmlReport {
         if ($Id -eq $summaryId) { $kicker = 'Overview' }
         elseif ($Title -match '^(\d+)\.') { $kicker = 'Section ' + ([int]$matches[1]).ToString('00') }
         [void]$builder.AppendLine('<section id="' + $Id + '" class="report-section">')
-        [void]$builder.AppendLine('<div class="section-head"><div class="section-kicker">' + $kicker + '</div><h2 class="section-title">' + (ConvertTo-HtmlText (Get-CleanReportTitle $Title)) + '</h2>')
+        [void]$builder.AppendLine('<div class="section-head"><a class="print-return" href="#print-contents" aria-label="Back to contents"></a><div class="section-kicker">' + $kicker + '</div><h2 class="section-title">' + (ConvertTo-HtmlText (Get-CleanReportTitle $Title)) + '</h2>')
         [void]$builder.AppendLine('<p class="section-intro">' + $intro + '</p></div>')
         if ($Id -eq $summaryId) { Write-SummaryOverview }
         [void]$builder.AppendLine('<div class="section-toolbar"><div class="section-stats"></div><div class="section-actions"><button type="button" class="quiet-button" data-details-action="expand">Expand section</button><button type="button" class="quiet-button" data-details-action="collapse">Collapse section</button></div></div>')
@@ -2080,34 +2078,45 @@ function Write-ConsolidatedHtmlReport {
     $styleBlock = @'
 <style>
 @page { size: landscape; margin: .5in; }
-:root { color-scheme: light; --ink:#14243a; --ink-2:#34475f; --muted:#5a6b80; --faint:#7d8b9c; --line:#e1e6ed; --line-2:#d2dae4; --bg:#f1f3f6; --surface:#fff; --surface-2:#f7f9fb; --blue:#1f5cc0; --blue-ink:#184b9f; --blue-soft:#eaf1fc; --ok:#1d7448; --ok-soft:#e5f3eb; --warn:#975a0d; --warn-soft:#fdf2df; --bad:#b0362f; --bad-soft:#fbe9e8; --navy:#12223a; --navy-2:#1c375c; }
+:root {
+ color-scheme:light;
+ --ink:#122c45; --ink-2:#304d67; --muted:#486078; --faint:#526b7e;
+ --line:#dce6ec; --line-2:#c6d5df; --bg:#f1f6fa; --surface:#fff; --surface-2:#f6f9fb;
+ --accent:#08796f; --accent-ink:#08655e; --accent-soft:#e3f5f1;
+ --ok:#11694c; --ok-soft:#e5f3eb; --warn:#8a500a; --warn-soft:#fdf2df;
+ --bad:#ae322c; --bad-soft:#fbe9e8; --navy:#122c45; --navy-2:#16465a;
+}
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; overflow:hidden; }
 body { font:14px/1.5 "Segoe UI",Arial,sans-serif; color:var(--ink); background:var(--bg); -webkit-text-size-adjust:100%; }
 button,input { font:inherit; color:inherit; }
 button { cursor:pointer; }
-button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible,.table-wrap:focus-visible,.report-content:focus-visible,.report-nav:focus-visible { outline:3px solid #7aa6ea; outline-offset:2px; }
+button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible,.table-wrap:focus-visible,.report-content:focus-visible,.report-nav:focus-visible { outline:3px solid #23a799; outline-offset:2px; }
 button:disabled { cursor:default; opacity:.45; }
 .report-app { height:100%; min-height:0; display:flex; flex-direction:column; }
 
 /* Cover band */
-.cover { flex:none; display:flex; align-items:center; gap:16px 20px; padding:18px 28px; color:#fff; background:linear-gradient(120deg,var(--navy) 0%,var(--navy-2) 100%); border-bottom:1px solid #0d1a2d; }
+.cover { flex:none; display:flex; align-items:center; gap:16px; padding:15px 24px; color:#fff; background:linear-gradient(115deg,var(--navy) 35%,var(--navy-2)); border-bottom:3px solid #34bdad; }
 .report-mark { flex:none; width:44px; height:44px; border-radius:11px; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16); }
 .report-mark svg { width:26px; height:26px; fill:#d9e6fb; }
 .report-mark .mark-led { fill:#52d39a; }
 .report-brand { flex:1; min-width:0; }
-.eyebrow { color:#9ec0f3; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+.eyebrow { color:#96efe1; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
 h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-spacing:-.02em; overflow-wrap:anywhere; }
 .subtitle { margin:4px 0 0; color:#c3d1e5; font-size:12px; overflow-wrap:anywhere; }
-.cover-actions { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:4px; max-width:240px; }
+.cover-actions { flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; max-width:210px; }
+.cover-actions #report-back { order:-1; }
 .cover .quiet-button,.cover .nav-toggle { background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.28); color:#fff; }
 .cover .quiet-button:hover,.cover .nav-toggle:hover { background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.5); }
 .cover .copy-feedback { color:#c3d1e5; text-align:right; }
 .standalone-tools { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:5px; max-width:460px; }
 .report-search { display:flex; align-items:center; gap:6px; }
 .report-search input { min-width:100px; width:230px; padding:7px 11px; border:1px solid rgba(255,255,255,.3); border-radius:7px; background:#fff; color:var(--ink); }
+.report-search .quiet-button { padding:8px 12px; font-weight:600; }
+#report-print { color:var(--navy); background:#a1efdf; border-color:#a1efdf; }
+#report-print:hover { background:#cbfff5; }
 .quiet-button,.pager-button,.nav-toggle { border:1px solid var(--line-2); background:#fff; color:var(--ink-2); border-radius:7px; padding:6px 11px; font-size:12px; line-height:1.4; white-space:nowrap; }
-.quiet-button:hover:not(:disabled),.pager-button:hover:not(:disabled),.nav-toggle:hover { background:#f2f6fc; border-color:#a9bfe3; }
+.quiet-button:hover:not(:disabled),.pager-button:hover:not(:disabled),.nav-toggle:hover { background:var(--accent-soft); border-color:#86c9c0; color:var(--accent-ink); }
 .search-controls { display:none; gap:6px; align-items:center; }
 .search-message { display:none; font-size:12px; color:#c3d1e5; min-height:17px; }
 .search-active .search-controls { display:flex; }
@@ -2115,19 +2124,25 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .nav-toggle { display:none; }
 
 /* Layout and navigation */
-.report-layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:252px minmax(0,1fr); overflow:hidden; }
-.report-nav { position:relative; overflow:auto; min-height:0; background:var(--surface); border-right:1px solid var(--line); padding:18px 12px 24px; }
-.nav-heading { color:var(--faint); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.14em; margin:4px 10px 8px; }
+.report-layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:264px minmax(0,1fr); overflow:hidden; }
+.report-nav { position:relative; overflow:auto; min-height:0; background:var(--surface); border-right:1px solid var(--line); padding:0 12px 24px; }
+.nav-heading { display:block; color:var(--faint); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.12em; margin:4px 10px 8px; }
+.nav-filter { position:sticky; top:0; z-index:2; background:var(--surface); padding:12px 0; }
+.nav-filter input { width:100%; font-size:12px; border:1px solid var(--line-2); border-radius:7px; padding:7px 10px; background:var(--surface-2); }
+.nav-filter input:focus { background:var(--surface); }
+#filter-status:not(:empty) { display:block; color:var(--muted); font-size:12px; margin:6px 8px 0; }
+.report-nav.filtering .nav-twisty,.report-nav.filtering .subsection-nav-button[hidden] { display:none; }
+.report-nav.filtering .subsection-list,.report-nav.filtering .subsection-empty:not([hidden]) { display:block; }
+.report-nav.filtering .nav-group.has-tree .section-main-button { padding-left:10px; }
 .nav-group { margin:1px 0; }
 .section-nav-button { position:relative; width:100%; display:flex; gap:9px; align-items:baseline; border:0; border-radius:7px; padding:8px 10px; text-align:left; color:var(--ink-2); background:transparent; font-size:13px; line-height:1.35; }
 .section-nav-button:hover { color:var(--ink); background:#f1f4f8; }
-.section-nav-button.active { color:var(--blue-ink); background:var(--blue-soft); font-weight:650; }
-.section-nav-button.active::before { content:""; position:absolute; left:0; top:7px; bottom:7px; width:3px; border-radius:2px; background:var(--blue); }
-.nav-number { flex:0 0 18px; color:#97a3b2; font-size:11px; font-variant-numeric:tabular-nums; }
-.nav-title { flex:1; min-width:0; }
-.active .nav-number { color:#5583cf; }
-.subsection-list { display:none; margin:3px 4px 10px 37px; border-left:1px solid #d6e1f2; padding-left:6px; }
-.nav-group.active .subsection-list { display:block; }
+.section-nav-button.active { color:var(--accent-ink); background:var(--accent-soft); font-weight:650; }
+.section-nav-button.active::before { content:""; position:absolute; left:0; top:7px; bottom:7px; width:3px; border-radius:2px; background:var(--accent); }
+.nav-number { flex:0 0 18px; color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; }
+.nav-title { flex:1; min-width:0; overflow-wrap:anywhere; }
+.active .nav-number { color:var(--accent); }
+.subsection-list { display:none; margin:4px 0 10px 24px; border-left:1px solid var(--line-2); padding-left:6px; overflow-wrap:anywhere; }
 .nav-group.has-tree { position:relative; }
 .nav-group.has-tree .section-main-button { padding-left:24px; }
 .nav-twisty { position:absolute; left:2px; top:6px; z-index:1; width:20px; height:22px; border:0; border-radius:5px; background:transparent; color:#97a3b2; padding:0; cursor:pointer; }
@@ -2140,7 +2155,7 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .subsection-nav-button { width:100%; display:block; border:0; background:transparent; color:var(--muted); font-size:12px; line-height:1.35; padding:4px 8px; text-align:left; border-radius:5px; }
 .subsection-nav-button.subsection-heading { color:var(--ink-2); font-weight:600; margin-top:4px; }
 .report-js .subsection-nav-button.subsection-empty { display:none; }
-.subsection-nav-button:hover,.subsection-nav-button.active { color:var(--blue-ink); background:var(--blue-soft); }
+.subsection-nav-button:hover,.subsection-nav-button.active { color:var(--accent-ink); background:var(--accent-soft); }
 .nav-reference { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
 .nav-badge { flex:none; margin-left:auto; min-width:20px; padding:0 6px; border-radius:999px; background:var(--warn-soft); color:var(--warn); font-size:11px; font-weight:700; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; align-self:center; }
 .nav-badge-error { background:var(--bad-soft); color:var(--bad); }
@@ -2155,7 +2170,7 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .report-js .report-section { display:none; }
 .report-js .report-section.active { display:block; }
 .section-head { margin:0 0 16px; }
-.section-kicker { color:var(--blue); font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; margin-bottom:2px; }
+.section-kicker { color:var(--accent); font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; margin-bottom:2px; }
 .section-title { margin:0; font-size:26px; line-height:1.25; letter-spacing:-.02em; font-weight:650; }
 .section-intro { color:var(--muted); font-size:13px; margin:4px 0 0; max-width:780px; }
 .section-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 14px; padding:0 0 12px; border-bottom:1px solid var(--line); }
@@ -2173,27 +2188,30 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .fact-value { display:block; font-size:13px; font-weight:600; color:var(--ink); overflow-wrap:anywhere; }
 .role-list { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 .role-list-label { color:var(--faint); font-size:11px; font-weight:600; margin-right:4px; }
-.role-chip { border:1px solid #c9d8f1; background:var(--blue-soft); color:var(--blue-ink); border-radius:999px; padding:3px 10px; font-size:12px; font-weight:600; }
-.role-chip:hover { background:#dce8fb; border-color:#9fbbe8; }
+.role-chip { border:1px solid #bee5dd; background:var(--accent-soft); color:var(--accent-ink); border-radius:7px; padding:3px 10px; font-size:12px; font-weight:600; overflow-wrap:anywhere; }
+.role-chip:hover { background:#cef1ea; border-color:#96cfc6; }
 .role-chip-more { background:#fff; color:var(--muted); border-color:var(--line-2); }
-.health-figure { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; }
-.health-percent { font-size:34px; line-height:1.1; font-weight:650; letter-spacing:-.03em; color:var(--ok); }
-.health-review .health-percent { color:var(--warn); }
+.health-card { display:flex; flex-direction:column; }
+.health-figure { display:flex; flex:1; align-items:center; flex-wrap:wrap; gap:12px 20px; }
+.health-figure>div { flex:1 1 134px; }
+.health-percent { font-size:28px; line-height:1.1; font-weight:650; letter-spacing:-.03em; }
+.health-figure:not(.health-unknown) .health-percent {
+ display:grid; place-items:center; width:108px; height:108px; border-radius:50%;
+ background:radial-gradient(closest-side,#fff 80%,transparent 82%),
+            conic-gradient(var(--accent) var(--completed),#dd911e var(--completed));
+}
 .health-unknown .health-percent { font-size:20px; color:var(--muted); }
 .health-caption { margin:0; color:var(--muted); font-size:12px; }
-.health-bar { display:flex; height:10px; margin:14px 0 10px; border-radius:999px; overflow:hidden; background:#e7ebf0; }
-.health-ok { background:#2f9a64; }
-.health-fail { background:#d68a1c; }
-.health-legend { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--muted); }
+.health-legend { display:grid; gap:4px; font-size:13px; color:var(--ink-2); font-weight:600; margin-top:12px; }
 .health-legend span::before { content:""; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:0; }
-.legend-ok::before { background:#2f9a64; }
+.legend-ok::before { background:var(--accent); }
 .legend-fail::before { background:#d68a1c; }
 .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0 0 14px; }
 .metric { position:relative; border:1px solid var(--line); border-radius:12px; padding:14px 16px; background:var(--surface); box-shadow:0 1px 2px rgba(20,36,58,.04); min-width:0; }
 .metric-has-link { transition:border-color .15s,box-shadow .15s; }
-.metric-has-link:hover { border-color:#a9bfe3; box-shadow:0 2px 8px rgba(31,92,192,.1); }
+.metric-has-link:hover { border-color:var(--accent); box-shadow:0 3px 12px rgba(18,44,69,.1); }
 .metric-has-link::after { content:"\203A"; position:absolute; right:14px; top:12px; color:#9aabc2; font-size:18px; line-height:1; }
-.metric-value { display:block; font-size:28px; line-height:1.15; font-weight:650; letter-spacing:-.03em; margin-bottom:4px; font-variant-numeric:tabular-nums; }
+.metric-value { display:block; font-size:26px; color:var(--accent-ink); line-height:1.15; font-weight:650; letter-spacing:-.03em; margin-bottom:4px; font-variant-numeric:tabular-nums; }
 .metric-label { display:block; font-size:12px; color:var(--muted); }
 .metric-review { border-color:#ecd3a8; background:#fffbf4; }
 .metric-review .metric-value { color:var(--warn); }
@@ -2210,7 +2228,7 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .attention-items:empty { display:none; }
 .attention-items { margin-top:10px; }
 .attention .dataset { margin:8px 0 0; }
-.review-links { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; }
+.review-links { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; border-top:1px solid var(--line); padding-top:12px; }
 .review-links:empty { display:none; }
 .review-link { border:1px solid #e6c995; color:#7f4c0b; background:#fff3de; padding:4px 11px; border-radius:999px; font-size:12px; font-weight:600; }
 .review-link:hover { background:#ffeacb; }
@@ -2219,7 +2237,7 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .section-overview { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:4px 18px; margin:0 0 18px; padding:12px 14px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
 .overview-group { min-width:0; padding:2px 0 6px; }
 .overview-group-title { display:block; width:100%; border:0; background:transparent; text-align:left; padding:4px 6px; border-radius:5px; color:var(--ink); font-size:12px; font-weight:700; }
-.overview-group-title:hover { background:#f1f4f8; color:var(--blue-ink); }
+.overview-group-title:hover { background:#f1f4f8; color:var(--accent-ink); }
 .overview-list { list-style:none; margin:0; padding:0; }
 .overview-list li { margin:0; break-inside:avoid; }
 .section-overview-single { display:block; }
@@ -2227,7 +2245,7 @@ h1 { margin:2px 0 0; font-size:25px; line-height:1.2; font-weight:650; letter-sp
 .overview-item { width:100%; display:flex; align-items:baseline; gap:8px; border:0; background:transparent; text-align:left; padding:4px 6px; border-radius:5px; color:var(--ink-2); font-size:12px; line-height:1.35; }
 .overview-item::before { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:#b5c3d4; transform:translateY(-1px); }
 .overview-item::after { content:attr(data-count); flex:none; margin-left:auto; color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.overview-item:hover { background:var(--blue-soft); color:var(--blue-ink); }
+.overview-item:hover { background:var(--accent-soft); color:var(--accent-ink); }
 .overview-item.has-warning::before { background:#d68a1c; }
 .overview-item.has-error::before { background:#c9463d; }
 .overview-item.overview-absent { color:var(--faint); font-style:italic; }
@@ -2245,7 +2263,7 @@ p { margin:10px 0; overflow-wrap:anywhere; }
 ul { padding-left:22px; }
 li { margin:6px 0; }
 .notice,.info { padding:10px 14px; border-left:3px solid #d69d43; border-radius:0 8px 8px 0; background:var(--warn-soft); font-size:13px; }
-.info { border-color:#6f97d6; background:var(--blue-soft); }
+.info { border-color:var(--accent); background:var(--accent-soft); }
 
 /* Datasets */
 .dataset { background:var(--surface); border:1px solid var(--line); border-radius:10px; margin:8px 0; scroll-margin-top:16px; box-shadow:0 1px 2px rgba(20,36,58,.035); }
@@ -2260,7 +2278,6 @@ li { margin:6px 0; }
 .dataset-flag { flex:none; border:1px solid transparent; border-radius:999px; padding:1px 9px; font-size:11px; font-weight:700; line-height:18px; white-space:nowrap; cursor:pointer; }
 .dataset-flag-error:hover { border-color:var(--bad); }
 .dataset-flag-warning:hover { border-color:var(--warn); }
-tbody tr.issue-focus td { background:#fff6d6; box-shadow:inset 0 2px 0 #d0952a, inset 0 -2px 0 #d0952a; }
 .dataset-flag::before { content:attr(data-label); }
 .dataset-flag-warning { background:var(--warn-soft); color:var(--warn); }
 .dataset-flag-error { background:var(--bad-soft); color:var(--bad); }
@@ -2274,10 +2291,14 @@ tbody tr.issue-focus td { background:#fff6d6; box-shadow:inset 0 2px 0 #d0952a, 
 .dataset-long .table-wrap { max-height:62vh; }
 .dataset-text pre { max-height:70vh; }
 table { width:100%; border-collapse:separate; border-spacing:0; font-size:12.5px; text-align:left; }
-th { position:sticky; top:0; z-index:1; background:#f4f6f9; color:var(--ink-2); font-size:11.5px; font-weight:650; padding:7px 12px; white-space:nowrap; border-bottom:1px solid var(--line-2); vertical-align:top; }
+th { position:sticky; top:0; z-index:1; background:#e9f1f5; color:var(--ink); font-size:12px; font-weight:650; padding:7px 12px; white-space:nowrap; border-bottom:1px solid var(--line-2); vertical-align:top; }
 td { padding:6px 12px; border-bottom:1px solid #edf0f4; vertical-align:top; white-space:nowrap; overflow-wrap:normal; min-width:80px; }
 tbody tr:last-child td { border-bottom:0; }
-tbody tr:hover td { background:#f7faff; }
+tbody tr:nth-child(even) td { background:#f8fafc; }
+tbody tr:hover td { background:var(--accent-soft); }
+@media screen {
+ .dataset tbody tr.issue-focus td { background:#fff6d6; box-shadow:inset 0 2px 0 #d0952a, inset 0 -2px 0 #d0952a; }
+}
 .report-content,.cover { -webkit-user-select:text; user-select:text; }
 .dataset.wrap-values td { white-space:pre-wrap; overflow-wrap:anywhere; max-width:640px; }
 th.num,td.num { text-align:right; font-variant-numeric:tabular-nums; }
@@ -2306,11 +2327,11 @@ th.num .table-sort { text-align:right; }
 .table-filter-count:empty { display:none; }
 .table-sort { font:inherit; color:inherit; text-align:left; border:0; padding:0; background:transparent; }
 .table-sort::after { content:" ↕"; color:#8a98aa; }
-th[aria-sort="ascending"] .table-sort::after { content:" ↑"; color:var(--blue); }
-th[aria-sort="descending"] .table-sort::after { content:" ↓"; color:var(--blue); }
+th[aria-sort="ascending"] .table-sort::after { content:" ↑"; color:var(--accent); }
+th[aria-sort="descending"] .table-sort::after { content:" ↓"; color:var(--accent); }
 .copy-feedback { flex-basis:100%; font-size:12px; color:var(--muted); }
 .copy-feedback:empty { display:none; }
-.copy-panel { position:fixed; z-index:20; inset:auto 20px 20px; max-height:55vh; overflow:auto; padding:16px; border:1px solid var(--blue); border-radius:10px; background:#fff; color:var(--ink); box-shadow:0 6px 28px rgba(20,36,58,.25); }
+.copy-panel { position:fixed; z-index:20; inset:auto 20px 20px; max-height:55vh; overflow:auto; padding:16px; border:1px solid var(--accent); border-radius:10px; background:#fff; color:var(--ink); box-shadow:0 6px 28px rgba(20,36,58,.25); }
 .copy-panel[hidden] { display:none; }
 .copy-panel textarea { display:block; width:100%; height:22vh; margin:8px 0; resize:vertical; white-space:pre; font:12px/1.4 Consolas,monospace; }
 .copy-panel p { margin:0; }
@@ -2351,6 +2372,7 @@ mark.report-current { background:#ffd570; outline:2px solid #d0952a; }
 .cell-copy:hover { background:#eaf1fc; border-color:#a5bde3; }
 .cell-copy[hidden] { display:none; }
 .footer-note { margin:28px 0 0; padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+#print-contents,.print-return { display:none; }
 
 /* Embedded in the application's Report Viewer */
 .embedded-report .standalone-tools { display:none; }
@@ -2370,8 +2392,10 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media(max-width:1050px) {
- .cover { padding:14px 22px; }
- .report-search input { width:200px; }
+ .cover { padding:14px 18px; gap:10px; }
+ .cover-actions { max-width:130px; }
+ .report-search input { width:170px; font-size:13px; }
+ .report-search .quiet-button { padding:7px 9px; }
  .report-layout { grid-template-columns:220px minmax(0,1fr); }
  .report-content,.embedded-report .report-content { padding:18px 22px 30px; }
  .section-title { font-size:23px; }
@@ -2382,6 +2406,7 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
 @media(max-width:900px) {
  .overview-grid { grid-template-columns:minmax(0,1fr); }
  .health-card { order:-1; }
+ .health-figure:not(.health-unknown) .health-percent { width:76px; height:76px; font-size:21px; }
 }
 @media(max-width:760px) {
  .cover,.embedded-report .cover { flex-wrap:wrap; padding:10px 14px; gap:8px 10px; }
@@ -2390,7 +2415,7 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
  .eyebrow { display:none; }
  h1,.embedded-report h1 { font-size:18px; }
  .report-brand { flex:1 1 240px; }
- .cover-actions { order:3; flex-direction:row; align-items:center; flex-wrap:wrap; max-width:none; }
+ .cover-actions { order:3; justify-content:flex-start; max-width:none; }
  .cover .copy-feedback { text-align:left; }
  .nav-toggle { display:block; order:4; min-height:34px; }
  .standalone-tools { order:5; flex-basis:100%; align-items:stretch; max-width:none; }
@@ -2398,7 +2423,7 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
  .report-search input { flex:1; width:100px; }
  .search-controls { flex-wrap:wrap; }
  .report-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
- .report-nav { display:none; grid-row:1; border-right:0; border-bottom:1px solid var(--line); max-height:45vh; padding:10px; box-shadow:0 6px 14px rgba(20,36,58,.08); }
+ .report-nav { display:none; grid-row:1; border-right:0; border-bottom:1px solid var(--line); max-height:45vh; padding:0 10px 10px; box-shadow:0 6px 14px rgba(20,36,58,.08); }
  .nav-open .report-nav { display:block; }
  .report-content,.embedded-report .report-content { grid-row:2; padding:14px 14px 28px; }
  .section-title { font-size:21px; }
@@ -2441,22 +2466,36 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
 @media(prefers-reduced-motion:reduce) { .report-content { scroll-behavior:auto; } .dataset>summary::before { transition:none; } }
 @media print {
  html,body { height:auto!important; overflow:visible!important; background:#fff; }
- body { font-size:11px; }
+ body { font-size:11px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
  .report-app,.report-layout,.report-content,.reading-width { display:block!important; height:auto!important; max-height:none!important; overflow:visible!important; padding:0!important; }
- .cover { color:var(--ink); background:#fff!important; border:0; border-bottom:2px solid var(--ink); padding:0 0 14px!important; margin-bottom:18px; }
- .eyebrow { display:block!important; color:var(--blue); }
- .subtitle { display:block!important; color:var(--muted); }
+ .cover { color:var(--ink); background:#fff!important; border:0; border-bottom:3px solid var(--accent); padding:0 0 12px!important; margin-bottom:14px; }
+ .eyebrow { display:block!important; color:var(--accent); }
+ .subtitle { display:block!important; color:var(--muted); white-space:normal; overflow:visible; }
  .report-mark { background:var(--navy)!important; border:0; }
  .report-nav,.section-pager,.section-toolbar,.section-overview,.standalone-tools,.cover-actions,.nav-toggle,.review-links,.dataset-tools,.copy-feedback,.copy-panel,.copy-action,.metric-link,.role-chip-more { display:none!important; }
  .report-js .report-section,.report-section { display:block!important; margin:0 0 30px; break-before:page; }
  .reading-width>.report-section:first-of-type { break-before:auto; }
+ html:not(.print-section) #print-contents { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; margin-bottom:18px; }
+ #print-contents::before { content:attr(aria-label); grid-column:1/-1; color:var(--ink); font-size:16px; font-weight:700; margin-bottom:4px; }
+ #print-contents a,.print-return { color:var(--accent-ink); background:var(--surface-2); border-left:2px solid var(--accent); padding:5px 10px; text-decoration:none; font-weight:600; overflow-wrap:anywhere; break-inside:avoid; }
+ #print-contents a::before,.print-return::before { content:attr(aria-label); }
+ html:not(.print-section) .print-return { display:block; float:right; }
+ .section-head { break-after:avoid; margin-bottom:12px; }
+ .section-title { font-size:21px; }
  .section-intro { display:block!important; }
  .overview-card,.metric,.attention,.dataset { box-shadow:none; }
  .overview-grid { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); break-inside:avoid; }
+ .facts { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 12px; }
+ .fact-label,.metric-label,.card-label { font-size:10px; }
+ .fact-value { font-size:11px; }
+ .overview-card,.metric,.attention { padding:10px 12px; }
+ .metric-value { font-size:20px; }
  .metrics { grid-template-columns:repeat(4,minmax(0,1fr)); break-inside:avoid; }
  .metric-has-link::after { display:none; }
- .dataset { border-radius:0; border-color:#ccc; }
- .dataset>summary,.absent-group>summary { cursor:default; }
+ .dataset { border-radius:0; border-color:var(--line-2); }
+ .dataset>summary,.absent-group>summary { cursor:default; break-after:avoid; font-size:12px; padding:7px 12px; }
+ .dataset[open]>summary { background:var(--navy); color:#fff; border-radius:0; }
+ .absent-group .dataset[open]>summary { background:transparent; color:var(--ink); }
  .dataset>summary::before,.absent-group>summary::before { display:none; }
  .absent-group { border-style:solid; }
  .dataset-body,.table-wrap,.dataset-text pre { display:block!important; overflow:visible!important; max-height:none!important; }
@@ -2466,11 +2505,14 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
  .record-table thead,.record-table tr { display:contents!important; }
  tr { break-inside:avoid; }
  tr[hidden] { display:table-row!important; }
+ /* Chromium otherwise prints a blank header band on continuation pages. */
+ th .table-sort { display:contents; }
  .table-sort::after { display:none; }
  td,.dataset.wrap-values td { min-width:0; max-width:none; white-space:pre-wrap; overflow-wrap:anywhere; font-size:9px; padding:5px 8px; }
  pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:visible; }
- th { white-space:normal; font-size:9px; padding:6px 8px; }
- .notice,.info,.attention { break-inside:avoid; }
+ th { white-space:normal; font-size:9px; padding:6px 8px; overflow-wrap:anywhere; }
+ .notice,.info,.attention-head { break-inside:avoid; }
+ .attention-head { break-after:avoid; }
  .back-to-top,.cell-copy,.print-action,.nav-badge,.dataset-flag { display:none!important; }
  html.print-section .report-section:not(.active) { display:none!important; }
  html.print-section .report-section.active { break-before:auto; }
@@ -2484,8 +2526,14 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
     [void]$builder.AppendLine('<button class="nav-toggle" id="toggle-report-nav" aria-controls="report-nav" aria-expanded="false" type="button">Sections</button>')
     [void]$builder.AppendLine('<div class="standalone-tools"><form id="report-search-form" class="report-search" role="search"><input id="report-search-input" type="search" aria-label="Search the full report" placeholder="Search the full report"><button class="quiet-button" type="submit">Find</button><button id="report-print" class="quiet-button" type="button">Print all</button></form>')
     [void]$builder.AppendLine('<div class="search-controls"><button id="report-search-prev" class="quiet-button" type="button" disabled>Previous match</button><button id="report-search-next" class="quiet-button" type="button" disabled>Next match</button><button id="report-search-clear" class="quiet-button" type="button">Clear</button></div><div id="report-search-message" class="search-message" role="status" aria-live="polite">Search every section, including collapsed details.</div></div></header>')
-    [void]$builder.AppendLine('<div class="report-layout"><nav class="report-nav" id="report-nav" aria-label="Report sections" tabindex="0"><div class="nav-heading">Inventory sections</div>')
     $orderedEntries = @($entries | Where-Object { $_.Id -eq $summaryId }) + @($entries | Where-Object { ($_.Id -ne $summaryId) -and ($_.Id -ne 'section-overview') -and ($_.Title -ne 'Report Contents') }) + @($entries | Where-Object { ($_.Id -ne $summaryId) -and (($_.Id -eq 'section-overview') -or ($_.Title -eq 'Report Contents')) })
+    # Native fragment links survive Edge's print-to-PDF. Their labels use
+    # generated content so they add no duplicate search hits in the viewer.
+    [void]$builder.AppendLine('<nav id="print-contents" aria-label="Contents">')
+    foreach ($entry in $orderedEntries) {
+        [void]$builder.AppendLine('<a href="#' + $entry.Id + '" aria-label="' + (ConvertTo-HtmlText $entry.Title) + '"></a>')
+    }
+    [void]$builder.AppendLine('</nav><div class="report-layout"><nav class="report-nav" id="report-nav" aria-label="Report sections" tabindex="0"><div class="nav-filter"><label class="nav-heading" for="filter-sections">Inventory sections</label><input type="search" id="filter-sections" placeholder="Filter sections and datasets" aria-label="Filter sections and datasets" autocomplete="off"><span id="filter-status" role="status"></span></div>')
     $referenceStarted = $false
     foreach ($entry in $orderedEntries) {
         if ((-not $referenceStarted) -and (($entry.Id -eq 'section-overview') -or ($entry.Title -eq 'Report Contents')) -and ($entry.Id -ne $summaryId)) {
@@ -2665,9 +2713,10 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
     }
     function keepNavButtonVisible(button) {
         if (!nav || !button || nav.offsetParent === null || nav.clientHeight === 0) { return; }
-        var top = button.offsetTop, bottom = top + button.offsetHeight;
-        if (top < nav.scrollTop + 8) { nav.scrollTop = Math.max(0, top - 24); }
-        else if (bottom > nav.scrollTop + nav.clientHeight - 8) { nav.scrollTop = bottom - nav.clientHeight + 24; }
+        var bounds = button.getBoundingClientRect(), top = nav.querySelector('.nav-filter').getBoundingClientRect().bottom;
+        var bottom = nav.getBoundingClientRect().bottom;
+        if (bounds.top < top) { nav.scrollTop += bounds.top - top; }
+        else if (bounds.bottom > bottom) { nav.scrollTop += bounds.bottom - bottom + 12; }
     }
     function markSubsectionLink(anchor) {
         var links = document.querySelectorAll('.subsection-nav-button');
@@ -2675,6 +2724,7 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
     }
     function activate(index, updateHash, anchor) {
         if (!buttons.length) { return; }
+        if (navFilter.value) { clearNavFilter(); }
         currentIndex = Math.max(0, Math.min(index, buttons.length-1));
         var selectedId = buttons[currentIndex].getAttribute('data-section');
         for (var i=0; i<sections.length; i++) {
@@ -2854,7 +2904,7 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
     function reportText(container) {
         var chunks=[];
         function visit(node) {
-            if (node.nodeType !== 1 || node.matches('button,.dataset-tools,.section-toolbar,.section-overview,.copy-feedback,.review-links,.role-list,.health-legend,.health-bar')) { return; }
+            if (node.nodeType !== 1 || node.matches('button,.dataset-tools,.section-toolbar,.section-overview,.copy-feedback,.review-links,.role-list,.health-legend')) { return; }
             if (node.tagName === 'TABLE') { chunks.push(tableText(node)); return; }
             if (node.tagName === 'SUMMARY') {
                 var title=node.querySelector('.dataset-title'),count=node.querySelector('.dataset-count');
@@ -3122,6 +3172,42 @@ html:not(.report-js) .report-section { padding-bottom:28px; margin-bottom:28px; 
             });
         }(navGroups[ng]));
     }
+    // Filter only names in the sidebar. Keep the reading pane and the user's
+    // expanded branches intact, including when matching an empty dataset.
+    var navFilter = byId('filter-sections'), firstMatch = null;
+    function filterNav() {
+        var query = navFilter.value.trim().toLowerCase(), found = 0;
+        firstMatch = null;
+        nav.classList.toggle('filtering', !!query);
+        toArray(navGroups).forEach(function(group) {
+            var section = group.querySelector('.section-main-button');
+            var direct = section.getAttribute('data-title').toLowerCase().indexOf(query) !== -1;
+            var childMatch = false;
+            if (direct && !firstMatch) { firstMatch = section; }
+            toArray(group.querySelectorAll('.subsection-nav-button')).forEach(function(link) {
+                var match = link.textContent.toLowerCase().indexOf(query) !== -1;
+                link.hidden = !direct && !match;
+                if (!match) { return; }
+                childMatch = true;
+                if (!firstMatch) { firstMatch = link; }
+            });
+            group.hidden = !direct && !childMatch;
+            if (!group.hidden) { found++; }
+        });
+        var ref = nav.querySelector('.nav-reference');
+        if (ref) { ref.hidden = !ref.querySelector('.nav-group:not([hidden])'); }
+        byId('filter-status').textContent = query ? (found ? plural(found,'section','sections') : 'No matching sections or datasets') : '';
+        nav.scrollTop = 0;
+    }
+    function clearNavFilter() { navFilter.value = ''; filterNav(); }
+    navFilter.addEventListener('input', filterNav);
+    navFilter.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape') {
+            event.preventDefault(); clearNavFilter(); keepNavButtonVisible(buttons[currentIndex]);
+        } else if (event.key === 'Enter' && firstMatch && navFilter.value.trim()) {
+            event.preventDefault(); firstMatch.click(); content.focus({preventScroll:true});
+        }
+    });
     // Back returns through the sections and parts opened in this window.
     var coverActions = document.querySelector('.cover-actions');
     if (coverActions) {
@@ -3307,7 +3393,11 @@ function Write-DocxParagraph {
         [string]$Font = '',
 
         [Parameter()]
-        [int]$FontSizeHalfPoints = 0
+        [int]$FontSizeHalfPoints = 0,
+
+        [int]$Bookmark = -1,
+        [int]$Target = -1,
+        [switch]$ReturnToContents
     )
 
     $wordNamespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -3318,21 +3408,44 @@ function Write-DocxParagraph {
         $Writer.WriteAttributeString('w', 'val', $wordNamespace, $Style)
         $Writer.WriteEndElement()
     }
-    if ($PageBreakBefore) {
-        $Writer.WriteStartElement('w', 'pageBreakBefore', $wordNamespace)
-        $Writer.WriteEndElement()
-    }
     if ($KeepWithNext) {
         $Writer.WriteStartElement('w', 'keepNext', $wordNamespace)
         $Writer.WriteEndElement()
     }
+    if ($PageBreakBefore) {
+        $Writer.WriteStartElement('w', 'pageBreakBefore', $wordNamespace)
+        $Writer.WriteEndElement()
+    }
+    if ($ReturnToContents) {
+        $Writer.WriteRaw('<w:tabs><w:tab w:val="right" w:pos="14640"/></w:tabs>')
+    }
     if ($Warning) {
         $Writer.WriteStartElement('w', 'shd', $wordNamespace)
+        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
         $Writer.WriteAttributeString('w', 'fill', $wordNamespace, 'FFF2CC')
         $Writer.WriteEndElement()
     }
     $Writer.WriteEndElement()
+    if ($Bookmark -ge 0) {
+        $Writer.WriteStartElement('w', 'bookmarkStart', $wordNamespace)
+        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
+        $Writer.WriteAttributeString('w', 'name', $wordNamespace, ('Inventory' + $Bookmark))
+        $Writer.WriteEndElement()
+    }
+    if ($Target -ge 0) {
+        $Writer.WriteStartElement('w', 'hyperlink', $wordNamespace)
+        $Writer.WriteAttributeString('w', 'anchor', $wordNamespace, ('Inventory' + $Target))
+    }
     Write-DocxTextRun -Writer $Writer -Text $Text -Bold:$Bold -Font $Font -FontSizeHalfPoints $FontSizeHalfPoints
+    if ($Target -ge 0) { $Writer.WriteEndElement() }
+    if ($Bookmark -ge 0) {
+        $Writer.WriteStartElement('w', 'bookmarkEnd', $wordNamespace)
+        $Writer.WriteAttributeString('w', 'id', $wordNamespace, [string]$Bookmark)
+        $Writer.WriteEndElement()
+    }
+    if ($ReturnToContents) {
+        $Writer.WriteRaw('<w:r><w:tab/></w:r><w:hyperlink w:anchor="Inventory0"><w:r><w:rPr><w:color w:val="08796F"/><w:sz w:val="19"/><w:u w:val="single"/></w:rPr><w:t>Contents</w:t></w:r></w:hyperlink>')
+    }
     $Writer.WriteEndElement()
 }
 
@@ -3363,18 +3476,18 @@ function Write-DocxTable {
     $Writer.WriteAttributeString('w', 'w', $wordNamespace, [string]$tableWidth)
     $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'dxa')
     $Writer.WriteEndElement()
-    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
-    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
-    $Writer.WriteEndElement()
     $Writer.WriteStartElement('w', 'tblBorders', $wordNamespace)
     foreach ($borderName in @('top', 'left', 'bottom', 'right', 'insideH', 'insideV')) {
         $Writer.WriteStartElement('w', $borderName, $wordNamespace)
         $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'single')
         $Writer.WriteAttributeString('w', 'sz', $wordNamespace, '4')
         $Writer.WriteAttributeString('w', 'space', $wordNamespace, '0')
-        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'AAB7C4')
+        $Writer.WriteAttributeString('w', 'color', $wordNamespace, 'D2DFE7')
         $Writer.WriteEndElement()
     }
+    $Writer.WriteEndElement()
+    $Writer.WriteStartElement('w', 'tblLayout', $wordNamespace)
+    $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'fixed')
     $Writer.WriteEndElement()
     $Writer.WriteStartElement('w', 'tblCellMar', $wordNamespace)
     foreach ($marginName in @('top', 'left', 'bottom', 'right')) {
@@ -3411,10 +3524,11 @@ function Write-DocxTable {
         $Writer.WriteAttributeString('w', 'type', $wordNamespace, 'dxa')
         $Writer.WriteEndElement()
         $Writer.WriteStartElement('w', 'shd', $wordNamespace)
-        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, 'D9E2EC')
+        $Writer.WriteAttributeString('w', 'val', $wordNamespace, 'clear')
+        $Writer.WriteAttributeString('w', 'fill', $wordNamespace, '122C45')
         $Writer.WriteEndElement()
         $Writer.WriteEndElement()
-        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableText' -Bold
+        Write-DocxParagraph -Writer $Writer -Text ([string]$header) -Style 'TableHeader' -Bold
         $Writer.WriteEndElement()
     }
     $Writer.WriteEndElement()
@@ -3480,12 +3594,17 @@ function Write-ConsolidatedDocxReport {
     New-Item -Path (Join-Path $stagingPath 'docProps') -ItemType Directory -Force | Out-Null
 
     try {
+        # Only the published chapter headings become link destinations. IDs
+        # are ordinal, independent of collected text and duplicate headings.
+        $chapters = @($Blocks | Where-Object { $_.Type -eq 'Heading' -and $_.Level -eq 1 })
+        $hasIndex = $chapters.Count -gt 1 -and $chapters[0].Text -eq 'Report Contents'
         $contentTypes = @'
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
   <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
   <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
@@ -3505,31 +3624,51 @@ function Write-ConsolidatedDocxReport {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
 </Relationships>
+'@
+        $footerXml = @'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr><w:pStyle w:val="Caption"/><w:pBdr><w:top w:val="single" w:sz="6" w:space="3" w:color="C9DCE4"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="14760"/></w:tabs></w:pPr>
+    <w:r><w:t>Server inventory   /   Confidential</w:t><w:tab/><w:t xml:space="preserve">Page </w:t></w:r>
+    <w:fldSimple w:instr="PAGE"/><w:r><w:t xml:space="preserve"> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"/>
+  </w:p>
+</w:ftr>
 '@
         $styles = @'
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults>
-    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
+    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:color w:val="213E54"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
     <w:pPrDefault><w:pPr><w:spacing w:after="90" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault>
   </w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486581"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="102A43"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="243B53"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="334E68"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="180" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="52667A"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="60" w:after="90" w:line="180" w:lineRule="auto"/><w:shd w:fill="F5F7FA"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:pPr><w:pBdr><w:top w:val="single" w:sz="26" w:space="8" w:color="08796F"/></w:pBdr><w:spacing w:before="190" w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="49"/><w:szCs w:val="49"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="486078"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="10" w:space="3" w:color="08796F"/></w:pBdr><w:spacing w:before="200" w:after="145"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="08796F"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:left w:val="single" w:sz="22" w:space="5" w:color="08796F"/></w:pBdr><w:spacing w:before="165" w:after="85"/><w:ind w:left="150"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="122C45"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="232" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TableHeader"><w:name w:val="Table header"/><w:basedOn w:val="TableText"/><w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="486078"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F1F6FA"/><w:spacing w:before="60" w:after="90" w:line="226" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="15"/><w:szCs w:val="15"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="InventoryLink">
+    <w:name w:val="Section link"/><w:basedOn w:val="Normal"/>
+    <w:pPr><w:spacing w:before="55" w:after="55"/><w:ind w:left="120" w:right="80"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="08685F"/><w:sz w:val="20"/><w:u w:val="single"/></w:rPr>
+  </w:style>
+  <w:style w:type="table" w:default="1" w:styleId="InventoryTable">
+    <w:name w:val="Inventory table"/>
+    <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="F1F6FA"/></w:tcPr></w:tblStylePr>
+  </w:style>
 </w:styles>
 '@
         $settingsXml = @'
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:zoom w:percent="90"/>
-  <w:updateFields w:val="true"/>
 </w:settings>
 '@
         $createdUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -3554,6 +3693,7 @@ function Write-ConsolidatedDocxReport {
         [System.IO.File]::WriteAllText((Join-Path $stagingPath '[Content_Types].xml'), $contentTypes.TrimStart(), $encoding)
         [System.IO.File]::WriteAllText((Join-Path $stagingPath '_rels\.rels'), $rootRelationships.TrimStart(), $encoding)
         [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\_rels\document.xml.rels'), $documentRelationships.TrimStart(), $encoding)
+        [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\footer1.xml'), $footerXml.TrimStart(), $encoding)
         [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\styles.xml'), $styles.TrimStart(), $encoding)
         [System.IO.File]::WriteAllText((Join-Path $stagingPath 'word\settings.xml'), $settingsXml.TrimStart(), $encoding)
         [System.IO.File]::WriteAllText((Join-Path $stagingPath 'docProps\core.xml'), $coreXml, $encoding)
@@ -3571,7 +3711,7 @@ function Write-ConsolidatedDocxReport {
             $writer.WriteStartElement('w', 'document', $wordNamespace)
             $writer.WriteStartElement('w', 'body', $wordNamespace)
 
-            $firstLevelOne = $true
+            $chapter = -1
             foreach ($block in $Blocks) {
                 switch ([string]$block.Type) {
                     'Title' {
@@ -3584,11 +3724,34 @@ function Write-ConsolidatedDocxReport {
                     'Heading' {
                         $styleName = 'Heading' + [string]$block.Level
                         $breakBefore = [bool]$block.PageBreakBefore
-                        if (($block.Level -eq 1) -and $firstLevelOne) {
-                            $breakBefore = $false
-                            $firstLevelOne = $false
+                        $bookmark = -1
+                        if ($block.Level -eq 1) {
+                            $chapter++
+                            if ($chapter -eq 0) { $breakBefore = $false }
+                            if ($hasIndex) { $bookmark = $chapter }
                         }
-                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext
+                        Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style $styleName -PageBreakBefore:$breakBefore -KeepWithNext -Bookmark $bookmark -ReturnToContents:($bookmark -gt 0)
+                        if ($bookmark -eq 0) {
+                            # A two-column linked index fits 14 chapters on a
+                            # landscape cover. The original bullets follow it.
+                            $writer.WriteRaw('<w:tbl><w:tblPr><w:tblW w:w="14760" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="7380"/><w:gridCol w:w="7380"/></w:tblGrid>')
+                            for ($i = 1; $i -lt $chapters.Count; $i += 2) {
+                                $writer.WriteRaw('<w:tr><w:trPr><w:cantSplit/></w:trPr>')
+                                for ($col = $i; $col -lt ($i + 2); $col++) {
+                                    $writer.WriteRaw('<w:tc><w:tcPr><w:tcW w:w="7380" w:type="dxa"/>')
+                                    if (($i % 4) -eq 1) { $writer.WriteRaw('<w:shd w:val="clear" w:fill="EAF5F3"/>') }
+                                    $writer.WriteRaw('</w:tcPr>')
+                                    if ($col -lt $chapters.Count) {
+                                        Write-DocxParagraph -Writer $writer -Text ([string]$chapters[$col].Text) -Style 'InventoryLink' -Target $col
+                                    } else {
+                                        $writer.WriteRaw('<w:p/>')
+                                    }
+                                    $writer.WriteRaw('</w:tc>')
+                                }
+                                $writer.WriteRaw('</w:tr>')
+                            }
+                            $writer.WriteRaw('</w:tbl>')
+                        }
                     }
                     'Paragraph' {
                         Write-DocxParagraph -Writer $writer -Text ([string]$block.Text) -Style 'Normal' -Bold:$block.Bold -Warning:$block.Warning
@@ -3614,6 +3777,9 @@ function Write-ConsolidatedDocxReport {
             }
 
             $writer.WriteStartElement('w', 'sectPr', $wordNamespace)
+            if ($chapters.Count -gt 0) {
+                $writer.WriteRaw('<w:footerReference w:type="default" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId3"/>')
+            }
             $writer.WriteStartElement('w', 'pgSz', $wordNamespace)
             $writer.WriteAttributeString('w', 'w', $wordNamespace, '15840')
             $writer.WriteAttributeString('w', 'h', $wordNamespace, '12240')
