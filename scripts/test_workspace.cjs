@@ -9543,7 +9543,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(deltaSnap.dPct,'100%','D: delta pass keeps 100% progress');
   assert.equal(deltaSnap.dVal,'100','D: delta pass aria-valuenow stays 100');
   assert(deltaSnap.dAmount.includes('99.8 GB verified (14,210 files)'),'D: delta amount shows verified files: '+deltaSnap.dAmount);
-  assert(deltaSnap.dSec.includes('Checking for changes'),'D: delta secondary shows Checking for changes: '+deltaSnap.dSec);
+  assert.equal(deltaSnap.dSec,'','D: idle delta check does not repeat the badge');
   assert.equal(deltaSnap.dRate,'','D: idle delta check shows no Measuring speed rate');
   assert(!/measuring speed/i.test(deltaSnap.dMetrics)&&!deltaSnap.dMetrics.includes('27%')&&!deltaSnap.dMetrics.includes('369 GB'),'D: delta metric never says measuring speed, 27%, or 369 GB: '+deltaSnap.dMetrics);
   assert.equal(deltaSnap.eBadge,'Syncing changes','E: delta badge with rate > 0 says Syncing changes');
