@@ -25980,7 +25980,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         var actionText=p.step==='final copy'?'Final copy':(writeRate>=1024?'Syncing changes':'Checking changes');
         var dAmt=(verifiedBytes>0?formatBytesShort(verifiedBytes)+' verified':'Verified')+(verifiedFiles>0?' ('+formatCount(verifiedFiles)+' files)':'');
         var dRate=writeRate>=1024?(formatBytesShort(writeRate)+'/s'):'';
-        var dEta=writeRate>=1024?'':(p.step==='final copy'?'Running final copy':'Checking for changes');
+        var dEta=writeRate<1024&&p.step==='final copy'?'Running final copy':'';
         var dSum=[dAmt];if(dRate){dSum.push(dRate);}if(dEta){dSum.push(dEta);}
         return {cls:'run',text:actionText,pct:dpct,detail:dSum.join(' \u00b7 '),amountText:dAmt,rateText:dRate,rateMuted:false,etaText:dEta,ctxText:'',ctxTitle:'',snap:sn};
       }
