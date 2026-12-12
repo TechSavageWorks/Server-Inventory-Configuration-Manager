@@ -72,7 +72,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
 - **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
-- **Alerts** can send a separate e-mail to each recipient through Microsoft 365, Google Workspace, Gmail or custom SMTP. Choose a sender and company branding for each channel. Teams, Slack and webhook notifications are also available.
+- **Alerts** can send a separate e-mail to each recipient through Microsoft 365, Google Workspace, Gmail or custom SMTP. Choose a sender and company branding for each channel. Teams, Slack and webhook notifications are also available. Hover over the bell to see which channels need attention. Check Activity or Plans for migration problems.
 - **Backups and identity:** check that every cut-over VM is still backed up in Acronis Cyber Protect, and match VMs to RMM records.
 - **Command line:** scripts and schedulers drive migration plans through `--cli` while the application is open.
 
