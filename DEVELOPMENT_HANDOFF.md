@@ -1,3 +1,10 @@
+## Pause follows file copies to the target (3.5.79 candidate)
+
+- #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
+- The console sends a job-specific change to the receiver after the source accepts it. An older or unreachable receiver cannot confirm Pause. Update the target service while idle and update the source agent for the late-round fix. A standalone drive copy has no source job.
+- Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
+- Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
+
 ## Notification bell and initial copy status (3.5.78 candidate)
 
 - #898 separates notification problems from Activity and Plans. The bell reads saved settings at startup and refreshes every 30 seconds when sending is configured. The open drawer already polls every five seconds. Only the latest delivery attempt per enabled channel counts. Quiet hours leave the last result intact.

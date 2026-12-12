@@ -295,6 +295,7 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 		jobsArg = console
 	}
 	bulk := &asRunner{jobs: jobsArg, plans: runnerArg, waves: waves,
+		copyAction: a.replCopyAction,
 		checkReceiver: func(ctx context.Context, link replReceiverLink) (bool, error) {
 			address, err := vmReceiverAddress(link.Address)
 			if err != nil {
