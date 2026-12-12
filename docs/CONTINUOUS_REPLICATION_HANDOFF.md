@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 5
+## Resume checkpoint 6
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -12,6 +12,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [f30eb77e0222b44089f5f8982e7e9ff77e7594d3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f30eb77e0222b44089f5f8982e7e9ff77e7594d3) | Checkpoint 3. Verified synthetic seed, independent capture history, restart gates and reconstruction tests. |
 | [e53fe14f067b8bf068132c35e19139b1dc8920db](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e53fe14f067b8bf068132c35e19139b1dc8920db) | Checkpoint 4. Ordered pause, bound replies and a loopback test through the paired receiver. |
 | [cf5adeb709b3a64ba511c0814965664f2bbfa78d](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf5adeb709b3a64ba511c0814965664f2bbfa78d) | Checkpoint 5. Target storage limit and direct readback for recent retries. |
+| [6476635232e5e836c2b2785f8ee2ccf3e9762768](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/6476635232e5e836c2b2785f8ee2ccf3e9762768) | Checkpoint 6. Independent bounded input, interrupted capture and paired recovery. Parent [checkpoint 5 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/704ab1458c5a8f0ad54ad076cb134256419a077c). |
 
 ## What is implemented
 
@@ -20,7 +21,12 @@ Only the application test binary imports this package. No production listener, s
 - MeasureSeed hashes a frozen synthetic snapshot. Its length, SHA-256 and last included absolute cursor are part of Stream along with job, volume and unique epoch. The first subsequent change maps to sequence 1. The fixture supplies the snapshot and cursor together. This package does not acquire a Windows snapshot.
 - CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 4. Previous test formats lack one or more of the seed, pause or history limits. Readers refuse other versions. Use a fresh directory and a new epoch to reconcile.
 - InstallSeed writes the exact snapshot to a reserved region after the target header, flushes, independently hashes it from storage and commits before issuing a SeedReceipt. Retry an incomplete transfer from byte zero. OpenTarget verifies confirmed seed bytes at restart. Target.SeedReceipt checks the bytes again after a lost reply. Only Source.ConfirmSeed with a matching receipt permits delivery.
-- The independent CaptureLog owner must retain its durable head, loss status and all changes after the last persisted capture. Persist input before CatchUp and persist a loss before MarkCaptureLost. OpenSource checks the committed chain against the retained suffix and pending intent before returning a handle. A gap, fork or missing proof requires a fresh epoch. A failed first write can leave no evidence in the queue itself.
+- When supplying an external CaptureLog to Source, its owner must retain its durable head, loss status and all changes after the last persisted capture. Persist input before CatchUp and persist a loss before MarkCaptureLost. OpenSource checks the committed chain against the retained suffix and pending intent before returning a handle. A gap, fork or missing proof requires a fresh epoch. A failed first write can leave no evidence in the queue itself.
+- CreateBufferedSource is the self-contained synthetic alternative. Use a fresh directory and epoch. OpenBufferedSource requires all three source files. Its source.crq uses a distinct role to prevent reopening it with a substitute CaptureLog. The existing version 4 external-log source and target formats are unchanged.
+- capture.crq is an independent fixed ring with its own 4 KiB checkpoint. capture.head holds a separate 32-byte copy of the input chain digest. InputHead reports the producer position. Progress reports queue and target positions. A change may be durable in the input ring before either queue counter moves.
+- Capture takes the exact prior Position, payload length and a synchronous read callback. It checks both capacities and the prior position before calling the producer. ErrInputFull leaves the producer untouched. The callback must wait for admission, return exactly the declared bytes or signal loss, and never call back into the source. Do not use this contract for an external writer that can run ahead.
+- Before reading, Capture clears, flushes and checks capture.head. Only a flushed, read-back input commit can publish the next digest. An empty, torn or mismatched commitment blocks recovery even when recording loss failed. After any uncertain I/O, close and reopen. Check InputHead before retrying because a failed final flush may have left a complete new commitment. Missing files must never be recreated in the old epoch.
+- BufferedSource.CatchUp verifies the entire outstanding input, even behind a full delivery queue. It frees only the prefix committed to the queue. The two rings use the same frame encoding, so the queue byte increase while locked gives the exact number of new bytes to retire. Reopen verifies any overlap against the committed queue digest before trimming. Only a verified target receipt frees delivery space.
 - CatchUp can queue changes during the copy. On ErrFull keep unqueued input, drain confirmed changes and retry. DeferredThrough records the last verified input still owed. Next returning EOF only describes the ring. Progress reports an absolute AppliedCursor only during Streaming. These values do not prove a current recovery point.
 - SetPaused stores an ordered control generation on each side. Pause the source first. Resume the receiver first. Repeat the same command after a lost response. A stale or skipped generation fails. Capture continues while paused. Seed transitions, delivery, apply and acknowledgments wait for Resume. The operation serializes behind in-flight writes, including a seed transfer.
 - Only an authenticated paired channel can supply replies to VerifySeedReply and VerifyReply. The binary replies identify the seed or the exact record. The application test uses a bounded JSON envelope and the existing receiver on loopback. The handler and route exist only in src/app/continuousrepl_test.go.
@@ -81,6 +87,34 @@ A temporary Linux Go 1.20.14 measurement overlay compared checkpoint 4 with chec
 | Target journal bytes read for 64 retries | 137,512,960 | 264,448 |
 | Total target journal bytes read | 150,132,736 | 12,884,224 |
 
+### Checkpoint 6 verification
+
+The [checkpoint 5 native package](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49015652099/job/150765178367) and [paired test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49015652099/job/150765979085) passed at 704ab1458c5a8f0ad54ad076cb134256419a077c. For checkpoint 6 use the exact handoff head and [CI links in draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). Local cross-compilation does not execute Windows tests.
+
+On Linux amd64 with Go 1.20.14, the files committed at 6476635232e5e836c2b2785f8ee2ccf3e9762768 passed all 39 package tests under the race detector with no skips and 93.1% statement coverage. The paired test and all four app regressions below passed under the race detector. Formatting, Linux and Windows vet, Windows amd64 test compilation, production dependency checks on both platforms, layout, five layout tests, five CI sharding tests, provenance, renderer, release notes and whitespace checks passed. Outputs go outside the checkout.
+
+    gofmt -l internal/continuousrepl src/app/continuousrepl_test.go
+    go test -buildvcs=false -count=1 -race -coverprofile=../cp6.cover -v ./internal/continuousrepl
+    go test -buildvcs=false -race -count=1 -v -run '^(TestContinuousReplicationPairedLoopback|TestReplicationPausesAtAWholeRecoveryPoint|TestPausedFileRoundCannot.*|TestReplicationJobRollbackStartsTheStoppedServicesAndPauses)$' ./src/app
+    go vet ./internal/continuousrepl ./src/app
+    GOOS=windows GOARCH=amd64 go vet ./internal/continuousrepl ./src/app
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -buildvcs=false -c -o ../cp6.test.exe ./internal/continuousrepl
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -buildvcs=false -c -o ../cp6.paired.test.exe ./src/app
+    GOOS=linux GOARCH=amd64 go list -deps ./src/app
+    GOOS=windows GOARCH=amd64 go list -deps ./src/app
+
+The first loopback compile overlapped a checkout update from checkpoint 4 to 5 and mixed CreateTarget signatures. It passed on a consistent checkout. A separate shell invocation selected a non-Go program and a dependency check outside the checkout lacked Git metadata. The commands above succeeded with the pinned Go toolchain and dependency checks inside the checkout. Neither failed attempt counts as a passing test.
+
+| Temporary fixture | Observed result |
+| --- | --- |
+| TestBufferedProcessExit | Five forced exits. Before loss recording, after its flush and after the input commit but before publishing the head all required reconciliation. Exit after publishing the head or after the queue commit recovered the change exactly once. |
+| TestBufferedInterruptedHandoff and TestBufferedCaptureLossAndDiskFull | Injected ENOSPC, torn writes, failed syncs, failed first intent, interrupted trimming and lost acknowledgment. No host disk was filled. |
+| TestBufferedBackpressureAndRedelivery | 96 overlapping patches, a one-frame delivery queue, a three-frame input ring, 14 dropped receipts and 16 reopen cycles. Queue and input file sizes stayed fixed. The reconstructed image matched byte for byte. |
+| Corruption, admission and single-pass tests | Detected damaged or stale files, divergence and corrupt input behind a full queue. Only one concurrent producer won the same cursor. Verified the terminal cursor, unequal frame sizes and one input scan per transfer. |
+| TestContinuousReplicationPairedLoopback | Reopened the disk-backed input while paused at queued cursor 92 with change 93 retained only by the producer. Resumed in order. A failed read of 94 blocked the epoch. A new seed and change 95 left the old target at 93. |
+
+A temporary Linux race-test overlay repeated the checkpoint 5 workload with a 16-frame input ring. It reconstructed the same 1 MiB synthetic image after 1,024 patches and 64 dropped replies. Removing the second input scan reduced logical input reads from 23,721,984 to 19,490,816 bytes. The input journal wrote 13,144,064 bytes and made 3,200 sync calls. The head file read and wrote 65,536 bytes each and made 2,048 sync calls. Target retry reads remained 264,448 bytes. These counts exclude startup, seed, reopen, TLS overhead and physical disk behavior. The overlay was temporary. TestBufferedSinglePassReclamation keeps the one-scan check in CI.
+
 ## Windows capture research
 
 - [Microsoft's journal record description](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records) explains why repeated writes can collapse into one change reason. USNs are byte offsets. Keep them separate from the consecutive synthetic event cursor. The existing repl_track_windows.go and volincrement_windows.go paths remain useful for selecting changed files and reconciling them. They cannot supply all intermediate write payloads.
@@ -90,8 +124,8 @@ A temporary Linux Go 1.20.14 measurement overlay compared checkpoint 4 with chec
 
 ## Limits and next work
 
-1. Prototype a durable synthetic capture owner. Bound its outstanding input independently of the source ring and prove that its durable head survives interruptions before the first queue intent and during loss recording. Reopen must never silently accept stale input. Keep this separate from the real Windows engines.
-2. Retention is bounded per target epoch. Automated rollover, reclamation of old copies and a durable active-epoch selector are unimplemented. A coordinated rollback of all valid artifacts remains undetectable without an independent authority. CatchUp still checks the entire outstanding suffix. A torn header deliberately requires reconciliation.
+1. Prototype a durable active-epoch selector with two temporary target directories. On ErrTargetFull, preserve the previous target and pending input. Require a fresh verified seed covering the outstanding cursor before switching. Interrupt each staging and selection write and flush. Verify the last accepted image and reject stale replies after restart. No automatic promotion or deletion.
+2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Bound the total space across epochs before any automated rollover.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
