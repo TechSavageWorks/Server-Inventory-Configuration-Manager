@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -58,6 +59,20 @@ func (o *lcWindowsOps) JobCutDone() (bool, error) {
 }
 
 func (o *lcWindowsOps) Cutover() error {
+	// Re-read both endpoints before asking the source to stop any services.
+	current := o.a.vsPlanCopy()
+	if current != nil && (len(o.plan.Network) != 0 || len(current.Network) != 0) {
+		if current.Job != o.job || current.Agent != o.agent || !reflect.DeepEqual(current.Network, o.plan.Network) {
+			return errors.New("the adapter plan changed. Review this job before cutover")
+		}
+		from, to, err := liveNICRead(context.Background(), o.client, current.Source)
+		if err != nil {
+			return err
+		}
+		if err := liveNICCheck(current.Network, from, to); err != nil {
+			return err
+		}
+	}
 	// A last copy made before this cutover (a rehearsal while the old
 	// server's applications still ran) is not the last copy: the drives are
 	// copied again once the old server's final round has finished.

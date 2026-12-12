@@ -185,21 +185,27 @@ func (a *application) vsKeepPasswordLocked(password string) {
 }
 
 func (a *application) vsSaveLocked() {
+	_ = a.vsSavePlanLocked()
+}
+
+func (a *application) vsSavePlanLocked() error {
 	if a.volsync.plan == nil {
-		_ = os.Remove(a.vsPlanPath())
-		return
+		return os.Remove(a.vsPlanPath())
 	}
 	a.volsync.plan.Updated = time.Now().UTC()
 	data, err := json.MarshalIndent(a.volsync.plan, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 	path := a.vsPlanPath()
-	_ = os.MkdirAll(filepath.Dir(path), 0700)
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0600) == nil {
-		_ = os.Rename(tmp, path)
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
 	}
+	tmp := path + ".tmp"
+	if err = os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // vsPlanCopy returns a copy of the plan for Prepare and the page.
@@ -938,6 +944,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
 			q.LastOK = now
+			q.WatchStatus = vsWatchAfterPass(q.WatchStatus, now, final)
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
 			} else {
@@ -966,6 +973,7 @@ func (a *application) volSyncScheduler() {
 }
 
 func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
+	watching := make(chan struct{}, 1)
 	for {
 		select {
 		case <-stopCtx.Done():
@@ -1028,12 +1036,25 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				}
 			}
 		}
+		watch := plan != nil && plan.Watch && plan.Every > 0
 		a.volsync.mu.Unlock()
 		for _, line := range upgrades {
 			a.vmwareLog("%s", line)
 		}
 		if len(due) > 0 {
 			go a.vsRunPasses(due, false)
+		}
+		if watch {
+			// Never let an old probe build up a queue of timers or hold
+			// the scheduler while a server is slow to answer.
+			select {
+			case watching <- struct{}{}:
+				go func() {
+					defer func() { <-watching }()
+					a.vsWatchWindow(stopCtx)
+				}()
+			default:
+			}
 		}
 	}
 }
@@ -1052,7 +1073,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		plan := a.vsLoadLocked()
 		state := map[string]any{"ok": true, "running": a.volsync.running, "error": a.volsync.lastErr, "hasPassword": a.volsync.password != ""}
 		if plan != nil {
-			state["plan"] = plan
+			copy := *plan
+			copy.Pairs = append([]vsPair(nil), plan.Pairs...)
+			state["plan"] = &copy
 		}
 		a.volsync.mu.Unlock()
 		if view := a.livecut.View(); view != nil {
@@ -1072,22 +1095,25 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		return
 	}
 	var input struct {
-		Action   string   `json:"action"`
-		Source   string   `json:"source"`
-		User     string   `json:"user"`
-		Password string   `json:"password"`
-		Letter   string   `json:"letter"`
-		Letters  []string `json:"letters"`
-		Dest     string   `json:"dest"`
-		Disk     *int     `json:"disk"`
-		Every    int      `json:"every"`
-		Confirm  string   `json:"confirm"`
-		Agent    string   `json:"agent"`
-		Job      string   `json:"job"`
-		Shutdown *bool    `json:"shutdown"`
-		Restart  *bool    `json:"restart"`
-		Method   string   `json:"method"`
-		Restored bool     `json:"restored"`
+		Revision string          `json:"revision"`
+		Choices  []liveNICChoice `json:"choices"`
+		Action   string          `json:"action"`
+		Source   string          `json:"source"`
+		User     string          `json:"user"`
+		Password string          `json:"password"`
+		Letter   string          `json:"letter"`
+		Letters  []string        `json:"letters"`
+		Dest     string          `json:"dest"`
+		Disk     *int            `json:"disk"`
+		Every    int             `json:"every"`
+		Watch    *bool           `json:"watch"`
+		Confirm  string          `json:"confirm"`
+		Agent    string          `json:"agent"`
+		Job      string          `json:"job"`
+		Shutdown *bool           `json:"shutdown"`
+		Restart  *bool           `json:"restart"`
+		Method   string          `json:"method"`
+		Restored bool            `json:"restored"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -1097,6 +1123,8 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		return
 	}
 	switch input.Action {
+	case "readAdapters", "saveAdapters", "resetAdapters":
+		a.liveNICRequest(response, request, input.Action, input.Agent, input.Job, input.Source, input.Revision, input.Choices)
 	case "read":
 		host := strings.TrimSpace(input.Source)
 		if host == "" && input.Agent != "" {
@@ -1218,7 +1246,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		}
 		a.vsSaveLocked()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
-	case "bind", "options":
+	case "bind", "options", "watch":
 		// bind ties the plan to a replication job (after the job is saved);
 		// options sets what the job's Cut over does at the end.
 		a.volsync.mu.Lock()
@@ -1228,8 +1256,16 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusBadRequest, &userMsg{Say: "Read the old server's drives first."})
 			return
 		}
-		if input.Action == "bind" {
-			plan.Agent, plan.Job = input.Agent, input.Job
+		previous := *plan
+		previous.Pairs = append([]vsPair(nil), plan.Pairs...)
+		if input.Action != "options" {
+			if msg := vsSetWatch(plan, input.Action, input.Agent, input.Job, input.Watch); msg != "" {
+				fail(http.StatusBadRequest, &userMsg{Say: msg})
+				return
+			}
+		}
+		if input.Action == "bind" && (previous.Agent != plan.Agent || previous.Job != "" && previous.Job != plan.Job) {
+			plan.Network = nil
 		}
 		if input.Shutdown != nil {
 			plan.Shutdown = *input.Shutdown
@@ -1237,8 +1273,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if input.Restart != nil {
 			plan.Restart = *input.Restart
 		}
-		a.vsSaveLocked()
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
+		if err := a.vsSavePlanLocked(); err != nil {
+			*plan = previous
+			fail(http.StatusInternalServerError, &userMsg{Say: "Could not save the drive settings.", Details: err.Error()})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": plan.Watch, "plan": plan})
 	case "system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
 		// or "" to let the application choose again (rule 215).
@@ -1288,6 +1328,9 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Lock()
 		if plan := a.vsLoadLocked(); plan != nil {
 			plan.Every = input.Every
+			if plan.Every == 0 {
+				vsDisableWatch(plan)
+			}
 			a.vsSaveLocked()
 		}
 		a.volsync.mu.Unlock()

@@ -1133,7 +1133,7 @@ function ConvertTo-MacKey {
 # adapters: capture MAC to new MAC), the same MAC when it was kept, or the
 # only adapter when there is one of each. Anything else is not guessed.
 function Get-AutoAdapterPairs {
-    param([object[]]$Static, [object[]]$Present, [object[]]$Map)
+    param([object[]]$Static, [object[]]$Present, [object[]]$Map, [switch]$Explicit)
     $pairs = @()
     $used = @{}
     foreach ($source in $Static) {
@@ -1142,6 +1142,13 @@ function Get-AutoAdapterPairs {
         foreach ($entry in @($Map)) {
             if ((ConvertTo-MacKey $entry.capture) -eq $key -and (ConvertTo-MacKey $entry.mac)) {
                 $target = @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq (ConvertTo-MacKey $entry.mac) }) | Select-Object -First 1
+            }
+        }
+        if ($Explicit) {
+            # Never substitute a different NIC if hardware changed since review.
+            $chosen = @($Map | Where-Object { (ConvertTo-MacKey $_.capture) -eq $key })
+            if (-not $key -or $chosen.Count -ne 1 -or -not $target -or @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq (ConvertTo-MacKey $chosen[0].mac) }).Count -ne 1) {
+                throw ('The reviewed adapter for ' + $source.Name + ' is missing or ambiguous. Review the network in Prepare and fix up.')
             }
         }
         if (-not $target) { $target = @($Present | Where-Object { (ConvertTo-MacKey $_.MacAddress) -eq $key }) | Select-Object -First 1 }
@@ -1316,6 +1323,13 @@ function Invoke-AutoFixup {
         $capture = Get-Capture
         $static = @()
         if ($capture) { $static = @($capture.State.Adapters | Where-Object { $_.Static }) }
+        $explicitMap = $plan -and $plan.liveMapping -and $oldPlatform -eq 'source computer'
+        if ($explicitMap) {
+            # A previous capture can be stale. Use the settings reviewed with
+            # this move, after checking that all target MACs still match.
+            $static = @($map | ForEach-Object { $_.settings })
+            $capture = [pscustomobject]@{ State = [pscustomobject]@{ Adapters = $static } }
+        }
         # New addresses chosen in the plan's cutover actions, by the adapter's
         # MAC address inside the old guest. An adapter recorded with DHCP
         # takes its new static address too.
@@ -1337,7 +1351,7 @@ function Invoke-AutoFixup {
         } else {
             try {
                 $present = @(Get-PresentAdapters)
-                $pairs = @(Get-AutoAdapterPairs -Static $static -Present $present -Map $map)
+                $pairs = @(Get-AutoAdapterPairs -Static $static -Present $present -Map $map -Explicit:$explicitMap)
                 foreach ($pair in $pairs) {
                     $entry = @($reip | Where-Object { (ConvertTo-MacKey $_.capture) -eq (ConvertTo-MacKey $pair.Source.MacAddress) }) | Select-Object -First 1
                     if ($entry) { $pair.Source = ConvertTo-NewAddressConfig -Source $pair.Source -Entry $entry }

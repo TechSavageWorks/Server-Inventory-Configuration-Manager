@@ -28,6 +28,7 @@ const (
 
 // vsPair is one drive of the old server and where its files go here.
 type vsPair struct {
+	WatchStatus        *vsWatchStatus `json:"watchStatus,omitempty"`
 	Journal            vsCursor       `json:"journal,omitempty"`
 	Letter             string         `json:"letter"` // the old server's drive letter, "D"
 	Label              string         `json:"label"`
@@ -141,7 +142,9 @@ func vsSample(q *vsPair, used, total int64, now time.Time) {
 
 // vsPlan is the old server and its drives, saved without a password.
 type vsPlan struct {
-	Source string `json:"source"`
+	Network []liveNICPair `json:"network,omitempty"`
+	Watch   bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
+	Source  string        `json:"source"`
 	// Agent and Job tie the plan to the replication job of the same server:
 	// its Cut over makes the last copy of these drives too (livecut).
 	Agent string `json:"agent,omitempty"`
@@ -1114,6 +1117,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	}
 	q.Dest = dest
 	q.Journal = vsCursor{}
+	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
 	q.LastPass, q.LastOK, q.FinalAt, q.LastFinal, q.SnapAt = time.Time{}, time.Time{}, time.Time{}, false, time.Time{}
@@ -1144,6 +1148,11 @@ func vsNormalizeLoadedPlan(plan *vsPlan) {
 		if p.State == "running" {
 			p.State, p.Error = "waiting", ""
 			p.Note, p.Resume = vsInterruptedNote, true
+		}
+		if s := p.WatchStatus; s != nil && s.Mode == "copying" {
+			// The old journal cursor is still authoritative. Replay this
+			// batch (or reconcile at the next pass if the journal expired).
+			s.Mode, s.Detail = "pending", "The last quick copy was interrupted. Checking again."
 		}
 	}
 }
@@ -1724,6 +1733,10 @@ func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair,
 			plan.Agent, plan.Job = old.Agent, old.Job
 		}
 		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+		if plan.Job == old.Job && plan.Agent == old.Agent {
+			plan.Network = old.Network
+		}
+		plan.Watch = old.Watch && plan.Job == old.Job && plan.Agent == old.Agent
 	}
 	return plan
 }
@@ -1764,6 +1777,10 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 	if live.Agent != "" && (next.Agent == "" || (next.Job == "" && strings.EqualFold(next.Agent, live.Agent))) {
 		next.Agent, next.Job = live.Agent, live.Job
 	}
+	if next.Job == live.Job && next.Agent == live.Agent {
+		next.Network = live.Network
+	}
+	next.Watch = live.Watch && next.Job == live.Job && next.Agent == live.Agent
 	return next
 }
 

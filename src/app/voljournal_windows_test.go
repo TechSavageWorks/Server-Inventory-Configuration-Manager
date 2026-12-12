@@ -220,6 +220,13 @@ func TestVSJournalOnNTFS(t *testing.T) {
 			t.Fatalf("missing %s in %v", name, out.Changes)
 		}
 	}
+	// A signal contains no work and cannot advance the copy cursor.
+	req.Notify = true
+	wake, err := vsReadChanges(ctx, req)
+	if err != nil || !wake.Wake || wake.Incremental || wake.Cursor.Next != 0 || len(wake.Changes) != 0 {
+		t.Fatal("expected a wake only", wake, err)
+	}
+	req.Notify = false
 	req.Since.ID = "replaced"
 	if reset, e := vsReadChanges(ctx, req); e != nil || reset.Incremental {
 		t.Fatal("journal reset not detected", e)
