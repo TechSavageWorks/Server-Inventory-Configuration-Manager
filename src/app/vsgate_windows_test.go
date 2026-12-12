@@ -46,7 +46,7 @@ func TestVSShareCoverage(t *testing.T) {
 }
 
 func TestVSAccessComparison(t *testing.T) {
-	key := func(s string) string {
+	key := func(s string) [4]string {
 		sd, err := windows.SecurityDescriptorFromString(s)
 		if err != nil {
 			t.Fatal(err)

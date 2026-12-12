@@ -55,39 +55,40 @@ func vsSecuritySession(run func() error) error {
 
 // Compare the ordered entries (including inherited/audit flags) independently
 // of self-relative descriptor offsets, padding and unused capacity.
-func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) (string, error) {
+func vsDescriptorKey(sd *windows.SECURITY_DESCRIPTOR) (key [4]string, err error) {
 	if sd == nil || !sd.IsValid() {
-		return "", errors.New("invalid security information")
+		return key, errors.New("invalid security information")
 	}
 	owner, _, err := sd.Owner()
 	if err != nil || owner == nil {
-		return "", errors.New("missing owner")
+		return key, errors.New("missing owner")
 	}
 	group, _, err := sd.Group()
 	if err != nil || group == nil {
-		return "", errors.New("missing group")
+		return key, errors.New("missing group")
 	}
 	ctrl, _, err := sd.Control()
 	if err != nil {
-		return "", err
+		return key, err
 	}
-	key := owner.String() + "/" + group.String() + fmt.Sprintf("/%x/", ctrl&0x3c14)
-	for _, get := range []func() (*windows.ACL, bool, error){sd.DACL, sd.SACL} {
+	key[0], key[1] = owner.String(), group.String()
+	key[2], key[3] = fmt.Sprintf("%x/", ctrl&0x1404), fmt.Sprintf("%x/", ctrl&0x2810)
+	for part, get := range []func() (*windows.ACL, bool, error){sd.DACL, sd.SACL} {
 		acl, _, err := get()
 		if err != nil && !errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
-			return "", err
+			return key, err
 		}
 		if acl == nil {
-			key += "nil/"
+			key[2+part] += "nil/"
 			continue
 		}
-		key += fmt.Sprintf("%d:", acl.AceCount)
+		key[2+part] += fmt.Sprintf("%d:", acl.AceCount)
 		for i := uint32(0); i < uint32(acl.AceCount); i++ {
 			var ace *windows.ACCESS_ALLOWED_ACE
 			if err := windows.GetAce(acl, i, &ace); err != nil {
-				return "", err
+				return key, err
 			}
-			key += string(unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize))
+			key[2+part] += string(unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize))
 		}
 	}
 	runtime.KeepAlive(sd)
@@ -124,15 +125,15 @@ func vsCheckObject(src, dst windows.Handle, repair bool) error {
 	if err != nil {
 		return err
 	}
-	equal := func() (bool, error) {
+	read := func() ([4]string, error) {
 		got, err := windows.GetSecurityInfo(dst, windows.SE_FILE_OBJECT, vsSecurityMask)
 		if err != nil {
-			return false, err
+			return [4]string{}, err
 		}
-		k, err := vsDescriptorKey(got)
-		return k == key, err
+		return vsDescriptorKey(got)
 	}
-	if ok, err := equal(); err != nil || ok {
+	before, err := read()
+	if err != nil || before == key {
 		return err
 	}
 	if !repair {
@@ -155,26 +156,34 @@ func vsCheckObject(src, dst windows.Handle, repair bool) error {
 	if err := want.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ|windows.SE_SACL_AUTO_INHERIT_REQ, request); err != nil {
 		return err
 	}
-	mask := uint32(vsSecurityMask)
-	if ctrl&windows.SE_DACL_PROTECTED != 0 {
-		mask |= windows.PROTECTED_DACL_SECURITY_INFORMATION
-	} else {
-		mask |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+	// Do not turn an absent audit list into a present, empty one when
+	// the only difference is in file access. Write only changed components.
+	var mask uint32
+	if before[0] != key[0] {
+		mask |= windows.OWNER_SECURITY_INFORMATION
 	}
-	if ctrl&windows.SE_SACL_PROTECTED != 0 {
-		mask |= windows.PROTECTED_SACL_SECURITY_INFORMATION
-	} else {
-		mask |= windows.UNPROTECTED_SACL_SECURITY_INFORMATION
+	if before[1] != key[1] {
+		mask |= windows.GROUP_SECURITY_INFORMATION
+	}
+	if before[2] != key[2] {
+		mask |= windows.DACL_SECURITY_INFORMATION
+	}
+	if before[3] != key[3] {
+		mask |= windows.SACL_SECURITY_INFORMATION
 	}
 	ok, _, err := vsSetObjectSecurity.Call(uintptr(dst), uintptr(mask), uintptr(unsafe.Pointer(want)))
 	runtime.KeepAlive(want)
 	if ok == 0 {
 		return err
 	}
-	if same, err := equal(); err != nil {
+	after, err := read()
+	if err != nil {
 		return err
-	} else if !same {
-		return errors.New("owner, group, access or auditing rules still differ")
+	}
+	for i, label := range []string{"owner", "group", "access or inheritance", "auditing or inheritance"} {
+		if after[i] != key[i] {
+			return fmt.Errorf("%s still differs after applying permissions", label)
+		}
 	}
 	return nil
 }
