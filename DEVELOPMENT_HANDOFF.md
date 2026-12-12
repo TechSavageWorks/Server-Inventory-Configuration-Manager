@@ -5,11 +5,13 @@
 - Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
 - Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
 
-## Notification bell and initial copy status (3.5.78 candidate)
+## Notification bell and initial copy status (3.5.78 published and verified)
 
-- #898 separates notification problems from Activity and Plans. The bell reads saved settings at startup and refreshes every 30 seconds when sending is configured. The open drawer already polls every five seconds. Only the latest delivery attempt per enabled channel counts. Quiet hours leave the last result intact.
-- Replicate servers excludes active initial copies from Behind. Existing cutover eligibility, delivery, storage and migration code stay unchanged.
-- Local Chromium reproduced the old behavior with synthetic data. The notification, first file copy and replication summary tests passed after the change. The original server's exact trigger remains unconfirmed. Verify Windows publication and the updater before refreshing the guide and tour.
+[Windows 3.5.78](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.78) shipped from fe782d2e3e11818232a05372183e239fee78e1e6 through #899, #901 and #903. [Verification and test scope](docs/VALIDATION.md#simm-3578-published-verification) include the signed download and updater.
+
+- #898 separates notification problems from migration activity. The bell reads saved settings at startup and refreshes every 30 seconds with configured sending. The open drawer polls every five seconds. Count the latest attempt per enabled channel. Quiet hours leave that result intact.
+- Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
+- The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
 ## File drive health after journal checks (3.5.77 published and verified)
 

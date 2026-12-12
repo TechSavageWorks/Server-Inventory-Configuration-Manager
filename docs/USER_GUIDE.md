@@ -689,6 +689,12 @@ For every other way of moving (P2V, V2P, disk conversions, file shares, restores
 
 Select the **Alerts** bell on the top bar. Keep SIMM open on the computer running the jobs and plans so it can send notifications.
 
+**Reading the top bar**
+
+- **Activity** shows jobs in progress and jobs that need attention. Open it to find failed jobs, servers that stopped responding or copies that are behind schedule. A first copy in progress appears as **Initial copy** and stays out of **Behind**.
+- **Alerts** shows notification problems. The bell stays clear when **Send alerts** is off or there are no channels. Hover over a count to see why it appeared. Red indicates a setup or delivery error. Amber indicates a retry or a routing warning.
+- Open **Sent recently** to review attempts. Each enabled channel counts once. A successful send clears its delivery warning and keeps previous attempts in the list. Messages held during quiet hours do not change the last delivery result.
+
 <img src="images/alerts.png" alt="Alerts with an e-mail and a Teams channel, quiet hours and a rule" width="900">
 
 - **Events:** a job or copy failed (agent replication, a migration plan's round, Move VMs, a conversion, a restore or a file share step), a copy older than its RPO, a cutover done or failed, a test ready, a failed check after a Hyper-V build, an agent that has not answered for the set minutes, and optionally a problem cleared. Only changes are sent: nothing that was already so when alerts were turned on, and the same alert is not repeated within the minutes you set.

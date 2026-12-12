@@ -886,7 +886,7 @@ window.TOUR_STEPS = [
      [
       "#rpSummary",
       "Tiles that filter",
-      "Servers, not answering, jobs, up to date, behind, failing, paused, cut over and alerts."
+      "Select a tile to filter the job list. A first copy in progress stays out of Behind. Check Activity or Plans for jobs that need attention."
      ],
      [
       "#rpAddServer",
@@ -901,7 +901,7 @@ window.TOUR_STEPS = [
      [
       "#rpSummary [data-rp-filter=\"alerts\"]",
       "Alerts",
-      "Open alerts show above the list: a recovery point older than its limit, three failed rounds in a row or a rolled-back cutover. Agents also write them to the Application event log."
+      "Select Alerts here to review replication problems. The bell on the top bar shows problems sending notifications. Hover over its count to see which channel needs attention."
      ],
      [
       "#rpRunbook",
