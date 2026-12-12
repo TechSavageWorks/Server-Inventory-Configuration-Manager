@@ -25866,7 +25866,7 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
   function rpcoContext(c){
     var a=rpAgent(c.agent)||{},j=rpJob(c.agent,c.id),pl=rpLivePlanFor(c.agent,c.id);
     c.server=pl&&pl.source||a.live&&a.live.computer||a.name||vssHostOf(a.address);
-    c.target=c.editor?(byId('rpTargetLocal').checked?'local':vssHostOf(byId('rpRecvAddress').value)):vssTargetHint(j,pl);
+    c.target=c.editor?(byId('rpTargetLocal').checked||rpIsLocalAddress(byId('rpRecvAddress').value)?'local':vssHostOf(byId('rpRecvAddress').value)):vssTargetHint(j,pl);
     c.sourceIP=vssHostOf(a.address);
     c.linux=/linux/i.test(String(a.live&&a.live.os||a.os||''));
   }
@@ -26117,7 +26117,16 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
   byId('rpcoVerify').addEventListener('click',function(){var c=rpcoCurrent;if(!c){return;}rpcoInspect(c,false);});
   ['rpcoNetwork','rpcoDns','rpcoStorage'].forEach(function(id){byId(id).addEventListener('change',rpcoSync);});
   ['rpCutShutdown','rpCutRestart'].forEach(function(id){byId(id).addEventListener('change',rpcoReview);});
-  byId('jdDialog').addEventListener('close',function(){var c=rpcoCurrent;if(c&&rpcoSame(c)&&!c.post){rpcoGet(c,function(err,e){if(!err){rpcoFill(c,e);}});}else if(byId('rpCutForm').open){rpcoReview();}});
+  byId('jdDialog').addEventListener('close',function(){var c=rpcoCurrent;if(c&&rpcoSame(c)){
+    byId('rpcoSave').disabled=true;
+    rpcoGet(c,function(err,e){
+      if(rpcoCurrent!==c){return;}
+      if(err){vmSetStatus('rpcoStatus',err,true);return;}
+      if(!c.post){rpcoFill(c,e);return;}
+      c.settings=e.settings||{};c.plan=rpcoDefault(e);byId('rpcoSave').disabled=false;
+      if(c.audit){rpcoPost(c,c.audit);}
+    });
+  }else if(byId('rpCutForm').open){rpcoReview();}});
 
   byId('jdOpen').addEventListener('click',function(){if(rpcoCurrent&&rpcoSame(rpcoCurrent)){if(rpcoCurrent.dirty){vmSetStatus('rpcoStatus','Save settings first to review the updated records.',true);return;}jdOpen();}});
   byId('jdClose').addEventListener('click',function(){actShow(byId('jdDialog'),false);});byId('jdCancel').addEventListener('click',function(){actShow(byId('jdDialog'),false);});

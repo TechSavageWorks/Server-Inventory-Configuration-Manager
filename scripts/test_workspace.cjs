@@ -540,7 +540,7 @@ async function fixture(browser,old=false){
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}send(200,{ok:true,computer:data.computer.toUpperCase(),address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:data.folder||'C:\\Received',thumbprint:'AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899',code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='jobdns'){const k=(req.method==='GET'?url.searchParams.get('agent')+'|'+url.searchParams.get('job'):data.agent+'|'+data.job);const e=jobDns[k]||{agent:k.split('|')[0],job:k.split('|')[1],settings:{auto:true},status:{}};
     if(req.method==='GET'){send(200,{ok:true,entry:e});return;}
-    if(data.action==='save'){if(data.plan){e.plan=data.plan;}e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
+    if(data.action==='save'){if(data.plan){e.plan=data.plan;}else if(e.plan&&data.settings.enabled){e.plan.network='change';e.plan.address=data.settings.newAddress;}e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
     if(data.action==='preview'){e.status.preview={key:k,fqdn:'app01.example.com',old:'192.0.2.15',new:'10.20.0.15',changes:[{op:'add',type:'A',zone:'example.com',name:'app01',data:'10.20.0.15'},{op:'remove',type:'A',zone:'example.com',name:'app01',data:'192.0.2.15'}],notes:['No reverse zone holds 10.20.0.15, so no PTR record is added for it.'],hash:'h1'};send(200,{ok:true,entry:e});return;}
     if(data.confirm!=='APP01'){send(400,{ok:false,error:'Confirm with the job\'s name, APP01.'});return;}
     if(data.action==='approve'){e.settings.approved=data.hash;send(200,{ok:true,entry:e});return;}
@@ -5869,6 +5869,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Moves app01'));
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options open in their own window');
   await f.page.waitForFunction(()=>document.querySelector('#rpcoReviewRows').textContent.includes('Final synchronization'));
+  assert((await f.page.locator('#rpcoReviewRows').textContent()).includes('Configure 10.20.0.15'));
   await f.page.locator('#rpCutForm').screenshot({path:out+'/cutover-review.png'});
   assert(await f.page.locator('#rpCutover').isDisabled(),'cutover needs the typed name');
   assert(await f.page.locator('#rpFinishByHand').isDisabled(),'finishing by hand needs the typed name');
