@@ -63,6 +63,10 @@ const rdyFreshFor = 5 * time.Minute
 // rdyExceptionMax is the longest an exception may run.
 const rdyExceptionMax = 7 * 24 * time.Hour
 
+// rdyExceptionKeep is how long an expired or withdrawn exception stays in
+// the record, so a closeout written later still shows what was accepted.
+const rdyExceptionKeep = 180 * 24 * time.Hour
+
 // rdyCheck is one of the ten checks.
 type rdyCheck struct {
 	ID         string    `json:"id"`
@@ -114,6 +118,9 @@ type rdyExcept struct {
 	Reason   string    `json:"reason"`
 	Created  time.Time `json:"created"`
 	Expires  time.Time `json:"expires"`
+	// Withdrawn is when it was removed or replaced. Withdrawn and expired
+	// exceptions are kept for the closeout record (rule 266).
+	Withdrawn time.Time `json:"withdrawn,omitempty"`
 }
 
 // rdyApproval is an operator's typed authorization of one revision.
@@ -126,6 +133,17 @@ type rdyApproval struct {
 	Open     []string  `json:"open,omitempty"`
 	At       time.Time `json:"at"`
 	Current  bool      `json:"current"`
+	// Forecast is the cutover estimate frozen at approval, so the closeout
+	// compares the actual outage with what was approved (rule 266).
+	Forecast *rdyForecast `json:"forecast,omitempty"`
+}
+
+// rdyForecast is a cutover outage estimate in seconds.
+type rdyForecast struct {
+	Seconds    int64  `json:"seconds"`
+	MinSeconds int64  `json:"minSeconds"`
+	MaxSeconds int64  `json:"maxSeconds"`
+	Confidence string `json:"confidence,omitempty"`
 }
 
 // rdyTestRun is a test failover of the job's copy that the console knows of.
@@ -651,7 +669,7 @@ func (s *rdyStore) For(agent, job string, now time.Time) ([]rdyExcept, *rdyAppro
 	f := s.load()
 	out := []rdyExcept{}
 	for _, e := range f.Exceptions {
-		if e.Agent == agent && e.Job == job && now.Before(e.Expires) {
+		if e.Agent == agent && e.Job == job && now.Before(e.Expires) && rdyZero(e.Withdrawn) {
 			out = append(out, e)
 		}
 	}
@@ -664,6 +682,29 @@ func (s *rdyStore) For(agent, job string, now time.Time) ([]rdyExcept, *rdyAppro
 		}
 	}
 	return out, last
+}
+
+// History returns every exception, expired ones included, and every
+// approval recorded for the job, for its closeout report.
+func (s *rdyStore) History(agent, job string) ([]rdyExcept, []rdyApproval) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	ex, ap := []rdyExcept{}, []rdyApproval{}
+	for _, e := range f.Exceptions {
+		if e.Agent == agent && e.Job == job {
+			ex = append(ex, e)
+		}
+	}
+	for _, a := range f.Approvals {
+		if a.Agent == agent && a.Job == job {
+			ap = append(ap, a)
+		}
+	}
+	return ex, ap
 }
 
 // AddException records an exception for an advisory check of the current
@@ -696,12 +737,18 @@ func (s *rdyStore) AddException(res rdyResult, check, owner, reason string, days
 	f := s.load()
 	kept := []rdyExcept{}
 	for _, old := range f.Exceptions {
-		if now.After(old.Expires) || (old.Agent == e.Agent && old.Job == e.Job && old.Check == e.Check) {
+		if now.Sub(old.Expires) > rdyExceptionKeep {
 			continue
+		}
+		if old.Agent == e.Agent && old.Job == e.Job && old.Check == e.Check && rdyZero(old.Withdrawn) && now.Before(old.Expires) {
+			old.Withdrawn = now.UTC()
 		}
 		kept = append(kept, old)
 	}
 	f.Exceptions = append(kept, e)
+	if len(f.Exceptions) > 500 {
+		f.Exceptions = f.Exceptions[len(f.Exceptions)-500:]
+	}
 	return e, s.save(f)
 }
 
@@ -710,20 +757,18 @@ func (s *rdyStore) RemoveException(agent, job, check string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.load()
-	kept := []rdyExcept{}
-	for _, old := range f.Exceptions {
-		if old.Agent == agent && old.Job == job && old.Check == check {
-			continue
+	now := time.Now().UTC()
+	for i, old := range f.Exceptions {
+		if old.Agent == agent && old.Job == job && old.Check == check && rdyZero(old.Withdrawn) && now.Before(old.Expires) {
+			f.Exceptions[i].Withdrawn = now
 		}
-		kept = append(kept, old)
 	}
-	f.Exceptions = kept
 	return s.save(f)
 }
 
 // Approve records the operator's typed authorization of a revision. Only
 // the last 200 approvals are kept.
-func (s *rdyStore) Approve(res rdyResult, action string, now time.Time) error {
+func (s *rdyStore) Approve(res rdyResult, action string, now time.Time, forecast ...rdyForecast) error {
 	if s == nil {
 		return nil
 	}
@@ -734,6 +779,10 @@ func (s *rdyStore) Approve(res rdyResult, action string, now time.Time) error {
 		}
 	}
 	a := rdyApproval{Agent: res.Agent, Job: res.Job, Revision: res.Revision, Action: action, Decision: res.Decision, Open: open, At: now.UTC()}
+	if len(forecast) > 0 && forecast[0].Seconds > 0 {
+		f := forecast[0]
+		a.Forecast = &f
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.load()

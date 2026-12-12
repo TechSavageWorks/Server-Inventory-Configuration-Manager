@@ -8671,7 +8671,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 <div class="rp-tiles rp-tiles-small" id="rpJobServerTiles"></div>
                 <div class="rp-card-note hidden" id="rpJobServerNote"></div>
               </div>
-              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div></section>
+              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
@@ -25264,6 +25264,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     box.appendChild(ul);
     if(res.approval&&res.approval.at&&!opts.cut){box.appendChild(el('p','vm-note','Last confirmed '+rpWhen(res.approval.at)+(res.approval.current?' on these settings.':' on settings that have since changed.')));}
   }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('#rdyCloseout');if(!b||!rpDetail){return;}
+    b.disabled=true;vmSetStatus('rpDetailsStatus','Writing the closeout reports...',false);
+    request('POST','/api/repl/readiness',{agent:rpDetail.agent,id:rpDetail.id,action:'closeout'},function(err,data){
+      b.disabled=false;
+      if(err){vmSetStatus('rpDetailsStatus',err,true);return;}
+      vmSetStatus('rpDetailsStatus','Closeout reports written: '+data.record+' and '+data.summary,false);
+      if(typeof repLibLoad==='function'){repLibLoad(true);}
+    });
+  });
   function rdyPost(body,done){
     request('POST','/api/repl/readiness',body,function(err,data){
       if(!err&&data&&data.readiness&&rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[body.agent+'/'+body.id]=data.readiness;renderRpDetails();}

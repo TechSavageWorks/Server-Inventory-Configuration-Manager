@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -78,10 +79,40 @@ func (a *application) rdyGateCutover(agent string, job replJobView, action, revi
 		a.replLog("Cutover of " + job.Spec.Name + " refused by its readiness: " + err.Error())
 		return err
 	}
-	if err := a.readiness().Approve(res, action, now); err != nil {
+	if err := a.readiness().Approve(res, action, now, a.rdyForecastFor(agent, job, now)...); err != nil {
 		a.replLog("The cutover approval of " + job.Spec.Name + " could not be recorded: " + err.Error())
 	}
 	return nil
+}
+
+// rdyForecastFor is the cutover estimate the approval freezes, from the
+// migration history; none when the history has no record of the job.
+func (a *application) rdyForecastFor(agent string, job replJobView, now time.Time) []rdyForecast {
+	store := mhStoreForDir(a.historyDataRoot())
+	m, ok := store.Find("", agent, job.Spec.ID, "", "", "")
+	if !ok {
+		return nil
+	}
+	est := ceEstimateMigration(*m, mhLoadEstimateContext(a.historyDataRoot(), *m), ceOptions{}, now)
+	if est.TotalSeconds <= 0 {
+		return nil
+	}
+	return []rdyForecast{{Seconds: est.TotalSeconds, MinSeconds: est.MinSeconds, MaxSeconds: est.MaxSeconds, Confidence: est.Confidence}}
+}
+
+// replCloseout writes the job's technical record and client summary from
+// the migration history and readiness records (rule 266). It reads no
+// agent, so it works after the job is gone from the agent.
+func (a *application) replCloseout(agent, job string) (string, string, error) {
+	store := mhStoreForDir(a.historyDataRoot())
+	m, ok := store.Find("", agent, job, "", "", "")
+	if !ok {
+		return "", "", errors.New("this console has no migration history for that job")
+	}
+	ex, ap := a.readiness().History(agent, job)
+	r := coBuild(coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: time.Now().UTC()})
+	folder := filepath.Join(a.vmwareOutputRoot(), "Closeout-Reports", vmLogFileName(r.Name))
+	return coWrite(folder, r, appVersion)
 }
 
 // handleReplReadiness reads one job's readiness from its agent now, and
@@ -93,13 +124,23 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 	var input struct {
 		Agent  string `json:"agent"`
 		ID     string `json:"id"`
-		Action string `json:"action"` // get, except, unexcept
+		Action string `json:"action"` // get, except, unexcept, closeout
 		Check  string `json:"check"`
 		Owner  string `json:"owner"`
 		Reason string `json:"reason"`
 		Days   int    `json:"days"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	if strings.TrimSpace(input.Action) == "closeout" {
+		tech, client, err := a.replCloseout(input.Agent, input.ID)
+		if err != nil {
+			a.replFail(response, http.StatusBadRequest, "The closeout reports were not written: "+err.Error()+".")
+			return
+		}
+		a.replLog("Closeout reports written for job " + input.ID + ".")
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": tech, "summary": client})
 		return
 	}
 	console := a.replConsoleFor(response)

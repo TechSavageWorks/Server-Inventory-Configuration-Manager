@@ -15,7 +15,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 | 5. Replication settings | Partly built, release pending | Show supported options per method. Validate limits, persistence and compatibility with older agents. |
 | 6. Job management | Built, release pending | Show the same readiness result and actionable corrections in job lists, details and bulk operations. |
 | 7. Server comparison | Built, release pending | Compare storage mappings, mount points, roles and access. Identify unavailable and incompatible evidence. |
-| 8. Closeout reports | Open | Generate a technical record and separate client summary from the same timeline, approvals, exceptions and actual outage. |
+| 8. Closeout reports | Built, release pending | Generate a technical record and separate client summary from the same timeline, approvals, exceptions and actual outage. |
 | 9. Continuous replication research | Open | Benchmark source reads, transfer bytes and target writes independently. Preserve full reconciliation. Require independent driver feasibility, signing and reliability evidence before any driver rollout. |
 
 ## Resume here
