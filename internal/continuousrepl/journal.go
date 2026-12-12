@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	headerSize = 4096
-	sourceRole = "source"
-	targetRole = "target"
+	headerSize     = 4096
+	journalVersion = 2
+	sourceRole     = "source"
+	targetRole     = "target"
 )
 
 // One checksummed page followed by frames [length | chain digest | payload].
@@ -31,6 +32,23 @@ type diskState struct {
 	Capacity, Start, Used int64
 	Before, Tail          [32]byte
 	Pending               *intent
+	Deferred              *frontier
+}
+
+// The target stores its verified baseline between the header and frames.
+// Source space is independent of the size of the frozen snapshot.
+func (s diskState) dataOffset() int64 {
+	if s.Role == targetRole {
+		return headerSize + s.ID.Seed.Bytes
+	}
+	return headerSize
+}
+
+// A full queue can owe more than one change to the externally retained log.
+// Remember the verified end so a shorter or rewritten retry cannot pass.
+type frontier struct {
+	Cursor uint64
+	Digest [32]byte
 }
 
 type intent struct {
@@ -70,12 +88,13 @@ func openJournal(dir string, id Stream, role string, capacity int64, create bool
 		}
 	}()
 	if create {
-		if err = f.Truncate(headerSize + capacity); err != nil {
-			return nil, err
-		}
 		c, _ := NewCheckpoint(id.Epoch)
 		root := id.genesis()
-		err = j.commit(diskState{Version: 1, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root})
+		s := diskState{Version: journalVersion, Role: role, ID: id, Checkpoint: c, Capacity: capacity, Before: root, Tail: root}
+		if err = f.Truncate(s.dataOffset() + capacity); err != nil {
+			return nil, err
+		}
+		err = j.commit(s)
 		if err != nil {
 			return nil, err
 		}
@@ -118,8 +137,10 @@ func (j *journal) Close() error {
 // These are protocol counters, never a recovery-point assertion.
 type Progress struct {
 	Checkpoint
-	Pending     bool
-	StoredBytes int64
+	Pending                       bool
+	StoredBytes                   int64
+	CapturedCursor, AppliedCursor uint64
+	DeferredThrough               uint64
 }
 
 func (j *journal) Progress() (Progress, error) {
@@ -132,7 +153,15 @@ func (j *journal) Progress() (Progress, error) {
 		return Progress{}, j.failed
 	}
 	s := j.state
-	return Progress{s.Checkpoint, s.Pending != nil, s.Used}, nil
+	p := Progress{Checkpoint: s.Checkpoint, Pending: s.Pending != nil, StoredBytes: s.Used,
+		CapturedCursor: s.ID.Seed.Cursor + s.Captured}
+	if s.Phase == Streaming {
+		p.AppliedCursor = s.ID.Seed.Cursor + s.Applied
+	}
+	if s.Deferred != nil {
+		p.DeferredThrough = s.Deferred.Cursor
+	}
+	return p, nil
 }
 
 func (j *journal) check(id Stream) error {
@@ -197,7 +226,7 @@ func (j *journal) restore(id Stream, role string, size int64) error {
 	sum := sha256.Sum256(raw)
 	s := &j.state
 	if !bytes.Equal(page[:sha256.Size], sum[:]) || json.Unmarshal(bytes.TrimRight(raw, "\x00"), s) != nil ||
-		s.Version != 1 || s.Role != role || s.ID.validate() != nil || s.ID.Epoch != s.Epoch || s.Validate() != nil {
+		s.Version != journalVersion || s.Role != role || s.ID.validate() != nil || s.ID.Epoch != s.Epoch || s.Validate() != nil {
 		return errors.Join(ErrReconcile, ErrCheckpoint)
 	}
 	if err := s.ID.check(id); err != nil {
@@ -206,18 +235,26 @@ func (j *journal) restore(id Stream, role string, size int64) error {
 	if !s.validRange(size) {
 		return errors.Join(ErrReconcile, ErrCheckpoint)
 	}
+	if s.Role == targetRole && s.Phase == Streaming {
+		if err := j.verifySeed(); err != nil {
+			return err
+		}
+	}
 	_, _, err := j.prefix(s.Captured)
 	return err
 }
 
 func (s diskState) validRange(size int64) bool {
-	if s.Used < 0 || s.Start < 0 {
+	if s.Used < 0 || s.Start < 0 || s.Captured > math.MaxUint64-s.ID.Seed.Cursor {
+		return false
+	}
+	if s.Deferred != nil && (s.Role != sourceRole || s.Deferred.Cursor <= s.ID.Seed.Cursor+s.Captured) {
 		return false
 	}
 	var pending int64
 	if s.Pending != nil {
 		pending = s.Pending.Bytes
-		if pending <= frameHeader || pending > frameHeader+maxPayload || s.Captured == math.MaxUint64 {
+		if pending <= frameHeader || pending > frameHeader+maxPayload || s.Captured == math.MaxUint64-s.ID.Seed.Cursor {
 			return false
 		}
 	}
@@ -227,8 +264,8 @@ func (s diskState) validRange(size int64) bool {
 			(s.Applied > 0 || s.Before == s.ID.genesis())
 	}
 	return s.Capacity == 0 && s.Start == 0 && s.Applied == s.Captured &&
-		s.Before == s.ID.genesis() && s.Used <= math.MaxInt64-headerSize-pending &&
-		size >= headerSize+s.Used && size <= headerSize+s.Used+pending &&
+		s.Before == s.ID.genesis() && s.Used <= math.MaxInt64-s.dataOffset()-pending &&
+		size >= s.dataOffset()+s.Used && size <= s.dataOffset()+s.Used+pending &&
 		(s.Phase != Seeding || s.Pending == nil)
 }
 
@@ -242,8 +279,8 @@ func (j *journal) prefix(through uint64) (Record, int64, error) {
 		seq = 0
 		first = s.Used
 	}
-	reader := io.MultiReader(io.NewSectionReader(j.file, headerSize+s.Start, first),
-		io.NewSectionReader(j.file, headerSize, s.Start))
+	reader := io.MultiReader(io.NewSectionReader(j.file, s.dataOffset()+s.Start, first),
+		io.NewSectionReader(j.file, s.dataOffset(), s.Start))
 	previous := s.Before
 	var n int64
 	var r Record
@@ -291,7 +328,7 @@ func (j *journal) append(r Record, next Checkpoint) error {
 	}
 	limit := s.Capacity
 	if s.Role == targetRole {
-		limit = math.MaxInt64 - headerSize
+		limit = math.MaxInt64 - s.dataOffset()
 	}
 	if count > limit-s.Used {
 		return ErrFull
@@ -311,13 +348,16 @@ func (j *journal) append(r Record, next Checkpoint) error {
 	if first > limit-pos {
 		first = limit - pos
 	}
-	if err := j.writeAndSync(headerSize+pos, frame[:first], frame[first:]); err != nil {
+	if err := j.writeAndSync(s.dataOffset()+pos, frame[:first], frame[first:]); err != nil {
 		return err
 	}
 	s.Checkpoint = next
 	s.Used += count
 	s.Tail = r.Digest
 	s.Pending = nil
+	if s.Deferred != nil && s.ID.Seed.Cursor+s.Captured == s.Deferred.Cursor {
+		s.Deferred = nil
+	}
 	return j.commit(s)
 }
 

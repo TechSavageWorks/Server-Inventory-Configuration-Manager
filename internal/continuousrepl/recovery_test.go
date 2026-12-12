@@ -73,11 +73,11 @@ func TestDiskFullAndInterruptedWrite(t *testing.T) {
 				}
 				input := []byte("durable input")
 				if role == sourceRole {
-					requireError(t, q.Capture(testID, 1, input), want)
+					requireError(t, capture(q, testID, 1, input), want)
 					_, err := q.Next()
 					requireError(t, err, want)
 				} else {
-					requireOK(t, q.Capture(testID, 1, input))
+					requireOK(t, capture(q, testID, 1, input))
 					r := next(t, q, 1, input)
 					refused(t, dst, r, want)
 					refused(t, dst, r, want) // A failed flush cannot become a duplicate ack.
@@ -100,7 +100,7 @@ func TestDiskFullAndInterruptedWrite(t *testing.T) {
 					if p.Captured == 0 {
 						_, err = q.Next()
 						requireError(t, err, io.EOF)
-						requireOK(t, q.Capture(testID, 1, input))
+						requireOK(t, capture(q, testID, 1, input))
 					}
 				} else {
 					dst = reopenTarget(t, dir)
@@ -123,7 +123,7 @@ func TestInterruptedSourceAcknowledgment(t *testing.T) {
 		t.Run(tc, func(t *testing.T) {
 			input := []byte("record")
 			dir, q, dst := seeded(t, int64(frameHeader+len(input)))
-			requireOK(t, q.Capture(testID, 1, input))
+			requireOK(t, capture(q, testID, 1, input))
 			a := apply(t, dst, next(t, q, 1, input))
 			f := &faultFile{journalFile: q.file, err: syscall.ENOSPC, failWrite: 1}
 			if tc == "torn-page" {
@@ -138,20 +138,20 @@ func TestInterruptedSourceAcknowledgment(t *testing.T) {
 			if q.state.Applied != 0 || q.state.Used == 0 {
 				t.Fatal("freed before durable receipt")
 			}
-			requireError(t, q.Capture(testID, 2, input), syscall.ENOSPC)
+			requireError(t, capture(q, testID, 2, input), syscall.ENOSPC)
 			requireOK(t, q.Close())
 			if tc == "torn-page" {
-				_, err := OpenSource(dir, testID)
+				_, err := openSource(dir, testID)
 				requireError(t, err, ErrReconcile)
 				return
 			}
 			q = reopenSource(t, dir)
 			if tc == "before-write" {
-				requireError(t, q.Capture(testID, 2, input), ErrFull)
+				requireError(t, capture(q, testID, 2, input), ErrFull)
 				a = apply(t, dst, next(t, q, 1, input))
 			}
 			requireOK(t, q.Acknowledge(a))
-			requireOK(t, q.Capture(testID, 2, input))
+			requireOK(t, capture(q, testID, 2, input))
 			next(t, q, 2, input)
 		})
 	}
@@ -168,12 +168,12 @@ func TestPendingRetryCannotSubstituteData(t *testing.T) {
 			j.file = &faultFile{journalFile: j.file, failWrite: 3, err: syscall.ENOSPC}
 			input := []byte("a")
 			if role == sourceRole {
-				requireError(t, q.Capture(testID, 1, input), syscall.ENOSPC)
+				requireError(t, capture(q, testID, 1, input), syscall.ENOSPC)
 				requireOK(t, q.Close())
 				q = reopenSource(t, dir)
-				requireError(t, q.Capture(testID, 1, []byte("b")), ErrReconcile)
+				requireError(t, capture(q, testID, 1, []byte("b")), ErrReconcile)
 			} else {
-				requireOK(t, q.Capture(testID, 1, input))
+				requireOK(t, capture(q, testID, 1, input))
 				r := next(t, q, 1, input)
 				refused(t, dst, r, syscall.ENOSPC)
 				requireOK(t, dst.Close())
@@ -192,7 +192,7 @@ func TestRejectCorruptJournals(t *testing.T) {
 			t.Run(role+"/"+tc, func(t *testing.T) {
 				dir, q, dst := seeded(t, 128)
 				b := []byte("do not acknowledge damaged bytes")
-				requireOK(t, q.Capture(testID, 1, b))
+				requireOK(t, capture(q, testID, 1, b))
 				apply(t, dst, next(t, q, 1, b))
 				requireOK(t, q.Close())
 				requireOK(t, dst.Close())
@@ -215,7 +215,7 @@ func TestRejectCorruptJournals(t *testing.T) {
 				}
 				requireOK(t, os.WriteFile(path, data, 0600))
 				if role == sourceRole {
-					_, err = OpenSource(dir, testID)
+					_, err = openSource(dir, testID)
 				} else {
 					_, err = OpenTarget(dir, testID)
 				}
@@ -260,7 +260,7 @@ func TestReceiverCrashBeforeReply(t *testing.T) {
 	for _, stage := range []string{"data", "checkpoint"} {
 		t.Run(stage, func(t *testing.T) {
 			dir, q, dst := seeded(t, 100)
-			requireOK(t, q.Capture(testID, 1, input))
+			requireOK(t, capture(q, testID, 1, input))
 			requireOK(t, q.Close())
 			requireOK(t, dst.Close())
 			exe, err := os.Executable()
@@ -292,11 +292,11 @@ func TestInterruptedWrapKeepsOlderRecords(t *testing.T) {
 	// with the second still awaiting a receipt in the middle of the ring.
 	dir, q, dst := seeded(t, 100)
 	first, second, third := []byte("1111"), []byte("2222"), []byte("3333")
-	requireOK(t, q.Capture(testID, 1, first))
-	requireOK(t, q.Capture(testID, 2, second))
+	requireOK(t, capture(q, testID, 1, first))
+	requireOK(t, capture(q, testID, 2, second))
 	requireOK(t, q.Acknowledge(apply(t, dst, next(t, q, 1, first))))
 	q.file = &faultFile{journalFile: q.file, failWrite: 3, partial: 5, err: syscall.ENOSPC}
-	requireError(t, q.Capture(testID, 3, third), syscall.ENOSPC)
+	requireError(t, capture(q, testID, 3, third), syscall.ENOSPC)
 	requireOK(t, q.Close())
 	q = reopenSource(t, dir)
 	if p := progress(t, q.journal); !p.Pending || p.Captured != 2 || p.Applied != 1 || p.StoredBytes != 40 {
@@ -305,7 +305,7 @@ func TestInterruptedWrapKeepsOlderRecords(t *testing.T) {
 	requireOK(t, q.Acknowledge(apply(t, dst, next(t, q, 2, second))))
 	requireOK(t, q.Close())
 	q = reopenSource(t, dir)
-	requireOK(t, q.Capture(testID, 3, third))
+	requireOK(t, capture(q, testID, 3, third))
 	requireOK(t, q.Acknowledge(apply(t, dst, next(t, q, 3, third))))
 	if p := progress(t, q.journal); p.Pending || p.StoredBytes != 0 || p.Applied != 3 {
 		t.Fatal(p)
@@ -325,7 +325,7 @@ func (f damagedWrite) WriteAt(p []byte, off int64) (int, error) {
 func TestDamagedWriteWithSuccessfulSyncDoesNotAck(t *testing.T) {
 	dir, q, dst := seeded(t, 128)
 	input := []byte("content")
-	requireOK(t, q.Capture(testID, 1, input))
+	requireOK(t, capture(q, testID, 1, input))
 	r := next(t, q, 1, input)
 	dst.file = damagedWrite{dst.file}
 	refused(t, dst, r, ErrReconcile)

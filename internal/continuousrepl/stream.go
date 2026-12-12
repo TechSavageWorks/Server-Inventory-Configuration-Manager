@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -20,6 +21,7 @@ var (
 // Stream identifies one externally seeded baseline. IDs never form paths.
 type Stream struct {
 	Job, Volume, Epoch string
+	Seed               Seed
 }
 
 func (id Stream) validate() error {
@@ -28,16 +30,24 @@ func (id Stream) validate() error {
 			return ErrStream
 		}
 	}
-	_, err := NewCheckpoint(id.Epoch)
-	return err
+	if _, err := NewCheckpoint(id.Epoch); err != nil {
+		return err
+	}
+	if !id.Seed.valid() {
+		return ErrSeed
+	}
+	return nil
 }
 
 func (id Stream) check(other Stream) error {
 	if id.Epoch != other.Epoch {
 		return ErrEpoch
 	}
-	if id != other {
+	if id.Job != other.Job || id.Volume != other.Volume {
 		return ErrStream
+	}
+	if id.Seed != other.Seed {
+		return ErrSeed
 	}
 	return nil
 }
@@ -93,8 +103,7 @@ func (r Record) valid() bool {
 }
 
 // Source is a bounded append-only FIFO. Only durable cumulative receipts
-// free space. The capture owner must retain the offered bytes until Capture
-// succeeds, or call MarkCaptureLost if the exact input cannot be retried.
+// free space. The capture owner must retain changes durably through CatchUp.
 type Source struct{ *journal }
 
 // Target is an append-only synthetic data sink. It retains all committed
@@ -115,7 +124,7 @@ func CreateSource(dir string, id Stream, capacity int64) (*Source, error) {
 	return &Source{j}, nil
 }
 
-func OpenSource(dir string, id Stream) (*Source, error) {
+func openSource(dir string, id Stream) (*Source, error) {
 	j, err := openJournal(dir, id, sourceRole, 0, false)
 	if err != nil {
 		return nil, err
@@ -139,23 +148,6 @@ func OpenTarget(dir string, id Stream) (*Target, error) {
 	return &Target{j}, nil
 }
 
-// ConfirmSeed persists the caller's external verification, independently on
-// each side. Capture may run during seeding, but delivery and apply cannot.
-func (j *journal) ConfirmSeed(id Stream) error {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if err := j.check(id); err != nil {
-		return err
-	}
-	s := j.state
-	c, err := s.Checkpoint.ConfirmSeed(id.Epoch)
-	if err != nil {
-		return err
-	}
-	s.Checkpoint = c
-	return j.commit(s)
-}
-
 func (q *Source) MarkCaptureLost(id Stream) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -165,21 +157,20 @@ func (q *Source) MarkCaptureLost(id Stream) error {
 	return q.reconcile(nil)
 }
 
-func (q *Source) Capture(id Stream, sequence uint64, payload []byte) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if err := q.check(id); err != nil {
+func (q *Source) capture(r Record) error {
+	if err := q.check(r.Stream); err != nil {
 		return err
 	}
-	next, err := q.state.RecordCaptured(id.Epoch, sequence)
+	if r.Sequence > math.MaxUint64-r.Stream.Seed.Cursor {
+		return q.reconcile(ErrSequence)
+	}
+	next, err := q.state.RecordCaptured(r.Stream.Epoch, r.Sequence)
 	if err != nil {
 		return q.reconcile(err)
 	}
-	if len(payload) == 0 || len(payload) > maxPayload {
+	if !r.valid() || r.Previous != q.state.Tail {
 		return ErrPayload
 	}
-	r := Record{Stream: id, Sequence: sequence, Previous: q.state.Tail, Payload: payload}
-	r.Digest = r.checksum()
 	return q.append(r, next)
 }
 
@@ -245,7 +236,7 @@ func (t *Target) Apply(r Record) (Receipt, error) {
 		return Receipt{}, err
 	}
 	s := t.state
-	if r.Sequence == 0 {
+	if r.Sequence == 0 || r.Sequence > math.MaxUint64-r.Stream.Seed.Cursor {
 		return Receipt{}, ErrSequence
 	}
 	if !r.valid() {
