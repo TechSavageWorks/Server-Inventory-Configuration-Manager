@@ -1146,6 +1146,12 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 		if err == nil {
 			var disks []replDiskInfo
 			if disks, err = client.Disks(ctx); err == nil {
+				// Keep the server's drive letters from before any cutover
+				// for the after-cutover checks (rule 258).
+				if !acAgentCutOver(console, input.ID) {
+					acSaveDrives(console.path, input.ID, acDriveLetters(disks))
+					go lmRecordPower(console, input.ID)
+				}
 				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "disks": disks})
 				return
 			}

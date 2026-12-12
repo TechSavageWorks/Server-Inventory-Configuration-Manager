@@ -1,0 +1,554 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// handleReplAfterCut runs the after-cutover checks of one job (rule 258)
+// and answers with their rows. It only reads.
+func (a *application) handleReplAfterCut(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Agent string `json:"agent"`
+		Job   string `json:"job"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	record, ok := console.Record(input.Agent)
+	if !ok {
+		a.replFail(response, http.StatusBadRequest, "That server is not in this console's list.")
+		return
+	}
+	var spec replJobSpec
+	rows, _ := console.Rows()
+	for _, row := range rows {
+		if row.ID != input.Agent {
+			continue
+		}
+		for _, view := range row.Live.Jobs {
+			if view.Spec.ID == input.Job {
+				spec = view.Spec
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
+	defer cancel()
+	facts := a.acGather(ctx, console, record, spec)
+	checks := acEvaluate(facts, spec.StopServices)
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
+}
+
+func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec) acFacts {
+	f := acFacts{Expected: record.Name, Address: record.Address}
+	if want := acLoadDrives(console.path)[record.ID]; len(want) > 0 {
+		f.Want = want
+	}
+	host := record.Address
+	if h, _, err := net.SplitHostPort(record.Address); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if net.ParseIP(host) == nil && f.Expected == "" {
+		f.Expected = host
+	}
+	if net.ParseIP(host) != nil {
+		f.AgentIPs = []string{host}
+	} else if addrs, err := net.DefaultResolver.LookupHost(ctx, host); err == nil {
+		f.AgentIPs = addrs
+	}
+	if client, err := console.Client(record.ID); err != nil {
+		f.AnswerErr = err.Error()
+	} else {
+		hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
+		hello, err := client.Hello(hctx)
+		hcancel()
+		if err != nil {
+			f.AnswerErr = err.Error()
+		} else {
+			f.Answered, f.Computer, f.OS, f.Platform = true, hello.Computer, hello.OS, hello.Platform
+			if f.Expected == "" {
+				f.Expected = hello.Computer
+			}
+			dctx, dcancel := context.WithTimeout(ctx, 30*time.Second)
+			disks, err := client.Disks(dctx)
+			dcancel()
+			if err != nil {
+				f.DisksErr = err.Error()
+			} else {
+				f.Letters = acDriveLetters(disks)
+			}
+			if len(spec.StopServices) > 0 {
+				f.Services, f.ServicesErr = acServiceStates(ctx, client)
+			}
+		}
+	}
+	if !f.Answered {
+		return f
+	}
+	name := f.Expected
+	if name != "" {
+		if addrs, err := net.DefaultResolver.LookupHost(ctx, name); err != nil {
+			f.ResolveErr = err.Error()
+		} else {
+			f.Resolved = addrs
+		}
+	}
+	target := host
+	if name != "" && f.ResolveErr == "" {
+		target = name
+	}
+	f.Ports = map[string]bool{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, p := range []string{"445", "3389"} {
+		wg.Add(1)
+		go func(p string) {
+			defer wg.Done()
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(target, p), 5*time.Second)
+			if conn != nil {
+				conn.Close()
+			}
+			mu.Lock()
+			f.Ports[p] = err == nil
+			mu.Unlock()
+		}(p)
+	}
+	wg.Wait()
+	if f.Ports["445"] {
+		f.Shares, f.SharesErr = acShares(target)
+	}
+	for _, s := range spec.StopServices {
+		if strings.EqualFold(s, "W3SVC") {
+			f.Web, f.WebOK = acWeb(ctx, target)
+		}
+	}
+	return f
+}
+
+// acServiceStates reads the moved server's services through its agent,
+// keyed by lower-case name and alias.
+func acServiceStates(ctx context.Context, client replAgentAPI) (map[string]string, string) {
+	lister, ok := client.(interface {
+		CutoverServices(context.Context) ([]replServiceInfo, error)
+	})
+	if !ok {
+		return nil, "update the agent to list services"
+	}
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	rows, err := lister.CutoverServices(sctx)
+	cancel()
+	if err != nil {
+		return nil, err.Error()
+	}
+	return acServiceMap(rows), ""
+}
+
+var (
+	acNetapi          = windows.NewLazySystemDLL("netapi32.dll")
+	acNetShareEnum    = acNetapi.NewProc("NetShareEnum")
+	acNetBufferFree   = acNetapi.NewProc("NetApiBufferFree")
+	acMaxShareChecked = 25
+)
+
+type acShareInfo1 struct {
+	Name   *uint16
+	Type   uint32
+	Remark *uint16
+}
+
+// acShares lists the moved server's disk shares (not the administrative
+// ones) and opens each from this computer, as a client would.
+func acShares(server string) ([]acShare, string) {
+	srv, err := syscall.UTF16PtrFromString(`\\` + server)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var buf *byte
+	var read, total, resume uint32
+	r, _, _ := acNetShareEnum.Call(uintptr(unsafe.Pointer(srv)), 1, uintptr(unsafe.Pointer(&buf)), 0xFFFFFFFF,
+		uintptr(unsafe.Pointer(&read)), uintptr(unsafe.Pointer(&total)), uintptr(unsafe.Pointer(&resume)))
+	if buf != nil {
+		defer acNetBufferFree.Call(uintptr(unsafe.Pointer(buf)))
+	}
+	if r != 0 {
+		return nil, syscall.Errno(r).Error()
+	}
+	var names []string
+	size := unsafe.Sizeof(acShareInfo1{})
+	for i := uint32(0); i < read; i++ {
+		info := (*acShareInfo1)(unsafe.Pointer(uintptr(unsafe.Pointer(buf)) + uintptr(i)*size))
+		if info.Type != 0 { // disk shares only; special shares carry 0x80000000
+			continue
+		}
+		names = append(names, windows.UTF16PtrToString(info.Name))
+	}
+	if len(names) > acMaxShareChecked {
+		names = names[:acMaxShareChecked]
+	}
+	out := make([]acShare, len(names))
+	var wg sync.WaitGroup
+	for i, n := range names {
+		wg.Add(1)
+		go func(i int, n string) {
+			defer wg.Done()
+			out[i] = acShare{Name: n}
+			done := make(chan error, 1)
+			go func() {
+				dir, err := os.Open(`\\` + server + `\` + n)
+				if err == nil {
+					_, err = dir.Readdirnames(1)
+					dir.Close()
+					if err != nil && err.Error() == "EOF" {
+						err = nil
+					}
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					out[i].Opened = true
+				} else {
+					out[i].Error = acShortErr(err)
+				}
+			case <-time.After(20 * time.Second):
+				out[i].Error = "no answer in 20 seconds"
+			}
+		}(i, n)
+	}
+	wg.Wait()
+	return out, ""
+}
+
+func acShortErr(err error) string {
+	var errno syscall.Errno
+	if pe, ok := err.(*os.PathError); ok {
+		if e, ok := pe.Err.(syscall.Errno); ok {
+			errno = e
+		}
+	}
+	switch errno {
+	case 5:
+		return "access denied for this Windows account"
+	case 53, 67:
+		return "not found"
+	}
+	return err.Error()
+}
+
+// acWeb asks the moved server's web site for its home page; any HTTP answer
+// means IIS serves it.
+func acWeb(ctx context.Context, server string) (string, bool) {
+	wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(wctx, http.MethodGet, "http://"+server+"/", nil)
+	if err != nil {
+		return err.Error(), false
+	}
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		return "No answer on http://" + server + "/", false
+	}
+	resp.Body.Close()
+	ok := resp.StatusCode < 500
+	return fmt.Sprintf("http://%s/ answered %s", server, resp.Status), ok
+}
+
+// handleReplLiveRollback rolls a live target move back from any console
+// (rule 259), one step per call so the page shows each one:
+//
+//	state    who answers at the server's address: the moved server (its
+//	         agent lists the job in movedFor) or the old server, the job's
+//	         state there and, on the old server, its services;
+//	leave    asks the moved server to start the computer's own Windows
+//	         again and restart (only the moved server's agent accepts it);
+//	rollback once the old server answers again (turned on by the person:
+//	         never automatically), starts the services the cutover stopped
+//	         and pauses the job, whose next round compares the copies.
+func (a *application) handleReplLiveRollback(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Agent      string       `json:"agent"`
+		Job        string       `json:"job"`
+		Action     string       `json:"action"`
+		OldConfirm bool         `json:"oldConfirmed"`
+		Computer   string       `json:"computer"`
+		Power      lmPowerInput `json:"power"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	record, ok := console.Record(input.Agent)
+	if !ok {
+		a.replFail(response, http.StatusBadRequest, "That server is not in this console's list.")
+		return
+	}
+	client, err := console.Client(record.ID)
+	if err != nil {
+		a.replFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
+	defer cancel()
+	st := lmReadState(ctx, client, input.Job)
+	switch input.Action {
+	case "state":
+	case "leave":
+		if why := lmLeaveRefusal(st); why != "" {
+			a.replFail(response, http.StatusConflict, why)
+			return
+		}
+		if err := client.Action(ctx, input.Job, "leave-moved-server"); err != nil {
+			if strings.Contains(err.Error(), "unknown action") {
+				err = errors.New("the moved server's agent is older than this console and cannot switch back. Restart the moved computer and choose its own Windows in the boot menu")
+			}
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		st = lmReadState(ctx, client, input.Job)
+		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
+	case "power":
+		if st.Answering {
+			a.replFail(response, http.StatusConflict, "Something already answers at the server's address ("+vmNonEmpty(st.Computer, "a computer")+"), so nothing was turned on.")
+			return
+		}
+		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
+		did, cert, err := a.lmPowerOn(pctx, console, record.ID, input.Computer, input.Power)
+		pcancel()
+		input.Power.BMCPass = ""
+		if err != nil {
+			body := map[string]any{"ok": false, "error": err.Error()}
+			if cert != nil {
+				body["certificate"] = cert
+			}
+			writeJSON(response, http.StatusBadRequest, body)
+			return
+		}
+		st.Note = did + " The dialog checks every 15 seconds until the old server answers."
+	case "rollback":
+		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
+			a.replFail(response, http.StatusConflict, why)
+			return
+		}
+		if err := client.Action(ctx, input.Job, "rollback"); err != nil {
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		console.RefreshOne(context.Background(), record.ID)
+		st = lmReadState(ctx, client, input.Job)
+		st.Note = "The job is paused. The services start again; Resume compares the copies before replicating."
+	default:
+		a.replFail(response, http.StatusBadRequest, "Unknown action.")
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
+}
+
+func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
+	var st lmState
+	hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	hello, err := client.Hello(hctx)
+	cancel()
+	if err != nil {
+		st.Error = err.Error()
+		return st
+	}
+	st.Answering, st.Computer, st.Version = true, hello.Computer, hello.Version
+	for _, id := range hello.MovedFor {
+		if id == job {
+			st.Moved = true
+		}
+	}
+	jctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	jobs, err := client.Jobs(jctx)
+	cancel()
+	if err == nil {
+		for _, j := range jobs.Jobs {
+			if j.Spec.ID == job {
+				st.JobState, st.JobMessage, st.Services = j.Status.State, j.Status.Message, j.Spec.StopServices
+			}
+		}
+	}
+	if !st.Moved && len(st.Services) > 0 {
+		states, why := acServiceStates(ctx, client)
+		if why == "" {
+			st.ServiceStates = map[string]string{}
+			for _, n := range st.Services {
+				st.ServiceStates[n] = states[strings.ToLower(n)]
+			}
+		}
+	}
+	return st
+}
+
+var lmSendARP = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SendARP")
+
+// lmArpMACs asks this computer's neighbour table (SendARP) for the
+// hardware address of each IPv4 address. Only addresses on this computer's
+// own network answer, which is also where Wake-on-LAN reaches.
+func lmArpMACs(ips []string) []string {
+	if lmSendARP.Find() != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, text := range ips {
+		ip := net.ParseIP(text).To4()
+		if ip == nil {
+			continue
+		}
+		var mac [8]byte
+		size := uint32(len(mac))
+		dest := *(*uint32)(unsafe.Pointer(&ip[0]))
+		if r, _, _ := lmSendARP.Call(uintptr(dest), 0, uintptr(unsafe.Pointer(&mac[0])), uintptr(unsafe.Pointer(&size))); r != 0 || size != 6 {
+			continue
+		}
+		s := net.HardwareAddr(mac[:6]).String()
+		if s != "00:00:00:00:00:00" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// lmRecordPower keeps the old server's hardware addresses while it answers
+// before its cutover (rule 259).
+func lmRecordPower(console *replConsole, agent string) {
+	if console == nil || agent == "" || acAgentCutOver(console, agent) {
+		return
+	}
+	rec, ok := console.Record(agent)
+	if !ok || rec.Address == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(rec.Address)
+	if err != nil {
+		host = rec.Address
+	}
+	host = strings.Trim(host, "[]")
+	ips := []string{host}
+	if net.ParseIP(host) == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ips, _ = net.DefaultResolver.LookupHost(ctx, host)
+		cancel()
+	}
+	if macs := lmArpMACs(ips); len(macs) > 0 {
+		lmSavePower(console.path, agent, ips, macs, time.Now())
+	}
+}
+
+type lmPowerInput struct {
+	BMC        string `json:"bmc"`
+	BMCUser    string `json:"bmcUser"`
+	BMCPass    string `json:"bmcPassword"`
+	Thumbprint string `json:"bmcThumbprint"`
+}
+
+// lmPowerOn turns the old server on from this console (rule 259), the
+// first way that applies: its VM on a host or platform open in Discovery,
+// its iDRAC or iLO when the person typed one (the account is used once and
+// never kept), then Wake-on-LAN to the addresses recorded before the
+// cutover. It returns what it did, or why none applies.
+func (a *application) lmPowerOn(ctx context.Context, console *replConsole, agent, computer string, in lmPowerInput) (string, *vmCertificateError, error) {
+	var lines []string
+	log := func(s string) { lines = append(lines, s) }
+	a.mu.Lock()
+	inventories := a.vmware.inventories()
+	a.mu.Unlock()
+	vm, server, err := lmPickSourceVM(inventories, computer)
+	if err != nil {
+		return "", nil, err
+	}
+	if vm != nil {
+		rec := &rbRecord{Name: vm.Name, Source: rbSource{Kind: lmSourceKind(vm), Server: server, VMID: vm.ID, Name: vm.Name, Host: vm.Host}}
+		if err := (&rbWindowsOps{a: a}).StartSource(ctx, rec, log); err != nil {
+			return "", nil, fmt.Errorf("%s could not be started on %s: %v", vm.Name, server, err)
+		}
+		return "Started the VM " + vm.Name + " on " + server + ".", nil, nil
+	}
+	if strings.TrimSpace(in.BMC) != "" {
+		rf, err := newHVRedfish(in.BMC, in.BMCUser, in.BMCPass, in.Thumbprint)
+		if err != nil {
+			return "", nil, err
+		}
+		view, err := rf.Read(ctx)
+		if err != nil {
+			if cert, ok := err.(*vmCertificateError); ok {
+				return "", cert, errors.New("confirm the controller's certificate, then turn it on again")
+			}
+			return "", nil, err
+		}
+		if strings.EqualFold(view.Power, "On") {
+			return "The controller " + view.Address + " says the server is already on.", nil, nil
+		}
+		if view.reset == "" || (len(view.ResetTypes) > 0 && !hvBuildContains(view.ResetTypes, "On")) {
+			return "", nil, errors.New("the controller offers no way to turn the server on; turn it on there yourself")
+		}
+		if _, _, err := rf.do(ctx, http.MethodPost, view.reset, map[string]any{"ResetType": "On"}, ""); err != nil {
+			return "", nil, err
+		}
+		return "Asked " + view.Address + " (" + vmNonEmpty(view.Model, vmNonEmpty(view.Vendor, "the controller")) + ") to turn the server on.", nil, nil
+	}
+	if p, ok := lmLoadPower(console.path)[agent]; ok && len(p.MACs) > 0 {
+		sent := 0
+		for _, mac := range p.MACs {
+			pkt, err := lmMagicPacket(mac)
+			if err != nil {
+				continue
+			}
+			for _, dst := range lmWakeTargets(p.IPs) {
+				if c, err := net.Dial("udp4", dst); err == nil {
+					if _, err := c.Write(pkt); err == nil {
+						sent++
+					}
+					c.Close()
+				}
+			}
+		}
+		if sent > 0 {
+			return "Sent Wake-on-LAN to " + strings.Join(p.MACs, ", ") + " (recorded " + uiWhen(p.At) + "). It works when the server's adapter and firmware allow waking and this computer is on its network.", nil, nil
+		}
+	}
+	return "", nil, errors.New("the app found no way to turn this server on: no VM of that name on a host open in Discovery, no iDRAC or iLO typed, and no network adapter address recorded for Wake-on-LAN. Turn it on yourself, or type its iDRAC or iLO")
+}
+
+// lmWakeTargets: the general broadcast and each recorded address's /24
+// broadcast, on ports 9 and 7.
+func lmWakeTargets(ips []string) []string {
+	out := []string{"255.255.255.255:9", "255.255.255.255:7"}
+	for _, text := range ips {
+		if ip := net.ParseIP(text).To4(); ip != nil {
+			b := net.IPv4(ip[0], ip[1], ip[2], 255).String()
+			out = append(out, b+":9")
+		}
+	}
+	return out
+}

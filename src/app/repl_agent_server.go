@@ -294,6 +294,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		if s.agent.lastStop != "" {
 			answer["lastStop"], answer["lastStopAt"] = s.agent.lastStop, s.agent.lastStopAt
 		}
+		if moved := s.agent.movedJobs(); len(moved) > 0 {
+			answer["movedFor"] = moved
+		}
 		s.agent.mu.Unlock()
 		vmReceiverJSON(w, answer)
 	case "services":
@@ -609,6 +612,9 @@ type replAgentHello struct {
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
 	LastStopAt time.Time `json:"lastStopAt,omitempty"`
+	// MovedFor lists the jobs this computer is the moved server of (rule
+	// 258): the old server's agent running inside its copy.
+	MovedFor []string `json:"movedFor,omitempty"`
 }
 
 func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
