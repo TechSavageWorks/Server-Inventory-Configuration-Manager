@@ -16,8 +16,16 @@ var alEmailTemplate = template.Must(template.New("notification").Parse(`<!doctyp
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef3f8"><tr><td align="center" style="padding:24px 10px">
 <!--[if mso]><table role="presentation" width="600"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;table-layout:fixed;background:#ffffff;border:1px solid #dae4ee;border-radius:16px;overflow:hidden;text-align:left;word-wrap:break-word;overflow-wrap:anywhere">
-<tr><td bgcolor="#102940" style="padding:20px 24px;border-top:4px solid {{.Accent}};color:#ffffff;font-size:20px;letter-spacing:2px;font-weight:700">SIMM<span style="color:#6be4d0">.</span> <span style="font-size:12px;font-weight:500;letter-spacing:1px;color:#c6d9ec">&nbsp; NOTIFICATIONS</span></td></tr>
-{{if or .LogoType .Company}}<tr><td style="padding:20px 24px 0;color:#18364f;font-size:18px;font-weight:600">{{if .LogoType}}<img src="cid:simm-logo@simm.local" alt="Company logo" width="{{.Width}}" style="display:block;max-width:100%;height:auto;border:0">{{end}}{{if .Company}}<div style="padding-top:6px">{{.Company}}</div>{{end}}</td></tr>{{end}}
+<tr><td bgcolor="#102940" style="padding:18px 20px;border-top:4px solid {{.Accent}};color:#ffffff">
+{{if or .LogoType .Company}}
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="table-layout:fixed"><tr>
+{{if .LogoType}}<td width="{{.Width}}" valign="middle" style="vertical-align:middle"><img src="cid:simm-logo@simm.local" alt="Company logo" width="{{.Width}}" style="display:block;max-width:100%;height:auto;border:0;border-radius:4px;background:#ffffff"></td><td width="14">&nbsp;</td>{{end}}
+<td valign="middle" style="vertical-align:middle;text-align:left;word-break:break-word;overflow-wrap:anywhere">
+{{if .Company}}<div style="color:#ffffff;font-size:20px;line-height:25px;font-weight:700">{{.Company}}</div>{{end}}
+<div style="font-size:12px;line-height:18px;letter-spacing:1px;color:#c6d9ec;font-weight:600">SIMM NOTIFICATIONS</div>
+</td></tr></table>
+{{else}}<span style="font-size:20px;letter-spacing:2px;font-weight:700">SIMM<span style="color:#6be4d0">.</span></span> <span style="font-size:12px;font-weight:500;letter-spacing:1px;color:#c6d9ec">&nbsp; NOTIFICATIONS</span>{{end}}
+</td></tr>
 {{if .Digest}}<tr><td style="padding:20px 24px;font-size:21px;font-weight:bold">{{.Summary}}</td></tr>{{end}}
 {{range .Cards}}
 <tr><td style="padding:24px;border-bottom:1px solid #e3eaf1">
