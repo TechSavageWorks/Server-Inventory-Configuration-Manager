@@ -1,6 +1,6 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 14
+## Resume checkpoint 15
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -22,6 +22,7 @@ Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuratio
 | [9b6ca01bd04a0bc5439d28af5f6ce5ab76124799](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/9b6ca01bd04a0bc5439d28af5f6ce5ab76124799) | Checkpoint 12. Windows cooperative file observation. Parent 4c5ff3518734b50848f387e167bcda73fa7ca9d4. |
 | [52eb30ce1160b3a810b4e4de89c5af10817ee9a6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/52eb30ce1160b3a810b4e4de89c5af10817ee9a6) | Checkpoint 13. Paired process transport, lab validation pending. Parent 3f9f331822ae52351cf9be472579130286d80dab. |
 | [d0f56215c4d8226d190c781d906956985d666bba](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d0f56215c4d8226d190c781d906956985d666bba) | Checkpoint 14. Synthetic pacing and backlog measurement. Parent 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. |
+| [96367ea3195684827723c3f05762d0ebf4be3dfc](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/96367ea3195684827723c3f05762d0ebf4be3dfc) | Checkpoint 15. Read-only synthetic recovery checks. Parent 0c437e77f351159df60d31d3233306718e43a97c. |
 
 The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b98edf9b9505c4c39ded43170002fb819e83e430) at b98edf9b9505c4c39ded43170002fb819e83e430 conflicted with a new migration entry at the top of DEVELOPMENT_HANDOFF.md on main. The follow-up moves the replication entries below the 3.5.78 section. Keep future replication entries together there. This preserves both histories and allows draft CI without pulling unrelated release work into the branch.
 
@@ -273,9 +274,28 @@ Go 1.20.14 on Linux amd64 passed 72 package tests at 90.0% statement coverage, t
 
 The local timer and byte counts exclude TLS and physical I/O overhead. No two-host throughput, production RPO or sustained load target is established.
 
+### Checkpoint 15 verification
+
+InspectFrozen checks source and target identity, matching Pause generations, durable receipts, empty queues, the independent producer head and the reconstructed image. An independent application check runs without journal locks. Input and Pause are checked again afterward. The inspector cannot promote a target or stop a running application.
+
+Checkpoint 13 recorded [paired process evidence](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/381cdd70c077b788d7fb0ed05eb70aab17d9fd6c) at 381cdd70c077b788d7fb0ed05eb70aab17d9fd6c. Checkpoint 14 recorded [local pacing measurements](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0c437e77f351159df60d31d3233306718e43a97c) at 0c437e77f351159df60d31d3233306718e43a97c. Use the checkpoint 9 race commands with cp15 outputs plus the checkpoint 6 platform checks. The latest draft PR holds current native Windows CI evidence.
+
+A temporary four-byte image represents a two-step transfer between two balances. After closing and reopening both sides, the inspector rejected a debit without its corresponding credit even though the durable cursor and image matched. It accepted the complete transfer. Negative tests also cover missing validation, damaged bytes or producer proof, incorrect witnesses, outstanding data, a writer advancing mid-check and Resume followed by a second Pause. The callback must be independent of the replication cursor. The writer must already be frozen. This check is a point-in-time observation only.
+
+#### Remaining qualification gates
+
+1. Connect a local management session to SERVER2025 or Desktop and confirm the actual host. Inventory guest roles and the memory, storage, private switch and Windows media available for a disposable pair. Preserve BUILDVM01, BUILDVM02, existing runners and existing application jobs. No Hyper-V guest was created or changed from the cloud workspace.
+2. Exercise the authenticated transfer between the two guests on a private network. The current automated process test deliberately binds to loopback. Build the dedicated two-guest test configuration separately. Check interruption in both directions, independent host restart, cursor recovery, exact image equality and refusal of mismatched proofs. Repeat allocation and rollover with a constrained disposable NTFS volume and controlled shutdown.
+3. Measure sustained ingress, transfer and replay, physical byte counts, oldest outstanding change and recovery lag during throttling, disconnection and resumption. Keep synthetic CPU and local timing results separate from observed Windows throughput.
+4. Validate a real writer freeze and snapshot boundary with independent workload evidence, recovery, an operator-authorized rehearsal and rollback on disposable data. Never equate a Pause or a matching sequence with a quiesced application. Do not enter production integration, release signing, publication or follow-up documentation until the gates pass.
+
+Go 1.20.14 on Linux amd64 passed 74 package tests at 90.1% statement coverage, three paired tests and four Pause and rollback regressions under the race detector without skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
+
+Only the isolated parts of checkpoints 13 through 15 have been exercised here. A two-process loopback test, local rate measurements and a synthetic invariant do not qualify a two-machine deployment, VSS recovery, application cutover or production release.
+
 ## Limits and next work
 
-1. Keep the two-guest lab gate open. Exercise an independent writer boundary and read-only application invariant on synthetic data, without enabling promotion or production cutover.
+1. Resume with access to two disposable Windows guests. Complete cross-host delivery and impairment testing, sustained backlog and application-consistency qualification before considering checkpoint 16. Keep all existing methods and Pause unchanged. No release or production activation is authorized by these results.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
 
