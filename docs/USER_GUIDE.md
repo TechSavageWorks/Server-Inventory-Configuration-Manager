@@ -592,6 +592,8 @@ Update the console, source agent and Windows target service before using automat
 
 <img src="images/cutover-services.png" width="790" alt="Choosing the REPORTS SQL instance on SQL01 and reviewing the dependent SQL Server Agent service before cutover">
 
+**Roll back a live move.** When the moved server does not work, choose **Roll back the move** in the job's details, or in **Roll back** under *Moves into a running computer*. Run it from any computer with the app, such as the admin PC. Step 1, **Switch the moved server back**, restarts the moved server into the computer's own Windows; its copy is kept. Step 2 is yours: turn the old server on. The dialog checks every 15 seconds and shows when the old server answers. Step 3, **Start the old server's services**, starts the services the cutover stopped and pauses the job, and the dialog shows each one's state. Resume the job when you want to try the move again; its next round compares the copies first. A moved server that was swapped in as files, not started from a copy of its disk, is rolled back by hand: the dialog says so.
+
 **Source services in the job.** The job's **Cutover readiness** card lists each service the cutover stops, with its state on the source. After a cancelled or failed cutover, check there that each one shows Running.
 
 **If the copy stops**

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -272,4 +273,117 @@ func acWeb(ctx context.Context, server string) (string, bool) {
 	resp.Body.Close()
 	ok := resp.StatusCode < 500
 	return fmt.Sprintf("http://%s/ answered %s", server, resp.Status), ok
+}
+
+// handleReplLiveRollback rolls a live target move back from any console
+// (rule 259), one step per call so the page shows each one:
+//
+//	state    who answers at the server's address: the moved server (its
+//	         agent lists the job in movedFor) or the old server, the job's
+//	         state there and, on the old server, its services;
+//	leave    asks the moved server to start the computer's own Windows
+//	         again and restart (only the moved server's agent accepts it);
+//	rollback once the old server answers again (turned on by the person:
+//	         never automatically), starts the services the cutover stopped
+//	         and pauses the job, whose next round compares the copies.
+func (a *application) handleReplLiveRollback(response http.ResponseWriter, request *http.Request) {
+	if !a.requireAuthorization(response, request) {
+		return
+	}
+	var input struct {
+		Agent      string `json:"agent"`
+		Job        string `json:"job"`
+		Action     string `json:"action"`
+		OldConfirm bool   `json:"oldConfirmed"`
+	}
+	if !decodeVMwareRequest(response, request, &input) {
+		return
+	}
+	console := a.replConsoleFor(response)
+	if console == nil {
+		return
+	}
+	record, ok := console.Record(input.Agent)
+	if !ok {
+		a.replFail(response, http.StatusBadRequest, "That server is not in this console's list.")
+		return
+	}
+	client, err := console.Client(record.ID)
+	if err != nil {
+		a.replFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
+	defer cancel()
+	st := lmReadState(ctx, client, input.Job)
+	switch input.Action {
+	case "state":
+	case "leave":
+		if why := lmLeaveRefusal(st); why != "" {
+			a.replFail(response, http.StatusConflict, why)
+			return
+		}
+		if err := client.Action(ctx, input.Job, "leave-moved-server"); err != nil {
+			if strings.Contains(err.Error(), "unknown action") {
+				err = errors.New("the moved server's agent is older than this console and cannot switch back. Restart the moved computer and choose its own Windows in the boot menu")
+			}
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		st = lmReadState(ctx, client, input.Job)
+		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
+	case "rollback":
+		if why := lmRollbackRefusal(st, input.OldConfirm); why != "" {
+			a.replFail(response, http.StatusConflict, why)
+			return
+		}
+		if err := client.Action(ctx, input.Job, "rollback"); err != nil {
+			a.replFail(response, http.StatusBadRequest, err.Error())
+			return
+		}
+		console.RefreshOne(context.Background(), record.ID)
+		st = lmReadState(ctx, client, input.Job)
+		st.Note = "The job is paused. The services start again; Resume compares the copies before replicating."
+	default:
+		a.replFail(response, http.StatusBadRequest, "Unknown action.")
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
+}
+
+func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
+	var st lmState
+	hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	hello, err := client.Hello(hctx)
+	cancel()
+	if err != nil {
+		st.Error = err.Error()
+		return st
+	}
+	st.Answering, st.Computer, st.Version = true, hello.Computer, hello.Version
+	for _, id := range hello.MovedFor {
+		if id == job {
+			st.Moved = true
+		}
+	}
+	jctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	jobs, err := client.Jobs(jctx)
+	cancel()
+	if err == nil {
+		for _, j := range jobs.Jobs {
+			if j.Spec.ID == job {
+				st.JobState, st.JobMessage, st.Services = j.Status.State, j.Status.Message, j.Spec.StopServices
+			}
+		}
+	}
+	if !st.Moved && len(st.Services) > 0 {
+		states, why := acServiceStates(ctx, client)
+		if why == "" {
+			st.ServiceStates = map[string]string{}
+			for _, n := range st.Services {
+				st.ServiceStates[n] = states[strings.ToLower(n)]
+			}
+		}
+	}
+	return st
 }

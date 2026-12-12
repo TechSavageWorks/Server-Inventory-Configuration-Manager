@@ -7965,7 +7965,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           <details class="rb-why"><summary>Why the original still works</summary><div class="migrate-help"> A cutover only shuts the original down (through VMware Tools or the Hyper-V shutdown service) and, when ticked, sets its network adapters to not connect so it cannot clash with the new VM. Unless you untick it, it is renamed MIGRATED - DO NOT POWER ON with a note saying where it moved. Nothing else about it changes: it is not deleted or edited inside, and its disks stay where they were. The IP settings, VMware Tools removal and other fix-ups happen only in the new VM. Roll back gives it its own name back, puts the adapters back exactly as they were and starts it. Nothing is deleted: the new VM stays for review.</div></details>
           <div class="restore-alert danger hidden" id="rbError" role="alert"></div>
           <div class="rb-headrow"><h3 class="rb-heading">Cutovers you can roll back</h3><label class="rb-sort" for="rbSort">Sort by <select id="rbSort"><option value="new">Newest cutover first</option><option value="old">Oldest cutover first</option><option value="name">Name</option><option value="state">State, problems first</option></select></label></div>
-          <table class="vm-table dp-table rb-table" data-nosort title="Sorted by the Sort by box above"><thead><tr><th>Server</th><th>State</th><th>How it moved</th><th>Cut over</th></tr></thead><tbody id="rbList" aria-live="polite"></tbody></table><div class="vm-note hidden" id="rbEmpty">No cutover has been made from this computer yet. Each cutover made with Move VMs, a migration plan, New migration, a move to HyperCore, Nutanix AHV or Proxmox VE, or a production VM started from copies appears here with its Roll back button. For any other way of moving, pick it below for its steps.</div>
+          <table class="vm-table dp-table rb-table" data-nosort title="Sorted by the Sort by box above"><thead><tr><th>Server</th><th>State</th><th>How it moved</th><th>Cut over</th></tr></thead><tbody id="rbList" aria-live="polite"></tbody></table><div class="vm-note hidden" id="rbEmpty">No cutover has been made from this computer yet. Each cutover made with Move VMs, a migration plan, New migration, a move to HyperCore, Nutanix AHV or Proxmox VE, or a production VM started from copies appears here with its Roll back button. For any other way of moving, pick it below for its steps.</div><div class="hidden" id="rbLive"><div class="rb-line">Moves into a running computer</div><div id="rbLiveList"></div></div>
           <h3 class="rb-heading">Every way of moving</h3>
           <div class="rb-guide-pick"><label for="rbMethod">How was it moved?</label><select id="rbMethod"></select></div>
           <div class="rb-guide" id="rbGuide"></div>
@@ -8883,6 +8883,15 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
             <div class="migrate-inline-status" id="rmFormStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="rmSave" type="button">Save</button><button class="secondary-button" id="rmFormCancel" type="button">Cancel</button></div>
           </div></dialog>
+          <dialog class="shortcuts-dialog act-dialog hidden" id="lmDialog" aria-labelledby="lmTitle">
+            <div class="shortcuts-head"><h2 id="lmTitle">Roll back the move</h2><button class="secondary-button" id="lmClose" type="button">Close</button></div><div class="about-body">
+            <p class="migrate-help">Brings the old server back after a move into a running computer. The moved server's copy is kept; nothing is deleted. The app checks each step itself.</p>
+            <div id="lmSteps" aria-live="polite"></div>
+            <label class="vm-check hidden" id="lmOldBox"><input type="checkbox" id="lmOld"> The server that answers now is the old server (its agent is too old to say so)</label>
+            <div class="vm-note" id="lmStatus" role="status"></div>
+            </div>
+            <div class="restore-dialog-actions"><button class="secondary-button" id="lmCheck" type="button">Check now</button><button class="secondary-button danger-button" id="lmLeave" type="button">Switch the moved server back</button><button class="primary-button danger-primary" id="lmRollback" type="button">Start the old server's services</button></div>
+          </dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="ttForm" aria-labelledby="ttFormTitle">
             <div class="shortcuts-head"><h2 id="ttFormTitle">Test failover on the target platform</h2><button class="secondary-button" id="ttFormClose" type="button">Close</button></div><div class="about-body" id="ttFormBody"></div>
           </dialog>
@@ -14276,6 +14285,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   byId('rbMethod').addEventListener('change',function(){rbGuideChoice=byId('rbMethod').value;renderRollbackGuide();});
   var rbListSig='';
+  // Live target moves (rule 259) are replication jobs, not cutover records:
+  // each cut-over job without a record is listed with its own Roll back.
+  function rbLiveRender(){
+    var box=byId('rbLive'),list=byId('rbLiveList');if(!box||typeof rpState==='undefined'){return;}
+    var rows=[];vmArr(rpState&&rpState.agents).forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){rows.push({a:a,j:j});}});});
+    list.textContent='';box.classList.toggle('hidden',!rows.length);
+    rows.forEach(function(x){var r=el('div','rpco-row');r.appendChild(el('span','',x.j.spec.name+' on '+(x.a.name||x.a.address)+(x.j.status.cutoverDone?', cut over '+rpWhen(x.j.status.cutoverDone):'')));var b=el('button','secondary-button danger-button','Roll back\u2026');b.type='button';b.addEventListener('click',function(){lmOpen(x.a.id,x.j.spec.id);});r.appendChild(b);list.appendChild(r);});
+  }
   function renderRollback(state){
     var rb=rbStateNow(),records=vmArr(rb.records),open=records.filter(function(r){return r.state==='ready'||r.state==='partial'||r.state==='failed';}).length;
     setToolBadge('rollbackBadge',rb.running?'Running':(open?String(open):''));
@@ -14284,6 +14301,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     cpBannerRender();
     var err=byId('rbError');err.textContent=rb.error?'The rollback records could not be read: '+rb.error:'';err.classList.toggle('hidden',!rb.error);
     if(rbDialogRec){var cur=rbFind(rbDialogRec.id);if(cur){rbDialogRec=cur;}rbSyncDialog();}
+    rbLiveRender();
     // Roll back lists cards, not a table: Sort by orders them (rule 105) and is remembered.
     var by=byId('rbSort').value,rank={failed:0,partial:1,ready:2,running:3,done:4},when=function(r){var t=new Date(r.cutoverAt).getTime();return isNaN(t)?0:t;};
     records=records.slice().sort(function(a,b){return by==='old'?when(a)-when(b):by==='name'?String(a.name).localeCompare(String(b.name),undefined,{numeric:true,sensitivity:'base'}):by==='state'?((rank[a.state]===undefined?9:rank[a.state])-(rank[b.state]===undefined?9:rank[b.state]))||when(b)-when(a):when(b)-when(a);});
@@ -22077,7 +22095,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     request('POST',path,body,function(err,data){rpBusy=false;if(err){if(statusId){vmSetStatus(statusId,err,true);}else{notice(err,true);}}if(done){done(err,data||{});}syncRpButtons();rpRefresh();});
   }
   function rpHasFilesOnlyJob(){return rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).some(rpIsFilesOnly);});}
-  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
+  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();rbLiveRender();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
@@ -22560,6 +22578,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     dpShow(d,paneTitle,jchip,'job:'+want+'|'+rpStateText(j)+'|'+JSON.stringify([ag.address,alive.reachable,alive.platform,rpSeenVer(ag),alive.error||'',headDest,rpArm]),function(f){
       f.appendChild(det);
       if(rpSeeded(j)&&!rpIsFilesOnly(j)&&alive.reachable&&j.status&&j.status.state!=='cut-over'&&j.status.state!=='cutting-over'){var tr0=el('div','dp-actions');tr0.appendChild(rpButton('Test failover','data-rp-test',want));f.insertBefore(tr0,det);}
+      if(j.status&&j.status.state==='cut-over'&&!rbFor(j.spec.name)){var tr1=el('div','dp-actions'),lb=rpButton('Roll back the move\u2026','data-rp-lm',want);lb.classList.add('danger-button');lb.title='Switch the moved server back and bring the old server\'s services back';tr1.appendChild(lb);f.insertBefore(tr1,det);}
     });
     renderRpDetails();
   }
@@ -25406,6 +25425,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(b.tagName!=='BUTTON'||b.disabled){return;}
     var id;
     if((id=b.getAttribute('data-rp-filter'))){setRpFilter(id);return;}
+    if((id=b.getAttribute('data-rp-lm'))){var lp=id.split('|');lmOpen(lp[0],lp[1]);return;}
     if((id=b.getAttribute('data-rp-test')||b.getAttribute('data-rp-goto-cutover'))){rpOpenJob(id);var cut=b.hasAttribute('data-rp-goto-cutover'),target=cut?byId('rpCutOpen'):byId('ttSection');
       if(cut){rpCutOpenForm();return;}
       if(!cut&&target.classList.contains('hidden')){showTool('failover');return;}
@@ -27469,6 +27489,46 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(p.target&&p.target!==c.target){vmSetStatus('rpcoStatus','The destination has changed. Verify the target before applying saved settings.',true);}
     rpcoSync();rpcoInspect(c,false);
   }
+  // Roll back a live target move (rule 259), from any console: the moved
+  // server restarts into the computer's own Windows, the person turns the
+  // old server on (never automatic), then its services start again and the
+  // job pauses. Each step is refused by the server unless the right
+  // computer answers; the page only shows the state and asks.
+  var lm={agent:'',job:'',name:'',st:null,busy:false,timer:0};
+  function lmOpen(agent,job){
+    var j=rpJob(agent,job);lm.agent=agent;lm.job=job;lm.name=(j&&j.spec&&j.spec.name)||'';lm.st=null;
+    byId('lmTitle').textContent='Roll back the move of '+lm.name;byId('lmOld').checked=false;
+    actShow(byId('lmDialog'),true,function(){clearTimeout(lm.timer);});lmDraw();lmCall('state');
+  }
+  function lmCall(action){
+    if(lm.busy){return;}lm.busy=true;lmDraw();
+    var who={agent:lm.agent,job:lm.job};
+    request('POST','/api/repl/livetarget-rollback',{agent:lm.agent,job:lm.job,action:action,oldConfirmed:byId('lmOld').checked},function(err,data){
+      if(lm.agent!==who.agent||lm.job!==who.job){return;}
+      lm.busy=false;lm.err=err||'';if(data&&data.state){lm.st=data.state;lm.at=new Date();}
+      lmDraw();if(action!=='state'&&!err){rpRefresh();}
+      clearTimeout(lm.timer);if(byId('lmDialog').open){lm.timer=setTimeout(function(){if(byId('lmDialog').open){lmCall('state');}},15000);}
+    });
+  }
+  function lmDraw(){
+    var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
+    var moved=!!(st&&st.answering&&st.moved),old=!!(st&&st.answering&&!st.moved),cut=!!(st&&st.jobState==='cut-over');
+    rpcoRow(box,'1. Switch the moved server back',!st?'Checking':moved?'Moved server is running':old?'Done':'Not answering (restarting or off)',!st?'auto':moved?'check':'ok');
+    rpcoRow(box,'2. Turn the old server on (by hand)',!st?'Checking':old?'Answers'+(st.computer?' - '+st.computer:''):moved?'Waits for step 1':'Waiting for it to answer',old?'ok':'check');
+    var svc=old&&!cut&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
+    rpcoRow(box,'3. Start its services and pause the job',!old?'Waits for step 2':cut?'Ready':'Done'+(svc?' - '+svc:''),old&&!cut?'ok':'check');
+    var needTick=old&&cut&&!(st.version&&lmNewAgent(st.version));
+    byId('lmOldBox').classList.toggle('hidden',!needTick);
+    byId('lmLeave').disabled=lm.busy||!moved;byId('lmRollback').disabled=lm.busy||!old||!cut||(needTick&&!byId('lmOld').checked);byId('lmCheck').disabled=lm.busy;
+    stat.className='vm-note'+(lm.err?' error':'');
+    stat.textContent=lm.err?lm.err:lm.busy?'Working...':(st&&st.note)||(st&&st.error&&!st.answering?'Nothing answers at the server\'s address: '+st.error:'')||(lm.at?'Last checked '+fmtWhen(lm.at.toISOString(),{today:true})+'. Checks again every 15 seconds.':'');
+  }
+  function lmNewAgent(v){var a=String(v).replace(/^v/,'').split('.').map(Number),b=[3,5,84];for(var i=0;i<3;i++){if((a[i]||0)!==b[i]){return (a[i]||0)>b[i];}}return true;}
+  byId('lmClose').addEventListener('click',function(){actShow(byId('lmDialog'),false);clearTimeout(lm.timer);});
+  byId('lmCheck').addEventListener('click',function(){lmCall('state');});
+  byId('lmOld').addEventListener('change',lmDraw);
+  byId('lmLeave').addEventListener('click',function(){cfmAsk({title:'Switch '+lm.name+' back?',text:['The moved server restarts in about a minute into the computer\'s own Windows. Its copy is kept, so the move can be made again later.','Then turn the old server on by hand.'],names:[lm.name],button:'Switch back',force:true},function(){lmCall('leave');});});
+  byId('lmRollback').addEventListener('click',function(){lmCall('rollback');});
   function rpcoOpen(editor,post){
     var ref=editor?rpEditing:rpDetail;if(!ref){return;}
     var c=rpcoCurrent={agent:ref.agent,id:ref.id,editor:editor,post:post};
