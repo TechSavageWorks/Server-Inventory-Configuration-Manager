@@ -75,7 +75,11 @@ func lcSteps(plan *vsPlan) []lcStep {
 	}
 	steps := []lcStep{{ID: "cutover", Title: first}}
 	if drives := vsDriveNames(plan); drives != "" {
-		steps = append(steps, lcStep{ID: "drives", Title: "Copy " + drives + " a last time"})
+		title := "Copy " + drives + " a last time"
+		if files {
+			title += " and verify shares, ownership, access and auditing"
+		}
+		steps = append(steps, lcStep{ID: "drives", Title: title})
 	}
 	if plan != nil && plan.Shutdown {
 		steps = append(steps, lcStep{ID: "shutdown", Title: "Shut the old server down"})
