@@ -1,3 +1,12 @@
+## Source services at cutover (3.5.76 candidate)
+
+Part of #847, feat/cutover-service-recovery, release batch #887. Integrated the interrupted 3.5.71 service work on the 3.5.75 source. Keep release/VERSION separate until main passes. Keep this release's guide, demo and tour work after Windows verification.
+
+- The service picker reads the paired source in New migration, the job editor, Drive Inspector and All jobs and servers. It keeps bulk selections separate by agent. Named SQL instances are supported. Older agents keep manual entry.
+- Updated agents recheck dependencies and protect system, connectivity and storage services. They save stop order before each action, withdraw rejected stops, reverse the order on recovery and pause for manual checks if a restart fails. Failure to save the completed cutover prevents shutdown.
+- A live Windows target can request recovery only for its own failed final drive pass. The source checks the attempt, completion time and state together. Ordinary operator rollback is separate. A resumed operation, an older agent or an unconfirmed attempt requires manual checks. Never automatically restart the source after shutdown or takeover.
+- Local checks passed for source integrity, Windows binary metadata, Linux compilation, six Chromium scenarios and 54 focused Go tests including cancellation, recovery, failures saving state and isolation between attempts. Local report validation could not access the Windows event log. Use the Windows CI result for that check. The native service fixture is restricted to disposable GitHub-hosted Windows runners. Verify its actual run status separately. No customer services or disks were touched. A real paired-host rehearsal with application and client checks remains outstanding.
+
 ## Report design and navigation (3.5.75 published and verified)
 
 - Scope includes server inventory, discovery, readiness, directory, comparison, status, migration history, host checks, copy verification and runbooks. Preserve existing branding. Use linked navigation for printable files and keep HTML usable offline. Preserve raw data exports.

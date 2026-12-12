@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -253,5 +255,283 @@ func TestCutoverServicesAlreadyStoppedStayStopped(t *testing.T) {
 	reloaded.restartInterruptedServices()
 	if len(base.started) > 0 {
 		t.Fatal("agent restart started a disabled/stopped service")
+	}
+}
+
+// A service may stop between enumeration and the actual control request.
+// Rejecting the stop and timing out after acceptance have opposite outcomes.
+type trackedPickerFake struct {
+	*replPickerFake
+	failAt   string
+	accepted bool
+	onStop   func()
+}
+
+func (p *trackedPickerFake) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	if err := record(); err != nil {
+		return false, err
+	}
+	if p.onStop != nil {
+		p.onStop()
+	}
+	if name == p.failAt {
+		return p.accepted, errors.New("stop did not complete")
+	}
+	return true, p.StopServices([]string{name}, log)
+}
+
+func TestCutoverServicesStopOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		label            string
+		accepted, cancel bool
+		want             string
+	}{
+		{"rejected", false, false, "Writer"},
+		{"timed out after acceptance", true, false, "SQLAgent$REPORTS,Writer"},
+		{"cancel while preparing", false, true, "Writer"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			a, base, _, recv, _ := replTestSetup(t)
+			p := &trackedPickerFake{replPickerFake: replPickerExample(base), failAt: "SQLAgent$REPORTS", accepted: tc.accepted}
+			a.platform = p
+			spec := replTestSpec(recv)
+			spec.StopServices = []string{"MSSQL$REPORTS"}
+			spec.ShutdownAfterCutover = true
+			view, err := a.SaveJob(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := view.Spec.ID
+			a.Tick()
+			replWaitIdle(t, a, id)
+			if tc.cancel {
+				p.onStop = func() {
+					if err := a.Action(id, "cancel-cutover"); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			if err := a.Action(id, "cutover"); err != nil {
+				t.Fatal(err)
+			}
+			a.Tick()
+			v := replWaitIdle(t, a, id)
+			if base.shutdown != 0 || strings.Join(base.started, ",") != tc.want || v.Status.State == replStateCutDone {
+				t.Fatal(base.started, base.shutdown, v.Status.State)
+			}
+			if tc.cancel && v.Status.State != replStateIdle {
+				t.Fatal(v.Status.Message)
+			}
+			if v.Status.Rounds != 1 {
+				t.Fatal("unexpected final pass")
+			}
+		})
+	}
+}
+
+func TestCutoverServicesScopedRequest(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	p := replPickerExample(base)
+	a.platform = p
+	spec := replTestSpec(recv)
+	spec.StopServices = []string{"MSSQL$REPORTS", "Spooler"}
+	view, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	a.Tick()
+	replWaitIdle(t, a, id)
+
+	key := replNewAgentKey()
+	cert, thumb, err := replAgentCertificate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := startReplAgentServer("127.0.0.1:0", a, replAgentConfig{KeyHash: replKeyHash(key)}, cert, thumb, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Stop()
+	client, err := newReplAgentClient("127.0.0.1:"+strconv.Itoa(server.Port()), thumb, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	attempt, err := client.beginLiveCutover(ctx, id)
+	if err != nil || attempt == "" {
+		t.Fatal(err)
+	}
+	if _, err := client.beginLiveCutover(ctx, id); err == nil {
+		t.Fatal("second target replaced the queued request")
+	}
+	a.Tick()
+	v := replWaitIdle(t, a, id)
+	at := v.Status.CutoverAt
+	if v.Status.State != replStateCutDone || at.IsZero() {
+		t.Fatal(v.Status.Message)
+	}
+	if err := client.recoverLiveCutover(ctx, id, attempt, at.Add(-time.Second)); err == nil {
+		t.Fatal("wrong timestamp")
+	}
+	if err := client.recoverLiveCutover(ctx, id, "another-attempt", at); err == nil {
+		t.Fatal("wrong attempt")
+	}
+	if err := a.Action(id, "recover-final-pass"); err == nil {
+		t.Fatal("unscoped request")
+	}
+	reloaded, err := newReplAgent(a.dir, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.actionForAttempt(id, "recover-final-pass", attempt, at); err == nil {
+		t.Fatal("stale request after restart")
+	}
+	if len(base.started) != 0 {
+		t.Fatal(base.started)
+	}
+	if err := client.recoverLiveCutover(ctx, id, attempt, at); err != nil {
+		t.Fatal(err)
+	}
+	a.wg.Wait()
+	if err := client.recoverLiveCutover(ctx, id, attempt, at); err == nil {
+		t.Fatal("duplicate recovery")
+	}
+	if strings.Join(base.started, ",") != "MSSQL$REPORTS,SQLAgent$REPORTS,Writer" || base.shutdown != 0 {
+		t.Fatal(base.started, base.shutdown)
+	}
+	v = a.Jobs()[0]
+	if v.Status.State != replStatePaused || !v.Status.RescanNext {
+		t.Fatal(v.Status)
+	}
+	reloaded, err = newReplAgent(a.dir, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded.restartInterruptedServices()
+	if len(base.started) != 3 {
+		t.Fatal("replayed a completed recovery")
+	}
+}
+
+func TestCutoverServicesShutdownBoundary(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	a.platform = replPickerExample(base)
+	spec := replTestSpec(recv)
+	spec.StopServices = []string{"Writer"}
+	view, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, attempt, at := view.Spec.ID, replNewID(), a.now().UTC()
+	a.mu.Lock()
+	job := a.jobs[id]
+	job.liveAttempt, job.status.State, job.status.CutoverAt = attempt, replStateCutDone, at
+	job.recovery = &replServiceRecovery{Names: []string{"Writer"}}
+	a.mu.Unlock()
+	// Only the in-memory platform can receive this synthetic shutdown.
+	if err := a.Action(id, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.actionForAttempt(id, "recover-final-pass", attempt, at); err == nil {
+		t.Fatal("recovery after shutdown")
+	}
+	if len(base.started) != 0 || a.Jobs()[0].Status.State != replStateCutDone {
+		t.Fatal("changed the handed-off source")
+	}
+}
+
+func TestCutoverServicesInterruptedRollback(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	p := replPickerExample(base)
+	a.platform = p
+	spec := replTestSpec(recv)
+	spec.StopServices = []string{"MSSQL$REPORTS"}
+	v, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := v.Spec.ID
+	a.mu.Lock()
+	job := a.jobs[id]
+	job.status.State = replStatePaused
+	job.recovery = &replServiceRecovery{Names: []string{"Writer", "MSSQL$REPORTS"}, RestartPending: true}
+	err = a.saveLocked()
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := newReplAgent(a.dir, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Action(id, "resume"); err == nil {
+		t.Fatal("resumed before recovery")
+	}
+	restarted.restartInterruptedServices()
+	if strings.Join(base.started, ",") != "MSSQL$REPORTS,Writer" {
+		t.Fatal(base.started)
+	}
+	if err := restarted.Action(id, "resume"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCutoverServicesCannotSaveHandoff(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	p := &trackedPickerFake{replPickerFake: replPickerExample(base)}
+	a.platform = p
+	spec := replTestSpec(recv)
+	spec.StopServices = []string{"Writer"}
+	spec.ShutdownAfterCutover = true
+	view, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	a.Tick()
+	replWaitIdle(t, a, id)
+	// The stop record succeeded. Make the next atomic job save fail.
+	p.onStop = func() {
+		if err := os.Mkdir(filepath.Join(a.dir, "jobs.json.tmp"), 0700); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := a.Action(id, "cutover"); err != nil {
+		t.Fatal(err)
+	}
+	a.Tick()
+	v := replWaitIdle(t, a, id)
+	if v.Status.State != replStateError || !v.Status.CutoverAt.IsZero() || !strings.Contains(v.Status.Message, "could not save the completed cutover") {
+		t.Fatal(v.Status.State, v.Status.Message)
+	}
+	if base.shutdown != 0 || strings.Join(base.started, ",") != "Writer" {
+		t.Fatal(base.started, base.shutdown)
+	}
+}
+
+func TestCutoverServicesCancelBeforeFirstStop(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	a.platform = replPickerExample(base)
+	spec := replTestSpec(recv)
+	spec.StopServices = []string{"Writer"}
+	v, err := a.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := v.Spec.ID
+	a.Tick()
+	replWaitIdle(t, a, id)
+	if err := a.actionForAttempt(id, "cutover", replNewID(), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Action(id, "cancel-cutover"); err != nil {
+		t.Fatal(err)
+	}
+	a.Tick()
+	v = replWaitIdle(t, a, id)
+	if len(base.stopped)+len(base.started) != 0 || v.Status.State != replStateIdle {
+		t.Fatal(v.Status)
 	}
 }

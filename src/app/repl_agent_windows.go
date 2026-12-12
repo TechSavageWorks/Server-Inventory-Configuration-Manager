@@ -241,41 +241,57 @@ func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 	return rows, nil
 }
 
-// The complete service plan is validated and recorded by stopForCutover.
-// If a new dependent appears, let Windows reject the stop and roll back.
-func (replWindowsPlatform) StopServices(names []string, log func(string)) error {
-	manager, err := mgr.Connect()
-	if err != nil {
-		return err
-	}
-	defer manager.Disconnect()
-	stop := func(name string) error {
-		if why := replServiceBlock(name); why != "" {
-			return errors.New(why)
-		}
-		service, err := manager.OpenService(name)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		defer service.Close()
-		if status, err := service.Query(); err == nil && status.State == svc.Stopped {
-			return nil
-		}
-		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		log("Stopped " + name + ".")
-		return nil
-	}
+// Query again on the same handle used to stop the service. A service that
+// became inactive since the inventory must not be started by rollback.
+func (p replWindowsPlatform) StopServices(names []string, log func(string)) error {
 	for _, name := range names {
-		if err := stop(name); err != nil {
+		if _, err := p.stopTrackedService(name, func() error { return nil }, log); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (replWindowsPlatform) stopTrackedService(name string, record func() error, log func(string)) (bool, error) {
+	if why := replServiceBlock(name); why != "" {
+		return false, errors.New(why)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false, err
+	}
+	defer manager.Disconnect()
+	service, err := manager.OpenService(name)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	defer service.Close()
+	status, err := service.Query()
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	if status.State == svc.Stopped {
+		return false, nil
+	}
+	cfg, err := service.Config()
+	if status.State != svc.Running || status.Accepts&svc.AcceptStop == 0 || err != nil || cfg.StartType == mgr.StartDisabled {
+		return false, fmt.Errorf("recheck %s before stopping it. Its state or startup settings changed", name)
+	}
+	if err := record(); err != nil {
+		return false, err
+	}
+	if _, err := service.Control(svc.Stop); err != nil {
+		if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			return false, nil
+		}
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	// A timeout after SCM accepted the request still needs recovery.
+	if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+		return true, fmt.Errorf("%s: %w", name, err)
+	}
+	log("Stopped " + name + ".")
+	return true, nil
 }
 
 // StartServices starts the services in reverse order, reporting every

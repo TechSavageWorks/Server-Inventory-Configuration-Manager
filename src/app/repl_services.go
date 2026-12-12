@@ -143,7 +143,8 @@ func replServiceChoices(src replServiceSource) ([]replServiceInfo, error) {
 // A non-nil recovery record also distinguishes an empty stop list from
 // jobs created by older agents that only persisted the requested names.
 type replServiceRecovery struct {
-	Names []string `json:"names"`
+	Names          []string `json:"names"`
+	RestartPending bool     `json:"restartPending,omitempty"`
 }
 
 // Platforms without source inventory retain their existing rollback contract.
@@ -160,6 +161,11 @@ func (j *replJob) restoreNames() []string {
 		return append([]string(nil), j.recovery.Names...)
 	}
 	return append([]string(nil), j.spec.StopServices...)
+}
+
+// Return true once the OS accepts the stop, even if waiting then fails.
+type replTrackedServiceStopper interface {
+	stopTrackedService(name string, record func() error, log func(string)) (bool, error)
 }
 
 func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []string, log func(string)) error {
@@ -180,20 +186,39 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// Persist a running service immediately before its stop so a power
-		// loss cannot leave a stopped dependency outside rollback.
-		a.mu.Lock()
-		prev := job.recovery.Names
-		job.recovery.Names = append(prev, name)
-		err = a.saveLocked()
-		if err != nil {
-			job.recovery.Names = prev
+		recorded := false
+		record := func() error {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			previous := job.recovery.Names
+			job.recovery.Names = append(previous, name)
+			if err := a.saveLocked(); err != nil {
+				job.recovery.Names = previous
+				return fmt.Errorf("could not save the service recovery list: %w", err)
+			}
+			recorded = true
+			return nil
 		}
-		a.mu.Unlock()
-		if err != nil {
-			return fmt.Errorf("could not save the service recovery list: %w", err)
+		var accepted bool
+		if tracked, ok := a.platform.(replTrackedServiceStopper); ok {
+			accepted, err = tracked.stopTrackedService(name, record, log)
+		} else if err = record(); err == nil {
+			err = a.platform.StopServices([]string{name}, log)
+			accepted = err == nil
 		}
-		if err := a.platform.StopServices([]string{name}, log); err != nil {
+		if recorded && !accepted {
+			a.mu.Lock()
+			job.recovery.Names = job.recovery.Names[:len(job.recovery.Names)-1]
+			saveErr := a.saveLocked()
+			a.mu.Unlock()
+			if saveErr != nil {
+				return fmt.Errorf("could not update the service recovery list for %s: %w", name, saveErr)
+			}
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -203,15 +228,20 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 // Recovery initiated by the operator or after an agent interruption also
 // needs a visible warning if Windows or systemd refuses to start a service.
 func (a *replAgent) recoverJobServices(job *replJob, names []string, log func(string)) {
-	if err := a.platform.StartServices(names, log); err != nil {
-		msg := "Service recovery is incomplete. Check the source: " + err.Error()
-		log(msg)
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		job.status.Message = msg
-		a.alertLocked(job, "error", "service-recovery", msg)
-		a.saveLocked()
+	err := a.platform.StartServices(names, log)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	job.recovering = false
+	if job.recovery != nil {
+		job.recovery.RestartPending = false
 	}
+	if err != nil {
+		msg := "Service recovery is incomplete. Check the source: " + err.Error()
+		a.logLocked(job, "%s", msg)
+		job.status.State, job.status.Message = replStatePaused, msg
+		a.alertLocked(job, "error", "service-recovery", msg)
+	}
+	a.saveLocked()
 }
 
 // Parse systemd properties separately so platform-independent tests exercise the same selection rules.

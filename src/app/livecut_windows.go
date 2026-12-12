@@ -32,6 +32,7 @@ type lcWindowsOps struct {
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
+	liveAttempt   string
 }
 
 // DNS changes the job's DNS records at the cutover (rule 223).
@@ -125,8 +126,13 @@ func (o *lcWindowsOps) Cutover() error {
 		_, err = o.client.SaveJob(ctx, spec)
 	}
 	startedHere := err == nil && j.Status.State != replStateCutover
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	if startedHere {
-		err = o.client.Action(ctx, o.job, "cutover")
+		if client, ok := o.client.(replLiveServiceClient); ok && len(j.Spec.StopServices) > 0 {
+			o.liveAttempt, err = client.beginLiveCutover(ctx, o.job)
+		} else {
+			err = o.client.Action(ctx, o.job, "cutover")
+		}
 	}
 	cancel()
 	if err != nil {
@@ -154,7 +160,7 @@ func (o *lcWindowsOps) Cutover() error {
 			if msg == "" {
 				msg = j.Status.Message
 			}
-			return errors.New("the old server's cutover stopped and was rolled back: " + msg)
+			return errors.New("the old server's cutover stopped. Check the source services. " + msg)
 		}
 	}
 	return errors.New("the old server's final round did not finish within 6 hours")
@@ -185,6 +191,7 @@ func (o *lcWindowsOps) FinalPass() error {
 	if err := o.copyFinalDrives(); err != nil {
 		return o.recoverFinalPass(err)
 	}
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	return nil
 }
 
@@ -192,16 +199,16 @@ func (o *lcWindowsOps) recoverFinalPass(copyErr error) error {
 	if o.sourceCutover.IsZero() {
 		return copyErr
 	}
-	at := o.sourceCutover
-	o.sourceCutover = time.Time{}
+	at, attempt := o.sourceCutover, o.liveAttempt
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	client, ok := o.client.(replLiveServiceClient)
+	if !ok || attempt == "" {
+		return fmt.Errorf("%w. Could not confirm support for automatic recovery. Check source services manually before retrying", copyErr)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	j, err := o.status(ctx)
-	if err != nil || j.Status.State != replStateCutDone || !j.Status.CutoverAt.Equal(at) {
-		return fmt.Errorf("%w. Could not confirm the same source cutover. Check source services before retrying", copyErr)
-	}
-	if err := o.client.Action(ctx, o.job, "rollback"); err != nil {
-		return fmt.Errorf("%w. Could not request source service recovery: %v", copyErr, err)
+	if err := client.recoverLiveCutover(ctx, o.job, attempt, at); err != nil {
+		return fmt.Errorf("%w. Could not confirm source service recovery: %v. Check the source before retrying", copyErr, err)
 	}
 	return fmt.Errorf("%w. The source job is paused. Service recovery requested. Verify the source services and resume replication before retrying", copyErr)
 }
@@ -232,6 +239,7 @@ func (o *lcWindowsOps) copyFinalDrives() error {
 }
 
 func (o *lcWindowsOps) Shutdown() error {
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	return o.client.Action(ctx, o.job, "shutdown")
@@ -246,6 +254,7 @@ func (o *lcWindowsOps) Prepared() bool {
 }
 
 func (o *lcWindowsOps) Prepare() error {
+	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
