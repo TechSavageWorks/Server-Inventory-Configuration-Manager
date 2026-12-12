@@ -1,3 +1,15 @@
+## 3.5.70 migration and replication readiness
+
+TechSavageWorks/Server-Inventory-Configuration-Manager, codex/simm-replication-readiness, issue #847. Started at 3.5.68 and integrated release/next through 54485c4 (3.5.69). Version marker stays with publication.
+
+- New migration routes full Windows, folder and restored copies into the existing tools. Job checks flag known mapping conflicts, distinguish unknowns and export a checklist. Static IPv4 adapter pairings are opt-in, bound to the target plan and verified again before use. The runbook uses actual live-drive evidence and identifies missing bindings.
+- The opt-in NTFS watcher uses the paired filejournal endpoint for bounded wake notifications. It checks the active job and journal scope, saves pending work before file transfer, and keeps a separate observation position while anything is deferred. The scheduled copy remains responsible for reconciliation, large files, VSS, deletions and final cutover. Old peers cannot report a wake. No new kernel driver, byte-write interception or guaranteed recovery interval. Large allocated files can still require full reads. Immutable sparse snapshots can skip complete unallocated chunks. Large resume checkpoints append hashes to a digest-checked sidecar.
+- Local Windows build 3.5.70 using Go 1.27.5. 63 focused Go tests passed, two privileged staged-file tests skipped and the disposable NTFS disk test requires Windows CI. Go vet passed. Chromium fixtures covered wizard navigation, job checks, quick copy status, adapter mapping and export. Demo, tour, layout and baseline checks passed. Test the signed release, cross-version upgrade and isolated Windows restart before relying on it in production. No production cutover tested. A separate write-capture driver needs a WDK and independent signing and lab validation.
+
+## Staged Windows file moves for 3.5.69
+
+Tasks > Change restores a mapped system pair. The interval wraps beside the buttons. Live cutover checks source access before stopping services and runs the last copy again on retry. The receiving side compares the copied SYSTEM hive's persistent share records and binary permissions with the old server and checks each selected file tree. It repairs and reads back security on individual objects. Any unreadable or mismatched item stops the switch. No change to scheduled passes, emergency failover, VHDX moves or saved job format. Synthetic tests in vsgate_windows_test.go and test_workspace.cjs. Live two-server, restart and production-account validation outstanding. Do not install mid-pass.
+
 ## Release preparation for 3.5.68
 
 Packages the simplified Replicate Servers entry points and unified Source/Target workflow (`AGENTS.md` rule 253) on top of `3.5.67` (`b90f429`):

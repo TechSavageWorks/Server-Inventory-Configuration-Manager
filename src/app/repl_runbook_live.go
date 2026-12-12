@@ -83,6 +83,9 @@ func replRunbookLive(j *replRunbookJob, v replJobView, plan *vsPlan) {
 		shutdown = "Source shutdown requested. Verify it completes."
 	}
 	j.Facts = append(j.Facts, [2]string{"File schedule", schedule}, [2]string{"Source shutdown", shutdown})
+	for _, adapter := range plan.Network {
+		j.Facts = append(j.Facts, [2]string{"Network adapter", adapter.Settings.Name + " (" + adapter.Capture + ") to " + adapter.MAC})
+	}
 	if !plan.Updated.IsZero() {
 		j.Facts = append(j.Facts, [2]string{"Target plan last updated", uiWhen(plan.Updated)})
 	}

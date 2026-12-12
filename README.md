@@ -57,9 +57,9 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ### Migration and replication
 
-- **New migration:** pick the VMs, then where, how and when, on one set of screens, and watch it live through test and cutover.
+- **New migration:** choose a full Windows server, files and folders, a restored copy or a migration plan. Review **Job checks** before starting a server copy.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
-- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks.
+- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
 - **Replicate servers:** agents on Windows or Linux source servers keep every disk copied to the new machine until cutover.
 - **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
@@ -77,7 +77,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 ## Screenshots
 
 <details>
-<summary>New migration: pick the VMs, then where, how and when</summary>
+<summary>New migration with server, folder, restored copy and VM options</summary>
 
 <img src="docs/images/new-migration.png" width="900" alt="New migration, first screen, with VMs ticked from a vCenter inventory">
 

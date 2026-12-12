@@ -141,7 +141,7 @@ func vsWatchRecord(p *vsPair, status vsWatchStatus, next int64, copied vsDeltaCo
 
 func (a *application) vsWatchMatchLocked(plan *vsPlan, p vsPair) *vsPair {
 	live := a.vsLoadLocked()
-	if live == nil || live.Job != plan.Job || live.Agent != plan.Agent || live.Source != plan.Source {
+	if a.volsync.verifying || live == nil || live.Job != plan.Job || live.Agent != plan.Agent || live.Source != plan.Source {
 		return nil
 	}
 	for i := range live.Pairs {

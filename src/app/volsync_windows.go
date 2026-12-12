@@ -27,16 +27,17 @@ import (
 // vsState is the data drives' plan and the pass that runs. The password of a
 // different account stays here in memory only.
 type vsState struct {
-	mu       sync.Mutex
-	plan     *vsPlan
-	loaded   bool
-	password string
-	running  bool                          // any drive copies now
-	active   map[string]context.CancelFunc // drives copying now, by letter
-	links    int                           // 0 unknown, 1 robocopy copies links, 2 it does not
-	linksAt  time.Time
-	linksWhy string
-	lastErr  string
+	mu        sync.Mutex
+	plan      *vsPlan
+	loaded    bool
+	password  string
+	verifying bool                          // a live cutover owns the file trees during the security pass
+	running   bool                          // any drive copies now
+	active    map[string]context.CancelFunc // drives copying now, by letter
+	links     int                           // 0 unknown, 1 robocopy copies links, 2 it does not
+	linksAt   time.Time
+	linksWhy  string
+	lastErr   string
 }
 
 var (
@@ -477,7 +478,7 @@ func (a *application) vsRunPasses(letters []string, final bool) {
 	}
 	a.volsync.mu.Lock()
 	plan := a.vsLoadLocked()
-	if plan == nil {
+	if plan == nil || a.volsync.verifying {
 		a.volsync.mu.Unlock()
 		return
 	}
@@ -1120,6 +1121,13 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	}
 	if !isAdministrator() {
 		fail(http.StatusForbidden, &userMsg{Say: "Copying the old server's drives with their permissions needs administrator rights.", Do: "Start the application as an administrator."})
+		return
+	}
+	a.volsync.mu.Lock()
+	verifying := a.volsync.verifying
+	a.volsync.mu.Unlock()
+	if verifying {
+		fail(http.StatusConflict, &userMsg{Say: "The last copy is checking permissions.", Do: "Wait for the check to finish."})
 		return
 	}
 	switch input.Action {
