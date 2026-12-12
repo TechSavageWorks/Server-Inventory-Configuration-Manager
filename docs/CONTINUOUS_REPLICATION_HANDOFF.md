@@ -222,3 +222,7 @@ Next:
 1. A Windows VolumeSource in src/app that reuses the tracked-round code (replTrackedRuns: journal, bitmap and MFT moves read from a VSS snapshot) so Changed lists volume ranges, and a native test that compares a VSS round against a full read.
 2. The receiving side applies extents to the copy only up to the last round end (stage the open round), so a copy started after an interruption is crash-consistent.
 3. Wire it into a Replicate servers job behind an off-by-default choice, with live round progress in the job row, then a field run.
+
+### Windows snapshot source (Claude, 2026-12-12)
+
+src/app/continuous_volume*.go: crVolumeSource implements VolumeSource on one NTFS volume. It checks the live journal against the boundary, takes a one-volume VSS set, reads the boundary from the journal inside the shadow copy, and reuses the tracked-round code (replTrackedRuns, replMovedRuns) for changed files, allocation changes, moved data and the small system files. The three large system files are diffed instead of read whole: $MFT by per-record hash, $Bitmap by changed clusters of the raw bitmap, and $UsnJrnl:$J by the journal range written since the boundary. $LogFile is still read whole every round so the copy's log always matches its metadata. Each round's base (raw and shadow-storage-free bitmaps, file locations, record hashes) is one checksummed file per boundary; an unfinished round leaves the last finished base, and older bases are pruned. TestContinuousVolumeRoundOnTheTestVolume runs a real seed and round on the Windows runner's volume.
