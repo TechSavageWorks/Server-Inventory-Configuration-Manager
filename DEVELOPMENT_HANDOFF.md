@@ -1,4 +1,29 @@
+## SIMM 3.5.72 published verification
+
+[3.5.72](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.72) was published on 2026-12-12 UTC at [cf372a7fe6cd2ce593afde20ea0327d454335f6b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf372a7fe6cd2ce593afde20ea0327d454335f6b). The signed Windows application is 45,996,328 bytes with SHA-256 3a9380c6fa2746ed845c236f0a941f1fd9f4b19786f91e690c2aa4772d01e256. The public manifest and GitHub asset agree.
+
+- #856 live verification and #860 drive destinations shipped via [#862](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/862) and [#866](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/866). #863 merged after the tag and needs a later release. Do not republish this version.
+- [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
+- Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
+
+## 3.5.72 migration history report
+
+User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
+
+- New status report kind `history` (`srKindHistory`, group operations) in `src/app/statusreports_history.go`: tiles (total time copying, time on all drives, syncs, errors, data copied, estimated cutover with range), a Migrations table, one section per migration (facts, four-phase cutover chart and table with best guess, range, how it was worked out and basis, warnings and assumptions, per-drive chart and table), Sync timeline (oldest first, `uiWhen`), Each drive in each sync, and Errors grouped by migration, code and first sentence with times seen, drives, files, first/last seen, a plain-language meaning and up to three sample files. Tables cap at 5000 rows.
+- `srInput.History`/`Estimates` are read only when the history kind is written or previewed (`srHistoryInput` in `writeStatusReportsFor`), from `mhStoreForDir(a.update.appDataRoot)` plus `ceEstimateMigration`/`mhLoadEstimateContext`. `srOptions.History` (cleaned, 400 characters) limits the report to one migration key. Customer scope filters by source, target or name.
+- UI: **Export report…** (`#mhExport`, status `#mhExportStatus`) in the Migration history toolbar and `#mhDrawerExport` in the History drawer post `/api/servers/report {kinds:["history"], formats:["html","pdf","docx","xlsx"], options:{history?}}`, refresh the Reports library and open the written web page through `statusreport:N`. Demo `SR_KINDS` lists the kind; `scripts/test_workspace.cjs` check "Migration history Export report writes the history report and opens the web page".
+- Tests: `TestHistoryReportBuildsPhasesDrivesSyncsAndErrors` (phases, drives, syncs, error grouping, all four writers, empty history, option limit) and `TestHistoryDurationsReadLikeTheHistoryTab`.
+
+## Live verification in Job checks (next release after 3.5.71)
+
+Release note (shipped in 3.5.72): Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
+
 ## Release preparation for 3.5.72
+
+## 3.5.73 - Drive Inspector and Windows release order
+
+Long diagnostic paths wrap without altering selected text. Chromium checks at 900, 440 and 320 pixels showed zero horizontal overflow. After verified stable publication, review the separate demo and tour PR and any README changes. Documentation failures belong to the follow-up workflow.
 
 Shows all mapped live drive destinations in **Replicate servers -> Targets** instead of displaying only the default virtual disk receiver folder (`AGENTS.md` rule 255) on top of `3.5.71` (`8aa5c08`):
 
