@@ -558,6 +558,10 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='uninstall'){repl.uninstall={id:data.id,name:'APP01',target:'app01.example.com',running:true,started:new Date().toISOString(),log:['2:02:10 PM  Removing the agent from app01.example.com through PowerShell remoting.']};send(202,{ok:true,started:true});return;}
    if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
    if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
+   if(action==='agent'&&data.action==='services'){
+    if(repl.serviceError){send(400,{error:repl.serviceError});return;}
+    send(200,{ok:true,agent:data.id,services:(repl.serviceLists||{})[data.id]||[]});return;
+   }
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
@@ -4298,6 +4302,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.waitForFunction(()=>document.querySelector('#vmMove').textContent.includes('not made highly available: The cluster service is not running.'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Cutover service picker: paired source, recommendations, dependencies, cancel and manual fallback',()=>require('./test_cutover_services.cjs')({fixture,browser,goTool,viaTask}));
  await check('New migration: full Windows server, folders and restored copies',()=>require('./test_migration_entry.cjs')({fixture,browser,goTool}));
  await check('New migration: no separate Guided migration and every source and target (VMs, file shares, SQL, domain controllers, server roles, disk images, direct copy) goes through What to Review and ends in Plans with zero Continue in hand-offs',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
@@ -6637,7 +6642,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-nw-method="replicate"]').getAttribute('aria-pressed'),'true');assert((await f.page.locator('[data-nw-method="replicate"]').textContent()).includes('Runs from here, start to finish'));
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next','replication jobs run from the flow instead of handing off');
   await f.page.locator('#nwSrvInterval').selectOption('5');await f.page.locator('#nwSrvRpo').fill('x');assert.equal(await f.page.locator('#nwWhy').textContent(),'Type the RPO alert as a number of minutes from 1 to 10080.');
-  await f.page.locator('#nwSrvRpo').fill('20');await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();
+  f.repl.serviceLists={a1:[{name:'MSSQLSERVER',display:'SQL Server',state:'Running'}]};
+  await f.page.locator('#nwSrvRpo').fill('20');await f.page.locator('#nwSrvServicesPick').click();
+  await f.page.locator('#svcRecommend').click();await f.page.locator('#svcApply').click();
+  assert.equal(await f.page.locator('#nwSrvServices').inputValue(),'MSSQLSERVER');
+  await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();
   assert((await f.page.locator('#nwStep').textContent()).includes('every 5 minutes'));await f.page.locator('#nwNext').click();
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('is a Hyper-V host'),t);assert(t.includes('C:\\ClusterStorage\\Volume1\\Replicas'),t);}
   assert.equal(await f.page.locator('#nwNext').textContent(),'Start');assert.equal(await f.page.locator('#nwWhy').textContent(),'Tick "I understand" to start replicating 1 server.');
@@ -9476,7 +9485,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(retryCall.letters,['D'],'Retry shadow copy targets inspected drive D');
   await f.page.locator('#rpDrivePrimary').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]')&&!document.querySelector('#rpEditor').classList.contains('hidden'));
-  assert.equal(await f.page.evaluate(()=>document.activeElement&&document.activeElement.id),'rpServices','List services to stop focuses #rpServices');
+  await f.page.waitForSelector('#svcDialog[open]');assert.match(await f.page.locator('#svcHost').innerText(),/FS01/);
+  await f.page.locator('#svcCancel').click();
   await f.page.locator('#rpJobCancel').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'));
   // Plans (All jobs) view: compact metadata strip, waiting files count, equal-height 3-col cards, Tasks, drawer -> Replicate link.
@@ -9923,10 +9933,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
   assert.equal(remoteRead.target,'tgt-1');
+  assert.match(await f.page.locator('#rpShutdownLabel').innerText(),/source server PHYS01/);
+  assert.match(await f.page.locator('#rpShutdownHint').innerText(),/SCALE-VM01/);
+  await f.page.locator('#rpShutdown').uncheck();
+  await f.page.locator('#rpServices').fill('MSSQL$REPORTS');
   await f.page.locator('#rpJobSave').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const savedRemote=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop();
   assert.equal(savedRemote.body.target,'tgt-1');
+  assert.equal(savedRemote.body.spec.shutdownAfterCutover,false);
+  assert.deepEqual(savedRemote.body.spec.stopServices,['MSSQL$REPORTS']);
   assert.equal(savedRemote.body.spec.disks[0].source,'0');
   await f.page.waitForTimeout(300);
   const remoteBind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop();
@@ -9934,6 +9950,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await viaTask(f,'#rpCutOpen');
   await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert((await f.page.locator('#rpCutLiveText').textContent()).includes('SCALE-VM01'));
+  assert.match(await f.page.locator('#rpCutShutdown + span').textContent(),/source server PHYS01/);
+  assert.match(await f.page.locator('#rpCutRestart + span').textContent(),/target server SCALE-VM01/);
+  assert.equal(await f.page.locator('#rpCutShutdown').isChecked(),false,'respect an explicit manual shutdown');
+  await f.page.locator('#rpCutShutdown').check();
   await f.page.locator('#rpCutoverTyped').fill('PHYS01');
   await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>true);

@@ -595,3 +595,7 @@ Where this file's project-specific rules differ from the shared standard, this f
 ## Cloud agent handoffs
 
 For Claude Code and Codex Cloud, follow the [shared handoff standard](https://github.com/TechSavageWorks/.github/blob/main/docs/CROSS_AGENT_HANDOFF.md). Record approved project scope in the issue or draft PR before editing. Push small, reviewed checkpoints during the work and before long builds; include actual test results, blockers, and the next step. Have one writer per task branch, and preserve this repository’s existing release rules. The GitHub checkpoint captures pushed work only.
+
+## Cutover service recovery
+
+Use the paired source's service inventory for display and recheck its active dependents on the source before stopping anything. Keep choices per agent. Persist the stop order and start only the affected services in reverse order. A failed live Windows final file pass must use the attempt-scoped recovery action. Never substitute an unconditional operator rollback, including on older agents, unconfirmed attempts or after shutdown. Keep service tests synthetic. The native Service Control Manager fixture runs only on disposable GitHub-hosted Windows runners.
