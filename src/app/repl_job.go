@@ -573,6 +573,7 @@ type replJob struct {
 	// restartServices: the agent's previous run ended during a cutover
 	// that had stopped services; they are started again (rollback).
 	restartServices bool
+	recovery        *replServiceRecovery
 	// generation counts rounds, so a round the watchdog abandoned never
 	// writes into a later round's status.
 	generation int
@@ -654,8 +655,9 @@ type replSaved struct {
 }
 
 type replSavedJob struct {
-	Spec   replJobSpec   `json:"spec"`
-	Status replJobStatus `json:"status"`
+	Recovery *replServiceRecovery `json:"serviceRecovery,omitempty"`
+	Spec     replJobSpec          `json:"spec"`
+	Status   replJobStatus        `json:"status"`
 }
 
 func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
@@ -683,7 +685,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
 		for _, item := range saved.Jobs {
-			job := &replJob{spec: item.Spec, status: item.Status, throttle: newVMThrottle(item.Spec.Throttle)}
+			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
 				// The agent stopped during a round: run it again.
 				if job.status.State == replStateCutover && len(job.spec.StopServices) > 0 {
@@ -718,7 +720,7 @@ func (a *replAgent) logPath(id string) string {
 func (a *replAgent) saveLocked() error {
 	saved := replSaved{Version: replDataVersion, AlertID: a.alertID, Alerts: a.alerts}
 	for _, job := range a.jobs {
-		saved.Jobs = append(saved.Jobs, replSavedJob{Spec: job.spec, Status: job.status})
+		saved.Jobs = append(saved.Jobs, replSavedJob{Spec: job.spec, Status: job.status, Recovery: job.recovery})
 	}
 	sort.Slice(saved.Jobs, func(i, j int) bool { return saved.Jobs[i].Spec.Name < saved.Jobs[j].Spec.Name })
 	raw, err := json.MarshalIndent(saved, "", "  ")
@@ -812,7 +814,7 @@ func replNewID() string {
 	return hex.EncodeToString(raw)
 }
 
-var replServiceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.@:-][A-Za-z0-9 _.@:-]{0,79}$`)
+var replServiceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.@:-][A-Za-z0-9 _.$@:-]{0,79}$`)
 
 // validateReplSpec checks a job and fills defaults. existing is the job's
 // current spec when it is being changed.
@@ -883,15 +885,23 @@ func validateReplSpec(spec *replJobSpec, existing *replJobSpec) error {
 	if err := spec.Throttle.Validate(); err != nil {
 		return err
 	}
-	if len(spec.StopServices) > 50 {
+	return checkCutoverServices(spec.StopServices)
+}
+
+// Validate manual input in the console as well as on the source, including older peers.
+func checkCutoverServices(names []string) error {
+	if len(names) > 50 {
 		return errors.New("list at most 50 services to stop at cutover")
 	}
-	for i, name := range spec.StopServices {
+	for i, name := range names {
 		name = strings.TrimSpace(name)
 		if !replServiceNamePattern.MatchString(name) {
 			return fmt.Errorf("%q is not a service name", name)
 		}
-		spec.StopServices[i] = name
+		if why := replServiceBlock(name); why != "" {
+			return fmt.Errorf("%s: %s", name, why)
+		}
+		names[i] = name
 	}
 	return nil
 }
@@ -1329,6 +1339,7 @@ func (a *replAgent) Action(id, action string) error {
 		}
 		job.cutover, job.spec.CutoverAt = false, nil
 		job.status.State, job.status.CutoverAt, job.status.NextRun = replStateCutDone, a.now().UTC(), time.Time{}
+		job.recovery = a.newServiceRecovery() // no services stopped by the agent in a manual finish
 		job.status.Message = "Cutover finished by hand: replication stopped at the recovery point of " + job.status.RecoveryPoint.UTC().Format("2006-01-02 15:04:05") + " UTC. Changes made here after it are not on the copy."
 		for _, kind := range []string{"rpo", "cutover", "failing"} {
 			a.clearAlertsLocked(job, kind)
@@ -1361,15 +1372,13 @@ func (a *replAgent) Action(id, action string) error {
 		}
 		job.cutover, job.spec.CutoverAt = false, nil
 		job.status.State, job.status.NextRun, job.status.RescanNext = replStatePaused, time.Time{}, true
-		job.status.Message = "Rolled back: this server runs again and the job is paused. To migrate again, remove the new VM on the Hyper-V host, then Resume: the first round rescans the copies, so only what differs is sent."
-		a.logLocked(job, "Rolled back by the operator after the cutover; the job is paused and its next round rescans the receiver's disks.")
-		if services := append([]string(nil), job.spec.StopServices...); len(services) > 0 {
+		job.status.Message = "Rolled back. The job is paused. Verify the source services and keep the replacement offline. Resume to compare the copies before replicating again."
+		a.logLocked(job, "Rolled back after cutover. The job is paused and the next round rescans the receiver's disks.")
+		if services := job.restoreNames(); len(services) > 0 {
 			log := a.jobLog(job)
 			go func() {
 				log("Starting " + strings.Join(services, ", ") + " again (rollback).")
-				if err := a.platform.StartServices(services, log); err != nil {
-					log("Some services did not start again: " + err.Error())
-				}
+				a.recoverJobServices(job, services, log)
 			}()
 		}
 	case "cancel-cutover":
@@ -1516,6 +1525,7 @@ func (a *replAgent) startLocked(job *replJob, cutover bool) {
 	job.stopCutover, job.cancelCutover = nil, false
 	if cutover {
 		job.stopCutover = cancel
+		job.recovery = a.newServiceRecovery()
 		job.status.State, job.status.Message = replStateCutover, "Cutting over: stopping services, then the last round."
 	} else if job.status.State == replStateHeld {
 		job.status.Message = "Checking whether the VM started from the copy has been removed."
@@ -1535,6 +1545,16 @@ func (a *replAgent) startLocked(job *replJob, cutover bool) {
 		defer func() {
 			if r := recover(); r != nil {
 				err := a.recordPanic(job, r)
+				if cutover {
+					a.mu.Lock()
+					names := job.restoreNames()
+					active := job.status.State == replStateCutover
+					job.cutover = false
+					a.mu.Unlock()
+					if active && len(names) != 0 {
+						a.recoverJobServices(job, names, a.jobLog(job))
+					}
+				}
 				a.mu.Lock()
 				job.running, job.cancel = false, nil
 				job.status.Failures++
@@ -2173,10 +2193,15 @@ func (a *replAgent) watchRound(roundCtx, ctx context.Context, stopRound context.
 func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSpec, rescan bool) {
 	log := a.jobLog(job)
 	fail := func(text string) {
-		if len(spec.StopServices) > 0 {
+		a.mu.Lock()
+		restore := job.restoreNames()
+		a.mu.Unlock()
+		var restoreErr error
+		if len(restore) > 0 {
 			log("Starting the stopped services again (rollback).")
-			if err := a.platform.StartServices(spec.StopServices, log); err != nil {
-				log("Some services did not start again: " + err.Error())
+			restoreErr = a.platform.StartServices(restore, log)
+			if restoreErr != nil {
+				log("Some services did not start again: " + restoreErr.Error())
 			}
 		}
 		a.mu.Lock()
@@ -2194,6 +2219,11 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			job.status.NextRun = a.now().Add(time.Minute).UTC()
 			a.alertLocked(job, "error", "cutover", fmt.Sprintf("Cutover of %s failed and was rolled back: %s", spec.Name, text))
 		}
+		if restoreErr != nil {
+			job.status.State = replStateError
+			job.status.Message = "Cutover stopped. Service recovery is incomplete: " + restoreErr.Error() + ". Check the source before continuing. " + text
+			a.alertLocked(job, "error", "service-recovery", job.status.Message)
+		}
 		a.saveLocked()
 		a.mu.Unlock()
 	}
@@ -2201,7 +2231,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	if len(spec.StopServices) > 0 {
 		log("Stopping " + strings.Join(spec.StopServices, ", ") + ".")
 		stopStart := a.now().UTC()
-		if err := a.platform.StopServices(spec.StopServices, log); err != nil {
+		if err := a.stopForCutover(ctx, job, spec.StopServices, log); err != nil {
 			stopEnd := a.now().UTC()
 			stopDur = stopEnd.Sub(stopStart).Seconds()
 			if stopDur < 0 {
@@ -2317,16 +2347,16 @@ func (a *replAgent) restartInterruptedServices() {
 	for _, job := range a.jobs {
 		if job.restartServices {
 			job.restartServices = false
-			list = append(list, pending{job, append([]string(nil), job.spec.StopServices...)})
+			if names := job.restoreNames(); len(names) > 0 {
+				list = append(list, pending{job, names})
+			}
 		}
 	}
 	a.mu.Unlock()
 	for _, item := range list {
 		log := a.jobLog(item.job)
 		log("The agent restarted during a cutover; starting " + strings.Join(item.services, ", ") + " again (rollback).")
-		if err := a.platform.StartServices(item.services, log); err != nil {
-			log("Some services did not start again: " + err.Error())
-		}
+		a.recoverJobServices(item.job, item.services, log)
 	}
 }
 

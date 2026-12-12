@@ -1236,18 +1236,19 @@ func (s *asWaveStore) Set(keys []string, wave int) error {
 type asJobTemplate struct {
 	// Local sends every job to this computer's receiver (started and
 	// paired here, in Folder); otherwise to Receiver.
-	Local                bool               `json:"local"`
-	Folder               string             `json:"folder"`
-	Receiver             replReceiverLink   `json:"receiver"`
-	IntervalMinutes      int                `json:"intervalMinutes"`
-	RPOMinutes           int                `json:"rpoMinutes"`
-	Throttle             vmThrottleSchedule `json:"throttle"`
-	Compress             bool               `json:"compress"`
-	CompressLevel        string             `json:"compressLevel,omitempty"`
-	AllowLive            bool               `json:"allowLive"`
-	StopServices         []string           `json:"stopServices"`
-	ShutdownAfterCutover bool               `json:"shutdownAfterCutover"`
-	FullReadAtCutover    bool               `json:"fullReadAtCutover"`
+	Local                bool                `json:"local"`
+	Folder               string              `json:"folder"`
+	Receiver             replReceiverLink    `json:"receiver"`
+	IntervalMinutes      int                 `json:"intervalMinutes"`
+	RPOMinutes           int                 `json:"rpoMinutes"`
+	Throttle             vmThrottleSchedule  `json:"throttle"`
+	Compress             bool                `json:"compress"`
+	CompressLevel        string              `json:"compressLevel,omitempty"`
+	AllowLive            bool                `json:"allowLive"`
+	StopServices         []string            `json:"stopServices"`
+	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
+	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
+	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
 }
 
 type asBulkRequest struct {
@@ -1594,7 +1595,19 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 				var disks []replDiskInfo
 				if disks, err = c.Disks(callCtx); err == nil {
 					var spec replJobSpec
-					if spec, err = asJobSpec(row.Name, disks, req.Template); err == nil && req.Template.Local {
+					tmpl := req.Template
+					if tmpl.ServicesByAgent != nil {
+						services, present := tmpl.ServicesByAgent[row.Agent]
+						if !present {
+							err = errors.New("review service choices for this source before creating its job")
+							break
+						}
+						tmpl.StopServices = append([]string(nil), services...)
+					}
+					if err = checkCutoverServices(tmpl.StopServices); err != nil {
+						break
+					}
+					if spec, err = asJobSpec(row.Name, disks, tmpl); err == nil && req.Template.Local {
 						if r.localReceiver == nil {
 							err = errors.New("this computer cannot receive the copies")
 						} else {

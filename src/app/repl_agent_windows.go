@@ -187,15 +187,72 @@ func replServiceWait(service *mgr.Service, want svc.State, timeout time.Duration
 	}
 }
 
-// StopServices stops each service and the services that depend on it.
+// CutoverServices uses the local SCM on the paired source only. Request
+// query rights rather than full control for a read-only picker.
+func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return nil, err
+	}
+	defer manager.Disconnect()
+	names, err := manager.ListServices()
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]replServiceInfo, 0, len(names))
+	for _, name := range names {
+		row := replServiceInfo{Name: name, State: "Unknown"}
+		n, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			continue
+		}
+		h, err := windows.OpenService(manager.Handle, n, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG|windows.SERVICE_ENUMERATE_DEPENDENTS)
+		if err != nil {
+			row.Blocked = "The source could not inspect this service."
+		} else {
+			service := &mgr.Service{Name: name, Handle: h}
+			cfg, configErr := service.Config()
+			row.Display = cfg.DisplayName
+			status, queryErr := service.Query()
+			switch {
+			case queryErr != nil:
+				row.Blocked = "The service state is unavailable."
+			case status.State == svc.Stopped:
+				row.State = "Stopped"
+			case status.State == svc.Running:
+				row.State = "Running"
+				row.Dependents, err = service.ListDependentServices(svc.Active)
+				switch {
+				case err != nil:
+					row.Blocked = "Could not check dependent services."
+				case status.Accepts&svc.AcceptStop == 0:
+					row.Blocked = "Windows does not allow this service to stop."
+				case configErr != nil || cfg.StartType == mgr.StartDisabled:
+					row.Blocked = "Could not confirm this service can restart."
+				}
+			default:
+				row.State = "Pending or paused"
+				row.Blocked = "Wait for a stable service state."
+			}
+			service.Close()
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// The complete service plan is validated and recorded by stopForCutover.
+// If a new dependent appears, let Windows reject the stop and roll back.
 func (replWindowsPlatform) StopServices(names []string, log func(string)) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	var stop func(name string, depth int) error
-	stop = func(name string, depth int) error {
+	stop := func(name string) error {
+		if why := replServiceBlock(name); why != "" {
+			return errors.New(why)
+		}
 		service, err := manager.OpenService(name)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
@@ -203,15 +260,6 @@ func (replWindowsPlatform) StopServices(names []string, log func(string)) error 
 		defer service.Close()
 		if status, err := service.Query(); err == nil && status.State == svc.Stopped {
 			return nil
-		}
-		if depth < 4 {
-			if dependents, err := service.ListDependentServices(svc.Active); err == nil {
-				for _, dependent := range dependents {
-					if err := stop(dependent, depth+1); err != nil {
-						return err
-					}
-				}
-			}
 		}
 		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
 			return fmt.Errorf("%s: %w", name, err)
@@ -223,7 +271,7 @@ func (replWindowsPlatform) StopServices(names []string, log func(string)) error 
 		return nil
 	}
 	for _, name := range names {
-		if err := stop(name, 0); err != nil {
+		if err := stop(name); err != nil {
 			return err
 		}
 	}
@@ -244,6 +292,19 @@ func (replWindowsPlatform) StartServices(names []string, log func(string)) error
 		if err != nil {
 			failures = append(failures, names[i]+": "+err.Error())
 			continue
+		}
+		if status, queryErr := service.Query(); queryErr == nil {
+			if status.State == svc.Running {
+				service.Close()
+				continue
+			}
+			if status.State == svc.StopPending {
+				if err := replServiceWait(service, svc.Stopped, 3*time.Minute); err != nil {
+					failures = append(failures, names[i]+": "+err.Error())
+					service.Close()
+					continue
+				}
+			}
 		}
 		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			failures = append(failures, names[i]+": "+err.Error())

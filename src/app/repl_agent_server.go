@@ -296,6 +296,22 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		}
 		s.agent.mu.Unlock()
 		vmReceiverJSON(w, answer)
+	case "services":
+		if request.Method != http.MethodGet {
+			vmReceiverError(w, http.StatusMethodNotAllowed, "use GET")
+			return
+		}
+		src, ok := s.agent.platform.(replServiceSource)
+		if !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "service listing is unavailable on this source")
+			return
+		}
+		rows, err := replServiceChoices(src)
+		if err != nil {
+			vmReceiverError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		vmReceiverJSON(w, map[string]interface{}{"services": rows})
 	case "disks":
 		disks, err := s.agent.platform.ListDisks()
 		if err != nil {

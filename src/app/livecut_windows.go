@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ type lcWindowsOps struct {
 	agent  string
 	job    string
 	plan   *vsPlan
+	// Only this attempt may request service recovery. Never reactivate a
+	// previously cut-over source when resuming later takeover steps.
+	sourceCutover time.Time
 }
 
 // DNS changes the job's DNS records at the cutover (rule 223).
@@ -120,7 +124,8 @@ func (o *lcWindowsOps) Cutover() error {
 		spec.ShutdownAfterCutover = false
 		_, err = o.client.SaveJob(ctx, spec)
 	}
-	if err == nil && j.Status.State != replStateCutover {
+	startedHere := err == nil && j.Status.State != replStateCutover
+	if startedHere {
 		err = o.client.Action(ctx, o.job, "cutover")
 	}
 	cancel()
@@ -138,6 +143,9 @@ func (o *lcWindowsOps) Cutover() error {
 		}
 		switch j.Status.State {
 		case replStateCutDone:
+			if startedHere && len(j.Spec.StopServices) > 0 {
+				o.sourceCutover = j.Status.CutoverAt
+			}
 			return nil
 		case replStateCutover:
 			continue
@@ -170,7 +178,35 @@ func (o *lcWindowsOps) DrivesDone() bool {
 	return plan == nil || vsReadyForPrepare(plan) == ""
 }
 
+// FinalPass is the last step before the source may be shut down. A failed
+// file copy/verification must not strand the services stopped by this run.
+// Never request automatic rollback once shutdown or target preparation starts.
 func (o *lcWindowsOps) FinalPass() error {
+	if err := o.copyFinalDrives(); err != nil {
+		return o.recoverFinalPass(err)
+	}
+	return nil
+}
+
+func (o *lcWindowsOps) recoverFinalPass(copyErr error) error {
+	if o.sourceCutover.IsZero() {
+		return copyErr
+	}
+	at := o.sourceCutover
+	o.sourceCutover = time.Time{}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	j, err := o.status(ctx)
+	if err != nil || j.Status.State != replStateCutDone || !j.Status.CutoverAt.Equal(at) {
+		return fmt.Errorf("%w. Could not confirm the same source cutover. Check source services before retrying", copyErr)
+	}
+	if err := o.client.Action(ctx, o.job, "rollback"); err != nil {
+		return fmt.Errorf("%w. Could not request source service recovery: %v", copyErr, err)
+	}
+	return fmt.Errorf("%w. The source job is paused. Service recovery requested. Verify the source services and resume replication before retrying", copyErr)
+}
+
+func (o *lcWindowsOps) copyFinalDrives() error {
 	for attempt := 0; attempt < 120; attempt++ {
 		o.a.volsync.mu.Lock()
 		busy := o.a.volsync.running

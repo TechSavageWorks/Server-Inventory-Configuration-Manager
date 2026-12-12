@@ -608,9 +608,20 @@ func sourcesFor(disks map[string]replLinuxDisk, device string) string {
 	return name
 }
 
+// Read loaded systemd units and the relationships that propagate a stop.
+// Pass fixed arguments directly to systemctl. Do not request execution
+// parameters, credentials or environment properties.
+func (replLinuxPlatform) CutoverServices() ([]replServiceInfo, error) {
+	text, err := replExec("systemctl", "show", "--no-pager", "--all", "--property=Id,Names,Description,ActiveState,CanStop,RefuseManualStop,RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo", "*.service")
+	if err != nil {
+		return nil, err
+	}
+	return replSystemdServices(text), nil
+}
+
 func (replLinuxPlatform) StopServices(names []string, log func(string)) error {
 	for _, name := range names {
-		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " ") {
+		if !replServiceNamePattern.MatchString(name) || strings.ContainsAny(name, " $") || replServiceBlock(name) != "" {
 			return fmt.Errorf("%q is not a service name", name)
 		}
 		if _, err := replExec("systemctl", "stop", name); err != nil {
