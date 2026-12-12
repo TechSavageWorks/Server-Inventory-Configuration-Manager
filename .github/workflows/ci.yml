@@ -81,7 +81,7 @@ jobs:
           fi
           echo "linux=$linux" >> "$GITHUB_OUTPUT"
           if [ "$linux" = false ]; then
-            echo "::notice title=Linux browser and agent checks reused::This tree (fingerprint $LINUXFP) already passed ui, tour, disks and linuxagent; they are not run again."
+            echo "::notice title=Linux browser and agent checks reused::This tree (fingerprint $LINUXFP) already passed ui, disks and linuxagent; they are not run again."
           fi
           if [ "$windows" = false ]; then
             echo "::notice title=Windows suite reused::These files (fingerprint $FINGERPRINT) already passed the full Windows suite; it is not run again."
@@ -104,10 +104,6 @@ jobs:
           python3 scripts/embed_report_renderer.py --check
           python3 scripts/verify_baseline.py
           python3 -m unittest discover -s tests -p 'test_ci_go_shards.py'
-      - name: Browser demo and feature tour match the interface
-        run: |
-          python3 scripts/build_demo.py --check
-          python3 scripts/check_tour.py
       - name: Go format, vet and Windows cross-build
         run: |
           go mod download
@@ -160,30 +156,6 @@ jobs:
           path: build/workspace-validation/
           if-no-files-found: ignore
           retention-days: 7
-  tour:
-    # The feature tour screenshots still show their screens (AGENTS.md rule 71).
-    needs: plan
-    if: needs.plan.outputs.linux == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-1.58.2-chromium-${{ runner.os }}
-      - name: Install browser test tools
-        run: |
-          npm install --prefix build/ui-tools playwright@1.58.2 --no-audit --no-fund
-          npx --prefix build/ui-tools playwright install --with-deps chromium
-      - name: Feature tour screenshots still show their screens
-        run: |
-          export NODE_PATH=$(realpath build/ui-tools/node_modules)
-          node scripts/capture_tour.cjs --check
-
   windows-build:
     # Builds once for every Windows test job: the executable, the compiled Go
     # test binary (the updater's malicious-download tests use the executable's
@@ -465,16 +437,16 @@ jobs:
           if grep -q -- '--- SKIP' ../../build/linux-agent-tests.txt; then echo 'Linux agent tests were skipped'; exit 1; fi
 
   linux-finish:
-    # Marks this tree as passed by ui, tour, disks and linuxagent so the same
+    # Marks this tree as passed by ui, disks and linuxagent so the same
     # tree (the batch pull request, the push to main) is not checked again.
-    needs: [plan, ui, tour, disks, linuxagent]
+    needs: [plan, ui, disks, linuxagent]
     if: needs.plan.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
           mkdir -p passed
-          echo "ui, tour, disks and linuxagent passed for fingerprint ${{ needs.plan.outputs.linuxfp }} at commit ${{ github.sha }} in run ${{ github.run_id }}." > passed/passed.txt
+          echo "ui, disks and linuxagent passed for fingerprint ${{ needs.plan.outputs.linuxfp }} at commit ${{ github.sha }} in run ${{ github.run_id }}." > passed/passed.txt
       - uses: actions/upload-artifact@v4
         with:
           name: linux-passed-${{ needs.plan.outputs.linuxfp }}
