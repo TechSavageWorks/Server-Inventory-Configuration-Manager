@@ -560,7 +560,7 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 **Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
 
-**Reading a drive card.** A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
+**Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
 ![Example drive cards showing a failed copy, seven files in use and a healthy Images drive after a journal check](images/drive-journal-health.png)
 
@@ -589,6 +589,8 @@ Update the console, source agent and Windows target service before using automat
 2. **Choose the services.** Search by display name or service name. **Running only** is on by default. **Select recommended** adds visible database services and SQL job schedulers. Check that they belong to this workload. Review web applications, print queues and backup jobs separately.
 3. **Review dependencies.** The dialog lists other services that would also stop. Protected services are unavailable. Choose **Use selected services** and save the job. If the list is unavailable, enter confirmed service names separated by commas. Older agents may need an update to accept named instances such as MSSQL$REPORTS.
 4. **Review both computers.** Confirm which source will shut down after verification and whether the target will restart. If you choose manual shutdown, isolate or shut down the source before the replacement takes over.
+
+**In New migration.** Pick each server in the **Source** list beside the services field (**Services to stop on *server* at cutover**) to give it its own list, or use **Select services...**. If a server needs no stops, tick **No services need to stop on this source**; that choice lasts only for this wizard. **Review** and **Job checks** list every source with its services, **no stops required**, or **no services selected**. A source with nothing selected and no tick shows **Not checked** until you decide, and **Save checklist** exports the same per-source list. Starting a new migration clears earlier choices; saved jobs keep their own service lists.
 
 <img src="images/cutover-services.png" width="790" alt="Choosing the REPORTS SQL instance on SQL01 and reviewing the dependent SQL Server Agent service before cutover">
 

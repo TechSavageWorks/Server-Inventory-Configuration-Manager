@@ -8,7 +8,7 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 | Priority | State | Required evidence before closing |
 | --- | --- | --- |
-| 1. Per-source services | 3.5.80 candidate | One and multiple sources, manual and picker input, empty and deliberate no-stop decisions, recheck, export and resulting job agree. |
+| 1. Per-source services | Shipped in 3.5.80 | One and multiple sources, manual and picker input, empty and deliberate no-stop decisions, recheck, export and resulting job agree. |
 | 2. Shared readiness | Next | Separate copy health from takeover approval. Show blockers, unknowns and stale results. Re-evaluate the exact job and target for immediate, scheduled and bulk actions. |
 | 3. Cutover and rollback | Open | Prove isolation before identity activation. Preserve recovery before shutdown. Rehearse delayed or failed shutdown, client access and rollback including new writes. |
 | 4. Monitoring | Open | Distinguish measured bytes, observed paths, last complete comparison and recovery age. Treat unknown separately from zero. Preserve Pause. |

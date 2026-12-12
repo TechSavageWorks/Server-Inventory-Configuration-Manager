@@ -6618,7 +6618,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.79. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.81. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8968,7 +8968,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.79</strong> · Collector <strong>v3.5.79</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.81</strong> · Collector <strong>v3.5.81</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9785,8 +9785,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.79 · Collector v3.5.79</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.79.</div></div>
+    <div class="about-versions">Interface v3.5.81 · Collector v3.5.81</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.81.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -22803,9 +22803,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     rows.forEach(function(r){var id=svcSourceID(r);map[id]=svcNames(choices&&choices[id]);});
     return map;
   }
-  function svcDescribe(rows,choices){
-    var map=svcMapFor(rows,choices);
-    return rows.filter(function(r){return map[svcSourceID(r)].length;}).map(function(r){return svcSourceName(r)+' ('+map[svcSourceID(r)].join(', ')+')';}).join(' / ');
+  function nwServicePlan(rows){
+    var s=nw.srv,map=svcMapFor(rows,s.serviceMap);
+    return rows.map(function(r){
+      var id=svcSourceID(r),names=map[id],reviewed=names.length||!!(s.noStops&&s.noStops[id]);
+      return {reviewed:reviewed,text:svcSourceName(r)+' ('+(names.length?names.join(', '):reviewed?'no stops required':'no services selected')+')'};
+    });
   }
   function svcJobSettings(tmpl,rows,choices){
     var map=svcMapFor(rows,choices);
@@ -26350,7 +26353,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         var actionText=p.step==='final copy'?'Final copy':(writeRate>=1024?'Syncing changes':'Checking changes');
         var dAmt=(verifiedBytes>0?formatBytesShort(verifiedBytes)+' verified':'Verified')+(verifiedFiles>0?' ('+formatCount(verifiedFiles)+' files)':'');
         var dRate=writeRate>=1024?(formatBytesShort(writeRate)+'/s'):'';
-        var dEta=writeRate>=1024?'':(p.step==='final copy'?'Running final copy':'Checking for changes');
+        var dEta=writeRate<1024&&p.step==='final copy'?'Running final copy':'';
         var dSum=[dAmt];if(dRate){dSum.push(dRate);}if(dEta){dSum.push(dEta);}
         return {cls:'run',text:actionText,pct:dpct,detail:dSum.join(' \u00b7 '),amountText:dAmt,rateText:dRate,rateMuted:false,etaText:dEta,ctxText:'',ctxTitle:'',snap:sn};
       }
@@ -32111,6 +32114,21 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var field=el('label','vm-field'),caption=el('span');caption.id='nwSrvServicesLabel';field.append(caption,svc);svcBox.appendChild(field);box.appendChild(svcBox);
     s.serviceMap=s.serviceMap||Object.create(null);
     svcField('nwSrvServices',picked,s.serviceMap);
+    s.noStops=s.noStops||Object.create(null);
+    var selector=byId('nwSrvServicesSource');
+    function currentID(){return selector?selector.value:(picked.length?svcSourceID(picked[0]):'');}
+    var noStops=nwCheck('nwSrvNoStops','No services need to stop on this source',false,function(on){
+      if(currentID()){s.noStops[currentID()]=on;}
+    });
+    function refreshDecision(){
+      var id=currentID(),cb=noStops.querySelector('input');
+      cb.disabled=!id||svcNames(svc.value).length>0;
+      if(cb.disabled){delete s.noStops[id];}
+      cb.checked=!!s.noStops[id];
+    }
+    svc.addEventListener('input',refreshDecision);
+    if(selector){selector.addEventListener('change',refreshDecision);}
+    box.appendChild(noStops);refreshDecision();
     box.appendChild(nwCheck('nwSrvShutdown',svcShutdownLabel(picked),s.shutdown,function(on){s.shutdown=on;}));
     var nwCr=el('div','compress-row'),nwLv=document.createElement('select');nwLv.id='nwSrvCompressLevel';nwLv.className='compress-level';nwLv.setAttribute('aria-label','Compression level');[['','Fast: least processor time'],['normal','Normal: smaller on slow links'],['best','Best: smallest, for slow WAN links']].forEach(function(o){var op=document.createElement('option');op.value=o[0];op.textContent=o[1];nwLv.appendChild(op);});nwLv.value=s.level||'';nwLv.disabled=!s.compress;nwLv.addEventListener('change',function(){s.level=nwLv.value;});
     nwCr.appendChild(nwCheck('nwSrvCompress','Compress data on the network',s.compress,function(on){s.compress=on;nwLv.disabled=!on;}));nwCr.appendChild(nwLv);box.appendChild(nwCr);
@@ -32162,7 +32180,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     else if(Number(s.interval)>Number(s.rpo)){add('warn','The copy interval exceeds the alert threshold. Alerts can fire between scheduled copies.','how');}
     if(s.live){add('warn','Reading live data after a snapshot failure can produce an inconsistent copy.','how');}
     if(!s.shutdown){add('warn','Isolate the original server before reusing its name or IP address.','how');}
-    if(!trimText(s.services)){add('unknown','No services selected. Check whether applications need to stop for the final copy.','how');}
+    nwServicePlan(picked).forEach(function(plan){
+      add(plan.reviewed?'ok':'unknown','Cutover services: '+plan.text+(plan.reviewed?'.':'. Check whether applications need to stop for the final copy.'),'how');
+    });
     add(picked.length?'ok':'block',picked.length?vmPlural(picked.length,'server')+' answer'+(picked.length===1?'s':'')+' and can take a job.':'Tick at least one server whose agent answers (in What).','what');
     var gone=nwSrvCandidates().filter(function(r){return s.picks[r.key]&&nwSrvPickWhy(r);});
     if(gone.length){add('warn',gone.map(function(r){return r.name;}).join(', ')+' can no longer take a job and '+(gone.length===1?'is':'are')+' left out: '+nwSrvPickWhy(gone[0]));}
@@ -32195,7 +32215,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       });
     }
     row('How','Agent replication, '+({0:'continuously',5:'every 5 minutes',15:'every 15 minutes',30:'every 30 minutes',60:'every hour',240:'every 4 hours',1440:'once a day'}[s.interval]||'')+', alert after '+s.rpo+' minutes'+(s.compress?', compressed':'')+(Number(s.limit)||Number(s.biz)?', bandwidth limited':'')+(s.shutdown?', shuts down each source after the final copy':'')+'.',2);
-    row('Services to stop',svcDescribe(picked,s.serviceMap)||'None selected',2);
+    row('Services to stop',nwServicePlan(picked).map(function(plan){return plan.text;}).join(' / ')||'None selected',2);
     row('When','Copying starts now; each server cuts over when you choose in Status.',3);
     row('Plan',nwSrvPlanSummary(),-1);
     box.appendChild(dl);
@@ -32452,7 +32472,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     nw.busy=true;nwSyncCut();var m=byId('nwStatusMsg');
     request('POST','/api/plans',body,function(err){nw.busy=false;if(m){m.setAttribute('data-sticky','1');m.textContent=err||'';m.className='migrate-inline-status'+(err?' error':'');setTimeout(function(){if(m){m.removeAttribute('data-sticky');}},6000);}if(done){done(err);}nwStatusSig='';nwLoadPlans(false);});
   }
-  function nwReset(){var keep={reached:0};nw.step=0;nw.reached=0;nw.picks={};nw.filter='';nw.target='';nw.method='';nw.net={};nw.waves={};nw.cut={};nw.waveMode='';nw.name='';nw.confirm='';nw.planId='';nw.error='';nw.filled='';nw.startMode='now';nw.startAt='';nwRowsChosen={};nw.statusFilter='';nw.statusKind='';nw.srv.picks={};nw.srv.confirm='';nw.srv.folder='';nw.srv.platform='windows';nw.srv.sshPort='22';nw.srv.receiver={address:'',thumbprint:'',code:''};nw.srv.recvAlt=[];nwSrvResetRecvCheck();nw.srv.recvNote='';nw.srv.recvErr=false;nw.srv.planChoice='new';nw.srv.planName='';nw.srv.planId='';nw.srv.planLabel='';nw.srv.found=null;nw.srv.findMsg='';nw.srv.findErr=false;nw.srv.findBusy=false;nwSrvChosen={};nw.rdm={};nw.rdmAgent=[];nwResetOther();return keep;}
+  function nwReset(){var keep={reached:0};nw.step=0;nw.reached=0;nw.picks={};nw.filter='';nw.target='';nw.method='';nw.net={};nw.waves={};nw.cut={};nw.waveMode='';nw.name='';nw.confirm='';nw.planId='';nw.error='';nw.filled='';nw.startMode='now';nw.startAt='';nwRowsChosen={};nw.statusFilter='';nw.statusKind='';nw.srv.picks={};nw.srv.serviceMap=null;nw.srv.noStops=null;nw.srv.confirm='';nw.srv.folder='';nw.srv.platform='windows';nw.srv.sshPort='22';nw.srv.receiver={address:'',thumbprint:'',code:''};nw.srv.recvAlt=[];nwSrvResetRecvCheck();nw.srv.recvNote='';nw.srv.recvErr=false;nw.srv.planChoice='new';nw.srv.planName='';nw.srv.planId='';nw.srv.planLabel='';nw.srv.found=null;nw.srv.findMsg='';nw.srv.findErr=false;nw.srv.findBusy=false;nwSrvChosen={};nw.rdm={};nw.rdmAgent=[];nwResetOther();return keep;}
   function nwGo(step){
     nw.error='';nw.step=step;if(step>nw.reached){nw.reached=step;}renderNw();var top=byId('nwStepper');if(top&&top.scrollIntoView&&top.getBoundingClientRect().top<0){top.scrollIntoView({block:'start'});}}
   byId('nwNext').addEventListener('click',function(){
