@@ -1,0 +1,60 @@
+name: SIMM Windows email validation
+on:
+  push:
+    branches: [fix/simm-mail-validation]
+    paths: ['.github/workflows/mail-validation.yml']
+permissions:
+  contents: read
+jobs:
+  windows-mail:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ee3f1aef03294da0065cb1a5cc46ec706c172754
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - name: Verify baseline and compile Windows resources
+        shell: powershell
+        run: |
+          python scripts/verify_baseline.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/build_resources.py --version 3.5.72
+      - name: Test alert providers and SMTP compatibility
+        run: go test ./src/app -run '^TestAlert' -count=1
+      - name: Build stable executable
+        shell: powershell
+        # Public native-app identifiers only. Never use confidential web app credentials.
+        env:
+          MS_DESKTOP_ID: ${{ vars.SIMM_MICROSOFT_DESKTOP_ID }}
+          GOOGLE_DESKTOP_ID: ${{ vars.SIMM_GOOGLE_DESKTOP_ID }}
+          GOOGLE_DESKTOP_KEY: ${{ secrets.SIMM_GOOGLE_DESKTOP_KEY }}
+        run: |
+          New-Item -ItemType Directory .\build -Force|Out-Null
+          if (!$env:MS_DESKTOP_ID -or !$env:GOOGLE_DESKTOP_ID -or !$env:GOOGLE_DESKTOP_KEY) { throw 'Missing email configuration' }
+          $flags = '-s -w -H=windowsgui'
+          foreach ($value in @($env:MS_DESKTOP_ID, $env:GOOGLE_DESKTOP_ID, $env:GOOGLE_DESKTOP_KEY)) {
+            if ($value -and $value -notmatch '^[a-zA-Z0-9._-]{1,200}$') { throw 'Invalid desktop OAuth setting' }
+          }
+          if ($env:MS_DESKTOP_ID) { $flags += " -X main.alMicrosoftID=$env:MS_DESKTOP_ID" }
+          if ($env:GOOGLE_DESKTOP_ID -and $env:GOOGLE_DESKTOP_KEY) {
+            $flags += " -X main.alGoogleID=$env:GOOGLE_DESKTOP_ID -X main.alGoogleDesktopKey=$env:GOOGLE_DESKTOP_KEY"
+          }
+          go build -trimpath -ldflags $flags -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
+      - name: Validate the Windows executable and record its checksum
+        shell: powershell
+        run: |
+          $exe = '.\build\Server-Inventory-Configuration-Manager.exe'
+          .\scripts\Test-Binary.ps1 -ExecutablePath $exe -ExpectedVersion 3.5.72
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash | Set-Content "$exe.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SIMM-Windows-email-validation-unsigned
+          path: build/Server-Inventory-Configuration-Manager.exe*
+          if-no-files-found: error
+          retention-days: 2
