@@ -418,14 +418,18 @@ func TestLiveCaptureRefusesInputBehindState(t *testing.T) {
 		requireOK(t, err)
 		return b
 	}
+	// Windows opens journals without sharing: read copies only while closed.
+	requireOK(t, l.Close())
 	oldRing, oldHead := ring(), head()
+	l, err := OpenLiveCapture(dir, id, v)
+	requireOK(t, err)
 	v.writes(4)
 	step(t, l, r)
 	requireOK(t, l.Close())
 	// Roll the input log back to before the complete round.
 	requireOK(t, os.WriteFile(filepath.Join(dir, "capture.crq"), oldRing, 0600))
 	requireOK(t, os.WriteFile(filepath.Join(dir, "capture.head"), oldHead, 0600))
-	_, err := OpenLiveCapture(dir, id, v)
+	_, err = OpenLiveCapture(dir, id, v)
 	requireError(t, err, ErrReconcile)
 }
 
@@ -441,8 +445,12 @@ func TestLiveCaptureLostStateWrite(t *testing.T) {
 	path := filepath.Join(dir, "capture.round")
 	v.writes(12)
 	step(t, l, r)
+	requireOK(t, l.Close())
 	old, err := os.ReadFile(path)
 	requireOK(t, err)
+	l, err = OpenLiveCapture(dir, id, v)
+	requireOK(t, err)
+	l.chunk = 2048
 	v.writes(12)
 	step(t, l, r)
 	requireOK(t, l.Close())
