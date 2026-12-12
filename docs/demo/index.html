@@ -1112,6 +1112,14 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .nw-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(5*var(--sp))}
 .nw-check{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--sp)) calc(10*var(--sp));padding:calc(6*var(--sp)) calc(9*var(--sp));border-radius:7px;background:#f1f4f8;font-size:max(10.5px,calc(12.5*var(--fz)));color:#334156}.nw-check.ok{background:#e9f6ee;color:#1d6b43}.nw-check.warn{background:#fff4e2;color:#8a5610}.nw-check.block{background:#fdecec;color:#8f2f2f}
 .nw-checks-head{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--sp)) calc(10*var(--sp));margin:0 0 calc(8*var(--sp))}.nw-checks-count{font-weight:650;color:#334156;font-size:max(10.5px,calc(12.5*var(--fz)))}.nw-fixall-why{flex-basis:100%}.nw-check-text{flex:1 1 320px;min-width:0}.nw-check .nw-check-more{flex-basis:100%}
+.nw-checks.issues-only .nw-check.ok{display:none}
+.nw-checks-head .nw-checks-count{flex:1 1 240px;overflow-wrap:anywhere}
+.nw-check-head-actions{display:flex;align-items:center;gap:calc(9*var(--sp));flex-wrap:wrap}
+.nw-check-head-actions .vm-check{margin:0}
+.nw-check.unknown{border:1px dashed currentColor}
+.nw-check .nw-check-text,.nw-check-status{overflow-wrap:anywhere}
+.nw-check-scope{flex-basis:100%}
+.nw-check-status:empty{display:none}
 .nw-check-icon{min-width:34px;font-weight:700;font-size:max(10.5px,calc(11*var(--fz)));text-transform:uppercase}
 .nw-status-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(4*var(--sp)) calc(12*var(--sp))}.nw-status-title strong{font-size:max(10.5px,calc(15*var(--fz)))}.nw-status-tools{margin-left:auto;display:flex;flex-wrap:wrap;gap:calc(6*var(--sp)) calc(12*var(--sp));align-items:center}
 .nw-tiles{margin:calc(8*var(--sp)) 0 calc(4*var(--sp))}
@@ -6339,6 +6347,69 @@ html[data-theme="dark"] .rp-here-section {
   border-color: #2f3b4f;
 }
 html[data-theme="dark"] .rp-here-section-title { color: #e2e8f0; }
+.rp-target-drives {
+  display: flex;
+  flex-direction: column;
+  gap: max(6px, calc(6 * var(--sp)));
+  margin-top: max(10px, calc(10 * var(--sp)));
+  padding: calc(10 * var(--sp)) calc(12 * var(--sp));
+  border: 1px solid #e4e8ef;
+  border-radius: 9px;
+  background: #f8f9fb;
+}
+.rp-target-drives-title {
+  margin: 0;
+  font-size: max(11.5px, calc(12 * var(--fz)));
+  font-weight: 650;
+  color: #101828;
+}
+.rp-target-drive-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: max(6px, calc(6 * var(--sp)));
+}
+.rp-target-drive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid #d7dfeb;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: max(11.5px, calc(12 * var(--fz)));
+  color: #1e293b;
+  overflow-wrap: anywhere;
+}
+.rp-target-drive-pill strong { color: #0f172a; font-weight: 650; }
+.rp-target-drive-state {
+  font-size: max(10.5px, calc(11 * var(--fz)));
+  font-weight: 600;
+  color: #475569;
+}
+.rp-target-drive-pill.is-run { border-color: #9dc2f5; background: #eef5ff; }
+.rp-target-drive-pill.is-run .rp-target-drive-state { color: #1659b5; }
+.rp-target-drive-pill.is-ok { border-color: #9fd8b5; background: #eefaf3; }
+.rp-target-drive-pill.is-ok .rp-target-drive-state { color: #116b3b; }
+.rp-target-drive-pill.is-bad { border-color: #efb2b2; background: #fef1f1; }
+.rp-target-drive-pill.is-bad .rp-target-drive-state { color: #a82020; }
+html[data-theme="dark"] .rp-target-drives {
+  background: #171e2b;
+  border-color: #2f3b4f;
+}
+html[data-theme="dark"] .rp-target-drives-title { color: #e2e8f0; }
+html[data-theme="dark"] .rp-target-drive-pill {
+  background: #101622;
+  border-color: #2f3b4f;
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .rp-target-drive-pill strong { color: #f1f5f9; }
+html[data-theme="dark"] .rp-target-drive-state { color: #94a3b8; }
+html[data-theme="dark"] .rp-target-drive-pill.is-run { border-color: #365c96; background: #142238; }
+html[data-theme="dark"] .rp-target-drive-pill.is-run .rp-target-drive-state { color: #9bc5ff; }
+html[data-theme="dark"] .rp-target-drive-pill.is-ok { border-color: #276447; background: #10261c; }
+html[data-theme="dark"] .rp-target-drive-pill.is-ok .rp-target-drive-state { color: #8be0b0; }
+html[data-theme="dark"] .rp-target-drive-pill.is-bad { border-color: #7d3434; background: #2c1518; }
+html[data-theme="dark"] .rp-target-drive-pill.is-bad .rp-target-drive-state { color: #fca5a5; }
 @media (max-width: 760px) {
   .rp-role-switch,
   .rp-target-pane-grid {
@@ -6487,7 +6558,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     <div class="update-banner hidden" id="updateBanner" role="region" aria-label="Application update">
       <div class="update-copy">
         <div class="update-title" id="updateTitle">Update status</div>
-        <div class="update-status" id="updateStatus">Installed v3.5.71. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.5.72. Update checks begin after startup.</div>
         <details class="update-whatsnew hidden" id="updateWhatsNew"><summary>What&#39;s new</summary><ul class="update-notes hidden" id="updateNotes"></ul></details>
       </div>
       <div class="update-actions">
@@ -8835,7 +8906,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       </div></div>
     </section>
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.71</strong> · Collector <strong>v3.5.71</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-versions">Interface <strong>v3.5.72</strong> · Collector <strong>v3.5.72</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -9630,8 +9701,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.5.71 · Collector v3.5.71</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.71.</div></div>
+    <div class="about-versions">Interface v3.5.72 · Collector v3.5.72</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.5.72.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open. Nothing is downloaded or installed until you choose to.</div>
@@ -21884,13 +21955,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     request('POST',path,body,function(err,data){rpBusy=false;if(err){if(statusId){vmSetStatus(statusId,err,true);}else{notice(err,true);}}if(done){done(err,data||{});}syncRpButtons();rpRefresh();});
   }
   function rpHasFilesOnlyJob(){return rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).some(rpIsFilesOnly);});}
-  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
+  function rpRefresh(){rpLastPoll=Date.now();request('GET','/api/repl/state',null,function(err,data){if(err){return;}rpState=data||{};rpNoticeSeeded();renderRp();if(!(vs&&vs.state)&&(rpHasFilesOnlyJob()||rpAgents().some(function(a){return vmArr(a.live&&a.live.jobs).length>0;}))){vsLoad();}if(rpLocalTargetEntry()&&(rpView==='targets'||!rpLocalVsState())){rpRefreshLocalVs();}if(rpDetail){var dj=rpJob(rpDetail.agent,rpDetail.id),dt=dj?rpTargetForJob(rpDetail.agent,dj):null;if(dt){var dli=dt.live&&dt.live.info;if(!(vs&&vs.remote&&vs.remote[dt.id])||(dli&&(dli.volSyncRunning||dli.liveCutRunning))){vsLoad(dt.id);}}}});}
   // A summary tile filters the server list to what it counts (Alerts also
   // opens the open alerts window); the same tile again, or Show all, clears the filter.
   var rpFilter='';
   // Rule 206: Jobs (one row per job, the default), Sources (one row per source server), or Targets (target services).
   var rpView=(place.pick&&(place.pick.rpView==='agents'||place.pick.rpView==='targets'))?place.pick.rpView:'jobs';
-  function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}renderRpAgents();}
+  function setRpView(v){rpView=(v==='agents'||v==='targets')?v:'jobs';place.pick=place.pick||{};place.pick.rpView=rpView;placeSave();Array.prototype.forEach.call(document.querySelectorAll('[data-rp-view]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-rp-view')===rpView));});var top=byId('rpEmptyTop');if(top){top.classList.toggle('hidden',rpAgents().length>0||rpView==='targets');}if(rpView==='targets'&&rpLocalTargetEntry()&&!rpLocalVsState()){rpRefreshLocalVs();}renderRpAgents();}
   var rpFilterNames={alerts:'Jobs with open alerts',agents:'All servers',unreachable:'Servers not answering',jobs:'All jobs',healthy:'Jobs up to date (initial copy complete, within their RPO)',behind:'Jobs behind their RPO',failing:'Failing jobs',paused:'Paused jobs',cutover:'Jobs cut over'};
   function rpJobBucket(j){
     var st=j.status||{};
@@ -22086,28 +22157,71 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale?'Agent not answering':rpStateText(j));
   }
+  function rpLocalVsState(){
+    if(typeof vs==='undefined'||!vs){return null;}
+    return vs.local||(!vs.target?vs.state:null);
+  }
   function rpLocalTargetEntry(){
     var loc=rpLocalInfo()||{},r=vmReceiverState()||{};
     if(!(loc.running||r.running||r.serviceRunning)){return null;}
     var name=rpHereName(),port=loc.port||r.port||44380;
     var addr=r.address||(loc.addresses&&loc.addresses[0])||name;
     if(addr&&String(addr).indexOf(':')<0&&port){addr=addr+':'+port;}
-    return {id:'_local',isLocal:true,name:name,address:addr,folder:loc.folder||r.folder||'',live:{reachable:true,info:{ok:true,computer:name,isHyperV:!!loc.hyperV,folder:loc.folder||r.folder||'',volSyncRunning:!!(vs&&vs.state&&vs.state.running),liveCutRunning:false,failoverCount:0}}};
+    var vsLoc=rpLocalVsState(),vsPlan=(vsLoc&&vsLoc.plan)||(loc&&loc.volSyncPlan)||null;
+    return {id:'_local',isLocal:true,name:name,address:addr,folder:loc.folder||r.folder||'',live:{reachable:true,info:{ok:true,computer:name,isHyperV:!!loc.hyperV,folder:loc.folder||r.folder||'',volSyncRunning:!!((vsLoc&&vsLoc.running)||(loc&&loc.volSyncRunning)),volSyncPlan:vsPlan,liveCutRunning:!!((loc&&loc.liveCutRunning)||(vsLoc&&vsLoc.cutover&&vsLoc.cutover.running)),failoverCount:0}}};
   }
-  function rpTargetJobsCount(t){
-    var n=0;
+  function rpTargetJobs(t){
+    var list=[];
     rpAgents().forEach(function(a){
       vmArr(a.live&&a.live.jobs).forEach(function(j){
         if(t&&t.isLocal){
           var rc=(j.spec&&j.spec.receiver)||{};
-          if((j.spec&&j.spec.local)||(rc.address&&rpIsLocalAddress(rc.address))){n++;}
+          if((j.spec&&j.spec.local)||(rc.address&&rpIsLocalAddress(rc.address))){list.push(j);}
         }else if(t){
           var m=rpTargetForJob(a.id,j);
-          if(m&&m.id===t.id){n++;}
+          if(m&&m.id===t.id){list.push(j);}
         }
       });
     });
-    return n;
+    return list;
+  }
+  function rpTargetJobsCount(t){return rpTargetJobs(t).length;}
+  function rpTargetStorage(t){
+    var info=t&&t.live&&t.live.info;
+    var imageFolder=trimText((info&&info.folder)||(t&&t.folder)||'');
+    var vsObj=(t&&t.isLocal)?rpLocalVsState():((typeof vs!=='undefined'&&vs&&vs.remote&&t&&t.id)?vs.remote[t.id]:null);
+    var plan=(info&&info.volSyncPlan)||(vsObj&&vsObj.plan)||null;
+    var drives=[];
+    vmArr(plan&&plan.pairs).forEach(function(p){
+      if(p&&p.system&&plan&&plan.systemMethod==='vhdx'){return;}
+      var dest=trimText(p&&p.dest);
+      if(!dest&&p&&p.system&&plan&&plan.systemMethod==='files'){dest='Moved server folder';}
+      if(!dest){return;}
+      var letter=trimText((p&&p.letter)||'').toUpperCase().replace(/:+$/,'');
+      var fails=Number(p&&p.failed)||vmArr(p&&p.failedFiles).length;
+      var stText='',tone='';
+      if(p.state==='running'){tone='is-run';stText=p.step==='final copy'?'Final copy':'Copying';}
+      else if(p.state==='failed'){tone='is-bad';stText='Failed';}
+      else if(fails>0){tone='is-bad';stText=fails+' skipped';}
+      else if(p.state==='waiting'&&p.full){tone='is-bad';stText='Drive full';}
+      else if(p.state==='waiting'){tone='is-run';stText='Queued';}
+      else if(p.finalOk){tone='is-ok';stText='Final copy';}
+      else if(p.state==='done'){tone='is-ok';stText=p.snapMissed?'Shadow pending':'In sync';}
+      drives.push({letter:letter,label:trimText((p&&p.label)||''),dest:dest,system:!!(p&&p.system),tone:tone,stateText:stText});
+    });
+    var jobs=t?rpTargetJobs(t):[];
+    var hasDiskJobs=jobs.some(function(j){return j&&j.spec&&vmArr(j.spec.disks).length>0;});
+    var driveSummary=drives.map(function(d){return (d.letter?(d.letter+': \u2192 '):'')+d.dest;}).join(', ');
+    var summary='';
+    if(drives.length){
+      summary=driveSummary+(hasDiskJobs&&imageFolder?' \u00b7 '+imageFolder+' (disk images)':'');
+    }else{
+      summary=imageFolder;
+    }
+    var tipParts=[];
+    if(drives.length){tipParts.push('Live drive destinations: '+driveSummary);}
+    if(imageFolder){tipParts.push('Virtual disk image folder: '+imageFolder);}
+    return {source:trimText((plan&&plan.source)||''),imageFolder:imageFolder,drives:drives,hasDiskJobs:hasDiskJobs,summary:summary,tip:tipParts.join('\n')};
   }
   function renderRpAgents(){
     var savedView=place.pick&&place.pick.rpView;
@@ -22120,7 +22234,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         rpPaneRender();return;
       }
       var tt=el('table','vm-table rp-jobs dp-table'),tHead=el('thead'),tHr=el('tr'),tBody=el('tbody');tBody.id='rpRows';
-      ['Target','Address','Type','Status','Folder','Jobs',''].forEach(function(h){var th=el('th','',h);th.scope='col';tHr.appendChild(th);});
+      ['Target','Address','Type','Status','Destinations','Jobs',''].forEach(function(h){var th=el('th','',h);th.scope='col';tHr.appendChild(th);});
       tHead.appendChild(tHr);tt.appendChild(tHead);tt.setAttribute('data-sort-key','rp-targets');
       tList.forEach(function(t){
         var tr=el('tr','rp-target-item');tr.setAttribute('data-dp-id','target:'+t.id);tr.setAttribute('data-rp-target',t.id);
@@ -22136,7 +22250,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         var stChip=el('span','rp-chip '+stCls,stTxt);
         if(!reach&&t.live&&t.live.error){stChip.title=t.live.error;}
         stCell.appendChild(stChip);stTd.appendChild(stCell);tr.appendChild(stTd);
-        tr.appendChild(el('td','',(info&&info.folder)||t.folder||''));
+        var stg=rpTargetStorage(t),destTd=el('td','',stg.summary);if(stg.tip){destTd.title=stg.tip;}tr.appendChild(destTd);
         tr.appendChild(el('td','',String(jc)));
         var actTd=el('td','rp-open-cell'),actCell=el('div','dp-cell'),fb=rpButton('Failover & prep','data-rp-target-open',t.isLocal?'_local':t.id);fb.classList.add('dp-fix');actCell.appendChild(fb);actTd.appendChild(actCell);tr.appendChild(actTd);
         tBody.appendChild(tr);
@@ -22243,19 +22357,33 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var ivd2=byId('ivDialog');if(ivd2&&ivd2.open&&ivd2._ivJobKey){actShow(ivd2,false);}
       rpDetail=null;rpParkDetails(d);
       var tid=want.slice(7),tObj=tid==='_local'?rpLocalTargetEntry():rpTargetById(tid);if(!tObj){return;}
-      var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj);
+      var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj),tStg=rpTargetStorage(tObj);
       var tStatus=!tReach?'Not answering':(tInfo&&tInfo.liveCutRunning?'Cutting over':(tInfo&&tInfo.volSyncRunning?'Copying drives':'Ready'));
       var tChip=el('span','mp-chip'+(tReach?' done':' warn'),tStatus);
-      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc]),function(f,lead){
+      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc,tStg]),function(f,lead){
         var fb=rpButton('Failover & prep','data-rp-target-open',tObj.isLocal?'_local':tObj.id,true);fb.setAttribute('data-dp-default','');lead.appendChild(fb);
         var tl=el('div','rp-tiles');
         tl.appendChild(rpTile('Role',tObj.isLocal?'This computer (target)':'Paired target'));
         tl.appendChild(rpTile('Type',(tInfo&&tInfo.isHyperV)?'Hyper-V host':'Windows target'));
         tl.appendChild(rpTile('Status',tStatus,tReach?'good':'warning'));
         tl.appendChild(rpTile('Address',tObj.address||''));
-        tl.appendChild(rpTile('Folder',(tInfo&&tInfo.folder)||tObj.folder||'Default'));
+        var imgTile=rpTile('Image folder',tStg.imageFolder||'Default');imgTile.title='Default receiver folder for virtual disk (.vhdx) image copies.';tl.appendChild(imgTile);
         tl.appendChild(rpTile('Jobs',String(tJc)));
         f.appendChild(tl);
+        if(tStg.drives.length){
+          var ds=el('div','rp-target-drives');
+          ds.appendChild(el('div','rp-target-drives-title','Live drive destinations'+(tStg.source?' (from '+tStg.source+')':'')));
+          var dl=el('div','rp-target-drive-list');
+          tStg.drives.forEach(function(dr){
+            var pill=el('div','rp-target-drive-pill'+(dr.tone?' '+dr.tone:''));
+            pill.appendChild(el('strong','',(dr.letter?(dr.letter+': \u2192 '):'')+dr.dest));
+            if(dr.stateText){pill.appendChild(el('span','rp-target-drive-state',dr.stateText));}
+            if(dr.label){pill.title=dr.letter+': '+dr.label;}
+            dl.appendChild(pill);
+          });
+          ds.appendChild(dl);
+          f.appendChild(ds);
+        }
         if(!tReach&&tObj.live&&tObj.live.error){var wn=el('div','rp-card-note');shortInto(wn,tObj.live.error);f.appendChild(wn);}
         var row=el('div','dp-actions');
         if(tObj.isLocal){
@@ -25753,7 +25881,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   setInterval(function(){if(vmToolId==='failover'&&!byId('vmViewFailover').classList.contains('hidden')&&Date.now()-bh.poll>=((bh.state&&bh.state.running)?1000:5000)){bh.poll=Date.now();bhLoad();}},1000);
   // The old server's other drives (rule 195): copied as files into volumes of
   // this computer that need room only for the data they use.
-  var vs={state:null,poll:0,sign:null,remote:{},target:''};
+  var vs={state:null,local:null,poll:0,sign:null,remote:{},target:''};
   function vsCurrentTargetId(){
     if(rpEditing){return byId('rpTargetRemote').checked?rpEditorTargetId():'';}
     if(rpDetail){var j=rpJob(rpDetail.agent,rpDetail.id),t=j?rpTargetForJob(rpDetail.agent,j):null;if(t){return t.id;}}
@@ -25767,7 +25895,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan))){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}else{vs.local=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan)||rpView==='targets')){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  function rpRefreshLocalVs(){var cur=typeof vs!=='undefined'&&vs?vs:{};if(cur._localReq){return;}cur._localReq=true;request('GET',vsUrl('',''),null,function(err,data){cur._localReq=false;if(err){return;}cur.local=data||{};if(rpState&&rpView==='targets'){renderRp();}});}
   // asDisksShown: All jobs and servers' pane shows a job's drives, so the
   // drive copies' state follows there too.
   function asDisksShown(){var x=document.querySelector('[data-as-disks]');return !!x&&!!x.offsetParent;}
@@ -29026,11 +29155,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function nwChecks(){
     var v=vmwareState()||{},list=[],add=function(s,t,fix,vm){list.push({s:s,t:t,fix:fix||'',vm:vm||null});};
     var picked=nwPickedVMs(),used=nwInPlans();
+    if(!picked.length){add('block','Select at least one available VM in What.','what');}
     if(nwRemote()){var hvr=nwHvr();
       if(!hvr){add('block','Connect to the Hyper-V host or cluster (in Where).','where');}
       else{add(hvr.info.supported?'ok':'block',hvr.info.supported?'This computer ('+vmComputer()+') runs the migration and is connected to '+nwHvrName()+(hvr.user?' as '+hvr.user:' with your current sign-in'+(latestState&&latestState.signedInAccount?' ('+latestState.signedInAccount+')':''))+'. The VMs are created on '+(nw.node||hvr.info.computer)+'. Keep this application open here.':(hvr.info.support||'That host cannot receive the VMs.'),hvr.info.supported?'':'where');
-        var used={};vmArr(hvr.info.vms).forEach(function(n){used[String(n).toLowerCase()]=1;});var taken=picked.filter(function(vm){return used[String(vm.name).toLowerCase()];});
-        if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Rename or remove '+(taken.length===1?'it':'them')+' there, or take '+(taken.length===1?'it':'them')+' out in What.');}
+        var hostNames=Object.create(null);vmArr(hvr.info.vms).forEach(function(n){hostNames[String(n).toLowerCase()]=1;});var taken=picked.filter(function(vm){return hostNames[String(vm.name).toLowerCase()];});
+        if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Rename or remove '+(taken.length===1?'it':'them')+' there, or take '+(taken.length===1?'it':'them')+' out in What.','what');}
 }
     }else{
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');
@@ -29040,12 +29170,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var unmapped=nwNetworks().filter(function(n){return nwMap(n).sw===null;}),missing=nwMissingSwitches();
     if(unmapped.length){add('block','Choose a switch for '+unmapped.map(function(n){return n.name;}).join(', ')+' (in Where).','where');}
     if(missing.length){add('block',missing.map(function(n){return n.name+' maps to switch '+nwMap(n).sw;}).join('; ')+', which '+nwHostName()+' does not have. Choose one of its switches in Where.','where');}
-    if(!unmapped.length&&!missing.length){add('ok','Every network has a switch '+nwHostName()+' has, or is left not connected on purpose.');}
+    if(!unmapped.length&&!missing.length&&nwNetworks().some(function(n){return !!nwMap(n).sw;})&&!nwSwitchList().length){
+      add('unknown','The host switch list is unavailable. Verify the selected switches in Where.','where');
+    }else if(!unmapped.length&&!missing.length){add('ok','Every network has a switch '+nwHostName()+' has, or is left not connected on purpose.');}
     if(nw.cluster){var onCsv=function(p){return /^[A-Za-z]:\\ClusterStorage\\[^\\]+/i.test(p);};add(onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'ok':'block',onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'The copied disks folder and the VM configuration folder are both on a Cluster Shared Volume, so the VMs can be highly available.':'High availability needs the copied disks folder and the VM configuration folder both on a Cluster Shared Volume (C:\\ClusterStorage\\...).');}
     var need=Math.round(nwUsedBytes()*1.05),vol=nwFreeFor(nw.copyRoot||nwStorage().vhdPath);
-    if(!vol){add('warn','Free space in '+(nw.copyRoot||'the host\'s default folder')+' is checked when each copy starts. The chosen VMs hold about '+formatBytesShort(nwUsedBytes())+'.');}
+    if(!vol){add('unknown','Free space in '+(nw.copyRoot||'the host\'s default folder')+' is checked when each copy starts. The chosen VMs hold about '+formatBytesShort(nwUsedBytes())+'.');}
     else{add(vol.freeBytes<need?'block':'ok',(vol.freeBytes<need?'Not enough space: ':'Space: ')+'the chosen VMs hold about '+formatBytesShort(nwUsedBytes())+' and '+vol.path+' has '+formatBytesShort(vol.freeBytes)+' free.');}
-    var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.');}
+    var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.','what');}
     var snaps=picked.filter(function(vm){return vmIsVMwareVM(vm)&&vmArr(vm.snapshots).length>0;});
     if(snaps.length){add('block',vmPlural(snaps.length,'VM')+' '+(snaps.length===1?'has':'have')+' VMware snapshots, and copies refuse a VM with snapshots: '+snaps.map(function(vm){return vm.name;}).join(', ')+'.','snapshots');}
     var enc=picked.filter(nwDecryptable),unknown=picked.filter(function(vm){return vmDisksEncrypted(vm)&&!nwDecryptable(vm);}),home=picked.filter(function(vm){return vm.encrypted&&vmIsVMwareVM(vm)&&!vmDisksEncrypted(vm);});
@@ -29124,7 +29256,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(step===3&&(nwSrvEnd()||!nwIsBatchPlan())){return '';}
     if(step===4&&nwSrvEnd()){return nwSrvReviewWhy();}
     if(step===4&&!nwIsBatchPlan()){
-      var tblock=nwTaskChecks().filter(function(c){return c.s==='block';})[0];if(tblock){return tblock.t;}
+      var tblock=nwReviewChecks().filter(function(c){return c.s==='block';})[0];if(tblock){return tblock.t;}
       var pt=nwTaskPlanTarget(),exp=pt.id==='new'?trimText(nw.name):pt.name;
       if(!exp){return 'Name the plan.';}
       if(!cfmMatch(nw.confirm,exp)){return cfmStyle()==='tick'?'Tick "I understand" to start '+exp+'.':'Type the plan name, '+exp+', to start.';}
@@ -29137,7 +29269,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       return '';
     }
     if(step===4){
-      var block=nwChecks().filter(function(c){return c.s==='block';})[0];if(block){return block.t;}
+      var block=nwReviewChecks().filter(function(c){return c.s==='block';})[0];if(block){return block.t;}
       if(!trimText(nw.name)){return 'Name the migration.';}
       if(!cfmMatch(nw.confirm,nw.name)){return cfmStyle()==='tick'?'Tick "I understand" to start '+trimText(nw.name)+'.':'Type the name again, '+trimText(nw.name)+', to start.';}
       return '';
@@ -29437,6 +29569,10 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     return base;
   }
   function renderNw(){
+    if(nw.step!==4){
+      if(nw.reviewRequest&&nw.srv.recvChecking){nwSrvResetRecvCheck();}
+      nw.reviewRequest=null;nw.recheckedAt='';nw.reviewError='';nw.issuesOnly=false;
+    }
     // Agent jobs keep their own limit: start them with this computer's.
     var pgs=pgSettings();if(pgs&&!nw.srv.bwFilled){var gb=pgs.bandwidth||{};nw.srv.bwFilled=true;nw.srv.limit=String(gb.limitMbps||0);nw.srv.biz=String(gb.businessMbps||0);nw.srv.bizStart=gb.businessStart||0;nw.srv.bizEnd=gb.businessEnd||0;}
     // The step scrolls inside the window; a refresh of the same step keeps
@@ -30584,7 +30720,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   // Step 5: review.
   // Review's checks: blockers first, then notes, then passes; each keeps its
   // first sentence on its line and the rest under Details.
-  function nwSortChecks(list){var rank={block:0,warn:1,ok:2};return list.map(function(c,i){return {c:c,i:i};}).sort(function(a,b){return (rank[a.c.s]-rank[b.c.s])||(a.i-b.i);}).map(function(x){return x.c;});}
+  function nwSortChecks(list){var rank={block:0,warn:1,unknown:2,ok:3};return list.map(function(c,i){return {c:c,i:i};}).sort(function(a,b){return (rank[a.c.s]-rank[b.c.s])||(a.i-b.i);}).map(function(x){return x.c;});}
   function nwCheckLine(text){text=String(text||'');var m=/^(.{20,}?[.:])\s+(?=[A-Z0-9])/.exec(text);if(!m||text.length<140){return [text,''];}return [m[1],text.slice(m[0].length)];}
   // The fixes Fix all may run: none of them stops a VM or loses data.
   function nwSafeFixes(checks){var out=[];
@@ -30595,9 +30731,124 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var snaps=safe.some(function(f){return f.id==='snapshots';});
     if(safe.some(function(f){return f.id==='vddk';})){nwVddkSave();}
     if(snaps){nwRemoveSnapshots();}}
-  function nwRecheck(){nw.recheckedAt=fmtClock(new Date(),{seconds:true});nwVddkLoad(true);
-    if(typeof mpLoad==='function'){try{mpLoad();}catch(e){}}
-    request('GET','/api/state?since='+encodeURIComponent(String(lastLogIndex)),null,function(err,data){if(!err&&data){appendLogs(data.logs||[]);lastLogIndex=data.nextLogIndex||lastLogIndex;renderState(data);}renderNw();});}
+  // Review is shared by the VM, agent and task flows. Each flow keeps its
+  // own validations and start confirmation. Filtering never changes either.
+  var nwCheckLabels={block:'Fix',warn:'Note',unknown:'Not checked',ok:'OK'};
+  function nwReviewChecks(){
+    var rows=nwSrvEnd()?nwSrvChecks():(nwIsBatchPlan()?nwChecks():nwTaskChecks());
+    if(nw.reviewError){rows.push({s:'block',t:nw.reviewError,fix:'retry'});}
+    if(nw.reviewRequest){rows.push({s:'block',t:'Wait for the latest checks before starting.'});}
+    return nwSortChecks(rows);
+  }
+  function nwReviewCounts(rows){
+    var n={block:0,warn:0,unknown:0,ok:0};rows.forEach(function(c){n[c.s]++;});
+    return (n.block?vmPlural(n.block,'check')+' to fix':'Nothing to fix')+', '+vmPlural(n.warn,'note')+
+      (n.unknown?', '+formatCount(n.unknown)+' not checked':'')+', '+formatCount(n.ok)+' passed';
+  }
+  function nwFilterChecks(){
+    var ul=byId('nwChecks');if(!ul){return;}
+    ul.classList.toggle('issues-only',!!nw.issuesOnly);
+    byId('nwChecksEmpty').classList.toggle('hidden',!nw.issuesOnly||!!ul.querySelector('.nw-check:not(.ok)'));
+  }
+  function nwReviewHeader(box,checks,batch){
+    var head=el('div','nw-checks-head'),actions=el('div','nw-check-head-actions');
+    head.id='nwChecksHead';
+    var count=el('span','nw-checks-count',nwReviewCounts(checks));count.setAttribute('role','status');head.appendChild(count);
+    actions.appendChild(nwCheck('nwIssuesOnly','Hide passed checks',!!nw.issuesOnly,function(on){nw.issuesOnly=on;nwFilterChecks();}));
+    function button(id,text,disabled){var b=el('button','secondary-button',text);b.type='button';b.id=id;b.disabled=!!disabled;actions.appendChild(b);return b;}
+    button('nwSaveChecks','Save checklist',nw.reviewRequest||nw.srv.recvChecking||nw.savingChecks||nw.busy);
+    button('nwRecheck',nw.reviewRequest||nw.srv.recvChecking?'Checking...':'Recheck',nw.reviewRequest||nw.srv.recvChecking||nw.busy);
+    head.appendChild(actions);
+    if(batch){
+      var safe=nwSafeFixes(checks);
+      var fa=button('nwFixAll','Fix all'+(safe.length?' ('+safe.length+')':''),!safe.length||vmLocked()||nw.vddkBusy||nw.reviewRequest);
+      fa.title='Review eligible fixes below. Snapshot removal still needs confirmation.';
+      head.appendChild(el('span','vm-note nw-fixall-why',safe.length?'Fix all: '+safe.map(function(f){return f.label;}).join(', ')+'.':'Choose any required changes beside the checks.'));
+    }
+    var scope=el('span','vm-note nw-check-scope',nwReviewScope());
+    if(nw.recheckedAt){scope.appendChild(document.createTextNode(' Results checked again at '+nw.recheckedAt+'.'));}
+    head.appendChild(scope);
+    var msg=el('span','vm-note nw-check-status');msg.setAttribute('role','status');msg.id='nwChecklistStatus';head.appendChild(msg);
+    box.appendChild(head);
+    var empty=el('p','vm-note hidden','No issues to show. Clear Hide passed checks to see all results.');empty.id='nwChecksEmpty';box.appendChild(empty);
+  }
+  function nwReviewLink(row,c){
+    var nav={what:[0,'Review source'],where:[1,'Review destination'],how:[2,'Review options'],when:[3,'Review schedule']};
+    var step=nav[c.fix],b;
+    if(step){b=el('button','secondary-button',step[1]);b.setAttribute('data-nw-step',String(step[0]));}
+    if(c.fix==='name'||c.fix==='plan'){
+      b=el('button','link-button','Review plan');b.addEventListener('click',function(){
+        var field=byId(nwSrvEnd()?(c.fix==='name'?'nwSrvPlanName':'nwSrvPlanPick'):(c.fix==='name'?'nwName':'nwPlanPick'));
+        if(field){field.focus();field.scrollIntoView({block:'center'});}
+      });
+    }
+    if(b){b.type='button';row.appendChild(b);}
+  }
+  function nwSimpleReview(box){
+    var checks=nwReviewChecks();nwReviewHeader(box,checks,false);
+    var ul=el('ul','nw-checks');ul.id='nwChecks';
+    checks.forEach(function(c){
+      var li=el('li','nw-check '+c.s);li.appendChild(el('span','nw-check-icon',nwCheckLabels[c.s]));
+      li.appendChild(el('span','nw-check-text',c.t));nwReviewLink(li,c);ul.appendChild(li);
+    });
+    box.appendChild(ul);nwFilterChecks();
+  }
+  function nwRefreshSimpleReview(){
+    if(nw.step!==4||nwIsBatchPlan()||!byId('nwChecks')){return;}
+    var parent=byId('nwChecks').parentNode,anchor=byId('nwChecks').nextSibling;
+    ['nwChecksHead','nwChecksEmpty','nwChecks'].forEach(function(id){byId(id).remove();});
+    var content=document.createDocumentFragment();nwSimpleReview(content);parent.insertBefore(content,anchor);nwFilterChecks();
+  }
+  function nwReviewScope(){
+    return nwSrvEnd()?(nw.target==='here'?'Uses the server list and local host settings.':'Recheck reads the server list and receiver again. Confirm disk choices before starting.'):
+      (nwIsBatchPlan()?'Uses the current VM inventory and plan list. Read the source again in What to refresh inventory.':'Checks the plan and available inventory. Run the workload checks in its tool before moving data.');
+  }
+  function nwSaveChecklist(){
+    if(nw.step!==4||nw.savingChecks||nw.reviewRequest||nw.srv.recvChecking||nw.busy){return;}
+    // Only the review text is exported. Never serialize a VM, the plan,
+    // input controls, receiver credentials or the full server object.
+    var checks=nwReviewChecks(),name=nwSrvEnd()?nwSrvPlanSummary():(nwIsBatchPlan()?nw.name:nwTaskPlanTarget().name);
+    var lines=['Migration readiness',new Date().toISOString(),'Plan   '+(name||'New migration'),
+      'What   '+nwTaskSummary(0),'Where   '+nwTaskSummary(1),'How   '+nwTaskSummary(2),nwReviewScope(),nwReviewCounts(checks),''];
+    var labels={block:'Error',warn:'Warning',unknown:'Not checked',ok:'Passed'};
+    checks.forEach(function(c){lines.push(labels[c.s]+'   '+c.t,'');});
+    var status=byId('nwChecklistStatus');
+    nw.savingChecks=true;byId('nwSaveChecks').disabled=true;status.textContent='';
+    request('POST','/api/savetext',{name:'Migration readiness',text:lines.join('\r\n')},function(err,data){
+      nw.savingChecks=false;
+      var btn=byId('nwSaveChecks');if(btn){btn.disabled=!!(nw.reviewRequest||nw.srv.recvChecking||nw.busy);}
+      if(status!==byId('nwChecklistStatus')||data&&data.cancelled){return;}
+      status.textContent=err||'Checklist saved to '+(data&&data.path||'the selected file')+'.';status.classList.toggle('error',!!err);
+    });
+  }
+  function nwRecheck(){
+    if(nw.step!==4||nw.busy||nw.reviewRequest||nw.srv.recvChecking){return;}
+    var token={},server=nwSrvEnd(),batch=nwIsBatchPlan();
+    nw.reviewRequest=token;nw.reviewError='';nw.recheckedAt='';nw.confirm='';nw.srv.confirm='';
+    renderNw();
+    function finish(message){
+      if(nw.reviewRequest!==token){return;}
+      nw.reviewRequest=null;nw.reviewError=message||'';
+      if(!message){nw.recheckedAt=fmtClock(new Date(),{seconds:true});}
+      renderNw();
+    }
+    if(batch){nwVddkLoad(true);}
+    request('GET',batch?'/api/plans?switches=1':'/api/servers',null,function(err,data){
+      if(nw.reviewRequest!==token){return;}
+      if(err||!data||data.error){finish('Could not refresh the '+(batch?'migration plans':'server list')+'. Recheck before starting.');return;}
+      if(batch){mpState=data;nwSwitches=vmArr(data.switches);}
+      else{nwAs=data;}
+      if(server&&nw.target!=='here'){
+        nwSrvCheckReceiver(true,finish);return;
+      }
+      if(server){finish();return;}
+      request('GET','/api/state?since='+encodeURIComponent(String(lastLogIndex)),null,function(e,state){
+        if(nw.reviewRequest!==token){return;}
+        if(e||!state){finish('Could not refresh the application state. Recheck before starting.');return;}
+        appendLogs(state.logs||[]);lastLogIndex=state.nextLogIndex||lastLogIndex;renderState(state);finish();
+      });
+    });
+  }
   function nwIsBatchPlan(){return nw.source==='vms'&&nw.method==='plans'&&(nw.target==='here'||(nw.target==='hvremote'&&nwInvType()==='vmware'));}
   function nwDefaultTaskPlanName(){
     var d=new Date(),p=function(n){return (n<10?'0':'')+n;};
@@ -30659,27 +30910,28 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       add('ok','Uses Receive and send disks for direct copy.');
     }else if(nw.source==='shares'){
       var ms=migrateState()||{};
-      add(trimText(o.shareSource)||ms.source?'ok':'warn',trimText(o.shareSource)||ms.source?('Old file server: '+(trimText(o.shareSource)||ms.source)+'.'):'You can type the old file server in What, or open Move file shares from Plans.');
-      if(nw.target==='fileremote'){add(trimText(o.shareTarget)||ms.target?'ok':'warn',trimText(o.shareTarget)||ms.target?('New file server: '+(trimText(o.shareTarget)||ms.target)+'.'):'Type the new file server in Where, or set it in Move file shares.');}
+      add(trimText(o.shareSource)||ms.source?'ok':'unknown',trimText(o.shareSource)||ms.source?('Old file server: '+(trimText(o.shareSource)||ms.source)+'.'):'You can type the old file server in What, or open Move file shares from Plans.',trimText(o.shareSource)||ms.source?'':'what');
+      if(nw.target==='fileremote'){add(trimText(o.shareTarget)||ms.target?'ok':'unknown',trimText(o.shareTarget)||ms.target?('New file server: '+(trimText(o.shareTarget)||ms.target)+'.'):'Type the new file server in Where, or set it in Move file shares.',trimText(o.shareTarget)||ms.target?'':'where');}
       if(latestState&&latestState.isAdmin===false){add('warn','Moving shares needs administrator rights on the file server.');}
     }else if(nw.source==='images'){
       var cv=(latestState&&latestState.convert)||{};
-      add(trimText(o.imgSource)||cv.source?'ok':'warn',trimText(o.imgSource)||cv.source?('Disk file: '+(trimText(o.imgSource)||cv.source)+'.'):'Choose a disk image in What or in Convert disk images.');
+      add(trimText(o.imgSource)||cv.source?'ok':'unknown',trimText(o.imgSource)||cv.source?('Disk file: '+(trimText(o.imgSource)||cv.source)+'.'):'Choose a disk image in What or in Convert disk images.');
       add('ok','Output format: '+(o.imgFormat||'vhdx').toUpperCase()+(o.imgVerify!==false?', verified after writing':'')+'.');
     }else if(nw.source==='sqldbs'){
       var sr=sqState&&sqState.read,sdbs=sr&&sr.source?vmArr(sr.source.databases):[];
-      add(sr&&sr.source&&sr.target?'ok':'warn',sr&&sr.source&&sr.target?('Read '+sr.source.server+' and '+sr.target.server+' ('+vmPlural(sdbs.length,'database')+').'):'You can read the SQL Servers in What, or read them when you open the plan.');
+      add(sr&&sr.source&&sr.target?'ok':'unknown',sr&&sr.source&&sr.target?('Read '+sr.source.server+' and '+sr.target.server+' ('+vmPlural(sdbs.length,'database')+').'):'You can read the SQL Servers in What, or read them when you open the plan.',sr&&sr.source&&sr.target?'':'what');
     }else if(nw.source==='roles'){
       add('ok',nw.method==='servermove'?'Live server role move via PowerShell remoting.':'Restores roles and settings from a collected server package.');
       if(latestState&&latestState.isAdmin===false){add('warn','Restoring server roles needs administrator rights.');}
     }else if(nw.source==='dcs'){
       var dr=dcState&&dcState.readOld&&dcState.readNew;
-      add(dr?'ok':'warn',dr?('Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.'):'You can read the old and new domain controllers in What, or read them when you open the plan.');
+      add(dr?'ok':'unknown',dr?('Read '+dcState.readOld.name+' and '+dcState.readNew.name+'.'):'You can read the old and new domain controllers in What, or read them when you open the plan.',dr?'':'what');
     }
     var tgt=nwTaskPlanTarget();
+    if(tgt.id!=='new'&&!nwAllPlansList().some(function(p){return p.id===tgt.id;})){add('block','This plan is no longer available. Choose a plan below.','plan');}
     if(tgt.id==='new'){
-      if(!tgt.name){add('block','Name the plan below, or choose an existing plan.');}
-      else if(nwAllPlansList().some(function(p){return String(p.name||'').toLowerCase()===tgt.name.toLowerCase();})){add('block','A plan named '+tgt.name+' already exists. Choose another name or pick it from Plan below.');}
+      if(!tgt.name){add('block','Name the plan below, or choose an existing plan.','name');}
+      else if(nwAllPlansList().some(function(p){return String(p.name||'').toLowerCase()===tgt.name.toLowerCase();})){add('block','A plan named '+tgt.name+' already exists. Choose another name or pick it from Plan below.','name');}
     }
     return list;
   }
@@ -30712,14 +30964,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     row('When',nwTaskSummary(3),3);
     box.appendChild(dl);
     box.appendChild(nwHeading('Checks'));
-    var ul=el('ul','nw-checks');
-    nwTaskChecks().forEach(function(c){
-      var li=el('li','nw-check '+c.s);li.appendChild(el('span','nw-check-icon',{ok:'OK',warn:'Note',block:'Fix'}[c.s]));
-      li.appendChild(el('span','nw-check-text',c.t));
-      if(c.fix==='where'){var gw=el('button','secondary-button','Set up in Where');gw.type='button';gw.setAttribute('data-nw-step','1');li.appendChild(gw);}
-      ul.appendChild(li);
-    });
-    box.appendChild(ul);
+    nwSimpleReview(box);
     var pTwo=el('div','rp-two'),pPick=document.createElement('select');pPick.id='nwPlanPick';
     pPick.appendChild(new Option('Create a new plan','new'));
     nwAllPlansList().forEach(function(p){pPick.appendChild(new Option(p.name+(p.kind==='replication'?' (replication plan)':' (migration plan)'),p.id));});
@@ -30804,16 +31049,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     row('When','First copies '+(nw.startMode==='at'?'at '+fmtWhen(nw.startAt):'now')+'. '+waves.map(function(w){var c=nw.cut[w]||{};return 'Wave '+w+' ('+nwPickedVMs().filter(function(vm){return nwWaveOf(vm.id)===w;}).length+'): '+(c.mode==='at'?'cut over at '+fmtWhen(c.at):'cut over when you press Cut over');}).join('; ')+'.',3);
     box.appendChild(dl);
     box.appendChild(nwHeading('Checks'));
-    var checks=nwSortChecks(nwChecks()),cn={block:0,warn:0,ok:0};checks.forEach(function(c){cn[c.s]++;});
-    var safe=nwSafeFixes(checks),head=el('div','nw-checks-head');head.id='nwChecksHead';
-    head.appendChild(el('span','nw-checks-count',(cn.block?vmPlural(cn.block,'check')+' to fix':'Nothing to fix')+', '+vmPlural(cn.warn,'note')+', '+formatCount(cn.ok)+' passed'+(nw.recheckedAt?' · checked again at '+nw.recheckedAt:'')));
-    var rc=el('button','secondary-button','Recheck');rc.type='button';rc.id='nwRecheck';head.appendChild(rc);
-    var fa=el('button','secondary-button','Fix all'+(safe.length?' ('+safe.length+')':''));fa.type='button';fa.id='nwFixAll';fa.disabled=!safe.length||vmLocked()||nw.vddkBusy;fa.title='Runs only the fixes that keep every VM running and lose no data: removing VMware snapshots, and checking the VDDK folder you typed. Decrypting and the copy method stay your choice.';head.appendChild(fa);
-    head.appendChild(el('span','vm-note nw-fixall-why',safe.length?'Fix all: '+safe.map(function(f){return f.label;}).join(', ')+'.':(cn.block?'The checks left need a choice of yours: use the button beside each.':'\u00a0')));
-    box.appendChild(head);
+    var checks=nwReviewChecks();nwReviewHeader(box,checks,true);
     var ul=el('ul','nw-checks');ul.id='nwChecks';
-    checks.forEach(function(c,ci){var li=el('li','nw-check '+c.s);li.appendChild(el('span','nw-check-icon',{ok:'OK',warn:'Note',block:'Fix'}[c.s]));var parts=nwCheckLine(c.t);li.appendChild(el('span','nw-check-text',parts[0]));
+    checks.forEach(function(c,ci){var li=el('li','nw-check '+c.s);li.appendChild(el('span','nw-check-icon',nwCheckLabels[c.s]));var parts=nwCheckLine(c.t);li.appendChild(el('span','nw-check-text',parts[0]));
       if(parts[1]){var fold=detailFold(li,parts[1],'nwcheck:'+c.s+':'+parts[0]);if(fold){fold.classList.add('nw-check-more');}}
+      if(c.fix==='what'||c.fix==='when'){nwReviewLink(li,c);}
       if(c.fix==='snapshots'){var b=el('button','secondary-button','Remove snapshots on these VMs…');b.type='button';b.id='nwSnapshots';b.disabled=vmLocked();li.appendChild(b);}
       if(c.fix==='decrypt'){var dn=nwPickedVMs().filter(nwDecryptable).length,db=el('button','secondary-button','Decrypt '+vmPlural(dn,'VM')+'…');db.type='button';db.id='nwDecrypt';db.disabled=vmLocked()||!(vmwareState()||{}).canPrepare;li.appendChild(db);}
       if(c.fix==='vtpm'){var vb=el('div','nw-fix');
@@ -30837,7 +31077,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(c.fix==='vcpass'){var g=el('button','secondary-button','Sign in again');g.type='button';g.setAttribute('data-nw-step','0');li.appendChild(g);}
       if(c.fix==='cutover'){var gc=el('button','secondary-button','Change cutover actions in How');gc.type='button';gc.setAttribute('data-nw-step','2');li.appendChild(gc);}
       ul.appendChild(li);});
-    box.appendChild(ul);
+    box.appendChild(ul);nwFilterChecks();
     if(!nw.dry){nw.dry={};}
     box.appendChild(nwHeading('Dry run'));
     drPanel(box,{id:'nwDryRun',state:nw.dry,body:nwDryBody,redraw:renderNw});
@@ -31111,12 +31351,40 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       nwSrvResetRecvCheck();renderNw();nwSrvCheckReceiver();
     });
   }
-  function nwSrvCheckReceiver(){
+  // Keep an explicit mapping only if both reported disk descriptions still
+  // match. Array positions can change between reads. A different disk or a
+  // different receiver must be reviewed in Where, never silently assigned.
+  function nwDiskKey(d){
+    return JSON.stringify([d.id,d.name,d.size,d.identity,d.model,d.serial,d.label,d.sectorSize,d.system,
+      vmArr(d.volumes).map(function(v){return [v.name,v.length,v.fileSystem,v.kind,vmArr(v.mounts).slice().sort()];}).sort()]);
+  }
+  function nwDiskChoices(s){
+    return s.agentDisks.map(function(d,i){
+      var dest=s.recvDisks.filter(function(t){return t.name===s.diskTargets[i];});
+      return {source:nwDiskKey(d),target:dest.length===1?nwDiskKey(dest[0]):''};
+    });
+  }
+  function nwRestoreDiskChoices(s,choices){
+    return s.agentDisks.map(function(d){
+      var key=nwDiskKey(d),prev=choices.filter(function(item){return item.source===key;});
+      if(prev.length!==1){return '';}
+      var match=s.recvDisks.filter(function(t){return nwDiskKey(t)===prev[0].target;});
+      return match.length===1?match[0].name:'';
+    });
+  }
+  function nwSrvCheckReceiver(review,done){
     clearTimeout(nwSrvRecvTimer);
     var s=nw.srv,r=s.receiver,addr=trimText(r.address),thumb=vmThumbHex(r.thumbprint),code=trimText(r.code);
-    if(!addr||!thumb||!code){s.recvCheckErr=true;s.recvCheckMsg='Enter the address, 64-character thumbprint and 20-character pairing code under Technical details.';renderNw();return;}
-    if(!vmReceiverReady(addr,thumb,code)){s.recvCheckErr=true;s.recvCheckMsg='The thumbprint is 64 hex characters and the pairing code is 20 characters.';renderNw();return;}
+    function complete(){
+      if(done){done(s.recvCheckErr?'The receiver or source disks could not be verified. Review the connection in Where and recheck.':'');}
+      else{renderNw();}
+    }
+    if(!addr||!thumb||!code){s.recvCheckErr=true;s.recvCheckMsg='Enter the address, 64-character thumbprint and 20-character pairing code under Technical details.';complete();return;}
+    if(!vmReceiverReady(addr,thumb,code)){s.recvCheckErr=true;s.recvCheckMsg='The thumbprint is 64 hex characters and the pairing code is 20 characters.';complete();return;}
     var picked=nwSrvPicked(),agentId=picked.length?picked[0].agent:'';
+    var prior=review&&s.recvOk&&s.recvCheckedKey===nwSrvRecvKey()?{
+      folder:s.recvFolderMode,agent:s.diskAgent,choices:nwDiskChoices(s)
+    }:null;
     nwSrvResetRecvCheck();
     var token=s.checkToken;
     function current(){return nw.srv===s&&s.checkToken===token;}
@@ -31125,12 +31393,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     request('POST','/api/repl/agent',{action:'receiverdisks',id:agentId,address:addr,alternates:vmArr(s.recvAlt),thumbprint:thumb,code:code},function(err,data){
       if(!current()){return;}
       s.recvChecking=false;
-      if(err){s.recvOk=false;s.recvCheckedKey='';s.recvCheckErr=true;s.recvCheckMsg=err;renderNw();return;}
+      if(err){s.recvOk=false;s.recvCheckedKey='';s.recvCheckErr=true;s.recvCheckMsg=err;complete();return;}
       if(data.address&&data.address.toLowerCase()!==addr.toLowerCase()){
         s.recvAlt=[addr].concat(vmArr(s.recvAlt)).filter(function(x,i,a){return x&&a.indexOf(x)===i;});
         r.address=data.address;
       }
       s.recvOk=true;s.recvFolderMode=!!data.folder;s.recvDisks=vmArr(data.disks);s.recvCheckedKey=nwSrvRecvKey();
+      if(prior&&prior.folder!==s.recvFolderMode){
+        s.recvOk=false;s.recvCheckedKey='';s.recvCheckErr=true;s.recvCheckMsg='The receiver mode changed. Check the connection and review the destination again.';
+        complete();return;
+      }
       s.recvCheckErr=false;
       var from=data.from==='agent'?' Checked from the server.':(data.from==='console'?' Checked from this computer.':'');
       s.recvCheckMsg=(s.recvFolderMode?'Saves VHDX files in a folder.':('Writes '+vmPlural(s.recvDisks.length,'disk')+' of the new machine.'))+from;
@@ -31144,13 +31416,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
             s.recvOk=false;s.recvCheckErr=true;s.recvCheckMsg=err2||'No source disks found. Check the connection again.';
           }else{
             s.diskAgent=agentId;
-            s.diskTargets=s.agentDisks.map(function(d,i){return (s.recvDisks[i]||{}).name||'';});
+            s.diskTargets=review?nwRestoreDiskChoices(s,prior&&prior.agent===agentId?prior.choices:[]):
+              s.agentDisks.map(function(d,i){return (s.recvDisks[i]||{}).name||'';});
           }
-          renderNw();
+          complete();
         });
         return;
       }
-      renderNw();
+      complete();
     });
   }
   function renderNwSrvWhere(box){
@@ -31217,18 +31490,19 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   // One mapping drives the Where controls, final review and saved job.
   function nwDiskPlan(s,picked){
-    var rows=[],used=[],error='';
+    var rows=[],used=[],error='',sources=[];
     if(s.recvChecking||!s.recvOk||picked.length!==1||s.diskAgent!==picked[0].agent||!s.agentDisks.length){
       return {rows:[],error:'Check the source and target disks in Where.'};
     }
     s.agentDisks.forEach(function(d,i){
       var name=s.diskTargets[i],matches=s.recvDisks.filter(function(t){return t.name===name;});
       var target=matches[0],why='';
-      if(!name||matches.length!==1){why='Choose a unique target for disk '+d.id+'.';}
+      if(d.id==null||d.id===''||sources.indexOf(String(d.id))>=0){why='Check the source disk list again. A disk identifier is missing or duplicated.';}
+      else if(!name||matches.length!==1){why='Choose a unique target for disk '+d.id+'.';}
       else if(used.indexOf(name)>=0){why='Choose a different target for disk '+d.id+'. '+name+' is already selected.';}
       else if(!(d.size>0&&target.size>0)){why='Check the connection again to verify disk sizes.';}
       else if(target.size<d.size){why=name+' is too small for disk '+d.id+'. Choose at least '+formatBytesShort(d.size)+'.';}
-      used.push(name);
+      sources.push(String(d.id));used.push(name);
       if(!error){error=why;}
       rows.push({source:d.id,target:name});
     });
@@ -31298,20 +31572,35 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     box.appendChild(el('p','vm-note','A cutover '+(s.services?'stops '+s.services+', ':'')+'copies the last changes and checks them'+(s.shutdown?', then shuts the server down':'')+'. Then start the new VM from its copies in Start VMs from copies; Status links to it.'));
   }
   function nwSrvChecks(){
-    var list=[],add=function(s,t){list.push({s:s,t:t,fix:''});},l=nwSrvLocal(),picked=nwSrvPicked(),s=nw.srv;
-    if(trimText(s.hosts)){add('block','Install or clear the typed source servers ('+trimText(s.hosts)+') in What or Where before starting.');}
+    var list=[],add=function(s,t,fix){list.push({s:s,t:t,fix:fix||''});},l=nwSrvLocal(),picked=nwSrvPicked(),s=nw.srv;
+    if(trimText(s.hosts)){add('block','Install or clear the typed source servers ('+trimText(s.hosts)+') in What or Where before starting.','what');}
     if(nw.target==='here'){
       add(nwSrvHere()?'ok':'block',nwSrvHere()?'This computer ('+(l.computer||vmComputer())+') is a Hyper-V host: it receives the copies and later runs the new VMs.':'This computer is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.');
     }else{
-      add(s.recvOk?'ok':'block',s.recvOk?'Target at '+trimText(s.receiver.address)+' answered ('+(s.recvFolderMode?'saves VHDX files':'writes '+vmPlural(s.recvDisks.length,'disk')+' directly')+').':'Set up or check the target in Where before starting.');
+      add(s.recvOk?'ok':'block',s.recvOk?'Target at '+trimText(s.receiver.address)+' answered ('+(s.recvFolderMode?'saves VHDX files':'writes '+vmPlural(s.recvDisks.length,'disk')+' directly')+').':'Set up or check the target in Where before starting.',s.recvOk?'':'where');
       if(s.recvOk&&!s.recvFolderMode&&picked.length>1){add('block','A boot-media target writes the disks of one machine at a time. Tick one server in What, or set up a running Windows target.');}
       if(s.recvOk&&!s.recvFolderMode&&picked.length===1){
         var plan=nwDiskPlan(s,picked);
-        if(plan.error){add('block',plan.error);}
+        if(plan.error){add('block',plan.error,'where');}
+        else{plan.rows.forEach(function(pair,i){
+          var d=s.agentDisks[i],dest=s.recvDisks.find(function(x){return x.name===pair.target;});
+          add('ok',nwDiskLabel(d)+' fits '+pair.target+' ('+formatBytesShort(dest.size)+').');
+          vmArr(d.volumes).forEach(function(v){
+            if(['spanned','striped','mirrored','lvm'].includes(v.kind)){
+              add('warn','Disk '+d.id+' has a '+v.kind+' volume. Verify that every member disk is included before starting.','where');
+            }
+          });
+        });}
       }
       if(s.recvOk&&!s.recvFolderMode&&picked.length===1&&s.agentDisks.length>s.recvDisks.length){add('block','The target only has '+vmPlural(s.recvDisks.length,'disk')+', but '+picked[0].name+' has '+vmPlural(s.agentDisks.length,'disk')+'.');}
     }
-    add(picked.length?'ok':'block',picked.length?vmPlural(picked.length,'server')+' answer'+(picked.length===1?'s':'')+' and can take a job.':'Tick at least one server whose agent answers (in What).');
+    var why=nwSrvHowWhy();
+    if(why){add('block',why,'how');}
+    else if(Number(s.interval)>Number(s.rpo)){add('warn','The copy interval exceeds the alert threshold. Alerts can fire between scheduled copies.','how');}
+    if(s.live){add('warn','Reading live data after a snapshot failure can produce an inconsistent copy.','how');}
+    if(!s.shutdown){add('warn','Isolate the original server before reusing its name or IP address.','how');}
+    if(!trimText(s.services)){add('unknown','No services selected. Check whether applications need to stop for the final copy.','how');}
+    add(picked.length?'ok':'block',picked.length?vmPlural(picked.length,'server')+' answer'+(picked.length===1?'s':'')+' and can take a job.':'Tick at least one server whose agent answers (in What).','what');
     var gone=nwSrvCandidates().filter(function(r){return s.picks[r.key]&&nwSrvPickWhy(r);});
     if(gone.length){add('warn',gone.map(function(r){return r.name;}).join(', ')+' can no longer take a job and '+(gone.length===1?'is':'are')+' left out: '+nwSrvPickWhy(gone[0]));}
     if(nw.target==='here'){
@@ -31320,10 +31609,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(nwAs&&nwAs.isAdministrator===false){add('warn','This application is not running as administrator. Starting VMs from the copies later needs administrator rights.');}
       add('warn','Keep this application open on this host while the servers replicate.');
     }
+    if(s.planChoice&&s.planChoice!=='new'&&!vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).some(function(p){return p.id===s.planChoice;})){
+      add('block','This replication plan is no longer available. Choose a plan below.','plan');
+    }
     if(s.planChoice==='new'){
       var nm=trimText(s.planName);
-      if(!nm){add('block','Name the replication plan below, or choose an existing plan.');}
-      else if(nwSrvExistingPlan(nm)){add('block','A plan named '+nm+' already exists. Choose another name or pick it from Plan below.');}
+      if(!nm){add('block','Name the replication plan below, or choose an existing plan.','name');}
+      else if(nwSrvExistingPlan(nm)){add('block','A plan named '+nm+' already exists. Choose another name or pick it from Plan below.','name');}
     }
     return list;
   }
@@ -31344,7 +31636,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     row('Plan',nwSrvPlanSummary(),-1);
     box.appendChild(dl);
     box.appendChild(nwHeading('Checks'));
-    var ul=el('ul','nw-checks');nwSrvChecks().forEach(function(c){var li=el('li','nw-check '+c.s);li.appendChild(el('span','nw-check-icon',{ok:'OK',warn:'Note',block:'Fix'}[c.s]));li.appendChild(el('span','',c.t));ul.appendChild(li);});box.appendChild(ul);
+    nwSimpleReview(box);
     var pTwo=el('div','rp-two'),pPick=document.createElement('select');pPick.id='nwSrvPlanPick';
     pPick.appendChild(new Option('Create a new replication plan','new'));
     vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).forEach(function(p){pPick.appendChild(new Option(p.name+(p.kind==='replication'?' (replication plan)':' (migration plan)'),p.id));});
@@ -31360,7 +31652,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     cfmBox(conf,{what:function(n){return 'I understand Start creates '+vmPlural(Number(n),'replication job')+' and starts copying';}});cfmOk(conf,String(picked.length));
   }
   function nwSrvReviewWhy(){
-    var block=nwSrvChecks().filter(function(c){return c.s==='block';})[0];if(block){return block.t;}
+    var block=nwReviewChecks().filter(function(c){return c.s==='block';})[0];if(block){return block.t;}
     var n=nwSrvPicked().length;if(!cfmMatch(nw.srv.confirm,String(n))){return cfmStyle()==='tick'?'Tick "I understand" to start replicating '+vmPlural(n,'server')+'.':'Type '+n+', the number of servers, to start.';}
     return '';
   }
@@ -31596,7 +31888,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     request('POST','/api/plans',body,function(err){nw.busy=false;if(m){m.setAttribute('data-sticky','1');m.textContent=err||'';m.className='migrate-inline-status'+(err?' error':'');setTimeout(function(){if(m){m.removeAttribute('data-sticky');}},6000);}if(done){done(err);}nwStatusSig='';nwLoadPlans(false);});
   }
   function nwReset(){var keep={reached:0};nw.step=0;nw.reached=0;nw.picks={};nw.filter='';nw.target='';nw.method='';nw.net={};nw.waves={};nw.cut={};nw.waveMode='';nw.name='';nw.confirm='';nw.planId='';nw.error='';nw.filled='';nw.startMode='now';nw.startAt='';nwRowsChosen={};nw.statusFilter='';nw.statusKind='';nw.srv.picks={};nw.srv.confirm='';nw.srv.folder='';nw.srv.platform='windows';nw.srv.sshPort='22';nw.srv.receiver={address:'',thumbprint:'',code:''};nw.srv.recvAlt=[];nwSrvResetRecvCheck();nw.srv.recvNote='';nw.srv.recvErr=false;nw.srv.planChoice='new';nw.srv.planName='';nw.srv.planId='';nw.srv.planLabel='';nw.srv.found=null;nw.srv.findMsg='';nw.srv.findErr=false;nw.srv.findBusy=false;nwSrvChosen={};nw.rdm={};nw.rdmAgent=[];nwResetOther();return keep;}
-  function nwGo(step){nw.error='';nw.step=step;if(step>nw.reached){nw.reached=step;}renderNw();var top=byId('nwStepper');if(top&&top.scrollIntoView&&top.getBoundingClientRect().top<0){top.scrollIntoView({block:'start'});}}
+  function nwGo(step){
+    nw.error='';nw.step=step;if(step>nw.reached){nw.reached=step;}renderNw();var top=byId('nwStepper');if(top&&top.scrollIntoView&&top.getBoundingClientRect().top<0){top.scrollIntoView({block:'start'});}}
   byId('nwNext').addEventListener('click',function(){
     if(nw.step===5){nwReset();nwGo(0);return;}
     if(nwWhyNot(nw.step)){renderNwNav();return;}
@@ -31650,6 +31943,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(t.id==='nwFixAll'){nwFixAll();return;}
     if(t.id==='nwAnother'){nwStartAnother();return;}
     if(t.id==='nwRecheck'){nwRecheck();return;}
+    if(t.id==='nwSaveChecks'){nwSaveChecklist();return;}
     if(t.id==='nwDecrypt'){nwDecrypt();return;}
     if(t.id==='nwVddkSave'){nwVddkSave();return;}
     if(t.id==='nwVtpmOffline'){nwPickedVMs().forEach(function(vm){if(nwNeedsOffline(vm)){nw.methods[vm.id]='offline';}});renderNw();return;}
@@ -31707,7 +32001,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(t.id==='nwVddkFolder'){nw.vddkFolder=t.value;return;}
     if(t.hasAttribute('data-nw-rdm-pt')){var pk=t.getAttribute('data-nw-rdm-pt'),bar=pk.indexOf('|'),pid=pk.slice(0,bar),plabel=pk.slice(bar+1),pclean=t.value.replace(/[^0-9]/g,'').slice(0,4);if(pclean!==t.value){t.value=pclean;}var pc=nw.rdm[pid];if(pc){pc.pt=pc.pt||{};pc.pt[plabel]=pclean;}return;}
     if(t.hasAttribute('data-nw-vlan')){var name=t.getAttribute('data-nw-vlan'),cur=nw.net[name],clean=t.value.replace(/[^0-9]/g,'');if(clean!==t.value){t.value=clean;}if(cur){cur.vlan=clean;}return;}
-    if(t.id==='nwName'){nw.name=t.value;var nc=byId('nwConfirm');if(nc){cfmOk(nc,nw.name);if(cfmStyle()==='tick'){nw.confirm=nc.value;}}renderNwNav();return;}
+    if(t.id==='nwName'){nw.name=t.value;nwRefreshSimpleReview();var nc=byId('nwConfirm');if(nc){cfmOk(nc,nw.name);if(cfmStyle()==='tick'){nw.confirm=nc.value;}}renderNwNav();return;}
     if(t.id==='nwConfirm'){nw.confirm=t.value;renderNwNav();return;}
     if(t.id==='nwCutConfirm'){nwSyncCut();return;}
     if(t.id==='nwSrvHosts'){nw.srv.hosts=t.value;var ib=byId('nwSrvInstall');if(ib){ib.disabled=!!(rpState&&rpState.pushing)||!trimText(t.value);}renderNwNav();return;}
@@ -31718,7 +32012,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(t.id==='nwSrvRecvFolder'){nw.srv.recvFolder=t.value;return;}
     if(t.id==='nwSrvRecvUser'){nw.srv.recvUser=t.value;return;}
     if(t.id==='nwSrvRecvPassword'){nwSrvRecvPw=t.value;return;}
-    if(t.id==='nwSrvPlanName'){nw.srv.planName=t.value;renderNwNav();return;}
+    if(t.id==='nwSrvPlanName'){nw.srv.planName=t.value;nwRefreshSimpleReview();renderNwNav();return;}
     if(t.id==='nwSrvFolder'){nw.srv.folder=trimText(t.value);renderNwNav();return;}
     if(t.id==='nwSrvConfirm'){nw.srv.confirm=t.value;renderNwNav();return;}
     if(t.id==='nwSrvActConfirm'){nwSrvSyncRun();return;}

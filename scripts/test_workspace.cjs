@@ -4312,6 +4312,17 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert(!/Continue in/.test(await f.page.locator('#nwNext').textContent()),'no Continue in button');
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.locator('#nwName').fill('');
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Name the plan/);
+  await f.page.locator('#nwChecks .block button').click();assert(await f.page.locator('#nwName').evaluate(el=>document.activeElement===el));
+  await f.page.locator('#nwName').fill('Review only');assert.equal(await f.page.locator('#nwChecks .block').count(),0);
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert(await f.page.locator('#nwChecksEmpty').isVisible());
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert(await f.page.locator('#nwIssuesOnly').isChecked());assert.equal(await f.page.locator('#nwName').inputValue(),'Review only');
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  assert.match(f.saveTextCalls.at(-1).text,/Passed +1 VM chosen/);
+  assert.equal(f.serverCalls.filter(c=>c.body.action==='newplan').length,0);
   await f.page.locator('#nwName').fill('Move VMs plan');await f.page.locator('#nwConfirm').fill('Move VMs plan');await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#asRows tr[data-as-plan="rp-1"]',{timeout:10000});
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='newplan').pop().body.keys,['vm:vm-app01']);
@@ -6556,6 +6567,20 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('runs the migration and is connected to cluster HVCLU01'),t);assert(t.includes('created on HV02'),t);}
   {const t=await f.page.locator('.nw-checks').textContent();assert(t.includes('Every network has a switch cluster HVCLU01 has'),t);}
   assert((await f.page.locator('.nw-summary').textContent()).includes('Hyper-V host HV02 in cluster HVCLU01, run from this computer'));
+  // Rechecking a remote host must not lose the separate list of VMs in active plans.
+  f.plans.plans.push({id:'racing',name:'Existing migration',vms:[{id:'vm-app01',name:'APP01',state:'waiting'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.match(await f.page.locator('#nwChecks .block').first().textContent(),/already in another migration/);
+  await f.page.locator('#nwConfirm').fill(await f.page.locator('#nwName').inputValue());
+  assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwIssuesOnly').check();assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const report=f.saveTextCalls.at(-1);assert.equal(report.name,'Migration readiness');
+  assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
+  assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
+  f.plans.plans.pop();
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  assert.equal(await f.page.locator('#nwChecks .block').count(),0);assert.equal(await f.page.locator('#nwConfirm').inputValue(),'');
   const name=await f.page.locator('#nwName').inputValue();await f.page.locator('#nwConfirm').fill(name);await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='create');i++){await new Promise(r=>setTimeout(r,50));}
   const created=f.planCalls.find(c=>c.body.action==='create');assert(created,'the plan is created');
@@ -6704,6 +6729,26 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
   assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
+  await f.page.locator('#nwSrvConfirmTick').check();
+  await f.page.locator('#nwIssuesOnly').check();
+  assert.equal(await f.page.locator('#nwChecks .ok:visible').count(),0);
+  assert.match(await f.page.locator('#nwChecks').textContent(),/spanned volume/);
+  const review=async()=>{await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');};
+  f.repl.bootDisks.reverse();await review();
+  assert(!(await f.page.locator('#nwSrvConfirmTick').isChecked()),'recheck clears consent');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/Overwrite disk-1.*Overwrite spare/s);
+  await f.page.locator('#nwSaveChecks').click();await f.page.waitForSelector('#nwChecklistStatus:not(:empty)');
+  const savedChecks=f.saveTextCalls.at(-1).text,receiver=f.replCalls.filter(c=>c.body.action==='receiverdisks').at(-1).body;
+  assert.match(savedChecks,/Passed +Disk 1.*fits spare/);assert.match(savedChecks,/Warning +Disk 1 has a spanned/);
+  assert(!savedChecks.includes(receiver.code)&&!savedChecks.includes(receiver.thumbprint));
+  f.repl.bootDisks[0].identity='replaced';await review();
+  assert.match(await f.page.locator('#nwChecks .block').textContent(),/Choose a unique target for disk 1/);
+  await f.page.locator('#nwSrvConfirmTick').check();assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('#nwChecks .block button').click();
+  assert.equal(await first.inputValue(),'disk-1');assert.equal(await second.inputValue(),'');
+  await second.selectOption('spare');
+  for(let n=0;n<3;n++){await f.page.locator('#nwNext').click();}
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'));
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
@@ -10135,7 +10180,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const targetCases=[
    {targets:[],wantText:'No target servers yet'},
    {targets:[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}],wantText:'Ready'},
-   {targets:[{id:'t1',name:'SCALE-01',address:'192.0.2.51:44380',live:{reachable:true,info:{isHyperV:false,volSyncRunning:true,folder:'C:\\Received'}}}],wantText:'Copying drives'},
+   {targets:[{id:'t1',name:'SCALE-01',address:'192.0.2.51:44380',live:{reachable:true,info:{isHyperV:false,volSyncRunning:true,folder:'C:\\Received',volSyncPlan:{source:'PCRODBROCNEW',systemMethod:'files',pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'running'},{letter:'D',dest:'D:\\',state:'done'},{letter:'E',dest:'E:\\',state:'waiting'}]}}}}],wantText:'Copying drives'},
    {targets:[{id:'t1',name:'OFFLINE-01',address:'192.0.2.52:44380',live:{reachable:false,error:'Connection refused'}}],wantText:'Not answering'}
   ];
   for(const tc of targetCases){
@@ -10143,10 +10188,59 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
    await f.page.waitForFunction(txt=>(document.querySelector('#rpAgents')?.textContent||'').includes(txt),tc.wantText,{timeout:10000});
   }
+  f.repl.targets=[{id:'t1',name:'SCALE-01',address:'192.0.2.51:44380',live:{reachable:true,info:{isHyperV:false,volSyncRunning:true,folder:'C:\\Received',volSyncPlan:{source:'PCRODBROCNEW',systemMethod:'files',pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'running'},{letter:'D',dest:'D:\\',state:'done'},{letter:'E',dest:'E:\\',state:'waiting'}]}}}}];
+  await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
+  await f.page.waitForFunction(()=>!!document.querySelector('#rpAgents [data-rp-target="t1"]')&&(document.querySelector('#rpAgents [data-rp-target="t1"]').textContent||'').includes('E:\\'));
+  const tHeaders=await f.page.evaluate(()=>Array.from(document.querySelectorAll('#rpAgents thead th')).map(th=>th.textContent.trim()));
+  assert(tHeaders.includes('Destinations')&&!tHeaders.includes('Folder'),'Targets header shows Destinations instead of Folder: '+JSON.stringify(tHeaders));
+  const scaleRowTxt=await f.page.locator('#rpAgents [data-rp-target="t1"]').textContent();
+  assert(scaleRowTxt.includes('C: \u2192 C:\\Moved server\\C\\, D: \u2192 D:\\, E: \u2192 E:\\'),'remote target row lists every mapped drive destination: '+scaleRowTxt);
+  assert(!scaleRowTxt.includes('C:\\Received'),'remote file target row does not mislead with only C:\\Received: '+scaleRowTxt);
+  await f.page.locator('#rpAgents [data-rp-target="t1"]').click();
+  await f.page.waitForFunction(()=>(document.querySelector('#rpPane')?.textContent||'').includes('Live drive destinations (from PCRODBROCNEW)'));
+  const remotePaneTxt=await f.page.locator('#rpPane').textContent();
+  assert(remotePaneTxt.includes('Image folder')&&remotePaneTxt.includes('C:\\Received'),'remote #rpPane shows Image folder tile with C:\\Received');
+  const remotePills=await f.page.evaluate(()=>Array.from(document.querySelectorAll('#rpPane .rp-target-drive-pill')).map(x=>x.textContent.trim()));
+  assert.equal(remotePills.length,3,'remote #rpPane lists all 3 drive pills: '+JSON.stringify(remotePills));
+  assert(remotePills[0].includes('C: \u2192 C:\\Moved server\\C\\')&&remotePills[1].includes('D: \u2192 D:\\')&&remotePills[2].includes('E: \u2192 E:\\'));
+  const pillStateContrast=async idx=>f.page.evaluate(n=>{
+   const pill=document.querySelector('#rpPane .rp-target-drive-list > :nth-child('+n+')');
+   const st=pill&&pill.querySelector('.rp-target-drive-state');
+   const parse=s=>{const m=String(s||'').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?[+m[1],+m[2],+m[3]]:null;};
+   const lum=c=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2]);};
+   const fg=parse(getComputedStyle(st).color),bg=parse(getComputedStyle(pill).backgroundColor);
+   const l1=lum(fg),l2=lum(bg);return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
+  },idx);
+  for(const cTheme of ['light','dark']){
+   const curDark=await f.page.evaluate(()=>document.documentElement.getAttribute('data-theme')==='dark');
+   if((cTheme==='dark')!==curDark){await f.page.locator('#statusTheme').click();await f.page.waitForFunction(t=>document.documentElement.getAttribute('data-theme')===t,cTheme);}
+   assert((await contrastOf('#rpPane .rp-target-drive-list > :nth-child(1)'))>=4.5,'running drive pill contrast >= 4.5 in '+cTheme);
+   assert((await pillStateContrast(1))>=4.5,'running drive pill state contrast >= 4.5 in '+cTheme);
+   assert((await pillStateContrast(2))>=4.5,'synced drive pill state contrast >= 4.5 in '+cTheme);
+  }
+  await f.page.locator('#statusTheme').click();
+  await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
+  f.repl.local={computer:'PCRODBROCNEW-TARGET',hyperV:false,running:true,port:44380,folder:'C:\\Received',addresses:['172.16.2.200']};
+  f.state.vmware=Object.assign(f.state.vmware||{},{receiver:{running:true,serviceRunning:true,port:44380,folder:'C:\\Received',address:'172.16.2.200'}});
+  f.volsync.running=true;
+  f.volsync.plan={source:'PCRODBROCNEW',systemMethod:'files',pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done'},{letter:'D',dest:'D:\\',state:'running'},{letter:'E',dest:'E:\\',state:'done'}]};
   f.repl.targets=[{id:'t1',name:'HV-01',address:'192.0.2.50:44380',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}];
   await f.page.evaluate(()=>{const b=document.querySelector('[data-tool="replicate"]');if(b){b.click();}});
+  await f.page.waitForFunction(()=>(document.querySelector('#rpAgents [data-rp-target="_local"]')?.textContent||'').includes('E: \u2192 E:\\'),{timeout:10000});
+  const localRowTxt=await f.page.locator('#rpAgents [data-rp-target="_local"]').textContent();
+  assert(localRowTxt.includes('C: \u2192 C:\\Moved server\\C\\, D: \u2192 D:\\, E: \u2192 E:\\')&&!localRowTxt.includes('C:\\Received'),'local target row shows mapped drives instead of C:\\Received: '+localRowTxt);
+  await f.page.locator('#rpAgents [data-rp-target="_local"]').click();
+  await f.page.waitForFunction(()=>document.querySelectorAll('#rpPane .rp-target-drive-pill').length===3);
+  const localPaneTxt=await f.page.locator('#rpPane').textContent();
+  assert(localPaneTxt.includes('Image folder')&&localPaneTxt.includes('C:\\Received'),'local #rpPane keeps Image folder tile');
+  await f.page.locator('#rpAgents [data-rp-target="t1"]').click();
+  await f.page.waitForFunction(()=>(document.querySelector('#rpPane')?.textContent||'').includes('D:\\Replicas'));
+  assert.equal(await f.page.locator('#rpPane .rp-target-drives').count(),0,'Hyper-V target without volSyncPlan omits live drive destinations card');
   await viaTask(f,'#rpPane [data-rp-target-open="t1"]');
   await f.page.waitForFunction(()=>!!document.querySelector('#fvTargetSelect')?.offsetParent&&document.querySelector('#fvTargetSelect').value==='t1');
+  f.volsync.plan=null;f.volsync.running=false;
+  f.repl.local={computer:'ADMIN01',hyperV:false,running:false};
+  f.state.vmware=Object.assign(f.state.vmware||{},{receiver:{running:false,serviceRunning:false}});
   await goTool(f,'replicate');
   await f.page.locator('[data-rp-view="jobs"]').click();
   await f.page.locator('#rpAddServer').click();
