@@ -1,3 +1,9 @@
+## Continuous replication checkpoint 4 (2026-12-12, development only)
+
+- [Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Paired delivery and ordered Pause](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e53fe14f067b8bf068132c35e19139b1dc8920db) at e53fe14f067b8bf068132c35e19139b1dc8920db. The 3.5.79 application baseline, active jobs, production receiver and release marker are unchanged. Version 3 test journals require a fresh epoch and directory.
+- The paired loopback test drops replies, reconnects, holds changes while paused and proves recovery from a missing input without modifying the old target. All 28 isolated tests plus this test passed under the Linux race detector on Go 1.20.14 and 1.26.0. Both Windows test binaries cross-compiled. Check the PR for native CI.
+- Next bound target retention and duplicate lookup. See [test commands and open qualification work](docs/CONTINUOUS_REPLICATION_HANDOFF.md). No live capture, production endpoint, service change or release.
+
 ## Continuous replication checkpoint 3 (2026-12-12, development only)
 
 - [Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) on feat/continuous-replication-foundation. [Seed and capture boundary](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f30eb77e0222b44089f5f8982e7e9ff77e7594d3) at f30eb77e0222b44089f5f8982e7e9ff77e7594d3. This branch keeps the 3.5.79 application baseline and release marker. No active jobs, services, Pause, drivers or version changes.
