@@ -10,7 +10,7 @@ trap 'rm -f "$index"' EXIT
 export GIT_INDEX_FILE="$index"
 git read-tree HEAD
 if [ "${1:-}" = --linux ]; then
-  # The Linux browser and agent jobs (ui, tour, disks, linuxagent) read every
+  # The Linux browser and agent jobs (ui, disks, linuxagent) read every
   # file but release/VERSION, so their fingerprint leaves out only that.
   git rm -q --cached --ignore-unmatch -- release/VERSION >/dev/null
   git write-tree

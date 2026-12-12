@@ -1,6 +1,16 @@
 ## 3.5.73 migration history report
 
-PR #863 merged into release/next as 3.5.72, but 3.5.72 had already been published from #866 without it, so it ships as 3.5.73. The 3.5.72 release notes are restored to the published text.
+PR #863 merged into release/next as 3.5.72, but 3.5.72 had already been published from #866 without it, so it ships in the 3.5.73 batch with #868. The 3.5.72 release notes are restored to the published text.
+
+## SIMM 3.5.72 published verification
+
+[3.5.72](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.72) was published on 2026-12-12 UTC at [cf372a7fe6cd2ce593afde20ea0327d454335f6b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cf372a7fe6cd2ce593afde20ea0327d454335f6b). The signed Windows application is 45,996,328 bytes with SHA-256 3a9380c6fa2746ed845c236f0a941f1fd9f4b19786f91e690c2aa4772d01e256. The public manifest and GitHub asset agree.
+
+- #856 live verification and #860 drive destinations shipped via [#862](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/862) and [#866](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/866). #863 merged after the tag and needs a later release. Do not republish this version.
+- [Batch](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48927715630), [merged source](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929041171), [publication request](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929086433), [publication commit](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866224) and [signing, browser, native install, startup and public download checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/48929866020) passed. Published-upgrade was skipped. No live migration was accessed or upgraded.
+- Install between passes. For saved Windows jobs staged as files, Change > Job checks offers read-only Quick and Full checks during sync. Pending differences require review. Repair is separate and limited to eligible NTFS changes while idle. Keep final verification before cutover.
+
+## 3.5.72 migration history report
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
 
@@ -14,6 +24,10 @@ User request (2026-12-11): "how do i produce a visually appealing and modern rep
 Release note (shipped in 3.5.72): Use Change > Job checks to compare persistent shares and file permissions while a Windows file move runs. Export findings and confirm eligible permission repairs separately between copies.
 
 ## Release preparation for 3.5.72
+
+## 3.5.73 - Drive Inspector and Windows release order
+
+Long diagnostic paths wrap without altering selected text. Chromium checks at 900, 440 and 320 pixels showed zero horizontal overflow. After verified stable publication, review the separate demo and tour PR and any README changes. Documentation failures belong to the follow-up workflow.
 
 Shows all mapped live drive destinations in **Replicate servers -> Targets** instead of displaying only the default virtual disk receiver folder (`AGENTS.md` rule 255) on top of `3.5.71` (`8aa5c08`):
 
