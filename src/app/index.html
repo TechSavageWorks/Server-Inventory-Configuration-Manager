@@ -23513,6 +23513,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     // A delayed save may finish after the operator closes or replaces this editor.
     var submitted=rpEditing,agent=submitted.agent,draft=submitted.cutover,watchDraft=vsWatchChoice(vplan,tid,submitted);
     rpPost('/api/repl/job',body,'rpJobStatus',function(err,data){if(err){return;}
+      if(data&&data.notKept){notice(data.notKept,true);}
       if(draft&&data.job&&data.job.spec){
         var saved={agent:agent,id:data.job.spec.id};
         rpcoPersist(saved,draft,function(error,e){
@@ -32490,7 +32491,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var spec={name:picked[0].name,disks:plan.rows,receiver:{address:trimText(s.receiver.address),alternates:vmArr(s.recvAlt),thumbprint:vmThumbHex(s.receiver.thumbprint),code:trimText(s.receiver.code)},
       intervalMinutes:s.interval,rpoMinutes:Number(s.rpo),compress:s.compress,compressLevel:s.compress?(s.level||''):'',
       throttle:tmpl.throttle,stopServices:tmpl.stopServices,shutdownAfterCutover:s.shutdown,fullReadAtCutover:s.fullRead,allowLive:s.live,space:{reservePercent:10,reserveGB:20}};
-    request('POST','/api/repl/job',{agent:picked[0].agent,action:'save',spec:spec},function(err){finish(err);});
+    request('POST','/api/repl/job',{agent:picked[0].agent,action:'save',spec:spec},function(err,data){if(!err&&data&&data.notKept){notice(data.notKept,true);}finish(err);});
   }
   // Status: the servers this flow started, with the console's own actions.
   function renderNwSrvStatus(box){
