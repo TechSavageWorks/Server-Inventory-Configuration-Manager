@@ -918,6 +918,7 @@ window.TOUR_STEPS = [
   ],
   "say": [
    "Select FILE-SRV02 and open the Images drive. Its latest NTFS journal check found no changes. The card shows Healthy, and Drive Inspector keeps the file count and the journal summary.",
+   "Close Drive Inspector, select Pause for FILE-SRV02 and check that the target confirms it. Choose Resume to keep the existing copy schedule.",
    "Open the SQL01 job and choose Change, then Select services. Review the source name, SQL services and their dependencies before saving.",
    "Show Find receivers: receivers on the network are listed, and pairing shows a six-digit check number on both screens."
   ],
