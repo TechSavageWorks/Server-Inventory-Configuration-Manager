@@ -553,7 +553,7 @@ async function fixture(browser,old=false){
    if(action==='agent'&&data.action==='clear-uninstall'){delete repl.uninstall;send(200,{ok:true});return;}
    if(action==='agent'&&data.action==='install-here'){repl.installHereCalls=(repl.installHereCalls||0)+1;if(repl.installHereFail){send(500,{ok:false,error:'The agent was not installed on this computer.',say:'The agent was not installed on this computer.',do:'Check that no other program uses port 44390, then try again.',fix:{label:'Try again',action:'retry'},details:'creating the service: access denied'});return;}repl.here={installed:true,running:true,port:data.port||44390};send(200,{ok:true,computer:'SRC01.example.com',server:'SRC01.example.com'+(data.port?':'+data.port:''),address:'192.0.2.31',port:data.port||44390,thumbprint:'3F9A11223344556677889900AABBCCDDEEFF0011',key:'k3y-ABCDEFGHIJKLMNOP'});return;}
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
-   if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
+   if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
    if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:repl.logLines||['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
    if(action==='vss'){
@@ -6580,18 +6580,31 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Verify typing source hosts + target together offers one-step "Set up source and target" in Where.
   await f.page.locator('#nwBack').click();await f.page.locator('#nwSrvHosts').fill('web02.example.com');await f.page.locator('#nwNext').click();
   assert.equal(await f.page.locator('#nwSrvRecvPush').textContent(),'Set up source and target');
+  f.repl.bootDisks=[{name:'disk-0',size:107374182400},{name:'disk-1',size:536870912000},{name:'spare',size:536870912000}];
   await f.page.locator('#nwSrvRecvPush').click();
   for(let i=0;i<100&&!f.replCalls.some(c=>c.action==='push'&&c.body.hosts==='web02.example.com');i++){await new Promise(r=>setTimeout(r,50));}
   await f.page.waitForFunction(()=>document.querySelector('#nwSrvRecvPush').textContent!=='Set up source and target');
+  const first=f.page.locator('#nwDiskTarget0'),second=f.page.locator('#nwDiskTarget1');
+  await f.page.waitForFunction(()=>document.querySelector('#nwDiskTarget0 option[value="spare"]'));
+  assert.equal(await first.inputValue(),'disk-0');
+  await first.selectOption('disk-1');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  assert.match(await f.page.locator('#nwWhy').textContent(),/already selected/);
+  await second.selectOption('disk-0');
+  assert(await f.page.locator('#nwNext').isDisabled());
+  assert.match(await f.page.locator('#nwWhy').textContent(),/too small/);
+  await second.selectOption('spare');
+  assert(await f.page.locator('#nwNext').isEnabled());
   await f.page.locator('#nwNext').click();
   assert((await f.page.locator('[data-nw-method="replicate"]').textContent()).includes('Runs from here, start to finish'));
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.waitForSelector('#nwSrvPlanPick');await f.page.locator('#nwSrvPlanPick').selectOption('rp-1');
+  assert.match(await f.page.locator('#nwStep').textContent(),/Overwrite disk-1.*Overwrite spare/s);
   assert(await f.page.locator('#nwSrvPlanNameBox').isHidden());
   await f.page.locator('#nwSrvConfirmTick').check();await f.page.locator('#nwNext').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='joinplan');i++){await new Promise(r=>setTimeout(r,50));}
   const saved=f.replCalls.find(c=>c.action==='job'&&c.body.action==='save');
-  assert.equal(saved.body.agent,'a1');assert.deepEqual(saved.body.spec.disks,[{source:'0',target:'disk-0'},{source:'1',target:'disk-1'}]);
+  assert.equal(saved.body.agent,'a1');assert.deepEqual(saved.body.spec.disks,[{source:'0',target:'disk-1'},{source:'1',target:'spare'}]);
   const jp=f.serverCalls.find(c=>c.body.action==='joinplan');
   assert.equal(jp.body.plan,'rp-1');assert.deepEqual(jp.body.keys,['agent:a1']);
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusHead').textContent.includes('to Scale HyperCore'));

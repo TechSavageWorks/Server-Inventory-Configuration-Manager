@@ -178,6 +178,12 @@ HTML reports work offline without external fonts, libraries, or image services. 
 
 Every migration and replication tool lives in one **Migration and replication** tab (Alt+5). The list on the left groups them and says what each is for and which computer it runs on; reading environments lives separately in **Discovery** (Alt+1), beside **Servers** (this server or other Windows servers).
 
+**Mapping disks for a server booted from recovery media**
+
+In **New migration**, select one source server. In **Where**, connect to the target running SIMM boot media. Under **Disk mapping**, check each source disk, its drive letters and its size. Choose a separate target disk of equal or greater capacity for each source. If sizes are missing, check the connection again.
+
+On **Review**, read each **Overwrite** entry. Use **Change** to correct a match before starting. Starting replication overwrites the selected target disks. Rechecking the connection resets the selections. Targets that save VHDX files use the folder workflow instead.
+
 **Accounts:** wherever a tool needs a Windows account (a Hyper-V host or cluster, servers to check, a machine to fix up, Hyper-V nodes to build), **Connect as** starts on **My current sign-in** (the Windows account running the application) and hides the account fields; choose **A different account** to type one. Where your sign-in cannot reach, the choice says why: PowerShell Direct into a VM needs an account of the VM and its password, Linux servers need an SSH account, and a file share move between two other servers needs the old server's account typed, because Windows cannot pass your sign-in on from one server to another without CredSSP, which the application never uses. vCenter, ESXi, HyperCore, Nutanix and Proxmox logins are their own accounts and are always typed.
 
 | Group | Tool | What it does | Runs on |

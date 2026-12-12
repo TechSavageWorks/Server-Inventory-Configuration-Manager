@@ -57,6 +57,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ### Migration and replication
 
+- **Direct disk mapping** lets you match source disks to boot-media targets, check capacity and review which disks will be overwritten.
 - **New migration:** pick the VMs, then where, how and when, on one set of screens, and watch it live through test and cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
 - **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks.

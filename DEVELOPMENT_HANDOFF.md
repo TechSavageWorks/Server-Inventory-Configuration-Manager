@@ -1,3 +1,9 @@
+## New migration - direct disk mapping
+
+For a single server replicating to boot media, Where now shows source drives and lets the operator select destination disks. The same mapping feeds navigation, Review and job creation. A new connection check clears the old choices and ignores late replies. Folder targets and local Hyper-V retain their existing workflows.
+
+The synthetic browser case "New migration: server replication" exercises duplicate and undersized targets, remapping and the saved request. Physical boot-media validation remains outstanding. Network mapping for server jobs and shared cutover settings remain separate work.
+
 ## Release preparation for 3.5.68
 
 Packages the simplified Replicate Servers entry points and unified Source/Target workflow (`AGENTS.md` rule 253) on top of `3.5.67` (`b90f429`):
