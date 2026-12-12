@@ -1,4 +1,6 @@
-## 3.5.72 migration history report
+## 3.5.73 migration history report
+
+PR #863 merged into release/next as 3.5.72, but 3.5.72 had already been published from #866 without it, so it ships as 3.5.73. The 3.5.72 release notes are restored to the published text.
 
 User request (2026-12-11): "how do i produce a visually appealing and modern report form the history?" followed by "yes please. please make the build as quickly as possible". Branch `feat/history-report` from release/next 8aa5c08 (3.5.71).
 
