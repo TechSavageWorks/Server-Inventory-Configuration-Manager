@@ -244,7 +244,7 @@ jobs:
         env:
           MS_DESKTOP_ID: ${{ vars.SIMM_MICROSOFT_DESKTOP_ID }}
           GOOGLE_DESKTOP_ID: ${{ vars.SIMM_GOOGLE_DESKTOP_ID }}
-          GOOGLE_DESKTOP_KEY: ${{ vars.SIMM_GOOGLE_DESKTOP_KEY }}
+          GOOGLE_DESKTOP_KEY: ${{ secrets.SIMM_GOOGLE_DESKTOP_KEY }}
         run: |
           New-Item -ItemType Directory .\build -Force|Out-Null
           $flags = '-s -w -H=windowsgui'
