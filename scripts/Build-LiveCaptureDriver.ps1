@@ -67,8 +67,21 @@ if (-not (Test-Wdk $install)) {
         if ($log) { Write-Host "--- $($log.Name)"; Get-Content $log.FullName -Tail 60 | Write-Host }
         throw "Visual Studio setup exited with $($p.ExitCode)."
     }
+    # The installer can hand the work to a background process: wait for it.
+    $deadline = (Get-Date).AddMinutes(40)
+    while ((Get-Process -Name setup, vs_installer, vs_installershell, vs_setup_bootstrapper -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 10
+    }
     $install = Find-Install
-    if (-not (Test-Wdk $install)) { throw 'The Windows Driver Kit toolset is still missing after setup.' }
+    if (-not (Test-Wdk $install)) {
+        Write-Host '--- Driver kit components in this installation'
+        & $vswhere -latest -products * -include packages -format json | Select-String -Pattern 'DriverKit|WDK' | Select-Object -First 20 | Write-Host
+        Write-Host '--- Kernel toolsets'
+        Get-ChildItem -Path (Join-Path $install 'MSBuild\Microsoft\VC') -Recurse -Directory -Filter 'WindowsKernelModeDriver*' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+        Write-Host '--- KMDF headers'
+        Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\wdf\kmdf') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+        throw 'The Windows Driver Kit toolset is still missing after setup.'
+    }
 }
 
 $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
