@@ -7363,17 +7363,93 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!calls.some(c=>c.action==='connect'||c.action==='apply'));
  }finally{await f.close();}});
  await check('Tools > Disk size calculator gives the size to type on each platform for the size Windows should show',async()=>{const f=await fixture(browser);try{
-  await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbDiskSize').click();await f.page.waitForSelector('#dsDialog[open]');
-  const row=async name=>(await f.page.locator('#dsRows tr',{hasText:name}).innerText()).replace(/\s+/g,' ');
-  assert(/Scale HyperCore .* 646 600\.\d GB/.test(await row('Scale HyperCore')),'600 GB on C: is 646 on Scale');
-  assert(/Hyper-V .* 602 600\.\d GB/.test(await row('Hyper-V')),'Hyper-V adds the boot partitions');
-  await f.page.locator('#dsModes [data-ds-mode="plat"]').click();
-  await f.page.locator('#dsFields [data-ds="value"]').fill('550');
-  assert(/Scale HyperCore .* 550 511\.\d GB/.test(await row('Scale HyperCore')),'550 typed on Scale shows about 511 in Windows');
-  await f.page.locator('#dsModes [data-ds-mode="move"]').click();
-  await f.page.locator('#dsFields [data-ds="used"]').fill('396');
-  assert(/Scale HyperCore .* 5\d\d \d+\.\d GB/.test(await row('Scale HyperCore')),'a live move sizes C: from the used space');
-  await f.page.locator('#dsClose').click();assert.equal(await f.page.locator('#dsDialog').evaluate(d=>d.open),false);
+  const p=f.page,dlg=p.locator('#dsDialog'),value=dlg.locator('[data-ds="value"]'),copy=dlg.locator('#dsCopy');
+  const open=async()=>{await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();await dlg.waitFor({state:'visible'});};
+  const row=name=>dlg.locator('#dsRows tr',{hasText:name});
+  const result=async(expect,unit)=>{
+   assert.equal(await dlg.locator('#dsNumber').innerText(),expect);
+   assert.equal(await dlg.locator('#dsUnit').innerText(),unit);
+   assert.equal(await copy.getAttribute('value'),expect.replaceAll(',',''));
+  };
+  await open();await result('646','GB');
+  assert(await value.evaluate(e=>e===document.activeElement));
+  assert.match(await dlg.locator('#dsLabel').innerText(),/Scale HyperCore/);
+  assert.match(await dlg.locator('#dsNote').innerText(),/600\.5 GiB.*1\.1 GiB reserved/);
+  assert(await dlg.locator('#dsCompare').isHidden());assert(await dlg.locator('#dsDetails').isHidden());
+  await dlg.locator('#dsCompareToggle').click();assert.equal(await dlg.locator('#dsRows tr').count(),5);
+  assert.deepEqual(await row('Scale HyperCore').locator('td').allTextContents(),['Scale HyperCore','646 GB','600.5 GiB']);
+  assert.deepEqual(await row('Hyper-V').locator('td').allTextContents(),['Hyper-V','602 GB','600.9 GiB']);
+  for(const [id,name,unit] of [['nutanix','Nutanix AHV','GiB'],['proxmox','Proxmox VE','GiB'],['hyperv','Hyper-V','GB'],['vmware','VMware vSphere','GB']]){
+   await dlg.locator('#dsPlatform').selectOption(id);await result('602',unit);
+   assert((await dlg.locator('.ds-pick').innerText()).includes(name));
+  }
+  await dlg.locator('[data-ds-system="0"]').click();await result('601','GB');
+  await dlg.locator('#dsDetailsToggle').click();assert(await dlg.locator('#dsCompare').isHidden());
+  assert.match(await dlg.locator('#dsDetails').innerText(),/129 MiB/);
+  await dlg.locator('#dsReset').click();await result('646','GB');
+  await dlg.locator('[data-ds-mode="win"]').press('ArrowRight');
+  assert.equal(await value.inputValue(),'646','the first reverse check starts at the suggested size');
+  await value.fill('550');await result('511.1','GiB');
+  await dlg.locator('#dsCompareToggle').click();
+  assert.deepEqual(await row('Scale HyperCore').locator('td').allTextContents(),['Scale HyperCore','550 GB','511.1 GiB']);
+  await value.fill('550.5');assert.equal(await row('Scale HyperCore').locator('button').textContent(),'550.5 GB');
+  await dlg.locator('[data-ds-mode="move"]').click();assert(await copy.isHidden());
+  await dlg.locator('[data-ds="used"]').fill('396');await result('554','GB');
+  assert.match(await dlg.locator('#dsNote').innerText(),/514 GiB.*514\.8 GiB/);
+  await dlg.locator('#dsDetailsToggle').click();assert.match(await dlg.locator('#dsDetails').innerText(),/39\.6 GiB for growth/);
+  await dlg.locator('[data-ds="ram"]').fill('-2');assert(await copy.isHidden());
+  assert.equal(await dlg.locator('[data-ds="ram"]').getAttribute('aria-invalid'),'true');
+  await dlg.locator('[data-ds="ram"]').fill('0');assert(await copy.isVisible());
+  await dlg.locator('[data-ds-mode="win"]').click();assert.equal(await value.inputValue(),'600');
+  await dlg.locator('[data-ds-mode="plat"]').click();assert.equal(await value.inputValue(),'550.5');
+  await dlg.locator('#dsClose').click();assert.equal(await dlg.evaluate(d=>d.open),false);
+  await open();assert.equal(await value.inputValue(),'550.5');await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
+ }finally{await f.close();}});
+ await check('Tools > Disk size calculator copies just the active number and clears stale answers',async()=>{const f=await fixture(browser);try{
+  const p=f.page,dlg=p.locator('#dsDialog'),field=dlg.locator('[data-ds="value"]'),copy=dlg.locator('#dsCopy');
+  await p.evaluate(()=>{window.copies=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async v=>window.copies.push(v)}});});
+  await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();await copy.click();
+  await dlg.locator('#dsCopy.copied').waitFor();
+  await dlg.locator('#dsCompareToggle').click();await dlg.locator('#dsRows button').last().click();
+  await dlg.locator('#dsRows .copied').waitFor();assert.equal(await copy.innerText(),'Copy size');
+  await field.fill('1536');await copy.click();
+  assert.deepEqual(await p.evaluate(()=>window.copies),['646','602','1651']);
+  for(const bad of ['','0','-1','100 GB','1.5.5','1e9','Infinity','99999999999999999']){
+   await field.fill(bad);assert(await copy.isHidden());assert.equal(await dlg.locator('#dsRows tr').count(),0);
+   assert.equal(await dlg.locator('#dsNumber').textContent(),'');assert(await dlg.locator('#dsPrompt').isVisible());
+   assert(await dlg.locator('#dsCompareToggle').isDisabled());
+  }
+  await field.fill('1,5');assert.equal(await dlg.locator('#dsNumber').textContent(),'3');
+  await p.evaluate(()=>{navigator.clipboard.writeText=()=>Promise.reject(new Error('Unavailable'));document.execCommand=()=>false;});
+  await copy.click();await dlg.locator('#dsFeedback').filter({hasText:'Ctrl+C'}).waitFor();
+  assert(await copy.evaluate(e=>e===document.activeElement));
+  await field.fill('600');assert.equal(await dlg.locator('#dsFeedback').textContent(),'');
+ }finally{await f.close();}});
+ await check('Tools > Disk size calculator fits narrow and dark windows with a keyboard',async()=>{const f=await fixture(browser);try{
+  const p=f.page,dlg=p.locator('#dsDialog');
+  await p.emulateMedia({reducedMotion:'reduce'});await p.locator('#statusTheme').click();
+  await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();
+  await dlg.locator('[data-ds-system="1"]').press('ArrowRight');
+  assert.equal(await dlg.locator('[data-ds-system="0"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await dlg.locator('#dsCopy').evaluate(b=>getComputedStyle(b).transitionDuration),'0s');
+  const contrast=await dlg.evaluate(d=>{
+   const lum=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+   const bg=lum(getComputedStyle(d).backgroundColor);
+   return ['#dsDialogTitle','#dsFields','#dsNumber','#dsNote','#dsPlatform'].map(s=>(lum(getComputedStyle(d.querySelector(s)).color)+.05)/(bg+.05));
+  });
+  assert(contrast.every(v=>v>=4.5),'dark labels and amounts must remain legible '+contrast);
+  for(const [width,height] of [[1440,1000],[704,490],[390,760],[320,568]]){
+   await p.setViewportSize({width,height});
+   for(const id of ['dsReset','dsCompareToggle','dsDetailsToggle']){
+    await dlg.locator('#'+id).click();
+    const fits=await dlg.evaluate(d=>[d,d.querySelector('#dsBody'),d.querySelector('#dsFields')].every(x=>x.scrollWidth<=x.clientWidth+1)&&d.getBoundingClientRect().height<=innerHeight);
+    assert(fits,'no horizontal scrolling at '+width+' in '+id);
+   }
+   await dlg.locator('[data-ds-mode="move"]').click();await dlg.locator('[data-ds="used"]').fill('396');
+   assert(await dlg.locator('#dsBody').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  }
+  await dlg.locator('#dsClose').click();
  }finally{await f.close();}});
  await check('Customers and sites: rows are labelled in place, the filter and the activity strip follow the chosen customer, each customer shows its worst state, and nothing moves while ticking',async()=>{const f=await fixture(browser);try{
   const now=Date.now(),iso=t=>new Date(t).toISOString();
