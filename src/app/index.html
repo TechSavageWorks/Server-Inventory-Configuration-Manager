@@ -8612,6 +8612,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 </details>
                 <p class="vm-note fv-why" id="vsWhy" role="status" aria-live="polite"></p>
               </div>
+              <details class="migrate-card" id="rpMethodCard"><summary id="rpMethodSummary">Settings this copy method uses</summary><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Setting</th><th>Used</th><th>Why</th></tr></thead><tbody id="rpMethodRows"></tbody></table></div><p class="vm-note">An agent older than this console may not keep newer settings. Save names any setting it did not keep.</p></details>
               <div class="rp-subhead">Schedule and network</div>
               <div class="rp-two">
                 <label class="vm-field">Replicate<select id="rpInterval"><option value="0">Continuously (a new round a minute after each ends)</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option><option value="240">Every 4 hours</option><option value="1440">Once a day</option></select></label>
@@ -8801,6 +8802,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <label class="vm-check"><input id="rpCutShutdown" type="checkbox" checked><span>Shut down the source server after the final copy succeeds</span></label>
               <label class="vm-check hidden" id="rpCutSelfBox"><input id="rpCutSelf" type="checkbox"><span>I will shut down the source server before the target takes over</span></label>
               <label class="vm-check"><input id="rpCutRestart" type="checkbox"><span>Restart the target server when the copy is ready</span></label>
+              <details class="rp-rehearse"><summary>Rehearsal options</summary><label class="vm-check"><input id="rpCutRehearse" type="checkbox"><span>Fail the final drive copy on purpose (rehearsal): the services stop, nothing is copied, then the app starts them again and pauses the job. Nothing is shut down or switched.</span></label></details>
             </div>
             <div class="ce-box hidden" id="rpCutEstBox" aria-live="polite"></div>
             <label class="vm-field">At (this computer's time), only to schedule<input id="rpCutoverAt" type="datetime-local"></label>
@@ -22978,6 +22980,30 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function rpEditorTargetId(){return byId('rpTargetRemote')&&byId('rpTargetRemote').checked&&byId('rpRemoteTargetSelect')?byId('rpRemoteTargetSelect').value:'';}
   function rpEditorTargetObj(){var id=rpEditorTargetId();return id?rpTargetById(id):null;}
   function rpRemoteVolSyncActive(){var t=rpEditorTargetObj();if(!t){return false;}var info=t.live&&t.live.info;return !!(info?!info.isHyperV:(vs&&vs.remote&&vs.remote[t.id]&&vs.remote[t.id].plan));}
+  // rpMethodOptions lists which job settings the copy method uses (migration
+  // priority 5, AGENTS rule 269). o.linux: a Linux source agent; o.filesAvailable:
+  // the target can take drives as files; o.files: at least one drive goes as files.
+  function rpMethodOptions(o){
+    var lin=!!o.linux,avail=!lin&&!!o.filesAvailable,files=avail&&!!o.files,rows=[];
+    function add(name,used,why){rows.push({name:name,used:!!used,why:why||''});}
+    add('Schedule, recovery point alert and other targets',true,'');
+    add('Compression and bandwidth limits',true,'');
+    add('Copy a drive\'s files instead of its disk',avail,lin?'The Linux agent copies whole disks.':avail?'':'Only to a folder on this computer or a receiver that syncs volumes.');
+    add('Copy volumes as they are when no snapshot is available',!files,files?'Drives copied as files are not read from disk snapshots.':lin?'Needed for a mounted volume that is not on LVM, other than /boot and /boot/efi.':'Used only when Volume Shadow Copy is unavailable.');
+    add('Free space to keep on the server\'s volumes',!lin&&!files,lin?'A Linux snapshot takes its space from the volume group, and LVM refuses a snapshot the group cannot hold.':files?'Drives copied as files take no shadow copies in the job\'s rounds.':'');
+    add('Read every used block at cutover',!files,files?'Drives copied as files send no disk blocks.':'');
+    add('Services to stop at cutover',true,lin?'systemd units.':'Windows services.');
+    add('Shut down the source after the final copy',true,'');
+    return {method:lin?'Linux disk copy':files?'Windows copy with drives as files':'Windows disk copy',rows:rows};
+  }
+  function rpRenderMethodOptions(){
+    var body=byId('rpMethodRows');if(!body){return;}
+    var r=rpMethodOptions({linux:rpEditorLinux,filesAvailable:rpSupportsFilesMode(),files:rpSupportsFilesMode()&&rpFilesWanted()}),off=0;
+    body.textContent='';
+    r.rows.forEach(function(x){var tr=document.createElement('tr');[x.name,x.used?'Yes':'Not used',x.why].forEach(function(t){var td=document.createElement('td');td.textContent=t;tr.appendChild(td);});if(!x.used){off++;}body.appendChild(tr);});
+    byId('rpMethodSummary').textContent='Settings this copy method uses: '+r.method+(off?' ('+off+' not used)':'');
+  }
+  var rpEditorLinux=false;
   function rpSupportsFilesMode(){return byId('rpTargetLocal').checked||rpRemoteVolSyncActive();}
   function rpActiveTargetName(){var t=rpEditorTargetObj();return (t&&(t.name||t.address))||'this computer';}
   function rpSyncRemoteTargetSelect(){
@@ -23042,6 +23068,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var choices=Object.create(null);choices[agentId]=vmArr(spec.stopServices).join(', ');
     svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
+    rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
     byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;
     byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
@@ -25079,7 +25106,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   cfmBox(byId('ttTyped'),{what:function(n){return 'I understand the receiver VM is cloned as '+(n||'the test VM');}});
   ['ttPlatform','ttServer','ttUser','ttPassword','ttNode','ttSource','ttName','ttTyped'].forEach(function(id){byId(id).addEventListener(id==='ttPlatform'?'change':'input',syncTt);});
   byId('ttTests').addEventListener('input',syncTt);
-  function syncRpButtons(){
+  function syncRpButtons(){if(rpEditing&&typeof rpRenderMethodOptions==='function'){rpRenderMethodOptions();}
     var s=rpState||{},admin=!!s.isAdministrator;
     byId('rpPush').disabled=rpBusy||!!s.pushing||!trimText(byId('rpHosts').value);
     ['rpHosts','rpUser','rpPassword','rpPort','rpPlatform','rpSshPort'].forEach(function(id){byId(id).disabled=!!s.pushing;});
@@ -25999,7 +26026,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   });
   byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);});
   byId('rpJobSave').addEventListener('click',saveRpJob);
-  byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
+  byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});
+  byId('rpEditor')&&byId('rpEditor').addEventListener('change',rpRenderMethodOptions);byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',rpEditorDone);byId('rpEditorClose').addEventListener('click',rpEditorDone);
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
@@ -26812,7 +26840,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   byId('rpCutShutdown').addEventListener('change',function(){rpCutLiveSync();if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
   byId('rpCutRestart').addEventListener('change',function(){if(byId('rpCutForm').open&&typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}});
-  function rpCutOpenForm(){syncRpButtons();if(byId('rpCutOpen').disabled){return;}cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpCutStatus','',false);
+  function rpCutOpenForm(){byId('rpCutRehearse').checked=false;syncRpButtons();if(byId('rpCutOpen').disabled){return;}cfmClear(byId('rpCutoverTyped'));vmSetStatus('rpCutStatus','',false);
     var pl=rpLivePlan();if(pl){
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover;
       byId('rpCutShutdown').checked=typeof saved==='boolean'?saved:pl.shutdown!==false;byId('rpCutRestart').checked=!!pl.restart;byId('rpCutSelf').checked=false;}rpCutLiveSync();
@@ -27760,8 +27788,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('rpCutover').addEventListener('click',function(){var n=rpJobName(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),tgt=rpDetail&&j?rpTargetForJob(rpDetail.agent,j):null,tid=tgt?tgt.id:'',pl=rpLivePlan();
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked,hosts=svcLiveNames(pl,tgt);
       if(!down&&!byId('rpCutSelf').checked){vmSetStatus('rpCutStatus','Confirm you will shut '+hosts.source+' down yourself or select automatic shutdown before '+hosts.target+' takes over. Two servers must never use the same IP address.',true);return;}
-      var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
-      cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
+      var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()},rh=byId('rpCutRehearse').checked;if(rh){extra.rehearseFailFinal=true;}
+      cfmAsk({title:(rh?'Rehearse a failed cutover of ':'Cut over ')+n,text:[rh?'The selected services on '+hosts.source+' stop, then the final drive copy fails on purpose. The app starts the services again, pauses the job and shows each service\'s state. Nothing is shut down or switched.':'The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
     cfmAsk({title:'Cut over '+n,text:[svcCutSummary()],button:'Cut over now'},function(){rpJobAction('cutover',cutExtra);});});
   byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});

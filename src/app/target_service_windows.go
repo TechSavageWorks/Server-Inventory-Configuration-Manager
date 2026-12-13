@@ -446,7 +446,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "No live drive copy plan on this target is linked to that job."})
 				return
 			}
-			if err := app.startLiveCutover(client, agentID, jobID, plan); err != nil {
+			if err := app.startLiveCutover(client, agentID, jobID, plan, liveReq.Rehearse); err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}

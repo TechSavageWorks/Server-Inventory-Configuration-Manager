@@ -37,6 +37,8 @@ type lcWindowsOps struct {
 	agent  string
 	job    string
 	plan   *vsPlan
+	// rehearseFail fails the final drive copy once, on purpose (rule 268).
+	rehearseFail bool
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
@@ -227,6 +229,12 @@ func (o *lcWindowsOps) DrivesDone() bool {
 // file copy/verification must not strand the services stopped by this run.
 // Never request automatic rollback once shutdown or target preparation starts.
 func (o *lcWindowsOps) FinalPass() error {
+	if o.rehearseFail && !o.sourceCutover.IsZero() {
+		// Rehearsal (rule 268): nothing is copied; the services the cutover
+		// stopped are started again exactly as after a real failure.
+		o.rehearseFail = false
+		return o.recoverFinalPass(errors.New(lcRehearsalFailure))
+	}
 	if err := o.copyFinalDrives(); err != nil {
 		return o.recoverFinalPass(err)
 	}
@@ -570,9 +578,12 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 
 // startLiveCutover runs the whole cutover in the background. It is a
 // critical operation: closing and update install wait for it.
-func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan) error {
+func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse bool) error {
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
+	}
+	if rehearse && vsDriveNames(plan) == "" {
+		return errors.New("a rehearsal of a failed final copy needs a drive besides the system drive in the job; this job has none")
 	}
 	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
 		copied := *plan
@@ -588,7 +599,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.livecut.mu.Unlock()
 		return errors.New("an update is being installed; try again after it finishes")
 	}
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, rehearseFail: rehearse}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)

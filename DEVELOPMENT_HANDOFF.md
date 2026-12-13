@@ -1,6 +1,14 @@
+## Last rehearsal gaps | ships in 3.5.86
+
+Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
+
+## Settings each copy method uses | ships in 3.5.86
+
+Migration priority 5 is complete (AGENTS rule 269). The job editor's **Settings this copy method uses** card shows, for a Windows disk copy, a Windows copy with drives as files and a Linux disk copy, which settings apply and why the others do not. Checked by `node scripts/test_replication_details.cjs`. Still needs a real-host check: saving a new job on an agent older than the console.
+
 ## Lighter tracked rounds | ships in 3.5.85
 
-3.5.84 published 2026-12-12 23:44 UTC; this follows it. Continuous replication (#909) is folded into Replicate servers rounds rather than a separate job type (coordinator for James, 2026-12-12). First piece (AGENTS rule 267): tracked rounds read only the changed parts of `$MFT`, `$Bitmap` and `$UsnJrnl:$J` (`repl_trackdiff.go`, `repl_trackdiff_windows.go`). Linux unit tests `TestTrackDiff*`; native `TestReplicationChangeTrackingMissesNothing` checks a full re-read finds nothing the lighter round missed. Next pieces from draft PRs #911/#920: a copy that moves only between complete rounds on the receiver, resume of an interrupted round without re-reading, and a shorter round interval with live round progress in the job row.
+3.5.84 published 2026-12-12 23:44 UTC; this follows it. Continuous replication (#909) is folded into Replicate servers rounds rather than a separate job type (coordinator for James, 2026-12-12). First piece (AGENTS rule 268): tracked rounds read only the changed parts of `$MFT`, `$Bitmap` and `$UsnJrnl:$J` (`repl_trackdiff.go`, `repl_trackdiff_windows.go`). Linux unit tests `TestTrackDiff*`; native `TestReplicationChangeTrackingMissesNothing` checks a full re-read finds nothing the lighter round missed. Next pieces from draft PRs #911/#920: a copy that moves only between complete rounds on the receiver, resume of an interrupted round without re-reading, and a shorter round interval with live round progress in the job row.
 
 ## Shared cutover readiness and migration roadmap 2 to 8 | ships in 3.5.85
 

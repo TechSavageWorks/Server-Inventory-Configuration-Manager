@@ -596,6 +596,10 @@ Update the console, source agent and Windows target service before using automat
 
 **Roll back a live move.** When the moved server does not work, choose **Roll back the move** in the job's details, or in **Roll back** under *Moves into a running computer*. Run it from any computer with the app, such as the admin PC. Step 1, **Switch the moved server back**, restarts the moved server into the computer's own Windows; its copy is kept. Step 2, **Turn the old server on**, starts its VM when a host or platform in Discovery has a VM of that name, or asks its iDRAC or iLO when you type one (the account is used once and not kept), or sends Wake-on-LAN to the network adapters the app saw before the cutover. If none applies, turn it on yourself. The dialog checks every 15 seconds and shows when the old server answers. Step 3, **Start the old server's services**, starts the services the cutover stopped and pauses the job, and the dialog shows each one's state. Resume the job when you want to try the move again; its next round compares the copies first. A moved server that was swapped in as files, not started from a copy of its disk, is rolled back by hand: the dialog says so.
 
+**Rehearse a failed final copy.** In the live cutover dialog, open *Rehearsal options* and tick **Fail the final drive copy on purpose**. The services stop, nothing is copied, then the app starts them again, pauses the job and shows each service's state, just as after a real failure. Nothing is shut down or switched. The job needs a drive besides the system drive.
+
+**SQL Server and domain checks.** After a live cutover the checks also sign in to each SQL Server instance the cutover stopped, with your Windows sign-in, and count the databases that are not online, and they confirm the moved server's trust with its domain. Backups and identity lists live moves too, matched by the server's name.
+
 **Source services in the job.** The job's **Cutover readiness** card lists each service the cutover stops, with its state on the source. After a cancelled or failed cutover, check there that each one shows Running.
 
 **If the copy stops**
