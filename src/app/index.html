@@ -6612,42 +6612,180 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 #rpReview{margin-top:var(--s3);padding-top:var(--s2);border-top:1px solid #ccd6e3;min-width:0}
 #rpReviewRows{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:var(--s2);border:1px solid #ccd6e3}
 #rpReviewStatus{overflow-wrap:anywhere;margin-top:var(--s2)}
-#growDialog{width:max(600px,calc(640 * var(--fz)));max-width:min(840px,calc(100vw - 24px))}
-#growDialog .restore-dialog-body{line-height:1.48;overflow-wrap:anywhere;max-height:calc(100vh - 130px)}
+#growDialog{width:max(808px,calc(865 * var(--fz)));max-width:calc(100vw - 20px);max-height:calc(100vh - 20px);overflow:hidden;font-size:max(13px,calc(14 * var(--fz)));line-height:1.42;--g-pad:clamp(12px,1.6vw,22px);--g-gap:clamp(10px,1.5vh,15px);--g-text:max(12px,calc(13 * var(--fz)));--g-green:#087561;--g-faint:#f4f8fd}
+#growDialog[open]{display:flex;flex-direction:column}
+#growDialog::backdrop{background:rgba(14,29,53,.46)}
+#growDialog .shortcuts-head{padding:var(--g-gap) var(--g-pad);gap:11px;flex:none}
+#growTitle{font-size:max(17px,calc(19 * var(--fz)));letter-spacing:-.025em;line-height:1.2;flex:1 1 auto}
+.grow-mark{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.grow-mark svg,#growDialog .grow-icon{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;width:22px;height:22px}
+#growDialog .grow-icon{width:16px;height:16px;flex:none}
+#growFlow{list-style:none;counter-reset:grow-step;display:flex;align-items:center;gap:9px;font-size:var(--g-text);padding:0;margin:0 12px;color:var(--muted)}
+#growFlow li{display:flex;align-items:center;gap:6px;counter-increment:grow-step}
+#growFlow li::before{content:counter(grow-step);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--g-faint);box-shadow:inset 0 0 0 1px var(--border);font-size:12px;font-weight:650}
+#growFlow li:not(:last-child)::after{content:"";height:1px;width:16px;margin-left:3px;background:var(--border)}
+#growFlow li[aria-current]{font-weight:650;color:#1854ba}
+#growFlow li[aria-current]::before{color:#fff;background:#2563eb;box-shadow:none}
+#growFlow li.complete::before{content:"✓";color:var(--g-green);background:#dff7ee;box-shadow:none}
+#growBody{font:inherit;color:inherit;overflow-wrap:anywhere;padding:var(--g-gap) var(--g-pad);overflow:auto;min-height:0;max-height:none;overscroll-behavior:contain;scroll-padding:12px}
 #growDialog fieldset{border:0;padding:0;margin:0;min-width:0}
-#growDialog .grow-row,#growDialog .grow-actions{display:flex;gap:var(--s3,10px);align-items:flex-end;flex-wrap:wrap;margin:var(--s3,10px) 0}
-#growDialog .grow-row>.vm-field{flex:1 1 148px;min-width:0;margin:0}
+#growDialog .vm-note,#growDialog .migrate-inline-status{font-size:var(--g-text);white-space:normal}
+#growDialog #growContext{margin:0 0 10px;color:#465d7a}
+#growDialog .grow-row,#growDialog .grow-actions{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+#growDialog .vm-field{flex:1 1 150px;min-width:0;margin:0;gap:5px;font-weight:600;font-size:var(--g-text)}
 #growDialog .grow-row>.grow-compact{flex:0 1 100px}
-#growDialog .vm-field input,#growDialog .vm-field select{width:100%;min-width:0;max-width:none;box-sizing:border-box;border-radius:7px;border:1px solid #c5d2e3;background:#fff;color:#162942;min-height:max(30px,calc(33 * var(--fz)));padding:3px 8px;font:inherit}
-#growDialog .vm-field input:focus-visible,#growDialog .vm-field select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-#growDialog .vm-field{gap:5px;font-weight:600}
-#growDialog .vm-field select:disabled{opacity:1;background:#f0f4fa;color:#435373}
-#growDialog .grow-row{align-items:flex-end}
-#growDialog .grow-row .link-button{padding-inline:0}
-#growDialog .grow-actions{justify-content:flex-end;align-items:center;border-top:1px solid var(--border);padding-top:var(--s3,10px);margin-bottom:0}
-#growDialog .grow-layout,#growSignIn{background:var(--accent-soft);border:1px solid var(--border);border-radius:8px;padding:var(--s3,10px) var(--s4,14px);margin:var(--s3,10px) 0}
-#growDialog .grow-layout>strong{font-size:max(12px,calc(15 * var(--fz)))}
-#growDialog .grow-layout>.vm-note{margin:3px 0 0}
-#growDialog .grow-partitions{display:flex;gap:4px;flex-wrap:wrap;margin-top:9px}
-#growDialog .grow-partitions span{padding:4px 7px;border:1px solid var(--border);border-radius:5px;background:var(--panel)}
-#growDialog .grow-partitions .grow-selected{border-color:var(--accent);font-weight:600}
-#growDialog .grow-partitions .grow-space{border-style:dashed}
-#growDialog #growLast{margin-right:auto}
-#growDialog #growSteps{padding-left:1.6em}
-#growDialog #growSteps li{margin:8px 0}
+#growDialog .vm-field input,#growDialog .vm-field select{width:100%;min-width:0;max-width:none;box-sizing:border-box;border-radius:7px;border:1px solid #bfcee1;background:#fff;color:#152640;height:max(35px,calc(37 * var(--fz)));padding:3px 9px;font:inherit;font-size:max(13px,calc(14 * var(--fz)));font-weight:450}
+#growDialog :is(input,select,button,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#growDialog .vm-field select:disabled{opacity:1;background:#f0f4fa;color:#354866}
+#growDialog :is(.primary-button,.secondary-button,.link-button){display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:normal;width:auto;min-width:0;height:auto;padding-block:6px;min-height:max(35px,calc(37 * var(--fz)));margin:0;transition:color .14s,background-color .14s,border-color .14s,box-shadow .14s}
+#growDialog .link-button{padding-inline:0;font-size:var(--g-text)}
+#growDialog :is(.secondary-button,#growPresets button):enabled:hover{background:#eaf3ff;color:#11499d;border-color:#8db5ef}
+#growDialog button:disabled{cursor:default}
+#growDialog .primary-button:disabled,#growDialog .secondary-button:disabled{opacity:.58;box-shadow:none}
+#growDialog .grow-layout,#growSignIn{border-radius:13px;margin:var(--g-gap) 0;border:1px solid #cbddf5;background:linear-gradient(115deg,#f8fbff 0%,#ebf4ff 70%,#f0fafb 100%);padding:var(--g-gap) clamp(11px,1.6vw,18px);font-variant-numeric:tabular-nums}
+#growDialog .grow-layout:empty{display:none}
+#growDialog #growChange{margin-top:0}
+.grow-top,.grow-stats,.grow-sizes,.grow-usage,.grow-link,.grow-line,.grow-sub{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px}
+.grow-top,.grow-stats,.grow-link{justify-content:space-between}
+.grow-top{font-size:var(--g-text);color:#475e7b}
+.grow-top strong{color:#183050;font-size:max(13px,calc(14 * var(--fz)));font-weight:650;min-width:0;display:flex;gap:7px;align-items:center}
+.grow-top .ui-ico{color:#2464c3;width:17px;height:17px;flex:none}
+.grow-stats{margin:7px 0 11px}
+.grow-sizes{gap:6px 11px}
+.grow-now,.grow-new{display:flex;align-items:baseline;gap:4px;font-size:var(--g-text);color:#455c79;font-weight:550}
+.grow-sizes b{font-size:clamp(20px,2.25vw,27px);font-weight:650;line-height:1.25;letter-spacing:-.025em;color:#1e385b;white-space:nowrap}
+.grow-sizes .grow-new b{color:#1556c0}
+.grow-sizes .ui-ico{color:#738ba9;width:20px;height:20px}
+.grow-delta{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;font-size:var(--g-text);background:#d8f6ec;color:#066551;border-radius:20px;white-space:nowrap;font-weight:700}
+.grow-usage{flex-wrap:nowrap;font-size:var(--g-text);color:#4a5f7a;gap:8px}
+.grow-usage b{display:block;color:#253f63;font-weight:650}
+.grow-ring{width:34px;height:34px;flex:none;transform:rotate(-90deg)}
+.grow-ring circle{stroke:#d4e1f2;stroke-width:4.2;fill:none}
+.grow-ring circle+circle{stroke:#3879dc;stroke-linecap:round}
+.grow-partitions{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;row-gap:5px;column-gap:11px;font-size:var(--g-text);font-weight:600;color:#455c79}
+.grow-strip{position:relative;overflow:hidden;height:18px;border-radius:6px;background:rgba(130,156,196,.14);box-shadow:inset 0 0 0 1px rgba(136,164,204,.12)}
+.grow-segment{position:absolute;inset-block:0;min-width:4px;max-width:100%;transition:width .18s ease-out,left .18s ease-out,opacity .15s;cursor:pointer}
+.grow-segment.selected{box-shadow:inset 0 0 0 2px #173d7e;z-index:3}
+.grow-segment.muted{opacity:.48}
+.grow-data{background:linear-gradient(102deg,#2663cf,#438bfb);z-index:1}
+.grow-extra{background:linear-gradient(105deg,#0c9886,#0eb899);z-index:1}
+.grow-space{background:repeating-linear-gradient(125deg,#eef3fa 0px,#eef3fa 4px,#cbd7e8 4px,#cbd7e8 6px);box-shadow:inset 0 0 0 1px #bccfe6}
+.grow-other{background:#7184a2;z-index:2}
+.grow-recovery{background:#e89d29;z-index:2}
+.grow-segment.grow-recovery,.grow-segment.grow-other{box-shadow:0 0 0 1px var(--panel)}
+.grow-legend{display:flex;gap:3px 10px;flex-wrap:wrap;align-items:center;margin:7px -4px -4px}
+.grow-key{display:inline-flex;min-width:0;gap:6px;align-items:center;border:1px solid transparent;border-radius:6px;background:none;padding:3px 4px;font-size:var(--g-text);color:#344966}
+.grow-key:hover,.grow-key[aria-pressed="true"]{background:var(--panel);border-color:#bbd2ed;color:#194c9c}
+.grow-key i{width:10px;height:10px;flex:none;border-radius:3px;z-index:auto}
+.grow-key b{font-weight:650}
+.grow-fact{padding:8px 0 0;margin-top:9px;border-top:1px solid var(--border);color:#36506f;font-size:var(--g-text);user-select:text}
+.grow-fact:empty{display:none}
+#growSettings{display:grid;grid-template-columns:minmax(168px,1fr) minmax(240px,2fr) auto;align-items:end;gap:10px 17px}
+#growSettings #growSize{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
+#growPresets{display:flex;flex-wrap:wrap;gap:5px}
+#growPresets button{border:1px solid #c7d5e7;border-radius:6px;background:#fff;color:#345073;font-weight:600;font-size:var(--g-text);padding:3px 9px}
+#growPresets button:disabled{opacity:.55}
+#growDialog #growPresets button[aria-pressed="true"],#growDialog #growFree[aria-pressed="true"]{color:#144da5;background:#e9f2ff;border-color:#7ca8f0}
+#growFree[aria-pressed="true"]::before{content:"✓"}
+#growDialog #growFree{min-width:158px}
+#growDialog .grow-layout .grow-key:hover .grow-data,#growDialog .grow-layout .grow-key:hover .grow-extra{box-shadow:0 0 0 2px var(--border)}
+#growRange{display:block;width:100%;height:21px;margin:5px 0 1px;accent-color:var(--accent);cursor:ew-resize}
+#growRange:disabled{cursor:default}
+#growHint,#growScaleNote{font-size:var(--g-text);color:#475d79;margin-top:9px}
+#growHint:empty,#growScaleNote:empty{display:none}
+#growHint .ui-ico,#growScaleNote .ui-ico{width:16px;height:16px;flex:none}
+.grow-sub,.grow-line{flex-wrap:nowrap;align-items:flex-start;gap:7px}
+.grow-sub .ui-ico,.grow-line>.ui-ico{margin-top:1px}
+.grow-ok,.grow-ok b{color:var(--g-green)}
+.grow-warn{color:#884309}
+.grow-host{border-top:1px solid var(--border);margin-top:var(--g-gap);padding-top:var(--g-gap)}
+.grow-link{border-radius:8px;border:1px solid #bce6d9;background:#f1fcf8;padding:9px 11px;align-items:flex-start}
+.grow-link .grow-line{flex:1 1 320px}
+.grow-link strong{color:#0b6e59}
+.grow-link small{display:block;font:inherit;color:#435c6f;margin-top:2px}
+.grow-link .ui-ico{color:#078068}
+.grow-link.blocked{border-color:#f2c4bd;background:#fff6f4}
+.grow-link.blocked .ui-ico,.grow-link.blocked strong,.grow-link.blocked .grow-line{color:#a22b20}
+#growDialog .grow-detail{font-size:var(--g-text);min-width:0;max-width:100%}
+#growDialog .grow-detail[open]{width:100%}
+#growDialog .grow-layout .grow-detail{border-top:1px solid #d0dff3;padding-top:8px;margin-top:10px}
+#growDialog .grow-detail summary{cursor:pointer;color:#164eaa;font-weight:600}
+#growDialog .grow-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:9px 0 1px}
+#growDialog .grow-detail dt{color:var(--muted)}
+#growDialog .grow-detail dd{margin:0;user-select:text;color:#243b5a;font-variant-numeric:tabular-nums}
+#growDialog .grow-detail dd .copy-btn{margin-block:-4px}
+#growDialog .grow-detail dd .copy-btn .ui-ico{width:13px;height:13px}
+#growDialog .grow-footer{flex:none;border-top:1px solid var(--border);padding:11px var(--g-pad);background:#f9fbfe}
+#growDialog .grow-actions{justify-content:flex-end;align-items:center}
+#growDialog .grow-actions .primary-button{min-height:37px;padding-inline:17px}
+#growStamp{margin-right:auto;color:#506580;font-size:var(--g-text);display:flex;gap:6px;align-items:center}
+#growStamp .ui-ico{width:14px;height:14px}
+#growDialog #growStatus{overflow-wrap:anywhere;white-space:pre-line;margin:0 0 8px;max-height:21vh;overflow:auto;user-select:text}
+#growDialog #growStatus.error{background:#fff2f0;color:#9a2c1d;padding:8px 10px;border:1px solid #f5cac4;border-radius:7px}
 #growDialog #growStatus:empty{display:none}
-#growDialog #growStatus{white-space:pre-line;margin:var(--s2,8px) 0}
-#growDialog #growResult details{max-width:100%;margin:var(--s3,10px) 0}
-#growDialog #growResult summary{cursor:pointer;font-weight:600}
-#growDialog .grow-actions button,#growDialog .grow-row button,#growDialog #growConnect{white-space:normal;height:auto;min-height:max(30px,calc(33 * var(--fz)))}
-#growDialog .grow-progress{margin:0 0 var(--s2,8px);padding-left:1.5em;font-variant-numeric:tabular-nums}
-#growDialog .grow-progress li{margin:6px 0}
-#growDialog .grow-progress>li:last-child{font-weight:600}
-#growDialog .vm-check{white-space:normal;align-items:flex-start}
-#growDialog .vm-check input{flex-shrink:0}
-#growDialog .vm-check input:focus-visible{outline:2px solid var(--accent)}
-#growDialog .vm-note{white-space:normal}
+#growDialog #growResult,#growDialog #growSteps{overflow-wrap:anywhere}
+#growDialog #growSteps,#growDialog .grow-progress{margin:var(--g-gap) 0;padding:0;counter-reset:grow-item;list-style:none}
+#growSteps li,.grow-progress li{position:relative;counter-increment:grow-item;padding:1px 0 12px 33px;min-height:24px;margin:0}
+#growSteps li::before,.grow-progress li::before{content:counter(grow-item);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#1e54aa;background:#e9f2ff;font-weight:650;font-size:var(--g-text);position:absolute;top:0;left:0}
+#growSteps li:not(:last-child)::after,.grow-progress li:not(:last-child)::after{content:"";width:1px;background:#c6d7f3;left:11px;top:22px;bottom:0;position:absolute}
+#growSteps li:last-child,.grow-progress li:last-child{padding-bottom:0}
+#growResult .grow-progress li:last-child{font-weight:600}
+#growWarning,#growBackupRow{display:block;padding:9px 12px;border-radius:8px;color:#77430d;background:#fff7e8;font-size:var(--g-text)}
+#growDialog .vm-check{display:flex;align-items:flex-start;font-weight:600;white-space:normal}
+#growDialog .vm-check input{flex-shrink:0;margin-top:2px}
 #growDialog .hidden{display:none!important}
+#growDialog .grow-result-title{display:flex;align-items:center;gap:10px;min-width:0;font-size:15px;background:var(--g-faint);border-radius:10px;padding:12px 14px}
+.grow-result-title .ui-ico{width:22px;height:22px;flex:none}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes grow-spin{to{transform:rotate(360deg)}}
+ @keyframes grow-arrive{from{opacity:.15;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+ #growDialog.reading #growRead .grow-icon,#growDialog .grow-working .ui-ico{animation:grow-spin 1.05s linear infinite}
+ #growDialog .grow-layout,#growDialog .grow-link,#growDialog #growSignIn{animation:grow-arrive .18s ease-out}
+}
+@media(prefers-reduced-motion:reduce){#growDialog *,#growDialog *::before,#growDialog *::after{transition:none!important;animation:none!important}}
+@media(max-height:760px){
+ #growDialog{--g-gap:9px}
+ #growDialog .grow-footer{padding-block:8px}
+ #growDialog #growContext{margin-bottom:6px}
+ #growDialog .grow-stats{margin:6px 0 8px}
+ #growDialog .grow-strip{height:15px}
+}
+@media(max-width:730px){
+ #growFlow{display:none}
+ #growDialog .grow-host{gap:8px}
+ #growDialog .grow-host .vm-field{flex-basis:168px}
+}
+@media(max-width:644px){
+ #growSettings{grid-template-columns:minmax(0,1fr) auto;gap:8px 10px}
+ #growAdjust{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ #growRange{min-width:100px;flex:1 1 120px;margin:0}
+}
+@media(max-width:525px){
+ #growDialog .grow-row{gap:8px}
+ #growDialog .grow-row>.grow-compact{flex-basis:70px}
+ #growDialog .grow-row>.vm-field:first-child{flex-basis:100%}
+ #growDialog .grow-pick>.vm-field:first-child{flex:1 1 118px}
+ #growDialog .grow-pick>.grow-compact{flex:0 1 58px}
+ #growDialog .grow-pick #growRead{margin-left:auto}
+ #growDialog .grow-host>.vm-field:first-child{flex-basis:100%}
+ #growDialog .grow-usage{margin-top:2px}
+ #growDialog .grow-ring{width:24px;height:24px}
+ #growDialog .grow-usage b{display:inline;margin-right:5px}
+ #growDialog .grow-sizes{column-gap:7px}
+ #growDialog .grow-mark{display:none}
+ #growDialog .grow-detail dl{display:block}
+ #growDialog .grow-detail dt{margin-top:6px}
+ #growDialog .grow-footer{padding-block:8px}
+ #growStamp{display:none}
+}
+@media(max-width:365px){
+ #growDialog .grow-pick>.vm-field:first-child{flex-basis:100%}
+ #growDialog .grow-pick>.grow-compact{flex:1 1 80px}
+ #growDialog #growSettings{grid-template-columns:1fr}
+ #growDialog #growFree{justify-self:start}
+ #growDialog .grow-actions{gap:6px}
+ #growDialog .grow-actions .primary-button{padding-inline:9px}
+}
 #vsBody .grow-pair{display:block;margin-top:3px}
 </style>
 </head>
@@ -9281,22 +9419,38 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   <div class="restore-dialog-actions"><button class="secondary-button" id="spClose" type="button">Close</button><button class="secondary-button" id="spFolder" type="button" disabled>Open folder</button><button class="primary-button" id="spStart" type="button">Write bundle</button></div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog" id="growDialog" aria-labelledby="growTitle">
-  <div class="shortcuts-head"><h2 id="growTitle">Extend Windows drive</h2><button class="secondary-button" id="growClose" type="button">Close</button></div>
+  <div class="shortcuts-head">
+    <span class="grow-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h7M5 4l-3 10v5a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-5l-1-3M2 14h20M6 17h.5M10 17h.5M17 10V2m-3.5 3.5L17 2l3.5 3.5"/></svg></span>
+    <h2 id="growTitle">Extend Windows drive</h2>
+    <ol id="growFlow" aria-label="Drive extension steps"><li aria-current="step">Size</li><li>Review</li><li>Result</li></ol>
+    <button class="secondary-button" id="growClose" type="button">Close</button>
+  </div>
   <div class="restore-dialog-body" id="growBody">
     <p class="vm-note" id="growContext"></p>
     <fieldset id="growEditor">
-      <div class="grow-row">
+      <div class="grow-row grow-pick">
         <label class="vm-field">Windows target<select id="growTarget"></select></label>
         <label class="vm-field grow-compact">Drive<select id="growLetter"></select></label>
-        <button class="secondary-button" id="growRead" type="button">Rescan</button>
+        <button class="secondary-button" id="growRead" type="button"><svg class="grow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v6h-6M3 21v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 3M20 15a8.5 8.5 0 0 1-14 3l-3-3"/></svg>Rescan</button>
       </div>
       <div id="growLayout" class="grow-layout hidden"></div>
-      <div class="grow-row">
-        <label class="vm-field">Final size in Windows (GiB)<input type="number" inputmode="decimal" min="0" step="any" id="growSize" placeholder="Enter final size"></label>
-        <button class="secondary-button" id="growFree" type="button">Use available space</button>
+      <div id="growSettings">
+        <label class="vm-field" for="growSize">Final size in Windows (GiB)
+          <input type="number" inputmode="decimal" min="0" step="any" id="growSize" placeholder="Enter a size" aria-describedby="growHint">
+        </label>
+        <div id="growAdjust">
+          <div id="growPresets" role="group" aria-label="Increase from the current size">
+            <button type="button" data-grow-add="10">+10 GiB</button>
+            <button type="button" data-grow-add="50">+50 GiB</button>
+            <button type="button" data-grow-add="100">+100 GiB</button>
+            <button type="button" id="growSuggested" class="hidden"></button>
+          </div>
+          <input type="range" id="growRange" aria-label="Adjust final size" aria-describedby="growHint" min="0" max="1" step="1" disabled>
+        </div>
+        <button class="secondary-button" id="growFree" type="button" aria-pressed="false">Use available space</button>
       </div>
-      <p class="vm-note" id="growHint"></p>
-      <div class="grow-row">
+      <div id="growHint" aria-live="polite"></div>
+      <div class="grow-row grow-host">
         <label class="vm-field">Virtual disk<select id="growServer"></select></label>
         <button class="secondary-button hidden" id="growMatch" type="button">Read Scale</button>
         <button class="secondary-button" id="growAdd" type="button" aria-expanded="false" aria-controls="growSignIn">Connect to Scale…</button>
@@ -9312,7 +9466,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         <div class="restore-alert hidden" id="growCert" role="alert"></div>
         <button class="secondary-button" id="growConnect" type="button">Connect</button>
       </div>
-      <p class="vm-note" id="growScaleNote">Use space already visible to Windows, or connect to Scale to grow the virtual disk as needed.</p>
+      <div id="growScaleNote" aria-live="polite"></div>
     </fieldset>
     <div id="growReviewPane" class="hidden">
       <div class="grow-layout" id="growChange"></div>
@@ -9321,11 +9475,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       <label class="vm-check hidden" id="growBackupRow"><input type="checkbox" id="growBackup"> I have a current, restorable backup of this Windows target.</label>
     </div>
     <div id="growResult" class="hidden"></div>
+  </div>
+  <div class="grow-footer">
     <div id="growStatus" class="migrate-inline-status" role="status" aria-live="polite"></div>
     <div class="grow-actions">
+      <span id="growStamp"></span>
       <button type="button" class="secondary-button hidden" id="growLast">Last result</button>
       <button type="button" class="secondary-button hidden" id="growBack">Back</button>
-      <button type="button" class="primary-button" id="growReview">Review changes</button>
+      <button type="button" class="primary-button" id="growReview">Review changes<svg class="grow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <button type="button" class="primary-button hidden" id="growApply">Extend drive</button>
       <button type="button" class="secondary-button hidden" id="growRetry">Check status</button>
       <button type="button" class="primary-button hidden" id="growDone">Done</button>
@@ -28147,40 +28304,78 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function spPoll(){request('GET','/api/support/bundle',null,function(err,data){if(err){vmSetStatus('spStatus',err,true);return;}spDraw(data);});}
 
   // One drive wizard for Tools, Discovery, and a live file copy's Windows target.
-  // All amounts sent to the target are bytes. Only a server-issued review may be applied.
-  var driveWizard=null,driveGiB=1073741824;
+  // Store exact bytes separately from the three-decimal display. In particular
+  // the top of the slider must not accidentally request another MiB on Scale.
+  var driveWizard=null,driveGiB=1073741824,driveMiB=1048576;
+  var growAmount=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
   function growShow(id,on){byId(id).classList.toggle('hidden',!on);}
   function growOption(id,value,name){var o=el('option','',name);o.value=value;byId(id).appendChild(o);}
-  var growAmount=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
   function growGiB(n){return growAmount.format(Number(n)/driveGiB)+' GiB';}
   function growGB(n){return growAmount.format(Number(n)/1e9)+' GB';}
+  function growDelta(n){
+    n=Math.abs(n);
+    if(n>=driveGiB){return growGiB(n);}
+    if(n>=driveMiB){return growAmount.format(n/driveMiB)+' MiB';}
+    if(n>=1024){return growAmount.format(n/1024)+' KiB';}
+    return n+(n===1?' byte':' bytes');
+  }
+  function growLine(box,icon,label,cls){
+    var row=el('div',cls||'grow-sub'),words=el('span','',label);
+    row.appendChild(uiIcon(icon));row.appendChild(words);box.appendChild(row);return words;
+  }
+  function growDetails(box,label,rows){
+    var d=el('details','grow-detail'),dl=el('dl','');
+    d.appendChild(el('summary','',label));
+    rows.forEach(function(row){
+      if(!row[1]){return;}
+      var v=el('dd','',row[1]);
+      if(row[2]){v.appendChild(copyButton(row[2],row[0]));}
+      dl.appendChild(el('dt','',row[0]));dl.appendChild(v);
+    });
+    d.appendChild(dl);box.appendChild(d);
+  }
   function growStatus(text,err){
+    var w=driveWizard;
+    if(!text&&w&&w.step==='edit'&&w.facts){text=w.facts.block||w.stale||'';err=!!text;}
     var node=byId('growStatus');node.textContent=text||'';node.className='migrate-inline-status'+(err?' error':'');
-    if(err){node.scrollIntoView({block:'nearest'});}
+    node.scrollTop=0;
+  }
+  function growStamp(text){
+    var s=byId('growStamp');s.textContent='';
+    if(text){s.appendChild(uiIcon('clock'));s.appendChild(el('span','',text+' · '+fmtClock(new Date(),{seconds:true})));}
   }
   function growBusy(w,b){
     w.busy=b;
+    var blocked=!w.facts||!!w.facts.block||w.stale;
     byId('growEditor').disabled=b;
-    byId('growMatch').disabled=b||!w.facts||!!w.facts.block||w.signing;
+    byId('growBody').setAttribute('aria-busy',String(b));
+    byId('growMatch').disabled=b||blocked||w.signing;
     ['growBack','growBackup','growLast','growRetry'].forEach(function(id){byId(id).disabled=b;});
-    byId('growReview').disabled=b||!w.facts||!!w.facts.block||w.signing||(!w.free&&!(Number(byId('growSize').value)>0))||!!(w.opt.vmId&&!byId('growServer').value);
+    byId('growReview').disabled=b||blocked||w.signing||!!w.matchError||!(w.requested>w.facts.bytes)||!!(w.opt.vmId&&!byId('growServer').value);
     byId('growApply').disabled=b||!w.plan||!!(w.plan.recoveryBytes&&!byId('growBackup').checked);
   }
   function growPage(w,step){
-    w.step=step;var edit=step==='edit',review=step==='review',end=step==='result';
+    w.step=step;var edit=step==='edit',review=step==='review',end=step==='result',index=edit?0:review?1:2;
+    Array.prototype.forEach.call(byId('growFlow').children,function(item,i){
+      item.classList.toggle('complete',i<index);
+      if(i===index){item.setAttribute('aria-current','step');}else{item.removeAttribute('aria-current');}
+    });
     growShow('growEditor',edit);growShow('growReviewPane',review);growShow('growResult',!review&&!edit);
     growShow('growReview',edit);growShow('growApply',review);growShow('growBack',review||end);
     growShow('growLast',edit&&w.last&&w.last.id);growShow('growDone',end);growShow('growRetry',false);
     byId('growBack').textContent=end?'Read drives again':'Back';
     byId('growClose').textContent=step==='running'?'Hide':'Close';
     byId('growTitle').textContent=review?'Review drive extension':end?'Drive results':'Extend Windows drive';
+    growShow('growStamp',edit);
     byId('growBody').scrollTop=0;growBusy(w,false);
   }
   function growPost(w,data,msg,cb){
     if(w!==driveWizard||w.busy){return;}
+    byId('growDialog').classList.toggle('reading',data.action==='read'||data.action==='match');
     growBusy(w,true);growStatus(msg);
     request('POST','/api/drive-expansion',data,function(err,d){
       if(w!==driveWizard){return;}
+      byId('growDialog').classList.remove('reading');
       growBusy(w,false);growStatus(err||'',!!err);cb(err,d||{});
     });
   }
@@ -28196,11 +28391,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     growBusy(w,w.busy);
   }
   function growSelected(w){
-    var s=byId('growServer').value;
+    var s=byId('growServer').value,box=byId('growScaleNote');
+    w.scale=null;w.matchError='';box.textContent='';
     growShow('growMatch',!!s);
     growShow('growForget',!!s&&s===w.inline);
-    byId('growScaleNote').textContent=s?'The application matches the VM and virtual disk, then creates and verifies a Scale snapshot before changing the drive.':w.opt.vmId?'Connect to the cluster for the selected VM. The application checks its identity before any changes.':'Use space already visible to Windows, or connect to Scale to grow the virtual disk as needed.';
-    growBusy(w,w.busy);
+    if(s){
+      growLine(box,'connect','Read Scale to match this drive to a VM. The application creates and verifies a snapshot before changing the drive.');
+    }else{
+      growLine(box,'about',w.opt.vmId?'Select this VM’s Scale cluster. Review checks the guest and disk identity.':'Windows can use existing disk space. Connect to Scale for a snapshot or a larger virtual disk.');
+    }
+    if(w.windows){growLimit(w,w.windows);}else{growBusy(w,w.busy);}
   }
   function growServers(w,d,preferred){
     var sel=byId('growServer');sel.textContent='';w.inline=d.inline||'';
@@ -28229,64 +28429,328 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(w.facts&&!w.facts.block){growMatch(w);}
     });
   }
-  function growMatch(w){
+  function growSameRead(f,g){
+    return !!(g&&!g.block&&f.layout===g.layout&&f.computer===g.computer&&f.disk===g.disk&&
+      f.diskBytes===g.diskBytes&&f.part===g.part&&f.letter===g.letter&&f.bytes===g.bytes&&f.sizeMax===g.sizeMax);
+  }
+  function growScaleRows(f,s){
+    return [
+      ['Matched by',s.match],['VM ID',s.vmId,s.vmId],['Disk ID',s.id,s.id],
+      ['Scale',growGB(s.capacity)+' (decimal) · '+growGiB(s.capacity)+' · '+formatCount(s.capacity)+' bytes'],
+      ['Windows',growGiB(f.diskBytes)+' · '+formatCount(f.diskBytes)+' bytes'],
+      ['Difference',formatCount(Math.abs(s.capacity-f.diskBytes))+' bytes'+(s.capacity===f.diskBytes?'':s.capacity>f.diskBytes?' more on Scale':' more in Windows')]
+    ];
+  }
+  function growScaleReadout(w,d){
+    var box=byId('growScaleNote'),f=w.facts,s=d.scale,c=d.comparison;
+    // Use the console planner's decision. Rounded GB and GiB never authorize growth.
+    var valid=c&&(c.state==='exact'||c.state==='aligned')&&c.difference===s.capacity-f.diskBytes;
+    var problem=(c&&c.block)||(!valid?'The disk sizes could not be verified. Check the connection and read Scale again.':'');
+    w.matchError=problem;w.scale=s;box.textContent='';
+    var panel=el('div','grow-link'+(problem?' blocked':'')),words=growLine(panel,problem?'safetyWarn':'verify','','grow-line');
+    words.appendChild(el('strong','',(problem?'Check capacity':'Matched')+' · '+s.vm+' · '+growGB(s.capacity)+' on Scale'));
+    if(problem){
+      var gap=c&&c.difference?' · '+growDelta(c.difference)+' apart':'';
+      words.appendChild(el('small','',growGiB(s.capacity)+' on Scale · '+growGiB(f.diskBytes)+' in Windows'+gap));
+      words.appendChild(el('div','',problem));
+    }else{
+      var info=c.difference===0?'Both sizes match.':
+        (c.difference<0?'Windows':'Scale')+' reports '+growDelta(c.difference)+' more, below the 1 MiB limit.';
+      words.appendChild(el('small','',info+' Scale will take a snapshot before any change.'));
+    }
+    growDetails(panel,'Disk details',growScaleRows(f,s));box.appendChild(panel);
+    if(!problem){growLimit(w,d);}else{growSizeHint(w);}
+    growStamp('Windows & Scale checked');growBusy(w,false);
+    if(problem||panel.getBoundingClientRect().bottom>byId('growBody').getBoundingClientRect().bottom){panel.scrollIntoView({block:'nearest'});}
+  }
+  function growStale(w,text){
+    w.stale=text;w.plan=w.scale=null;byId('growScaleNote').textContent='';
+    growStamp('');growStatus(text,true);growSizeHint(w);
+  }
+  function growMatch(w,next){
     var f=w.facts,server=byId('growServer').value;
-    if(!f||f.block||!server||w.busy){return;}
-    growPost(w,{action:'match',target:byId('growTarget').value,letter:f.letter,vmId:w.opt.vmId||'',server:server},'Reading the Scale VM and its virtual disks…',function(err,d){
-      if(err){return;}
-      if(!d.facts||d.facts.layout!==f.layout||d.facts.computer!==f.computer||d.facts.diskBytes!==f.diskBytes){
-        growStatus('Windows changed during the read. Rescan the drive before continuing.',true);return;
+    if(!f||f.block||w.stale||!server||w.busy||w.signing){return;}
+    w.scale=null;byId('growScaleNote').textContent='';
+    growPost(w,{action:'match',target:byId('growTarget').value,letter:f.letter,vmId:w.opt.vmId||'',server:server},'Checking Windows and matching the Scale disk…',function(err,d){
+      if(err||!d.scale||!d.scale.id||!d.scale.vmId){
+        w.matchError=err||'No unique virtual disk was returned. Check the Scale VM and read it again.';
+        growStatus('');growStamp('');
+        growLine(byId('growScaleNote'),'safetyWarn',w.matchError,'grow-sub grow-warn');
+        growSizeHint(w);byId('growScaleNote').scrollIntoView({block:'nearest'});return;
       }
-      var s=d.scale;
-      byId('growScaleNote').textContent='Scale · '+s.vm+' · '+f.letter+': matched by '+s.match+' · '+growGB(s.capacity)+' (decimal) · Disk '+s.id;
-      var different=s.capacity<f.diskBytes||s.capacity-f.diskBytes>=1048576;
-      growStatus(different?'Scale and Windows report different capacities. Rescan the target before continuing.':'Read complete. Review checks this match again before any change.',different);
+      if(!growSameRead(f,d.facts)){
+        growStale(w,'Windows changed during the read. Rescan the drive to see the new layout.');return;
+      }
+      w.facts=d.facts;w.windows.facts=d.facts;w.draw=growLayout(byId('growLayout'),d.facts);
+      growScaleReadout(w,d);
+      if(next&&!w.matchError){next();}
     });
   }
-  function growLayout(f){
-    var box=byId('growLayout');box.textContent='';growShow('growLayout',true);
-    box.appendChild(el('strong','',f.computer+' · '+f.letter+':'+(f.bytes?'  '+growGiB(f.bytes):'')));
-    if(f.diskBytes){
-      box.appendChild(el('div','vm-note','Disk '+f.disk+' · '+f.style+' · '+growGiB(f.diskBytes)+' · Partitions in order'));
-      var bar=el('div','grow-partitions'),end=0;
-      function gap(to){if(to-end>=2*1048576){bar.appendChild(el('span','grow-space',growGiB(to-end)+' unallocated'));}}
-      vmArr(f.parts).forEach(function(p){
-        gap(p.offset);end=p.offset+p.bytes;
-        var label=p.letter?p.letter+':':p.kind==='recovery'?'Recovery':'Partition '+p.number;
-        bar.appendChild(el('span',p.number===f.part?'grow-selected':'',label+' '+growGiB(p.bytes)));
-      });
-      gap(f.diskBytes);box.appendChild(bar);
+  function growUsage(box,f){
+    if(!f.volumeBytes||f.freeBytes<0||f.freeBytes>f.volumeBytes||!Number.isFinite(f.freeBytes)){return;}
+    var usage=el('div','grow-usage'),label=el('div','');
+    var used=100*(1-f.freeBytes/f.volumeBytes),ns='http://www.w3.org/2000/svg';
+    var ring=document.createElementNS(ns,'svg');
+    ring.setAttribute('class','grow-ring');ring.setAttribute('viewBox','0 0 36 36');ring.setAttribute('aria-hidden','true');
+    [100,used].forEach(function(n){
+      var circle=document.createElementNS(ns,'circle');
+      circle.setAttribute('cx',18);circle.setAttribute('cy',18);circle.setAttribute('r',15);
+      circle.setAttribute('pathLength',100);circle.setAttribute('stroke-dasharray',n+' 100');ring.appendChild(circle);
+    });
+    usage.appendChild(ring);label.appendChild(el('b','',growGiB(f.freeBytes)+' free inside '+f.letter+':'));
+    label.appendChild(el('span','',Math.round(used)+'% used · NTFS'));usage.appendChild(label);box.appendChild(usage);
+  }
+  // Draw both rows to the same byte scale. Small partitions retain a marker
+  // and a keyboard-accessible key. The original extents never come from CSS.
+  function growLayout(box,f){
+    box.textContent='';box.classList.remove('hidden');
+    var top=el('div','grow-top'),name=el('strong','');
+    name.appendChild(uiIcon('disk'));name.appendChild(el('span','',f.computer+' · '+f.letter+':'));
+    top.appendChild(name);box.appendChild(top);
+    if(!f.diskBytes||!f.bytes||f.block){return null;}
+    top.appendChild(el('span','', 'Disk '+f.disk+' · '+f.style+' · '+growGiB(f.diskBytes)));
+    var stats=el('div','grow-stats'),sizes=el('div','grow-sizes');
+    function metric(cls,amount){
+      var item=el('span',cls),number=el('b','',growAmount.format(amount/driveGiB));
+      item.appendChild(number);item.appendChild(el('span','','GiB'));sizes.appendChild(item);return number;
     }
+    metric('grow-now',f.bytes);stats.appendChild(sizes);growUsage(stats,f);box.appendChild(stats);
+    var arrow=uiIcon('go');sizes.appendChild(arrow);
+    var final=metric('grow-new',0),delta=el('span','grow-delta');sizes.appendChild(delta);
+    var chart=el('div','grow-partitions'),legend=el('div','grow-legend'),detail=el('div','grow-fact');
+    var parts=vmArr(f.parts),current=[],end=0,selected='',keys=[],drive=null;
+    detail.setAttribute('role','status');legend.setAttribute('role','group');legend.setAttribute('aria-label','Inspect disk regions');
+    box.appendChild(chart);box.appendChild(legend);box.appendChild(detail);
+    function row(label){
+      var caption=el('span','',label),bar=el('div','grow-strip');bar.setAttribute('aria-hidden','true');
+      chart.appendChild(caption);chart.appendChild(bar);return {caption:caption,bar:bar};
+    }
+    var now=row('Now'),after=row('Preview');
+    function inspect(key){
+      selected=selected===key?'':key;detail.textContent='';
+      keys.forEach(function(k){
+        var on=k.id===selected;k.button.setAttribute('aria-pressed',String(on));
+        if(on){detail.textContent=k.detail;}
+      });
+      [now,after].forEach(function(r){
+        Array.prototype.forEach.call(r.bar.children,function(c){
+          c.classList.toggle('selected',selected===c.dataset.key);
+          c.classList.toggle('muted',!!selected&&selected!==c.dataset.key);
+        });
+      });
+    }
+    function key(id,kind,label,size,text){
+      var b=el('button','grow-key'),v=el('span','',size),k={button:b,id:id,amount:v,detail:text};
+      b.type='button';b.dataset.key=id;b.title='Inspect '+label;b.setAttribute('aria-pressed','false');
+      b.appendChild(el('i','grow-'+kind));b.appendChild(el('b','',label));b.appendChild(v);
+      b.addEventListener('click',function(){inspect(id);});legend.appendChild(b);keys.push(k);return k;
+    }
+    function region(id,kind,start,n,label,text){
+      current.push({id:id,kind:kind,start:start,bytes:n,label:label+' · '+growGiB(n)});
+      key(id,kind,label,growGiB(n),text+' · '+formatCount(n)+' bytes · Starts at byte '+formatCount(start)+'.');
+    }
+    function gap(to){
+      // Hide the alignment and metadata gaps. Only the Windows-supported
+      // maximum decides how much of a visible gap can actually be used.
+      if(to-end>=2*driveMiB){
+        var info='Outside the partitions. Windows may reserve a small part for alignment and disk metadata.';
+        if(drive&&drive.offset+drive.bytes===end&&f.sizeMax>f.bytes&&f.sizeMax<=to-drive.offset){
+          var usable=Math.floor(f.sizeMax/driveMiB)*driveMiB-f.bytes;
+          if(usable>0){
+            info='Windows can add '+growDelta(usable)+' directly to '+f.letter+':.';
+            if(to-end>usable){info+=' '+growDelta(to-end-usable)+' is outside the supported extension.';}
+          }
+        }
+        region('g'+end,'space',end,to-end,'Unallocated',info);
+      }
+    }
+    parts.forEach(function(p){
+      gap(p.offset);end=p.offset+p.bytes;
+      var active=p.number===f.part,recovery=p.kind==='recovery',part='Partition '+p.number;
+      var label=p.letter?p.letter+':':recovery?'Recovery':part;
+      if(active){drive=p;}
+      region('p'+p.number,active?'data':recovery?'recovery':'other',p.offset,p.bytes,label,
+        part+(p.letter?' · '+label:'')+(active?' · Selected NTFS drive':recovery?(p.number===f.recovery?' · Registered Windows Recovery':' · Recovery partition'):' · Kept in place'));
+    });
+    gap(f.diskBytes);
+    var extra=key('add','extra','Added to '+f.letter+':','','');
+    function paint(r,list,total){
+      // Reuse the segments while scrubbing so width and position interpolate.
+      list.forEach(function(piece,i){
+        var seg=r.bar.children[i];
+        if(!seg){
+          seg=el('span','grow-segment');
+          seg.addEventListener('click',function(){inspect(this.dataset.key);});r.bar.appendChild(seg);
+        }
+        seg.dataset.key=piece.id;seg.className='grow-segment grow-'+piece.kind;
+        seg.title=piece.label||growGiB(piece.bytes);
+        seg.style.left='min('+(100*piece.start/total)+'%, calc(100% - 4px))';
+        seg.style.width=100*piece.bytes/total+'%';
+      });
+      while(r.bar.children.length>list.length){r.bar.removeChild(r.bar.lastChild);}
+    }
+    return function draw(size,plan){
+      var increase=size>f.bytes&&drive?size-f.bytes:0,show=!!(plan&&increase),total=show?plan.diskBytes:f.diskBytes;
+      [arrow,final.parentNode,delta].forEach(function(x){x.classList.toggle('hidden',!increase);});
+      [after.caption,after.bar,extra.button].forEach(function(x){x.classList.toggle('hidden',!show);});
+      if(increase){
+        final.textContent=growAmount.format(size/driveGiB);
+        delta.textContent='+'+growDelta(increase);
+      }
+      if(!show&&selected==='add'){selected='';}
+      paint(now,current,total);
+      if(show){
+        var start=drive.offset+f.bytes,stop=drive.offset+size,proposed=[];
+        var winre=plan.recoveryBytes||0,at=Math.floor((total-driveMiB-winre)/driveMiB)*driveMiB;
+        // When WinRE moves, all space between the new drive end and
+        // the replacement is one gap, including the old recovery extent.
+        var rest='add';
+        current.forEach(function(v){
+          if(winre&&v.start>=start){
+            if(v.kind==='space'){rest=v.id;}
+            return;
+          }
+          if(v.kind!=='space'||v.start<start){proposed.push(v);return;}
+          var low=Math.max(stop,v.start),high=v.start+v.bytes;
+          if(high-low>=2*driveMiB){proposed.push({id:v.id,kind:'space',start:low,bytes:high-low,label:'Remaining · '+growGiB(high-low)});}
+        });
+        proposed.push({id:'add',kind:'extra',start:start,bytes:increase,label:'Added · '+growDelta(increase)});
+        if(winre){
+          if(at-stop>=2*driveMiB){proposed.push({id:rest,kind:'space',start:stop,bytes:at-stop,label:'Remaining · '+growGiB(at-stop)});}
+          proposed.push({id:'p'+f.recovery,kind:'recovery',start:at,bytes:winre,label:'New Windows Recovery · '+growGiB(winre)});
+        }
+        after.caption.textContent=plan.facts?'After':'Preview';
+        extra.amount.textContent='+'+growAmount.format(increase*100/f.bytes)+'%';
+        extra.detail='Proposed addition to '+f.letter+': · '+formatCount(increase)+' bytes · Final partition size '+formatCount(size)+' bytes.';
+        if(f.volumeBytes&&Number.isFinite(f.freeBytes)&&f.freeBytes>=0&&f.freeBytes<=f.volumeBytes){
+          extra.detail+=' About '+growGiB(f.freeBytes+increase)+' would be free inside '+f.letter+': at current usage, before filesystem overhead.';
+        }
+        paint(after,proposed,total);
+      }else{paint(after,[],total);}
+      var keep=selected;selected='';inspect(keep);
+    };
+  }
+  function growRoundSize(bytes){return Math.ceil(bytes/driveMiB)*driveMiB;}
+  function growDisplay(bytes){return bytes?String(Number((bytes/driveGiB).toFixed(3))):'';}
+  function growSetSize(w,n,free){
+    w.free=!!(free&&w.available);w.exact=w.free?w.available:n;
+    byId('growSize').value=growDisplay(w.exact);
+    growSizeHint(w);
+  }
+  function growLimit(w,d){
+    w.available=d.available||0;w.recoveryBytes=d.recoveryBytes||0;w.issue=d.availabilityIssue||'';w.span=0;
+    if(w.free){growSetSize(w,w.available,true);}else{growSizeHint(w);}
+  }
+  function growControls(w){
+    var f=w.facts,blocked=!f||!!f.block||w.stale;
+    byId('growSize').disabled=blocked;
+    byId('growFree').disabled=blocked||!w.available;
+    byId('growFree').setAttribute('aria-pressed',String(!!w.free));
+    growShow('growSuggested',!!w.suggested&&!blocked);
+    if(w.suggested){byId('growSuggested').textContent='Suggested · '+growGiB(w.suggested);}
+    Array.prototype.forEach.call(byId('growPresets').children,function(b){
+      var n=blocked?0:b.dataset.growAdd?growRoundSize(f.bytes+Number(b.dataset.growAdd)*driveGiB):w.suggested;
+      b.disabled=!n||n>65536*driveGiB;
+      b.setAttribute('aria-pressed',String(!!(n&&n===w.requested&&!w.free)));
+      b.title=!n?'':(b.dataset.growAdd?'Increase the current drive to ':'Migration estimate with headroom · ')+growGiB(n);
+    });
+    var range=byId('growRange');
+    range.disabled=blocked;
+    if(blocked){range.value=0;range.removeAttribute('aria-valuetext');return;}
+    // Use whole GiB steps where possible, with the exact supported size at
+    // the end. For small gaps, let the operator choose individual MiB instead.
+    var first=Math.floor(f.bytes/driveMiB)*driveMiB+driveMiB;
+    if(!w.span){w.span=w.available||Math.min(65536*driveGiB,growRoundSize(f.bytes+100*driveGiB));}
+    w.span=Math.max(w.span,w.requested||0);
+    var unit=w.span-first<2*driveGiB?driveMiB:driveGiB;
+    w.tick=unit;w.start=Math.ceil(first/unit)*unit;
+    var steps=Math.ceil((w.span-w.start)/unit);
+    range.max=String(Math.max(0,steps));range.disabled=steps<=0;
+    range.value=String(w.requested===w.span?steps:Math.max(0,Math.round((w.requested-w.start)/unit)));
+    range.title='Choose a final size up to '+growGiB(w.span)+(w.span===w.available?' on this disk':'')+'. Type a size for finer control.';
+    range.setAttribute('aria-valuetext',w.requested?growGiB(w.requested):'Choose a size');
+  }
+  // This is a visual estimate only. Review gets a new Windows read and the
+  // exact disk and WinRE sizes from planGrowth before Apply can be offered.
+  function growSketch(w,n){
+    var f=w.facts,parts=vmArr(f.parts),i=parts.findIndex(function(p){return p.number===f.part;});
+    if(i<0||!(n>f.bytes)||w.stale||w.matchError){return null;}
+    var end=parts[i].offset+n,next=parts[i+1],total=f.diskBytes,recovery=0;
+    if(n>f.sizeMax){
+      if(next){
+        if(!w.recoveryBytes||next.number!==f.recovery||i+2!==parts.length){return null;}
+        recovery=w.recoveryBytes;
+        end=Math.max(end,next.offset+next.bytes);
+      }else if(end<=Math.floor((total-driveMiB)/driveMiB)*driveMiB){return null;}
+      total=Math.max(total,growRoundSize(end)+recovery+driveMiB);
+    }else if(w.scale&&end>w.scale.capacity){return null;}
+    return {diskBytes:total,recoveryBytes:recovery};
   }
   function growSizeHint(w){
-    var f=w.facts;if(!f){byId('growHint').textContent='';return;}
-    var text=[];
-    if(w.suggested){text.push('Suggested for this migration with headroom · '+growGiB(w.suggested)+'.');}
-    if(w.available){text.push('Windows can reach '+growGiB(w.available)+' on this disk'+(w.available>f.sizeMax?' by moving Windows Recovery.':'.'));}
-    else if(!f.block){text.push(f.recoveryIssue&&f.recoveryIssue.length?f.recoveryIssue:'Enter the final size to check whether the virtual disk needs more space.');}
-    byId('growHint').textContent=text.join(' ');
-    byId('growFree').disabled=!w.available||!!f.block;
-    byId('growFree').setAttribute('aria-pressed',String(!!w.free));
-    growBusy(w,w.busy);
+    var f=w.facts,hint=byId('growHint'),value=Number(byId('growSize').value);
+    hint.textContent='';
+    var n=w.requested=w.free?w.available:w.exact||(value>0&&value<=65536?growRoundSize(value*driveGiB):0);
+    growControls(w);growBusy(w,w.busy);
+    if(!f||f.block){return;}
+    var plan=growSketch(w,n);
+    if(w.draw){w.draw(w.stale||w.matchError?0:n,plan);}
+    if(w.stale||w.matchError){return;}
+    var cap=w.available?' Up to '+growGiB(w.available)+' fits on this disk.':'';
+    if(!n){
+      var prompt=w.issue||f.recoveryIssue||'Choose a larger size to check the disk and Windows Recovery.'+cap;
+      var parts=vmArr(f.parts),last=parts[parts.length-1];
+      if(!w.available&&last&&last.number===f.part&&f.sizeMax===f.bytes){
+        prompt='No adjacent space is available. Enter the desired size and connect to Scale, or enlarge the virtual disk and rescan.';
+      }else if(!w.available&&last&&last.number!==f.part&&!w.recoveryBytes){
+        prompt=f.recoveryIssue||'Another partition blocks the drive. Review checks the layout. Data and boot partitions stay in place.';
+      }
+      growLine(hint,'about',value?'Enter a final size up to 65,536 GiB.':prompt);
+    }else if(n<=f.bytes){
+      growLine(hint,'safetyWarn','Choose more than '+growGiB(f.bytes)+'. Shrinking is unavailable.'+cap,'grow-sub grow-warn');
+    }else if(f.style==='MBR'&&plan&&plan.diskBytes>2048*driveGiB){
+      growLine(hint,'safetyWarn','This size exceeds the 2 TiB MBR disk limit.'+cap,'grow-sub grow-warn');
+    }else if(!plan){
+      growLine(hint,'safetyWarn',f.recoveryIssue||(!w.available&&w.issue)||'The selected size crosses the supported boundary. Review to identify what blocks this extension.'+cap,'grow-sub grow-warn');
+    }else{
+      var need=plan.diskBytes>f.diskBytes,move=plan.recoveryBytes>0;
+      var line=need?(byId('growServer').value?'Scale disk growth required.':'Connect to Scale to add disk space.'):
+        move?'Fits on this disk.':'Fits on this disk. No recovery partition move needed.';
+      if(move){line+=' The application verifies a new Windows Recovery partition before removing the original.';}
+      if(w.available&&n!==w.available){line+=cap;}
+      growLine(hint,need?'connect':move?'setRecovery':'verify',line,'grow-sub '+(need?'grow-warn':'grow-ok'));
+    }
   }
-  function growRead(w,letter){
-    var target=byId('growTarget').value;
-    w.facts=w.plan=null;w.free=false;w.available=0;
-    growShow('growLayout',false);byId('growSize').value='';byId('growFree').disabled=true;growSizeHint(w);growBusy(w,false);
+  function growRead(w,letter,rescan){
+    var target=byId('growTarget').value,old=w.facts;
+    var keep=rescan&&old&&!w.free&&byId('growSize').value?{value:byId('growSize').value,exact:w.exact}:null;
+    var useSpace=rescan&&w.free;
+    w.facts=w.plan=w.windows=w.draw=null;w.stale=w.free=false;
+    w.available=w.exact=w.suggested=w.span=w.requested=0;
+    growStamp('');growShow('growLayout',false);byId('growSize').value='';
+    growSelected(w);growSizeHint(w);
     if(!target){growStatus('Choose the Windows guest for the selected VM.');return;}
     growPost(w,{action:'read',target:target,letter:letter||''},'Rescanning disks and checking the Windows layout…',function(err,d){
-      if(err){return;}
-      var f=w.facts=d.facts;w.available=d.available||0;
+      if(err||!d.facts){if(!err){growStatus('Windows did not return a drive layout.',true);}return;}
+      var f=w.facts=d.facts;w.windows=d;
       var letters=vmArr(f.letters).slice();if(letters.indexOf(f.letter)<0){letters.unshift(f.letter);}
       byId('growLetter').textContent='';
       letters.forEach(function(l){growOption('growLetter',l,l+':');});
-      byId('growLetter').value=f.letter;growLayout(f);growSelected(w);
+      byId('growLetter').value=f.letter;
+      w.draw=growLayout(byId('growLayout'),f);
       var hints=w.opt.hints||{},n=hints[f.letter]||0;
       if(w.opt.add&&w.opt.letter===f.letter){n=f.bytes+w.opt.add;}
       w.suggested=n>f.bytes?Math.ceil(n/driveGiB)*driveGiB:0;
-      w.free=!!(w.available&&!w.suggested);
-      byId('growSize').value=(w.suggested||w.available)?String((w.suggested||w.available)/driveGiB):'';
-      growSizeHint(w);growStatus(f.block||'',!!f.block);
+      if(!f.block&&keep&&old.computer===f.computer&&old.letter===f.letter&&old.disk===f.disk&&old.part===f.part){
+        byId('growSize').value=keep.value;w.exact=keep.exact;
+      }else if(!f.block){
+        w.free=!!(d.available&&(useSpace||!w.suggested));
+        if(!w.free){w.exact=w.suggested;byId('growSize').value=growDisplay(w.exact);}
+      }
+      growLimit(w,d);growStatus(f.block||'',!!f.block);
+      if(!f.block){
+        growStamp('Windows checked');
+        if(byId('growServer').value&&!w.signing){growMatch(w);}
+      }
     });
   }
   function growOptions(w){
@@ -28306,7 +28770,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function growOpen(o){
     o=o||{};
-    var w=driveWizard={opt:o};byId('growContext').textContent=o.context||'Choose this computer or a paired Windows Target Service. The application checks the layout again when you approve.';
+    var w=driveWizard={opt:o};byId('growContext').textContent=o.context||'Choose this computer or a paired Windows Target Service. Review the plan before making changes.';
+    growStamp('');byId('growScaleNote').textContent='';byId('growLayout').textContent='';byId('growChange').textContent='';
     byId('growTarget').textContent='';byId('growLetter').textContent='';byId('growServer').textContent='';
     byId('growSize').value='';byId('growHint').textContent='';byId('growUser').value='';
     byId('growHost').value=o.server||'';byId('growHost').readOnly=!!o.server;
@@ -28314,28 +28779,39 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     growShow('growMatch',false);growSignIn(w,false);growPage(w,'edit');actShow(byId('growDialog'),true);growOptions(w);
   }
   function growReview(){
-    var w=driveWizard,f=w.facts,n=Number(byId('growSize').value);
-    if(!f||f.block||w.busy||w.step!=='edit'){return;}
-    if(!w.free&&(!Number.isFinite(n)||n<=0||n>65536)){growStatus('Enter a valid final size in GiB.',true);return;}
-    var body={action:'review',target:byId('growTarget').value,letter:f.letter,job:w.opt.job||'',vmId:w.opt.vmId||'',server:byId('growServer').value,useFree:w.free,bytes:w.free?0:Math.ceil(n*1024)*1048576};
-    growPost(w,body,body.server?'Matching this Windows drive to a Scale VM and disk…':'Checking Windows and the requested size…',function(err,d){
-      if(err){return;}
-      var p=w.plan=d.plan,s=p.scale,box=byId('growChange'),steps=byId('growSteps');
-      if(p.facts.layout!==f.layout||p.facts.computer!==f.computer||p.facts.diskBytes!==f.diskBytes){
-        w.plan=null;growStatus('The drive changed since it was read. Rescan to review the new layout.',true);return;
+    var w=driveWizard,f=w.facts,server=byId('growServer').value;
+    if(!f||f.block||w.busy||w.step!=='edit'||byId('growReview').disabled){return;}
+    if(server&&!w.scale){growMatch(w,growReview);return;}
+    var body={action:'review',target:byId('growTarget').value,letter:f.letter,job:w.opt.job||'',vmId:w.opt.vmId||'',server:server,useFree:w.free,bytes:w.free?0:w.requested};
+    growPost(w,body,server?'Rechecking the Windows layout and Scale match…':'Checking Windows and the requested size…',function(err,d){
+      if(err){
+        if(server&&d.scale&&d.comparison&&d.comparison.block){
+          if(!growSameRead(f,d.facts)||d.scale.id!==w.scale.id||d.scale.vmId!==w.scale.vmId){
+            growStale(w,'The drive identity changed during review. Rescan Windows and Scale.');return;
+          }
+          growStatus('');growScaleReadout(w,d);
+        }
+        return;
       }
-      w.review=d.id;f=p.facts;box.textContent='';steps.textContent='';
-      box.appendChild(el('strong','',f.computer+' · '+f.letter+':  '+growGiB(f.bytes)+' → '+growGiB(p.bytes)));
-      box.appendChild(el('div','vm-note','Windows disk '+f.disk+' · '+f.style+' · Partition '+f.part+' · '+formatCount(p.bytes)+' bytes after extension'));
+      var p=d.plan,s=p&&p.scale,box=byId('growChange'),steps=byId('growSteps');
+      if(!p||!d.id||!growSameRead(f,p.facts)||p.bytes!==w.requested){
+        growStale(w,'The drive or supported size changed. Rescan to review the new layout.');return;
+      }
+      if((!server&&s)||(server&&(!s||p.server!==server||s.vmId!==w.scale.vmId||s.id!==w.scale.id||s.capacity!==w.scale.capacity))){
+        growStale(w,'The matched Scale VM, disk or capacity changed. Rescan to confirm both disks.');return;
+      }
+      w.review=d.id;w.plan=p;f=p.facts;steps.textContent='';
+      var draw=growLayout(box,f);draw(p.bytes,p);
+      var rows=[['Windows drive',f.computer+' · '+f.letter+': · Disk '+f.disk+' · Partition '+f.part],
+        ['Final partition',formatCount(p.bytes)+' bytes',p.bytes]];
       function step(text){steps.appendChild(el('li','',text));}
       if(s){
-        box.appendChild(el('div','','Scale · '+p.server+' · '+s.vm));
-        box.appendChild(el('div','vm-note','VM '+s.vmId));
-        box.appendChild(el('div','vm-note','Disk '+s.id+' · Matched by '+s.match));
-        step('Create, verify and keep a snapshot of '+s.vm+' on Scale.');
+        rows.push(['Scale',p.server+' · '+s.vm]);rows=rows.concat(growScaleRows(f,s));
+        step('Create, verify and keep a snapshot of '+s.vm+' on Scale ('+p.server+').');
         if(p.diskBytes>f.diskBytes){step('Grow the virtual disk from '+growGB(s.capacity)+' to '+growGB(p.diskBytes)+' (decimal), then rescan Windows.');}
         else{step('Use the existing '+growGB(s.capacity)+' virtual disk. Its capacity stays the same.');}
       }else{step('Use space on the current '+growGiB(f.diskBytes)+' disk. No host changes or Scale snapshot.');}
+      growDetails(box,s?'Scale and Windows disk details':'Windows disk details',rows);
       if(p.recoveryBytes){
         step('Back up Windows Recovery. Create a '+growGiB(p.recoveryBytes)+' recovery partition at the end of the disk. Register it and verify the image before removing the original recovery partition'+(f.recovery?' '+f.recovery:'')+'.');
       }
@@ -28364,7 +28840,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     box.textContent='';
     if(a.after&&a.success){
       var f=a.after;
-      box.appendChild(el('strong','',f.computer+' · '+f.letter+': verified at '+growGiB(f.bytes)+' on disk '+f.disk+'.'));
+      growLine(box,'verify',f.computer+' · '+f.letter+': verified at '+growGiB(f.bytes)+' on disk '+f.disk+'.','grow-result-title grow-ok');
+    }else if(a.running){
+      growLine(box,'refresh','Extending the Windows drive…','grow-result-title grow-working');
+    }else{
+      growLine(box,'safetyWarn','Review the last confirmed step before trying again.','grow-result-title grow-warn');
     }
     vmArr(a.steps).forEach(function(s){list.appendChild(el('li','',s));});box.appendChild(list);
     if(a.backup){box.appendChild(el('p','','Windows backup on the target · '+a.backup));}
@@ -28410,9 +28890,27 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('growDialog').addEventListener('cancel',function(e){e.preventDefault();growClose();});
   byId('growClose').addEventListener('click',growClose);byId('growDone').addEventListener('click',growClose);
   byId('growTarget').addEventListener('change',function(){byId('growLetter').textContent='';growRead(driveWizard,'');});
-  ['growLetter','growRead'].forEach(function(id){byId(id).addEventListener(id==='growRead'?'click':'change',function(){growRead(driveWizard,byId('growLetter').value);});});
-  byId('growSize').addEventListener('input',function(){var w=driveWizard;w.free=false;growSizeHint(w);growStatus('');});
-  byId('growFree').addEventListener('click',function(){var w=driveWizard;if(w.available){byId('growSize').value=String(w.available/driveGiB);w.free=true;growSizeHint(w);growStatus('');}});
+  byId('growLetter').addEventListener('change',function(){growRead(driveWizard,this.value);});
+  byId('growRead').addEventListener('click',function(){growRead(driveWizard,byId('growLetter').value,true);});
+  byId('growSize').addEventListener('input',function(){
+    var w=driveWizard;
+    w.free=!!(w.available&&this.value===growDisplay(w.available)&&Number(this.value)*driveGiB>=w.available);
+    w.exact=0;w.span=0;growSizeHint(w);growStatus('');
+  });
+  byId('growRange').addEventListener('input',function(){
+    var w=driveWizard,n=Math.min(w.span,w.start+Number(this.value)*w.tick);
+    growSetSize(w,n,n===w.available);growStatus('');
+  });
+  byId('growPresets').addEventListener('click',function(e){
+    var w=driveWizard,b=e.target.closest('button');
+    if(!b||b.disabled||!w.facts||w.busy){return;}
+    w.span=0;
+    var n=b.dataset.growAdd?growRoundSize(w.facts.bytes+Number(b.dataset.growAdd)*driveGiB):w.suggested;
+    growSetSize(w,n,n===w.available);growStatus('');
+  });
+  byId('growFree').addEventListener('click',function(){
+    var w=driveWizard;if(w.available){w.span=0;growSetSize(w,w.available,true);growStatus('');}
+  });
   byId('growAdd').addEventListener('click',function(){growSignIn(driveWizard,!driveWizard.signing);growStatus('');});
   byId('growConnect').addEventListener('click',growConnect);
   byId('growMatch').addEventListener('click',function(){growMatch(driveWizard);});
