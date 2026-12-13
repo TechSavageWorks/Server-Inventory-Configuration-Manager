@@ -123,13 +123,16 @@ type vsFailedFile struct {
 
 // vsSnapNow is a running shadow copy of a drive's in-use files.
 type vsSnapNow struct {
-	File      int       `json:"file"`
-	Files     int       `json:"files"`
-	Name      string    `json:"name"`
-	Sent      int64     `json:"sent"`
-	FileDone  int64     `json:"fileDone,omitempty"`
-	FileSize  int64     `json:"fileSize,omitempty"`
-	StartedAt time.Time `json:"startedAt"`
+	// Listing belongs to this pass only. It expires with SnapNow and is
+	// never a verification result, a recovery point or a cutover check.
+	Listing   *vsPassListing `json:"listing,omitempty"`
+	File      int            `json:"file"`
+	Files     int            `json:"files"`
+	Name      string         `json:"name"`
+	Sent      int64          `json:"sent"`
+	FileDone  int64          `json:"fileDone,omitempty"`
+	FileSize  int64          `json:"fileSize,omitempty"`
+	StartedAt time.Time      `json:"startedAt"`
 }
 
 // vsSample notes the destination's used space and how fast it grows. The
@@ -473,6 +476,20 @@ func vsRobocopyArgsFor(source, dest string, final, links bool, threads int, syst
 type vsRobocopySummary struct {
 	Dirs, Files, Bytes [6]int64
 	Found              bool
+}
+
+type vsPassListing struct {
+	Files int64 `json:"files"`
+	Bytes int64 `json:"bytes"`
+}
+
+// A journal pass covers only changes. Only a full walk can tell the
+// operator how many files were listed before the open-file phase.
+func vsLiveListing(summary vsRobocopySummary, incremental bool) *vsPassListing {
+	if incremental || !summary.Found || summary.Files[0] < 0 || summary.Bytes[0] < 0 {
+		return nil
+	}
+	return &vsPassListing{Files: summary.Files[0], Bytes: summary.Bytes[0]}
 }
 
 var vsSummaryRow = regexp.MustCompile(`^\s*[^:\d][^:]*:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$`)

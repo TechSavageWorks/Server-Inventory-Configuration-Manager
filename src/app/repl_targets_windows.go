@@ -164,6 +164,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	var body []byte
 	timeout := 30 * time.Second
+	if subPath == "volsync" && request.Method == http.MethodGet && request.URL.Query().Get("dests") == "1" {
+		timeout = replLayoutTimeout
+	}
 	if request.Method == http.MethodPost {
 		timeout = 10 * time.Minute
 		var rErr error
@@ -258,7 +261,11 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 	}
 	q := request.URL.Query()
 	q.Del("target")
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := context.Background()
+	if request.Method == http.MethodGet {
+		parent = request.Context()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	status, ct, respBody, pErr := client.Proxy(ctx, request.Method, subPath, q.Encode(), body)
 	if pErr != nil {

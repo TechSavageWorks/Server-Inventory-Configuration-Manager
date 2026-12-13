@@ -1068,7 +1068,13 @@ func (a *replAgent) Log(id string) ([]string, error) {
 func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	// The disk list is read before the lock (it reads the disks); a list
 	// that cannot be read leaves the disks as given.
-	listed, listErr := a.platform.ListDisks()
+	// A file-only job has no block mappings to identify. Saving its
+	// schedule must not wait for a second physical inventory.
+	var listed []replDiskInfo
+	var listErr error
+	if !spec.FilesOnly || len(spec.Disks) != 0 {
+		listed, listErr = a.platform.ListDisks()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var existing *replJob

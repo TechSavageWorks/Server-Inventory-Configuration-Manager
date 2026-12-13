@@ -5,6 +5,44 @@ import (
 	"time"
 )
 
+func TestVSCatchUpReconnectedWindowsDrive(t *testing.T) {
+	now := time.Now().UTC()
+	stage := vsPair{System: true, Letter: "C", Dest: vsStagePath("C:", "C"), StageID: "original",
+		State: "waiting", StagePending: true, LastPass: now.Add(-time.Minute), LastOK: now.Add(-time.Minute)}
+	plan := vsPlan{Agent: "a", Job: "j", SystemMethod: "files", Pairs: []vsPair{stage}}
+	for _, every := range []int{0, 15, 1440} {
+		plan.Every = every
+		if vsDue(stage, every, now) {
+			t.Fatal("fixture must not already be due")
+		}
+		if ok, why := vsCatchUpDue(&plan, stage, now); !ok || why == "" {
+			t.Fatalf("waiting for full check every %d minutes", every)
+		}
+	}
+	for i, change := range []func(*vsPlan, *vsPair){
+		func(p *vsPlan, q *vsPair) { p.Paused = true },
+		func(p *vsPlan, q *vsPair) { p.WatchOff, p.Every = true, 0 },
+		func(p *vsPlan, q *vsPair) { p.WatchOff = true },
+		func(p *vsPlan, q *vsPair) { p.JobUnavailable = true },
+		func(p *vsPlan, q *vsPair) { p.SystemMethod = "vhdx" },
+		func(p *vsPlan, q *vsPair) { q.StagePending = false },
+		func(p *vsPlan, q *vsPair) { q.StageID = "" },
+		func(p *vsPlan, q *vsPair) { q.Full = true },
+		func(p *vsPlan, q *vsPair) { q.Dest = "" },
+		func(p *vsPlan, q *vsPair) { q.System = false },
+		func(p *vsPlan, q *vsPair) { q.LastFinal = true },
+		func(p *vsPlan, q *vsPair) { q.State = "failed" },
+		func(p *vsPlan, q *vsPair) { q.State = "running" },
+		func(p *vsPlan, q *vsPair) { q.Rate, q.SampledAt = 4<<20, now },
+	} {
+		pl, q := plan, stage
+		change(&pl, &q)
+		if ok, _ := vsCatchUpDue(&pl, q, now); ok {
+			t.Fatalf("unexpected automatic comparison %d", i)
+		}
+	}
+}
+
 func TestVSCatchUpDue(t *testing.T) {
 	now := time.Now().UTC()
 	last := now.Add(-3 * time.Minute)
