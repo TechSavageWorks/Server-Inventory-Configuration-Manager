@@ -495,9 +495,28 @@ The source is only read, and an existing file is never replaced. **Stop** keeps 
 
 ### Size a target disk
 
-Scale HyperCore counts disk sizes in decimal GB, while Windows, Hyper-V, VMware, Nutanix and Proxmox count in GiB, and Windows' own partitions take about 1.1 GB of a system disk. So a 550 GB disk typed in HyperCore shows as about 511 GB in Windows. **Tools > Disk size calculator…** gives the number to type on each platform for the size Windows should show, what Windows will show for a number already typed, and the size a live move needs from the old drive's used space. The same figures show wherever the application asks for a target disk size.
+Open **Tools → Disk size calculator**, [try the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or download the signed [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). The standalone version works offline. Neither version changes a disk.
 
-The calculator also comes as its own small program, **Disk-Size-Calculator.exe**, signed and attached to every release from this one on. It needs nothing installed and runs on Windows Server 2012 and later.
+For a **600 GiB Windows system drive**, choose **Windows → Platform**, enter **600**, select **System (C:)** and choose **Scale HyperCore**. Use **Copy size** to copy **646** into Scale’s GB field. Windows should show about **600.5 GiB** after the estimated boot and recovery space.
+
+<details>
+<summary>See the Windows to Scale calculation</summary>
+
+![Disk size calculator showing 646 GB on Scale for a 600 GiB Windows system drive](images/disk-size-calculator.png)
+
+</details>
+
+| What you know | Choose | Example |
+| --- | --- | --- |
+| The space you want in Windows | **Windows → Platform** | Use **System (C:)** for a boot disk or **Data** for a data disk. The calculator rounds up to a whole platform unit. |
+| The size already entered on the platform | **Platform → Windows** | A 550 GB Scale system disk leaves about 511.1 GiB for Windows. |
+| How much a running server uses | **Live migration** | With 396 GiB used on the source, 40 GiB for Windows and apps on the target and 16 GiB of memory, allow 514 GiB for C: or 554 GB on Scale. |
+
+**Compare platforms** lists Scale HyperCore, Nutanix AHV, Proxmox VE, Hyper-V and VMware vSphere. Click a disk size to copy the number. **How it works** explains decimal GB, binary GiB, estimated reserved space and migration allowances. Scale counts a GB as 1,000,000,000 bytes. Windows displays each 1,073,741,824-byte GiB as GB.
+
+When you open the calculator from a VM disk, SIMM selects that platform and disk type. If a space check gives only the shortfall, enter the **final** Windows size including the extra space. Your manual entries in Tools stay separate.
+
+[Follow the three examples](https://migrationmanager.techsavage3d.com/tour/#disk-calculator). For an existing volume, use [Extend Windows drive](#extend-a-windows-drive) to read the real partitions and review a change.
 
 ### Copy this computer to a virtual disk (P2V)
 
