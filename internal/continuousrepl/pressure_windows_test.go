@@ -122,6 +122,7 @@ func TestLabNTFSRestart(t *testing.T) {
 		requireOK(t, err)
 		keep(t, s)
 		fillGeneration(t, s, id, "1234")
+		reopenFullGeneration(t, s, id)
 		unchanged := unchangedOriginal(t, dir)
 		free = labFreeSpace(t)
 		if free < 32*labMiB || free > 64*labMiB {
@@ -149,7 +150,7 @@ func TestLabNTFSRestart(t *testing.T) {
 	}
 	s := reopenSelector(t, dir, id)
 	if phase == "resume" {
-		requireActive(t, s, id)
+		reopenFullGeneration(t, s, id)
 		unchanged := unchangedOriginal(t, dir)
 		_, err := s.RollIfFull()
 		requireError(t, err, windows.ERROR_DISK_FULL)
@@ -162,11 +163,13 @@ func TestLabNTFSRestart(t *testing.T) {
 		}
 		checkImage(t, filepath.Join(dir, ReplacementSlot), []byte("1234"), []byte("1234"), 0)
 		fillGeneration(t, s, next, "5678")
+		reopenFullGeneration(t, s, next)
 		t.Log("repeated ERROR_DISK_FULL, switched at 94, queued through 98")
 	} else {
 		if s.choice.Generation != 1 || s.choice.Active.Seed.Cursor != 94 {
 			t.Fatal("wrong recovered selector")
 		}
+		reopenFullGeneration(t, s, s.choice.Active)
 		next, err := s.RollIfFull()
 		requireOK(t, err)
 		if next.Seed.Cursor != 98 || s.choice.Generation != 2 {

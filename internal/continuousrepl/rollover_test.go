@@ -10,7 +10,7 @@ import (
 
 // Fill the current target. Leave the second receipt lost, the third change
 // queued and the fourth in the input ring only. Each batch replaces all bytes.
-func fillGeneration(t *testing.T, s *EpochSelector, id Stream, image string) {
+func fillGeneration(t *testing.T, s *EpochSelector, id Stream, image string) diskState {
 	t.Helper()
 	active, q, dst, err := s.OpenActive()
 	requireOK(t, err)
@@ -36,6 +36,59 @@ func fillGeneration(t *testing.T, s *EpochSelector, id Stream, image string) {
 			requireOK(t, q.Acknowledge(proof))
 		}
 	}
+	return q.state
+}
+
+// The first reopen commits the input-only suffix. Establish that commitment
+// before asking whether a later failed allocation changed the original slot.
+func reopenFullGeneration(t *testing.T, s *EpochSelector, id Stream) Position {
+	t.Helper()
+	active, q, dst, err := s.OpenActive()
+	requireOK(t, err)
+	defer q.Close()
+	defer dst.Close()
+	head, err := q.InputHead()
+	requireOK(t, err)
+	p, err := q.Progress()
+	requireOK(t, err)
+	if active != id || head.Stream != id || head.Cursor != id.Seed.Cursor+4 ||
+		p.Captured != 3 || p.Applied != 1 || dst.state.Applied != 2 ||
+		p.DeferredThrough != head.Cursor || q.state.Deferred.Digest != head.Digest {
+		t.Fatalf("lost pending input or receipt on reopen: %+v", p)
+	}
+	return head
+}
+
+func TestRollingInputOnlyReopen(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := selectorIDs(t)
+	slot := filepath.Join(dir, OriginalSlot)
+	q, dst := stagedPair(t, slot, id, "0000")
+	requireOK(t, q.Close())
+	requireOK(t, dst.Close())
+	s, err := CreateSelector(dir, id, equalSlotBudget)
+	requireOK(t, err)
+	keep(t, s)
+	state := fillGeneration(t, s, id, "1234")
+	if state.Deferred != nil {
+		t.Fatal("fourth change must still be in the input ring only")
+	}
+	path := filepath.Join(slot, "source.crq")
+	want, err := os.ReadFile(path)
+	requireOK(t, err)
+	head := reopenFullGeneration(t, s, id)
+	state.Deferred = &frontier{head.Cursor, head.Digest}
+	page, err := state.page()
+	requireOK(t, err)
+	copy(want[:headerSize], page)
+	got, err := os.ReadFile(path)
+	requireOK(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatal("first reopen changed more than the deferred commitment")
+	}
+	unchanged := unchangedOriginal(t, dir)
+	reopenFullGeneration(t, s, id)
+	unchanged()
 }
 
 func TestRollingHistory(t *testing.T) {
