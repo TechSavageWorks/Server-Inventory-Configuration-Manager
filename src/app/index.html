@@ -28342,7 +28342,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function growStamp(text){
     var s=byId('growStamp');s.textContent='';
-    if(text){s.appendChild(uiIcon('clock'));s.appendChild(el('span','',text+' · '+new Date().toLocaleTimeString()));}
+    if(text){s.appendChild(uiIcon('clock'));s.appendChild(el('span','',text+' · '+fmtClock(new Date(),{seconds:true})));}
   }
   function growBusy(w,b){
     w.busy=b;
@@ -28396,9 +28396,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     growShow('growMatch',!!s);
     growShow('growForget',!!s&&s===w.inline);
     if(s){
-      growLine(box,'connect','Read Scale to match this drive to a VM. SIMM takes and verifies a snapshot before it changes the drive.');
+      growLine(box,'connect','Read Scale to match this drive to a VM. The application creates and verifies a snapshot before changing the drive.');
     }else{
-      growLine(box,'about',w.opt.vmId?'Select the Scale cluster for this VM. SIMM checks the guest and disk identity.':'Windows can use existing disk space. Connect to Scale for a snapshot or a larger virtual disk.');
+      growLine(box,'about',w.opt.vmId?'Select this VM’s Scale cluster. Review checks the guest and disk identity.':'Windows can use existing disk space. Connect to Scale for a snapshot or a larger virtual disk.');
     }
     if(w.windows){growLimit(w,w.windows);}else{growBusy(w,w.busy);}
   }
@@ -28445,7 +28445,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var box=byId('growScaleNote'),f=w.facts,s=d.scale,c=d.comparison;
     // Use the console planner's decision. Rounded GB and GiB never authorize growth.
     var valid=c&&(c.state==='exact'||c.state==='aligned')&&c.difference===s.capacity-f.diskBytes;
-    var problem=(c&&c.block)||(!valid?'SIMM could not verify the two capacities. Check the connection and read Scale again.':'');
+    var problem=(c&&c.block)||(!valid?'The disk sizes could not be verified. Check the connection and read Scale again.':'');
     w.matchError=problem;w.scale=s;box.textContent='';
     var panel=el('div','grow-link'+(problem?' blocked':'')),words=growLine(panel,problem?'safetyWarn':'verify','','grow-line');
     words.appendChild(el('strong','',(problem?'Check capacity':'Matched')+' · '+s.vm+' · '+growGB(s.capacity)+' on Scale'));
@@ -28456,7 +28456,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }else{
       var info=c.difference===0?'Both sizes match.':
         (c.difference<0?'Windows':'Scale')+' reports '+growDelta(c.difference)+' more, below the 1 MiB limit.';
-      words.appendChild(el('small','',info+' SIMM will take a snapshot before applying.'));
+      words.appendChild(el('small','',info+' Scale will take a snapshot before any change.'));
     }
     growDetails(panel,'Disk details',growScaleRows(f,s));box.appendChild(panel);
     if(!problem){growLimit(w,d);}else{growSizeHint(w);}
@@ -28702,7 +28702,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(!w.available&&last&&last.number===f.part&&f.sizeMax===f.bytes){
         prompt='No adjacent space is available. Enter the desired size and connect to Scale, or enlarge the virtual disk and rescan.';
       }else if(!w.available&&last&&last.number!==f.part&&!w.recoveryBytes){
-        prompt=f.recoveryIssue||'Another partition blocks the drive. Review will check the layout. SIMM leaves data and boot partitions in place.';
+        prompt=f.recoveryIssue||'Another partition blocks the drive. Review checks the layout. Data and boot partitions stay in place.';
       }
       growLine(hint,'about',value?'Enter a final size up to 65,536 GiB.':prompt);
     }else if(n<=f.bytes){
@@ -28715,7 +28715,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var need=plan.diskBytes>f.diskBytes,move=plan.recoveryBytes>0;
       var line=need?(byId('growServer').value?'Scale disk growth required.':'Connect to Scale to add disk space.'):
         move?'Fits on this disk.':'Fits on this disk. No recovery partition move needed.';
-      if(move){line+=' SIMM will verify a new Windows Recovery partition before removing the original.';}
+      if(move){line+=' The application verifies a new Windows Recovery partition before removing the original.';}
       if(w.available&&n!==w.available){line+=cap;}
       growLine(hint,need?'connect':move?'setRecovery':'verify',line,'grow-sub '+(need?'grow-warn':'grow-ok'));
     }
