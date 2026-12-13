@@ -321,8 +321,13 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			vmReceiverError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		replNoteUsed(disks, s.agent.spaceFree)
-		replNoteShadowStorage(disks, s.agent.shadowStorage)
+		// The job editor only needs disk identities and volume layout. A
+		// slow free-space or VSS provider must not hold up its disk picker.
+		// All existing capacity and copy callers still get both readings.
+		if request.URL.Query().Get("layout") != "1" {
+			replNoteUsed(disks, s.agent.spaceFree)
+			replNoteShadowStorage(disks, s.agent.shadowStorage)
+		}
 		vmReceiverJSON(w, map[string]interface{}{"disks": disks})
 	case "receiver":
 		// Check receiver from this agent: which of the receiver's addresses
@@ -629,10 +634,25 @@ func (c *replAgentClient) Hello(ctx context.Context) (replAgentHello, error) {
 }
 
 func (c *replAgentClient) Disks(ctx context.Context) ([]replDiskInfo, error) {
+	return c.readDisks(ctx, c.client, nil)
+}
+
+// DiskLayout lets a slow disk controller (or an older agent which still
+// reads VSS) take longer than the normal 30-second request. Use the same
+// pinned transport with a dedicated deadline, preserving caller cancellation.
+func (c *replAgentClient) DiskLayout(parent context.Context) ([]replDiskInfo, error) {
+	ctx, cancel := context.WithTimeout(parent, replLayoutTimeout)
+	defer cancel()
+	return c.readDisks(ctx, c.snapClient(), url.Values{"layout": {"1"}})
+}
+
+const replLayoutTimeout = 90 * time.Second
+
+func (c *replAgentClient) readDisks(ctx context.Context, client *http.Client, query url.Values) ([]replDiskInfo, error) {
 	var answer struct {
 		Disks []replDiskInfo `json:"disks"`
 	}
-	err := c.call(ctx, http.MethodGet, "disks", nil, nil, &answer)
+	err := c.callWith(ctx, client, http.MethodGet, "disks", query, nil, &answer)
 	return answer.Disks, err
 }
 

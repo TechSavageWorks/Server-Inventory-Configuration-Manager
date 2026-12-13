@@ -998,6 +998,7 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	}
 	var input struct {
 		Action     string `json:"action"` // add, forget, uninstall, stop-push, refresh, disks
+		LayoutOnly bool   `json:"layoutOnly"`
 		ID         string `json:"id"`
 		Address    string `json:"address"`
 		Thumbprint string `json:"thumbprint"`
@@ -1026,7 +1027,11 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	if console == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	parent, timeout := context.Background(), 45*time.Second
+	if input.Action == "disks" && input.LayoutOnly {
+		parent, timeout = request.Context(), replLayoutTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	switch input.Action {
 	case "add":
@@ -1145,8 +1150,14 @@ func (a *application) handleReplAgent(response http.ResponseWriter, request *htt
 	case "disks":
 		client, err := console.Client(input.ID)
 		if err == nil {
+			read := client.Disks
+			if layout, ok := client.(interface {
+				DiskLayout(context.Context) ([]replDiskInfo, error)
+			}); input.LayoutOnly && ok {
+				read = layout.DiskLayout
+			}
 			var disks []replDiskInfo
-			if disks, err = client.Disks(ctx); err == nil {
+			if disks, err = read(ctx); err == nil {
 				// Keep the server's drive letters from before any cutover
 				// for the after-cutover checks (rule 258).
 				if !acAgentCutOver(console, input.ID) {
