@@ -19,6 +19,8 @@
 
 DESKTOP had enough free memory and separate storage for two new Server 2025 Core guests on a private switch. BUILDVM01, existing switches and runners were preserved. Windows Go 1.20.14 built the tagged restart trial. Tagged vet, repository checks and the negative volume guard passed. See the [replication handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md) for capacity, commands and acceptance criteria. Complete the paired and three-phase NTFS checks on the disposable guests before sustained replay and application recovery. No release or user-facing documentation changes.
 
+[Guest recovery trial](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/438fa2a22041c2cd5079c922477a532f802eb3a5) 438fa2a22041c2cd5079c922477a532f802eb3a5 adds directional loss, restart and load stages behind simm_repl_lab. Windows Go 1.20.14 passed 76 package tests, seven paired tests, nine Pause and rollback checks and the operator marker test. Windows and Linux production dependency lists exclude the engine. Use the [guest recovery instructions](docs/CONTINUOUS_REPLICATION_HANDOFF.md#request-loss-receipt-loss-and-sustained-replay) and record both endpoints before treating these stages as passed.
+
 ## Checkpoints 13–15 Windows lab follow-up (2026-12-12, development only)
 
 [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) remain on feat/continuous-replication-foundation. Parent 44fcb654e45580991e283c47e2f3a9daa16c39d3 passed CI and the cross-agent handoff. Check the draft for subsequent CI.
