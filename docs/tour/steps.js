@@ -932,6 +932,104 @@ window.TOUR_STEPS = [
   ]
  },
  {
+  "id": "disk-calculator",
+  "group": "Move servers and data",
+  "title": "Size a disk for Windows",
+  "where": "Disk size calculator",
+  "runs": "your computer, in SIMM or the standalone calculator",
+  "lede": "Choose the size you want in Windows, check an existing virtual disk or plan a live migration. The calculator shows the number to copy for your platform.",
+  "shots": [
+   {
+    "name": "disk-calculator",
+    "label": "Windows size",
+    "screen": "Disk size calculator",
+    "pins": [
+     [
+      "#dsValueUnit",
+      "Set the Windows size",
+      "Ask for 600 GiB on a system drive. The estimate allows for the boot and recovery partitions. Select Data for a data disk."
+     ],
+     [
+      "#dsPlatformField",
+      "Choose a platform",
+      "Scale HyperCore uses decimal GB. Windows labels each binary GiB as GB. The two numbers can differ even when the disk is the right size."
+     ],
+     [
+      "#dsCopy .ui-ico",
+      "Copy 646",
+      "Enter 646 GB on Scale for an estimated 600.5 GiB in Windows. Copy size puts just 646 on the clipboard."
+     ],
+     [
+      "#dsCompareToggle .ui-ico",
+      "Compare five platforms",
+      "Check what to enter on each platform for the same Windows size. Select any disk size to copy it."
+     ]
+    ]
+   },
+   {
+    "name": "disk-calculator-reverse",
+    "label": "Existing disk",
+    "screen": "Disk size calculator",
+    "pins": [
+     [
+      "#dsModes [data-ds-mode=\"plat\"]",
+      "Start with a disk you have",
+      "Choose Platform → Windows. The first time you switch, the suggested size is already filled in."
+     ],
+     [
+      "#dsValueUnit",
+      "Check 550 GB",
+      "Enter 550 for a Scale system disk. After the reserve, Windows should see about 511.1 GiB."
+     ],
+     [
+      "#dsRows .ds-pick td:first-child",
+      "Find the original disk",
+      "The highlighted row keeps the size you entered, including a fractional size. Other rows round up to whole platform units."
+     ],
+     [
+      "#dsRows tr:nth-child(2) .ui-ico",
+      "Copy an equivalent size",
+      "For example, the same Windows space needs 513 GiB on Nutanix AHV. Select the disk size to copy 513."
+     ]
+    ]
+   },
+   {
+    "name": "disk-calculator-live",
+    "label": "Live migration",
+    "screen": "Disk size calculator",
+    "pins": [
+     [
+      "#dsFields [data-ds=\"used\"] + span",
+      "Space used on the source",
+      "Enter how much space the source C: drive uses. This example copies 396 GiB of files."
+     ],
+     [
+      "#dsFields [data-ds=\"os\"] + span",
+      "The running target",
+      "Allow 40 GiB for Windows and applications on the target, and enter 16 GiB for memory. Replace these examples with your own numbers."
+     ],
+     [
+      "#dsCopy .ui-ico",
+      "Size the system disk",
+      "C: needs at least 514 GiB. On Scale, use 554 GB for an estimated 514.8 GiB in Windows."
+     ],
+     [
+      "#dsDetailsToggle .ui-ico",
+      "Check the allowances",
+      "How it works breaks down the 5% copy allowance, room for growth, Windows and applications, memory and 2 GiB of extra space."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "In Tools, open Disk size calculator. Change System (C:) to Data, then switch between Scale HyperCore and Proxmox VE.",
+   "Choose Reset to return to the opening example. Try Platform → Windows, then Live migration. Each mode keeps its own entries."
+  ],
+  "guard": [
+   "This calculator estimates sizes only. For an existing drive, open Extend Windows drive to read the actual layout and review a change."
+  ]
+ },
+ {
   "id": "extend-drive",
   "group": "Move servers and data",
   "title": "Extend a Windows drive",

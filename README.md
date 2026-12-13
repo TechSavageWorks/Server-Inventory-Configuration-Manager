@@ -70,6 +70,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 ### Tools around the move
 
+- **[Size a target disk](docs/USER_GUIDE.md#size-a-target-disk)** in SIMM, [open the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or [download the standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). Get the number to enter for Windows, compare five platforms or estimate space for a live migration.
 - **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** from a live file migration with **Tasks → Extend target drive** or from **Tools → Extend Windows drive**. Rescan Windows and Scale together. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) as you adjust the size and see whether you need more virtual disk space or a Windows Recovery move. The [standalone wizard](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) works without a migration job.
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
