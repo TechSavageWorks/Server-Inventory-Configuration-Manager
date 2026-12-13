@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -61,5 +62,78 @@ func TestKnownSizes(t *testing.T) {
 	}
 	if num("1,5") != 1.5 || num("x") != 0 || num("-3") != 0 {
 		t.Error("number parsing")
+	}
+}
+
+func TestCalculatorModes(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		mode, target   int
+		sys            bool
+		input, os, ram string
+		result, note   string
+	}{
+		{"Scale system", toPlatform, 0, true, "600", "", "", "646 GB", "600.5 GiB"},
+		{"Scale data", toPlatform, 0, false, "600", "", "", "645 GB", "0.1 GiB reserved"},
+		{"Nutanix", toPlatform, 1, true, "600", "", "", "602 GiB", "600.9 GiB"},
+		{"Proxmox", toPlatform, 2, false, "600", "", "", "601 GiB", "600.9 GiB"},
+		{"Hyper-V", toPlatform, 3, true, "600", "", "", "602 GB", "600.9 GiB"},
+		{"VMware", toPlatform, 4, false, "600", "", "", "601 GB", "600.9 GiB"},
+		{"Existing disk", toWindows, 0, true, "550", "", "", "511.1 GiB", "550 GB on Scale"},
+		{"Fractional disk", toWindows, 0, true, "550,5", "", "", "511.6 GiB", "550.5 GB on Scale"},
+		{"Migrate system despite previous data choice", liveMove, 0, false, "396", "40", "16", "554 GB", "C: needs 514 GiB."},
+		{"Minimum growth", liveMove, 1, true, "10", "", "", "25 GiB", "C: needs 23 GiB."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := calculate(c.mode, c.target, c.sys, c.input, c.input, c.os, c.ram)
+			if got.size != c.result || !strings.Contains(got.note, c.note) {
+				t.Fatalf("estimate %q (%q), want %q containing %q", got.size, got.note, c.result, c.note)
+			}
+			col := 0
+			if c.mode == toWindows {
+				col = 1
+			}
+			if got.size != got.rows[c.target][col] {
+				t.Fatal("selected row and result disagree")
+			}
+			if !strings.Contains(got.details, "1,073,741,824") || !strings.Contains(got.details, "MiB") {
+				t.Fatal("missing unit or reserved space explanation")
+			}
+			if c.mode == toWindows && c.input == "550,5" && got.rows[c.target][0] != "550.5 GB" {
+				t.Fatal("input disk rounded up")
+			}
+		})
+	}
+}
+
+func TestCalculatorRejectsInvalidSizes(t *testing.T) {
+	for _, bad := range []string{"", "0", "-1", "1,024", "10GB", "1.2.3", "1e9", "NaN", "Inf", "99999999999999999"} {
+		for _, mode := range []int{toPlatform, toWindows, liveMove} {
+			r := calculate(mode, 0, true, bad, bad, "40", "16")
+			if r.label == "" || r.size != "" || r.rows[0][0] != "" {
+				t.Errorf("mode %d allows %q: %q", mode, bad, r.size)
+			}
+		}
+	}
+	for _, v := range [][2]string{{"-2", "0"}, {"0", "-1"}, {"", "NaN"}, {"abc", "1"}, {"1,024", "16"}} {
+		if r := calculate(liveMove, 0, true, "", "400", v[0], v[1]); r.size != "" {
+			t.Errorf("invalid allowance %v produced %s", v, r.size)
+		}
+	}
+	if r := calculate(toWindows, 0, true, "1", "", "", ""); r.size != "" {
+		t.Error("a disk smaller than reserved space should have no size to copy")
+	}
+}
+
+func TestCalculatorSmallestWholeDisk(t *testing.T) {
+	for _, p := range platforms {
+		for _, system := range []bool{true, false} {
+			for _, n := range []float64{.1, 1, 99.1, 600, 1023.75, 65536, 600 - overhead(system)/gib} {
+				size := toType(n, system, p)
+				if winShows(float64(size), system, p)+1e-8 < n || winShows(float64(size-1), system, p) >= n+1e-8 {
+					t.Errorf("%s size %d does not give the smallest fit for %v", p.Name, size, n)
+				}
+			}
+		}
 	}
 }
