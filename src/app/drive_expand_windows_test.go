@@ -191,6 +191,46 @@ func TestDriveGrowthPairedService(t *testing.T) {
 	}
 }
 
+func TestDriveGrowthAlignedTargetReservation(t *testing.T) {
+	a := growTestTarget(t)
+	f, d := growAlignedMBR()
+	p, err := planGrowth(f, 0, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := growTargetInput{Action: "reserve", Plan: &p}
+	f.FreeBytes = 4 * growGiB
+	engine := func(in growTargetInput) growTargetResult {
+		if in.Action != "read" || !in.Rescan {
+			t.Fatal("reservation should only reread Windows")
+		}
+		return growTargetResult{OK: true, Facts: f}
+	}
+	f.DiskBytes--
+	if got := a.runGrowTarget(req, engine); got.OK || a.growGate.hold != nil {
+		t.Fatal("one byte changed since review")
+	}
+	f.DiskBytes++
+	h := a.runGrowTarget(req, engine)
+	if !h.OK || h.Ticket == "" {
+		t.Fatal(h.Error)
+	}
+	a.runGrowTarget(growTargetInput{Action: "release", Ticket: h.Ticket}, engine)
+	if a.growGate.hold != nil {
+		t.Fatal("drive lock held")
+	}
+	old := func(_ context.Context, in growTargetInput) growTargetResult {
+		if in.Action != "reserve" {
+			t.Fatal("legacy refusal should not apply")
+		}
+		return growTargetResult{Error: "Scale and Windows report different disk sizes. Rescan the guest before continuing"}
+	}
+	got := executeGrowth(p, false, old, &vmHyperCore{}, func(string) {})
+	if got.OK || !strings.Contains(got.Error, "Update") {
+		t.Fatal("the old Target Service needs an upgrade, not a rescan", got.Error)
+	}
+}
+
 func TestDriveGrowthStandalone(t *testing.T) {
 	for _, tc := range []struct {
 		name string

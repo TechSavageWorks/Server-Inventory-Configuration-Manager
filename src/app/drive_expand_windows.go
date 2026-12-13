@@ -255,11 +255,7 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 		}
 		f := out.Facts
 		if in.Action == "read" {
-			var available int64
-			if max, err := planGrowth(f, 0, nil); err == nil {
-				available = max.Bytes
-			}
-			writeJSON(w, 200, map[string]any{"ok": true, "facts": f, "available": available})
+			writeJSON(w, 200, growthReadout(f, nil))
 			return
 		}
 		if f.Block != "" {
@@ -283,7 +279,7 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if in.Action == "match" {
-				writeJSON(w, 200, map[string]any{"ok": true, "facts": f, "scale": disk})
+				writeJSON(w, 200, growthReadout(f, disk))
 				return
 			}
 		} else if in.VMID != "" {
@@ -409,6 +405,10 @@ func executeGrowth(p growPlan, backup bool, call growCall, cluster *vmHyperCore,
 	held := call(ctx, growTargetInput{Action: "reserve", Plan: &p, Backup: backup})
 	cancel()
 	if !held.OK {
+		if p.Scale != nil && compareGrowthCapacity(f, p.Scale).State == "aligned" &&
+			strings.Contains(held.Error, "Scale and Windows report different disk sizes") {
+			return growTargetFail(errors.New("The paired Windows Target Service rejected the small alignment difference. Update it to match this console before trying again"))
+		}
 		return held
 	}
 	if held.Ticket == "" {

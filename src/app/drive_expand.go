@@ -46,6 +46,8 @@ type growFacts struct {
 	Bytes         int64      `json:"bytes"`
 	SizeMax       int64      `json:"sizeMax"`
 	ClusterBytes  int64      `json:"clusterBytes"`
+	VolumeBytes   int64      `json:"volumeBytes,omitempty"`
+	FreeBytes     int64      `json:"freeBytes"`
 	Recovery      int        `json:"recovery"`
 	ImageBytes    int64      `json:"imageBytes"`
 	RecoveryIssue string     `json:"recoveryIssue,omitempty"`
@@ -75,11 +77,68 @@ func growLetter(s string) bool { return len(s) == 1 && s[0] >= 'A' && s[0] <= 'Z
 func growRound(n int64) int64 { return (n + growMiB - 1) / growMiB * growMiB }
 
 func (p growPlan) revision() string {
-	// The set/order of other drives and NICs is not a disk identity.
+	// Free space can change on a live volume between read and reservation.
+	// The partition, NTFS allocation unit and disk geometry remain binding.
 	p.Facts.Letters, p.Facts.MACs = nil, nil
+	p.Facts.FreeBytes = 0
 	raw, _ := json.Marshal(p)
 	hash := sha256.Sum256(raw)
 	return hex.EncodeToString(hash[:])
+}
+
+// Capacity is compared only after identifying a unique VM and disk. HyperCore
+// can report a byte capacity between MiB boundaries while the guest presents
+// either boundary. Never use the rounded display strings or a percentage.
+// The reservation and both post-write checks still compare exact raw values.
+type growCapacityCheck struct {
+	State      string `json:"state"`
+	Difference int64  `json:"difference"` // Scale minus Windows, in bytes.
+	Block      string `json:"block,omitempty"`
+}
+
+func compareGrowthCapacity(f growFacts, d *growScaleDisk) growCapacityCheck {
+	if d == nil || d.ID == "" || d.VMID == "" || d.Capacity <= 0 || d.Capacity > growMaxScale || f.DiskBytes <= 0 || f.DiskBytes > growMaxDisk {
+		return growCapacityCheck{State: "unknown", Block: "Check the matched VM, virtual disk and supported capacity. Both disk sizes must be available"}
+	}
+	c := growCapacityCheck{State: "exact", Difference: d.Capacity - f.DiskBytes}
+	switch {
+	case c.Difference >= growMiB:
+		c.State = "scaleLarger"
+		c.Block = fmt.Sprintf("Scale reports %d bytes more than Windows. The guest has not confirmed this capacity. Check the resize task and guest storage drivers. If a rescan still shows the old size, plan a guest restart before adding more space", c.Difference)
+	case c.Difference <= -growMiB:
+		c.State = "windowsLarger"
+		c.Block = fmt.Sprintf("Windows reports %d bytes more than Scale. Check the cluster, VM and disk ID against the guest. Do not resize until the capacities agree", -c.Difference)
+	case c.Difference != 0:
+		c.State = "aligned"
+		// The guest can expose a fractional MiB more than the backing
+		// disk only if none of its partitions occupy that space.
+		if c.Difference < 0 {
+			for _, p := range f.Parts {
+				if p.Bytes > 0 && p.Offset > d.Capacity-p.Bytes {
+					c.State = "outside"
+					c.Block = "A Windows partition extends beyond the capacity reported by Scale. Check the selected disk before continuing"
+					break
+				}
+			}
+		}
+	}
+	return c
+}
+
+// The readout, console review and paired target share the planning rules. A
+// failed maximum calculation need not prevent entering a larger Scale size.
+func growthReadout(f growFacts, disk *growScaleDisk) map[string]any {
+	out := map[string]any{"ok": true, "facts": f, "available": int64(0)}
+	if disk != nil {
+		out["scale"], out["comparison"] = disk, compareGrowthCapacity(f, disk)
+	}
+	if max, err := planGrowth(f, 0, disk); err == nil {
+		out["available"] = max.Bytes
+		out["recoveryBytes"] = max.RecoveryBytes
+	} else {
+		out["availabilityIssue"] = err.Error()
+	}
+	return out
 }
 
 // A zero request means use the space already available, never grow a VM.
@@ -95,8 +154,14 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 		f.ClusterBytes < 512 || f.ClusterBytes > growMiB*2 || f.ClusterBytes&(f.ClusterBytes-1) != 0 {
 		return p, errors.New("Windows could not confirm the disk layout or requested size. Read the drive again")
 	}
-	if scale != nil && (scale.ID == "" || scale.VMID == "" || scale.Capacity < f.DiskBytes || scale.Capacity-f.DiskBytes >= growMiB) {
-		return p, errors.New("Scale and Windows report different disk sizes. Rescan the guest before continuing")
+	common := f.DiskBytes
+	if scale != nil {
+		if c := compareGrowthCapacity(f, scale); c.Block != "" {
+			return p, errors.New(c.Block)
+		}
+		if scale.Capacity < common {
+			common = scale.Capacity
+		}
 	}
 	index, recoveries, end := -1, 0, int64(0)
 	seen := map[int]bool{}
@@ -126,6 +191,11 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 		return p, errors.New("Windows reported a conflicting extension boundary. Read the disk again")
 	}
 	direct := f.SizeMax / growMiB * growMiB
+	// A sub-MiB difference never authorizes writing past the smaller end.
+	// For a recovery move the reserved final MiB also protects this boundary.
+	if direct > common-from {
+		direct = (common - from) / growMiB * growMiB
+	}
 	// Leave aligned space at the physical end for GPT metadata. Use
 	// Windows' actual supported maximum for the ordinary, no-move path.
 	usable := (f.DiskBytes - growMiB) / growMiB * growMiB
@@ -187,6 +257,9 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 	}
 	if requested <= f.Bytes {
 		return p, errors.New("No additional space is available. Enter a larger final size or rescan after growing the virtual disk")
+	}
+	if p.DiskBytes == f.DiskBytes && requested > common-from {
+		return p, errors.New("This size would extend the partition beyond the capacity confirmed by Scale. Choose Use available space to stay within both limits")
 	}
 	p.Bytes = requested
 	if requested > f.ClusterBytes*((1<<32)-1) {
