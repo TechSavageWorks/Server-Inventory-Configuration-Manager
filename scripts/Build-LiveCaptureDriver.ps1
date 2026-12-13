@@ -106,11 +106,21 @@ foreach ($id in $NuGetPackages) {
 }
 
 $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
-& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SimmWdkPackages="$((Resolve-Path $Packages).Path)" /p:OutDir="$Output\\" /p:IntDir="$Output\obj\\"
+& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SimmWdkPackages="$((Resolve-Path $Packages).Path)"
 if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with $LASTEXITCODE." }
 
-$package = Get-ChildItem -Path $Output -Recurse -Filter 'simmcap.sys' | Select-Object -First 1
-if (-not $package) { throw 'simmcap.sys was not produced.' }
+# MSBuild writes to src\driver\simmcap\x64\Release (ignored by git); take the package from there.
+$release = Join-Path $root 'src\driver\simmcap\x64\Release'
+$cat = Get-ChildItem -Path $release -Recurse -Filter 'simmcap.cat' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $cat) {
+    Get-ChildItem -Path $release -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+    throw 'The driver package (simmcap.cat) was not produced.'
+}
+$built = $cat.DirectoryName
+New-Item -ItemType Directory -Force -Path $Output | Out-Null
+Copy-Item -Path (Join-Path $built '*') -Destination $Output -Force
+Copy-Item -Path (Join-Path $root 'src\driver\simmcap\x64\Release\simmcap.pdb') -Destination $Output -Force -ErrorAction SilentlyContinue
+$package = Get-Item (Join-Path $Output 'simmcap.sys')
 $dir = $package.DirectoryName
 $signtool = Get-ChildItem -Path $Packages -Recurse -Filter signtool.exe |
     Where-Object { $_.DirectoryName -match '\\x64$' } | Sort-Object FullName -Descending | Select-Object -First 1
