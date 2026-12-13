@@ -1,6 +1,6 @@
 // Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).
 window.TOUR_SHOTS = {
- "version": "3.5.93",
+ "version": "3.5.94",
  "width": 1440,
  "height": 900,
  "shots": {
@@ -695,7 +695,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive-review": {
    "screen": "Review drive extension",
-   "sha256": "7f64a6a0044b466cfea5fe26cad49a9a86e1c241caa30d80b94dd6a957972830",
+   "sha256": "3832d91fc7985cbb8295708fc740491c05b2e03020f36df3b84bae1372987945",
    "selectors": [
     "#growChange",
     "#growSteps",
@@ -1066,6 +1066,29 @@ window.TOUR_SHOTS = {
     [
      35.7,
      58.5
+    ]
+   ]
+  },
+  "reconnect-windows": {
+   "screen": "Migration and replication → Replicate servers",
+   "sha256": "db32a2212d006e4e68a97d68610237d75835aca5f0903ff9c3e069bafeaff761",
+   "selectors": [
+    "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
+    "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
+    "#rpReconnect"
+   ],
+   "pins": [
+    [
+     21.2,
+     33.9
+    ],
+    [
+     35.1,
+     65.4
+    ],
+    [
+     21.9,
+     83.9
     ]
    ]
   }

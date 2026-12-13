@@ -357,6 +357,20 @@ function seedRepl(){var t=now();
  ]};
  Object.assign(fileTarget.plan.pairs[0],{base:80*G,destTotal:500*G,shadowStorageBytes:2*G,syncedBytes:116*G});
  fileTarget.plan.systemWhy=demoWindowsSpace(fileTarget.plan);
+ // The linked recovery exercise starts after a previous Windows file pass.
+ // Leave the default failed-file and VSS exercise intact for other visitors.
+ if(new URL(location.href).searchParams.get('example')==='reconnect'){
+  var pl=fileTarget.plan,c=pl.pairs[0],data=pl.pairs[1],target=targetById('tg-hv01');
+  a4.live.version=target.live.info.version='3.5.94';a4.live.alerts=[];
+  j4.spec.filesOnly=true;
+  Object.assign(j4.status,{state:'paused',lastError:'',message:'Paused by an operator.'});
+  fileTarget.stage={agent:a4.id,job:j4.spec.id,source:pl.source,path:c.dest,bytes:116*G};
+  Object.assign(pl,{paused:true,watch:true,systemMethod:'vhdx',systemWhy:'Choose where to copy the Windows drive.'});
+  Object.assign(c,{dest:'',destUsed:fileTarget.stage.bytes,state:'',sourceBytes:118*G,files:91000,syncedFiles:90000,
+   failed:0,failedDetails:[],failedFiles:[],snapError:'',error:''});
+  Object.assign(data,{lastOk:data.lastPass,syncedBytes:data.destUsed,sourceBytes:data.usedBytes,files:4800,syncedFiles:4800,
+   failed:0,failedDetails:[],failedFiles:[],snapError:'',error:''});
+ }
  REPL.targets.find(function(t){return t.id==='tg-hv01';}).live.info.volSyncPlan=fileTarget.plan;
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
@@ -540,13 +554,17 @@ var VS={plan:null,running:false,error:''};var G=1073741824;var VS_REMOTE={};
 function vsStore(tid){if(!tid){return VS;}if(!VS_REMOTE[tid]){VS_REMOTE[tid]={plan:null,running:false,error:''};}return VS_REMOTE[tid];}
 // Use the fictional target's baseline and the files in its stage to show
 // the same remaining-space calculation as the Windows job editor.
-function demoWindowsSpace(plan){
- var p=plan.pairs.find(function(pair){return pair.system;});if(!p){return '';}
+function demoSpaceFacts(p){
  var shadow=p.shadowStorageBytes>0&&p.shadowStorageBytes<p.usedBytes?p.shadowStorageBytes:0;
  var data=Math.max(p.usedBytes-shadow,p.sourceBytes||0);
  var staged=Math.min(p.destUsed||0,p.syncedBytes||p.destUsed||0,data);
  var free=(p.destTotal||500*G)-(p.base||0)-(p.destUsed||0);
  var need=data-staged+Math.max(G,Math.floor(data/100))+4*G;
+ return {shadow:shadow,staged:staged,free:free,need:need};
+}
+function demoWindowsSpace(plan){
+ var p=plan.pairs.find(function(pair){return pair.system;});if(!p){return '';}
+ var f=demoSpaceFacts(p),shadow=f.shadow,staged=f.staged,free=f.free,need=f.need;
  function gb(n){return (n/G).toFixed(1)+' GB';}
  return (plan.systemSet?'You chose to copy it as files. ':'')+(shadow?gb(shadow)+' of source shadow storage excluded. ':'')+
   (staged?gb(staged)+' already staged. ':'')+'The remaining files and reserve need '+gb(need)+' of the '+gb(free)+' free on the Windows drive.';
@@ -579,6 +597,7 @@ function demoStartFiles(store,fin,letters){
    if(p.system){
     p.stagePending=false;
     p.destUsed=p.copiedBytes=p.syncedBytes=p.sourceBytes=p.usedBytes-(p.shadowStorageBytes||0);
+    if(p.files){p.syncedFiles=p.files;}
     activePlan.systemWhy=demoWindowsSpace(activePlan);
    }
    p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;
@@ -599,7 +618,7 @@ function demoJobPause(agent,j,paused){
   if(!plan||plan.job!==j.spec.id||plan.agent!==agent){return;}
   plan.paused=paused;
   if(!paused){
-   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume;}).map(function(p){return p.letter;}));
+   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
    return;
   }
   plan.pairs.forEach(function(p){
@@ -628,6 +647,24 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
   return ok({plan:store.plan});
  }
  if(!store.plan){return J(400,{error:'Read the old server\'s drives first.'});}
+ if(d.action==='reconnect-system'){
+  var pl=store.plan,stage=store.stage,src=agentById(d.agent),tg=targetById(tid);
+  var job=src&&src.live.jobs.find(function(j){return j.spec.id===d.job;});
+  var systems=pl.pairs.filter(function(p){return p.system;}),c=systems[0];
+  if(!stage||stage.agent!==d.agent||stage.job!==d.job||stage.source!==pl.source||pl.agent!==d.agent||pl.job!==d.job||
+     !pl.paused||pl.jobUnavailable||store.running||pl.pairs.some(function(p){return p.state==='running';})||
+     !tg||!job||!src.live.reachable||job.status.state!=='paused'||!job.spec.filesOnly||job.spec.disks.length||
+     !job.spec.receiver||job.spec.receiver.address!==tg.address||job.spec.receiver.then||(job.spec.also||[]).length||
+     (job.spec.cutoverAt&&job.spec.cutoverAt!==X.ZERO)||systems.length!==1||c.dest||!c.sourceBytes||!c.lastPass||!stage.bytes){
+   return bad('Check the original paused job, receiver and Windows folder.');
+  }
+  var space=demoSpaceFacts(Object.assign({},c,{destUsed:stage.bytes}));
+  if(space.need>space.free){return bad('The remaining files and reserve need more free space on the Windows drive.');}
+  Object.assign(c,{dest:stage.path,destUsed:stage.bytes,stagePending:true,state:'waiting',finalOk:false});
+  pl.systemMethod='files';pl.systemSet=true;pl.systemWhy=demoWindowsSpace(pl);
+  REPL.serial++;
+  return ok({plan:pl});
+ }
  if(d.action==='set'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter&&p.dest!==d.dest){p.dest=d.dest;p.state='';p.finalOk=false;}});return J(200,{ok:true,plan:store.plan});}
  if(d.action==='system'){
   var m=d.method==='vhdx'?'vhdx':'files';store.plan.systemMethod=m;store.plan.systemSet=!!d.method;

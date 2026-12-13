@@ -876,7 +876,7 @@ window.TOUR_STEPS = [
   "title": "Replicate whole servers",
   "where": "Migration and replication → Replicate servers",
   "runs": "your admin computer; the agent on each source server",
-  "lede": "Review Job checks before starting a copy. See how much of the Windows drive is already staged and how much space the remaining files need. SIMM excludes source shadow storage. You can also map network adapters and copy small NTFS changes between scheduled passes.",
+  "lede": "Review the job and its drive mappings. If the Windows destination is missing after a file copy, reconnect the original folder while the job is paused. The space check accounts for staged files and excludes source shadow storage.",
   "shots": [
    {
     "name": "replicate",
@@ -914,11 +914,34 @@ window.TOUR_STEPS = [
       "One line per job: SQL01 to HV01 has its initial copy and is ready to cut over, with Test failover and Cut over beside it. Open, or a click on the row, shows the full progress, recovery point and what to do next."
      ]
     ]
+   },
+   {
+    "name": "reconnect-windows",
+    "label": "Reuse a Windows copy",
+    "screen": "Migration and replication → Replicate servers",
+    "pins": [
+     [
+      "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
+      "Select the paused job",
+      "Use the original file-only job. Check the source and the single receiver before reconnecting."
+     ],
+     [
+      "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
+      "Check the Windows destination",
+      "Pick destination means the mapping is missing. If the correct folder is already shown, keep it."
+     ],
+     [
+      "#rpReconnect",
+      "Reconnect Windows files",
+      "The receiver checks the existing folder and available space even if the disk list timed out. Review every drive while the job stays paused. Choose Resume when ready."
+     ]
+    ]
    }
   ],
   "say": [
    "Select FILE-SRV02 and open the Images drive. Its latest NTFS journal check found no changes. The card shows Healthy, and Drive Inspector keeps the file count and the journal summary.",
    "Close Drive Inspector, select Pause for FILE-SRV02 and check that the target confirms it. Choose Resume to keep the existing copy schedule.",
+   "In the separate reconnect example, select FILE-SRV02 and choose Reconnect Windows files. Confirm the source and receiver. Check the staged amount and the other drive destinations before resuming.",
    "Open the SQL01 job and choose Change, then Select services. Review the source name, SQL services and their dependencies before saving.",
    "Show Find receivers: receivers on the network are listed, and pairing shows a six-digit check number on both screens."
   ],
