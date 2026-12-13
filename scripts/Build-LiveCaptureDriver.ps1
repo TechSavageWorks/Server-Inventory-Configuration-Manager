@@ -22,7 +22,9 @@ param(
 )
 # The SDK and WDK headers, libraries and tools come from these pinned NuGet
 # packages; Visual Studio supplies only the compiler and the driver toolset.
-$WdkVersion = '10.0.26100.6584'
+# Each WDK's build tasks match one Visual Studio: 26100 has them for 2022 (17),
+# 28000 for 18. The version is picked below from the installation found.
+$WdkVersions = @{ 17 = '10.0.26100.6584'; 18 = '10.0.28000.3231' }
 $NuGetPackages = 'Microsoft.Windows.SDK.CPP', 'Microsoft.Windows.SDK.CPP.x64', 'Microsoft.Windows.WDK.x64'
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -84,6 +86,10 @@ if (-not (Test-Wdk $install)) {
     }
 }
 
+$vsMajor = [int](([string](& $vswhere -path $install -property installationVersion)).Split('.')[0])
+$WdkVersion = $WdkVersions[$vsMajor]
+if (-not $WdkVersion) { throw "No pinned WDK for Visual Studio $vsMajor; add one to WdkVersions." }
+Write-Host "Visual Studio $vsMajor, WDK $WdkVersion"
 foreach ($id in $NuGetPackages) {
     $dir = Join-Path $Packages $id
     $stamp = Join-Path $dir '.version'
