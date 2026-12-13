@@ -64,6 +64,61 @@ func TestFrozenFixtureConsistency(t *testing.T) {
 	}
 }
 
+func TestFrozenSeparateEndpoints(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pair")
+	q, dst, witness := freezePair(t, dir, true)
+	id := witness.Tip.Stream
+	requireOK(t, dst.Close())
+	requireOK(t, q.CheckFrozenSource(witness.Tip, 1))
+	requireOK(t, q.Close())
+
+	dst, err := OpenTarget(dir, id)
+	requireOK(t, err)
+	keep(t, dst)
+	requireOK(t, dst.InspectFrozen(witness, checkBalance))
+	requireError(t, dst.InspectFrozen(witness, nil), ErrCheckpoint)
+	bad := witness
+	bad.ImageDigest[0] ^= 1
+	requireError(t, dst.InspectFrozen(bad, checkBalance), ErrReconcile)
+	bad = witness
+	bad.Tip.Cursor = id.Seed.Cursor - 1
+	requireError(t, dst.InspectFrozen(bad, checkBalance), ErrSequence)
+	bad = witness
+	bad.Tip.Stream.Epoch = otherEpoch
+	requireError(t, dst.InspectFrozen(bad, checkBalance), ErrEpoch)
+	requireError(t, dst.InspectFrozen(witness, func([]byte) error {
+		requireOK(t, dst.SetPaused(id, 2, false))
+		requireOK(t, dst.SetPaused(id, 3, true))
+		return nil
+	}), ErrPaused)
+	requireOK(t, dst.Close())
+
+	q = resumeBuffered(t, dir, id)
+	requireOK(t, q.CheckFrozenSource(witness.Tip, 1))
+	requireError(t, q.CheckFrozenSource(witness.Tip, 3), ErrPaused)
+	// A successful remote observation cannot cover a subsequent local write.
+	produce(t, q, witness.Tip, []byte{0, 0, 0, 1, 59})
+	requireError(t, q.CheckFrozenSource(witness.Tip, 1), ErrSequence)
+}
+
+func TestFrozenSeparateUnconfirmedReceipt(t *testing.T) {
+	q, dst, witness := freezePair(t, filepath.Join(t.TempDir(), "pair"), false)
+	id := witness.Tip.Stream
+	requireOK(t, dst.SetPaused(id, 2, false))
+	requireOK(t, q.SetPaused(id, 2, false))
+	tip := produce(t, q, witness.Tip, []byte{0, 0, 0, 1, 60})
+	requireOK(t, q.CatchUp())
+	r, err := q.Next()
+	requireOK(t, err)
+	_ = apply(t, dst, r) // reply lost after durable apply
+	requireOK(t, q.SetPaused(id, 3, true))
+	requireOK(t, dst.SetPaused(id, 3, true))
+	next := FrozenFixture{tip, 3, sha256.Sum256([]byte{40, 60, 0, 0})}
+	requireOK(t, dst.InspectFrozen(next, checkBalance))
+	requireError(t, q.CheckFrozenSource(tip, 3), ErrSequence)
+	requireError(t, q.InspectFrozen(dst, next, checkBalance), ErrSequence)
+}
+
 func TestFrozenFixtureGuards(t *testing.T) {
 	for _, stage := range []string{"no-validator", "wrong-hash", "wrong-tip", "stale-pause", "resumed", "new-input", "concurrent-input", "concurrent-resume", "tampered-copy", "damaged-head", "damaged-history"} {
 		t.Run(stage, func(t *testing.T) {
