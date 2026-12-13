@@ -75,7 +75,7 @@ func replRunbookLive(j *replRunbookJob, v replJobView, plan *vsPlan) {
 	if plan.Every > 0 {
 		schedule = fmt.Sprintf("Every %d minutes", plan.Every)
 	}
-	if plan.Watch {
+	if vsWatchOn(plan) {
 		schedule += ", watch for NTFS changes between copies"
 	}
 	shutdown := "Operator must isolate the source"
@@ -105,7 +105,7 @@ func replRunbookLive(j *replRunbookJob, v replJobView, plan *vsPlan) {
 				oldest = p.LastOK
 			}
 		}
-		if plan.Watch && p.WatchStatus != nil {
+		if vsWatchOn(plan) && p.WatchStatus != nil {
 			w := p.WatchStatus
 			detail += ", journal " + w.Mode
 			if w.Pending >= 0 {

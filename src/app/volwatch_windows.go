@@ -12,7 +12,7 @@ import (
 // links, failures and final copies. It always wins over a late poll.
 func (a *application) vsWatchSweep(parent context.Context) {
 	plan := a.vsPlanCopy()
-	if plan == nil || !plan.Watch || plan.Every <= 0 {
+	if !vsWatchOn(plan) {
 		return
 	}
 	var pairs []vsPair

@@ -32,8 +32,16 @@ type vsWatchStatus struct {
 	Detail       string    `json:"detail,omitempty"`
 }
 
+// vsWatchOn says whether quick journal copies run for the plan. They are
+// automatic (rule 270): on for every bound job with a regular schedule
+// unless the person turned them off. They only ever add copies between the
+// scheduled passes, which stay the fallback for anything they cannot copy.
+func vsWatchOn(plan *vsPlan) bool {
+	return plan != nil && plan.Every > 0 && plan.Agent != "" && plan.Job != "" && (plan.Watch || !plan.WatchOff)
+}
+
 func vsDisableWatch(plan *vsPlan) {
-	plan.Watch = false
+	plan.Watch, plan.WatchOff = false, false
 	for i := range plan.Pairs {
 		plan.Pairs[i].WatchStatus = nil
 	}
@@ -57,7 +65,7 @@ func vsSetWatch(plan *vsPlan, action, agent, job string, watch *bool) string {
 		plan.Agent, plan.Job = agent, job
 	}
 	if watch != nil {
-		plan.Watch = *watch
+		plan.Watch, plan.WatchOff = *watch, !*watch
 	}
 	return ""
 }
@@ -74,7 +82,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 }
 
 func vsWatchCandidate(plan *vsPlan, p vsPair, now time.Time) bool {
-	if plan == nil || plan.Paused || plan.JobUnavailable || !plan.Watch || plan.Every <= 0 || plan.Agent == "" || plan.Job == "" ||
+	if plan == nil || plan.Paused || plan.JobUnavailable || !vsWatchOn(plan) || plan.Agent == "" || plan.Job == "" ||
 		p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "done" || p.Resume ||
 		p.Full || p.SnapMissed || p.Failed != 0 || !strings.EqualFold(p.FileSystem, "NTFS") ||
 		!p.LastPass.Equal(p.LastOK) || p.LastOK.IsZero() || vsDue(p, plan.Every, now) {
