@@ -82,6 +82,11 @@ const drives={pairs:[first,second],plan:{every:15,agent:'source',job:'job'}};
 const snap=()=>state.rpTransferSnapshot(files,drives);
 assert.equal(snap().at,first.lastOk,'Journal polls do not advance the recovery point');
 assert.equal(snap().waiting,'4 paths pending');
+second.watchStatus.bytesKnown=true;second.watchStatus.pendingBytes=4096;
+assert.equal(snap().waiting,'4 paths pending, about 4096 B still to copy','Known sizes give the bytes still to copy (rule 278)');
+assert.match(JSON.stringify(snap().rows),/4 paths pending, about 4096 B to copy/);
+second.watchStatus.bytesKnown=false;delete second.watchStatus.pendingBytes;
+assert.equal(snap().waiting,'4 paths pending','Without sizes the bytes are not guessed');
 assert.match(JSON.stringify(snap().rows),/321 B/);
 assert.match(JSON.stringify(snap().rows),/Sync now/);
 assert.doesNotMatch(JSON.stringify(snap().rows),/Last disk round/);
@@ -136,6 +141,8 @@ console.log('PASS: automatic quick copies, job details, observed pending paths, 
   assert.equal(files['Read every used block at cutover'],false);
   assert.equal(files["Free space to keep on the server's volumes"],false);
   assert.equal(files['Services to stop at cutover'],true);
+  assert.equal(files['Dynamic or fixed disk files'],false,'drives as files make no disk files');
+  assert.equal(used({linux:false,filesAvailable:false,files:false})['Dynamic or fixed disk files'],true);
   for(const r of ctx.rpMethodOptions({linux:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }

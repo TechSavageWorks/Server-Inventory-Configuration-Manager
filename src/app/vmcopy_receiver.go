@@ -452,6 +452,9 @@ type vmReceiverOpen struct {
 	// rule 221). Older receivers ignore it, so the sender checks Forward in
 	// the answer.
 	Forward *vmReceiverForward `json:"forward,omitempty"`
+	// Fixed creates a new target as a fixed-size VHDX (rule 277). Older
+	// receivers ignore it and create a dynamic one.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 type vmReceiverOpened struct {
@@ -993,7 +996,7 @@ claim:
 			sink = rawSink
 		}
 	} else {
-		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions()}
+		local := &vmLocalSink{target: filepath.Join(r.folder, body.Name), points: r.pointOptions(), fixed: body.Fixed}
 		// Read the file's time before opening it: opening for writing
 		// rewrites the VHDX headers, which moves the time past the record.
 		var before time.Time
@@ -1342,6 +1345,8 @@ type vmRemoteSink struct {
 	Throttle *vmThrottle
 	// Rescan rebuilds the receiver's record from the target before copying.
 	Rescan bool
+	// Fixed asks the receiver for a fixed-size VHDX when it creates the target.
+	Fixed bool
 	// RescanProgress reports a rescan's progress.
 	RescanProgress func(done, total int)
 	// Reopened is called when the copy was opened again in the round.
@@ -1615,7 +1620,7 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed})
 	var opened vmReceiverOpened
 	for {
 		err := s.call(http.MethodPost, "open", nil, raw, &opened)

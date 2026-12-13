@@ -213,6 +213,10 @@ func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 			service := &mgr.Service{Name: name, Handle: h}
 			cfg, configErr := service.Config()
 			row.Display = cfg.DisplayName
+			if configErr == nil {
+				row.About = replServiceAbout(cfg.Description)
+				row.StartType = replWindowsStartType(cfg.StartType, cfg.DelayedAutoStart)
+			}
 			status, queryErr := service.Query()
 			switch {
 			case queryErr != nil:
@@ -239,6 +243,25 @@ func (replWindowsPlatform) CutoverServices() ([]replServiceInfo, error) {
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// replWindowsStartType uses the words Services shows in its Startup type
+// column.
+func replWindowsStartType(start uint32, delayed bool) string {
+	switch start {
+	case mgr.StartAutomatic:
+		if delayed {
+			return "Automatic (delayed)"
+		}
+		return "Automatic"
+	case mgr.StartManual:
+		return "Manual"
+	case mgr.StartDisabled:
+		return "Disabled"
+	case windows.SERVICE_BOOT_START, windows.SERVICE_SYSTEM_START:
+		return "Starts with Windows"
+	}
+	return ""
 }
 
 // Query again on the same handle used to stop the service. A service that
