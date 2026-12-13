@@ -6,9 +6,12 @@
 
 - Verified execution on DESKTOP, Windows 11 Pro build 26300. BUILDVM01 was the only guest, running with eight vCPUs and 24 GiB static RAM on the Default Switch. Both existing switches were internal. No existing guest, switch, build service or runner was reconfigured.
 - The host had 61.6 GiB usable memory. Windows reported 10,351 MiB available and 20,256 MiB of commit headroom before provisioning. The balancer counter reported 63,120 MiB, about the entire host, so sizing used the lower Windows number. The separate NTFS lab disk had about 2,689 GiB available. Local media included Server 2022 and 2025 evaluation images and Server 2025 volume media. The existing Hyper-V ISO contained Standard Core at index 1, build 26100.32230.
+- Before provisioning, free NTFS space in GiB was 53.44 on C, 5,699.59 on D, 1,744.17 on E, 2,689.08 on G and 170.53 on H. BUILDVM01 used E. The lab used G. The Default Switch and WSL (Hyper-V firewall) were internal. The Server 2025 volume ISO on E matched SHA-256 cf96e924b4e7551169e09ef2a42d81340cdef11eaadf4bd4ac7bf1cdad5178a4. Each test guest also received a separate 3 GiB NTFS workload disk and a temporary 96 MiB NTFS scratch disk.
 - Created only SIMM909-SRC and SIMM909-DST on SIMM909-Private. Each has two lower-weight vCPUs, 2 GiB static RAM, a separate dynamic 48 GiB system disk, Secure Boot, no automatic start and one private NIC. Management uses PowerShell Direct. Keep guest setup files, lab accounts and one-time pairing codes out of Git and logs.
 - Go 1.20.14 windows/amd64 built the tagged package test binary with SHA-256 6f85ae14c56c1242b95dada852e71647996976070ef6e0a8c82982c6936ed28e. Tagged package vet, layout, release notes, renderer, original baseline, five layout tests, five sharding tests and whitespace passed. Both NTFS tests skipped without explicit lab settings. An intentional launch on a normal TEMP failed the volume guard before any fixture was created.
-- The isolated checks passed through checkpoint 15. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
+- The isolated DESKTOP tests passed for checkpoints 13–15. The [checkpoint 16 comparison](#checkpoint-16-measurements-on-desktop) and [group interruption trials](#group-publication-across-guest-power-loss) also passed. Read [the remaining limits](#limits-and-next-work) before continuing. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
+
+Final audit on DESKTOP at 05:23 UTC on December 13, 2026 found both test VMs shut down with automatic start disabled. BUILDVM01 remained running on the Default Switch with eight virtual processors and 24 GiB. The private switch and the two pairs of OS and data disks remain available. Their four VHDX files occupied 18.29 GiB in total. All three temporary scratch disks, including the first discarded case, were detached and removed after checking the evidence and disk identities. Use new scratch disks for any destructive retest. No installation media is mounted. Windows reported 11,799 MiB available.
 
 ### Checkpoint 16 bounded cooperative intake
 
@@ -24,6 +27,66 @@ Windows amd64 Go 1.20.14 passed all seven TestCaptureBatch tests four times with
     go test -buildvcs=false -tags=simm_repl_lab -count=1 -run '^TestContinuousReplication(CaptureComparison|TrialGate)$' ./src/app
 
 Use the [private guest instructions](#request-loss-receipt-loss-and-sustained-replay) with TestContinuousReplicationRecoveryLab. The tagged test executable SHA-256 was 0087461456da6464a15aab3f3176d3c19f11588e9cf79535fd3878847d0505bb. For each run use a fresh epoch and fresh pairing. Run compare-single, compare-group, compare-group and compare-single in that order. Each run writes, flushes and reads back 512 overlapping 4 KiB changes, with 16 of each 64 arriving during drain. Hold the logical rate at 256 KiB/s and keep the same disks and VM settings. The group size is eight. Require 512 separate receipts, no outstanding input, a reopened paused cursor of 1012, matching independent bytes and a checked chain on both guests. Observe the longest capture call, the per-disk and adapter counters and confirmation age separately. These runs do not inject a link outage.
+
+### Checkpoint 16 measurements on DESKTOP
+
+Each of the two passes used single writes, groups of eight, groups of eight and single writes in that order. All eight runs had distinct epochs. Both guests retained their disk and memory settings, and all runs used the same workload, logical rate limit and delivery format. Source elapsed time covers setup through verification. Each batch added 16 changes while draining the first 48, so ingest and drain times overlap. The oldest measurement spans the first admission through completion of the batch. A capture call can delay concurrent Pause, but these timings measure neither Pause latency nor a production recovery point objective.
+
+The data disk error count rose from 3 to 4 on the source in run 1 and the target in run 2. On December 13, 2026 at 04:48:02.885 UTC on the source and 04:50:00.584 UTC on the target, each guest recorded Storport event 549 on all three disks, including idle scratch, within 659–660 seconds of its own boot. Each event reported zero data bytes, command 0x4D ([LOG SENSE](https://www.t10.org/lists/op-num.htm)), [SRB status 0x06](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/srb/ns-srb-_storage_request_block), SCSI status 0x02, sense key 5 and [20h/00h](https://www.t10.org/lists/asc-num.htm) for an unsupported command. The events identify a query. There was no matching read, write or flush error. The issuer is unknown. Four additional zero-byte events mapped to the two empty DVD drives on each guest, SCSI locations 1 and 2. The OS, data and scratch disks were at 0, 4 and 5. Keep these runs in the record and interpret the repeat separately.
+
+All eight runs wrote and read back 2,097,152 bytes apiece. Each confirmed 2,099,200 logical payload bytes including offsets, with no extra attempt. Peak backlog reached 64 and ended at zero. Both journals reopened paused at 1012, generation 1. The independent decoder verified the header checksums, all 4,096 target frames, each writer offset and payload, the complete chain, the 32-byte producer head and the last revolution of each source ring. The source writer and every reconstructed target matched SHA-256 873fe740bf73a2bf3924e6beef0b4426a70cd700ec055f8365935f513879499c.
+
+| Run | Admission | Ingest s | Drain s | Elapsed s | Confirmed KiB/s | Longest call s | Oldest through batch s | Source / target flushes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Single | 85.549 | 101.569 | 167.431 | 12.244 | 0.700 | 28.370 | 6,203 / 1,569 |
+| 2 | Eight | 22.344 | 106.867 | 124.237 | 16.501 | 0.665 | 22.112 | 3,001 / 1,561 |
+| 3 | Eight | 30.178 | 142.031 | 164.858 | 12.435 | 0.937 | 25.844 | 3,007 / 1,563 |
+| 4 | Single | 134.067 | 170.899 | 271.057 | 7.563 | 0.531 | 39.451 | 6,226 / 1,585 |
+| 5 | Single | 137.485 | 173.796 | 278.688 | 7.356 | 0.705 | 40.926 | 6,224 / 1,582 |
+| 6 | Eight | 25.711 | 139.355 | 158.945 | 12.898 | 0.633 | 22.911 | 3,009 / 1,563 |
+| 7 | Eight | 26.046 | 140.194 | 160.224 | 12.795 | 0.872 | 20.753 | 3,009 / 1,564 |
+| 8 | Single | 123.840 | 165.387 | 257.398 | 7.964 | 0.456 | 38.057 | 6,224 / 1,579 |
+
+Runs 5–8 repeated the order with fresh pairings and no increase in any of the six virtual disk error counters across 302 samples per disk. In that repeat, grouping reduced mean source data VHDX flushes by 51.7% (6,224 to 3,009), mean source data VHDX writes from 55.53 to 31.70 MiB, and combined flushes by 41.4%. Target writes averaged 16.18 and 16.05 MiB, respectively. Source adapter bytes sent averaged 3,500,828 and 3,494,455. These counters include filesystem and transport costs.
+
+Across all eight runs the mean source flush count was 6,219.25 for singles and 3,006.5 for groups. Confirmed bytes divided by summed source time gave 8.414 and 13.481 KiB/s respectively. The longest single admission took 0.705 s and the longest grouped admission took 0.937 s. The group reduced flushes while extending the longest observed call. Storage was shared, the sample was small and host load varied. Retain the existing single-record path and keep groups experimental.
+
+### Group publication across guest power loss
+
+[Windows tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/31b53b77c0e627660eb37e54462d129cf9adf567) 31b53b77c0e627660eb37e54462d129cf9adf567 extend the [interrupted-write protocol](#abrupt-interruption-during-a-write). The tagged Windows package executable had SHA-256 54e6ba8e92f8b03de48d454325810c56e9c6dfaf8e386e60f8920964ff9f5bd0. Build with Go 1.20.14 and the [NTFS scratch settings](#repeat-the-ntfs-restart-test). Use a new case ID for each trial. Run TestLabNTFSInterruptedWrite with SIMM_LAB_POWER set to staged on one guest and published on the other, one guest at a time. They exercise independent local pairs. Both faults interrupt the source side of a pair. A VM name does not indicate which journal the trial interrupts.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\power.test.exe ./internal/continuousrepl
+    .\power.test.exe '-test.v' '-test.run' '^TestLabNTFSInterruptedWrite$'
+
+Before arming a power cut, explicitly flush the copied test executable on the disposable guest and check its hash against the builder. A cached readback alone proved insufficient. In these trials the executable was on the guest OS volume C. Keep TEMP and TMP on the separate labeled scratch volume. Run the following in the guest before starting the test, with the exact file and expected hash from the build.
+
+    $file = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'Read')
+    try { $file.Flush($true) } finally { $file.Dispose() }
+    Write-VolumeCache -DriveLetter C -ErrorAction Stop
+    if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected test binary' }
+
+Check the same hash after reboot before running the verification phase.
+
+Set SIMM_LAB_PHASE to arm. Verify the VM and guest identities, scratch disk, executable hash, matching marker and live waiting process before cutting power to that disposable guest. Require an observed off state, a new boot time and continued uptime on the peer. Preserve the raw files before opening the journals. Repeat with SIMM_LAB_PHASE set to check and the same case ID, then compare the original files and independently recompute the frame chain from the original seed. The package cannot issue a VM command.
+
+The first staged power cut exposed a problem in the test setup. The freshly copied executable on the OS disk matched its expected hash before execution, but all 5,525,504 bytes read as zero after restart. The controller refused it before opening the journals. A separate read of all six scratch files found the two correct input frames, an unset head and no receipts. The rejected file was preserved separately for inspection. A fresh copy of the exact binary was flushed and checked on the guest. Verification of the original case then passed. All six originals matched the pre-recovery copy, including after both refused opens.
+
+Two fresh power trials with the explicitly flushed executable passed on December 13, 2026. Each writer started at 0000, then wrote and flushed X and Y separately. Each peer remained up while the guest under test lost power.
+
+- The first trial interrupted the source after the input checkpoint flush. Both frames had reached disk, but capture.head held 32 zero bytes. Two opens required reconciliation. The original files were byte-identical throughout. An explicit new-epoch copy of XY00 at cursor 92 rejected a record from the old epoch, then confirmed the next write at 93 and produced XYZ0.
+- The other trial interrupted the source after the final head flush, before CaptureBatch returned. The head matched the input digest. The source reopened with both records outstanding and the receiver at 0000. It delivered both original frames, recovered XY00 at 92 and retained no backlog.
+- An independent decoder verified both sets of headers, seeds, frames, chain digests and the fresh baseline. The recorded off states and boot times confirmed separate guest restarts. These trials establish behavior at the two software boundaries on virtual disks.
+
+On DESKTOP, Windows Go 1.20.14 with the race detector passed 88 automated package tests and 21 selected application tests without skips. The latter comprised seven authenticated pairing tests, three lab fixtures and eleven existing Pause and rollback cases. The package run excluded the manual NTFS entries. All four child-process power fixtures passed. Windows and Linux vet and application dependency checks passed both with and without the lab tag. The production dependency lists excluded internal/continuousrepl in all four configurations.
+
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -skip '^TestLabNTFS' ./internal/continuousrepl
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -run '^Test(ContinuousReplication(Paired.*|TrialGate|LedgerFixture|CaptureComparison)|PausingOneVMStopsItsRunningRound|PlanPauseStopsRoundsWithoutCountingFailure|ReplicationPausesAtAWholeRecoveryPoint|PausedFileRoundCannot.*|ReplicationJobRollbackStartsTheStoppedServicesAndPauses|VSPause.*)$' ./src/app
+
+A separate local Windows race test used a temporary Go overlay outside the repository. A 64-record group filled the 4,194,340-byte encoded limit at cursor 18,446,744,073,709,551,615. One byte over the limit and a subsequent cursor overflow both refused input before calling the producer. After reopen, all 64 records had individual receipts. Eight deterministic queue and ring configurations then compared both methods across 384 rounds per method, 3,440 variable-size changes, 384 lost replies, 106 input wraps and five split frame headers. Each round captured during Pause, resumed, interrupted one receipt and reopened both sides before retrying. The two methods matched 4,608 file hashes and all independently patched writer images. This additional stress run is separate from the checked-in suite.
+
+The final live audit verified the five ledger files again after the three grouped interruptions. The zero-filled executable was removed from the source guest. All eight remaining source and seven target test executables matched the builder copies. Both guests were idle without test firewall rules, listeners, VSS shadows or exposed volumes. Windows and Linux dependency and vet checks, formatting, layout, release notes, renderer, original baseline, ten layout and sharding tests and git diff --check passed.
+
+[CI on 4e72ae29](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49068498953) passed all 25 jobs and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49068499016) passed. Use [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) for checks on later commits.
 
 ### First two-guest results on DESKTOP
 
@@ -514,7 +577,7 @@ Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c
 
 ## Limits and next work
 
-1. The isolated DESKTOP checks for checkpoints 13–15 passed. Keep checkpoint 16 experimental. The next question is whether a bounded group of cooperative source writes can share the same durable admission and final flushes while preserving every ordered frame. Compare with single-record capture, verify interrupted groups and retain the existing delivery, pause and reconciliation rules. No production integration, release or user-facing documentation is in scope.
+1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Do not install a driver or target real applications under this foundation.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
 
