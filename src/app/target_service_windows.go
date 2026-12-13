@@ -231,7 +231,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}
@@ -349,6 +349,8 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
+		case "drive-expansion":
+			app.handleGrowthTarget(w, req)
 		case "volsync":
 			if req.Method == http.MethodPost {
 				rawBody, err := io.ReadAll(io.LimitReader(req.Body, 2<<20+1))

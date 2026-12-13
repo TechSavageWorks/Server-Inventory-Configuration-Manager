@@ -20,6 +20,11 @@ try{
     if((Get-Item $exe).Length -ne [int64]$manifest.asset.size){throw 'Public asset size mismatch.'}
     $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     if($hash -ne ([string]$manifest.asset.sha256).ToLowerInvariant()){throw 'Public asset SHA-256 mismatch.'}
+    $drive=Join-Path $temp 'Extend-Windows-Drive.exe'
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe" -OutFile $drive
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/Extend-Windows-Drive.exe.sha256.txt" -OutFile "$drive.sha256.txt"
+    if((Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash -ne $hash -or
+       (Get-Content -LiteralPath "$drive.sha256.txt" -Raw).Trim() -ne "$hash  Extend-Windows-Drive.exe"){throw 'Public drive tool does not match signed SIMM.'}
     & (Join-Path $PSScriptRoot 'Test-Binary.ps1') -ExecutablePath $exe -ExpectedVersion $ExpectedVersion
     $svg=Join-Path $temp 'Server-Inventory-Configuration-Manager.svg'
     Invoke-WebRequest -UseBasicParsing -Uri "$base/Server-Inventory-Configuration-Manager.svg" -OutFile $svg

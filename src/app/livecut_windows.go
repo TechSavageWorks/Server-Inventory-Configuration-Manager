@@ -590,6 +590,11 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		copied.DNS = true
 		plan = &copied
 	}
+	a.growGate.mu.Lock()
+	defer a.growGate.mu.Unlock()
+	if a.growGate.hold != nil {
+		return errors.New("the target is expanding a drive. Wait for verification before cutting over")
+	}
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
 	}
