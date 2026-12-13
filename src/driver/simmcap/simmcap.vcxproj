@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- simmcap.sys, built by .github/workflows/driver.yml with the WDK (AGENTS.md rule 270). -->
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{6D7C4C2E-9A61-4F43-9B0E-5D1C9A0B7E21}</ProjectGuid>
+    <TemplateGuid>{497e31cb-056b-4f31-abb8-447fd55ee5a5}</TemplateGuid>
+    <TargetFrameworkVersion>v4.5</TargetFrameworkVersion>
+    <RootNamespace>simmcap</RootNamespace>
+  </PropertyGroup>
+  <!-- The SDK and WDK come from pinned NuGet packages that
+       scripts/Build-LiveCaptureDriver.ps1 unpacks into SimmWdkPackages. -->
+  <ImportGroup Condition="'$(SimmWdkPackages)' != ''">
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP\build\native\Microsoft.Windows.SDK.cpp.props" />
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP.x64\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.WDK.x64\build\native\Microsoft.Windows.WDK.x64.props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>KMDF</DriverType>
+    <DriverTargetPlatform>Universal</DriverTargetPlatform>
+    <KMDF_VERSION_MAJOR>1</KMDF_VERSION_MAJOR>
+    <KMDF_VERSION_MINOR>15</KMDF_VERSION_MINOR>
+    <Driver_SpectreMitigation>false</Driver_SpectreMitigation>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>simmcap</TargetName>
+    <EnableInf2cat>false</EnableInf2cat>
+    <SignMode>Off</SignMode>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+    </ClCompile>
+    <Link>
+      <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
+    </Link>
+    <Inf>
+      <TimeStamp>0.1.0.0</TimeStamp>
+    </Inf>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="simmcap.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="simmcap_abi.h" />
+    <ClInclude Include="simmcap_ring.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <Inf Include="simmcap.inf" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Condition="'$(SimmWdkPackages)' != ''">
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP\build\native\Microsoft.Windows.SDK.cpp.targets" />
+  </ImportGroup>
+</Project>
