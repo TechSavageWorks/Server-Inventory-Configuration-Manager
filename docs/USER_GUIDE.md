@@ -604,7 +604,7 @@ SIMM can move a single registered Windows Recovery (WinRE) partition immediately
 
 The wizard supports healthy, writable basic NTFS volumes on GPT and MBR disks. It stops for encryption, unsupported layouts, other blocking data partitions or insufficient room to stage a replacement. It never moves a data partition to make room.
 
-To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the change to the Windows drive. To see a direct extension, choose **Back**, **Windows only**, drive **X** and **Use available space**. Use fictional credentials only. All simulated changes reset when you reload.
+Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive), or practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/). Open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the change to the Windows drive. To see a direct extension, choose **Back**, **Windows only**, drive **X** and **Use available space**. Use fictional credentials only. All simulated changes reset when you reload.
 
 #### Without a migration job
 

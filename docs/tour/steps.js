@@ -936,7 +936,7 @@ window.TOUR_STEPS = [
   "group": "Move servers and data",
   "title": "Extend a Windows drive",
   "where": "Extend Windows drive",
-  "runs": "inside the Windows guest or through its paired Target Service",
+  "runs": "the Windows guest or an admin computer with a paired Windows target",
   "lede": "Read the destination of a live file migration, check its partitions and choose the final size in Windows. The same wizard is available from Tools and as a separate download.",
   "shots": [
    {
