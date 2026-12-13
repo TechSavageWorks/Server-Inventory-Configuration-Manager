@@ -13,6 +13,10 @@ function disk(letter,number,size,limit,used,label){
 var here=[disk('C',0,500,600,80,''),disk('X',1,600,700,0,'Data'),disk('Y',2,4096,4096,0,'Archive'),
           disk('D',4,500,600,368.7,'Files'),disk('E',5,250,300,142,'Images')];
 var paired=[disk('C',0,500,600,80,''),disk('X',1,600,700,0,'Data')];
+// The data disk illustrates the same VM and disk with two slightly
+// different byte counts. Its supported maximum ends below both limits.
+paired[1].hostBytes=paired[1].capacity-401*1024;
+function hostSize(d){return d.hostBytes||d.capacity;}
 function drives(t){return t===guest?paired:here;}
 function targets(){
  return [{id:'_local',name:X.COMPUTER+' (this computer)'}].concat(X.REPL.targets.map(function(t){return {id:t.id,name:t.name||t.address};}));
@@ -31,7 +35,7 @@ function facts(t,d){
  parts.push({letter:d.letter,number:part,offset:d.start,bytes:d.bytes});
  if(system){parts.push({number:4,kind:'recovery',offset:d.start+d.direct,bytes:G});}
  return {computer:t===guest?vm:X.COMPUTER,letter:d.letter,letters:drives(t).map(function(v){return v.letter;}),
-  bytes:d.bytes,diskBytes:d.capacity,part:part,disk:d.number,style:'GPT',parts:parts,sizeMax:d.direct,
+  bytes:d.bytes,volumeBytes:d.bytes,freeBytes:d.bytes-d.used,diskBytes:d.capacity,part:part,disk:d.number,style:'GPT',parts:parts,sizeMax:d.direct,
   system:system,recovery:system?4:0,layout:[t,d.letter,d.bytes,d.capacity,d.direct].join('/')};
 }
 X.demoDestinations=function(t){
@@ -41,7 +45,7 @@ X.demoDestinations=function(t){
 X.demoScaleGuest=function(host,m){
  if(host.toLowerCase()!==cluster||m.name!=='BR-APP01'){return;}
  m.id=vmId;m.name=vm;m.guestOs='Microsoft Windows Server 2025 (64-bit)';
- m.disks=paired.map(function(d){return Object.assign({},m.disks[0],{label:'Hard disk '+(d.number+1),unit:d.number,bootCandidate:!d.number,capacityBytes:d.capacity});});
+ m.disks=paired.map(function(d){return Object.assign({},m.disks[0],{label:'Hard disk '+(d.number+1),unit:d.number,bootCandidate:!d.number,capacityBytes:hostSize(d)});});
 };
 function apply(q){
  var r=review;
@@ -55,7 +59,7 @@ function apply(q){
  setTimeout(function(){
   var steps=activity.steps;
   if(p.scale){steps.push('Verified and retained the simulated Scale snapshot of '+vm+'.');}
-  if(p.diskBytes>d.capacity){steps.push('Expanded the virtual disk and rescanned Windows.');}
+  if(p.diskBytes>d.capacity){d.hostBytes=p.diskBytes;steps.push('Expanded the virtual disk and rescanned Windows.');}
   d.capacity=p.diskBytes;d.limit=d.capacity-d.start-M-(p.facts.system?G:0);
   if(p.recoveryBytes){
    steps.push('Backed up Windows Recovery and verified the replacement before removing the original.');
@@ -64,7 +68,7 @@ function apply(q){
   d.bytes=p.bytes;
   inventories().forEach(function(i){
    var m=i.vms.find(function(v){return v.id===vmId;});
-   if(t===guest&&m){m.disks[d.number].capacityBytes=d.capacity;X.S.vmware.inventorySerial++;}
+   if(t===guest&&m){m.disks[d.number].capacityBytes=hostSize(d);X.S.vmware.inventorySerial++;}
   });
   X.demoDriveUpdated(t,d.letter,d.bytes);
   steps.push('Verified '+d.letter+': on '+p.facts.computer+'.');
@@ -91,14 +95,19 @@ X.on('/api/drive-expansion',function(req){
  var d=drives(t).find(function(v){return v.letter===(q.letter||'C');});
  if(!d){return bad('This drive is unavailable on the selected Windows target.');}
  var f=facts(t,d),available=d.limit>d.bytes?d.limit:0;
- if(action==='read'){return ok({facts:f,available:available});}
+ var view={facts:f,available:available,recoveryBytes:f.system?G:0};
+ if(action==='read'){return ok(view);}
  var scale;
  if(q.server||q.vmId||action==='match'){
   if(t!==guest||q.server!==cluster||(!inline&&!inventories().length)||(q.vmId&&q.vmId!==vmId)){
    return bad('No unique guest match. In this demo APP03-NEW runs on hc3.example.com. HV01 can use Windows only.');
   }
-  scale={vm:vm,vmId:vmId,id:'90ea9a3e-9080-4bf0-b066-b1a8ce02e4c'+d.number,capacity:d.capacity,match:'virtual disk serial number'};
-  if(action==='match'){return ok({facts:f,scale:scale});}
+  scale={vm:vm,vmId:vmId,id:'90ea9a3e-9080-4bf0-b066-b1a8ce02e4c'+d.number,capacity:hostSize(d),match:'virtual disk serial number'};
+  var delta=scale.capacity-f.diskBytes;
+  if(action==='match'){
+   view.scale=scale;view.comparison={state:delta?'aligned':'exact',difference:delta};
+   return ok(view);
+  }
  }
  if(action!=='review'){return bad('Unknown drive operation.');}
  if(X.demoCopyActive(t)){return bad('Wait for the file copy to finish before reviewing changes.');}

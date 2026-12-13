@@ -587,16 +587,27 @@ For a physical-to-virtual (P2V) live file migration, open **Migration and replic
 
 ![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
 
-Before applying a change, have a current, restorable backup. Wait for file copies and cutover operations to finish. If needed, [pause the job](#pausing-file-copies) and wait for the target to confirm. Use an updated, paired Windows Target Service (3.5.91 or later) for a remote target.
+Before applying a change, have a current, restorable backup. Wait for file copies and cutover operations to finish. If needed, [pause the job](#pausing-file-copies) and wait for the target to confirm. For a remote target, update the console and the paired Windows Target Service to 3.5.92 or later.
 
-1. Check the **Windows target**, drive letter and order of partitions. **Rescan** refreshes what Windows can see.
+1. Check the **Windows target** and **Drive**. The map shows the current partition order. The ring shows free space already inside the NTFS drive. Stripes mark unallocated disk space. Select a color key or a region to inspect its size and position.
 2. Choose how to make space.
-   - **Already enlarged the disk in Scale or another hypervisor?** Leave **Windows only** selected and choose **Use available space** or a smaller final size. This path makes no host changes and takes no Scale snapshot.
-   - **Need a larger Scale disk?** Select a connected cluster under **Virtual disk** and choose **Read Scale**. Or choose **Connect to Scale**, enter the cluster, account and password and select **Connect**. Verify any certificate prompt independently. Connecting reads the VM and disk automatically. You can stay in the job.
-3. If using Scale, check the matched VM and disk ID. If the match fails, check the target, the cluster and Scale Guest Tools. SIMM needs a unique machine match and a disk serial or guest mount. A matching name or size alone is insufficient.
-4. Enter the **final** size you want in Windows, in GiB. To take a 500 GiB drive to 750 GiB, enter `750`. **Review changes** lists any extra disk space needed for Windows Recovery and shows Scale capacity in decimal GB. Reading and reviewing leave the disks unchanged.
-5. Check the destination and every step, confirm the backup if prompted, then choose **Extend**. For a Scale operation, SIMM creates and verifies a VM snapshot before it makes changes. It increases the virtual disk only if necessary, rescans Windows and verifies the final NTFS size. The snapshot stays on Scale for your retention review.
-6. Check **Drive results** and the refreshed target sizes and job checks. Resume a job you paused once you have verified the result. If Windows has yet to see a new capacity, rescan before requesting more storage. Schedule a guest restart if needed. The wizard does not reboot the guest.
+   - **Already enlarged the disk?** Choose **Use available space**. Leave **Windows only** selected to use the space without changing the host or taking a Scale snapshot. To keep a Scale snapshot, select the matching cluster and choose **Read Scale**. The review will show that the virtual disk capacity stays the same if the extension fits.
+   - **Need more capacity on Scale?** Select a connected cluster under **Virtual disk** and choose **Read Scale**. Or choose **Connect to Scale**, enter the cluster, account and password and select **Connect**. Verify any certificate prompt independently. The wizard reads the VM and disk while you stay in the job.
+3. If using Scale, open **Disk details**. Check the matched VM, disk ID, identification method and both capacities. SIMM needs a unique machine match and a disk serial number or guest mount. If the match fails, check the destination, cluster and Scale Guest Tools.
+4. Choose a final size in GiB. The **+10**, **+50** and **+100 GiB** buttons add to the original size. Drag the slider, use its arrow keys, or enter the final size directly. For a 500 GiB drive that needs to reach 750 GiB, enter `750`. Teal shows the addition in **Preview**. Select **Added** for the projected free space at current usage.
+5. Choose **Review changes**. Compare **Now** and **After** and check the destination, snapshot, any extra Scale capacity in decimal GB and any Windows Recovery move. Reading, rescanning and reviewing leave both disks unchanged.
+6. Confirm the backup if prompted and choose **Extend**. For a Scale operation, SIMM creates and verifies a VM snapshot before making changes. It increases the virtual disk only if necessary, rescans Windows and verifies the final NTFS size. The snapshot stays on Scale for your retention review.
+7. Check **Drive results** and the refreshed target sizes and job checks. Resume a job you paused once you have verified the result.
+
+#### If you already rescanned
+
+**Rescan** checks the Windows destination and the selected Scale connection together. It preserves a custom size for the same drive. **Use available space** recalculates the precise supported maximum. A small amount of unallocated space can remain for alignment and disk metadata.
+
+Open **Disk details** to compare byte counts. A difference under 1 MiB in either direction can be accepted when the VM and disk match and the partitions fit within both capacities. This tolerance applies only to the initial comparison. SIMM still verifies the actual result.
+
+- **Scale reports more space.** If the difference is 1 MiB or more, check that the Scale resize task completed and Windows sees the new capacity. Check the guest storage drivers and plan a guest restart if necessary. SIMM does not restart the guest.
+- **Windows reports more space.** If the difference is 1 MiB or more, or any partition extends beyond the Scale disk, verify the cluster, VM and disk ID. Resolve the mismatch before extending. Do not switch to Windows only to bypass a mismatch.
+- **The paired service rejects a small difference.** Update the Windows Target Service to match the console, then reopen the job and rescan.
 
 #### When Windows Recovery blocks the system drive
 
@@ -604,7 +615,7 @@ SIMM can move a single registered Windows Recovery (WinRE) partition immediately
 
 The wizard supports healthy, writable basic NTFS volumes on GPT and MBR disks. It stops for encryption, unsupported layouts, other blocking data partitions or insufficient room to stage a replacement. It never moves a data partition to make room.
 
-Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive), or practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/). Open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the change to the Windows drive. To see a direct extension, choose **Back**, **Windows only**, drive **X** and **Use available space**. Use fictional credentials only. All simulated changes reset when you reload.
+Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive), or practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/). Open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the recovery move. For a direct extension, choose **Back**, select drive **X**, then **Rescan** and open **Disk details**. The sample readings are 401 KiB apart. Try **+50 GiB** followed by **Use available space**. The target size becomes 700 GiB without increasing the Scale disk. Choose **Windows only** to compare the steps without a Scale snapshot. Use fictional credentials only. All simulated changes reset when you reload.
 
 #### Without a migration job
 
