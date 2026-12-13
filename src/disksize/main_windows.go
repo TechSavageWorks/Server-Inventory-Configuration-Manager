@@ -13,7 +13,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,70 +23,76 @@ import (
 )
 
 var (
-	user32   = syscall.NewLazyDLL("user32.dll")
-	gdi32    = syscall.NewLazyDLL("gdi32.dll")
-	kernel   = syscall.NewLazyDLL("kernel32.dll")
-	comctl   = syscall.NewLazyDLL("comctl32.dll")
-	dwmapi   = syscall.NewLazyDLL("dwmapi.dll")
-	pReg     = user32.NewProc("RegisterClassExW")
-	pCreate  = user32.NewProc("CreateWindowExW")
-	pDef     = user32.NewProc("DefWindowProcW")
-	pShow    = user32.NewProc("ShowWindow")
-	pUpdate  = user32.NewProc("UpdateWindow")
-	pGetMsg  = user32.NewProc("GetMessageW")
-	pTrans   = user32.NewProc("TranslateMessage")
-	pDisp    = user32.NewProc("DispatchMessageW")
-	pIsDlg   = user32.NewProc("IsDialogMessageW")
-	pQuit    = user32.NewProc("PostQuitMessage")
-	pSend    = user32.NewProc("SendMessageW")
-	pSetTxt  = user32.NewProc("SetWindowTextW")
-	pGetTxt  = user32.NewProc("GetWindowTextW")
-	pGetLen  = user32.NewProc("GetWindowTextLengthW")
-	pMove    = user32.NewProc("MoveWindow")
-	pIcon    = user32.NewProc("LoadIconW")
-	pCursor  = user32.NewProc("LoadCursorW")
-	pSetCur  = user32.NewProc("SetCursor")
-	pGetDC   = user32.NewProc("GetDC")
-	pRelDC   = user32.NewProc("ReleaseDC")
-	pAdjust  = user32.NewProc("AdjustWindowRectEx")
-	pSysMet  = user32.NewProc("GetSystemMetrics")
-	pFocus   = user32.NewProc("SetFocus")
-	pGetFoc  = user32.NewProc("GetFocus")
-	pKeySt   = user32.NewProc("GetKeyState")
-	pDPIOn   = user32.NewProc("SetProcessDPIAware")
-	pBegin   = user32.NewProc("BeginPaint")
-	pEnd     = user32.NewProc("EndPaint")
-	pFill    = user32.NewProc("FillRect")
-	pDraw    = user32.NewProc("DrawTextW")
-	pInval   = user32.NewProc("InvalidateRect")
-	pRedraw  = user32.NewProc("RedrawWindow")
-	pWinRc   = user32.NewProc("GetWindowRect")
-	pPlace   = user32.NewProc("GetWindowPlacement")
-	pCopyMem = kernel.NewProc("RtlMoveMemory")
-	pTimer   = user32.NewProc("SetTimer")
-	pKill    = user32.NewProc("KillTimer")
-	pOpenCb  = user32.NewProc("OpenClipboard")
-	pEmptCb  = user32.NewProc("EmptyClipboard")
-	pSetCb   = user32.NewProc("SetClipboardData")
-	pClosCb  = user32.NewProc("CloseClipboard")
-	pCaps    = gdi32.NewProc("GetDeviceCaps")
-	pFont    = gdi32.NewProc("CreateFontW")
-	pStock   = gdi32.NewProc("GetStockObject")
-	pBkMode  = gdi32.NewProc("SetBkMode")
-	pBkCol   = gdi32.NewProc("SetBkColor")
-	pTxtCol  = gdi32.NewProc("SetTextColor")
-	pBrush   = gdi32.NewProc("CreateSolidBrush")
-	pPen     = gdi32.NewProc("CreatePen")
-	pSelect  = gdi32.NewProc("SelectObject")
-	pDelete  = gdi32.NewProc("DeleteObject")
-	pRound   = gdi32.NewProc("RoundRect")
-	pModule  = kernel.NewProc("GetModuleHandleW")
-	pGAlloc  = kernel.NewProc("GlobalAlloc")
-	pGLock   = kernel.NewProc("GlobalLock")
-	pGUnl    = kernel.NewProc("GlobalUnlock")
-	pGFree   = kernel.NewProc("GlobalFree")
-	pInitCC  = comctl.NewProc("InitCommonControlsEx")
-	pDwmSet  = dwmapi.NewProc("DwmSetWindowAttribute")
+	user32       = syscall.NewLazyDLL("user32.dll")
+	gdi32        = syscall.NewLazyDLL("gdi32.dll")
+	kernel       = syscall.NewLazyDLL("kernel32.dll")
+	comctl       = syscall.NewLazyDLL("comctl32.dll")
+	dwmapi       = syscall.NewLazyDLL("dwmapi.dll")
+	pReg         = user32.NewProc("RegisterClassExW")
+	pCreate      = user32.NewProc("CreateWindowExW")
+	pDef         = user32.NewProc("DefWindowProcW")
+	pShow        = user32.NewProc("ShowWindow")
+	pUpdate      = user32.NewProc("UpdateWindow")
+	pGetMsg      = user32.NewProc("GetMessageW")
+	pTrans       = user32.NewProc("TranslateMessage")
+	pDisp        = user32.NewProc("DispatchMessageW")
+	pIsDlg       = user32.NewProc("IsDialogMessageW")
+	pQuit        = user32.NewProc("PostQuitMessage")
+	pSend        = user32.NewProc("SendMessageW")
+	pSetTxt      = user32.NewProc("SetWindowTextW")
+	pGetTxt      = user32.NewProc("GetWindowTextW")
+	pGetLen      = user32.NewProc("GetWindowTextLengthW")
+	pMove        = user32.NewProc("MoveWindow")
+	pIcon        = user32.NewProc("LoadIconW")
+	pCursor      = user32.NewProc("LoadCursorW")
+	pSetCur      = user32.NewProc("SetCursor")
+	pSetPos      = user32.NewProc("SetWindowPos")
+	pZoomed      = user32.NewProc("IsZoomed")
+	pMonitor     = user32.NewProc("MonitorFromWindow")
+	pMonitorInfo = user32.NewProc("GetMonitorInfoW")
+	pDrawIcon    = user32.NewProc("DrawIconEx")
+	pEnable      = user32.NewProc("EnableWindow")
+	pGetDC       = user32.NewProc("GetDC")
+	pRelDC       = user32.NewProc("ReleaseDC")
+	pAdjust      = user32.NewProc("AdjustWindowRectEx")
+	pSysMet      = user32.NewProc("GetSystemMetrics")
+	pFocus       = user32.NewProc("SetFocus")
+	pGetFoc      = user32.NewProc("GetFocus")
+	pKeySt       = user32.NewProc("GetKeyState")
+	pDPIOn       = user32.NewProc("SetProcessDPIAware")
+	pBegin       = user32.NewProc("BeginPaint")
+	pEnd         = user32.NewProc("EndPaint")
+	pFill        = user32.NewProc("FillRect")
+	pDraw        = user32.NewProc("DrawTextW")
+	pInval       = user32.NewProc("InvalidateRect")
+	pRedraw      = user32.NewProc("RedrawWindow")
+	pWinRc       = user32.NewProc("GetWindowRect")
+	pPlace       = user32.NewProc("GetWindowPlacement")
+	pCopyMem     = kernel.NewProc("RtlMoveMemory")
+	pTimer       = user32.NewProc("SetTimer")
+	pKill        = user32.NewProc("KillTimer")
+	pOpenCb      = user32.NewProc("OpenClipboard")
+	pEmptCb      = user32.NewProc("EmptyClipboard")
+	pSetCb       = user32.NewProc("SetClipboardData")
+	pClosCb      = user32.NewProc("CloseClipboard")
+	pCaps        = gdi32.NewProc("GetDeviceCaps")
+	pFont        = gdi32.NewProc("CreateFontW")
+	pStock       = gdi32.NewProc("GetStockObject")
+	pBkMode      = gdi32.NewProc("SetBkMode")
+	pBkCol       = gdi32.NewProc("SetBkColor")
+	pTxtCol      = gdi32.NewProc("SetTextColor")
+	pBrush       = gdi32.NewProc("CreateSolidBrush")
+	pPen         = gdi32.NewProc("CreatePen")
+	pSelect      = gdi32.NewProc("SelectObject")
+	pDelete      = gdi32.NewProc("DeleteObject")
+	pRound       = gdi32.NewProc("RoundRect")
+	pModule      = kernel.NewProc("GetModuleHandleW")
+	pGAlloc      = kernel.NewProc("GlobalAlloc")
+	pGLock       = kernel.NewProc("GlobalLock")
+	pGUnl        = kernel.NewProc("GlobalUnlock")
+	pGFree       = kernel.NewProc("GlobalFree")
+	pInitCC      = comctl.NewProc("InitCommonControlsEx")
+	pDwmSet      = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
@@ -106,7 +111,7 @@ const (
 	wmKeyDown                              = 0x0100
 	enChange, enSetFocus, enKillFocus      = 0x0300, 0x0100, 0x0200
 	bnClicked                              = 0
-	odsFocus                               = 0x0010
+	odsSelected, odsDisabled, odsFocus     = 1, 4, 0x0010
 	logPixelsY                             = 90
 	dtCenter, dtVCenter, dtSingle, dtWord  = 0x01, 0x04, 0x20, 0x10
 	dtEndEllipsis, dtNoPrefix              = 0x8000, 0x0800
@@ -153,11 +158,10 @@ type theme struct {
 func rgb(c uint32) uint32 { return (c>>16)&0xFF | (c>>8&0xFF)<<8 | (c&0xFF)<<16 }
 
 var (
-	light  = theme{rgb(0xF4F5F7), rgb(0xFFFFFF), rgb(0xE1E4EA), rgb(0x1B1F24), rgb(0x5B6370), rgb(0xECEEF2), rgb(0xFFFFFF), rgb(0x1F5FD6), rgb(0xF8F9FB), rgb(0xEAF1FE), rgb(0x15803D)}
-	dark   = theme{rgb(0x0F1115), rgb(0x191C22), rgb(0x2C313A), rgb(0xE8EAED), rgb(0xA3AAB5), rgb(0x23272F), rgb(0x363C48), rgb(0x7DB0FF), rgb(0x12151A), rgb(0x1F2A3D), rgb(0x4ADE80)}
-	th     = light
-	isDark bool
-	// brushes of the current theme
+	light                                = theme{rgb(0xFFFFFF), rgb(0xFFFFFF), rgb(0xCFDDEE), rgb(0x152640), rgb(0x50637E), rgb(0xEDF2F8), rgb(0xFFFFFF), rgb(0x1854BB), rgb(0xFFFFFF), rgb(0xEDF5FF), rgb(0x087762)}
+	dark                                 = theme{rgb(0x172338), rgb(0x172338), rgb(0x3B506D), rgb(0xE6EEFC), rgb(0xB2C2DA), rgb(0x101C2F), rgb(0x294467), rgb(0x92BFFF), rgb(0x172338), rgb(0x1D3450), rgb(0x62DDB5)}
+	th                                   = light
+	isDark                               bool
 	bgBr, cardBr, inputBr, softBr, segBr uintptr
 )
 
@@ -169,36 +173,36 @@ type segment struct {
 }
 
 var (
-	dpi                                      = 96
-	font, small, semi, titleF, heroF, glyphF uintptr
-	win, inst                                uintptr
-	modes, disks, plats                      segment
-	themeBtn                                 uintptr
-	lValue, eValue, lDisk, lPlat             uintptr
-	lUsed, eUsed, lOS, eOS, lRAM, eRAM       uintptr
-	lHead, lHero, lStatus, lNote             uintptr
-	hdr                                      [3]uintptr
-	rows                                     [5][3]uintptr
-	editBox                                  = map[uintptr][4]int{}
-	focused                                  uintptr
-	saved                                    settings
+	dpi                                                 = 96
+	font, small, semi, titleF, heroF, glyphF            uintptr
+	win, inst, icon                                     uintptr
+	modes, disks, plats                                 segment
+	themeBtn, resetBtn, copyBtn, compareBtn, detailsBtn uintptr
+	lValue, eValue, eReverse, lDisk, lPlat              uintptr
+	lUsed, eUsed, lOS, eOS, lRAM, eRAM                  uintptr
+	lHead, lHero, lSummary, lStatus, lNote              uintptr
+	hdr                                                 [3]uintptr
+	rows                                                [len(platforms)][3]uintptr
+	editBox                                             = map[uintptr][4]int{}
+	focused                                             uintptr
+	saved                                               settings
 )
 
-// Layout (logical pixels). The window can be resized and maximized; relayout
-// works every position out from the client size.
+// Only the selected result is visible on launch. An expanded comparison
+// or explanation uses the extra height below the two disclosure buttons.
 const (
-	minW, minH = 720, 660
-	cardX      = 24
-	cardAY     = 124
-	cardAH     = 164
-	cardBY     = 302
-	rowTop     = cardBY + 132
-	rowH       = 26
+	minW, minH = 660, 464
+	moreH      = 190
+	resultH    = 124
+	rowH       = 28
 )
 
 var (
-	winW, winH    = 720, 700
-	cardW, cardBH = winW - 48, winH - cardBY - 20
+	winW, winH                         = 700, minH
+	cardW, cardX, top, resultY, panelY int
+	panel                              uintptr
+	compact                            bool
+	beforeExpand                       int
 )
 
 func px(v int) int32 { return int32(v * dpi / 96) }
@@ -254,6 +258,9 @@ func saveSettings() {
 	}
 	if !saved.Max {
 		saved.W, saved.H = winW, winH
+		if beforeExpand > 0 && winH == minH+moreH {
+			saved.H = beforeExpand
+		}
 	}
 	b, _ := json.MarshalIndent(saved, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)
@@ -383,133 +390,254 @@ func (s *segment) choose(i int) {
 	}
 }
 
-// layout puts the fields of the chosen way in place and works the sums out.
-func layout() {
-	m := modes.sel
-	for _, h := range []uintptr{lValue, eValue, lDisk, lUsed, eUsed, lOS, eOS, lRAM, eRAM} {
+// Match the calculator's left/right controls without taking the arrow
+// keys from an edit field or changing its text selection.
+func changeSegment(h uintptr, forward bool) bool {
+	for _, s := range []*segment{&modes, &disks, &plats} {
+		if i := s.index(h); i >= 0 {
+			if forward {
+				i++
+			} else {
+				i--
+			}
+			b := s.btns[(i+len(s.btns))%len(s.btns)]
+			pSend.Call(b, 0x00F5, 0, 0) // BM_CLICK
+			pFocus.Call(b)
+			return true
+		}
+	}
+	return false
+}
+
+// Expand below the inputs when this monitor has room. On short displays
+// the extra view temporarily takes the place of the fields. The same
+// control always returns to the inputs, without pushing actions off screen.
+func setPanel(next uintptr) {
+	if panel == next {
+		next = 0
+	}
+	panel = next
+	maximized, _, _ := pZoomed.Call(win)
+	if maximized == 0 && ((panel != 0 && winH < minH+moreH) || (panel == 0 && beforeExpand > 0)) {
+		var r rect
+		var info struct {
+			Size          uint32
+			Monitor, Work rect
+			Flags         uint32
+		}
+		info.Size = uint32(unsafe.Sizeof(info))
+		mon, _, _ := pMonitor.Call(win, 2) // MONITOR_DEFAULTTONEAREST
+		ok, _, _ := pMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&info)))
+		if got, _, _ := pWinRc.Call(win, uintptr(unsafe.Pointer(&r))); got != 0 && ok != 0 {
+			h := beforeExpand
+			if panel != 0 {
+				h = minH + moreH
+			}
+			want := r.B - r.T + px(h) - px(winH)
+			if want <= info.Work.B-info.Work.T {
+				y := r.T
+				if y+want > info.Work.B {
+					y = info.Work.B - want
+				}
+				if y < info.Work.T {
+					y = info.Work.T
+				}
+				if panel != 0 {
+					beforeExpand = winH
+				}
+				pSetPos.Call(win, 0, uintptr(r.L), uintptr(y), uintptr(r.R-r.L), uintptr(want), 0x14) // retain activation and z-order
+			}
+		}
+	}
+	if panel == 0 {
+		beforeExpand = 0
+	}
+	relayout()
+}
+
+func layoutFields() {
+	for _, h := range []uintptr{lValue, eValue, eReverse, lDisk, lUsed, eUsed, lOS, eOS, lRAM, eRAM, lPlat} {
 		show(h, false)
 	}
 	editBox = map[uintptr][4]int{}
-	y := cardAY + 18
+	if compact {
+		modes.hide()
+		disks.hide()
+		plats.hide()
+		return
+	}
+	modes.place(cardX, top+63, cardW, 42)
+	y := top + 124
 	field := func(l, e uintptr, x, w int) {
-		place(l, x, y, w, 18)
+		place(l, x, y, w, 19)
 		show(l, true)
-		editBox[e] = [4]int{x, y + 22, w, 36}
-		place(e, x+12, y+22+8, w-24, 20)
+		editBox[e] = [4]int{x, y + 23, w, 38}
+		place(e, x+11, y+32, w-22, 20)
 		show(e, true)
 	}
-	inner := cardW - 40
-	switch m {
-	case 0, 1:
-		if m == 0 {
-			setText(lValue, "Windows size (GB)")
-			setText(lPlat, "Target platform")
-		} else {
-			setText(lValue, "Platform disk size")
+	setText(lPlat, "Target platform")
+	switch modes.sel {
+	case toPlatform, toWindows:
+		setText(lValue, "Windows size (GiB)")
+		input := eValue
+		if modes.sel == toWindows {
 			setText(lPlat, "Source platform")
+			input = eReverse
 		}
-		field(lValue, eValue, cardX+20, 240)
-		place(lDisk, cardX+280, y, inner-260, 18)
+		w := cardW * 40 / 100
+		field(lValue, input, cardX, w)
+		place(lDisk, cardX+w+18, y, cardW-w-18, 19)
 		show(lDisk, true)
-		disks.place(cardX+280, y+22, inner-260, 36)
-	case 2:
-		setText(lPlat, "Target platform")
-		w := (inner - 32) / 3
-		field(lUsed, eUsed, cardX+20, w)
-		field(lOS, eOS, cardX+20+w+16, w)
-		field(lRAM, eRAM, cardX+20+2*(w+16), w)
+		disks.place(cardX+w+18, y+23, cardW-w-18, 38)
+	case liveMove:
+		w := (cardW - 28) / 3
+		field(lUsed, eUsed, cardX, w)
+		field(lOS, eOS, cardX+w+14, w)
+		field(lRAM, eRAM, cardX+2*(w+14), w)
 		disks.hide()
 	}
-	y += 22 + 36 + 14
-	place(lPlat, cardX+20, y, inner, 18)
-	plats.place(cardX+20, y+22, inner, 40)
-	pInval.Call(win, 0, 1)
-	compute()
+	y += 74
+	place(lPlat, cardX, y, cardW, 19)
+	show(lPlat, true)
+	plats.place(cardX, y+23, cardW, 39)
 }
 
-// relayout places every control for the current client size, then the fields.
 func relayout() {
-	cardW, cardBH = winW-48, winH-cardBY-20
-	place(themeBtn, winW-24-38, 18, 38, 38)
-	modes.place(24, 74, winW-48, 42)
-	place(lHead, cardX+20, cardBY+16, cardW-40, 20)
-	place(lHero, cardX+20, cardBY+40, cardW-260, 50)
-	place(lStatus, cardX+cardW-20-220, cardBY+58, 220, 20)
-	inner := cardW - 48
-	widths := []int{inner * 40 / 100, inner * 30 / 100, inner - inner*40/100 - inner*30/100}
-	cols := []int{cardX + 24, cardX + 24 + widths[0], cardX + 24 + widths[0] + widths[1]}
-	for c := 0; c < 3; c++ {
-		place(hdr[c], cols[c], cardBY+110, widths[c]-8, 18)
-		for i := range rows {
-			place(rows[i][c], cols[c], rowTop+i*rowH+1, widths[c]-8, 20)
+	cardW = winW - 44
+	if cardW > 840 {
+		cardW = 840
+	}
+	cardX = (winW - cardW) / 2
+	compact = panel != 0 && winH < minH+moreH
+	height := minH
+	if panel != 0 {
+		height += moreH
+	}
+	if compact {
+		height -= 215
+	}
+	top = (winH - height) / 2
+	if top < 0 {
+		top = 0
+	}
+	resultY = top + 278
+	if compact {
+		resultY -= 215
+	}
+	panelY = resultY + resultH + 48
+	place(themeBtn, cardX+cardW-36, top+14, 36, 35)
+	place(resetBtn, cardX+cardW-114, top+14, 70, 35)
+	layoutFields()
+	place(lHead, cardX+19, resultY+15, cardW-169, 20)
+	place(lHero, cardX+19, resultY+34, cardW-176, 50)
+	place(lSummary, cardX+19, resultY+87, cardW-235, 23)
+	place(copyBtn, cardX+cardW-145, resultY+41, 125, 41)
+	place(lStatus, cardX+cardW-215, resultY+88, 195, 22)
+	place(compareBtn, cardX, resultY+resultH+9, 185, 34)
+	place(detailsBtn, cardX+cardW-151, resultY+resultH+9, 151, 34)
+	compare, details := "Compare platforms", "How it works"
+	if panel == compareBtn {
+		compare = "Hide comparison"
+		if compact {
+			compare = "Back to inputs"
 		}
 	}
-	place(lNote, cardX+20, rowTop+5*rowH+10, cardW-40, cardBY+cardBH-(rowTop+5*rowH+10)-12)
-	layout()
+	if panel == detailsBtn {
+		details = "Hide explanation"
+		if compact {
+			details = "Back to inputs"
+		}
+	}
+	setText(compareBtn, compare)
+	setText(detailsBtn, details)
+	inner := cardW - 32
+	for c := 0; c < 3; c++ {
+		x := cardX + 16
+		w := inner * 40 / 100
+		if c > 0 {
+			x += w + (c-1)*(inner*30/100)
+			w = inner * 30 / 100
+		}
+		place(hdr[c], x, panelY+10, w-4, 20)
+		show(hdr[c], panel == compareBtn)
+		for i := range rows {
+			place(rows[i][c], x, panelY+37+i*rowH, w-4, 22)
+			show(rows[i][c], panel == compareBtn)
+		}
+	}
+	place(lNote, cardX+16, panelY+12, cardW-32, moreH-18)
+	show(lNote, panel == detailsBtn)
+	compute()
 	pRedraw.Call(win, 0, 0, 0x1|0x4|0x80)
 }
 
-func compute() {
-	system := disks.sel != 1
-	pi := plats.sel
-	p := platforms[pi]
-	var head, hero string
-	diskWord := "system disk"
-	if !system {
-		diskWord = "data disk"
+func flag(v bool) uintptr {
+	if v {
+		return 1
 	}
-	row := func(i int, q platform, n int, sys bool) {
-		setText(rows[i][1], fmt.Sprintf("%d %s", n, q.Unit))
-		setText(rows[i][2], fmt.Sprintf("%.1f GB", winShows(float64(n), sys, q)))
-	}
-	switch modes.sel {
-	case 0:
-		w := num(getText(eValue))
-		head = fmt.Sprintf("Platform size required for %s GB in Windows (%s) on %s", trim(w), diskWord, p.Name)
-		for i, q := range platforms {
-			n := toType(w, system, q)
-			if w == 0 {
-				n = 0
-			}
-			row(i, q, n, system)
-		}
-		hero = getText(rows[pi][1])
-	case 1:
-		n := num(getText(eValue))
-		w := winShows(n, system, p)
-		if n == 0 {
-			w = 0
-		}
-		head = fmt.Sprintf("Windows size of %s %s on %s (%s)", trim(n), p.Unit, p.Name, diskWord)
-		for i, q := range platforms {
-			t := toType(w, system, q)
-			if n == 0 {
-				t = 0
-			}
-			row(i, q, t, system)
-		}
-		hero = fmt.Sprintf("%.1f GB", w)
-	case 2:
-		used, os, ram := num(getText(eUsed)), num(getText(eOS)), num(getText(eRAM))
-		need := moveSize(used, os, ram)
-		if used == 0 {
-			need = 0
-		}
-		head = fmt.Sprintf("Required Windows size: %s GB (used + 5%%, OS, growth, memory, page file). Platform size on %s", trim(need), p.Name)
-		for i, q := range platforms {
-			t := toType(need, true, q)
-			if need == 0 {
-				t = 0
-			}
-			row(i, q, t, true)
-		}
-		hero = getText(rows[pi][1])
-	}
-	setText(lHead, head)
-	setText(lHero, hero)
+	return 0
 }
-func trim(v float64) string {
-	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".")
+
+func compute() {
+	if lNote == 0 {
+		return
+	}
+	value := getText(eValue)
+	if modes.sel == toWindows {
+		value = getText(eReverse)
+		setText(lValue, "Disk size ("+platforms[plats.sel].sizeUnit()+")")
+	}
+	r := calculate(modes.sel, plats.sel, disks.sel == 0, value, getText(eUsed), getText(eOS), getText(eRAM))
+	setText(lHead, r.label)
+	setText(lHero, r.size)
+	setText(lSummary, r.note)
+	setText(lNote, r.details)
+	setText(lStatus, "")
+	setText(copyBtn, "Copy size")
+	pInval.Call(copyBtn, 0, 1)
+	show(copyBtn, r.size != "")
+	show(lHero, r.size != "")
+	show(lSummary, r.size != "")
+	pEnable.Call(compareBtn, flag(r.size != "" || panel == compareBtn))
+	for i, p := range platforms {
+		name := p.Name
+		if r.size == "" {
+			name = ""
+		}
+		setText(rows[i][0], name)
+		setText(rows[i][1], r.rows[i][0])
+		setText(rows[i][2], r.rows[i][1])
+	}
+	if r.size == "" {
+		place(lHead, cardX+19, resultY+48, cardW-38, 30)
+	} else {
+		place(lHead, cardX+19, resultY+15, cardW-169, 20)
+	}
+}
+
+func changeMode(i int) {
+	if i == toWindows && modes.sel != i && getText(eReverse) == "" {
+		if f := strings.Fields(getText(lHero)); len(f) > 0 {
+			setText(eReverse, f[0])
+		}
+	}
+	modes.choose(i)
+	relayout()
+	pFocus.Call([]uintptr{eValue, eReverse, eUsed}[i])
+}
+
+func reset() {
+	modes.choose(toPlatform)
+	plats.choose(0)
+	disks.choose(0)
+	setText(eValue, "600")
+	setText(eReverse, "")
+	setText(eUsed, "")
+	setText(eOS, "40")
+	setText(eRAM, "16")
+	setPanel(0)
+	pFocus.Call(eValue)
+	pSend.Call(eValue, 0x00B1, 0, ^uintptr(0)) // EM_SETSEL
 }
 
 // copyValue puts the number of a result on the clipboard and says so.
@@ -545,10 +673,15 @@ func copyValue(h uintptr) {
 		}
 	}
 	if ok {
-		setText(lStatus, "✓ Copied "+text)
+		if h == lHero {
+			setText(copyBtn, "Copied")
+		} else {
+			setText(lStatus, "✓ Copied "+text)
+		}
 	} else {
-		setText(lStatus, "Clipboard unavailable. Retry.")
+		setText(lStatus, "Clipboard unavailable.")
 	}
+	pInval.Call(copyBtn, 0, 1)
 	pTimer.Call(win, 1, 1800, 0)
 }
 
@@ -611,18 +744,15 @@ func text(dc uintptr, s string, r rect, f uintptr, col uint32, flags uintptr) {
 func paint(dc uintptr) {
 	full := dr(0, 0, winW+2, winH+2)
 	pFill.Call(dc, uintptr(unsafe.Pointer(&full)), bgBr)
-	text(dc, "Disk Size Calculator", dr(24, 16, 480, 28), titleF, th.text, dtSingle)
-	text(dc, "Converts disk sizes between Windows and virtualization platforms.", dr(24, 46, winW-110, 18), small, th.muted, dtSingle|dtEndEllipsis)
+	x := cardX
+	if icon != 0 {
+		pDrawIcon.Call(dc, uintptr(px(x)), uintptr(px(top+16)), icon, uintptr(px(31)), uintptr(px(31)), 0, 0, 3)
+		x += 42
+	}
+	text(dc, "Disk size calculator", dr(x, top+15, cardW-186, 32), titleF, th.text, dtSingle|dtVCenter)
 	for _, s := range []*segment{&modes, &disks, &plats} {
 		if s.box[2] > 0 {
-			rr(dc, dr(s.box[0], s.box[1], s.box[2], s.box[3]), px(10), th.seg, 0, 0)
-		}
-	}
-	rr(dc, dr(cardX, cardAY, cardW, cardAH), px(14), th.card, th.border, 1)
-	rr(dc, dr(cardX, cardBY, cardW, cardBH), px(14), th.card, th.border, 1)
-	for _, s := range []*segment{&disks, &plats} {
-		if s.box[2] > 0 {
-			rr(dc, dr(s.box[0], s.box[1], s.box[2], s.box[3]), px(10), th.seg, 0, 0)
+			rr(dc, dr(s.box[0], s.box[1], s.box[2], s.box[3]), px(18), th.seg, 0, 0)
 		}
 	}
 	for e, b := range editBox {
@@ -630,13 +760,15 @@ func paint(dc uintptr) {
 		if e == focused {
 			col, w = th.accent, 2
 		}
-		rr(dc, dr(b[0], b[1], b[2], b[3]), px(9), th.input, col, int(px(w)))
+		rr(dc, dr(b[0], b[1], b[2], b[3]), px(16), th.input, col, int(px(w)))
 	}
-	line := dr(cardX+20, cardBY+102, cardW-40, 1)
-	lb, _, _ := pBrush.Call(uintptr(th.border))
-	pFill.Call(dc, uintptr(unsafe.Pointer(&line)), lb)
-	pDelete.Call(lb)
-	rr(dc, dr(cardX+12, rowTop+plats.sel*rowH-3, cardW-24, rowH), px(8), th.soft, 0, 0)
+	rr(dc, dr(cardX, resultY, cardW, resultH), px(24), th.soft, th.border, 1)
+	if panel != 0 {
+		rr(dc, dr(cardX, panelY, cardW, 1), 0, th.border, 0, 0)
+		if panel == compareBtn {
+			rr(dc, dr(cardX+2, panelY+34+plats.sel*rowH, cardW-4, rowH), px(13), th.soft, 0, 0)
+		}
+	}
 }
 
 func drawButton(d *drawItem) {
@@ -654,6 +786,59 @@ func drawButton(d *drawItem) {
 		}
 		return
 	}
+	if d.Hwnd == copyBtn || d.Hwnd == resetBtn || d.Hwnd == compareBtn || d.Hwnd == detailsBtn {
+		fill, ink, back := th.bg, th.accent, bgBr
+		if d.Hwnd == copyBtn {
+			fill, ink, back = rgb(0x205FE3), rgb(0xFFFFFF), softBr
+			if getText(copyBtn) == "Copied" {
+				fill = rgb(0x087762)
+			}
+			if d.ItemState&odsSelected != 0 {
+				fill = rgb(0x174DBD)
+			}
+		} else if d.Hwnd == panel || d.ItemState&odsSelected != 0 {
+			fill = th.soft
+		} else if d.Hwnd == resetBtn {
+			ink = th.muted
+		}
+		if d.ItemState&odsDisabled != 0 {
+			ink = th.muted
+		}
+		pFill.Call(dc, uintptr(unsafe.Pointer(&r)), back)
+		rr(dc, r, px(15), fill, 0, 0)
+		label := getText(d.Hwnd)
+		if d.Hwnd == compareBtn || d.Hwnd == detailsBtn {
+			if d.Hwnd == panel {
+				label += "  ▴"
+			} else {
+				label += "  ▾"
+			}
+		}
+		caption := r
+		if d.Hwnd == copyBtn {
+			// Two sheets repeat the app's copy symbol. Keep the readable
+			// control name intact for keyboard and accessibility clients.
+			caption.L += px(21)
+			if label == "Copied" {
+				text(dc, "✓", dr(13, 0, 19, 40), glyphF, ink, dtCenter|dtVCenter|dtSingle)
+			} else {
+				rr(dc, dr(15, 12, 11, 11), px(2), fill, ink, int(px(1)))
+				rr(dc, dr(19, 16, 11, 11), px(2), fill, ink, int(px(1)))
+			}
+		}
+		text(dc, label, caption, semi, ink, dtCenter|dtVCenter|dtSingle)
+		if d.ItemState&odsFocus != 0 {
+			r.L += px(2)
+			r.R -= px(2)
+			r.T += px(2)
+			r.B -= px(2)
+			if d.Hwnd == copyBtn {
+				ink = rgb(0xffffff)
+			}
+			rr(dc, r, px(12), 0xFFFFFFFF, ink, int(px(1)))
+		}
+		return
+	}
 	var s *segment
 	for _, c := range []*segment{&modes, &disks, &plats} {
 		if c.index(d.Hwnd) >= 0 {
@@ -668,7 +853,7 @@ func drawButton(d *drawItem) {
 	col, f := th.muted, small
 	if selected {
 		rr(dc, r, px(8), th.pill, th.border, 1)
-		col, f = th.text, semi
+		col, f = th.accent, semi
 	}
 	if d.ItemState&odsFocus != 0 {
 		rr(dc, r, px(8), 0xFFFFFFFF, th.accent, int(px(2)))
@@ -697,14 +882,14 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				saved.Theme = "dark"
 			}
 			applyTheme()
+		case code == bnClicked && l == resetBtn:
+			reset()
+		case code == bnClicked && l == copyBtn:
+			copyValue(lHero)
+		case code == bnClicked && (l == compareBtn || l == detailsBtn):
+			setPanel(l)
 		case code == bnClicked && modes.index(l) >= 0:
-			modes.choose(modes.index(l))
-			layout()
-			if modes.sel == 2 {
-				pFocus.Call(eUsed)
-			} else {
-				pFocus.Call(eValue)
-			}
+			changeMode(modes.index(l))
 		case code == bnClicked && disks.index(l) >= 0:
 			disks.choose(disks.index(l))
 			compute()
@@ -727,16 +912,20 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		col, br := th.text, cardBr
 		switch {
 		case l == lHero:
-			col = th.accent
+			col, br = th.accent, softBr
+		case l == lHead:
+			br = softBr
+		case l == lSummary:
+			col, br = th.muted, softBr
 		case l == lStatus:
-			col = th.ok
-		case l == lHead || l == lNote || l == lValue || l == lDisk || l == lPlat || l == lUsed || l == lOS || l == lRAM:
+			col, br = th.ok, softBr
+		case l == lNote || l == lValue || l == lDisk || l == lPlat || l == lUsed || l == lOS || l == lRAM:
 			col = th.muted
 		case l == hdr[0] || l == hdr[1] || l == hdr[2]:
 			col = th.muted
 		}
 		if r := rowOf(l); r >= 0 && r == plats.sel {
-			br = softBr
+			br, col = softBr, th.accent
 		}
 		var bg uint32 = th.card
 		if br == softBr {
@@ -759,7 +948,11 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case wmSize:
 		if lNote != 0 && w != 1 { // 1 is SIZE_MINIMIZED
 			cw, ch := int(l&0xFFFF), int((l>>16)&0xFFFF)
-			winW, winH = cw*96/dpi, ch*96/dpi
+			// Retain the requested size at fractional display scales (125%, 150%).
+			winW, winH = (cw*96+dpi/2)/dpi, (ch*96+dpi/2)/dpi
+			if w == 0 && beforeExpand > 0 && winH != minH+moreH {
+				beforeExpand = 0
+			}
 			relayout()
 		}
 		return 0
@@ -782,6 +975,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case wmTimer:
 		pKill.Call(h, 1)
 		setText(lStatus, "")
+		setText(copyBtn, "Copy size")
+		pInval.Call(copyBtn, 0, 1)
 		return 0
 	case wmSettingChange:
 		if saved.Theme == "" {
@@ -817,12 +1012,12 @@ func main() {
 		return f
 	}
 	font, small, semi = mk(15, 400, "Segoe UI"), mk(13, 400, "Segoe UI"), mk(13, 600, "Segoe UI")
-	titleF, heroF, glyphF = mk(22, 600, "Segoe UI"), mk(34, 600, "Segoe UI"), mk(17, 400, "Segoe UI Symbol")
+	titleF, heroF, glyphF = mk(20, 600, "Segoe UI"), mk(37, 650, "Segoe UI"), mk(17, 400, "Segoe UI Symbol")
 	loadSettings()
 	applyTheme()
 
 	inst, _, _ = pModule.Call(0)
-	icon, _, _ := pIcon.Call(inst, 1)
+	icon, _, _ = pIcon.Call(inst, 1)
 	cur, _, _ := pCursor.Call(0, 32512)
 	wc := wndClassEx{WndProc: syscall.NewCallback(wndProc), Instance: inst, Icon: icon, IconSm: icon, Cursor: cur, ClassName: u("DiskSizeCalculator")}
 	wc.Size = uint32(unsafe.Sizeof(wc))
@@ -857,20 +1052,22 @@ func main() {
 		uintptr(style), uintptr(x), uintptr(y), uintptr(ww), uintptr(wh), 0, 0, inst, 0)
 
 	themeBtn = ctl("BUTTON", "Dark theme", bsOwnerDraw|wsTabStop|wsGroup, 100, small)
-	modes = newSegment([]string{"Windows size → Platform", "Platform size → Windows", "Live move sizing"}, 101, true)
+	resetBtn = ctl("BUTTON", "Reset", bsOwnerDraw|wsTabStop, 104, small)
+	modes = newSegment([]string{"Windows → Platform", "Platform → Windows", "Live migration"}, 101, true)
 
 	edit := func(id int, v string) uintptr {
 		return ctl("EDIT", v, wsTabStop|wsGroup|esAutoHScroll, id, font)
 	}
 	lValue = ctl("STATIC", "", ssLeft, 0, small)
 	eValue = edit(201, "600")
+	eReverse = edit(202, "")
 	lDisk = ctl("STATIC", "Disk type", ssLeft, 0, small)
-	disks = newSegment([]string{"System disk (C:)", "Data disk"}, 210, true)
-	lUsed = ctl("STATIC", "Used space on source (GB)", ssLeft, 0, small)
+	disks = newSegment([]string{"System (C:)", "Data"}, 210, true)
+	lUsed = ctl("STATIC", "Used on source (GiB)", ssLeft, 0, small)
 	eUsed = edit(204, "")
-	lOS = ctl("STATIC", "OS and applications (GB)", ssLeft, 0, small)
+	lOS = ctl("STATIC", "OS and apps (GiB)", ssLeft, 0, small)
 	eOS = edit(205, "40")
-	lRAM = ctl("STATIC", "Memory (GB)", ssLeft, 0, small)
+	lRAM = ctl("STATIC", "Memory (GiB)", ssLeft, 0, small)
 	eRAM = edit(206, "16")
 	lPlat = ctl("STATIC", "Platform", ssLeft, 0, small)
 	names := make([]string, len(platforms))
@@ -879,23 +1076,28 @@ func main() {
 	}
 	plats = newSegment(names, 220, true)
 
-	lHead = ctl("STATIC", "", ssLeft|ssEndEll, 0, small)
+	lHead = ctl("STATIC", "", ssLeft|ssEndEll, 301, semi)
 	lHero = ctl("STATIC", "", ssLeft|ssNotify, 300, heroF)
-	lStatus = ctl("STATIC", "", ssRight, 0, semi)
-	for c, t := range []string{"Platform", "Platform size", "Windows size"} {
-		hdr[c] = ctl("STATIC", t, ssLeft, 0, semi)
-	}
-	for i := range rows {
-		for c := 0; c < 3; c++ {
+	lSummary = ctl("STATIC", "", ssLeft|ssEndEll, 302, small)
+	lStatus = ctl("STATIC", "", ssRight, 303, small)
+	copyBtn = ctl("BUTTON", "Copy size", bsOwnerDraw|wsTabStop|wsGroup, 304, semi)
+	compareBtn = ctl("BUTTON", "Compare platforms", bsOwnerDraw|wsTabStop, 305, semi)
+	detailsBtn = ctl("BUTTON", "How it works", bsOwnerDraw|wsTabStop, 306, semi)
+	for c, t := range []string{"Platform", "Disk size", "Windows shows"} {
+		align := uint32(ssRight)
+		if c == 0 {
+			align = ssLeft
+		}
+		hdr[c] = ctl("STATIC", t, align, 0, semi)
+		for i := range rows {
 			f := font
 			if c == 1 {
 				f = semi
 			}
-			rows[i][c] = ctl("STATIC", "", ssLeft|ssNotify, 400+i*3+c, f)
+			rows[i][c] = ctl("STATIC", "", align|ssNotify, 400+i*3+c, f)
 		}
-		setText(rows[i][0], platforms[i].Name)
 	}
-	lNote = ctl("STATIC", unitsNote, ssLeft, 0, small)
+	lNote = ctl("STATIC", "", ssLeft, 307, font)
 
 	relayout()
 	applyTheme()
@@ -906,6 +1108,7 @@ func main() {
 	}
 	pUpdate.Call(win)
 	pFocus.Call(eValue)
+	pSend.Call(eValue, 0x00B1, 0, ^uintptr(0))
 
 	var m msgT
 	for {
@@ -913,9 +1116,16 @@ func main() {
 		if int32(r) <= 0 {
 			return
 		}
+		if m.Message == wmKeyDown && (m.WParam == 0x25 || m.WParam == 0x27) && changeSegment(m.Hwnd, m.WParam == 0x27) {
+			continue
+		}
+		if m.Message == wmKeyDown && m.WParam == 0x1b && panel != 0 {
+			setPanel(0)
+			continue
+		}
 		if m.Message == wmKeyDown && m.WParam == 'C' {
 			if k, _, _ := pKeySt.Call(0x11); int16(k) < 0 {
-				if f, _, _ := pGetFoc.Call(); f != eValue && f != eUsed && f != eOS && f != eRAM {
+				if f, _, _ := pGetFoc.Call(); f != eValue && f != eReverse && f != eUsed && f != eOS && f != eRAM {
 					copyValue(lHero)
 					continue
 				}

@@ -7378,6 +7378,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await dlg.locator('#dsCompare').isHidden());assert(await dlg.locator('#dsDetails').isHidden());
   await dlg.locator('#dsCompareToggle').click();assert.equal(await dlg.locator('#dsRows tr').count(),5);
   assert.deepEqual(await row('Scale HyperCore').locator('td').allTextContents(),['Scale HyperCore','646 GB','600.5 GiB']);
+  assert.equal(await dlg.locator('#dsCompare .tc-grip').count(),0,'the compact comparison has no extra resizer stops');
   assert.deepEqual(await row('Hyper-V').locator('td').allTextContents(),['Hyper-V','602 GB','600.9 GiB']);
   for(const [id,name,unit] of [['nutanix','Nutanix AHV','GiB'],['proxmox','Proxmox VE','GiB'],['hyperv','Hyper-V','GB'],['vmware','VMware vSphere','GB']]){
    await dlg.locator('#dsPlatform').selectOption(id);await result('602',unit);
@@ -7414,31 +7415,63 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await dlg.locator('#dsRows .copied').waitFor();assert.equal(await copy.innerText(),'Copy size');
   await field.fill('1536');await copy.click();
   assert.deepEqual(await p.evaluate(()=>window.copies),['646','602','1651']);
-  for(const bad of ['','0','-1','100 GB','1.5.5','1e9','Infinity','99999999999999999']){
+  for(const bad of ['','0','-1','100 GB','1.5.5','1,024','1e9','Infinity','99999999999999999']){
    await field.fill(bad);assert(await copy.isHidden());assert.equal(await dlg.locator('#dsRows tr').count(),0);
    assert.equal(await dlg.locator('#dsNumber').textContent(),'');assert(await dlg.locator('#dsPrompt').isVisible());
    assert(await dlg.locator('#dsCompareToggle').isDisabled());
   }
+  await field.fill('1,024');assert.match(await dlg.locator('#dsPrompt').innerText(),/thousands/);
   await field.fill('1,5');assert.equal(await dlg.locator('#dsNumber').textContent(),'3');
   await p.evaluate(()=>{navigator.clipboard.writeText=()=>Promise.reject(new Error('Unavailable'));document.execCommand=()=>false;});
   await copy.click();await dlg.locator('#dsFeedback').filter({hasText:'Ctrl+C'}).waitFor();
   assert(await copy.evaluate(e=>e===document.activeElement));
   await field.fill('600');assert.equal(await dlg.locator('#dsFeedback').textContent(),'');
  }finally{await f.close();}});
+ await check('Tools > Disk size calculator keeps VM shortcuts separate from manual work',async()=>{const f=await fixture(browser);try{
+  const p=f.page,dlg=p.locator('#dsDialog'),size=dlg.locator('[data-ds="value"]'),platform=dlg.locator('#dsPlatform');
+  const tools=async()=>{await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();};
+  await vmwareConnected(f);f.state.vmware.canPrepare=true;f.state.vmware.inventorySerial=2;
+  await tools();await size.fill('800');await platform.selectOption('nutanix');await dlg.locator('#dsClose').click();
+  await p.locator('#vmTargetSelect').selectOption('proxmox');await p.waitForFunction(()=>document.querySelector('#vmCountsTitle').textContent==='Readiness for Proxmox VE');
+  await goTool(f,'movevms');await openVm(f,'vm-app01');await p.locator('[data-ds-disk="Hard disk 1"] button').first().click();
+  assert.equal(await size.inputValue(),'100');assert.equal(await platform.inputValue(),'proxmox');
+  assert.equal(await dlg.locator('[data-ds-system="0"]').getAttribute('aria-pressed'),'true');
+  await size.fill('550');await dlg.locator('#dsReset').click();assert.equal(await size.inputValue(),'100');
+  await dlg.locator('#dsClose').click();
+  // A capacity shortage only tells us the extra space. Don't present an example as the final disk size.
+  f.boothere.last={ok:false,facts:{volume:'C:',fileSystem:'NTFS',freeBytes:10*2**30,needBytes:70*2**30,guestDrivers:{platform:'hyperv'}}};
+  await goTool(f,'failover');await p.locator('[data-ds-grow] button').first().click();
+  assert.equal(await platform.inputValue(),'hyperv');assert.equal(await size.inputValue(),'');
+  assert.match(await dlg.locator('#dsPrompt').innerText(),/final Windows size.*61 GiB/);assert(await dlg.locator('#dsCopy').isHidden());
+  await dlg.locator('#dsClose').click();
+  await tools();assert.equal(await size.inputValue(),'800');assert.equal(await platform.inputValue(),'nutanix');
+  await dlg.locator('#dsReset').click();await dlg.locator('#dsClose').click();
+  await tools();assert.equal(await size.inputValue(),'600');assert.equal(await platform.inputValue(),'scale');
+ }finally{await f.close();}});
  await check('Tools > Disk size calculator fits narrow and dark windows with a keyboard',async()=>{const f=await fixture(browser);try{
   const p=f.page,dlg=p.locator('#dsDialog');
-  await p.emulateMedia({reducedMotion:'reduce'});await p.locator('#statusTheme').click();
-  await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
-  await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();
+  await p.emulateMedia({reducedMotion:'reduce'});
+  for(const theme of ['light','dark']){
+   if(theme==='dark'){
+    await dlg.locator('#dsClose').click();await p.locator('#statusTheme').click();
+    await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+   }
+   await p.locator('#helpMenuButton').click();await p.locator('#mbDiskSize').click();
+   // Check the number, its units and explanatory text against every stop of the result gradient.
+   const contrast=await dlg.evaluate(d=>{
+    const lum=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+    const card=getComputedStyle(d.querySelector('#dsResult')).backgroundImage.match(/rgb\([^)]+\)/g);
+    return ['#dsDialogTitle','#dsFields','#dsPlatform','#dsLabel','#dsNumber','#dsUnit','#dsNote'].map(s=>{
+     const el=d.querySelector(s),fg=lum(getComputedStyle(el).color);
+     const bg=el.closest('#dsResult')?card:[getComputedStyle(d).backgroundColor];
+     return Math.min(...bg.map(lum).map(b=>(Math.max(fg,b)+.05)/(Math.min(fg,b)+.05)));
+    });
+   });
+   assert(contrast.every(v=>v>=4.5),theme+' labels and amounts must remain legible '+contrast);
+  }
   await dlg.locator('[data-ds-system="1"]').press('ArrowRight');
   assert.equal(await dlg.locator('[data-ds-system="0"]').getAttribute('aria-pressed'),'true');
   assert.equal(await dlg.locator('#dsCopy').evaluate(b=>getComputedStyle(b).transitionDuration),'0s');
-  const contrast=await dlg.evaluate(d=>{
-   const lum=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
-   const bg=lum(getComputedStyle(d).backgroundColor);
-   return ['#dsDialogTitle','#dsFields','#dsNumber','#dsNote','#dsPlatform'].map(s=>(lum(getComputedStyle(d.querySelector(s)).color)+.05)/(bg+.05));
-  });
-  assert(contrast.every(v=>v>=4.5),'dark labels and amounts must remain legible '+contrast);
   for(const [width,height] of [[1440,1000],[704,490],[390,760],[320,568]]){
    await p.setViewportSize({width,height});
    for(const id of ['dsReset','dsCompareToggle','dsDetailsToggle']){

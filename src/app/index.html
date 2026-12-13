@@ -6879,9 +6879,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
  #dsDialog #dsReset span,#dsModes button span:first-child{display:none}
  #dsModes button span+span{display:inline}
  #dsFields,#dsFields.live{grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);gap:10px}
- #dsKind{grid-column:1/-1;grid-row:2}
- #dsPlatformField{grid-row:1;grid-column:2}
- #dsDialog #dsTypes{grid-template-columns:1fr 1fr}
+ #dsFields:not(.live) #dsPlatformField{grid-column:1/-1}
+ #dsDialog #dsTypes{grid-template-columns:1.6fr 1fr}
  #dsDialog .ds-switch button{font-size:12px;padding:4px 1px}
  #dsResult{padding:14px;gap:10px}
  #dsDialog #dsCopy{min-width:104px;min-height:38px;padding:6px 10px;font-size:13px}
@@ -6895,7 +6894,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
  #dsResult{grid-template-columns:1fr}
  #dsDialog #dsCopy{width:100%}
  #dsDialog #dsPlatform{font-size:13px}
- #dsDialog .ds-table button{gap:3px;padding-inline:1px}
+ #dsDialog .ds-table button{gap:3px;padding-inline:1px;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
  #dsDialog .ds-table .ui-ico{display:none}
 }
 @media(max-width:354px){
@@ -9660,7 +9659,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         </div>
         <div id="dsPrompt"></div>
       </div>
-      <button class="primary-button" id="dsCopy" type="button" title="Copy size"><span>Copy size</span></button>
+      <button class="primary-button" id="dsCopy" type="button" title="Copy size" aria-live="polite"><span>Copy size</span></button>
       <span id="dsFeedback" role="status"></span>
     </div>
     <div class="ds-actions">
@@ -9668,7 +9667,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       <button type="button" class="ds-action" aria-controls="dsDetails" aria-expanded="false" id="dsDetailsToggle">How it works</button>
     </div>
     <div id="dsCompare" hidden>
-      <table class="ds-table" data-nosort aria-label="Equivalent platform disk sizes">
+      <table class="ds-table" data-nosort data-noresize aria-label="Equivalent platform disk sizes">
         <thead><tr><th scope="col">Platform</th><th scope="col">Disk size</th><th scope="col">Windows<span> shows</span></th></tr></thead>
         <tbody id="dsRows"></tbody>
       </table>
@@ -26785,7 +26784,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       vmArr(facts.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
       list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' of data on a '+bhGB(facts.virtualBytes)+' disk.'));
       list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' more are needed for growth and the page file.'));
-      if(Number(facts.needBytes)>Number(facts.freeBytes)){var short=(Number(facts.needBytes)-Number(facts.freeBytes))/DS_GIB,plat=(facts.guestDrivers&&facts.guestDrivers.platform)||'',grow=el('li','');grow.setAttribute('data-ds-grow','');var p=dsPlatform(plat);var growGB=Math.ceil(short+1);grow.appendChild(document.createTextNode('Grow '+facts.volume+' by at least '+growGB+' GB in Windows'+(p?': on '+p.name+' that is '+Math.ceil(growGB*DS_GIB/p.bytes)+' '+(p.id==='scale'?'GB (decimal)':'GB')+' more on the disk.':'.')+' '));var gb2=el('button','link-button','Disk size calculator…');gb2.type='button';gb2.addEventListener('click',function(){dsOpen({mode:'win',system:'1',plat:p?p.id:'scale'});});grow.appendChild(gb2);var bootTarget=fvTargetId||'_local',letter=String(facts.volume||'').charAt(0).toUpperCase();if(/^[A-Z]$/.test(letter)){grow.appendChild(vmActionButton('Extend '+letter+':…','Use free space or expand the Scale disk',function(){growOpen({target:bootTarget,boot:true,letter:letter,add:growGB*DS_GIB,context:'Space for the moved server and its page file.'});}));}list.appendChild(grow);}
+      if(Number(facts.needBytes)>Number(facts.freeBytes)){var short=(Number(facts.needBytes)-Number(facts.freeBytes))/DS_GIB,plat=(facts.guestDrivers&&facts.guestDrivers.platform)||'',grow=el('li','');grow.setAttribute('data-ds-grow','');var p=dsPlatform(plat);var growGB=Math.ceil(short+1);grow.appendChild(document.createTextNode('Grow '+facts.volume+' by at least '+growGB+' GB in Windows'+(p?': on '+p.name+' that is '+Math.ceil(growGB*DS_GIB/p.bytes)+' '+(p.id==='scale'?'GB (decimal)':'GB')+' more on the disk.':'.')+' '));var gb2=el('button','link-button','Disk size calculator…');gb2.type='button';gb2.addEventListener('click',function(){dsOpen({mode:'win',value:'',extra:growGB,system:'1',plat:p?p.id:'scale'});});grow.appendChild(gb2);var bootTarget=fvTargetId||'_local',letter=String(facts.volume||'').charAt(0).toUpperCase();if(/^[A-Z]$/.test(letter)){grow.appendChild(vmActionButton('Extend '+letter+':…','Use free space or expand the Scale disk',function(){growOpen({target:bootTarget,boot:true,letter:letter,add:growGB*DS_GIB,context:'Space for the moved server and its page file.'});}));}list.appendChild(grow);}
       vmArr(facts.disks).forEach(function(d){var li=el('li','');li.setAttribute('data-bh-disk',d.windows?'windows':'data');li.appendChild(el('span','vm-mono',String(d.image||'').split('\\').pop()));li.appendChild(document.createTextNode(': '+bhGB(d.imageBytes)+' of data on a '+bhGB(d.virtualBytes)+' disk on '+(d.volume||'')+', '+(d.windows?'holds Windows and starts the moved server.':'attached at every start with its own drive letters.')));list.appendChild(li);});
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
@@ -29199,11 +29198,13 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   // dsAdvice: one line for a flow: what Windows needs and the number to type on platform p.
   function dsAdvice(winGB,system,platformId){var p=dsPlatform(platformId)||dsPlatforms[0];return 'Platform size required for '+dsNum(winGB)+' GB in Windows: '+dsToType(winGB,system,p)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+'.';}
   function dsDefaults(){return {mode:'win',system:'1',value:'600',reverse:'',plat:'scale',used:'',os:'40',ram:'16'};}
-  var ds=dsDefaults(),dsLaunch={},dsCopyTimer,dsRevision=0,dsCopied;
-  function dsUnit(p){return p.id==='nutanix'||p.id==='proxmox'?'GiB':'GB';}
+  var dsManual=dsDefaults(),ds=dsManual,dsLaunch,dsCopyTimer,dsRevision=0,dsCopied;
+  function dsUnit(p){return p.unit.indexOf('GiB')===0?'GiB':'GB';}
   // Treat a single comma as a decimal mark, as in the standalone calculator.
   // Reject partial numbers (e.g. "10GB") rather than silently sizing a disk.
   function dsNumber(s){
+    // A pasted 1,024 could mean 1024 or 1.024. Never silently size it as 1 GiB.
+    if(/^[1-9]\d{0,2},\d{3}$/.test(s.trim())){return NaN;}
     var text=s.trim().replace(',','.');
     if(!/^(?:\d+\.?\d*|\.\d+)$/.test(text)){return NaN;}
     var n=Number(text);
@@ -29275,6 +29276,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!(source>0)){
       bad=move?'used':'value';
       message=value.trim()?'Enter a positive number without units.':move?'Enter the used space on the source C: drive.':'Enter a disk size to see the estimate.';
+      if(ds.extra&&ds.mode==='win'&&!value.trim()){
+        message='Enter the final Windows size, including at least '+dsNum(ds.extra)+' GiB of additional space.';
+      }
     }else if(move&&(!isFinite(os)||!isFinite(ram))){
       bad=!isFinite(os)?'os':'ram';
       message='Enter zero or more for '+(bad==='os'?'Windows and apps.':'memory.');
@@ -29286,6 +29290,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         message='This disk has less than 0.1 GiB available after reserved space. Enter a larger size.';bad='value';
       }
     }
+    if(bad&&dsInput(bad).value.indexOf(',')>=0){message='Use a decimal point and leave out thousands separators.';}
     var invalid=!!bad&&!!dsInput(bad).value.trim();
     ['value','used','os','ram'].forEach(function(k){
       var field=dsInput(k),mark=invalid&&k===bad;
@@ -29329,8 +29334,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     dsDraw();
   }
   function dsOpen(o){
-    dsLaunch=o||{};
-    if(o){ds=Object.assign(dsDefaults(),o);}
+    // A VM's sizes are local to its shortcut. Keep a separate scratchpad for Tools.
+    dsLaunch=o;
+    ds=o?Object.assign(dsDefaults(),o):dsManual;
     dsPanel('');dsShowFields();
     actShow(byId('dsDialog'),true);byId('dsBody').scrollTop=0;
     dsInput(ds.mode==='move'?'used':'value').select();
@@ -29368,7 +29374,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       });
     });
     byId('dsReset').addEventListener('click',function(){
-      ds=Object.assign(dsDefaults(),dsLaunch);dsPanel('');dsShowFields();
+      ds=Object.assign(dsDefaults(),dsLaunch);
+      if(!dsLaunch){dsManual=ds;}
+      dsPanel('');dsShowFields();
       byId('dsBody').scrollTop=0;dsInput(ds.mode==='move'?'used':'value').select();
     });
     byId('dsCopy').addEventListener('click',function(){if(this.value){dsCopySize(this.value,this);}});
