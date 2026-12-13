@@ -1,3 +1,9 @@
+## Windows migration reliability · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
+
+Branch `feat/live-migration-reliability` starts at 7a38096. The first checkpoint fixes the standalone mapping test and runs it with the browser checks. A drive warning for source D: mapped to X: opened X: on the selected paired destination. Folder paths still require review. The preflight test, two Edge editor scenarios and the 57 focused Windows tests on the starting application passed using synthetic inputs.
+
+Next cover failed cutover recovery, rollback and interrupted transfers. Add progress, Storage Replica and separately approved application replication with simulated failure and recovery. Keep the #909 driver and its lab separate. No production operations or field qualification.
+
 ## Disk size calculator | 3.5.95 | [#973](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/973)
 
 The calculator opens with the amount for the selected platform. The default example needs 646 GB on Scale for about 600.5 GiB in Windows. Copy size copies only the number. Compare platforms and How it works open on demand. Windows, existing disk and live migration inputs stay separate. Opening a VM disk uses its platform and disk type. A shortage with no known total prompts for the final Windows size. Tools keeps the operator’s own numbers in memory. No disk operation, connection or change to migration sizing is involved.

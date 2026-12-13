@@ -536,7 +536,7 @@ async function fixture(browser,old=false){
     if(data.action==='restart'){send(200,{ok:true});return;}
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
-   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
     if(/^review/.test(data.action)){
       if(data.action==='reviewStatus'){send(200,{ok:true,review:V.review||{}});return;}
       const run=data.action==='reviewFull',repair=data.action==='reviewRepair';
@@ -9474,6 +9474,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job checks catch conflicting disks, preserve corrections on recheck and leave warnings actionable',async()=>{const f=await fixture(browser);try{
+  require('./test_replication_preflight.cjs');
   f.repl.local={hyperV:true,computer:'HV01',running:true,folder:'C:\\Replicas',port:44380,addresses:['192.0.2.40']};
   f.repl.agents=[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
   f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
@@ -10602,11 +10603,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpRemoteTargetSelect').selectOption('tgt-1');
   await f.page.waitForFunction(()=>!document.querySelector('#vsBlock').classList.contains('hidden'),null,{timeout:10000});
   assert.equal(await f.page.locator('#rpRecvCode').getAttribute('placeholder'),'Stored securely on Admin console');
+  f.volsync.dataCapacity=300*1024**3;
   await f.page.locator('#vsRead').click();
   await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
   assert.equal(remoteRead.target,'tgt-1');
   const growCalls=await driveFixture(f);
+  // The check is labelled D: on the source. It must open the paired destination X:.
+  if(!await f.page.locator('#rpChecks').evaluate(d=>d.open))await f.page.locator('#rpChecks summary').click();
+  await f.page.locator('#rpCheckList [data-rp-check="warn"] button[aria-label="Extend drive… D:"]').click();
+  await f.page.waitForSelector('#growLayout:not(.hidden)');
+  assert.equal(await f.page.locator('#growLetter').inputValue(),'X');
+  assert.equal(await f.page.locator('#growTarget').inputValue(),'tgt-1');
+  assert(await f.page.locator('#growTarget').isDisabled());
+  assert(!growCalls.some(c=>c.action==='apply'));
+  await f.page.locator('#growClose').click();
+  await f.page.locator('#rpChecks summary').click();
   await f.page.locator('#vsBody [data-vs-letter="D"] [data-grow-dest="X"]').click();
   await f.page.waitForSelector('#growLayout:not(.hidden)');
   assert.deepEqual(growCalls.find(c=>c.action==='read'),{action:'read',target:'tgt-1',letter:'X'});
