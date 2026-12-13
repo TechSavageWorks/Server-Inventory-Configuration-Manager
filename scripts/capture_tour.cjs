@@ -99,7 +99,15 @@ R['extend-drive']={go:async p=>{
  await p.locator('#growTarget').selectOption('tg-app03');
  await p.locator('#growLayout').filter({hasText:'APP03-NEW'}).waitFor();
  await p.locator('#growSize').fill('750');await p.locator('#growServer').selectOption('hc3.example.com');
- await click(p,'#growMatch');await p.locator('#growScaleNote').filter({hasText:'virtual disk serial number'}).waitFor();
+ await click(p,'#growMatch');await p.locator('#growScaleNote .grow-link:not(.blocked)').filter({hasText:'virtual disk serial number'}).waitFor();
+}};
+R['extend-drive-existing']={go:async p=>{
+ await R['extend-drive'].go(p);
+ await p.locator('#growLetter').selectOption('X');
+ await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growRead');await p.locator('#growScaleNote .grow-link').filter({hasText:'401 KiB'}).waitFor();
+ await click(p,'#growFree');await click(p,'#growScaleNote summary');
+ await p.locator('#growScaleNote .grow-detail[open]').waitFor();
 }};
 R['extend-drive-review']={go:async p=>{
  await R['extend-drive'].go(p);await click(p,'#growReview');await p.locator('#growBackup').waitFor();
