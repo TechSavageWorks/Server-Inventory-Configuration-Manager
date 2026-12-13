@@ -1,5 +1,27 @@
 # Continuous replication development handoff
 
+## Windows guest qualification for #909 (development only)
+
+[Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation resumed at b31a47a827ef878ca06b07d67a36a761793df817. The new [NTFS restart test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cda93b8df150a75dac09dae02cccf626ec21dfbd) cda93b8df150a75dac09dae02cccf626ec21dfbd is limited to Windows test builds with simm_repl_lab. The ordinary application still excludes the engine. Keep existing jobs, replication methods, pairing, Pause and release files unchanged. Leave the PR in draft.
+
+- Verified execution on DESKTOP, Windows 11 Pro build 26300. BUILDVM01 was the only guest, running with eight vCPUs and 24 GiB static RAM on the Default Switch. Both existing switches were internal. No existing guest, switch, build service or runner was reconfigured.
+- The host had 61.6 GiB usable memory. Windows reported 10,351 MiB available and 20,256 MiB of commit headroom before provisioning. The balancer counter reported 63,120 MiB, about the entire host, so sizing used the lower Windows number. The separate NTFS lab disk had about 2,689 GiB available. Local media included Server 2022 and 2025 evaluation images and Server 2025 volume media. The existing Hyper-V ISO contained Standard Core at index 1, build 26100.32230.
+- Created only SIMM909-SRC and SIMM909-DST on SIMM909-Private. Each has two lower-weight vCPUs, 2 GiB static RAM, a separate dynamic 48 GiB system disk, Secure Boot, no automatic start and one private NIC. Management uses PowerShell Direct. Keep guest setup files, lab accounts and one-time pairing codes out of Git and logs.
+- Go 1.20.14 windows/amd64 built the tagged package test binary with SHA-256 6f85ae14c56c1242b95dada852e71647996976070ef6e0a8c82982c6936ed28e. Tagged package vet, layout, release notes, renderer, original baseline, five layout tests, five sharding tests and whitespace passed. Both NTFS tests skipped without explicit lab settings. An intentional launch on a normal TEMP failed the volume guard before any fixture was created.
+- Next, complete setup, verify both copies of the paired test executable and run the two-guest test. Then check request and reply interruption, guest restarts, storage pressure, sustained lag and recovery of a frozen workload. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
+
+### Repeat the NTFS restart test
+
+Use a new disposable 96 MiB NTFS disk labeled SIMM909LAB inside a disposable guest. Keep the binary outside that disk. Set TEMP and TMP to a new directory on that volume, SIMM_LAB_NTFS to disposable and SIMM_LAB_CASE to one fresh 32-digit lowercase hexadecimal GUID without hyphens. Preserve the case ID and directory across boots. Build outside the checkout once with the following command.
+
+    go test -buildvcs=false -tags=simm_repl_lab -c -o ..\reboot.test.exe ./internal/continuousrepl
+
+Verify its hash in the guest. Run the following command there for each phase, setting SIMM_LAB_PHASE in the test process to fill, resume and verify in order.
+
+    .\reboot.test.exe '-test.v' '-test.run' '^TestLabNTFSRestart$'
+
+Require an actual disk-full error and original state comparison during fill. Shut down and restart the guest with the reserve intact. Resume must encounter the error again, release only the named reserve, roll through cursor 94 and take input through 98. Restart again. Verify must reopen the decision, reuse the retired slot exactly once and recover the image 5678. A skipped or missing phase leaves the test incomplete. Compare the guest boot times and original file hashes independently. Detach and discard only the scratch disk created for this run.
+
 ## Checkpoints 13–15 Windows lab follow-up (2026-12-12, development only)
 
 [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) remain on feat/continuous-replication-foundation. Parent 44fcb654e45580991e283c47e2f3a9daa16c39d3 passed CI and the cross-agent handoff. Check the draft for subsequent CI.

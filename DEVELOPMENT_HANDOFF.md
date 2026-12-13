@@ -13,6 +13,12 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Windows guest qualification for #909 (development only)
+
+[Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation resumed at b31a47a827ef878ca06b07d67a36a761793df817. The new [NTFS restart test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cda93b8df150a75dac09dae02cccf626ec21dfbd) cda93b8df150a75dac09dae02cccf626ec21dfbd is limited to Windows test builds with simm_repl_lab. The ordinary application still excludes the engine. Keep existing jobs, replication methods, pairing, Pause and release files unchanged. Leave the PR in draft.
+
+DESKTOP had enough free memory and separate storage for two new Server 2025 Core guests on a private switch. BUILDVM01, existing switches and runners were preserved. Windows Go 1.20.14 built the tagged restart trial. Tagged vet, repository checks and the negative volume guard passed. See the [replication handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md) for capacity, commands and acceptance criteria. Complete the paired and three-phase NTFS checks on the disposable guests before sustained replay and application recovery. No release or user-facing documentation changes.
+
 ## Checkpoints 13–15 Windows lab follow-up (2026-12-12, development only)
 
 [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) remain on feat/continuous-replication-foundation. Parent 44fcb654e45580991e283c47e2f3a9daa16c39d3 passed CI and the cross-agent handoff. Check the draft for subsequent CI.
