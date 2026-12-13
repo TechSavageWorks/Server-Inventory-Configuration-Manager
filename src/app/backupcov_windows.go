@@ -137,6 +137,7 @@ func (a *application) bcCollectVMs() []bcVM {
 	a.rbStoreLocked()
 	records := append([]rbRecord{}, a.rollback.list...)
 	found := map[string]*vmMachine{}
+	live := map[string]bcVM{}
 	for _, rec := range records {
 		if rec.Source.VMID == "" {
 			continue
@@ -157,6 +158,14 @@ func (a *application) bcCollectVMs() []bcVM {
 		}
 	}
 	a.mu.Unlock()
+	if console := a.replConsole(); console != nil {
+		rows, _ := console.Rows()
+		for _, v := range bcLiveMoves(rows, records, lmLoadPower(console.path)) {
+			v := v
+			records = append(records, rbRecord{ID: v.Key, Name: v.Name, CutoverAt: v.CutoverAt, State: "ready", Method: "live", Source: rbSource{Kind: "agent", Name: v.Name}, New: rbNew{Name: v.NewName, Kind: "live"}})
+			live[v.Key] = v
+		}
+	}
 	r := &bcRT
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -167,6 +176,9 @@ func (a *application) bcCollectVMs() []bcVM {
 			continue
 		}
 		v := bcVMFromRecord(rec, found[rec.ID])
+		if lv, ok := live[rec.ID]; ok {
+			v = lv
+		}
 		if old, ok := r.vms[rec.ID]; ok && found[rec.ID] == nil {
 			v.Hostname, v.IPs, v.MACs, v.BIOSUUID, v.BIOSSerial = old.Hostname, old.IPs, old.MACs, old.BIOSUUID, old.BIOSSerial
 		}

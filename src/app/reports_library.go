@@ -576,7 +576,7 @@ func collectDirectoryReports(root, absDir, relDir string, files []scannedReportF
 	}
 
 	// 5. Structured group folders (Discovery-Reports, Directory, Status-Reports,
-	// Runbook*, Replication_*, HyperV-Build*, Verification, Replica-Checks, Comparison_*).
+	// Runbook*, Replication_*, HyperV-Build*, Verification, Replica-Checks, Closeout-Reports, Comparison_*).
 	return collectStemGroupedReports(root, absDir, relDir, folderGroup, folderKind, folderServer, files), false
 }
 
@@ -611,6 +611,12 @@ func classifyFolderContext(parts []string) (group, kind, server string) {
 				srv = strings.ReplaceAll(parts[i+1], "_", " ")
 			}
 			return reportGroupMigration, "replica-checks", srv
+		case lower == "closeout-reports":
+			srv := ""
+			if i+1 < len(parts) {
+				srv = strings.ReplaceAll(parts[i+1], "_", " ")
+			}
+			return reportGroupMigration, "closeout", srv
 		}
 		if m := reDiscoveryPrefix.FindStringSubmatch(seg); m != nil {
 			return reportGroupDiscovery, "discovery-env", stripTrailingTimestamp(m[2])

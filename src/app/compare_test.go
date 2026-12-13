@@ -153,3 +153,93 @@ func TestComparePackagesReadsZipAndParentFolder(t *testing.T) {
 		t.Fatal("an empty folder was accepted")
 	}
 }
+
+func TestCompareNamesMountsAccessIncompatibleAndMissingEvidence(t *testing.T) {
+	base := t.TempDir()
+	mounts := func(paths ...string) string {
+		text := "Creates, deletes, or lists a volume mount point.\r\n\r\nPossible values for VolumeName along with current mount points are:\r\n\r\n"
+		for i, p := range paths {
+			text += "    \\\\?\\Volume{0000000" + string(rune('0'+i)) + "-0000-0000-0000-000000000000}\\\r\n        " + p + "\r\n\r\n"
+		}
+		return text
+	}
+	before := writeComparePackage(t, filepath.Join(base, "FS01-before"), map[string]string{
+		"00-Summary/Server-Summary.csv":                         "\"ComputerName\"\n\"FS01\"\n",
+		"03-Storage/Volumes-Readable.csv":                       "\"DriveLetter\",\"Label\",\"FileSystem\",\"CapacityBytes\"\n\"D\",\"Data\",\"NTFS\",\"1099511627776\"\n\"E\",\"Logs\",\"NTFS\",\"107374182400\"\n",
+		"03-Storage/Mount-Points.txt":                           mounts(`C:\`, `D:\`, `D:\Data\Archive\`),
+		"07-Shares-Permissions/SMB-Shares.csv":                  "\"Name\",\"Path\"\n\"Data\",\"D:\\Data\"\n",
+		"07-Shares-Permissions/SMB-Share-Permissions.csv":       "\"ShareName\",\"AccountName\",\"AccessControlType\",\"AccessRight\"\n\"Data\",\"EXAMPLE\\Finance\",\"Allow\",\"Change\"\n\"Data\",\"BUILTIN\\Administrators\",\"Allow\",\"Full\"\n",
+		"07-Shares-Permissions/Share-Root-NTFS-Permissions.csv": "\"ShareName\",\"Path\",\"Owner\",\"IdentityReference\",\"AccessControlType\",\"FileSystemRights\",\"InheritanceFlags\",\"PropagationFlags\",\"IsInherited\"\n\"Data\",\"D:\\Data\",\"BUILTIN\\Administrators\",\"FS01\\Auditors\",\"Allow\",\"ReadAndExecute\",\"ContainerInherit, ObjectInherit\",\"None\",\"False\"\n",
+		"01-System/Installed-Windows-Roles-and-Features.csv":    "\"Name\",\"DisplayName\"\n\"FS-FileServer\",\"File Server\"\n",
+	})
+	after := writeComparePackage(t, filepath.Join(base, "FS01-after"), map[string]string{
+		"00-Summary/Server-Summary.csv":                         "\"ComputerName\"\n\"FS01\"\n",
+		"03-Storage/Volumes-Readable.csv":                       "\"DriveLetter\",\"Label\",\"FileSystem\",\"CapacityBytes\"\n\"D\",\"Data\",\"ReFS\",\"536870912000\"\n\"E\",\"Logs\",\"NTFS\",\"107374182400\"\n",
+		"03-Storage/Mount-Points.txt":                           mounts(`C:\`, `D:\`),
+		"07-Shares-Permissions/SMB-Shares.csv":                  "\"Name\",\"Path\"\n\"Data\",\"D:\\Data\"\n",
+		"07-Shares-Permissions/SMB-Share-Permissions.csv":       "\"ShareName\",\"AccountName\",\"AccessControlType\",\"AccessRight\",\"Error\"\n\"Data\",\"\",\"\",\"\",\"Access is denied.\"\n",
+		"07-Shares-Permissions/Share-Root-NTFS-Permissions.csv": "\"ShareName\",\"Path\",\"Owner\",\"IdentityReference\",\"AccessControlType\",\"FileSystemRights\",\"InheritanceFlags\",\"PropagationFlags\",\"IsInherited\"\n\"Data\",\"D:\\Data\",\"BUILTIN\\Administrators\",\"S-1-5-21-1111111111-2222222222-3333333333-1105\",\"Allow\",\"ReadAndExecute\",\"ContainerInherit, ObjectInherit\",\"None\",\"False\"\n",
+	})
+	result, err := comparePackages(before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(dataset, kind, item string) *compareChange {
+		for _, d := range result.Datasets {
+			for i, c := range d.Changes {
+				if c.Dataset == dataset && c.Kind == kind && strings.Contains(c.Item, item) {
+					return &d.Changes[i]
+				}
+			}
+		}
+		return nil
+	}
+	if c := find("mounts", "removed", `D:\Data\Archive\`); c == nil || !c.Important {
+		t.Fatalf("a lost folder mount point must need attention: %+v", c)
+	}
+	if find("mounts", "removed", `D:\`) != nil && find("mounts", "removed", `D:\`).Item == `D:\` {
+		t.Fatal("a drive letter kept on another volume GUID is not a change")
+	}
+	if c := find("volumes", "incompatible", "D"); c == nil || !strings.Contains(c.Incompatible, "NTFS to ReFS") || !strings.Contains(c.Incompatible, "smaller") {
+		t.Fatalf("a smaller ReFS volume must be named incompatible: %+v", c)
+	}
+	if find("volumes", "changed", "E") != nil || find("volumes", "incompatible", "E") != nil {
+		t.Fatal("an unchanged volume is not a change")
+	}
+	if c := find("shareaccess", "unverified", "Data"); c == nil || !strings.Contains(c.Unverified, "after server: Access is denied") {
+		t.Fatalf("a share permission read that failed must be named, not counted as removed: %+v", c)
+	}
+	if c := find("rootacl", "removed", `FS01\Auditors`); c == nil || !c.Important {
+		t.Fatalf("a share folder permission that is gone must need attention: %+v", c)
+	}
+	if c := find("rootacl", "incompatible", "S-1-5-21-"); c == nil || !c.Important || !strings.Contains(c.Incompatible, "does not resolve") {
+		t.Fatalf("a permission left as an unresolved SID must be incompatible: %+v", c)
+	}
+	if result.UnverifiedCount != 1 || result.AttentionCount < 4 {
+		t.Fatalf("counts: unverified %d attention %d", result.UnverifiedCount, result.AttentionCount)
+	}
+	notCompared := strings.Join(result.NotCompared, "|")
+	if !strings.Contains(notCompared, "Windows roles and features: Not in the after package") || !strings.Contains(notCompared, "Services: Not in either package") {
+		t.Fatalf("areas a package lacks must be listed: %s", notCompared)
+	}
+	folder := filepath.Join(base, "out")
+	if err := writeCompareOutputs(folder, result, before, after); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := os.ReadFile(result.ReportPath)
+	for _, want := range []string{"areas not compared", "Not compatible: the file system changed from NTFS to ReFS", "Not verified: could not be read on the after server", "Drive letters and mount points"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("report lacks %q", want)
+		}
+	}
+}
+
+func TestCompareSIDIdentityIsIncompatible(t *testing.T) {
+	check := compareIdentityIncompatible("IdentityReference")
+	if check(map[string]string{"IdentityReference": `EXAMPLE\Finance`}, map[string]string{"IdentityReference": "S-1-5-21-1-2-3-1105"}) == "" {
+		t.Fatal("an account that now shows as a SID must be incompatible")
+	}
+	if check(map[string]string{"IdentityReference": `EXAMPLE\Finance`}, map[string]string{"IdentityReference": `EXAMPLE\Finance`}) != "" {
+		t.Fatal("the same account is compatible")
+	}
+}

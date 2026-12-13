@@ -6,8 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"reflect"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +26,9 @@ const (
 	lcCutoverWait = 6 * time.Hour
 	lcPrepareWait = 2 * time.Hour
 	lcPoll        = 5 * time.Second
+	// lcServicesWait is how long a recovery may take to start the old
+	// server's services again before the cutover reports what still stops.
+	lcServicesWait = 3 * time.Minute
 )
 
 type lcWindowsOps struct {
@@ -29,10 +37,30 @@ type lcWindowsOps struct {
 	agent  string
 	job    string
 	plan   *vsPlan
+	// rehearseFail fails the final drive copy once, on purpose (rule 268).
+	rehearseFail bool
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
 	liveAttempt   string
+	// progress shows what a running step waits for; notes keep what each
+	// finished step found (lcNoter).
+	progress func(string)
+	notes    map[string]string
+	// wasRunning is which services ran on the old server just before this
+	// cutover stopped them; a recovery starts only those again.
+	wasRunning map[string]bool
+}
+
+func (o *lcWindowsOps) SetProgress(fn func(string)) { o.progress = fn }
+
+func (o *lcWindowsOps) Note(step string) string { return o.notes[step] }
+
+func (o *lcWindowsOps) note(step, text string) {
+	if o.notes == nil {
+		o.notes = map[string]string{}
+	}
+	o.notes[step] = text
 }
 
 // DNS changes the job's DNS records at the cutover (rule 223).
@@ -127,6 +155,19 @@ func (o *lcWindowsOps) Cutover() error {
 	}
 	startedHere := err == nil && j.Status.State != replStateCutover
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	o.wasRunning = nil
+	if startedHere && len(j.Spec.StopServices) > 0 {
+		if lister, ok := o.client.(interface {
+			CutoverServices(context.Context) ([]replServiceInfo, error)
+		}); ok {
+			if rows, lerr := lister.CutoverServices(ctx); lerr == nil {
+				o.wasRunning = map[string]bool{}
+				for name, state := range acServiceMap(rows) {
+					o.wasRunning[name] = strings.EqualFold(state, "running")
+				}
+			}
+		}
+	}
 	if startedHere {
 		if client, ok := o.client.(replLiveServiceClient); ok && len(j.Spec.StopServices) > 0 {
 			o.liveAttempt, err = client.beginLiveCutover(ctx, o.job)
@@ -188,6 +229,12 @@ func (o *lcWindowsOps) DrivesDone() bool {
 // file copy/verification must not strand the services stopped by this run.
 // Never request automatic rollback once shutdown or target preparation starts.
 func (o *lcWindowsOps) FinalPass() error {
+	if o.rehearseFail && !o.sourceCutover.IsZero() {
+		// Rehearsal (rule 268): nothing is copied; the services the cutover
+		// stopped are started again exactly as after a real failure.
+		o.rehearseFail = false
+		return o.recoverFinalPass(errors.New(lcRehearsalFailure))
+	}
 	if err := o.copyFinalDrives(); err != nil {
 		return o.recoverFinalPass(err)
 	}
@@ -210,7 +257,64 @@ func (o *lcWindowsOps) recoverFinalPass(copyErr error) error {
 	if err := client.recoverLiveCutover(ctx, o.job, attempt, at); err != nil {
 		return fmt.Errorf("%w. Could not confirm source service recovery: %v. Check the source before retrying", copyErr, err)
 	}
+	if ok, text := o.waitServicesBack(); text != "" {
+		if ok {
+			return fmt.Errorf("%w. The source job is paused. %s. Resume replication before retrying", copyErr, text)
+		}
+		return fmt.Errorf("%w. The source job is paused. %s, then resume replication before retrying", copyErr, text)
+	}
 	return fmt.Errorf("%w. The source job is paused. Service recovery requested. Verify the source services and resume replication before retrying", copyErr)
+}
+
+// waitServicesBack reads the old server's services until every service the
+// cutover stopped runs again, for up to lcServicesWait, and says what it
+// found; "" when the agent cannot list services.
+func (o *lcWindowsOps) waitServicesBack() (bool, string) {
+	lister, ok := o.client.(interface {
+		CutoverServices(context.Context) ([]replServiceInfo, error)
+	})
+	if !ok {
+		return false, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	j, err := o.status(ctx)
+	cancel()
+	if err != nil || len(j.Spec.StopServices) == 0 {
+		return false, ""
+	}
+	names := j.Spec.StopServices
+	if o.wasRunning != nil {
+		// Only what ran before the cutover is started again.
+		names = nil
+		for _, n := range j.Spec.StopServices {
+			if o.wasRunning[strings.ToLower(n)] {
+				names = append(names, n)
+			}
+		}
+		if len(names) == 0 {
+			return true, "None of the services the cutover stops was running before it"
+		}
+	}
+	deadline := time.Now().Add(lcServicesWait)
+	text, done := "", false
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		rows, err := lister.CutoverServices(ctx)
+		cancel()
+		if err == nil {
+			done, text = lcServiceSummary(acServiceMap(rows), names)
+			if o.progress != nil {
+				o.progress(text)
+			}
+			if done {
+				return true, text
+			}
+		}
+		if time.Now().After(deadline) {
+			return done, text
+		}
+		time.Sleep(lcPoll)
+	}
 }
 
 func (o *lcWindowsOps) copyFinalDrives() error {
@@ -238,11 +342,151 @@ func (o *lcWindowsOps) copyFinalDrives() error {
 	return errors.New("another copy of the drives kept running for an hour")
 }
 
+// Shutdown asks the old server to shut down and then waits until it is off:
+// nothing of it answers (its agent, file sharing, remote desktop and RPC, on
+// every address it had) on several checks in a row. Only then may this
+// computer take its name and address. An old server that is still on after
+// lcOffWait stops the cutover before anything here changes (lcWaitOff).
 func (o *lcWindowsOps) Shutdown() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	probe := o.sourceProbe()
+	if probe == nil {
+		return errors.New("could not find the old server's address to confirm it turns off. Check the replication job's agent address, then choose Cut over again")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	return o.client.Action(ctx, o.job, "shutdown")
+	actionErr := o.client.Action(ctx, o.job, "shutdown")
+	cancel()
+	if actionErr != nil {
+		// A second Cut over after a slow shutdown finds the agent gone:
+		// carry on only when nothing of the old server answers.
+		if what := probe(); what != "" {
+			return actionErr
+		}
+	}
+	note, err := lcWaitOff(probe, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+	if err != nil {
+		return err
+	}
+	o.note("shutdown", note)
+	return nil
+}
+
+// lcOffPorts are what a running Windows server answers on: file sharing
+// (the drive copies used it), RPC and remote desktop. The agent's own port
+// is added from its address.
+var lcOffPorts = []string{"445", "135", "3389"}
+
+// wsaeConnRefused: a reset means something at that address is up.
+const wsaeConnRefused = syscall.Errno(10061)
+
+// sourceProbe returns a check of whether anything of the old server still
+// answers, or nil when none of its addresses is known. The addresses are
+// read once, before the shutdown, so a DNS change later cannot hide it.
+func (o *lcWindowsOps) sourceProbe() func() string {
+	hosts := map[string]bool{}
+	agentPort := strconv.Itoa(replAgentPort)
+	if c := o.a.replConsole(); c != nil {
+		if rec, ok := c.Record(o.agent); ok && rec.Address != "" {
+			host, port, err := net.SplitHostPort(rec.Address)
+			if err != nil {
+				host = rec.Address
+			} else if port != "" {
+				agentPort = port
+			}
+			hosts[strings.Trim(host, "[]")] = true
+		}
+	}
+	if o.plan != nil && o.plan.Source != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, o.plan.Source)
+		cancel()
+		if err == nil {
+			for _, a := range addrs {
+				hosts[a] = true
+			}
+		}
+	}
+	var ips []string
+	for h := range hosts {
+		if ip := net.ParseIP(h); ip != nil {
+			if !ip.IsLoopback() {
+				ips = append(ips, h)
+			}
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, h)
+		cancel()
+		if err == nil {
+			for _, a := range addrs {
+				if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() {
+					ips = append(ips, a)
+				}
+			}
+		}
+	}
+	if len(ips) == 0 {
+		return nil
+	}
+	sort.Strings(ips)
+	// The old server still answers: keep its adapters' hardware addresses
+	// so a rollback can wake it from this console (rule 259).
+	if c := o.a.replConsole(); c != nil {
+		if macs := lmArpMACs(ips); len(macs) > 0 {
+			lmSavePower(c.path, o.agent, ips, macs, time.Now())
+		}
+	}
+	ports := append([]string{agentPort}, lcOffPorts...)
+	return func() string { return lcAnswering(ips, ports, agentPort) }
+}
+
+// lcAnswering tries every address and port at once and names what answered:
+// a connection or a refusal both mean the computer is up.
+func lcAnswering(ips, ports []string, agentPort string) string {
+	type hit struct{ ip, port string }
+	var (
+		mu   sync.Mutex
+		hits []hit
+		wg   sync.WaitGroup
+	)
+	for _, ip := range ips {
+		for _, port := range ports {
+			wg.Add(1)
+			go func(ip, port string) {
+				defer wg.Done()
+				conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), 4*time.Second)
+				up := err == nil
+				if conn != nil {
+					conn.Close()
+				}
+				var errno syscall.Errno
+				if err != nil && errors.As(err, &errno) && errno == wsaeConnRefused {
+					up = true
+				}
+				if up {
+					mu.Lock()
+					hits = append(hits, hit{ip, port})
+					mu.Unlock()
+				}
+			}(ip, port)
+		}
+	}
+	wg.Wait()
+	if len(hits) == 0 {
+		return ""
+	}
+	names := map[string]string{agentPort: "the agent", "445": "file sharing", "135": "RPC", "3389": "remote desktop"}
+	seen := map[string]bool{}
+	var parts []string
+	for _, h := range hits {
+		text := names[h.port] + " on " + h.ip
+		if !seen[text] {
+			seen[text] = true
+			parts = append(parts, text)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ", ")
 }
 
 func (o *lcWindowsOps) Prepared() bool {
@@ -334,9 +578,12 @@ func (a *application) lcBoundPlan(agent, job string) *vsPlan {
 
 // startLiveCutover runs the whole cutover in the background. It is a
 // critical operation: closing and update install wait for it.
-func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan) error {
+func (a *application) startLiveCutover(client replAgentAPI, agent, job string, plan *vsPlan, rehearse bool) error {
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
+	}
+	if rehearse && vsDriveNames(plan) == "" {
+		return errors.New("a rehearsal of a failed final copy needs a drive besides the system drive in the job; this job has none")
 	}
 	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
 		copied := *plan
@@ -352,7 +599,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.livecut.mu.Unlock()
 		return errors.New("an update is being installed; try again after it finishes")
 	}
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, rehearseFail: rehearse}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)

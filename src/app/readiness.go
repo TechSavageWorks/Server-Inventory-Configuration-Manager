@@ -1,0 +1,794 @@
+package main
+
+// Shared cutover readiness (migration plan priority 2, AGENTS rule 260).
+//
+// One decision for a replication job, used by the job's row and details,
+// the cutover dialog, a scheduled cutover and bulk Cut over. It keeps two
+// answers apart:
+//
+//   - copy health: how the copy is doing (in sync, copying, behind, failing).
+//     An initial copy that finished is "In sync", never "Ready to cut over".
+//   - the cutover decision: ready, review, blocked or done, from ten checks.
+//     Each check has a status, where its evidence came from, when it was
+//     observed, when it goes stale and what to do about it.
+//
+// Required checks that fail, have no evidence or went stale block the
+// cutover on the console (handleReplJob) for an immediate, scheduled and
+// bulk cutover alike. Advisory checks with no evidence ask for review: the
+// cutover is allowed after the typed confirmation, which is recorded with
+// the revision it approved. An approved exception (owner, reason, expiry)
+// closes an advisory check for one revision only. A changed target, drive
+// map, network plan or service plan changes the revision, so earlier
+// approvals and exceptions stop counting and the page must be reviewed
+// again. Nothing here changes a job, an agent or a server.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Check outcomes.
+const (
+	rdyPass      = "pass"
+	rdyWarn      = "warn"
+	rdyFail      = "fail"
+	rdyUnknown   = "unknown"
+	rdyStale     = "stale"
+	rdyNA        = "na"
+	rdyException = "exception"
+	rdyPending   = "pending"
+)
+
+// Decisions.
+const (
+	rdyReady   = "ready"
+	rdyReview  = "review"
+	rdyBlocked = "blocked"
+	rdyDone    = "done"
+)
+
+// rdyFreshFor is how long evidence read from an agent counts as current. The
+// console reads agents every few seconds, so older evidence means the agent
+// stopped answering.
+const rdyFreshFor = 5 * time.Minute
+
+// rdyExceptionMax is the longest an exception may run.
+const rdyExceptionMax = 7 * 24 * time.Hour
+
+// rdyExceptionKeep is how long an expired or withdrawn exception stays in
+// the record, so a closeout written later still shows what was accepted.
+const rdyExceptionKeep = 180 * 24 * time.Hour
+
+// rdyCheck is one of the ten checks.
+type rdyCheck struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Required   bool      `json:"required"`
+	Status     string    `json:"status"`
+	Detail     string    `json:"detail"`
+	Source     string    `json:"source,omitempty"`
+	ObservedAt time.Time `json:"observedAt,omitempty"`
+	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
+	Fix        string    `json:"fix,omitempty"`
+	// Exception is the approved exception that closes this check.
+	Exception *rdyExcept `json:"exception,omitempty"`
+}
+
+// rdyCopy is the copy's health, separate from the cutover decision.
+type rdyCopy struct {
+	State string `json:"state"` // in-sync, copying, behind, failing, not-seeded, paused, held, cutting-over, cut-over, unknown
+	Text  string `json:"text"`
+}
+
+// rdyResult is the whole decision for one job.
+type rdyResult struct {
+	Agent     string    `json:"agent"`
+	Job       string    `json:"job"`
+	Name      string    `json:"name"`
+	Revision  string    `json:"revision"`
+	Evaluated time.Time `json:"evaluated"`
+	Copy      rdyCopy   `json:"copy"`
+	Decision  string    `json:"decision"`
+	Summary   string    `json:"summary"`
+	// Blockers and Open count the required checks that stop the cutover
+	// and the advisory checks still to review.
+	Blockers int        `json:"blockers"`
+	Open     int        `json:"open"`
+	Checks   []rdyCheck `json:"checks"`
+	// Approval is the last typed authorization the console recorded for
+	// this job; Current says whether it was for this revision.
+	Approval *rdyApproval `json:"approval,omitempty"`
+}
+
+// rdyExcept closes one advisory check for one revision.
+type rdyExcept struct {
+	Agent    string    `json:"agent"`
+	Job      string    `json:"job"`
+	Check    string    `json:"check"`
+	Revision string    `json:"revision"`
+	Owner    string    `json:"owner"`
+	Reason   string    `json:"reason"`
+	Created  time.Time `json:"created"`
+	Expires  time.Time `json:"expires"`
+	// Withdrawn is when it was removed or replaced. Withdrawn and expired
+	// exceptions are kept for the closeout record (rule 266).
+	Withdrawn time.Time `json:"withdrawn,omitempty"`
+}
+
+// rdyApproval is an operator's typed authorization of one revision.
+type rdyApproval struct {
+	Agent    string    `json:"agent"`
+	Job      string    `json:"job"`
+	Revision string    `json:"revision"`
+	Action   string    `json:"action"` // cutover, schedule
+	Decision string    `json:"decision"`
+	Open     []string  `json:"open,omitempty"`
+	At       time.Time `json:"at"`
+	Current  bool      `json:"current"`
+	// Forecast is the cutover estimate frozen at approval, so the closeout
+	// compares the actual outage with what was approved (rule 266).
+	Forecast *rdyForecast `json:"forecast,omitempty"`
+}
+
+// rdyForecast is a cutover outage estimate in seconds.
+type rdyForecast struct {
+	Seconds    int64  `json:"seconds"`
+	MinSeconds int64  `json:"minSeconds"`
+	MaxSeconds int64  `json:"maxSeconds"`
+	Confidence string `json:"confidence,omitempty"`
+}
+
+// rdyTestRun is a test failover of the job's copy that the console knows of.
+type rdyTestRun struct {
+	Running bool
+	Started time.Time
+	Name    string
+}
+
+// rdyInput is what the console knows of one job.
+type rdyInput struct {
+	Agent string
+	View  replJobView
+	// Reachable and Checked describe the agent's last answer.
+	Reachable bool
+	Checked   time.Time
+	// Plan is the live target plan bound to the job, if any.
+	Plan *vsPlan
+	// DNS is the job's DNS change, if one is set up, and NetPlan the
+	// cutover plan's network decision saved with it.
+	DNS     *jdSettings
+	NetPlan *cutoverPlan
+	// Tests are test failovers of this job that are running now.
+	Tests      []rdyTestRun
+	Exceptions []rdyExcept
+	Approval   *rdyApproval
+	Now        time.Time
+}
+
+// rdyRevision fingerprints what a cutover approval rests on: the target,
+// the drives and disks, the services, the network plan and DNS. Copy
+// progress is not part of it.
+func rdyRevision(in rdyInput) string {
+	spec := in.View.Spec
+	type disk struct {
+		S, T, Serial string
+		Size         int64
+	}
+	type pair struct{ L, D, M string }
+	fp := struct {
+		Receiver   string
+		Thumb      string
+		Also       []string
+		Disks      []disk
+		Stop       []string
+		FilesOnly  bool
+		Shutdown   bool
+		FullRead   bool
+		Pairs      []pair
+		Network    []string
+		PlanStop   bool
+		PlanReboot bool
+		DNS        string
+		NetPlan    string
+	}{Receiver: strings.ToLower(spec.Receiver.Address), Thumb: strings.ToLower(spec.Receiver.Thumbprint), FilesOnly: spec.FilesOnly, Shutdown: spec.ShutdownAfterCutover, FullRead: spec.FullReadAtCutover}
+	for _, extra := range spec.Also {
+		fp.Also = append(fp.Also, strings.ToLower(extra.Receiver.Address))
+	}
+	sort.Strings(fp.Also)
+	for _, d := range spec.Disks {
+		fp.Disks = append(fp.Disks, disk{d.Source, d.Target, d.Serial, d.Size})
+	}
+	sort.Slice(fp.Disks, func(i, j int) bool { return fp.Disks[i].S < fp.Disks[j].S })
+	for _, s := range replServiceNames(spec.StopServices) {
+		fp.Stop = append(fp.Stop, strings.ToLower(s))
+	}
+	sort.Strings(fp.Stop)
+	if p := in.Plan; p != nil {
+		for _, pr := range p.Pairs {
+			fp.Pairs = append(fp.Pairs, pair{strings.ToUpper(pr.Letter), strings.ToLower(pr.Dest), p.SystemMethod})
+		}
+		sort.Slice(fp.Pairs, func(i, j int) bool { return fp.Pairs[i].L < fp.Pairs[j].L })
+		for _, n := range p.Network {
+			raw, _ := json.Marshal(n)
+			fp.Network = append(fp.Network, string(raw))
+		}
+		sort.Strings(fp.Network)
+		fp.PlanStop, fp.PlanReboot = p.Shutdown, p.Restart
+	}
+	if d := in.DNS; d != nil && d.Enabled {
+		fp.DNS = strings.ToLower(strings.Join([]string{d.Server, d.Zone, d.HostName, d.OldAddress, d.NewAddress}, "|"))
+	}
+	if n := in.NetPlan; n != nil {
+		fp.NetPlan = n.Network + "|" + strings.ToLower(n.Address) + "|" + strings.ToLower(n.Target)
+	}
+	raw, _ := json.Marshal(fp)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// replServiceNames trims the job's services and drops empty names.
+func replServiceNames(list []string) []string {
+	out := []string{}
+	for _, s := range list {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func rdyZero(t time.Time) bool { return t.IsZero() || t.Year() < 2000 }
+
+// rdyEvaluate builds the decision. It reads nothing and changes nothing.
+func rdyEvaluate(in rdyInput) rdyResult {
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.UTC()
+	spec, st := in.View.Spec, in.View.Status
+	out := rdyResult{Agent: in.Agent, Job: spec.ID, Name: spec.Name, Revision: rdyRevision(in), Evaluated: now}
+	observed := in.Checked.UTC()
+	fresh := in.Reachable && !rdyZero(observed) && now.Sub(observed) <= rdyFreshFor
+	expires := time.Time{}
+	if !rdyZero(observed) {
+		expires = observed.Add(rdyFreshFor)
+	}
+	agentSource := "The source agent's job report"
+	add := func(c rdyCheck) {
+		if c.Required && c.Source == agentSource && !fresh && c.Status != rdyNA {
+			c.Status = rdyStale
+			if !in.Reachable {
+				c.Detail = "The source agent is not answering, so this was last seen at the time shown. " + c.Detail
+			} else {
+				c.Detail = "This was read more than five minutes ago. " + c.Detail
+			}
+			c.Fix = "Check that the source agent answers, then refresh."
+		}
+		out.Checks = append(out.Checks, c)
+	}
+
+	// Copy health.
+	seeded, drivesTotal, drivesSeeded, driveErrors := rdySeeded(in)
+	rpoLimit := time.Duration(spec.RPOMinutes) * time.Minute
+	if rpoLimit <= 0 {
+		rpoLimit = 15 * time.Minute
+	}
+	age := time.Duration(in.View.RPOSecond) * time.Second
+	if rdyZero(st.RecoveryPoint) {
+		age = -1
+	}
+	failing := st.Failures > 0 || st.State == replStateError || driveErrors > 0 || rdyDiskErrors(st) > 0
+	switch {
+	case st.State == replStateCutDone:
+		out.Copy = rdyCopy{replStateCutDone, "Cut over."}
+	case st.State == replStateCutover:
+		out.Copy = rdyCopy{replStateCutover, "Cutting over now."}
+	case !in.Reachable && !rdyZero(observed):
+		out.Copy = rdyCopy{"unknown", "The source agent is not answering; the copy's state is not known now."}
+	case st.State == replStatePaused:
+		out.Copy = rdyCopy{replStatePaused, "Paused."}
+	case st.State == replStateHeld:
+		out.Copy = rdyCopy{replStateHeld, "Held while a VM runs from the copy."}
+	case failing:
+		out.Copy = rdyCopy{"failing", "The latest copy failed; the copy is not current."}
+	case !seeded:
+		out.Copy = rdyCopy{"not-seeded", "The initial copy has not finished."}
+	case st.State == replStateSyncing:
+		out.Copy = rdyCopy{"copying", "In sync; a round is copying changes now."}
+	case age >= 0 && age > rpoLimit:
+		out.Copy = rdyCopy{"behind", "Behind: the recovery point is older than the job allows."}
+	default:
+		out.Copy = rdyCopy{"in-sync", "In sync."}
+	}
+
+	// 1. Initial copy (required).
+	c := rdyCheck{ID: "initial-copy", Title: "Initial copy", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	switch {
+	case seeded:
+		c.Status, c.Detail = rdyPass, "Every included disk and drive has a usable recovery point."
+		if drivesTotal > 0 {
+			c.Detail = "All " + rdyCount(drivesTotal, "drive") + " finished a clean copy."
+		}
+	case drivesTotal > 0:
+		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(drivesSeeded, "drive")+" of "+rdyItoa(drivesTotal)+" finished a clean copy.", "Let every drive finish its first copy."
+	default:
+		c.Status, c.Detail, c.Fix = rdyFail, "The first full copy has not finished.", "Let the first round finish."
+	}
+	add(c)
+
+	// 2. Latest sync (required): a failed latest attempt stays visible.
+	c = rdyCheck{ID: "latest-sync", Title: "Latest sync", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	if !rdyZero(st.LastEnd) {
+		c.ObservedAt = st.LastEnd.UTC()
+	}
+	switch {
+	case st.Failures > 0 || st.State == replStateError:
+		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
+	case rdyDiskErrors(st) > 0 || driveErrors > 0:
+		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyDiskErrors(st)+driveErrors, "disk or drive")+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
+	case rdyZero(st.LastEnd) && !seeded:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No round has finished yet.", "Let the first round finish."
+	default:
+		c.Status, c.Detail = rdyPass, "The latest round finished without errors."
+	}
+	add(c)
+
+	// 3. Outstanding replication (required): age against the job's limit.
+	c = rdyCheck{ID: "outstanding", Title: "Outstanding replication", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	switch {
+	case age < 0:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
+	case age > rpoLimit:
+		c.Status, c.Detail, c.Fix = rdyWarn, "The recovery point is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+	default:
+		c.Status, c.Detail = rdyPass, "The recovery point is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round; their size is not measured."
+	}
+	add(c)
+
+	// 4. Destination storage (required).
+	c = rdyCheck{ID: "destination", Title: "Destination storage", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
+	switch {
+	case strings.TrimSpace(spec.Receiver.Address) == "" && !spec.FilesOnly:
+		c.Status, c.Detail, c.Fix = rdyFail, "The job has no target.", "Edit the job and choose its target."
+	case rdyTargetError(st) != "":
+		c.Status, c.Detail, c.Fix = rdyFail, "The target reported: "+rdyTargetError(st)+".", "Free space on the target or choose another destination, then copy again."
+	case in.Plan != nil && rdyPlanMissingDest(in.Plan) > 0:
+		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyPlanMissingDest(in.Plan), "drive")+" has no destination volume.", "Choose a destination for every drive."
+	case !seeded:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "The target has not taken a full copy yet.", "Let the first round finish."
+	default:
+		c.Status, c.Detail = rdyPass, "The target took the latest round; its disks and space were checked by that round."
+	}
+	add(c)
+
+	// 5. Network mapping (advisory).
+	c = rdyCheck{ID: "network", Title: "Network mapping", Source: "This console's cutover settings", ObservedAt: rdyPlanUpdated(in.Plan)}
+	switch {
+	case in.NetPlan != nil && in.NetPlan.Network == "keep":
+		c.Status, c.Detail = rdyPass, "The cutover plan keeps the server's addresses."
+	case in.NetPlan != nil && in.NetPlan.Network == "change" && strings.TrimSpace(in.NetPlan.Address) != "":
+		c.Status, c.Detail = rdyPass, "The cutover plan gives the new server "+in.NetPlan.Address+"."
+	case in.NetPlan != nil && in.NetPlan.Network == "later":
+		c.Status, c.Detail, c.Fix = rdyWarn, "The cutover plan leaves the network change for later, so clients may not reach the new server straight away.", "Decide the new server's addresses now, or record an exception with who changes them and when."
+	case in.Plan != nil && len(in.Plan.Network) > 0:
+		c.Status, c.Detail = rdyPass, rdyCount(len(in.Plan.Network), "adapter setting")+" saved for the cutover."
+		if in.DNS != nil && in.DNS.Enabled {
+			c.Detail += " DNS changes are set up."
+		}
+	case in.DNS != nil && in.DNS.Enabled:
+		c.Status, c.Detail = rdyPass, "DNS changes are set up for the cutover."
+	default:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No address or DNS plan is saved for this job, so the new server's network was not reviewed here.", "Set the new server's addresses and DNS in the cutover settings, or record an exception if the network does not change."
+	}
+	add(c)
+
+	// 6. Service plan (advisory). An empty list is not a reviewed decision.
+	c = rdyCheck{ID: "services", Title: "Service plan", Source: "The saved job", ObservedAt: observed}
+	if names := replServiceNames(spec.StopServices); len(names) > 0 {
+		c.Status, c.Detail = rdyPass, "Stops "+strings.Join(names, ", ")+" before the final copy."
+	} else {
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No services are chosen to stop. A saved empty list does not show that someone decided nothing needs stopping.", "Choose the services to stop, or record an exception saying none need stopping."
+	}
+	add(c)
+
+	// 7. Test failover (advisory).
+	c = rdyCheck{ID: "test-failover", Title: "Test failover", Source: "This console's test records"}
+	running := false
+	for _, t := range in.Tests {
+		if t.Running {
+			running = true
+			c.ObservedAt = t.Started.UTC()
+		}
+	}
+	if running {
+		c.Status, c.Detail, c.Fix = rdyWarn, "A test VM from this copy is running; its result is not recorded yet.", "End the test, then record an exception with the result."
+	} else {
+		c.Status, c.Detail, c.Fix = rdyUnknown, "No passed test failover is recorded for this job's current settings.", "Run a test failover, then record an exception with the result, or record why a test is not needed."
+	}
+	add(c)
+
+	// 8. Application validation (advisory).
+	add(rdyCheck{ID: "application", Title: "Application validation", Status: rdyUnknown, Source: "Not recorded", Detail: "No success test for the applications on this server is recorded.", Fix: "Write down how you will check the applications from a client after the cutover, then record it as an exception."})
+
+	// 9. Rollback plan (advisory).
+	c = rdyCheck{ID: "rollback", Title: "Rollback plan", Source: agentSource, ObservedAt: observed}
+	switch {
+	case !seeded:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no usable recovery point yet.", "Let the first round finish."
+	case spec.FilesOnly || (in.Plan != nil && in.Plan.Restart):
+		c.Status, c.Detail, c.Fix = rdyWarn, "This server moves onto the target computer itself. Rolling back means starting the old server again, and anything written on the new server after the cutover has to be copied back by hand.", "Record who may decide to roll back and how new writes are handled, as an exception."
+	default:
+		c.Status, c.Detail, c.Fix = rdyWarn, "The old server's disks are not changed by the cutover, so it can be started again. Anything written on the new server after the cutover is not copied back by itself.", "Record who may decide to roll back and how new writes are handled, as an exception."
+	}
+	add(c)
+
+	// 10. Operator authorization: given by typing the job's name.
+	c = rdyCheck{ID: "authorization", Title: "Operator authorization", Status: rdyPending, Source: "The cutover confirmation", Detail: "Given when you type the job's name to cut over. It counts only for the settings shown here."}
+	if a := in.Approval; a != nil {
+		c.ObservedAt = a.At
+		if a.Revision == out.Revision {
+			c.Status, c.Detail = rdyPass, "Approved for these settings ("+a.Action+")."
+		} else {
+			c.Detail = "An earlier approval was for different settings and no longer counts. " + c.Detail
+		}
+		copied := *a
+		copied.Current = a.Revision == out.Revision
+		out.Approval = &copied
+	}
+	add(c)
+
+	// Exceptions close advisory checks for this revision only.
+	for i := range out.Checks {
+		ch := &out.Checks[i]
+		if ch.Required || ch.Status == rdyPass || ch.Status == rdyNA || ch.ID == "authorization" {
+			continue
+		}
+		for _, e := range in.Exceptions {
+			if e.Agent == in.Agent && e.Job == spec.ID && e.Check == ch.ID && e.Revision == out.Revision && now.Before(e.Expires) {
+				copied := e
+				ch.Status, ch.Exception, ch.Fix = rdyException, &copied, ""
+				ch.ExpiresAt = e.Expires
+				break
+			}
+		}
+	}
+
+	for _, ch := range out.Checks {
+		if ch.ID == "authorization" {
+			continue
+		}
+		if ch.Required {
+			if ch.Status == rdyFail || ch.Status == rdyUnknown || ch.Status == rdyStale {
+				out.Blockers++
+			}
+		} else if ch.Status == rdyUnknown || ch.Status == rdyWarn || ch.Status == rdyStale {
+			out.Open++
+		}
+	}
+	switch {
+	case st.State == replStateCutDone:
+		out.Decision, out.Summary = rdyDone, "This job is cut over."
+	case out.Blockers > 0:
+		out.Decision, out.Summary = rdyBlocked, "Not ready to cut over: "+rdyCount(out.Blockers, "required check")+" not passed."
+	case out.Open > 0:
+		out.Decision, out.Summary = rdyReview, "Copy checks passed; "+rdyCount(out.Open, "item")+" to review before the cutover."
+	default:
+		out.Decision, out.Summary = rdyReady, "Ready to cut over."
+	}
+	return out
+}
+
+// rdySeeded reads the initial-copy milestone: block disks from the job,
+// drives from the bound live target plan (every chosen drive must have
+// finished a clean copy).
+func rdySeeded(in rdyInput) (bool, int, int, int) {
+	st := in.View.Status
+	base := !rdyZero(st.InitialCopyAt) || (st.Rounds > 0 && !rdyZero(st.RecoveryPoint))
+	if in.Plan == nil {
+		return base, 0, 0, 0
+	}
+	total, done, errs := 0, 0, 0
+	for _, p := range in.Plan.Pairs {
+		if strings.TrimSpace(p.Dest) == "" {
+			continue
+		}
+		total++
+		if !rdyZero(p.LastOK) {
+			done++
+		}
+		if p.State == "failed" || strings.TrimSpace(p.Error) != "" {
+			errs++
+		}
+	}
+	if total == 0 {
+		return base, 0, 0, errs
+	}
+	drives := done == total
+	if in.View.Spec.FilesOnly {
+		return drives, total, done, errs
+	}
+	return base && drives, total, done, errs
+}
+
+func rdyDiskErrors(st replJobStatus) int {
+	n := 0
+	for _, d := range st.Disks {
+		if strings.TrimSpace(d.Error) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// rdyTargetError is a disk error that points at the target's storage.
+func rdyTargetError(st replJobStatus) string {
+	texts := []string{st.LastError}
+	for _, d := range st.Disks {
+		texts = append(texts, d.Error)
+	}
+	for _, t := range texts {
+		low := strings.ToLower(t)
+		if strings.Contains(low, "almost full") || strings.Contains(low, "not enough space") || strings.Contains(low, "too small") || strings.Contains(low, "different disk") {
+			return strings.TrimSuffix(strings.TrimSpace(t), ".")
+		}
+	}
+	return ""
+}
+
+func rdyPlanMissingDest(p *vsPlan) int {
+	if p == nil {
+		return 0
+	}
+	n := 0
+	for _, pr := range p.Pairs {
+		if strings.TrimSpace(pr.Dest) == "" && pr.State != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func rdyPlanUpdated(p *vsPlan) time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+	return p.Updated.UTC()
+}
+
+func rdyOr(s, d string) string {
+	if s = strings.TrimSuffix(strings.TrimSpace(s), "."); s != "" {
+		return s
+	}
+	return d
+}
+
+func rdyItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	b := []byte{}
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	if neg {
+		b = append([]byte{'-'}, b...)
+	}
+	return string(b)
+}
+
+func rdyCount(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return rdyItoa(n) + " " + word + "s"
+}
+
+// rdyGate is the console's cutover gate: a blocked decision, or approval of
+// a revision the page no longer shows, refuses the cutover.
+func rdyGate(res rdyResult, reviewed string) error {
+	if res.Decision == rdyDone {
+		return errors.New("the job has been cut over")
+	}
+	if res.Decision == rdyBlocked {
+		names := []string{}
+		for _, c := range res.Checks {
+			if c.Required && (c.Status == rdyFail || c.Status == rdyUnknown || c.Status == rdyStale) {
+				names = append(names, strings.ToLower(c.Title)+" ("+strings.TrimSuffix(c.Detail, ".")+")")
+			}
+		}
+		return errors.New("the cutover is blocked until the required checks pass: " + strings.Join(names, "; ") + ". Open the job's readiness to see what to do")
+	}
+	if reviewed != "" && reviewed != res.Revision {
+		return errors.New("the job's target, drives, services or network changed since you reviewed it; review its readiness again, then confirm")
+	}
+	return nil
+}
+
+// rdyStore keeps exceptions and approvals in Replication\readiness.json
+// under the application's data folder. It holds names, reasons and times
+// only: no password, key or customer data.
+type rdyStore struct {
+	mu   sync.Mutex
+	path string
+}
+
+type rdyFile struct {
+	Exceptions []rdyExcept   `json:"exceptions"`
+	Approvals  []rdyApproval `json:"approvals"`
+}
+
+func (s *rdyStore) load() rdyFile {
+	var f rdyFile
+	if s == nil || s.path == "" {
+		return f
+	}
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		return f
+	}
+	_ = json.Unmarshal(raw, &f)
+	return f
+}
+
+func (s *rdyStore) save(f rdyFile) error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+// For returns the job's unexpired exceptions and its last approval.
+func (s *rdyStore) For(agent, job string, now time.Time) ([]rdyExcept, *rdyApproval) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	out := []rdyExcept{}
+	for _, e := range f.Exceptions {
+		if e.Agent == agent && e.Job == job && now.Before(e.Expires) && rdyZero(e.Withdrawn) {
+			out = append(out, e)
+		}
+	}
+	var last *rdyApproval
+	for i := range f.Approvals {
+		a := f.Approvals[i]
+		if a.Agent == agent && a.Job == job && (last == nil || a.At.After(last.At)) {
+			copied := a
+			last = &copied
+		}
+	}
+	return out, last
+}
+
+// History returns every exception, expired ones included, and every
+// approval recorded for the job, for its closeout report.
+func (s *rdyStore) History(agent, job string) ([]rdyExcept, []rdyApproval) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	ex, ap := []rdyExcept{}, []rdyApproval{}
+	for _, e := range f.Exceptions {
+		if e.Agent == agent && e.Job == job {
+			ex = append(ex, e)
+		}
+	}
+	for _, a := range f.Approvals {
+		if a.Agent == agent && a.Job == job {
+			ap = append(ap, a)
+		}
+	}
+	return ex, ap
+}
+
+// AddException records an exception for an advisory check of the current
+// revision. Required checks cannot be excepted.
+func (s *rdyStore) AddException(res rdyResult, check, owner, reason string, days int, now time.Time) (rdyExcept, error) {
+	owner, reason = strings.TrimSpace(owner), strings.TrimSpace(reason)
+	var target *rdyCheck
+	for i := range res.Checks {
+		if res.Checks[i].ID == check {
+			target = &res.Checks[i]
+		}
+	}
+	switch {
+	case target == nil:
+		return rdyExcept{}, errors.New("there is no such check")
+	case target.Required:
+		return rdyExcept{}, errors.New("a required check cannot be excepted; fix it instead")
+	case target.ID == "authorization":
+		return rdyExcept{}, errors.New("the authorization is given by the cutover confirmation")
+	case owner == "" || len(owner) > 120:
+		return rdyExcept{}, errors.New("give the name of the person who owns this exception")
+	case len(reason) < 8 || len(reason) > 1000:
+		return rdyExcept{}, errors.New("give a reason of 8 to 1000 characters")
+	case days < 1 || time.Duration(days)*24*time.Hour > rdyExceptionMax:
+		return rdyExcept{}, errors.New("an exception lasts 1 to 7 days")
+	}
+	e := rdyExcept{Agent: res.Agent, Job: res.Job, Check: check, Revision: res.Revision, Owner: owner, Reason: reason, Created: now.UTC(), Expires: now.UTC().Add(time.Duration(days) * 24 * time.Hour)}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	kept := []rdyExcept{}
+	for _, old := range f.Exceptions {
+		if now.Sub(old.Expires) > rdyExceptionKeep {
+			continue
+		}
+		if old.Agent == e.Agent && old.Job == e.Job && old.Check == e.Check && rdyZero(old.Withdrawn) && now.Before(old.Expires) {
+			old.Withdrawn = now.UTC()
+		}
+		kept = append(kept, old)
+	}
+	f.Exceptions = append(kept, e)
+	if len(f.Exceptions) > 500 {
+		f.Exceptions = f.Exceptions[len(f.Exceptions)-500:]
+	}
+	return e, s.save(f)
+}
+
+// RemoveException withdraws the job's exception for one check.
+func (s *rdyStore) RemoveException(agent, job, check string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	now := time.Now().UTC()
+	for i, old := range f.Exceptions {
+		if old.Agent == agent && old.Job == job && old.Check == check && rdyZero(old.Withdrawn) && now.Before(old.Expires) {
+			f.Exceptions[i].Withdrawn = now
+		}
+	}
+	return s.save(f)
+}
+
+// Approve records the operator's typed authorization of a revision. Only
+// the last 200 approvals are kept.
+func (s *rdyStore) Approve(res rdyResult, action string, now time.Time, forecast ...rdyForecast) error {
+	if s == nil {
+		return nil
+	}
+	open := []string{}
+	for _, c := range res.Checks {
+		if !c.Required && (c.Status == rdyUnknown || c.Status == rdyWarn || c.Status == rdyStale) {
+			open = append(open, c.ID)
+		}
+	}
+	a := rdyApproval{Agent: res.Agent, Job: res.Job, Revision: res.Revision, Action: action, Decision: res.Decision, Open: open, At: now.UTC()}
+	if len(forecast) > 0 && forecast[0].Seconds > 0 {
+		f := forecast[0]
+		a.Forecast = &f
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	f.Approvals = append(f.Approvals, a)
+	if len(f.Approvals) > 200 {
+		f.Approvals = f.Approvals[len(f.Approvals)-200:]
+	}
+	return s.save(f)
+}

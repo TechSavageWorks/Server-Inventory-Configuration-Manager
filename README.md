@@ -62,7 +62,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 - **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
 - **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
-- In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down.
+- In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
 - **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
 - **More ways to move:** file shares with NTFS permissions, SQL Server databases with their logins and jobs, a domain controller replaced phase by phase, and a server's roles restored onto a new server.
@@ -93,6 +93,8 @@ Server Inventory and Migration Manager is for administrators who document Window
 Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the fictional servers **APP03** and **APP03-NEW**. In **New migration**, select **Full Windows server** and choose those two servers. Select **Configure job**, then read the drives.
 
 <img src="docs/images/job-checks.png" width="900" alt="Job checks showing the selected receiver, staged Windows drive and remaining items for review">
+
+In **Replicate servers**, choose **Pause** and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
 
 <img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
 

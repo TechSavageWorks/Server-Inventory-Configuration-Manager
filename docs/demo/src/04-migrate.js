@@ -333,22 +333,22 @@ function job(id,name,disks,o){
  status:{state:'idle',message:'',rounds:0,recoveryPoint:X.ZERO,initialCopyAt:X.ZERO,lastStart:X.ZERO,lastEnd:X.ZERO,nextRun:iso(t+60000),lastDurationSeconds:0,lastRead:0,lastSent:0,totalSent:0,failures:0,disks:disks.map(function(sz,i){return {source:String(i),target:name+'-disk'+i+'.vhdx',size:sz,passes:0,verified:false,chunks:Math.ceil(sz/4194304),done:0,read:0,sent:0,changed:0};}),rescanNext:false,consistent:false},rpoSeconds:0,hasCode:true,_used:disks.map(function(sz){return sz*0.45;})};
  return Object.assign(j,o||{});}
 function seedRepl(){var t=now();
- var a1={id:'ag1',name:'SQL01',address:'sql01.example.com:44390',thumbprint:'51AC...E9',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.77',computer:'SQL01',platform:'Windows Server 2016 Standard',jobs:[],alerts:[]}};
+ var a1={id:'ag1',name:'SQL01',address:'sql01.example.com:44390',thumbprint:'51AC...E9',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.79',computer:'SQL01',platform:'Windows Server 2016 Standard',jobs:[],alerts:[]}};
  var j1=job('j-sql01','SQL01 to HV01',[GB(80),GB(400)]);j1.spec.stopServices=['MSSQLSERVER','SQLSERVERAGENT'];j1.status.state='idle';j1.status.rounds=212;j1.status.recoveryPoint=iso(t-4*MIN);j1.status.initialCopyAt=iso(t-2*86400000);j1.status.lastStart=iso(t-5*MIN);j1.status.lastEnd=iso(t-4*MIN);j1.status.lastDurationSeconds=48;j1.status.lastSent=GB(0.7);j1.status.totalSent=GB(390);j1.status.nextRun=iso(t+40000);j1.status.consistent=true;j1.status.disks.forEach(function(d){d.passes=212;d.done=d.chunks;});j1.rpoSeconds=240;j1.status.message='Up to date as of '+hhmmss(t-4*MIN)+'.';
  a1.live.jobs.push(j1);
  var a2={id:'ag2',name:'LEGACY-ERP',address:'192.0.2.90:44390',thumbprint:'77B2...1C',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.3.0',computer:'LEGACY-ERP',platform:'Windows Server 2003 R2 (Enterprise)',jobs:[],alerts:[]}};
  a2.live.platform='Windows Server 2008 R2 Enterprise';
  var j2=job('j-erp','LEGACY-ERP to HV01',[GB(60),GB(250)]);j2.status.state='syncing';j2.status.rounds=0;j2.status.lastStart=iso(t-3*MIN);j2.status.message='First full copy.';j2._seedLeft=true;a2.live.jobs.push(j2);
- var a3={id:'ag3',name:'web03.example.com',address:'web03.example.com:44390',thumbprint:'90DE...44',os:'linux',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.77',computer:'web03',platform:'Ubuntu 22.04.4 LTS',jobs:[],alerts:[]}};
- var a4={id:'ag4',name:'FILE-SRV02',address:'file-srv02.example.com:44390',thumbprint:'3C11...8A',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.77',computer:'FILE-SRV02',platform:'Windows Server 2019 Standard',jobs:[],alerts:[{id:1,time:iso(t-8*MIN),job:'j-filesrv02',jobName:'FILE-SRV02 to HV01',level:'error',kind:'round',text:'Shadow copy timed out on C:; 303 files waiting for cutover.',cleared:true}]}};
+ var a3={id:'ag3',name:'web03.example.com',address:'web03.example.com:44390',thumbprint:'90DE...44',os:'linux',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.79',computer:'web03',platform:'Ubuntu 22.04.4 LTS',jobs:[],alerts:[]}};
+ var a4={id:'ag4',name:'FILE-SRV02',address:'file-srv02.example.com:44390',thumbprint:'3C11...8A',os:'windows',pushed:true,live:{reachable:true,checked:iso(),version:'3.5.79',computer:'FILE-SRV02',platform:'Windows Server 2019 Standard',jobs:[],alerts:[{id:1,time:iso(t-8*MIN),job:'j-filesrv02',jobName:'FILE-SRV02 to HV01',level:'error',kind:'round',text:'Shadow copy timed out on C:; 303 files waiting for cutover.',cleared:true}]}};
  var j4=job('j-filesrv02','FILE-SRV02 to HV01',[]);j4.spec.stopServices=['W3SVC'];j4.status.state='error';j4.status.rounds=14;j4.status.recoveryPoint=iso(t-8*MIN);j4.status.initialCopyAt=iso(t-86400000);j4.status.lastStart=iso(t-10*MIN);j4.status.lastEnd=iso(t-8*MIN);j4.status.lastDurationSeconds=161;j4.status.lastSent=GB(4.2);j4.status.totalSent=GB(812);j4.status.lastError='VSS snapshot creation failed on C: (0x800423f4); 303 files waiting for cutover.';j4.rpoSeconds=480;j4.status.message='C: shadow copy failed. D: has files in use. E: is in sync.';a4.live.jobs.push(j4);
  REPL.agents.push(a1,a2,a3,a4);
  // A free Windows pair lets visitors configure a live move without changing an existing job.
  REPL.agents.push({id:'ag5',name:'APP03',address:'app03.example.com:44390',os:'windows',pushed:true,
-  live:{reachable:true,checked:iso(),version:'3.5.77',computer:'APP03',platform:'Windows Server 2019 Standard',jobs:[],alerts:[]}});
+  live:{reachable:true,checked:iso(),version:'3.5.79',computer:'APP03',platform:'Windows Server 2019 Standard',jobs:[],alerts:[]}});
  REPL.targets.push({id:'tg-app03',name:'APP03-NEW',address:'192.0.2.64:44380',thumbprint:'AB'.repeat(32),pushed:true,
-  live:{reachable:true,checked:iso(),info:{ok:true,computer:'APP03-NEW',os:'Windows Server 2025 Standard',version:'3.5.77',isHyperV:false,capabilities:['volsync','boothere','livecut','permanent','netuse']}}});
- REPL.targets.push({id:'tg-hv01',name:'HV01',address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',folder:'D:\\Migration\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:'HV01',os:'Windows Server 2025 Datacenter',version:'3.5.77',isHyperV:true,runningFromVhd:false,folder:'D:\\Migration\\Received',capabilities:['volsync','boothere','livecut','permanent','failover','netuse'],failoverCount:0}}});
+  live:{reachable:true,checked:iso(),info:{ok:true,computer:'APP03-NEW',os:'Windows Server 2025 Standard',version:'3.5.79',isHyperV:false,capabilities:['volsync','boothere','livecut','permanent','netuse']}}});
+ REPL.targets.push({id:'tg-hv01',name:'HV01',address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',folder:'D:\\Migration\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:'HV01',os:'Windows Server 2025 Datacenter',version:'3.5.79',isHyperV:true,runningFromVhd:false,folder:'D:\\Migration\\Received',capabilities:['volsync','boothere','livecut','permanent','failover','netuse'],failoverCount:0}}});
  var fileTarget=vsStore('tg-hv01');
  fileTarget.plan={source:'FILE-SRV02',agent:'ag4',job:'j-filesrv02',user:'EXAMPLE\\svc-mig',every:5,readAt:iso(t-86400000),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[
   {letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:120*G,totalBytes:250*G,base:118*G,dest:'C:\\Moved server\\C\\',destUsed:118*G,state:'failed',copiedBytes:116*G,lastPass:iso(t-8*MIN),failed:296,error:'296 files skipped (sharing violation error 32)',snapError:'VSS snapshot creation failed for volume \\\\?\\Volume{8b2c4e10-9a11-4f3c-8d12-1049a8e7c201}\\: Writer Microsoft SQL Server VSS Writer timed out (0x800423f4) while quiescing C:\\ProgramData\\Microsoft\\SQL.',failedFiles:['C:\\Windows\\System32\\config\\SYSTEM: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\SQL\\tempdb.mdf: The process cannot access the file because it is being used by another process. (error 32)','C:\\System Volume Information\\DFSR\\database_8B2C_4E10\\dfsr.db: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\System.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\Application.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'C:\\Windows\\System32\\config\\SYSTEM',reason:'The process cannot access the file because it is being used by another process.',code:32,size:26214400},{path:'C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd',reason:'The process cannot access the file because it is being used by another process.',code:32,size:68157440},{path:'C:\\ProgramData\\SQL\\tempdb.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:536870912}]},
@@ -373,7 +373,7 @@ on('/api/repl/monitor',function(q){var d=q.data||{};if(q.method==='GET'){return 
  return ok({monitor:rmDemoView(a,j)});});
 on('/api/repl/targets',function(q){var d=q.data||{};
  if(q.method==='GET'){return ok({targets:clone(REPL.targets)});}
- if(d.action==='add'){var addr=String(d.address||'').trim(),th=String(d.thumbprint||'').trim(),code=String(d.code||'').trim();if(!addr||!th||!code){return bad('Enter the target address, certificate thumbprint, and pairing code.');}var tid='tg-'+(REPL.targets.length+1),nm=String(d.name||'').trim()||addr.split(':')[0].split('.')[0].toUpperCase();REPL.targets.push({id:tid,name:nm,address:addr.indexOf(':')>0?addr:(addr+':44380'),thumbprint:th,folder:'C:\\Received',pushed:false,live:{reachable:true,checked:iso(),info:{ok:true,computer:nm,os:'Windows Server 2022 Standard',version:'3.5.77',isHyperV:false,runningFromVhd:false,folder:'C:\\Received',capabilities:['volsync','boothere','livecut','permanent','netuse']}}});return ok({id:tid,targets:clone(REPL.targets)});}
+ if(d.action==='add'){var addr=String(d.address||'').trim(),th=String(d.thumbprint||'').trim(),code=String(d.code||'').trim();if(!addr||!th||!code){return bad('Enter the target address, certificate thumbprint, and pairing code.');}var tid='tg-'+(REPL.targets.length+1),nm=String(d.name||'').trim()||addr.split(':')[0].split('.')[0].toUpperCase();REPL.targets.push({id:tid,name:nm,address:addr.indexOf(':')>0?addr:(addr+':44380'),thumbprint:th,folder:'C:\\Received',pushed:false,live:{reachable:true,checked:iso(),info:{ok:true,computer:nm,os:'Windows Server 2022 Standard',version:'3.5.79',isHyperV:false,runningFromVhd:false,folder:'C:\\Received',capabilities:['volsync','boothere','livecut','permanent','netuse']}}});return ok({id:tid,targets:clone(REPL.targets)});}
  if(d.action==='remove'){REPL.targets=REPL.targets.filter(function(t){return t.id!==d.id;});return ok({targets:clone(REPL.targets)});}
  return ok({targets:clone(REPL.targets)});});
 on('/api/repl/state',function(){return J(200,replView());});
@@ -456,8 +456,7 @@ on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return b
  if(d.action==='log'){return ok({lines:[stamp(now()-2*86400000)+'  Round 1 (first full copy) finished in 41 minutes.',stamp(Date.parse(j.status.lastEnd)||now())+'  Round '+j.status.rounds+' finished in '+j.status.lastDurationSeconds+' seconds; recovery point '+stamp(Date.parse(j.status.recoveryPoint)||now())+'. Change tracking read 1.9 GB of NTFS changes.']});}
  if(['cutover','delete','finish-by-hand'].indexOf(d.action)>=0&&String(d.typed||'').toLowerCase()!==j.spec.name.toLowerCase()){return bad('Confirm with the job\'s name, '+j.spec.name+'.');}
  if(d.action==='schedule'){j.spec.cutoverAt=d.at||undefined;return ok();}
- if(d.action==='pause'){j.status.state='paused';j.status.message='Paused by an operator.';return ok();}
- if(d.action==='resume'){j.status.state='idle';j.status.nextRun=iso(now()+5000);return ok();}
+ if(d.action==='pause'||d.action==='resume'){demoJobPause(a.id,j,d.action==='pause');return ok();}
  if(d.action==='sync'||d.action==='rescan'){if(j.status.state==='idle'||j.status.state==='error'){j.status.nextRun=iso(now()+1000);}return ok();}
  if(d.action==='clear'){a.live.alerts.forEach(function(x){x.cleared=true;});return ok();}
  if(d.action==='cutover'){j.status.state='cutting-over';j.status.phase='stopping services';j._cut={t:0};j.status.message='Stopping '+(j.spec.stopServices.length?j.spec.stopServices.join(', '):'nothing')+', then the final round.';return ok();}
@@ -534,6 +533,50 @@ on('/api/netuse',function(q){var t=Date.now()/1000,i=Math.round(620e6+180e6*Math
 /* The old server's other drives copied as files: the demo reads a fictional server and pretends each copy pass. */
 var VS={plan:null,running:false,error:''};var G=1073741824;var VS_REMOTE={};
 function vsStore(tid){if(!tid){return VS;}if(!VS_REMOTE[tid]){VS_REMOTE[tid]={plan:null,running:false,error:''};}return VS_REMOTE[tid];}
+// Keep each simulated drive's timer with its own pass. A cancelled pass
+// cannot report a new recovery point after a quick Resume.
+function demoStartFiles(store,fin,letters){
+ var activePlan=store.plan;
+ activePlan.pairs.forEach(function(p){
+  if(!p.dest||(letters&&letters.indexOf(p.letter)<0)||p.state==='running'){return;}
+  store.running=true;
+  p.state='running';p.step=fin?'Final copy':'Copying';p.resume=false;
+  p.destUsed=Math.max(p.destUsed||0,Math.round(p.usedBytes*0.6));
+  var timer=setTimeout(function(){
+   if(store.plan!==activePlan||store.timers[p.letter]!==timer){return;}
+   delete store.timers[p.letter];
+   p.state='done';p.step='';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];
+   p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;
+   p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;
+   if(fin){p.finalOk=true;p.finalAt=iso();}
+   store.running=activePlan.pairs.some(function(pair){return pair.state==='running';});
+   REPL.serial++;
+  },5000);
+  if(!store.timers){store.timers={};}
+  store.timers[p.letter]=timer;
+ });
+}
+function demoJobPause(agent,j,paused){
+ j.status.state=paused?'paused':'idle';
+ j.status.message=paused?'Paused by an operator.':'Resumed.';
+ if(!paused){j.status.nextRun=iso(now()+5000);}
+ [VS].concat(Object.values(VS_REMOTE)).forEach(function(store){
+  var plan=store.plan;
+  if(!plan||plan.job!==j.spec.id||plan.agent!==agent){return;}
+  plan.paused=paused;
+  if(!paused){
+   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume;}).map(function(p){return p.letter;}));
+   return;
+  }
+  plan.pairs.forEach(function(p){
+   if(p.state!=='running'||p.step==='Final copy'){return;}
+   if(store.timers){clearTimeout(store.timers[p.letter]);delete store.timers[p.letter];}
+   p.state='waiting';p.resume=true;p.rate=0;p.snapNow=null;p.step='';
+  });
+  store.running=plan.pairs.some(function(p){return p.state==='running';});
+ });
+ REPL.serial++;
+}
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;}if(q.query.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:80*G,totalBytes:500*G,why:'holds Windows and the copy of the server'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:600*G},{path:'Y:\\',label:'Archive',fileSystem:'NTFS',usedBytes:0,totalBytes:4096*G}];o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
  if(d.action==='read'){
@@ -572,7 +615,7 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
   var same=store.plan.agent===d.agent&&store.plan.job===d.job;
   if(d.action==='watch'&&!same){return bad('Reopen the current job.');}
   if(d.watch&&(!d.agent||!d.job||!store.plan.every)){return bad('Choose a regular copy schedule first.');}
-  if(!same){store.plan.watch=false;if(store.plan.agent!==d.agent||store.plan.job){store.plan.network=[];}}
+  if(!same){store.plan.watch=false;store.plan.paused=false;if(store.plan.agent!==d.agent||store.plan.job){store.plan.network=[];}}
   store.plan.agent=d.agent||'';store.plan.job=d.job||'';
   if(typeof d.watch==='boolean'){store.plan.watch=d.watch;}
   return ok({plan:store.plan,watch:store.plan.watch});
@@ -580,7 +623,12 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
  if(d.action==='options'){if(typeof d.shutdown==='boolean'){store.plan.shutdown=d.shutdown;}if(typeof d.restart==='boolean'){store.plan.restart=d.restart;}return J(200,{ok:true,plan:store.plan});}
  if(d.action==='create'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter){p.dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\'+p.letter;}});return ok();}
  if(d.action==='forget'){store.plan=null;return ok();}
- if(d.action==='sync'||d.action==='final'){var fin=d.action==='final',wantL=Array.isArray(d.letters)&&d.letters.length?d.letters:null;var activePlan=store.plan;store.running=true;activePlan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='running';p.step=fin?'Final copy':'Copying';p.destUsed=Math.round(p.usedBytes*0.6);}});setTimeout(function(){store.running=false;if(store.plan!==activePlan){return;}activePlan.pairs.forEach(function(p){if(p.dest&&(!wantL||wantL.indexOf(p.letter)>=0)){p.state='done';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;if(fin){p.finalOk=true;p.finalAt=iso();}}});},5000);return ok();}
+ if(d.action==='sync'||d.action==='final'){
+  if(store.plan.paused){return bad('The job is paused. Choose Resume before starting a file copy.');}
+  var letters=Array.isArray(d.letters)&&d.letters.length?d.letters:null;
+  demoStartFiles(store,d.action==='final',letters);
+  return ok();
+ }
  if(d.action==='stop'){store.running=false;return ok();}
  return ok();});
 on('/api/repl/failover',function(q){var d=q.data,tid=q.query.get('target')||'',tg=tid?targetById(tid):null,hv=tg?!!(tg.live&&tg.live.info&&tg.live.info.isHyperV):true,fld=(tg&&tg.folder)||'D:\\Migration\\Received';
@@ -792,7 +840,7 @@ function bulkOne(d,row){var a=d.action;if(a!=='wave'&&a!=='createjob'&&row.actio
   if(a==='cancelcutover'){delete v.cutoverAt;return {ok:true,text:'Cutover canceled.'};}
   if(a==='wave'){v.wave=d.wave;var pv=VM.plan.vms.filter(function(x){return x.id===v.id;})[0];if(pv){pv.wave=d.wave;pv.manual=true;}return {ok:true,text:'Wave '+d.wave+'.'};}}
  if(row.kind==='job'){var ag=agentById(row.agent),j=ag&&ag.live.jobs.filter(function(x){return x.spec.id===row.job;})[0];if(!j){return {ok:false,text:'Not found.'};}
-  if(a==='sync'){j.status.nextRun=iso();return {ok:true,text:'Round started.'};}if(a==='pause'){j.status.state='paused';return {ok:true,text:'Paused.'};}if(a==='resume'){j.status.state='idle';return {ok:true,text:'Resumed.'};}
+  if(a==='sync'){j.status.nextRun=iso();return {ok:true,text:'Round started.'};}if(a==='pause'||a==='resume'){demoJobPause(ag.id,j,a==='pause');return {ok:true,text:a==='pause'?'Paused.':'Resumed.'};}
   if(a==='cutover'){j.status.state='cutting-over';j._cut={t:0};return {ok:true,text:'Cutting over.'};}if(a==='wave'){j._wave=d.wave;return {ok:true,text:'Wave '+d.wave+'.'};}
   if(a==='test'){j.status.state='held';j._held='test';return {ok:true,text:'Test VM started from the copies.'};}if(a==='endtest'){j.status.state='idle';delete j._held;return {ok:true,text:'Test ended.'};}}
  if(row.kind==='agent'&&a==='createjob'){var ag2=agentById(row.agent);var nj=job('j-'+Math.random().toString(16).slice(2,10),ag2.name+' to HV01',[GB(80),GB(200)]);var tmpl=d.template||{};nj.spec.stopServices=(tmpl.servicesByAgent?tmpl.servicesByAgent[row.agent]:tmpl.stopServices)||[];nj.spec.shutdownAfterCutover=!!tmpl.shutdownAfterCutover;nj.status.state='syncing';nj.status.lastStart=iso();nj._seedLeft=true;ag2.live.jobs.push(nj);if(GROUPS.member['agent:'+ag2.id]){GROUPS.member['job:'+ag2.id+'|'+nj.spec.id]=GROUPS.member['agent:'+ag2.id];delete GROUPS.member['agent:'+ag2.id];}return {ok:true,text:'Job created; the first copy started.'};}

@@ -73,6 +73,12 @@ func vmVerifyReportDoc(report vmVerifyReport) srDoc {
 
 func compareChangeDetails(c compareChange) string {
 	parts := []string{}
+	if c.Unverified != "" {
+		parts = append(parts, "Not verified: "+c.Unverified)
+	}
+	if c.Incompatible != "" {
+		parts = append(parts, "Not compatible: "+c.Incompatible)
+	}
 	for _, f := range c.Fields {
 		parts = append(parts, f.Name+": "+f.Before+" → "+f.After)
 	}
@@ -88,6 +94,12 @@ func compareReportDoc(result *compareResult) srDoc {
 	doc.Facts = [][2]string{{"Before", result.Before.Computer + " · " + result.Before.CollectedAt}, {"After", result.After.Computer + " · " + result.After.CollectedAt},
 		{"Operating system", result.Before.OS + " → " + result.After.OS}}
 	doc.Tiles = []srTile{{Value: fmt.Sprint(result.AttentionCount), Label: "Need attention", Tone: srBad}, {Value: fmt.Sprint(result.ExpectedCount), Label: "Expected after a move", Tone: srWarn}, {Value: fmt.Sprint(result.ChangeCount), Label: "Changes in total"}}
+	if result.IncompatibleCount+result.UnverifiedCount > 0 {
+		doc.Tiles = append(doc.Tiles, srTile{Value: fmt.Sprintf("%d / %d", result.IncompatibleCount, result.UnverifiedCount), Label: "Incompatible / could not be read", Tone: srBad})
+	}
+	if len(result.NotCompared) > 0 {
+		doc.Tiles = append(doc.Tiles, srTile{Value: fmt.Sprint(len(result.NotCompared)), Label: "Areas not compared", Tone: srBad})
+	}
 	tone := func(c compareChange) string {
 		if c.Important {
 			return srBad
@@ -115,6 +127,9 @@ func compareReportDoc(result *compareResult) srDoc {
 		}
 		areas.Rows = append(areas.Rows, srRow{Cells: []srCell{{Text: d.Label, Bold: true}, {Text: fmt.Sprint(d.BeforeCount)}, {Text: fmt.Sprint(d.AfterCount)},
 			{Text: fmt.Sprint(d.Added)}, {Text: fmt.Sprint(d.Removed)}, {Text: fmt.Sprint(d.Changed)}, {Text: fmt.Sprint(d.Expected)}}})
+	}
+	if len(result.NotCompared) > 0 {
+		attention.Blocks = append(attention.Blocks, srBlock{Kind: "note", Text: "These areas were not compared, so a clean result says nothing about them: " + strings.Join(result.NotCompared, "; ") + ". Collect both packages with the same collector version and options to include them."})
 	}
 	doc.Sections = []srSection{attention, {ID: "areas", Title: "By area", Level: 1, Wide: true, Blocks: []srBlock{{Kind: "table", Table: areas}}}}
 	for i, d := range result.Datasets {

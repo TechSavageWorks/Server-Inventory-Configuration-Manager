@@ -443,6 +443,8 @@ func bcCoverage(snap *acSnapshot, v bcVM, now time.Time) bcRow {
 		switch {
 		case agents > 0:
 			row.Problems = append(row.Problems, "An Acronis agent runs inside this VM, so a host-level plan would back it up twice. Put the agent's machine in an enabled plan instead.")
+		case v.NewKind == "live":
+			row.Problems = append(row.Problems, "The moved server keeps its name and its Acronis agent, but no enabled Acronis plan covers a machine of that name. Check the Acronis agent on the moved server and its plan, then read again.")
 		case newResource == nil:
 			row.Problems = append(row.Problems, "Acronis does not list the new Hyper-V VM "+v.NewName+" yet. Register the Hyper-V host (Agent for Hyper-V) in Acronis, then read again.")
 		default:
@@ -784,4 +786,60 @@ func bcFindFix(rows []bcRow, key, target, planID, resourceID string) (string, bc
 		return foundKey, found[0], nil
 	}
 	return "", bcFix{}, fmt.Errorf("More than one plan could be applied to this VM. Choose the plan in Backups and identity.")
+}
+
+// bcLiveMoves adds the live target moves (rule 268): a cut-over agent job
+// with no cutover record moved a server into a running computer, which keeps
+// the server's name, so backups and the identity map match it by host name,
+// its addresses and the old server's adapter addresses (lmPower).
+func bcLiveMoves(rows []replAgentRow, records []rbRecord, power map[string]lmPower) []bcVM {
+	recorded := map[string]bool{}
+	for _, rec := range records {
+		if rec.Source.Job != "" {
+			recorded[rec.Source.Job] = true
+		}
+	}
+	var out []bcVM
+	for _, row := range rows {
+		for _, job := range row.Live.Jobs {
+			if job.Status.State != replStateCutDone || recorded[job.Spec.ID] {
+				continue
+			}
+			name := vmNonEmpty(row.Name, job.Spec.Name)
+			v := bcVM{Key: "live:" + row.ID + "|" + job.Spec.ID, Name: name, NewName: name, NewKind: "live", SourceKind: "agent", CutoverAt: job.Status.CutoverAt, Hostname: name}
+			host := row.Address
+			if h, _, err := net.SplitHostPort(row.Address); err == nil {
+				host = h
+			}
+			if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+				v.IPs = []string{ip.String()}
+			}
+			if p, ok := power[row.ID]; ok {
+				for _, ip := range p.IPs {
+					if parsed := net.ParseIP(ip); parsed != nil && !idContains(v.IPs, parsed.String()) {
+						v.IPs = append(v.IPs, parsed.String())
+					}
+				}
+				for _, mac := range p.MACs {
+					if m := idNormalizeMAC(mac); m != "" {
+						v.MACs = append(v.MACs, m)
+					}
+				}
+			}
+			if job.Spec.Name != "" && !strings.EqualFold(job.Spec.Name, name) {
+				v.OtherNames = []string{job.Spec.Name}
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func idContains(list []string, value string) bool {
+	for _, x := range list {
+		if x == value {
+			return true
+		}
+	}
+	return false
 }

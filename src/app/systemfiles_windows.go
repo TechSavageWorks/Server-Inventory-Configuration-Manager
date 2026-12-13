@@ -246,7 +246,7 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 			letters = append(letters, l)
 		}
 	}
-	input := map[string]any{"exe": exe, "marker": marker, "files": files, "letters": letters}
+	input := map[string]any{"exe": exe, "marker": marker, "files": files, "letters": letters, "agentJob": job}
 	check, checkErr := a.bhScript("CheckFiles", stage, "", "", nil)
 	if checkErr != nil {
 		return check, checkErr

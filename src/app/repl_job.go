@@ -363,7 +363,11 @@ type replJobStatus struct {
 	// failover on a platform clones them).
 	PauseAfterRound bool      `json:"pauseAfterRound,omitempty"`
 	CutoverAt       time.Time `json:"cutoverDone,omitempty"`
-	Notes           []string  `json:"notes,omitempty"`
+	// CutoverSetAt is when the scheduled cutover was set. A round that
+	// fails after it holds the schedule (AGENTS rule 260): the cutover is
+	// not started on a copy whose latest attempt failed.
+	CutoverSetAt time.Time `json:"cutoverSetAt,omitempty"`
+	Notes        []string  `json:"notes,omitempty"`
 	// LastProgress is when the running round last read or sent a chunk,
 	// and Phase what it was doing (copying, finishing); the console warns
 	// when it stops moving.
@@ -615,6 +619,26 @@ type replAgent struct {
 	// a clean stop (see replCheckPreviousStop); empty otherwise.
 	lastStop   string
 	lastStopAt time.Time
+	// moved lists the jobs cut over to the computer this agent runs in: it
+	// is the old server's agent, copied into the moved server (rule 258).
+	moved map[string]bool
+}
+
+// replMovedLeaver is the platform part of switching a moved server back to
+// the computer's own Windows (rule 259); Windows only.
+type replMovedLeaver interface {
+	LeaveMovedServer(log func(string)) error
+}
+
+// replMovedSpec is how the moved server answers hello: the job IDs it was
+// moved for, so a console never mistakes it for the old server.
+func (a *replAgent) movedJobs() []string {
+	var out []string
+	for id := range a.moved {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // replCrashLog receives the Go runtime's own output when the agent process
@@ -688,8 +712,24 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
+		moved, movedAt := replMovedServerJobs(dir)
+		a.moved = moved
 		for _, item := range saved.Jobs {
 			job := &replJob{spec: item.Spec, status: item.Status, recovery: item.Recovery, throttle: newVMThrottle(item.Spec.Throttle)}
+			if moved[item.Spec.ID] && job.status.State != replStateCutDone {
+				// This agent runs in the moved server: the live target
+				// cutover copied it in the middle of its cutover and marked
+				// the job (rule 258). It is cut over; never replicate again
+				// or restart the services, which run here already.
+				job.status.State = replStateCutDone
+				if job.status.CutoverAt.IsZero() {
+					job.status.CutoverAt = movedAt
+				}
+				job.status.CutoverAttempt, job.status.Phase, job.status.NextRun = 0, "", time.Time{}
+				job.status.LastError = ""
+				job.status.Message = "Cut over: this computer is the moved server. Replication of the old server has ended."
+				job.recovery = nil
+			}
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
 				// The agent stopped during a round: run it again.
 				if job.status.State == replStateCutover && len(job.spec.StopServices) > 0 {
@@ -813,6 +853,31 @@ func (a *replAgent) clearAlertsLocked(job *replJob, kind string) {
 			a.logLocked(job, "Cleared: %s", a.alerts[i].Text)
 		}
 	}
+}
+
+// replMovedServerJobs reads moved-server.json, which a live target
+// cutover's Prepare writes into the copy's agent folder (rule 258): the jobs
+// that were cut over to the computer this agent now runs in.
+func replMovedServerJobs(dir string) (map[string]bool, time.Time) {
+	raw, err := os.ReadFile(filepath.Join(dir, "moved-server.json"))
+	if err != nil {
+		return nil, time.Time{}
+	}
+	var mark struct {
+		Jobs []string  `json:"jobs"`
+		At   time.Time `json:"at"`
+	}
+	if json.Unmarshal(raw, &mark) != nil {
+		return nil, time.Time{}
+	}
+	out := map[string]bool{}
+	for _, id := range mark.Jobs {
+		out[id] = true
+	}
+	if mark.At.IsZero() {
+		mark.At = time.Now().UTC()
+	}
+	return out, mark.At
 }
 
 func replNewID() string {
@@ -1393,6 +1458,27 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 				log("This server could not be shut down: " + err.Error())
 			}
 		}()
+	case "leave-moved-server":
+		// Roll back a live target move (rule 259): this agent runs in the
+		// moved server. Set the computer's own Windows to start again and
+		// restart into it; the moved server's copy is kept, untouched.
+		if !a.moved[id] {
+			return errors.New("this computer is not the moved server of this job")
+		}
+		leaver, ok := a.platform.(replMovedLeaver)
+		if !ok {
+			return errors.New("switching back is not supported on this computer")
+		}
+		var lines []string
+		err := leaver.LeaveMovedServer(func(text string) { lines = append(lines, text) })
+		for _, line := range lines {
+			a.logLocked(job, "%s", line)
+		}
+		if err != nil {
+			return err
+		}
+		job.status.Message = "Switching back: this computer restarts into its own Windows. The moved server's copy is kept."
+		a.logLocked(job, "Rolling the move back: this computer restarts into its own Windows.")
 	case "recover-final-pass":
 		if !done || attempt == "" || job.liveAttempt != attempt || finished.IsZero() ||
 			!job.status.CutoverAt.Equal(finished) || job.spec.ShutdownAfterCutover || job.recovery == nil {
@@ -1503,6 +1589,11 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 		a.logLocked(job, "The scheduled cutover was cancelled.")
 	}
 	job.spec.CutoverAt = at
+	if at != nil {
+		job.status.CutoverSetAt = a.now().UTC()
+	} else {
+		job.status.CutoverSetAt = time.Time{}
+	}
 	return a.saveLocked()
 }
 
@@ -1533,6 +1624,17 @@ func (a *replAgent) Tick() {
 		if job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
+		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() && replScheduleHeld(job.status) {
+			// The copy's latest attempt failed after the cutover was
+			// scheduled: the approval was for a copy that is no longer
+			// current, so the cutover is not started (AGENTS rule 260).
+			job.spec.CutoverAt, job.status.CutoverSetAt = nil, time.Time{}
+			text := job.spec.Name + "'s scheduled cutover was not started: the latest round failed after it was scheduled (" + strings.TrimSuffix(job.status.LastError, ".") + "). Let a round finish, review the job's readiness and schedule the cutover again."
+			job.status.Message = text
+			a.logLocked(job, "%s", text)
+			a.alertLocked(job, "error", "cutover", text)
+			changed = true
+		}
 		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() {
 			job.cutover = true
 			job.spec.CutoverAt = nil
@@ -1552,6 +1654,11 @@ func (a *replAgent) Tick() {
 	if changed {
 		a.saveLocked()
 	}
+}
+
+// replScheduleHeld: a round failed after the cutover was scheduled.
+func replScheduleHeld(st replJobStatus) bool {
+	return st.Failures > 0 && !st.CutoverSetAt.IsZero() && st.LastEnd.After(st.CutoverSetAt)
 }
 
 func replAge(d time.Duration) string {

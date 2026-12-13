@@ -753,3 +753,44 @@ func runReplAgentCommand(args []string) int {
 	fmt.Fprintln(os.Stderr, "Use --agent-install [--port N], --agent-pair, --agent-uninstall or --agent.")
 	return 2
 }
+
+// LeaveMovedServer switches a moved server (rule 259) back to the computer's
+// own Windows: that entry becomes the default and the computer restarts in
+// a minute. The copy and its entry stay, so Prepare can start it again.
+func (replWindowsPlatform) LeaveMovedServer(log func(string)) error {
+	bcd := filepath.Join(os.Getenv("SystemRoot"), "System32", "bcdedit.exe")
+	run := func(args ...string) (string, error) {
+		command := exec.Command(bcd, args...)
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		out, err := command.CombinedOutput()
+		return string(out), err
+	}
+	all, err := run("/enum", "osloader", "/v")
+	if err != nil {
+		return fmt.Errorf("the boot entries could not be read: %v", err)
+	}
+	cur, err := run("/enum", "{current}", "/v")
+	if err != nil {
+		return fmt.Errorf("the running Windows' boot entry could not be read: %v", err)
+	}
+	current := ""
+	if list := bhParseBcdOsloaderEntries(cur); len(list) == 1 {
+		current = list[0].ID
+	}
+	own, err := lmPickOwnEntry(bhParseBcdOsloaderEntries(all), current)
+	if err != nil {
+		return err
+	}
+	if out, err := run("/default", own); err != nil {
+		return fmt.Errorf("the computer's own Windows could not be made the default: %v (%s)", err, strings.TrimSpace(out))
+	}
+	log("The computer's own Windows (" + own + ") starts by default again; the moved server's entry " + current + " is kept.")
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", "60", "/d", "p:4:1", "/c", "Rolling the move back: this computer restarts into its own Windows.")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := command.CombinedOutput(); err != nil {
+		_, _ = run("/default", current)
+		return fmt.Errorf("the restart could not be started (%v: %s); the moved server stays the default", err, strings.TrimSpace(string(out)))
+	}
+	log("Restarting into the computer's own Windows in one minute.")
+	return nil
+}

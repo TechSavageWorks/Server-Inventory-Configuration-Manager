@@ -1,9 +1,56 @@
+## Last rehearsal gaps | ships in 3.5.86
+
+Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
+
+## Settings each copy method uses | ships in 3.5.86
+
+Migration priority 5 is complete (AGENTS rule 269). The job editor's **Settings this copy method uses** card shows, for a Windows disk copy, a Windows copy with drives as files and a Linux disk copy, which settings apply and why the others do not. Checked by `node scripts/test_replication_details.cjs`. Still needs a real-host check: saving a new job on an agent older than the console.
+
+## Lighter tracked rounds | ships in 3.5.85
+
+3.5.84 published 2026-12-12 23:44 UTC; this follows it. Continuous replication (#909) is folded into Replicate servers rounds rather than a separate job type (coordinator for James, 2026-12-12). First piece (AGENTS rule 268): tracked rounds read only the changed parts of `$MFT`, `$Bitmap` and `$UsnJrnl:$J` (`repl_trackdiff.go`, `repl_trackdiff_windows.go`). Linux unit tests `TestTrackDiff*`; native `TestReplicationChangeTrackingMissesNothing` checks a full re-read finds nothing the lighter round missed. Next pieces from draft PRs #911/#920: a copy that moves only between complete rounds on the receiver, resume of an interrupted round without re-reading, and a shorter round interval with live round progress in the job row.
+
+## Shared cutover readiness and migration roadmap 2 to 8 | ships in 3.5.85
+
+Migration priority 2 (docs/MIGRATION_PLAN.md, AGENTS rule 260). `src/app/readiness.go` keeps copy health apart from the cutover decision and gates Cut over, Schedule cutover and bulk Cut over in All jobs on the same result; `/api/repl/readiness` reads one job's result and records advisory exceptions; `/api/repl/state` carries `readiness` per job. Tests: `go test -run 'TestReadiness|TestScheduledCutoverHeld|TestBulkCutover|TestReplicationJob|TestAllServers' ./src/app`, `GOOS=windows go vet ./src/app`. Not rehearsed on paired Windows hosts. Next: priority 3, building on the live-target cutover PRs #921, #923 and #924.
+
+## Roll back a live target move | 3.5.84 candidate
+
+3.5.84 closes gaps 10 and 11 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 259). A cut-over job's details and the Roll back tool offer **Roll back the move**: the moved server's agent (marked by Prepare) sets the computer's own Windows as the boot default and restarts, the console turns the old server on (its VM through Discovery's hosts and platforms, Redfish on a typed iDRAC or iLO, or Wake-on-LAN to adapters recorded before the cutover; by hand as the fallback), and the console then starts its services and pauses the job. `POST /api/repl/livetarget-rollback` refuses each step unless the right computer answers. Unit tests cover the boot entry choice, the moved-only action and the refusals. Not field-validated. Still open: backup coverage (gap 9), a rehearsal switch to fail the final copy on purpose (gap 2), SQL login and domain trust checks.
+
+## Moved server checks itself | ships in 3.5.84
+
+3.5.83 closes gaps 1 and 4 to 8 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 258). Prepare marks the job inside the copy so the old server's agent stays cut over in the moved server. `POST /api/repl/aftercut` grades name, drive letters, services, DNS, ports 445/3389, shares and the IIS site, and the Post-cutover checklist shows the results and ticks the lines that pass. The job's readiness card lists source service states, and a failed final copy's recovery names which services run again. Unit tests cover grading, the drive-letter store, the agent mark and the service summary. Not field-validated. Still open from the rehearsal: Roll back for live-target moves and undo from the admin PC (gaps 10 and 11), backup coverage (gap 9), a rehearsal switch to fail the final copy on purpose (gap 2).
+
+## Old server confirmed off before takeover | ships in 3.5.84
+
+3.5.81 published 2026-12-12 21:12 UTC. 3.5.82 closes gap 3 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (issue #847, AGENTS rule 257): the cutover's shutdown step waits until nothing of the old server answers on three checks in a row before Prepare, stops after 20 minutes with nothing changed on the target, and a second Cut over skips the steps finished once the shutdown was asked. Unit tests cover the wait, the restart of the count and the carry rule; not field-validated on real hosts. Next from the same rehearsal: checks after the restart into the copy (gap 4), per-service recovery state (gap 1), automatic client and application checks (gaps 7 and 8), Roll back for live-target moves from the admin PC (gaps 10 and 11).
+
+## SIMM 3.5.80 and 3.5.81 published verification
+
+[3.5.80](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.80) (#908 per-source service review) and [3.5.81](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.81) (#881 drive badge, #915 post-release docs fallback) shipped December 12, 2026. See [release verification](docs/VALIDATION.md#simm-3581-published-verification). Actions may now open pull requests (organization and repository setting), so post-release documentation opens its review PR again. Closed without merging: #845, #848, #869 (already in main), #853 (stale 3.5.69 record). Next migration priority: shared readiness (docs/MIGRATION_PLAN.md).
+
+## Drive badge and post-release docs | 3.5.81
+
+3.5.80 published 2026-12-12 19:50 UTC (batch #913, publication #914). 3.5.81 carries #881 (idle drive change checks show only in the badge) and #915 (post-release documentation warns with a compare link instead of failing when Actions may not open pull requests; turn on "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings to restore automatic PRs). Closed as already shipped: #845, #848, #869. Closed as stale: #853.
+
+## Migration roadmap | 3.5.80
+
+Priority 1. The server wizard uses the same normalized service map for summary, checks and submission. Explicit no-stop acknowledgments last for this wizard only. An unanswered source stays unverified. No agent or running job changes. Local Chromium passed single-source submission and mixed selection, recheck and export. No real service actions. Next, separate sync status from cutover readiness.
+
+Follow [the active migration plan](docs/MIGRATION_PLAN.md) and [issue #847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use the active PR for exact CI and shipping status. Verify the Windows release and updater before the separate documentation update.
+
 ## Pause follows file copies to the target (3.5.79 candidate)
 
-- #900. A paused source could leave the target scheduler and retries running. The target now checks the bound source job before a pass, remembers Pause across restarts and holds new copies when it cannot confirm the job. Pause cancels ordinary drive and quick NTFS workers only. Preserve the final cutover pass, schedule, last good copy and journal position.
-- The console sends a job-specific change to the receiver after the source accepts it. An older or unreachable receiver cannot confirm Pause. Update the target service while idle and update the source agent for the late-round fix. A standalone drive copy has no source job.
-- Local Windows tests covered pause, restart, bulk actions, quick Resume and stale replies. The Chromium regression checks a running shadow copy and a stale rate. A synthetic scheduler replay with the clock accelerated and dispatch captured made 40 checks without starting a copy, then selected the overdue drives on Resume. No production migration was used.
-- Validate the Windows build, signing, published download and updater before refreshing the guide and tour.
+The #900 candidate passed all seven new Go tests 20 times each on Windows. The accelerated scheduler replay held for 40 checks while paused. Resume selected each overdue drive once. Keep the stale reply, target restart and immediate Resume cases in the test suite.
+
+## SIMM 3.5.79 published verification
+
+[Windows 3.5.79](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.79) shipped from 3422aa8ca56178d48761780b063a0ec32729a28c through #902, #904 and #905. See [release verification and test scope](docs/VALIDATION.md#simm-3579-published-verification).
+
+- #900. Check the matching source job before copying and keep Pause across restarts. Discard late source replies, queued passes and cancelled rounds even after an immediate Resume. Preserve the previous recovery point and the NTFS journal position. A confirmed final cutover pass can finish.
+- Update the source agent and launch the current app as administrator on the idle target to update the receiver. An older or unreachable receiver cannot confirm Pause. The dashboard distinguishes Source paused, Pausing and Paused.
+- The separate guide, tour and demo follow-up in #910 uses fictional FILE-SRV02. Pause while Data is copying. The cancelled timer must leave the previous copy time intact. Resume must restart only the interrupted drive and keep the interval.
 
 ## Notification bell and initial copy status (3.5.78 published and verified)
 

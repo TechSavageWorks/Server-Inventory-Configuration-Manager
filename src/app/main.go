@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.79"
-	collectorVersion   = "3.5.79"
+	appVersion         = "3.5.86"
+	collectorVersion   = "3.5.86"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -2790,7 +2790,10 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
 	mux.HandleFunc("/api/repl/agent", a.handleReplAgent)
 	mux.HandleFunc("/api/repl/job", a.handleReplJob)
+	mux.HandleFunc("/api/repl/readiness", a.handleReplReadiness)
 	mux.HandleFunc("/api/repl/jobdns", a.handleReplJobDNS)
+	mux.HandleFunc("/api/repl/aftercut", a.handleReplAfterCut)
+	mux.HandleFunc("/api/repl/livetarget-rollback", a.handleReplLiveRollback)
 	mux.HandleFunc("/api/repl/dryrun", a.handleReplDryRun)
 	mux.HandleFunc("/api/repl/failover", a.handleReplFailover)
 	mux.HandleFunc("/api/repl/monitor", a.handleReplMonitor)

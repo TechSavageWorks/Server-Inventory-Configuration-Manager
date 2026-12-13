@@ -314,6 +314,11 @@ func (a *application) jdAtCutover(agent, job, hyperVID string) (string, string) 
 		return cxWaiting, message
 	}
 	apply, state, why := jdDecide(entry.Settings, *preview)
+	if apply {
+		if ok, wait := jdIsolated(*preview); !ok {
+			apply, state, why = false, cxWaiting, wait
+		}
+	}
 	if !apply {
 		store.Change(agent, job, func(s *jdStatus) { s.State, s.Message, s.At = state, why, time.Now().UTC() })
 		a.vmwareLog("%s: %s", vmNonEmpty(entry.JobName, job), why)

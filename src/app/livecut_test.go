@@ -97,3 +97,103 @@ func TestLiveCutoverWithoutDataDrives(t *testing.T) {
 		t.Fatalf("steps %v", ids)
 	}
 }
+
+// A Cut over again after the old server was asked to shut down skips the
+// steps it finished, even though an old server that is off can no longer
+// answer for its own final round (gap 3 of the cutover rehearsal).
+func TestLiveCutoverCarriesFinishedStepsOnceShutdownWasAsked(t *testing.T) {
+	plan := lcTestPlan()
+	var r lcRunner
+	_ = r.Begin("a1", "j1", plan, time.Now())
+	r.Run(&lcFake{fail: "shutdown"}, func(string) {}, time.Now)
+	_ = r.Begin("a1", "j1", plan, time.Now())
+	// cutDone false: the agent no longer reports its round.
+	f := &lcFake{}
+	r.Run(f, func(string) {}, time.Now)
+	if got := strings.Join(f.calls, ","); got != "shutdown,prepare,restart" || !r.View().Done {
+		t.Fatalf("resume ran %s", got)
+	}
+}
+
+// Before the shutdown was asked, a failed drive copy restarts the old
+// server's services, so the next Cut over runs its final round again.
+func TestLiveCutoverRunsFinalRoundAgainAfterADriveFailure(t *testing.T) {
+	plan := lcTestPlan()
+	var r lcRunner
+	_ = r.Begin("a1", "j1", plan, time.Now())
+	r.Run(&lcFake{fail: "drives"}, func(string) {}, time.Now)
+	_ = r.Begin("a1", "j1", plan, time.Now())
+	f := &lcFake{}
+	r.Run(f, func(string) {}, time.Now)
+	if got := strings.Join(f.calls, ","); got != "cutover,drives,shutdown,prepare,restart" {
+		t.Fatalf("resume ran %s", got)
+	}
+	// Another job never inherits this one's steps.
+	if lcCarried(&lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "shutdown", State: "failed"}}}, "a1", "j2") != nil {
+		t.Fatal("carried into another job")
+	}
+}
+
+type lcNoteFake struct {
+	lcFake
+	progress func(string)
+}
+
+func (f *lcNoteFake) SetProgress(fn func(string)) { f.progress = fn }
+func (f *lcNoteFake) Note(step string) string {
+	if step == "shutdown" {
+		return "Confirmed off"
+	}
+	return ""
+}
+func (f *lcNoteFake) Shutdown() error {
+	f.progress("Waiting for it to turn off")
+	return f.step("shutdown")
+}
+
+func TestLiveCutoverShowsWhatAStepFound(t *testing.T) {
+	var r lcRunner
+	_ = r.Begin("a1", "j1", lcTestPlan(), time.Now())
+	r.Run(&lcNoteFake{}, func(string) {}, time.Now)
+	for _, s := range r.View().Steps {
+		if s.ID == "shutdown" && (s.State != "done" || s.Detail != "Confirmed off") {
+			t.Fatalf("shutdown step %+v", s)
+		}
+	}
+}
+
+// The old server counts as off only after several checks in a row find
+// nothing answering; an answer in between starts the count again.
+func TestLiveCutoverWaitsUntilTheOldServerIsOff(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 21, 0, 0, 0, time.UTC)
+	now := func() time.Time { return clock }
+	sleep := func(d time.Duration) { clock = clock.Add(d) }
+	answers := []string{"the agent on 10.0.0.5", "", "", "file sharing on 10.0.0.5", "", "", ""}
+	calls := 0
+	probe := func() string {
+		a := answers[calls]
+		calls++
+		return a
+	}
+	var lines []string
+	note, err := lcWaitOff(probe, func(s string) { lines = append(lines, s) }, lcOffWait, lcOffEvery, sleep, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 7 || !strings.Contains(note, "Confirmed off") || !strings.Contains(note, "60 seconds") {
+		t.Fatalf("calls %d note %q", calls, note)
+	}
+	if !strings.Contains(lines[0], "Still answering: the agent on 10.0.0.5") {
+		t.Fatalf("progress %q", lines[0])
+	}
+}
+
+func TestLiveCutoverStopsWhenTheOldServerStaysOn(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 21, 0, 0, 0, time.UTC)
+	now := func() time.Time { return clock }
+	sleep := func(d time.Duration) { clock = clock.Add(d) }
+	_, err := lcWaitOff(func() string { return "remote desktop on 10.0.0.5" }, nil, lcOffWait, lcOffEvery, sleep, now)
+	if err == nil || !strings.Contains(err.Error(), "Nothing on this computer was changed") || !strings.Contains(err.Error(), "20 minutes") {
+		t.Fatalf("err %v", err)
+	}
+}

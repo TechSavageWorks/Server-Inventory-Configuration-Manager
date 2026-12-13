@@ -17,7 +17,7 @@ const state={
   byId:id=>id==='vsWatch'?state.input:state.hint,vmArr:a=>a||[],
   vsPost:(body,done,target)=>{state.request={body,done,target};},
   notice:message=>{state.message=message;},
-  rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,
+  rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,rpAge:s=>s+' s',
   rpIsFilesOnly:j=>j.spec.filesOnly,vmPlural:(n,x)=>n+' '+x+(n===1?'':'s'),
   formatBytesShort:n=>n+' B'
 };
@@ -86,10 +86,39 @@ first.watchStatus={mode:'unavailable',pending:-1,checkedAt:ago(1)};
 assert.equal(snap().waiting,'At least 4 paths pending');
 second.watchStatus.pending=-1;
 assert.doesNotMatch(JSON.stringify(snap().rows),/0 paths pending/);
+second.watchStatus={mode:'waiting',pending:-1};
+assert.match(snap().waiting,/^Unknown/,'Unreported quick checks are unknown, not zero');
+assert.match(JSON.stringify(state.rpTransferSnapshot(disk,null).rows),/Last complete comparison/);
+assert.match(JSON.stringify(state.rpTransferSnapshot(disk,null).rows),/Recovery age","3[0-9] s/);
+const failing={spec:{filesOnly:false},status:{rounds:3,failures:2,lastEnd:ago(10),recoveryPoint:ago(900),recentRounds:[{status:'ok',finishedAt:ago(900)},{status:'failed',finishedAt:ago(10)}]}};
+assert.match(JSON.stringify(state.rpTransferSnapshot(failing,null).rows),/2 rounds failed since/,'A failed round never counts as a complete comparison');
 second.state='failed';second.error='Target unavailable';delete second.lastOk;
 assert.equal(snap().age,null,'No recovery time without every drive');
+assert.match(JSON.stringify(snap().rows),/Unknown: 1 drive without a complete copy/);
 assert.match(JSON.stringify(snap().rows),/Target unavailable/);
 drives.plan.watch=false;
 assert.equal(snap().waiting,'');
 assert.doesNotMatch(JSON.stringify(snap().rows),/quick NTFS/);
 console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths and conservative recovery time');
+
+// Priority 5 (rule 269): the job editor names which settings the copy method uses.
+{
+  const ctx={};vm.createContext(ctx);
+  vm.runInContext(section('  function rpMethodOptions(','  function rpRenderMethodOptions('),ctx);
+  const used=(o)=>Object.fromEntries(ctx.rpMethodOptions(o).rows.map(r=>[r.name,r.used]));
+  const win=ctx.rpMethodOptions({linux:false,filesAvailable:false,files:false});
+  assert.equal(win.method,'Windows disk copy');
+  assert.equal(win.rows.filter(r=>!r.used).length,1,'only drives as files is off without a files target');
+  const lin=used({linux:true,filesAvailable:true,files:true});
+  assert.equal(ctx.rpMethodOptions({linux:true,filesAvailable:true,files:true}).method,'Linux disk copy');
+  assert.equal(lin["Copy a drive's files instead of its disk"],false,'Linux never copies drives as files');
+  assert.equal(lin["Free space to keep on the server's volumes"],false,'Linux takes snapshot space from the volume group');
+  assert.equal(lin['Copy volumes as they are when no snapshot is available'],true);
+  const files=used({linux:false,filesAvailable:true,files:true});
+  assert.equal(files['Read every used block at cutover'],false);
+  assert.equal(files["Free space to keep on the server's volumes"],false);
+  assert.equal(files['Services to stop at cutover'],true);
+  for(const r of ctx.rpMethodOptions({linux:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
+  for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
+}
+console.log('method options checks passed');
