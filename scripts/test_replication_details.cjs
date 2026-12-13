@@ -29,7 +29,7 @@ const input=state.input;
 const render=()=>state.vsRenderWatch(state.plan,state.target);
 const save=()=>state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,state.rpEditing));
 render();
-assert(input.disabled,'An explicit fallback schedule is required');
+assert(!input.disabled&&input.checked,'Quick copies no longer need a full-check schedule (rule 272)');
 state.plan.every=15;
 render();
 assert(!input.disabled&&input.checked,'Quick copies are on automatically (rule 270)');

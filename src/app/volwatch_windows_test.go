@@ -33,7 +33,7 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 	if msg := vsSetWatch(plan, "bind", "a", "j", &yes); msg != "" || !vsWatchCandidate(plan, p, now) || plan.WatchOff {
 		t.Fatal(msg)
 	}
-	for _, off := range []*vsPlan{{Every: 15, Agent: "a"}, {Every: 15, Job: "j"}, {Agent: "a", Job: "j"}, nil} {
+	for _, off := range []*vsPlan{{Every: 15, Agent: "a"}, {Every: 15, Job: "j"}, nil} {
 		if vsWatchOn(off) {
 			t.Fatal("automatic without a bound job and schedule", off)
 		}
@@ -63,8 +63,8 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 		t.Fatal("watch followed another job")
 	}
 	plan.Every = 0
-	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg == "" || plan.Watch || vsWatchOn(plan) {
-		t.Fatal("watch without reconciliation")
+	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg != "" || !vsWatchOn(plan) {
+		t.Fatal("quick copies need no full-check schedule (rule 272)", msg)
 	}
 }
 
