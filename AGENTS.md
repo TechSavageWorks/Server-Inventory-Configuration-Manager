@@ -601,6 +601,10 @@ Where this file's project-specific rules differ from the shared standard, this f
 
 The NTFS journal success summary in volincrement_windows.go can also appear in saved plans. Keep driveNoteNeedsReview in src/app/index.html and the successful NTFS journal browser case in scripts/test_workspace.cjs in sync with that format. Only a complete success summary is informational. Other drive flags and appended warnings still count.
 
+## Windows file copy capacity
+
+For a system drive copied as files (rules 215 and 226), use `vsSystemFacts.space` in place of the original volume-growth credit. Read the source volume's allocated VSS storage before choosing the method. Deduct it only from raw volume usage. A prior file listing already excludes shadow storage. The target measures the existing job's staging directory on selection or drive read, outside the plan lock. Never credit an entire volume, another job, a redirected directory or a second hard link. Credit only the payload and keep the growth and swap reserves. Use the receiver's decision for Job checks. Preserve the existing mapping when a refresh finds a capacity shortage. An older detached copy needs comparison before quick journal copies resume. Keep the low-space and final-copy checks in force.
+
 ## Migration roadmap handoff
 
 For migration and replication work, read [the live plan](docs/MIGRATION_PLAN.md) and the linked baseline after DEVELOPMENT_HANDOFF.md. Check the active PR, its exact head and CI before resuming. Keep the plan, handoff and issue #847 synchronized at implementation, test, merge and verified release boundaries. Record limitations and the next action. Keep the original assessment as a dated snapshot.

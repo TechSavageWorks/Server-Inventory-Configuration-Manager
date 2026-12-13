@@ -544,7 +544,12 @@ async function fixture(browser,old=false){
       send(200,{ok:true,review:V.review});return;
     }
     if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
-    if(data.action==='system'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.method==='files'&&V.sysAuto!=='files'){send(400,{error:'This computer has no Windows Recovery image to start for the swap.'});return;}const m=data.method||V.sysAuto||'vhdx';V.plan.systemMethod=m;V.plan.systemSet=!!data.method;V.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':'Copied as files and swapped in at the restart.';V.plan.pairs[0].dest=m==='files'?'C:\\Moved server\\C\\':'';send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='system'){
+      if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}
+      if(V.waitForSystem){await V.waitForSystem;}
+      if(data.method==='files'&&V.sysAuto!=='files'){send(400,{error:'This computer has no Windows Recovery image to start for the swap.'});return;}
+      const m=data.method||V.sysAuto||'vhdx';V.plan.systemMethod=m;V.plan.systemSet=!!data.method;V.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':(V.systemWhy||'Copied as files and swapped in at the restart.');V.plan.pairs[0].dest=m==='files'?'C:\\Moved server\\C\\':'';send(200,{ok:true,plan:V.plan});return;
+    }
     if(data.action==='create'){if(data.confirm!=='Disk 3'){send(400,{error:'Type Disk 3.'});return;}V.plan.pairs.find(p=>p.letter==="E").dest='C:\\ProgramData\\Server Inventory and Migration Manager\\Volumes\\E';send(200,{ok:true});return;}
     if(data.action==='bind'||data.action==='options'){if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}if(data.action==='bind'){V.plan.agent=data.agent;V.plan.job=data.job;}if(data.shutdown!==undefined){V.plan.shutdown=data.shutdown;}if(data.restart!==undefined){V.plan.restart=data.restart;}send(200,{ok:true,plan:V.plan});return;}
     if(data.action==='final'){if(data.confirm!=='OLDSRV'){send(400,{error:'Type OLDSRV.'});return;}V.plan.pairs.forEach(x=>{x.state='done';x.finalOk=true;x.lastPass='2026-12-08T16:00:00Z';x.lastFinal=true;});send(200,{ok:true});return;}
@@ -3471,6 +3476,9 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await p.locator('#hbSave').click();await p.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
   let plan=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;
   assert(plan.noVmware);assert.equal(plan.nodes.length,1);assert(!plan.cluster.enabled);assert(!plan.nodes[0].esxi);
+  // The save response enables Next before the state poll redraws the
+  // wizard. Finish the standalone plan's redraw before editing a cluster.
+  await p.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
   await next.click();assert(!await p.locator('#hbLmTest').isVisible());assert(!await p.locator('#hbWorkloadHA').isVisible());
   await step(0).click();await p.locator('#hbModeCluster').click();await p.locator('#hbBlank').click();
   assert.equal(await p.locator('[data-hb-node]').count(),2);
@@ -6055,6 +6063,39 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'oldsrv.example.com',user:'',password:'',remember:false,held:true,port:44390});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: reuse a detached Windows stage and save the existing file job',async()=>{const f=await fixture(browser);let release;try{
+  const now=new Date().toISOString(),gb=1073741824,spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',os:'Windows',live:{reachable:true,computer:'LAB',platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  f.volsync.plan={source:'LAB',agent:'ag1',job:'files',every:15,systemMethod:'vhdx',pairs:[
+   {letter:'C',system:true,dest:'',state:'',usedBytes:712*gb,shadowStorageBytes:196*gb,sourceBytes:477*gb,syncedBytes:477*gb,destTotal:600*gb,lastPass:now},
+   {letter:'D',dest:'D:\\',state:'done'}]};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"] td:first-child').click();
+  await viaTask(f,'#rpEdit');
+  const choice=f.page.locator('[data-rp-how="0"]'),save=f.page.locator('#rpJobSave'),why=f.page.locator('[data-rp-sys-why]');
+  await choice.waitFor();await f.page.locator('[data-rp-disk="0"]').check();
+  await choice.selectOption('sysfiles');
+  await f.page.waitForFunction(()=>/no Windows Recovery/.test(document.querySelector('[data-rp-sys-why]').textContent));
+  assert.equal(await choice.inputValue(),'auto','real failure restores previous selection');
+  f.volsync.sysAuto='files';f.volsync.systemWhy='196.0 GB of source shadow storage excluded. 477.0 GB already staged. The remaining files and reserve need 48.2 GB of the 61.1 GB free on the Windows drive.';
+  f.volsync.waitForSystem=new Promise(resolve=>{release=resolve;});
+  await choice.selectOption('sysfiles');
+  assert(await save.isDisabled()&&await choice.isDisabled(),'wait for the receiver to finish inspecting the stage');
+  assert.match(await why.textContent(),/Checking available space/);
+  Object.assign(f.volsync.plan.pairs[0],{lastOk:now,destUsed:477*gb,state:'waiting',stagePending:true});release();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpJobSave').disabled&&document.querySelector('[data-rp-sys-why]').textContent.includes('already staged'));
+  assert.equal(await choice.inputValue(),'sysfiles');
+  assert(await f.page.locator('[data-rp-target="0"]').isHidden());
+  assert.match(await f.page.locator('#rpChecks').textContent(),/477.0 GB already staged/);
+  assert.doesNotMatch(await f.page.locator('#rpChecks').textContent(),/including existing system files and headroom/);
+  await save.click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
+  const body=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;
+  assert.equal(body.spec.id,'files');assert(body.spec.filesOnly);assert.deepEqual(body.spec.disks,[]);
+  await f.page.waitForFunction(()=>document.querySelector('#rpLiveDrives').textContent.includes('Next pass compares existing files'),null,{timeout:12000});
+  assert.match(await f.page.locator('#rpLiveDrives').textContent(),/477 GB already staged/);
+  assert.equal(f.volsync.plan.pairs[1].dest,'D:\\');assert.deepEqual(f.errors,[]);
+ }finally{if(release){release();}await f.close();}});
  await check('Replicate servers: Change restores the staged system drive and keeps the copy interval visible',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString(),spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
   Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
