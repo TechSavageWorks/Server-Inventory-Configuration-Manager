@@ -26,7 +26,11 @@ func decodeEvidence(want cr.Position, seed, seal, head, ring []byte) ([]cr.Recor
 
 func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record, error) {
 	const page = 4096
-	if want.Stream.Seed.Cursor != 0 || want.Cursor == 0 || want.Cursor > depth ||
+	limit := uint64(depth)
+	if capacity == ntfsCapacity && want.Stream.Volume == "ntfs-mixed" {
+		limit = maxMixedRecords
+	}
+	if want.Stream.Seed.Cursor != 0 || want.Cursor == 0 || want.Cursor > limit ||
 		(capacity != 1<<20 && capacity != ntfsCapacity) || !bytes.Equal(head, want.Digest[:]) || len(ring) != page+capacity {
 		return nil, cr.ErrReconcile
 	}

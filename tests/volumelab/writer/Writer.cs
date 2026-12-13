@@ -29,7 +29,8 @@ internal static class Writer
         Require((string)Registry.GetValue(key, "VirtualMachineName", null) == guest);
         Require(String.Equals((string)Registry.GetValue(key, "PhysicalHostName", null), "DESKTOP",
             StringComparison.OrdinalIgnoreCase));
-        Require(args.Length == 1 && (args[0] == "cached" || args[0] == "mapped" || args[0] == "overwrite"));
+        Require(args.Length == 1 && (args[0] == "cached" || args[0] == "mapped" ||
+            args[0] == "overwrite" || args[0] == "mixed"));
         Require(trial != null && Regex.IsMatch(trial, @"\A[0-9a-f]{32}\z"));
         var path = new StringBuilder(128);
         Require(GetVolumeNameForVolumeMountPoint(@"X:\", path, path.Capacity));
@@ -43,31 +44,38 @@ internal static class Writer
             var header = new byte[32];
             Require(f.Length == 131072 && f.Read(header, 0, 32) == 32 && Encoding.ASCII.GetString(header) == trial);
             var offsets = new int[] { 16384, 65536, 16384, 32768, 65536, 16384 };
-            for (int i = 0; i < offsets.Length; ++i)
+            var modes = new string[] { "cached", "mapped", "overwrite" };
+            bool mixed = args[0] == "mixed";
+            for (int i = 0; i < (mixed ? 108 : offsets.Length); ++i)
             {
+                // Each group of six changes exercises one write path. The
+                // pacing is independent of capture and journal progress.
+                if (mixed) System.Threading.Thread.Sleep(125);
+                string mode = mixed ? modes[(i / offsets.Length) % modes.Length] : args[0];
+                int offset = offsets[i % offsets.Length];
                 var payload = new byte[4096];
                 for (int j = 0; j < payload.Length; ++j)
                     payload[j] = (byte)((i + 1) * 43 + j * 11 + (j >> 5));
-                if (args[0] == "mapped")
+                if (mode == "mapped")
                 {
                     using (var mm = MemoryMappedFile.CreateFromFile(f, null, f.Length,
                         MemoryMappedFileAccess.ReadWrite, null, HandleInheritability.None, true))
                     using (var view = mm.CreateViewAccessor(0, f.Length, MemoryMappedFileAccess.ReadWrite))
                     {
-                        view.WriteArray(offsets[i], payload, 0, payload.Length);
+                        view.WriteArray(offset, payload, 0, payload.Length);
                         view.Flush();
                     }
                 }
                 else
                 {
-                    if (args[0] == "overwrite")
+                    if (mode == "overwrite")
                     {
                         var intermediate = new byte[payload.Length];
                         for (int j = 0; j < payload.Length; ++j) intermediate[j] = (byte)~payload[j];
-                        f.Position = offsets[i];
+                        f.Position = offset;
                         f.Write(intermediate, 0, intermediate.Length);
                     }
-                    f.Position = offsets[i];
+                    f.Position = offset;
                     f.Write(payload, 0, payload.Length);
                 }
                 f.Flush(true);

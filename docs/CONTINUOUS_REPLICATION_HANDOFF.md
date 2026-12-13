@@ -108,7 +108,30 @@ Each mode passed three in-memory replays and one [sealed input journal trial](CO
 
 None of the six transient versions in any successful overwrite trial appeared in volume replay. The observed flush states and final bytes provide no guarantee of every application write. Both earlier 60-record RAW trials also passed again after sharing the journal decoder. Tagged Windows vet, compile-only builds, Windows and Linux application dependency exclusions, layout, baseline, release notes, renderer, ten Python tests and whitespace passed.
 
-Next, exercise a longer mixed workload with durable intake while the filesystem writer runs. Require a complete replay after the driver ring wraps. Keep the app inactive, the destination driver-free and the original guest disks untouched. Restore the guests and recheck all four original hashes at the end of the lab.
+### Mixed NTFS workload across a ring wrap
+
+After [3312cf7](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3312cf7103801271c3a2821512c20f68b8df11d3), the [mixed test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#live-ntfs-intake) added an independent 108-change workload with 36 changes per write path and one flush per change. The reader consumes while the process runs. It rechecks each contiguous group at admission, validates storage fragments across groups and acknowledges each record only after the group commits. Delivery stays paused. All six trials used targeted one-boot Driver Verifier. The first two used the earlier observer. The remaining four used an added diagnostic for the conflicting requests. No ordering check was relaxed. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49165635888) and the handoff check passed on 3312cf7.
+
+**One of six mixed NTFS captures passed.** These are development trials across reader revisions. They demonstrate a repeatable ordering problem and do not estimate a production success rate. Five failed trials had no seal. Each new run used a new volume baseline.
+
+| Trial | Last driver receipt | Driver tail | Input journal | Result |
+| ---: | ---: | ---: | --- | --- |
+| 1 | 106 | 115 | 110 verified | Flush during unfinished I/O |
+| 2 | 230 | 237 | 232 verified | Paging write during unfinished I/O |
+| 3 | 8 | 15 | Interrupted group, zero head | Paging write during an unfinished flush |
+| 4 | 337 | 337 | 337 verified | Complete source and independent replay |
+| 5 | 234 | 243 | 238 verified | Paging write during an unfinished flush |
+| 6 | 272 | 275 | 272 verified | Paging write during an unfinished flush |
+
+The first two runs cancelled the fixture process on test failure. They establish no final writer result. Starting with trial 3 the reader waits for the independent writer under its own deadline, even after capture fails. All three later failed trials reproduced the writer's final local file. Operations on a lost window were refused. Detail 0x00010e11 in each case identified one unfinished flush when a paging write arrived. The third trial interrupted a group while its contents were being rechecked. The independent decoder and OpenBufferedSource on a copy both refused the zero head. The revised callback returns an I/O error to CaptureBatch so it can record reconciliation before stopping.
+
+In trial 4, 298 records were acknowledged before the writer exited. Live intake took 23.260 s. The 85 commits covered 216 data records, 209 of them paging writes, and 121 flushes. Payload totaled 1,028,096 bytes. The largest group and sampled backlog were each 36. The 256-slot driver ring wrapped. The full ordered chain was f3253dc1a1c457d08cd742d6bbb4518efa8d3293989d10bffafc8c23cf1d2052. The locked source and the destination's reopened 224 MiB temporary file matched SHA-256 b02535d6ab2e2ea5379ef8476e6fd6a0e992cfcf174b163a3def4e13859d9900. Both readers matched 108 of 108 file states at flushes. No intermediate overwrite was observed. The independent decoder also rejected seven invalid inputs per trial for this run and the three earlier short images.
+
+A separate short run detected different bytes in the two monitored reads. Disarmed preflight now takes bounded samples until two adjacent reads agree. All samples are discarded. There is still exactly one attempt at two identical, monitored reads. All three short modes then passed with the revised reader, including the reopened journal check. The control, handle and process exit cases passed ten times each. Tagged Windows vet, builds, application dependency exclusions, layout, baseline, release notes, renderer, ten Python tests and whitespace passed.
+
+The unsigned diagnostic driver SHA-256 was 05be2624f94c000cec383f7e0a4ba5bf7eacff5496680b69e1c085490f9033c6. Only the source scratch volume used the guest-signed module 174e2099f02a20c8db58d3e3f22ec46fa0b5ef654f2fee7400ee79d13a3e2a8d. The writer was acf904fd15d5d29a34525f2d362350db2f479c7eb1377e9d814531cb633808b1. Trial 4 used reader 1daf56abd1e32a522324e9cdef83f255d41c47d2996648a0ed545a90e7ddc504. The last two trials used ecd811dabc6fe91af5cf69de1899d3f2f4ac10987882bfcc83a21b89f4a1c6d1.
+
+Next, use only a complete sealed journal for private paired NTFS delivery. Check the actual receiver journal independently and keep active capture separate from delivery. Do not enable the engine. The mixed-workload conflicts require further work before a capture provider can qualify.
 
 ## Windows guest qualification for #909 (development only)
 
@@ -488,7 +511,7 @@ This assumes one cooperative owner and same-directory atomic replacement. Direct
 - [Microsoft's journal record description](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records) explains why repeated writes can collapse into one change reason. USNs are byte offsets. Keep them separate from the consecutive synthetic event cursor. The existing repl_track_windows.go and volincrement_windows.go paths remain useful for selecting changed files and reconciling them. They cannot supply all intermediate write payloads.
 - For a future capture owner, preserve the volume identity and [journal identity and readable range](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_journal_data_v0) independently. An unavailable range, journal reset or unprovable boundary requires reconciliation. A new epoch cannot repair the missing history without a verified copy.
 - A [VSS snapshot set](https://learn.microsoft.com/en-us/windows-server/storage/file-server/volume-shadow-copy-service) can supply a candidate baseline. A timestamp or a journal query before or after VSS cannot prove the exact boundary by itself. On disposable hosts, compare an independently logged writer sequence against snapshot content and the durable capture position across freeze, thaw and restart. Record writer failures and require complete coverage of participating volumes.
-- Evaluate a signed capture provider separately only if necessary. The [Windows filter callback model](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fltkernel/ns-fltkernel-_flt_operation_registration) distinguishes cached and paging operations. Test overlapping writes, mapped files, flushes, metadata changes, volume changes and failure ordering. This branch contains no filter or driver installation.
+- Evaluate a signed capture provider separately only if necessary. The [Windows filter callback model](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fltkernel/ns-fltkernel-_flt_operation_registration) distinguishes cached and paging operations. Test overlapping writes, mapped files, flushes, metadata changes, volume changes and failure ordering. At this earlier checkpoint there was no filter. See the later [volume experiment](#volume-capture-lab) for guest-only work.
 
 ### Checkpoint 8 verification
 

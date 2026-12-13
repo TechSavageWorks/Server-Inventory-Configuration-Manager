@@ -112,7 +112,13 @@ ReserveLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes, ULONG flags)
             s = Slot(log, n);
             if (!s->Ready && (((flags | s->Flags) & LabFlush) ||
                 (s->Offset < offset + bytes && offset < s->Offset + s->Length))) {
-                LoseLocked(log, LossConcurrent, flags);
+                // Record both sides of the first conflict without keeping
+                // offset, addresses or any caller's information. Low byte:
+                // new flags. Next byte: unfinished slot flags. Upper half:
+                // count of prior observed requests still in flight.
+                ULONG detail = (flags & 0xffu) | ((s->Flags & 0xffu) << 8);
+                detail |= min(log->InFlight - 1, 0xffffu) << 16;
+                LoseLocked(log, LossConcurrent, detail);
                 return &log->Pass;
             }
         }

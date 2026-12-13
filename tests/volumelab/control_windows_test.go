@@ -189,13 +189,30 @@ func encode(k identity, op uint32, sequence uint64) []byte {
 
 func (v *volume) do(t *testing.T, op uint32, seq uint64) reply {
 	t.Helper()
+	result, err := v.request(op, seq)
+	if err != nil {
+		if op == ack || op == peek || op == peekAt {
+			r := v.do(t, query, 0)
+			t.Logf("reader stopped at %s", r)
+			if r.mode == lost && r.loss == 6 && r.identity == v.key {
+				v.logControls(t)
+			}
+		}
+		t.Fatalf("control %d sequence %d: %v", op, seq, err)
+	}
+	return result
+}
+
+// Return errors to a caller doing a durable admission. It must have the
+// opportunity to record reconciliation before the test stops.
+func (v *volume) request(op uint32, seq uint64) (reply, error) {
 	buf := make([]byte, replyBytes+chunkBytes)
 	n, err := ctl(v.ctrl, ioctlLab, encode(v.key, op, seq), buf)
 	if err != nil {
-		t.Fatalf("control %d sequence %d: %v", op, seq, err)
+		return reply{}, err
 	}
 	if n < replyBytes || n > uint32(len(buf)) || le.Uint32(buf) != 1 || le.Uint32(buf[84:]) != depth || le.Uint32(buf[64:]) != n-replyBytes {
-		t.Fatalf("bad response header size=%d", n)
+		return reply{}, fmt.Errorf("bad response header size=%d", n)
 	}
 	r := reply{mode: le.Uint32(buf[4:]), ack: le.Uint64(buf[32:]), tail: le.Uint64(buf[40:]),
 		seq: le.Uint64(buf[48:]), offset: le.Uint64(buf[56:]), flags: le.Uint32(buf[68:]),
@@ -211,17 +228,17 @@ func (v *volume) do(t *testing.T, op uint32, seq uint64) reply {
 		(r.seq == 0 && ((op != unsupported && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
 		(op == unsupported && (r.mode != lost || r.loss != 6 || len(r.payload) < 4 || len(r.payload) > 16*4 ||
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
-		t.Fatalf("inconsistent reply %s", r)
+		return reply{}, fmt.Errorf("inconsistent reply %s", r)
 	}
 	if op == arm {
 		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
-			t.Fatalf("arm %s", r)
+			return reply{}, fmt.Errorf("arm %s", r)
 		}
 		v.key = r.identity
 	} else if op != query && r.identity != v.key {
-		t.Fatal("session changed")
+		return reply{}, fmt.Errorf("session changed")
 	}
-	return r
+	return r, nil
 }
 
 func (v *volume) reject(t *testing.T, cmd []byte, outSize int) {
@@ -231,21 +248,41 @@ func (v *volume) reject(t *testing.T, cmd []byte, outSize int) {
 	}
 }
 
+func (v *volume) logControls(t *testing.T) {
+	t.Helper()
+	v.reject(t, encode(v.key, unsupported, 0), replyBytes)
+	list := v.do(t, unsupported, 0).payload
+	for len(list) > 0 {
+		t.Logf("unsupported volume control %#x", le.Uint32(list))
+		list = list[4:]
+	}
+}
+
 func (v *volume) require(t *testing.T, mode uint32) reply {
 	t.Helper()
 	r := v.do(t, query, 0)
 	if r.mode != mode || r.identity != v.key || r.pending != 0 {
 		if r.mode == lost && r.loss == 6 && r.identity == v.key && mode == active {
-			v.reject(t, encode(v.key, unsupported, 0), replyBytes)
-			list := v.do(t, unsupported, 0).payload
-			for len(list) > 0 {
-				t.Logf("unsupported volume control %#x", le.Uint32(list))
-				list = list[4:]
-			}
+			v.logControls(t)
 		}
 		t.Fatalf("wanted idle mode %d, got %s", mode, r)
 	}
 	return r
+}
+
+// Inspect a failed experiment after the writer and reader have exited.
+// Do not reset the device or make the partial journal publishable.
+func TestNTFSLossStatus(t *testing.T) {
+	epoch := trial(t, "SIMM909-SRC")
+	checkNTFS(t)
+	v := openSource(t)
+	gap := v.require(t, lost)
+	t.Logf("capture failed %s", gap)
+	for _, op := range []uint32{peek, seal, arm} {
+		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
+	}
+	v.reject(t, encode(v.key, ack, gap.ack+1), replyBytes)
+	inspectPrefix(t, epoch, gap)
 }
 
 func TestVolumeControl(t *testing.T) {

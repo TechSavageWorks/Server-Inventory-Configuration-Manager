@@ -142,15 +142,25 @@ func scanNTFS(t *testing.T, h windows.Handle, baseline []byte, compare bool) [32
 	return digest
 }
 
-func witness(initial []byte) ([][]byte, [][]byte) {
+func witness(initial []byte, mode string) ([][]byte, [][]byte) {
 	updates := []int{16384, 65536, 16384, 32768, 65536, 16384}
+	count := len(updates)
+	if mode == "mixed" {
+		count = 108
+	}
 	var flushed, intermediate [][]byte
 	state := bytes.Clone(initial)
-	for i, at := range updates {
-		alt := bytes.Clone(state)
+	for i := 0; i < count; i++ {
+		at := updates[i%len(updates)]
+		var alt []byte
+		if mode == "overwrite" || (mode == "mixed" && i%18 >= 12) {
+			alt = bytes.Clone(state)
+		}
 		for j := 0; j < 4096; j++ {
 			state[at+j] = byte((i+1)*43 + j*11 + (j >> 5))
-			alt[at+j] = ^state[at+j]
+			if alt != nil {
+				alt[at+j] = ^state[at+j]
+			}
 		}
 		flushed = append(flushed, bytes.Clone(state))
 		intermediate = append(intermediate, alt)
@@ -158,7 +168,7 @@ func witness(initial []byte) ([][]byte, [][]byte) {
 	return flushed, intermediate
 }
 
-func runWriter(t *testing.T, mode string) {
+func runWriter(t *testing.T, mode string, reader func(<-chan struct{})) {
 	t.Helper()
 	writer := os.Getenv("SIMM_WRITER")
 	if filepath.Dir(writer) != "C:\\SIMM909Driver" || !strings.HasPrefix(filepath.Base(writer), "writer") || filepath.Ext(writer) != ".exe" {
@@ -173,9 +183,23 @@ func runWriter(t *testing.T, mode string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, writer, mode)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	result, err := cmd.CombinedOutput()
-	if err != nil || strings.TrimSpace(string(result)) != "writer complete "+mode {
-		t.Fatalf("writer %v: %s", err, result)
+	var result bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &result, &result
+	fail(t, cmd.Start())
+	done := make(chan struct{})
+	go func() {
+		err = cmd.Wait()
+		close(done)
+	}()
+	// A stopped reader must neither interrupt the independent workload
+	// nor outlive it. Keep the writer's own one-minute deadline.
+	defer func() { <-done }()
+	if reader != nil {
+		reader(done)
+	}
+	<-done
+	if err != nil || strings.TrimSpace(result.String()) != "writer complete "+mode {
+		t.Fatalf("writer %v: %s", err, result.String())
 	}
 }
 
@@ -217,10 +241,10 @@ func TestNTFSRemountGap(t *testing.T) {
 	unlockNTFS(t, v.h)
 	fail(t, windows.CloseHandle(v.h))
 	v.h = windows.InvalidHandle // keep the control owner alive
-	runWriter(t, "cached")
+	runWriter(t, "cached", nil)
 	got, err := os.ReadFile(path)
 	fail(t, err)
-	want, _ := witness(initial)
+	want, _ := witness(initial, "cached")
 	if !bytes.Equal(got, want[len(want)-1]) {
 		t.Fatal("capture failure changed the local file")
 	}
@@ -270,7 +294,7 @@ func TestNTFSRemountGap(t *testing.T) {
 func runNTFS(t *testing.T, archive bool) {
 	id := trial(t, "SIMM909-SRC")
 	mode := os.Getenv("SIMM_NTFS_MODE")
-	if mode != "cached" && mode != "mapped" && mode != "overwrite" {
+	if mode != "cached" && mode != "mapped" && mode != "overwrite" && !(archive && mode == "mixed") {
 		t.Skip("requires a specific guest writer")
 	}
 	checkNTFS(t)
@@ -281,7 +305,7 @@ func runNTFS(t *testing.T, archive bool) {
 	copy(initial, id)
 	saveNew(t, path, initial)
 	at := fileOffset(t, v.h, path)
-	expected, transient := witness(initial)
+	expected, transient := witness(initial, mode)
 	baseline := make([]byte, scratchBytes)
 	lockNTFS(t, v.h)
 	preflight := scanNTFS(t, v.h, baseline, false)
@@ -298,10 +322,22 @@ func runNTFS(t *testing.T, archive bool) {
 	if fileOffset(t, v.h, path) != at {
 		t.Fatal("fixture moved during remount")
 	}
-	// A first direct read of the mounted volume can itself flush dirty
-	// metadata from the mount. This priming read is never a baseline.
-	scanNTFS(t, v.h, baseline, false)
-	time.Sleep(2 * time.Second)
+	// Direct reads can flush metadata dirtied by mounting. These bounded
+	// samples only determine when to try. Discard them all. The monitored
+	// pair below must still succeed on the first attempt or fail the trial.
+	prime := scanNTFS(t, v.h, baseline, false)
+	for attempt := 1; ; attempt++ {
+		time.Sleep(2 * time.Second)
+		next := scanNTFS(t, v.h, baseline, false)
+		if next == prime {
+			break
+		}
+		if attempt == 4 {
+			t.Fatal("disarmed NTFS preflight never stabilized")
+		}
+		t.Logf("discarded changing disarmed preflight %d", attempt)
+		prime = next
+	}
 	waitDisarmed(t, v)
 	v.do(t, arm, 0)
 	seed := scanNTFS(t, v.h, baseline, false)
@@ -319,7 +355,15 @@ func runNTFS(t *testing.T, archive bool) {
 		}
 	}
 	t.Logf("discarded preflight %x, repeated mounted seed %x, no writes, %d initial flushes retained", preflight, seed, observed.tail)
-	runWriter(t, mode)
+	var input *ntfsInput
+	var reader func(<-chan struct{})
+	if archive {
+		input = beginNTFS(t, id, mode, at, baseline, seed)
+		if mode == "mixed" {
+			reader = func(done <-chan struct{}) { input.live(t, v, done) }
+		}
+	}
+	runWriter(t, mode, reader)
 	v.require(t, active)
 	if fileOffset(t, v.h, path) != at {
 		t.Fatal("fixture extent moved")
@@ -328,17 +372,14 @@ func runNTFS(t *testing.T, archive bool) {
 	state := v.require(t, active)
 	v.do(t, seal, 0)
 
-	var trace []reply
-	var publish func([32]byte)
 	if archive {
-		trace, publish = archiveNTFS(t, v, state, id, mode, at, baseline, seed)
+		input.finish(t, v, state)
 	}
 	var writes, flushes, matched, paging, payload, early int
-	seen := make([]bool, len(transient))
 	for seq := uint64(1); seq <= state.tail; seq++ {
 		var r reply
 		if archive {
-			r = trace[seq-1]
+			r = input.trace[seq-1]
 		} else {
 			r = v.receive(t)
 		}
@@ -364,13 +405,9 @@ func runNTFS(t *testing.T, archive bool) {
 		if r.flags&pagingFlag != 0 {
 			paging++
 		}
-		if mode == "overwrite" {
-			for i, b := range transient {
-				if !seen[i] && bytes.Equal(file, b) {
-					early++
-					seen[i] = true
-				}
-			}
+		if matched < len(transient) && bytes.Equal(file, transient[matched]) {
+			early++
+			transient[matched] = nil
 		}
 	}
 	if !bytes.Equal(file, expected[len(expected)-1]) {
@@ -384,12 +421,12 @@ func runNTFS(t *testing.T, archive bool) {
 	if !bytes.Equal(got, file) {
 		t.Fatal("filesystem readback mismatch")
 	}
-	t.Logf("%s seed=%x final=%x extent=%d writes=%d paging=%d payload=%d flushes=%d writer-fences=%d/6 intermediate=%d",
-		mode, seed, final, at, writes, paging, payload, flushes, matched, early)
+	t.Logf("%s seed=%x final=%x extent=%d writes=%d paging=%d payload=%d flushes=%d writer-fences=%d/%d intermediate=%d",
+		mode, seed, final, at, writes, paging, payload, flushes, matched, len(expected), early)
 	if matched != len(expected) {
 		t.Fatal("missing distinct writer state at a volume flush")
 	}
 	if archive {
-		publish(final)
+		input.publish(t, final)
 	}
 }
