@@ -17,8 +17,13 @@
   which belongs only on disposable lab VMs. Nothing shipped needs it.
 #>
 param(
-    [string]$Output = (Join-Path $PSScriptRoot '..\build\simmcap-lab')
+    [string]$Output = (Join-Path $PSScriptRoot '..\build\simmcap-lab'),
+    [string]$Packages = (Join-Path $PSScriptRoot '..\build\wdk-packages')
 )
+# The SDK and WDK headers, libraries and tools come from these pinned NuGet
+# packages; Visual Studio supplies only the compiler and the driver toolset.
+$WdkVersion = '10.0.26100.6584'
+$NuGetPackages = 'Microsoft.Windows.SDK.CPP', 'Microsoft.Windows.SDK.CPP.x64', 'Microsoft.Windows.WDK.x64'
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $project = Join-Path $root 'src\driver\simmcap\simmcap.vcxproj'
@@ -34,13 +39,10 @@ function Find-Install {
 function Test-Wdk([string]$install) {
     if (-not $install) { return $false }
     $toolset = Get-ChildItem -Path (Join-Path $install 'MSBuild\Microsoft\VC') -Recurse -Directory -Filter 'WindowsKernelModeDriver10.0' -ErrorAction SilentlyContinue
-    $kmdf = Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\wdf\kmdf\1.15')
-    return [bool]$toolset -and $kmdf
+    return [bool]$toolset
 }
 
-$components = @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
-                'Microsoft.VisualStudio.Component.Windows11SDK.26100',
-                'Microsoft.Windows.DriverKit')
+$components = @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.Windows.DriverKit')
 $install = Find-Install
 if (-not (Test-Wdk $install)) {
     $adds = $components | ForEach-Object { '--add', $_ }
@@ -78,20 +80,33 @@ if (-not (Test-Wdk $install)) {
         & $vswhere -latest -products * -include packages -format json | Select-String -Pattern 'DriverKit|WDK' | Select-Object -First 20 | Write-Host
         Write-Host '--- Kernel toolsets'
         Get-ChildItem -Path (Join-Path $install 'MSBuild\Microsoft\VC') -Recurse -Directory -Filter 'WindowsKernelModeDriver*' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
-        Write-Host '--- KMDF headers'
-        Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\wdf\kmdf') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
         throw 'The Windows Driver Kit toolset is still missing after setup.'
     }
 }
 
+foreach ($id in $NuGetPackages) {
+    $dir = Join-Path $Packages $id
+    $stamp = Join-Path $dir '.version'
+    if ((Test-Path $stamp) -and (Get-Content $stamp) -eq $WdkVersion) { continue }
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $lower = $id.ToLowerInvariant()
+    $zip = Join-Path $Packages "$lower.$WdkVersion.zip"
+    Write-Host "Downloading $id $WdkVersion"
+    Invoke-WebRequest -UseBasicParsing "https://api.nuget.org/v3-flatcontainer/$lower/$WdkVersion/$lower.$WdkVersion.nupkg" -OutFile $zip
+    Expand-Archive -Path $zip -DestinationPath $dir -Force
+    Remove-Item $zip
+    Set-Content -Path $stamp -Value $WdkVersion
+}
+
 $msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
-& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:OutDir="$Output\\" /p:IntDir="$Output\obj\\"
+& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SimmWdkPackages="$((Resolve-Path $Packages).Path)" /p:OutDir="$Output\\" /p:IntDir="$Output\obj\\"
 if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with $LASTEXITCODE." }
 
 $package = Get-ChildItem -Path $Output -Recurse -Filter 'simmcap.sys' | Select-Object -First 1
 if (-not $package) { throw 'simmcap.sys was not produced.' }
 $dir = $package.DirectoryName
-$signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe |
+$signtool = Get-ChildItem -Path $Packages -Recurse -Filter signtool.exe |
     Where-Object { $_.DirectoryName -match '\\x64$' } | Sort-Object FullName -Descending | Select-Object -First 1
 
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=SIMM Lab Test Driver' `

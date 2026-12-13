@@ -16,8 +16,14 @@
     <TemplateGuid>{497e31cb-056b-4f31-abb8-447fd55ee5a5}</TemplateGuid>
     <TargetFrameworkVersion>v4.5</TargetFrameworkVersion>
     <RootNamespace>simmcap</RootNamespace>
-    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
   </PropertyGroup>
+  <!-- The SDK and WDK come from pinned NuGet packages that
+       scripts/Build-LiveCaptureDriver.ps1 unpacks into SimmWdkPackages. -->
+  <ImportGroup Condition="'$(SimmWdkPackages)' != ''">
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP\build\native\Microsoft.Windows.SDK.cpp.props" />
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP.x64\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.WDK.x64\build\native\Microsoft.Windows.WDK.x64.props" />
+  </ImportGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">
     <TargetVersion>Windows10</TargetVersion>
@@ -61,4 +67,7 @@
     <Inf Include="simmcap.inf" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Condition="'$(SimmWdkPackages)' != ''">
+    <Import Project="$(SimmWdkPackages)\Microsoft.Windows.SDK.CPP\build\native\Microsoft.Windows.SDK.cpp.targets" />
+  </ImportGroup>
 </Project>

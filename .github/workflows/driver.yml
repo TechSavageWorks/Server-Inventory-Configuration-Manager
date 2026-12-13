@@ -34,9 +34,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wdk-packages
+          key: wdk-nuget-${{ hashFiles('scripts/Build-LiveCaptureDriver.ps1') }}
       - name: Build and test-sign the lab driver
         shell: powershell
-        run: .\scripts\Build-LiveCaptureDriver.ps1 -Output "$env:RUNNER_TEMP\simmcap-lab"
+        run: .\scripts\Build-LiveCaptureDriver.ps1 -Output "$env:RUNNER_TEMP\simmcap-lab" -Packages "$env:RUNNER_TEMP\wdk-packages"
       - uses: actions/upload-artifact@v4
         with:
           name: simmcap-lab-only
