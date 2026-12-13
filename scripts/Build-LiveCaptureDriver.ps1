@@ -44,21 +44,29 @@ $components = @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
 $install = Find-Install
 if (-not (Test-Wdk $install)) {
     $adds = $components | ForEach-Object { '--add', $_ }
-    $setup = Join-Path $env:TEMP 'vs_buildtools.exe'
-    Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vs_buildtools.exe' -OutFile $setup
-    $sig = Get-AuthenticodeSignature $setup
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-        throw "The Build Tools installer is not signed by Microsoft ($($sig.Status))."
-    }
-    if ($install) {
+    # An existing installation is changed with its own installer, which knows
+    # its version (Visual Studio 2022 or later); a machine without one gets
+    # Build Tools 2022 from Microsoft's signed bootstrapper.
+    $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+    if ($install -and (Test-Path $setup)) {
         Write-Host "Adding the driver kit to $install"
-        $setupArgs = @('modify', '--installPath', $install) + $adds + @('--quiet', '--norestart', '--wait')
+        $setupArgs = @('modify', '--installPath', "`"$install`"") + $adds + @('--quiet', '--norestart')
     } else {
+        $setup = Join-Path $env:TEMP 'vs_buildtools.exe'
+        Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vs_buildtools.exe' -OutFile $setup
         Write-Host 'Installing Build Tools 2022 with the driver kit'
         $setupArgs = @('--quiet', '--norestart', '--wait') + $adds
     }
+    $sig = Get-AuthenticodeSignature $setup
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw "The Visual Studio installer is not signed by Microsoft ($($sig.Status))."
+    }
     $p = Start-Process -FilePath $setup -ArgumentList $setupArgs -Wait -PassThru
-    if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio setup exited with $($p.ExitCode)." }
+    if ($p.ExitCode -notin 0, 3010) {
+        $log = Get-ChildItem $env:TEMP -Filter 'dd_*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($log) { Write-Host "--- $($log.Name)"; Get-Content $log.FullName -Tail 60 | Write-Host }
+        throw "Visual Studio setup exited with $($p.ExitCode)."
+    }
     $install = Find-Install
     if (-not (Test-Wdk $install)) { throw 'The Windows Driver Kit toolset is still missing after setup.' }
 }
