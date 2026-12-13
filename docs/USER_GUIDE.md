@@ -397,7 +397,7 @@ Run one move at a time per application window; start the next pair of servers af
 
 ## Move VMs off VMware
 
-**Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → VMware and Hyper-V**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**; every check, the sizing and the runbook follow it:
+**Move VMs** (in **Migration and replication**, with the inventory read in **Discovery → Virtualization Platforms**) helps move virtual machines from VMware vCenter or ESXi to another platform. Choose it under **Moving to**. Each check, the sizing and the runbook follow your choice.
 
 | Moving to | Drivers the guest needs | Usual copy tool | Sizing |
 | --- | --- | --- | --- |
@@ -580,6 +580,35 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
 5. **Cut over** now or choose a time. The agent checks the selected services, stops active dependents first, takes the final shadow copies and verifies each disk. **Read every used block in the last round** checks all data in use and can extend the outage. Confirm the source is offline or isolated before the replacement uses its name or address.
 
 **Estimate before it starts.** In the job editor, **Estimate time, bandwidth and space…** asks the server for its disks and the data their volumes use, then shows how long the first copy takes, how much a day of changes sends, how long the cutover keeps the services stopped and the room the copies need on the receiver, from the compression, schedule and bandwidth limits you set and what your other jobs measured. It copies nothing, and lists everything it had to assume.
+
+### Extend a Windows drive
+
+For a physical-to-virtual (P2V) live file migration, open **Migration and replication → Manual & specialized tools → Replicate servers**. Select the saved job and choose **Tasks → Extend target drive**. When configuring a job, you can also choose **Extend** beside the mapped drive or from a low-space warning. For example, if the source `D:` maps to `X:`, SIMM opens `X:` on the Windows destination. The source stays unchanged.
+
+![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
+
+Before applying a change, have a current, restorable backup. Wait for file copies and cutover operations to finish. If needed, [pause the job](#pausing-file-copies) and wait for the target to confirm. Use an updated, paired Windows Target Service (3.5.91 or later) for a remote target.
+
+1. Check the **Windows target**, drive letter and order of partitions. **Rescan** refreshes what Windows can see.
+2. Choose how to make space.
+   - **Already enlarged the disk in Scale or another hypervisor?** Leave **Windows only** selected and choose **Use available space** or a smaller final size. This path makes no host changes and takes no Scale snapshot.
+   - **Need a larger Scale disk?** Select a connected cluster under **Virtual disk** and choose **Read Scale**. Or choose **Connect to Scale**, enter the cluster, account and password and select **Connect**. Verify any certificate prompt independently. Connecting reads the VM and disk automatically. You can stay in the job.
+3. If using Scale, check the matched VM and disk ID. If the match fails, check the target, the cluster and Scale Guest Tools. SIMM needs a unique machine match and a disk serial or guest mount. A matching name or size alone is insufficient.
+4. Enter the **final** size you want in Windows, in GiB. To take a 500 GiB drive to 750 GiB, enter `750`. **Review changes** lists any extra disk space needed for Windows Recovery and shows Scale capacity in decimal GB. Reading and reviewing leave the disks unchanged.
+5. Check the destination and every step, confirm the backup if prompted, then choose **Extend**. For a Scale operation, SIMM creates and verifies a VM snapshot before it makes changes. It increases the virtual disk only if necessary, rescans Windows and verifies the final NTFS size. The snapshot stays on Scale for your retention review.
+6. Check **Drive results** and the refreshed target sizes and job checks. Resume a job you paused once you have verified the result. If Windows has yet to see a new capacity, rescan before requesting more storage. Schedule a guest restart if needed. The wizard does not reboot the guest.
+
+#### When Windows Recovery blocks the system drive
+
+SIMM can move a single registered Windows Recovery (WinRE) partition immediately after the system volume. It backs up the image, stages a replacement at the end of the disk, checks its registration and image, then retires the original. It extends the Windows volume and checks recovery again. Keep the independent backup even with a Scale snapshot. If verification fails, keep the backup, snapshot and operation log shown in **Drive results** and inspect the layout before retrying. Disk growth cannot be undone in this wizard.
+
+The wizard supports healthy, writable basic NTFS volumes on GPT and MBR disks. It stops for encryption, unsupported layouts, other blocking data partitions or insufficient room to stage a replacement. It never moves a data partition to make room.
+
+Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive), or practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/). Open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the change to the Windows drive. To see a direct extension, choose **Back**, **Windows only**, drive **X** and **Use available space**. Use fictional credentials only. All simulated changes reset when you reload.
+
+#### Without a migration job
+
+Open the application menu and choose **Tools → Extend Windows drive**, or run [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) as administrator in the guest. From an admin computer, select a paired target. The standalone download is signed SIMM under a name that opens this wizard. Keep its file name or launch SIMM with `--extend-drive`. You can also start from **Discovery → Virtualization Platforms** by selecting a Scale VM and choosing **Extend Windows drive**. Select its matching Windows target.
 
 ### Choose source services and shutdown
 
