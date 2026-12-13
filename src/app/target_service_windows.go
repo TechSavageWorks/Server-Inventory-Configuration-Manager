@@ -409,6 +409,10 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "The live cutover request was invalid."})
 				return
 			}
+			if liveReq.Rehearse {
+				writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Update the console and source agent. A rehearsal cannot start a live cutover."})
+				return
+			}
 			if liveReq.SourceLink != nil {
 				defer func() {
 					if liveReq.SourceLink != nil {

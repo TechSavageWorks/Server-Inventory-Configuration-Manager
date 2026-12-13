@@ -423,7 +423,10 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		Agent      string       `json:"agent"`
 		Job        string       `json:"job"`
 		Action     string       `json:"action"`
+		Reviewed   string       `json:"reviewed"`
 		OldConfirm bool         `json:"oldConfirmed"`
+		Writes     string       `json:"writes"`
+		Isolated   bool         `json:"isolated"`
 		Computer   string       `json:"computer"`
 		Power      lmPowerInput `json:"power"`
 	}
@@ -447,6 +450,35 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
 	defer cancel()
 	st := lmReadState(ctx, client, input.Job)
+	prepare := func(st *lmState) {
+		if !st.Answering {
+			rows, _ := console.Rows()
+			for _, row := range rows {
+				if row.ID != record.ID {
+					continue
+				}
+				for _, job := range row.Live.Jobs {
+					if job.Spec.ID == input.Job && job.Status.State == replStateCutDone && !job.Status.CutoverAt.IsZero() {
+						st.PowerReady, st.CutoverAt = true, job.Status.CutoverAt
+					}
+				}
+			}
+		}
+		st.Review = lmRevision(record, input.Job, *st)
+	}
+	prepare(&st)
+	if input.Action != "state" && (input.Reviewed != st.Review || st.Answering && !st.Moved && !strings.EqualFold(acShort(record.Name), acShort(st.Computer))) {
+		a.replFail(response, http.StatusConflict, "The server or its job changed. Check again and confirm which computer is answering.")
+		return
+	}
+	if why := lmReview(input.Action, input.Writes, input.Isolated, st); why != "" {
+		a.replFail(response, http.StatusConflict, why)
+		return
+	}
+	if input.Job == "" || input.Action != "state" && (input.Computer == "" || !strings.EqualFold(input.Computer, record.Name)) {
+		a.replFail(response, http.StatusConflict, "The source record changed. Reopen this job before rolling back.")
+		return
+	}
 	switch input.Action {
 	case "state":
 	case "leave":
@@ -462,14 +494,11 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 			return
 		}
 		st = lmReadState(ctx, client, input.Job)
+		prepare(&st)
 		st.Note = "The moved server restarts into the computer's own Windows in about a minute."
 	case "power":
-		if st.Answering {
-			a.replFail(response, http.StatusConflict, "Something already answers at the server's address ("+vmNonEmpty(st.Computer, "a computer")+"), so nothing was turned on.")
-			return
-		}
 		pctx, pcancel := context.WithTimeout(request.Context(), 3*time.Minute)
-		did, cert, err := a.lmPowerOn(pctx, console, record.ID, input.Computer, input.Power)
+		did, cert, err := a.lmPowerOn(pctx, console, record.ID, record.Name, input.Power)
 		pcancel()
 		input.Power.BMCPass = ""
 		if err != nil {
@@ -492,10 +521,14 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 		}
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
-		st.Note = "The job is paused. The services start again; Resume compares the copies before replicating."
+		prepare(&st)
+		st.Note = "Rollback requested. Check the job and service status before resuming."
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 		return
+	}
+	if input.Action != "state" {
+		a.replLog(fmt.Sprintf("Rollback of %s on %s: %s. Operator reported writes: %s. Replacement isolation confirmed: %t.", input.Job, record.Name, input.Action, input.Writes, input.Isolated))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "state": st})
 }
@@ -515,6 +548,7 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 			st.Moved = true
 		}
 	}
+	st.OtherMove = len(hello.MovedFor) > 0 && !st.Moved
 	jctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	jobs, err := client.Jobs(jctx)
 	cancel()
@@ -522,8 +556,14 @@ func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
 		for _, j := range jobs.Jobs {
 			if j.Spec.ID == job {
 				st.JobState, st.JobMessage, st.Services = j.Status.State, j.Status.Message, j.Spec.StopServices
+				st.CutoverAt, st.Restoring = j.Status.CutoverAt, j.Status.RestoringServices
 			}
 		}
+	}
+	if err != nil {
+		st.Error = "Could not verify the source job: " + err.Error()
+	} else if st.JobState == "" {
+		st.Error = "The responding agent does not have this job."
 	}
 	if !st.Moved && len(st.Services) > 0 {
 		states, why := acServiceStates(ctx, client)
