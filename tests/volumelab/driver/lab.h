@@ -1,4 +1,4 @@
-// Private test protocol. Only an elevated caller on the selected volume can
+// Private test protocol. Only an elevated caller in the selected guest can
 // consume a record. All fields are fixed width, little endian and pointer free.
 #pragma once
 #include <ntddk.h>
@@ -72,9 +72,11 @@ typedef struct {
 
 struct _LAB_LOG {
     WDFDEVICE Device;
+    LONG References;
+    BOOLEAN Online;
     KSPIN_LOCK Lock;
     GUID Instance;
-    PFILE_OBJECT Owner; // identity only, cleared on CLEANUP
+    WDFFILEOBJECT Owner; // identity only, cleared by the control file's cleanup
     ULONGLONG Epoch;
     ULONGLONG Ack;
     ULONGLONG Tail;
@@ -85,8 +87,24 @@ struct _LAB_LOG {
     LAB_PENDING Pass;
     LAB_SLOT *Slots;
 };
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(LAB_LOG, LabLog)
+static __forceinline LAB_SLOT *
+Slot(LAB_LOG *log, ULONGLONG sequence)
+{
+    return &log->Slots[(sequence - 1) % LAB_DEPTH];
+}
+
+// The filter and control device can disappear in either order. The last
+// destroy callback frees the shared nonpaged storage.
+typedef struct {
+    LAB_LOG *Log;
+    WDFDEVICE Control;
+} LAB_LINK;
+WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(LAB_LINK, LabLink)
 
 EVT_WDFDEVICE_WDM_IRP_PREPROCESS LabObserve;
 EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL LabControl;
-VOID LabInvalidate(LAB_LOG *log, ULONG loss, ULONG detail);
+EVT_WDF_FILE_CLEANUP LabCloseOwner;
+VOID LabOnline(LAB_LOG *log, BOOLEAN online, ULONG detail);
+NTSTATUS LabCreateControl(WDFDRIVER driver, LAB_LINK *volume);
+BOOLEAN LabGuestReady(VOID);
+EVT_WDF_OBJECT_CONTEXT_DESTROY LabDestroyLink;

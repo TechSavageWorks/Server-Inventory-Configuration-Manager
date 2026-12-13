@@ -2,17 +2,12 @@
 // A gap poisons the whole window. Replication pressure cannot fail a local
 // write, hold an IRP for a reader, or turn a partial trace into a good one.
 #include "lab.h"
+#include <mountdev.h>
 #include <ntdddisk.h>
 #include <ntddvol.h>
 #include <ntddstor.h>
 
 static IO_COMPLETION_ROUTINE CompleteObservation;
-
-static LAB_SLOT *
-Slot(LAB_LOG *log, ULONGLONG sequence)
-{
-    return &log->Slots[(sequence - 1) % LAB_DEPTH];
-}
 
 static VOID
 LoseLocked(LAB_LOG *log, ULONG reason, ULONG detail)
@@ -25,11 +20,12 @@ LoseLocked(LAB_LOG *log, ULONG reason, ULONG detail)
 }
 
 VOID
-LabInvalidate(LAB_LOG *log, ULONG loss, ULONG detail)
+LabOnline(LAB_LOG *log, BOOLEAN online, ULONG detail)
 {
     KIRQL old;
     KeAcquireSpinLock(&log->Lock, &old);
-    LoseLocked(log, loss, detail);
+    log->Online = online;
+    if (!online) LoseLocked(log, LossPower, detail);
     KeReleaseSpinLock(&log->Lock, old);
 }
 
@@ -39,7 +35,10 @@ static BOOLEAN
 IsQuery(ULONG code)
 {
     switch (code) {
-    case LAB_IOCTL:
+    case IOCTL_MOUNTDEV_QUERY_DEVICE_NAME:
+    case IOCTL_MOUNTDEV_QUERY_SUGGESTED_LINK_NAME:
+    case IOCTL_MOUNTDEV_QUERY_UNIQUE_ID:
+    case IOCTL_MOUNTDEV_QUERY_STABLE_GUID:
     case IOCTL_DISK_GET_LENGTH_INFO:
     case IOCTL_DISK_GET_PARTITION_INFO:
     case IOCTL_DISK_GET_PARTITION_INFO_EX:
@@ -180,25 +179,13 @@ NTSTATUS
 LabObserve(WDFDEVICE device, PIRP irp)
 {
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(irp);
-    LAB_LOG *log = LabLog(device);
+    LAB_LOG *log = LabLink(device)->Log;
     LAB_PENDING *p;
     ULONG flags = 0;
     ULONG code = 0;
     KIRQL old;
 
     switch (stack->MajorFunction) {
-    case IRP_MJ_CLEANUP:
-        KeAcquireSpinLock(&log->Lock, &old);
-        if (log->Owner && log->Owner == stack->FileObject) {
-            LoseLocked(log, LossOwner, 0);
-            if (log->Mode == LabSealed) {
-                log->Mode = LabLost;
-                log->Loss = LossOwner;
-            }
-            log->Owner = NULL;
-        }
-        KeReleaseSpinLock(&log->Lock, old);
-        break;
     case IRP_MJ_DEVICE_CONTROL:
         code = stack->Parameters.DeviceIoControl.IoControlCode;
         if (IsQuery(code)) break;
@@ -235,134 +222,12 @@ observe:
     KeReleaseSpinLock(&log->Lock, old);
 
     if (p->Parts && !Sample(irp, p, FALSE)) {
-        LabInvalidate(log, LossBuffer, p->Bytes);
+        KeAcquireSpinLock(&log->Lock, &old);
+        LoseLocked(log, LossBuffer, p->Bytes);
+        KeReleaseSpinLock(&log->Lock, old);
         p = &log->Pass;
     }
     IoCopyCurrentIrpStackLocationToNext(irp);
     IoSetCompletionRoutine(irp, CompleteObservation, p, TRUE, TRUE, TRUE);
     return WdfDeviceWdmDispatchPreprocessedIrp(device, irp);
-}
-
-static NTSTATUS
-ControlLocked(LAB_LOG *log, PFILE_OBJECT owner, const LAB_COMMAND *cmd, LAB_REPLY *reply, size_t capacity)
-{
-    LAB_SLOT *s;
-
-    if (cmd->Version != LAB_VERSION || !owner ||
-        (cmd->Action != LabAck && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
-
-    if (cmd->Action != LabQuery) {
-        if (!IsEqualGUID(&cmd->Instance, &log->Instance) || cmd->Epoch != log->Epoch) {
-            return STATUS_REVISION_MISMATCH;
-        }
-        if (log->Owner && log->Owner != owner) return STATUS_ACCESS_DENIED;
-    }
-    switch (cmd->Action) {
-    case LabQuery:
-        break;
-    case LabArm:
-        if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
-            return STATUS_DEVICE_BUSY;
-        }
-        log->Owner = owner;
-        ++log->Epoch;
-        log->Mode = LabActive;
-        break;
-    case LabPeek:
-        if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;
-        if (log->Ack == log->Tail) break;
-        s = Slot(log, log->Ack + 1);
-        if (!s->Ready) break;
-        if (capacity < sizeof(*reply) + s->Length) return STATUS_BUFFER_TOO_SMALL;
-        reply->Sequence = log->Ack + 1;
-        reply->Offset = s->Offset;
-        reply->Length = s->Length;
-        reply->Flags = s->Flags;
-        RtlCopyMemory(reply + 1, s->Data, s->Length);
-        s->Seen = TRUE;
-        break;
-    case LabAck:
-        if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;
-        if (!cmd->Sequence) return STATUS_INVALID_PARAMETER;
-        if (cmd->Sequence == log->Ack) break; // repeated receipt
-        if (cmd->Sequence != log->Ack + 1 || log->Ack == log->Tail) return STATUS_INVALID_PARAMETER;
-        s = Slot(log, cmd->Sequence);
-        if (!s->Ready || !s->Seen) return STATUS_INVALID_DEVICE_STATE;
-        RtlSecureZeroMemory(s->Data, s->Length);
-        ++log->Ack;
-        break;
-    case LabSeal:
-        if (log->Mode != LabActive || log->InFlight) return STATUS_DEVICE_BUSY;
-        log->Mode = LabSealed;
-        break;
-    case LabReset:
-        // A lost epoch must be abandoned and re-seeded. A valid epoch
-        // cannot be dropped behind the consumer's back.
-        if (log->InFlight || !(log->Mode == LabLost ||
-            (log->Mode == LabSealed && log->Ack == log->Tail))) return STATUS_DEVICE_BUSY;
-        log->Owner = NULL;
-        log->Mode = LabOff;
-        log->Ack = log->Tail = 0;
-        log->Loss = log->Detail = 0;
-        break;
-    default:
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    reply->Version = LAB_VERSION;
-    reply->Mode = log->Mode;
-    reply->Instance = log->Instance;
-    reply->Epoch = log->Epoch;
-    reply->Ack = log->Ack;
-    reply->Tail = log->Tail;
-    reply->Loss = log->Loss;
-    reply->Detail = log->Detail;
-    reply->InFlight = log->InFlight;
-    reply->Depth = LAB_DEPTH;
-    return STATUS_SUCCESS;
-}
-
-_Use_decl_annotations_
-VOID
-LabControl(WDFQUEUE queue, WDFREQUEST request, size_t outLength, size_t inLength, ULONG code)
-{
-    WDFDEVICE device = WdfIoQueueGetDevice(queue);
-    LAB_LOG *log = LabLog(device);
-    LAB_COMMAND command;
-    LAB_REPLY *reply;
-    PVOID input;
-    PFILE_OBJECT owner;
-    NTSTATUS status;
-    KIRQL old;
-
-    if (code != LAB_IOCTL) {
-        WDF_REQUEST_SEND_OPTIONS options;
-        WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET);
-        if (!WdfRequestSend(request, WdfDeviceGetIoTarget(device), &options)) {
-            WdfRequestComplete(request, WdfRequestGetStatus(request));
-        }
-        return;
-    }
-    if (inLength != sizeof(command) || outLength < sizeof(*reply)) {
-        WdfRequestComplete(request, STATUS_INFO_LENGTH_MISMATCH);
-        return;
-    }
-    status = WdfRequestRetrieveInputBuffer(request, sizeof(command), &input, NULL);
-    if (!NT_SUCCESS(status)) {
-        WdfRequestComplete(request, status);
-        return;
-    }
-    // METHOD_BUFFERED aliases input and output.
-    RtlCopyMemory(&command, input, sizeof(command));
-    status = WdfRequestRetrieveOutputBuffer(request, sizeof(*reply), (PVOID *)&reply, NULL);
-    if (!NT_SUCCESS(status)) {
-        WdfRequestComplete(request, status);
-        return;
-    }
-    owner = IoGetCurrentIrpStackLocation(WdfRequestWdmGetIrp(request))->FileObject;
-    RtlZeroMemory(reply, sizeof(*reply));
-    KeAcquireSpinLock(&log->Lock, &old);
-    status = ControlLocked(log, owner, &command, reply, outLength);
-    KeReleaseSpinLock(&log->Lock, old);
-    WdfRequestCompleteWithInformation(request, status, NT_SUCCESS(status) ? sizeof(*reply) + reply->Length : 0);
 }

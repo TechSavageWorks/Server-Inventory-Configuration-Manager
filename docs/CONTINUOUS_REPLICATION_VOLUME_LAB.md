@@ -1,0 +1,69 @@
+# Windows volume capture lab
+
+This is a private Windows Server 2025 x64 experiment for [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287). The app does not import, package or start it. Neither CI nor the host may install or run it. Code and tests are under [tests/volumelab](../tests/volumelab).
+
+## Isolation
+
+Only SIMM909-SRC and SIMM909-DST on the existing private Hyper-V switch are in scope. Keep the destination free of the driver. Management uses PowerShell Direct. Match both saved VM IDs, disk paths and virtual disk identifiers. Verify the guests are off, have no snapshots, have only the expected private NIC and cannot automatically start. Record firmware settings and SHA-256 for all four original disks. Keep the original data disks offline. Start with a differencing child for the source OS and a new 256 MiB dynamic VHDX on SCSI 0, LUN 4. Never attach this disk to another workload. Leave all other VMs, adapters, services and runners alone.
+
+Only the source overlay may use [Windows test signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option). Boot the source with guest Secure Boot disabled for the disposable session. Match its VM and hypervisor identity before making guest changes. Check the scratch disk is RAW, nonboot and nonsystem and match its VHD identifier, LUN, size and type before initialization. Initialize GPT with a 16 MiB offset and one 224 MiB test partition at X. Leave X unformatted for the raw tests. Record the guest disk unique ID, partition GUID and matching PnP volume instance. Check X points to that device object. The drive letter alone is insufficient. Keep these values outside source control.
+
+## Build on DESKTOP
+
+Use a separate empty output directory outside the repository for each build. Set `$packages` to a dedicated NuGet package folder, `$obj` to an external restore directory, `$msvc` to the x64 VS 2022 MSVC toolset directory and `$instance` to the exact volume instance verified inside the source. The kit uses version 10.0.26100.6584, KMDF 1.31 and MSVC 14.44. The test executable uses Go 1.20.14 for Windows amd64.
+
+```powershell
+$driver = 'tests\volumelab\driver'
+dotnet restore "$driver\WDK.csproj" --locked-mode --packages $packages "-p:BaseIntermediateOutputPath=$obj\"
+if ($LASTEXITCODE) { throw 'Restore failed' }
+foreach ($file in Get-ChildItem $packages -Filter '*.nupkg' -Recurse) {
+    dotnet nuget verify --all $file.FullName
+    if ($LASTEXITCODE) { throw 'Package signature failed' }
+}
+& "$driver\build.ps1" -Packages $packages -Msvc $msvc -Output $out -InstanceId $instance
+go test -buildvcs=false -trimpath -tags=simm_volume_lab -c -o "$out\volume.test.exe" ./tests/volumelab
+if ($LASTEXITCODE) { throw 'Test compilation failed' }
+```
+
+Compilation ends here on the development workstation. Keep SYS, PDB, generated headers, test executables, signing material and VM state outside Git. A different partition requires a new build.
+
+## Guest-only execution
+
+Inside the disposable source, create a fresh directory such as `C:\SIMM909Driver\driver-001`. Stage the SYS and [guest.ps1](../tests/volumelab/driver/guest.ps1) there. Put the test executable on the disposable OS volume. Verify each hash against its build input. Retain the unsigned driver hash for all steps. Run the guest script from Windows PowerShell with the same arguments and directory for Inspect, Install, Detach and Clean.
+
+```powershell
+$guard = @{
+    DiskId = $scratchUniqueId
+    PartitionId = $partitionGuid
+    InstanceId = $instance
+    BuildHash = $unsignedSha256
+}
+.\guest.ps1 @guard -Action Inspect
+.\guest.ps1 @guard -Action Install
+```
+
+Install creates a nonexportable short-lived guest certificate, signs the staged driver, deletes the signing key and keeps the public trust entry only in this guest pending cleanup. It refuses a preexisting device filter list or service. It registers a demand-start kernel service and a [device-specific upper filter](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-upperfilters). The volume class list is never edited. Recheck the exact scratch identity before restarting only that node with PnPUtil. Inspect the running driver, signature and stacks of every present volume. Require exactly one match on X. A service entry or successful boot alone proves nothing about attachment.
+
+Set `SIMM_VOLUME_LAB=SIMM909-SRC` and `SIMM_SCRATCH_GUID` to the brace-delimited partition GUID in the test process. Run the following inside the source only.
+
+```powershell
+.\volume.test.exe -test.v '-test.run=^Test(VolumeControl|OwnerExit|ReaderProcessExit|RawTrace|RawOverflow|RawWrap|RawConcurrency)$'
+```
+
+Require every named test to run and pass. Raw tests require an unrecognized filesystem, the fixed single disk extent and an exclusive lock. They write only in a 4 MiB window starting at 8 MiB. Recheck the volume type before opening the direct handle. For targeted [Driver Verifier](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/verifier-command-line) runs, first confirm no existing verifier selection. Select standard checks for SimmVolLab.sys alone in one-boot mode. Verify the actual module load, rule flags, boot time and diagnostics after restart. Never enable system-wide verification.
+
+## Capture contract
+
+The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.
+
+Each activation uses the driver's fresh instance GUID and an increasing epoch. The 256 nonpaged slots hold at most 4 MiB of payload. Each record holds up to 16 KiB or one flush boundary. Reserve the whole write before forwarding. Validate its I/O status, completed byte count and sample again at completion. Publish the fragments together. A read is nondestructive until acknowledgment. A repeated last acknowledgment is safe. Only a sealed, drained window or a failed window can reset. There is no persistence guarantee for kernel memory.
+
+A short or failed write, unsupported buffer, oversized transfer, unknown control, full ring, overlapping in-flight ranges, ambiguous flush order, reader exit or interrupted device invalidates capture. Ordinary local I/O continues. Preserve the first error, reject consumption and require reconciliation. A missing driver or changed instance is a gap even if the old and new sequence numbers match. A receipt from the volatile ring alone cannot prove target durability.
+
+The two samples cannot exclude a buffer that changes and changes back while the stack owns it. Volume observation sees block writes submitted by the filesystem. A cached application write can merge with a later one before the filesystem submits data. The experiment makes no claim about every application write, persistent write ordering below the filter, physical power loss, raw disk bypass, general VSS consistency, production throughput or cutover.
+
+## Rollback
+
+Close all readers. Use Detach, restart only the verified scratch node or the disposable guest, and confirm the driver is stopped. Clean checks the exact installation receipt, service, signer and image before deleting the service, its file and the temporary trust entry. Verify all volume stacks and verifier settings. Where guest cleanup is impossible, shut down the disposable VM and discard its overlay. Never apply repairs or trust changes to the parent.
+
+With both guests off, restore the original system and data paths, original Secure Boot settings, switch and no-auto-start policy. Compare the original VHDX hashes and confirm there are no leftover test attachments. Keep the private evidence separate. Never use the driver on the host or deploy this experiment by changing the app's build, signing or release workflow.

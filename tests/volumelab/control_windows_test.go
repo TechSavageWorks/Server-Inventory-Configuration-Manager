@@ -1,0 +1,273 @@
+//go:build windows && amd64 && simm_volume_lab
+
+package volumelab
+
+import (
+	"encoding/binary"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// Independent wire decoder. Keep this executable out of ordinary test runs
+// and check both Hyper-V identity and live partition geometry before use.
+const (
+	ioctlLab     = 0x9090e424
+	extents      = 0x00560000
+	lockVolume   = 0x00090018
+	unlockVolume = 0x0009001c
+	commandBytes = 40
+	replyBytes   = 88
+	chunkBytes   = 16384
+	scratchBytes = 224 << 20
+	depth        = 256
+)
+
+const (
+	query = iota + 1
+	arm
+	peek
+	ack
+	seal
+	reset
+)
+const (
+	off = iota
+	active
+	sealed
+	lost
+)
+const (
+	dataFlag = 1 << iota
+	flushFlag
+	firstFlag
+	lastFlag
+	pagingFlag
+	throughFlag
+)
+
+var le = binary.LittleEndian
+
+type identity struct {
+	instance [16]byte
+	epoch    uint64
+}
+type reply struct {
+	identity
+	mode                         uint32
+	ack, tail, seq, offset       uint64
+	flags, loss, pending, detail uint32
+	payload                      []byte
+}
+
+func (r reply) String() string {
+	return fmt.Sprintf("mode=%d epoch=%d ack=%d tail=%d seq=%d offset=%d bytes=%d flags=%#x loss=%d pending=%d detail=%#x",
+		r.mode, r.epoch, r.ack, r.tail, r.seq, r.offset, len(r.payload), r.flags, r.loss, r.pending, r.detail)
+}
+
+func fail(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertGuest(t *testing.T, guest string) {
+	t.Helper()
+	if os.Getenv("SIMM_VOLUME_LAB") == "" {
+		t.Skip("requires a disposable SIMM909 guest")
+	}
+	if guest != "SIMM909-SRC" && guest != "SIMM909-DST" {
+		t.Fatal("invalid role")
+	}
+	name, err := os.Hostname()
+	fail(t, err)
+	if !strings.EqualFold(name, guest) || os.Getenv("SIMM_VOLUME_LAB") != guest {
+		t.Fatal("wrong guest")
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Virtual Machine\\Guest\\Parameters", registry.QUERY_VALUE)
+	fail(t, err)
+	defer key.Close()
+	for field, want := range map[string]string{"VirtualMachineName": guest, "PhysicalHostName": "DESKTOP"} {
+		got, _, err := key.GetStringValue(field)
+		fail(t, err)
+		if !strings.EqualFold(got, want) {
+			t.Fatalf("unexpected Hyper-V %s", field)
+		}
+	}
+}
+
+func manageVolume(t *testing.T, enable bool) {
+	t.Helper()
+	var tok windows.Token
+	fail(t, windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok))
+	defer tok.Close()
+	var p windows.Tokenprivileges
+	p.PrivilegeCount = 1
+	fail(t, windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeManageVolumePrivilege"), &p.Privileges[0].Luid))
+	if enable {
+		p.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+	}
+	fail(t, windows.AdjustTokenPrivileges(tok, false, &p, 0, nil, nil))
+}
+
+func ctl(h windows.Handle, code uint32, in, out []byte) (uint32, error) {
+	var a, b *byte
+	if len(in) > 0 {
+		a = &in[0]
+	}
+	if len(out) > 0 {
+		b = &out[0]
+	}
+	var n uint32
+	err := windows.DeviceIoControl(h, code, a, uint32(len(in)), b, uint32(len(out)), &n, nil)
+	return n, err
+}
+
+func openVolume(t *testing.T, async bool) windows.Handle {
+	t.Helper()
+	assertGuest(t, "SIMM909-SRC")
+	id := os.Getenv("SIMM_SCRATCH_GUID")
+	if len(id) != 38 || id[0] != '{' || id[37] != '}' {
+		t.Fatal("expected disposable partition GUID")
+	}
+	var path [128]uint16
+	fail(t, windows.GetVolumeNameForVolumeMountPoint(windows.StringToUTF16Ptr("X:\\"), &path[0], uint32(len(path))))
+	if !strings.EqualFold(windows.UTF16ToString(path[:]), "\\\\?\\Volume"+id+"\\") {
+		t.Fatal("scratch volume changed")
+	}
+	manageVolume(t, true)
+	flags := uint32(windows.FILE_FLAG_NO_BUFFERING | windows.FILE_FLAG_WRITE_THROUGH)
+	if async {
+		flags |= windows.FILE_FLAG_OVERLAPPED
+	}
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\X:"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
+	fail(t, err)
+	var x [32]byte
+	n, err := volumeCtl(h, extents, x[:], async)
+	if err != nil || n != 32 || le.Uint32(x[:]) != 1 || le.Uint32(x[8:]) != 1 || le.Uint64(x[16:]) != 16<<20 || le.Uint64(x[24:]) != scratchBytes {
+		windows.CloseHandle(h)
+		t.Fatalf("unexpected scratch extents %x (%d, %v)", x, n, err)
+	}
+	return h
+}
+
+type volume struct {
+	h, ctrl windows.Handle
+	key     identity
+}
+
+func (v *volume) close() {
+	if v.ctrl != windows.InvalidHandle {
+		windows.CloseHandle(v.ctrl)
+		v.ctrl = windows.InvalidHandle
+	}
+	if v.h != windows.InvalidHandle {
+		windows.CloseHandle(v.h)
+		v.h = windows.InvalidHandle
+	}
+}
+
+func openSource(t *testing.T) *volume {
+	t.Helper()
+	return openSourceMode(t, false)
+}
+
+func openSourceMode(t *testing.T, async bool) *volume {
+	t.Helper()
+	v := &volume{h: openVolume(t, async), ctrl: windows.InvalidHandle}
+	t.Cleanup(v.close)
+	var err error
+	v.ctrl, err = windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\Simm909VolumeLab"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	fail(t, err)
+	r := v.do(t, query, 0)
+	v.key = r.identity
+	return v
+}
+
+func encode(k identity, op uint32, sequence uint64) []byte {
+	b := make([]byte, commandBytes)
+	le.PutUint32(b, 1)
+	le.PutUint32(b[4:], op)
+	copy(b[8:], k.instance[:])
+	le.PutUint64(b[24:], k.epoch)
+	le.PutUint64(b[32:], sequence)
+	return b
+}
+
+func (v *volume) do(t *testing.T, op uint32, seq uint64) reply {
+	t.Helper()
+	buf := make([]byte, replyBytes+chunkBytes)
+	n, err := ctl(v.ctrl, ioctlLab, encode(v.key, op, seq), buf)
+	if err != nil {
+		t.Fatalf("control %d sequence %d: %v", op, seq, err)
+	}
+	if n < replyBytes || n > uint32(len(buf)) || le.Uint32(buf) != 1 || le.Uint32(buf[84:]) != depth || le.Uint32(buf[64:]) != n-replyBytes {
+		t.Fatalf("bad response header size=%d", n)
+	}
+	r := reply{mode: le.Uint32(buf[4:]), ack: le.Uint64(buf[32:]), tail: le.Uint64(buf[40:]),
+		seq: le.Uint64(buf[48:]), offset: le.Uint64(buf[56:]), flags: le.Uint32(buf[68:]),
+		loss: le.Uint32(buf[72:]), pending: le.Uint32(buf[76:]), detail: le.Uint32(buf[80:]), payload: buf[replyBytes:n]}
+	copy(r.instance[:], buf[8:24])
+	r.epoch = le.Uint64(buf[24:])
+	if r.instance == ([16]byte{}) || r.mode > lost || (r.mode == lost) != (r.loss != 0) || r.ack > r.tail || r.tail-r.ack > depth ||
+		(r.seq != 0 && (op != peek || r.seq != r.ack+1 || r.seq > r.tail)) || (r.seq == 0 && (len(r.payload) != 0 || r.flags != 0 || r.offset != 0)) {
+		t.Fatalf("inconsistent reply %s", r)
+	}
+	if op == arm {
+		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
+			t.Fatalf("arm %s", r)
+		}
+		v.key = r.identity
+	} else if op != query && r.identity != v.key {
+		t.Fatal("session changed")
+	}
+	return r
+}
+
+func (v *volume) reject(t *testing.T, cmd []byte, outSize int) {
+	t.Helper()
+	if n, err := ctl(v.ctrl, ioctlLab, cmd, make([]byte, outSize)); err == nil || n != 0 {
+		t.Fatalf("unexpected control success %d, %v", n, err)
+	}
+}
+
+func (v *volume) require(t *testing.T, mode uint32) reply {
+	t.Helper()
+	r := v.do(t, query, 0)
+	if r.mode != mode || r.identity != v.key || r.pending != 0 {
+		t.Fatalf("wanted idle mode %d, got %s", mode, r)
+	}
+	return r
+}
+
+func TestVolumeControl(t *testing.T) {
+	v := openSource(t)
+	initial := v.require(t, off)
+	t.Logf("initial %s", initial)
+	cmd := encode(v.key, query, 0)
+	manageVolume(t, false)
+	v.reject(t, cmd, replyBytes)
+	manageVolume(t, true)
+	v.reject(t, cmd[:commandBytes-1], replyBytes)
+	v.reject(t, cmd, replyBytes-1)
+	cmd[0]++
+	v.reject(t, cmd, replyBytes)
+	v.reject(t, encode(v.key, 99, 0), replyBytes)
+	v.reject(t, encode(v.key, peek, 0), replyBytes)
+	v.do(t, arm, 0)
+	v.reject(t, encode(initial.identity, seal, 0), replyBytes)
+	v.reject(t, encode(v.key, reset, 0), replyBytes)
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	if r := v.do(t, peek, 0); r.seq != 0 {
+		t.Fatalf("expected empty head %s", r)
+	}
+	v.do(t, seal, 0)
+	v.require(t, sealed)
+	v.do(t, reset, 0)
+	t.Logf("final %s", v.require(t, off))
+}

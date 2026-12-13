@@ -1,5 +1,5 @@
-// Disposable Server 2025 guest only. No class filter, control device,
-// symbolic link, physical-disk interface, or standalone write operation.
+// Disposable Server 2025 guest only. No class filter, physical-disk
+// interface, or standalone write operation.
 #include "lab.h"
 #include "labtarget.h"
 #include <initguid.h>
@@ -9,8 +9,8 @@ DRIVER_INITIALIZE DriverEntry;
 static EVT_WDF_DRIVER_DEVICE_ADD AddVolume;
 static EVT_WDF_DEVICE_D0_EXIT PowerDown;
 static EVT_WDF_DEVICE_SURPRISE_REMOVAL RemoveVolume;
-static EVT_WDF_OBJECT_CONTEXT_DESTROY DestroyLog;
-static EVT_WDF_IO_IN_CALLER_CONTEXT CheckCaller;
+static EVT_WDF_DEVICE_D0_ENTRY PowerUp;
+static EVT_WDF_OBJECT_CONTEXT_CLEANUP DeleteControl;
 
 static BOOLEAN
 RegistryEquals(PCWSTR path, PCWSTR value, PCWSTR expected)
@@ -31,6 +31,17 @@ RegistryEquals(PCWSTR path, PCWSTR value, PCWSTR expected)
     return NT_SUCCESS(status) && RtlEqualUnicodeString(&actual, &wanted, TRUE);
 }
 
+// Hyper-V's guest parameters live in SOFTWARE. They may arrive after the
+// storage stack starts. Require them at each consumer open, never use their
+// early absence to silently skip a correctly scoped device.
+BOOLEAN
+LabGuestReady(VOID)
+{
+    PCWSTR path = L"\\Registry\\Machine\\Software\\Microsoft\\Virtual Machine\\Guest\\Parameters";
+    return RegistryEquals(path, L"VirtualMachineName", L"SIMM909-SRC") &&
+           RegistryEquals(path, L"PhysicalHostName", L"DESKTOP");
+}
+
 static BOOLEAN
 IsScratchVolume(PWDFDEVICE_INIT init)
 {
@@ -44,9 +55,7 @@ IsScratchVolume(PWDFDEVICE_INIT init)
     if (!RegistryEquals(L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
                         L"ComputerName", L"SIMM909-SRC") ||
         !RegistryEquals(L"\\Registry\\Machine\\Hardware\\Description\\System\\BIOS",
-                        L"SystemProductName", L"Virtual Machine") ||
-        !RegistryEquals(L"\\Registry\\Machine\\Software\\Microsoft\\Virtual Machine\\Guest\\Parameters",
-                        L"VirtualMachineName", L"SIMM909-SRC")) {
+                        L"SystemProductName", L"Virtual Machine")) {
         return FALSE;
     }
     WDF_DEVICE_PROPERTY_DATA_INIT(&property, &DEVPKEY_Device_InstanceId);
@@ -76,78 +85,63 @@ AddVolume(WDFDRIVER driver, PWDFDEVICE_INIT init)
     WDFDEVICE device;
     WDF_PNPPOWER_EVENT_CALLBACKS pnp;
     WDF_OBJECT_ATTRIBUTES attr;
-    WDF_IO_QUEUE_CONFIG queue;
+    LAB_LINK *link;
     LAB_LOG *log;
     NTSTATUS status;
     ULONG i;
     static const UCHAR observe[] = {
-        IRP_MJ_WRITE, IRP_MJ_FLUSH_BUFFERS, IRP_MJ_CLEANUP,
+        IRP_MJ_WRITE, IRP_MJ_FLUSH_BUFFERS,
         IRP_MJ_DEVICE_CONTROL, IRP_MJ_INTERNAL_DEVICE_CONTROL
     };
-    UNREFERENCED_PARAMETER(driver);
 
     WdfFdoInitSetFilter(init);
     // Leave every other stack untouched, even on a registration mistake.
     if (!IsScratchVolume(init)) return STATUS_SUCCESS;
 
     WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&pnp);
+    pnp.EvtDeviceD0Entry = PowerUp;
     pnp.EvtDeviceD0Exit = PowerDown;
     pnp.EvtDeviceSurpriseRemoval = RemoveVolume;
     WdfDeviceInitSetPnpPowerEventCallbacks(init, &pnp);
-    WdfDeviceInitSetIoInCallerContextCallback(init, CheckCaller);
     for (i = 0; i < RTL_NUMBER_OF(observe); ++i) {
         status = WdfDeviceInitAssignWdmIrpPreprocessCallback(init, LabObserve, observe[i], NULL, 0);
         if (!NT_SUCCESS(status)) return status;
     }
 
-    WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attr, LAB_LOG);
-    attr.EvtDestroyCallback = DestroyLog;
+    WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attr, LAB_LINK);
+    attr.EvtCleanupCallback = DeleteControl;
+    attr.EvtDestroyCallback = LabDestroyLink;
     status = WdfDeviceCreate(&init, &attr, &device);
     if (!NT_SUCCESS(status)) return status;
-    log = LabLog(device);
+    link = LabLink(device);
+    log = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*log), LAB_TAG);
+    if (!log) return STATUS_INSUFFICIENT_RESOURCES;
+    log->References = 1;
     KeInitializeSpinLock(&log->Lock);
+    link->Log = log;
     log->Device = device;
     log->Pass.Log = log;
     status = ExUuidCreate(&log->Instance);
     if (!NT_SUCCESS(status)) return status;
     log->Slots = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(LAB_SLOT) * LAB_DEPTH, LAB_TAG);
     if (log->Slots == NULL) return STATUS_INSUFFICIENT_RESOURCES;
-
-    WDF_IO_QUEUE_CONFIG_INIT_DEFAULT_QUEUE(&queue, WdfIoQueueDispatchParallel);
-    queue.PowerManaged = WdfFalse;
-    queue.EvtIoDeviceControl = LabControl;
-    return WdfIoQueueCreate(device, &queue, WDF_NO_OBJECT_ATTRIBUTES, WDF_NO_HANDLE);
+    return LabCreateControl(driver, link);
 }
 
-// Check the effective caller before queueing. The METHOD_BUFFERED request
-// also requires a read/write volume handle and an enabled volume privilege.
 _Use_decl_annotations_
-static VOID
-CheckCaller(WDFDEVICE device, WDFREQUEST request)
+static NTSTATUS
+PowerUp(WDFDEVICE device, WDF_POWER_DEVICE_STATE previous)
 {
-    PIRP irp = WdfRequestWdmGetIrp(request);
-    PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(irp);
-    NTSTATUS status;
-
-    if (stack->MajorFunction == IRP_MJ_DEVICE_CONTROL &&
-        stack->Parameters.DeviceIoControl.IoControlCode == LAB_IOCTL) {
-        if (KeGetCurrentIrql() != PASSIVE_LEVEL || irp->RequestorMode != UserMode ||
-            !stack->FileObject ||
-            !NT_SUCCESS(IoValidateDeviceIoControlAccess(irp, FILE_READ_DATA | FILE_WRITE_DATA)) ||
-            !SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_MANAGE_VOLUME_PRIVILEGE), UserMode)) {
-            WdfRequestComplete(request, STATUS_ACCESS_DENIED);
-            return;
-        }
-    }
-    status = WdfDeviceEnqueueRequest(device, request);
-    if (!NT_SUCCESS(status)) WdfRequestComplete(request, status);
+    UNREFERENCED_PARAMETER(previous);
+    LabOnline(LabLink(device)->Log, TRUE, 0);
+    return STATUS_SUCCESS;
 }
 
 _Use_decl_annotations_
 static NTSTATUS
 PowerDown(WDFDEVICE device, WDF_POWER_DEVICE_STATE target)
 {
-    LabInvalidate(LabLog(device), LossPower, (ULONG)target);
+    LabOnline(LabLink(device)->Log, FALSE, (ULONG)target);
     return STATUS_SUCCESS;
 }
 
@@ -155,16 +149,30 @@ _Use_decl_annotations_
 static VOID
 RemoveVolume(WDFDEVICE device)
 {
-    LabInvalidate(LabLog(device), LossPower, 0);
+    LabOnline(LabLink(device)->Log, FALSE, 0);
 }
 
 _Use_decl_annotations_
 static VOID
-DestroyLog(WDFOBJECT object)
+DeleteControl(WDFOBJECT object)
 {
-    LAB_LOG *log = LabLog((WDFDEVICE)object);
-    if (log->Slots) {
-        RtlSecureZeroMemory(log->Slots, sizeof(LAB_SLOT) * LAB_DEPTH);
-        ExFreePoolWithTag(log->Slots, LAB_TAG);
+    LAB_LINK *link = LabLink((WDFDEVICE)object);
+    if (link->Control) {
+        LabOnline(link->Log, FALSE, 0);
+        WdfObjectDelete(link->Control);
+    }
+}
+
+_Use_decl_annotations_
+VOID
+LabDestroyLink(WDFOBJECT object)
+{
+    LAB_LOG *log = LabLink((WDFDEVICE)object)->Log;
+    if (log && InterlockedDecrement(&log->References) == 0) {
+        if (log->Slots) {
+            RtlSecureZeroMemory(log->Slots, sizeof(LAB_SLOT) * LAB_DEPTH);
+            ExFreePoolWithTag(log->Slots, LAB_TAG);
+        }
+        ExFreePoolWithTag(log, LAB_TAG);
     }
 }

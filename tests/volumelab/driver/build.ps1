@@ -43,9 +43,9 @@ $ld = @(
 )
 Push-Location -LiteralPath $Output
 try {
-    & "$tools\cl.exe" @cc "$PSScriptRoot\filter.c" "$PSScriptRoot\capture.c"
+    & "$tools\cl.exe" @cc "$PSScriptRoot\filter.c" "$PSScriptRoot\capture.c" "$PSScriptRoot\control.c"
     if ($LASTEXITCODE -ne 0) { throw 'Driver compile failed' }
-    & "$tools\link.exe" @ld filter.obj capture.obj
+    & "$tools\link.exe" @ld filter.obj capture.obj control.obj
     if ($LASTEXITCODE -ne 0) { throw 'Driver link failed' }
     Get-FileHash -Algorithm SHA256 -LiteralPath .\SimmVolLab.sys
 } finally {

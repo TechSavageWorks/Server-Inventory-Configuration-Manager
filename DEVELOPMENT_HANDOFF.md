@@ -17,7 +17,9 @@
 
 The [expanded scope](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287) allows Windows driver development. Install and test only in the two disposable private Hyper-V guests. The current experiment restricts the volume filter to one new scratch partition in SIMM909-SRC. Keep SIMM909-DST as an independent receiver. Never load or test this driver on DESKTOP, a runner, a customer system or another VM.
 
-The initial [KMDF filter](tests/volumelab/driver) compiled on DESKTOP with MSVC 14.44 and matching WDK and SDK 10.0.26100.6584. It has no product dependency or release path. Guest installation, capture correctness, recovery and replay still need evidence. See the [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Keep the engine inactive and preserve existing methods and Pause.
+The initial [KMDF filter](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2365d4366d2e7a4e13b904a9c53b1c6ea0344618) 2365d43 compiled on DESKTOP with MSVC 14.44 and matching WDK and SDK 10.0.26100.6584. CI and cross-agent handoff passed. Its first guest reader-close check failed. The revised admin-only control file receives cleanup independently of the filesystem. Seven raw guest tests passed five times under targeted Driver Verifier, including reader exit, disjoint replay, overlap loss, saturation, ring reuse and flush order. A subsequent change deferred Hyper-V integration checks to reader open and passed three smoke tests. The filter still required restarting the scratch node after guest boot.
+
+Read the [lab procedure](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md) and [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Next diagnose attachment after reboot, prove restart refusal, then exercise the durable queue and cached and mapped writes. Preserve the existing methods and Pause. Keep the new engine inactive.
 
 ## Continuous replication checkpoint 16 for #909 (development only)
 
