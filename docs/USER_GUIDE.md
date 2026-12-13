@@ -585,6 +585,10 @@ SIMM subtracts the reported shadow storage from source drive usage and compares 
 
 **Where to find Changes deferred.** Look beside the job name above the drive cards. Open **Job details → Ongoing replication → Observed changes** and read each drive's row. A regular copy can establish a fresh NTFS journal position or retry changes that a quick check could not finish. Let an active copy finish. If changes are still deferred while idle, **Sync now** starts the next pass early. Check **Recovery age** for the oldest completed drive copy across the job.
 
+![Fictional Ongoing replication panel. C needs a fresh NTFS journal position, D will retry outstanding changes and E has zero paths pending.](images/file-changes-deferred.png)
+
+In this example E reports zero pending paths, but its last complete copy is the oldest, so the recovery age is 14 minutes. In versions 3.5.93 through 3.5.95 the time beside **Next scheduled copy** shows when the quick check ran. Use **Last successful copy** to confirm a completed pass.
+
 **Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
 ![Example drive cards showing a failed copy, seven files in use and a healthy Images drive after a journal check](images/drive-journal-health.png)
