@@ -3476,6 +3476,9 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await p.locator('#hbSave').click();await p.waitForFunction(()=>document.querySelector('#hbSave').textContent==='Save plan');
   let plan=vmwareCalls(f,'hvbuild/save').at(-1).body.plan;
   assert(plan.noVmware);assert.equal(plan.nodes.length,1);assert(!plan.cluster.enabled);assert(!plan.nodes[0].esxi);
+  // The save response enables Next before the state poll redraws the
+  // wizard. Finish the standalone plan's redraw before editing a cluster.
+  await p.waitForFunction(n=>document.querySelectorAll('#hbSteps li[data-hb-step]').length===n,hvBuildStepCount);
   await next.click();assert(!await p.locator('#hbLmTest').isVisible());assert(!await p.locator('#hbWorkloadHA').isVisible());
   await step(0).click();await p.locator('#hbModeCluster').click();await p.locator('#hbBlank').click();
   assert.equal(await p.locator('[data-hb-node]').count(),2);
