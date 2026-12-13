@@ -579,6 +579,8 @@ type replTrackedVolume struct {
 	track     replVolumeTrack
 	bitmap    []byte
 	locations []uint64      // where each MFT record's data lies (replMFTLocation)
+	hashes    []uint64      // each MFT record's hash (lighter rounds, rule 267)
+	raw       []byte        // the bitmap as the volume holds it, shadow storage included
 	tracked   []vmCopyRange // disk ranges tracking chose, for a check round
 	check     bool
 	disabled  string
@@ -689,11 +691,13 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 					reason, prevLocations = "no record yet of where each file lies", nil
 				}
 			}
-			var locations []uint64
+			var locations, hashes []uint64
 			var scan replMFTScan
+			var mftRuns []replRun
+			var recordSize int64
 			err = nil
 			if store != nil && volume.disabled == "" {
-				locations, scan, err = replScanLocations(ctx, device, prevLocations)
+				locations, scan, hashes, mftRuns, recordSize, err = replScanRecords(ctx, device, prevLocations)
 			}
 			if err != nil {
 				if ctx.Err() != nil {
@@ -704,7 +708,7 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				}
 				passable = false
 			} else {
-				volume.locations = locations
+				volume.locations, volume.hashes, volume.raw = locations, hashes, bitmap
 				// Shadow copy storage reads as free space: each round's
 				// reuses the last one's clusters unseen, and it means
 				// nothing on the copy.
@@ -735,6 +739,21 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 						reason = err.Error()
 					} else {
 						runs = append(runs, scan.Moved...)
+						if !resume && volume.hashes != nil {
+							// Lighter rounds (rule 267): only what changed in
+							// $MFT, $Bitmap and the journal; without the last
+							// round's record they are read whole, as before.
+							if prevHashes, prevRaw, loadErr := store.LoadRecords(key, len(volume.raw)); loadErr == nil {
+								if light, saved, lightErr := replLightenRuns(device+`\`, clusterSize, runs, mftRuns, recordSize, prevHashes, volume.hashes, prevRaw, volume.raw, previous.Mark); lightErr == nil {
+									runs = light
+									if saved > 0 {
+										log(fmt.Sprintf("%s: %s of NTFS system files not read again (unchanged).", volume.label, vmFormatBytes(saved)))
+									}
+								} else {
+									log(fmt.Sprintf("%s: reading the NTFS system files whole (%v).", volume.label, lightErr))
+								}
+							}
+						}
 						tracked = append(replVolumeToDisk(info.Start, clusterSize, runs), vmCopyRange{Start: info.Start + info.Length - replTrackTail, Length: replTrackTail})
 						volume.track.LastCheck = state.Volumes[key].LastCheck
 						if resume {
@@ -884,7 +903,12 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				if err := store.RemoveLocations(volume.key); err != nil {
 					return err
 				}
+				if err := store.RemoveRecords(volume.key); err != nil {
+					return err
+				}
 			} else if err := store.SaveLocations(volume.key, volume.locations); err != nil {
+				return err
+			} else if err := store.SaveRecords(volume.key, volume.hashes, volume.raw); err != nil {
 				return err
 			}
 			state.Volumes[volume.key] = track
