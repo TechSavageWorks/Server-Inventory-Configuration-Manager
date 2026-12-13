@@ -1,3 +1,7 @@
+## Settings each copy method uses | candidate
+
+Migration priority 5 is complete (AGENTS rule 269). The job editor's **Settings this copy method uses** card shows, for a Windows disk copy, a Windows copy with drives as files and a Linux disk copy, which settings apply and why the others do not. Checked by `node scripts/test_replication_details.cjs`. Still needs a real-host check: saving a new job on an agent older than the console.
+
 ## Lighter tracked rounds | ships in 3.5.85
 
 3.5.84 published 2026-12-12 23:44 UTC; this follows it. Continuous replication (#909) is folded into Replicate servers rounds rather than a separate job type (coordinator for James, 2026-12-12). First piece (AGENTS rule 267): tracked rounds read only the changed parts of `$MFT`, `$Bitmap` and `$UsnJrnl:$J` (`repl_trackdiff.go`, `repl_trackdiff_windows.go`). Linux unit tests `TestTrackDiff*`; native `TestReplicationChangeTrackingMissesNothing` checks a full re-read finds nothing the lighter round missed. Next pieces from draft PRs #911/#920: a copy that moves only between complete rounds on the receiver, resume of an interrupted round without re-reading, and a shorter round interval with live round progress in the job row.

@@ -100,3 +100,25 @@ drives.plan.watch=false;
 assert.equal(snap().waiting,'');
 assert.doesNotMatch(JSON.stringify(snap().rows),/quick NTFS/);
 console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths and conservative recovery time');
+
+// Priority 5 (rule 269): the job editor names which settings the copy method uses.
+{
+  const ctx={};vm.createContext(ctx);
+  vm.runInContext(section('  function rpMethodOptions(','  function rpRenderMethodOptions('),ctx);
+  const used=(o)=>Object.fromEntries(ctx.rpMethodOptions(o).rows.map(r=>[r.name,r.used]));
+  const win=ctx.rpMethodOptions({linux:false,filesAvailable:false,files:false});
+  assert.equal(win.method,'Windows disk copy');
+  assert.equal(win.rows.filter(r=>!r.used).length,1,'only drives as files is off without a files target');
+  const lin=used({linux:true,filesAvailable:true,files:true});
+  assert.equal(ctx.rpMethodOptions({linux:true,filesAvailable:true,files:true}).method,'Linux disk copy');
+  assert.equal(lin["Copy a drive's files instead of its disk"],false,'Linux never copies drives as files');
+  assert.equal(lin["Free space to keep on the server's volumes"],false,'Linux takes snapshot space from the volume group');
+  assert.equal(lin['Copy volumes as they are when no snapshot is available'],true);
+  const files=used({linux:false,filesAvailable:true,files:true});
+  assert.equal(files['Read every used block at cutover'],false);
+  assert.equal(files["Free space to keep on the server's volumes"],false);
+  assert.equal(files['Services to stop at cutover'],true);
+  for(const r of ctx.rpMethodOptions({linux:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
+  for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
+}
+console.log('method options checks passed');
