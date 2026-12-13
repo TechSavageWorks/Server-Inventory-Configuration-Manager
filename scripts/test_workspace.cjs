@@ -10573,6 +10573,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('#roleChipText').textContent(),/Source & target/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Live transfer meter separates saved data, work left, network speed and verification',async()=>{const f=await fixture(browser);try{
+  const p=f.page,MiB=1048576,now=new Date().toISOString();
+  const transfer={sampledAt:now,planned:800*MiB,confirmed:300*MiB,remaining:400*MiB,written:230*MiB,readRate:20*MiB,sendRate:7*MiB,rateKnown:true,checkpoint:2048*MiB,trackedResume:true};
+  const status={state:'syncing',phase:'copying',rounds:5,lastStart:now,lastEnd:new Date(Date.now()-120000).toISOString(),recoveryPoint:new Date(Date.now()-140000).toISOString(),lastRead:256*MiB,lastSent:92*MiB,disks:[{source:'0',target:'FILES-disk0.vhdx',diskSize:8*1024*MiB,size:8*1024*MiB,done:650,chunks:2048,resumedAt:1536*MiB,read:400*MiB,sent:133*MiB,transfer}]};
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'FILES',address:'files.example.test:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'FILES',rpoMinutes:15,receiver:{address:'target.example.test:44380'},disks:[{source:'0',target:'FILES-disk0.vhdx'}]},status}],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  assert.equal(await p.locator('#rpAgents [role="progressbar"]').first().getAttribute('aria-valuenow'),'50');
+  assert.match(await p.locator('#rpAgents .rp-progress-text').first().textContent(),/Resuming changes/);
+  await viaTask(f,'#rpFactsOpen');await p.waitForSelector('#ivDialog[open] #rpTransferMeters progress');
+  const box=p.locator('#rpTransferCard'),meter=p.locator('#rpTransferMeters'),details=meter.locator('details');
+  assert.equal(await meter.locator('progress').getAttribute('value'),'50');
+  assert.match(await meter.textContent(),/Resuming changes/);
+  await meter.locator('summary').focus();await p.keyboard.press('Enter');
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.match(await meter.textContent(),/Saved by receiver/);assert.match(await meter.textContent(),/Sent over network/);
+  assert.equal(await box.evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+  if(process.env.SIMM_TRANSFER_PREVIEW){await box.screenshot({path:process.env.SIMM_TRANSFER_PREVIEW});}
+  Object.assign(transfer,{sampledAt:new Date().toISOString(),remaining:0,verifyTotal:800*MiB,verifyBytes:200*MiB});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters progress')?.value===25,null,{timeout:16000});
+  assert.match(await meter.textContent(),/Verifying/);
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.equal(await meter.locator('.rp-meter-grid strong').last().textContent(),'—');
+  Object.assign(transfer,{sampledAt:new Date(Date.now()-90000).toISOString(),remaining:200*MiB,verifyTotal:0,verifyBytes:0});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters').textContent.includes('Last sample'),null,{timeout:16000});
+  assert.equal(await meter.locator('.rp-meter-grid strong').nth(1).textContent(),'—');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Admin console pairs a running Windows Target Service, configures a remote live-target move with cutover, and switches Failover/Boot here to the paired target',async()=>{const f=await fixture(browser);try{
   f.repl.local={hyperV:false,computer:'ADMIN01',running:false,folder:'',defaultFolder:'C:\\Received',port:44380,addresses:['192.0.2.10']};
   f.repl.agents=[{id:'ag1',name:'PHYS01',address:'phys01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];

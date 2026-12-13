@@ -62,13 +62,22 @@ type vmCopyState struct {
 }
 
 type vmCopyProgress struct {
-	Pass         int   `json:"pass"`
-	Chunks       int   `json:"chunks"`
-	Done         int   `json:"done"`
-	BytesRead    int64 `json:"bytesRead"`
-	BytesWritten int64 `json:"bytesWritten"`
-	Changed      int   `json:"changed"`
-	Zero         int   `json:"zero"`
+	// PlannedRead counts selected chunk bytes, including any missing hashes.
+	// SavedRead counts only selected bytes confirmed in disk order.
+	ExtraRead     int64 `json:"extraRead,omitempty"`
+	PlannedRead   int64 `json:"plannedRead,omitempty"`
+	SavedRead     int64 `json:"savedRead,omitempty"`
+	ResumeAt      int64 `json:"resumeAt,omitempty"`
+	ResumeSaved   bool  `json:"resumeSaved,omitempty"`
+	ResumeFailed  bool  `json:"resumeFailed,omitempty"`
+	TrackedResume bool  `json:"trackedResume,omitempty"`
+	Pass          int   `json:"pass"`
+	Chunks        int   `json:"chunks"`
+	Done          int   `json:"done"`
+	BytesRead     int64 `json:"bytesRead"`
+	BytesWritten  int64 `json:"bytesWritten"`
+	Changed       int   `json:"changed"`
+	Zero          int   `json:"zero"`
 	// BytesSent is what crossed the network after compression, when the
 	// sink sends over a network.
 	BytesSent int64 `json:"bytesSent,omitempty"`
@@ -129,7 +138,10 @@ type vmSentCounter interface {
 }
 
 type vmCopyOptions struct {
-	ChunkSize int64
+	// resume is used only by a replication source with a tracking base.
+	resume       *replPassWriter
+	keepFinished bool
+	ChunkSize    int64
 	// Verify reads the finished VHDX back and compares every chunk hash.
 	Verify   bool
 	Progress func(vmCopyProgress)
@@ -559,9 +571,17 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 	defer sink.Close()
 	result := &vmCopyResult{Resumed: resumed}
 
+	progress := vmCopyProgress{Pass: state.Passes + 1, Chunks: len(state.Hashes)}
+	if !options.resume.check(state, resumed) {
+		options.Ranges = nil
+		options.ZeroOutside = false
+		progress.ResumeFailed = true
+	} else if options.resume != nil && options.resume.pass.Offset > 0 {
+		progress.ResumeAt = options.resume.pass.Offset
+		progress.TrackedResume = options.resume.pass.Incremental
+	}
 	state.Passes++
 	state.Complete, state.Verified = false, false
-	progress := vmCopyProgress{Pass: state.Passes, Chunks: len(state.Hashes)}
 	selected := vmCopySelected(state, options.Ranges)
 	if options.ZeroOutside && options.Ranges != nil {
 		inRanges := vmCopyInRanges(state, options.Ranges)
@@ -576,6 +596,11 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			}
 		}
 		selected = vmCopySelected(state, options.Ranges)
+	}
+	for index, read := range selected {
+		if read {
+			progress.PlannedRead += vmChunkLength(state, index)
+		}
 	}
 	work := selected
 	if options.Work != nil {
@@ -609,6 +634,37 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			options.Progress(progress)
 		}
 	}
+	lastProgress := time.Now()
+	confirmed := 0
+	checkpoint := func() error {
+		if err := sink.Checkpoint(state); err != nil {
+			return err
+		}
+		lastSave = time.Now()
+		lastProgress = lastSave
+		progress.Saved = progress.Done
+		if floor, ok := sink.(vmResumeFloor); ok {
+			if lost := floor.ResumeFloor(); lost >= 0 && lost < progress.Saved {
+				progress.Saved = lost
+			}
+		}
+		if progress.Saved < confirmed {
+			confirmed = 0
+			progress.SavedRead = 0
+		}
+		for ; confirmed < progress.Saved; confirmed++ {
+			if selected[confirmed] {
+				progress.SavedRead += vmChunkLength(state, confirmed)
+			}
+		}
+		progress.SavedBytes = replPassOffset(progress.Saved, state.ChunkSize, state.Size)
+		if w := options.resume; w != nil {
+			progress.ResumeSaved = w.save(state, progress.SavedBytes)
+			progress.ResumeFailed = w.failed
+		}
+		report()
+		return nil
+	}
 	// Report the size of the pass before any chunk, so a progress bar
 	// starts at zero with its total known.
 	report()
@@ -624,26 +680,25 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, err
 		}
 		var item vmCopyChunk
 		select {
 		case item = <-chunks:
 		case <-ctx.Done():
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, ctx.Err()
 		}
 		if item.err != nil {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, item.err
 		}
 		if item.index != index {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, fmt.Errorf("internal error: chunk %d arrived for %d", item.index, index)
 		}
 		chunk, hash := item.data, item.hash
-		progress.BytesRead += int64(len(chunk))
 		if hash == vmCopyZeroHash {
 			progress.Zero++
 		}
@@ -652,7 +707,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			written, err := sink.Write(index, chunk, hash)
 			if err != nil {
 				item.release()
-				sink.Checkpoint(state)
+				_ = checkpoint()
 				return nil, err
 			}
 			progress.BytesWritten += written
@@ -662,6 +717,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			}
 			state.Hashes[index] = hash
 		}
+		progress.BytesRead += int64(len(chunk))
 		item.release()
 		progress.Done++
 		if work[index] {
@@ -674,24 +730,40 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		if every <= 0 {
 			every = 5 * time.Second
 		}
-		if time.Since(lastSave) > every {
-			if err := sink.Checkpoint(state); err != nil {
+		if time.Since(lastSave) >= every {
+			if err := checkpoint(); err != nil {
 				return nil, err
 			}
-			lastSave = time.Now()
-			progress.Saved = progress.Done
-			if floor, ok := sink.(vmResumeFloor); ok {
-				if lost := floor.ResumeFloor(); lost >= 0 && lost < progress.Saved {
-					progress.Saved = lost
-				}
-			}
-			progress.SavedBytes = replPassOffset(progress.Saved, state.ChunkSize, state.Size)
+		} else if time.Since(lastProgress) >= time.Second {
 			report()
+			lastProgress = time.Now()
+		}
+	}
+	// Reopening can reveal writes the receiver acknowledged but did not
+	// save. Repair just those chunks from this same snapshot. Never publish
+	// a new point with gaps, even on a round without read-back verification.
+	if remote, ok := sink.(*vmRemoteSink); ok && remote.held != nil {
+		for remote.held != nil {
+			session := remote.session
+			if err := vmRepairDropped(ctx, source, state, remote.held, sink, &progress, options); err != nil {
+				_ = checkpoint()
+				return nil, err
+			}
+			if session != remote.session {
+				continue
+			}
+			remote.lostSet = false
+			if err := checkpoint(); err != nil {
+				return nil, err
+			}
+			if session == remote.session {
+				remote.held = nil
+			}
 		}
 	}
 	for _, hash := range state.Hashes {
 		if hash == "" {
-			sink.Checkpoint(state)
+			_ = checkpoint()
 			return nil, errors.New("some chunks were never copied; run a full pass without changed-block ranges first")
 		}
 	}
@@ -734,6 +806,13 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		return nil, err
 	}
 	finished := time.Now().UTC()
+	progress.Saved, progress.SavedBytes, progress.SavedRead = progress.Chunks, state.Size, progress.PlannedRead
+	// On a multi-disk job a later disk can still fail. Retain the last
+	// confirmed position for this disk until the job commits all disks.
+	if w := options.resume; w != nil && (progress.ResumeSaved || options.keepFinished) {
+		progress.ResumeSaved = w.save(final, state.Size)
+		progress.ResumeFailed = w.failed
+	}
 	result.State, result.Progress = *final, progress
 	result.StartedAt, result.FinishedAt = passStarted, finished
 	if d := finished.Sub(passStarted).Seconds(); d > 0 {
@@ -749,6 +828,53 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		}
 	}
 	return result, nil
+}
+
+// Read the missing chunks only. A changed source is unsafe to mix into
+// an existing snapshot, so stop and let the next round compare it.
+func vmRepairDropped(ctx context.Context, source vmCopySource, expected, held *vmCopyState, sink vmCopySink, progress *vmCopyProgress, options vmCopyOptions) error {
+	if held == nil || expected == nil || len(held.Hashes) != len(expected.Hashes) || held.Source != expected.Source || held.Size != expected.Size || held.ChunkSize != expected.ChunkSize {
+		return errors.New("the reopened receiver does not match this disk")
+	}
+	var buf []byte
+	for index, want := range expected.Hashes {
+		if held.Hashes[index] == want {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if want == "" {
+			return errors.New("a source chunk is unconfirmed")
+		}
+		offset := int64(index) * expected.ChunkSize
+		length := vmChunkLength(expected, index)
+		if int64(cap(buf)) < length {
+			buf = make([]byte, length)
+		}
+		chunk := buf[:length]
+		if err := vmReadFull(ctx, source, chunk, offset, options.retryDelay); err != nil {
+			return fmt.Errorf("rechecking a missing chunk at %s: %w", vmFormatBytes(offset), err)
+		}
+		progress.ExtraRead += length
+		got := vmCopyZeroHash
+		if !vmIsZero(chunk) {
+			sum := sha256.Sum256(chunk)
+			got = hex.EncodeToString(sum[:])
+		}
+		if got != want {
+			return fmt.Errorf("the source changed at %s while reconnecting. Run another comparison", vmFormatBytes(offset))
+		}
+		written, err := sink.Write(index, chunk, got)
+		if err != nil {
+			return err
+		}
+		progress.BytesWritten += written
+		if options.Activity != nil {
+			options.Activity("restoring missing chunks")
+		}
+	}
+	return nil
 }
 
 // vmCopyReadAhead is how many chunks are read and hashed ahead of the one

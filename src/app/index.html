@@ -6465,6 +6465,26 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
+.rp-meters{display:grid;gap:9px;margin:10px 0;min-width:0}
+.rp-meter{min-width:0;overflow-wrap:anywhere;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:11px}
+.rp-meter-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.rp-meter-head b{margin-left:auto;font-variant-numeric:tabular-nums}
+.rp-meter-head span{font-size:max(11px,calc(12 * var(--fz)));border-radius:7px;background:var(--accent-soft);padding:3px 8px}
+.rp-meter.is-live .rp-meter-head span{color:var(--accent);font-weight:600}
+.rp-meter progress{display:block;width:100%;height:7px;margin:9px 0 11px;accent-color:var(--accent);border:0;border-radius:8px;overflow:hidden}
+.rp-meter progress::-webkit-progress-bar{background:var(--border)}
+.rp-meter progress::-webkit-progress-value{background:var(--muted);border-radius:8px}
+.rp-meter.is-live progress::-webkit-progress-value{background:var(--accent)}
+@media(prefers-reduced-motion:no-preference){.rp-meter.is-live progress::-webkit-progress-value{transition:width .32s ease-out}}
+.rp-meter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:10px 8px}
+.rp-meter-grid>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rp-meter-grid span,.rp-meter-note{font-size:max(11px,calc(12 * var(--fz)));color:var(--muted);line-height:1.45}
+.rp-meter-grid strong{font-size:max(14px,calc(15 * var(--fz)));font-weight:600;font-variant-numeric:tabular-nums}
+.rp-meter details{margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.rp-meter summary{cursor:pointer;color:var(--accent);font-weight:600;width:fit-content}
+.rp-meter summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rp-meter .vm-kv{margin-top:10px}
+.rp-meter-note{margin:8px 0 0}
 .lm-bmc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end}
 [data-theme="dark"] .rpco-badge{background:#293749;color:#dbe6f5}
 [data-theme="dark"] .rpco-badge.ok{background:#153e36;color:#94efd1}
@@ -8982,6 +9002,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               </div>
               <div class="iv-card hidden" id="rpTransferCard">
                 <div class="iv-card-title">Ongoing replication</div>
+                <div class="rp-meters hidden" id="rpTransferMeters"></div>
                 <dl class="vm-kv" id="rpTransferRows"></dl>
               </div>
               <div class="iv-card" id="rpJobRoleCard">
@@ -24200,7 +24221,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     // the speed and the time left follow the data, not the disk's size.
     var byData=running&&wt>0;
     var pct=byData?Math.min(100,Math.floor(wd*100/wt)):(chunks?Math.floor(done*100/chunks):(running?0:(st.rounds?100:0)));
-    var meter=function(){return byData?rpMeasure(j.spec.id,wd,wd,wt):rpMeasure(j.spec.id,read,done,chunks);};
+    var owner=running?rpAgentOfJob(j):null,nowDisk=running&&disks.find(function(d){return d.transfer&&!d.error&&!d.transfer.complete;}),measure=nowDisk&&rpDiskMeter(nowDisk,st,owner&&owner.live&&owner.live.reachable===false);
+    if(measure&&measure.pct!==null){pct=measure.pct;}
+    var meter=function(){if(measure){return {speed:measure.rate||'measuring speed',left:measure.eta};}return byData?rpMeasure(j.spec.id,wd,wd,wt):rpMeasure(j.spec.id,read,done,chunks);};
     var bar=el('div','rp-bar '+tone);bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-label',((j.spec&&j.spec.name)||'Job')+' progress');
     var fill=el('span','rp-bar-fill');fill.style.width=pct+'%';bar.appendChild(fill);td.appendChild(bar);
     var line;
@@ -24210,12 +24233,19 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     else if(st.state==='paused'||st.state==='held'){line='Paused'+(st.rounds?' after '+vmPlural(st.rounds,'round'):'')+'.';}
     else if(st.rounds){line='Last round sent '+(st.lastSent!=null?formatBytesShort(st.lastSent)+' of changes':'its changes')+(st.lastDurationSeconds?' in '+rpAge(st.lastDurationSeconds):'')+'. The copy matches the source as of the recovery point.';}
     else{line='Waiting for the first round.';}
+    if(measure){line=[measure.name,measure.phase,measure.pct===null?'':pct+'%',measure.left+' '+measure.leftLabel.toLowerCase(),measure.rate?measure.rate+' read':'',measure.wire?measure.wire+' sent':'',measure.eta?measure.eta+' left':''].filter(Boolean).join(' · ');}
     if(short){
       // One line in the list (rule 137): a thin bar, a few words and the
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
       var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held for a test':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
       var keep=[];if(running){keep.push(pct+'%');var mm=meter(),fl=rpRecvFlow(rpAgentOfJob(j));if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}else if(fl&&fl.bps>=1024){keep.push(formatBytesShort(fl.bps)+'/s at the receiver');}if(mm.left){keep.push(mm.left+' left');}}
+      if(measure){
+        word=measure.name+' · '+measure.phase;keep=[];
+        if(measure.pct!==null){keep.push(measure.pct+'%');}
+        if(measure.rate){keep.push(measure.rate);}
+        if(measure.eta){keep.push(measure.eta+' left');}
+      }
       var stl=rpStallText(j);if(stl){word+=st.phase==='finishing'?', verifying':(/^No progress/.test(stl)?', not moving':'');line+=' '+stl;}
       var tx=el('span','rp-progress-text',word);cell.appendChild(tx);cell.appendChild(dpPct(keep));td.appendChild(cell);td.title=line;return td;
     }
@@ -24244,9 +24274,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function rpTile(label,value,tone,title){var t=el('div','rp-tile'+(tone?' '+tone:''));t.appendChild(el('div','rp-tile-value',value));t.appendChild(el('div','rp-tile-label',label));if(title){t.title=title;}return t;}
   // A journal check observes paths. It cannot certify that every byte is
   // current. Only completed copies contribute a recovery time.
-  function rpTransferSnapshot(j,ds){
+  function rpTransferSnapshot(j,ds,offline){
     var st=j.status||{},plan=ds&&ds.plan,pairs=ds&&ds.pairs||[],disk=!rpIsFilesOnly(j);
-    var out={at:'',age:null,waiting:'',rows:[],pending:0,unknown:false,bytes:0,bytesUnknown:false},times=[];
+    var out={meters:rpTransferMeters(j,ds,offline),at:'',age:null,waiting:'',rows:[],pending:0,unknown:false,bytes:0,bytesUnknown:false},times=[];
     var watch=!!(plan&&plan.agent&&plan.job&&(plan.watch||!plan.watchOff)),deferred=false,copying=false;
     if(disk){
       times.push(st.recoveryPoint);
@@ -24274,10 +24304,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         }else if(watch&&!p.finalOk){
           var state=w&&w.mode||'waiting';
           var label={waiting:'Waiting for check',idle:'Checked',pending:'Changes found',copying:'Copying changes',deferred:'Next scheduled copy',unavailable:'Quick checks unavailable'}[state];
-          var observed=w&&typeof w.pending==='number'&&w.pending>=0&&state!=='waiting'&&state!=='unavailable'&&(checked||w.pending>0);
+          var observed=!offline&&w&&typeof w.pending==='number'&&w.pending>=0&&state!=='waiting'&&state!=='unavailable'&&rpMeterFresh(checked,120000);
           if(observed){out.pending+=w.pending;if(w.pending>0){if(w.bytesKnown){out.bytes+=w.pendingBytes||0;}else{out.bytesUnknown=true;}}}else{out.unknown=true;}
           if(state==='deferred'){deferred=true;}
-          if(state==='copying'){copying=true;}
+          if(observed&&state==='copying'){copying=true;}
           info.push((label||'Unknown')+(checked?' at '+rpWhen(checked):''));
           if(observed){info.push(vmPlural(w.pending,'path')+' pending'+(w.pending&&w.bytesKnown?', about '+formatBytesShort(w.pendingBytes||0)+' to copy':'')+(w.pending&&rpTime(w.since)?' since '+rpWhen(w.since):''));}
           if(w&&rpTime(w.sentAt)){info.push('Last quick copy sent '+formatBytesShort(w.sentBytes||0)+' across '+vmPlural(w.files||0,'file')+' at '+rpWhen(w.sentAt));}
@@ -24292,12 +24322,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       out.age=Math.max(0,Math.round((Date.now()-Date.parse(out.at))/1000));
     }
     if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
-    if(watch&&pairs.length){
+    if(!offline&&watch&&pairs.length){
       // Live only while every NTFS drive reported "caught up" in the last
       // two minutes; the recovery age above stays the last complete copy.
       var caught=pairs.filter(function(p){return !p.finalOk&&/^NTFS$/i.test(p.fileSystem||'');}).map(function(p){
         var w=p.watchStatus,t=w&&rpTime(w.checkedAt);
-        return w&&w.mode==='idle'&&w.pending===0&&!w.observed&&t&&Date.now()-Date.parse(t)<120000?t:'';
+        return w&&w.mode==='idle'&&w.pending===0&&!w.observed&&t&&rpMeterFresh(t,120000)?t:'';
       });
       if(caught.length&&caught.every(function(t){return t;})){
         out.live=caught.reduce(function(a,b){return Date.parse(a)<Date.parse(b)?a:b;});
@@ -24313,7 +24343,80 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     }
     return out;
   }
+  // Only show rates and estimates from a recent measurement. A checkpoint
+  // is receiver progress in this pass, never a new recovery point.
+  function rpMeterFresh(at,limit){
+    var ago=Date.now()-Date.parse(at);
+    return isFinite(ago)&&ago>=-30000&&ago<=limit;
+  }
+  function rpDiskMeter(d,st,offline){
+    var t=d&&d.transfer;
+    if(!t||!(t.planned>=0)||!(t.remaining>=0)||!(t.confirmed>=0)||t.confirmed>t.planned||t.remaining>t.planned){return null;}
+    var finished=!!t.complete,active=!offline&&!d.error&&!finished&&(st.state==='syncing'||st.state==='cutting-over');
+    if(finished||!active&&!d.error&&!t.checkpoint&&!t.resumeFailed){return null;}
+    var fresh=active&&rpMeterFresh(t.sampledAt,30000),verify=t.verifyTotal>0;
+    var measured=fresh&&!verify&&!!t.rateKnown&&t.readRate>=0&&t.sendRate>=0;
+    var left=verify?Math.max(0,t.verifyTotal-(t.verifyBytes||0)):t.remaining;
+    var total=verify?t.verifyTotal:t.planned;
+    var pct=total?Math.max(0,Math.min(100,Math.floor((total-left)*100/total))):null;
+    var phase=offline?'Offline':d.error?'Interrupted':!active?'Paused':!fresh?'Last sample':verify?'Verifying':!left?'Finishing':t.trackedResume?'Resuming changes':d.resumedAt?'Resuming':'Copying';
+    var rate=measured?formatBytesShort(t.readRate)+'/s':'',wire=measured?formatBytesShort(t.sendRate)+'/s':'';
+    var eta=measured&&t.readRate>0&&left>0?rpAge(Math.ceil(left/t.readRate)):'';
+    var facts=[[verify?'Read back':'Checked',formatBytesShort(total-left)+' of '+formatBytesShort(total)],['Saved by receiver',formatBytesShort(t.confirmed)+' of '+formatBytesShort(t.planned)+' in this pass'],['Sent over network',formatBytesShort(d.sent||0)]];
+    if(t.extraRead>0){facts.push(['Rechecked after reconnect',formatBytesShort(t.extraRead)]);}
+    if(d.resumedAt>0){facts.push(['Resumed at',formatBytesShort(d.resumedAt)+' on disk · newer changes are rechecked']);}
+    if(t.checkpoint>0){facts.push(['Saved position',formatBytesShort(t.checkpoint)+' on disk']);}
+    if(t.resumeFailed){facts.push(['Checkpoint','Unavailable. The next round will compare the copy again.']);}
+    if(rpTime(t.sampledAt)){facts.push(['Sample',rpWhen(t.sampledAt)]);}
+    return {name:'Disk '+d.source,phase:phase,pct:pct,left:formatBytesShort(left),leftLabel:verify?'To verify':'To check',rate:rate,wire:wire,eta:eta,live:fresh,facts:facts};
+  }
+  function rpTransferMeters(j,ds,offline){
+    var st=j.status||{},meters=[];
+    if(!rpIsFilesOnly(j)){
+      vmArr(st.disks).forEach(function(d){var m=rpDiskMeter(d,st,offline);if(m){meters.push(m);}});
+    }
+    vmArr(ds&&ds.pairs).forEach(function(p){
+      var sn=p.snapNow;
+      if(p.state!=='running'||!sn||!rpTime(sn.sampledAt)||!sn.fileSize||sn.fileDone>sn.fileSize||sn.fileDone<0||!(sn.payload>=0)){return;}
+      var seconds=(Date.parse(sn.sampledAt)-Date.parse(sn.startedAt))/1000;
+      var fresh=!offline&&rpMeterFresh(sn.sampledAt,30000),hasSpeed=fresh&&seconds>=1&&sn.sent>0;
+      var left=sn.fileSize-sn.fileDone;
+      var facts=[['Current file',sn.name||'Checking'],['File progress',formatBytesShort(sn.fileDone)+' of '+formatBytesShort(sn.fileSize)],
+        ['Batch checked',formatBytesShort(sn.sent||0)],['Batch sent',formatBytesShort(sn.payload)],['Sample',rpWhen(sn.sampledAt)]];
+      if(sn.resumedAt>0){facts.push(['Resumed at',formatBytesShort(sn.resumedAt)]);}
+      meters.push({name:p.letter+': · File '+sn.file+' of '+sn.files,phase:offline?'Offline':!fresh?'Last sample':sn.resumedAt?'Resuming':sn.journal?'Changed file':'Shadow copy',
+        pct:Math.floor(100*sn.fileDone/sn.fileSize),left:formatBytesShort(left),leftLabel:'Left in file',rate:hasSpeed?formatBytesShort(Math.round(sn.sent/seconds))+'/s':'',
+        wire:hasSpeed?formatBytesShort(Math.round(sn.payload/seconds))+'/s':'',eta:hasSpeed&&left>0?rpAge(Math.ceil(left*seconds/sn.sent)):'',live:fresh,facts:facts});
+    });
+    return meters;
+  }
+  function rpRenderMeters(rows){
+    var box=byId('rpTransferMeters');
+    var key=JSON.stringify(rows);
+    if(box.dataset.key===key){return;}
+    box.dataset.key=key;
+    var open={},focus='';
+    Array.prototype.forEach.call(box.querySelectorAll('details'),function(d){if(d.open){open[d.dataset.name]=true;}if(d.contains(document.activeElement)){focus=d.dataset.name;}});
+    box.textContent='';box.classList.toggle('hidden',!rows.length);
+    rows.forEach(function(m){
+      var line=el('section','rp-meter'+(m.live?' is-live':'')),header=el('div','rp-meter-head');
+      header.appendChild(el('strong','',m.name));header.appendChild(el('span','',m.phase));header.appendChild(el('b','',m.pct===null?'':m.pct+'%'));line.appendChild(header);
+      if(m.pct!==null){var bar=el('progress','');bar.max=100;bar.value=m.pct;bar.setAttribute('aria-label',m.name+' · '+m.phase);line.appendChild(bar);}
+      var grid=el('div','rp-meter-grid');
+      [[m.leftLabel,m.left],['Read speed',m.rate],['Network',m.wire],['Time left',m.eta]].forEach(function(f){
+        var cell=el('div','');cell.appendChild(el('span','',f[0]));cell.appendChild(el('strong','',f[1]||'—'));grid.appendChild(cell);
+      });
+      line.appendChild(grid);
+      var details=el('details',''),summary=el('summary','','Transfer details'),dl=el('dl','vm-kv');details.dataset.name=m.name;
+      m.facts.forEach(function(f){dl.appendChild(el('dt','',f[0]));dl.appendChild(el('dd','selectable',f[1]));});
+      details.appendChild(summary);details.appendChild(dl);details.open=!!open[m.name];
+      details.appendChild(el('p','rp-meter-note','Time left covers this pass or file at the measured read speed. A dash means no current measurement. The next round checks the copy before using a saved position.'));
+      line.appendChild(details);box.appendChild(line);
+      if(focus===m.name){summary.focus({preventScroll:true});}
+    });
+  }
   function rpRenderTransfers(summary){
+    rpRenderMeters(summary.meters||[]);
     var card=byId('rpTransferCard'),dl=byId('rpTransferRows');
     card.classList.toggle('hidden',!summary.rows.length);
     var key=JSON.stringify(summary.rows);
@@ -24348,9 +24451,11 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var syncing=st.state==='syncing'||st.state==='cutting-over';
     vmArr(st.disks).forEach(function(d){
       var tr=el('tr'),key=specId+'|'+d.source,speed='',left='';tr.setAttribute('data-rp-disk',d.source||'');
-      if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
+      var measured=rpDiskMeter(d,st,false);
+      if(measured){speed=measured.rate;left=measured.eta;}
+      else if(syncing&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
       tr.appendChild(el('td','',d.source));tr.appendChild(el('td','',d.target));tr.appendChild(el('td','',d.size?formatBytesShort(d.size):''));
-      var prog=el('td');if(d.chunks){var p=Math.floor((d.done||0)*100/d.chunks),bar=document.createElement('progress');bar.max=100;bar.value=p;prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',p+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked'+(d.size?' of '+formatBytesShort(d.size):'')+', '+formatBytesShort(d.sent||0)+' sent'+(d.changed?', '+formatCount(d.changed)+' changed chunk'+(d.changed===1?'':'s')+' (up to '+formatBytesShort(d.changed*4194304)+')':'')+(d.passes?', pass '+formatCount(d.passes):'')));}else{prog.textContent=d.error?'':'Not started';}
+      var prog=el('td');if(d.chunks){var p=measured&&measured.pct!==null?measured.pct:Math.floor((d.done||0)*100/d.chunks),bar=document.createElement('progress');bar.max=100;bar.value=p;prog.appendChild(bar);prog.appendChild(el('span','xfer-pct',p+'%'));prog.appendChild(el('div','vm-note',formatBytesShort(d.read||0)+' checked'+(d.size?' of '+formatBytesShort(d.size):'')+', '+formatBytesShort(d.sent||0)+' sent'+(d.changed?', '+formatCount(d.changed)+' changed chunk'+(d.changed===1?'':'s')+' (up to '+formatBytesShort(d.changed*4194304)+')':'')+(d.passes?', pass '+formatCount(d.passes):'')));}else{prog.textContent=d.error?'':'Not started';}
       if(d.error){prog.appendChild(el('div','vm-note xfer-error',d.error));}
       tr.appendChild(prog);tr.appendChild(el('td','',speed));tr.appendChild(el('td','',left));tr.appendChild(el('td','',d.verified?'Yes':'No'));body.appendChild(tr);
     });
@@ -24664,6 +24769,15 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       amountText=d.size?(formatBytesShort(d.size)+' disk'):'Not started';
       etaText=d.size?'Waiting for first round':'';
     }
+    var meter=rpDiskMeter(d,st,false);
+    if(meter&&!d.error){
+      if(meter.pct!==null){dp=meter.pct;}
+      diskActive=syncing;badgeText=meter.phase;badgeTone=meter.live?'active':'muted';
+      amountText=meter.left+' '+meter.leftLabel.toLowerCase();
+      rateText=meter.rate;rateMuted=!meter.rate;etaText=meter.eta?meter.eta+' left':'';
+      ctxText=meter.wire?meter.wire+' sent':d.resumedAt?'Resumed at '+formatBytesShort(d.resumedAt):'';
+      ctxTitle=meter.facts.map(function(f){return f.join(' ');}).join(' · ');
+    }
     var metricText=[amountText,rateText,etaText,ctxText].filter(Boolean).join(' \u00b7 ');
     var fwd=d.forward?(' \u00b7 Next receiver: '+rpForwardText(d.forward)):'';
     var where='Goes to '+(d.target||'the receiver')+fwd;
@@ -24680,6 +24794,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(d.sent>0){df.push(['Sent after compression',formatBytesShort(d.sent)]);}
       if(etaText){df.push(['Estimated time left',etaText]);}
       if(byData&&cover>=0){df.push(['Resumed from',formatBytesShort(d.resumedAt)+' of '+formatBytesShort(d.diskSize)+' ('+formatBytesShort(d.workDone||0)+' of '+formatBytesShort(d.workTotal)+' left)']);}
+      if(meter){df=df.slice(0,1).concat(meter.facts);if(meter.rate){df.push(['Read speed',meter.rate],['Network',meter.wire]);}if(meter.eta){df.push(['Time left',meter.eta]);}}
       liveInfo={title:'Current transfer',facts:df,curFile:''};
     }
     return {
@@ -25421,6 +25536,11 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       });
     }
     var transfer=byId('rpTransferRows');
+    Array.prototype.forEach.call(byId('rpTransferMeters').querySelectorAll('.rp-meter'),function(m){
+      text.push(m.querySelector('strong').textContent+' '+m.querySelector('.rp-meter-head span').textContent);
+      Array.prototype.forEach.call(m.querySelectorAll('.rp-meter-grid>div'),function(c){text.push(c.firstChild.textContent+' '+c.lastChild.textContent);});
+      Array.prototype.forEach.call(m.querySelectorAll('dt'),function(dt){text.push(dt.textContent+' '+dt.nextElementSibling.textContent);});
+    });
     if(transfer){Array.prototype.forEach.call(transfer.querySelectorAll('dt'),function(dt){text.push(dt.textContent+' '+dt.nextElementSibling.textContent);});}
     var adv=byId('rpDetailsAdvice');
     if(adv&&!adv.classList.contains('hidden')&&trimText(adv.textContent)){text.push(trimText(adv.textContent));}
@@ -25459,7 +25579,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var errBox=byId('rpDetailsError'),errNow=fs?(fs.firstError||''):(st.lastError&&!rpErrorEarlier(j)?st.lastError:'');
     errBox.textContent=errNow;errBox.classList.toggle('hidden',!errNow||items.length>0);
     var tiles=byId('rpHeroTiles');tiles.textContent='';
-    var seeded=rpSeeded(j),transfers=rpTransferSnapshot(j,ds);
+    var seeded=rpSeeded(j),transfers=rpTransferSnapshot(j,ds,!!((a.live&&a.live.reachable===false)||(jobTgt&&jobTgt.live&&jobTgt.live.reachable===false)));
     rpRenderTransfers(transfers);
     var rpSec=transfers.age,rpAt=transfers.at,hasRP=!!rpAt;
     var late=hasRP&&rpSec>(Number(spec.rpoMinutes)||15)*60;
