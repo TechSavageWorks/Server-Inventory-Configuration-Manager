@@ -1,3 +1,7 @@
+## Real-time copies, part 1: automatic quick journal copies | ships in 3.5.87
+
+AGENTS rule 270. Drives copied as files follow the source's NTFS journal and copy each saved file within seconds by default (`vsWatchOn`, `vsPlan.WatchOff` for an explicit Off). The drive row shows Live, the transfer card shows the time every change was copied up to. Checked by `node scripts/test_replication_details.cjs` and `TestVSWatchOptInAndPriority`. Next parts: real-time readiness check, Storage Replica for data drives, SQL/Exchange offers, manual dynamic-disk mirror. Not field-validated beyond the 3.5.71 opt-in.
+
 ## Last rehearsal gaps | ships in 3.5.86
 
 Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).

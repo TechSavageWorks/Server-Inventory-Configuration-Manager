@@ -21,11 +21,22 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 	yes, no := true, false
 	plan.Watch = false
 	p := plan.Pairs[0]
-	if vsWatchCandidate(plan, p, now) {
-		t.Fatal("enabled without opt in")
+	if !vsWatchCandidate(plan, p, now) {
+		t.Fatal("not automatic for a bound job with a schedule")
 	}
-	if msg := vsSetWatch(plan, "bind", "a", "j", &yes); msg != "" || !vsWatchCandidate(plan, p, now) {
+	if msg := vsSetWatch(plan, "watch", "a", "j", &no); msg != "" || vsWatchCandidate(plan, p, now) || !plan.WatchOff {
+		t.Fatal("explicit off ignored", msg)
+	}
+	if fresh := vsMergeReadPlan(plan, plan.Source, "", plan.Agent, plan.Job, []vsPair{p}, now); vsWatchOn(fresh) || vsWatchOn(vsFinalizeReadPlan(plan, fresh, nil)) {
+		t.Fatal("explicit off lost on refresh")
+	}
+	if msg := vsSetWatch(plan, "bind", "a", "j", &yes); msg != "" || !vsWatchCandidate(plan, p, now) || plan.WatchOff {
 		t.Fatal(msg)
+	}
+	for _, off := range []*vsPlan{{Every: 15, Agent: "a"}, {Every: 15, Job: "j"}, {Agent: "a", Job: "j"}, nil} {
+		if vsWatchOn(off) {
+			t.Fatal("automatic without a bound job and schedule", off)
+		}
 	}
 	if vsWatchCandidate(plan, p, now.Add(15*time.Minute)) {
 		t.Fatal("watch displaced the normal pass")
@@ -47,11 +58,12 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 		t.Fatal("lost option on refresh")
 	}
 	plan.Pairs[0].WatchStatus = &vsWatchStatus{Pending: 9}
-	if msg := vsSetWatch(plan, "bind", "a", "k", nil); msg != "" || plan.Watch || plan.Pairs[0].WatchStatus != nil {
+	plan.WatchOff = true
+	if msg := vsSetWatch(plan, "bind", "a", "k", nil); msg != "" || plan.Watch || plan.WatchOff || plan.Pairs[0].WatchStatus != nil {
 		t.Fatal("watch followed another job")
 	}
 	plan.Every = 0
-	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg == "" || plan.Watch {
+	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg == "" || plan.Watch || vsWatchOn(plan) {
 		t.Fatal("watch without reconciliation")
 	}
 }

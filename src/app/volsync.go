@@ -150,6 +150,9 @@ type vsPlan struct {
 	JobUnavailable bool          `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
 	Network        []liveNICPair `json:"network,omitempty"`
 	Watch          bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
+	// WatchOff is the person's explicit Off. Without it a bound job with a
+	// schedule follows the journal automatically (vsWatchOn, rule 270).
+	WatchOff bool `json:"watchOff,omitempty"`
 	Source         string        `json:"source"`
 	// Agent and Job tie the plan to the replication job of the same server:
 	// its Cut over makes the last copy of these drives too (livecut).
@@ -1749,6 +1752,7 @@ func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair,
 			plan.Paused, plan.JobUnavailable = old.Paused, old.JobUnavailable
 		}
 		plan.Watch = old.Watch && plan.Job == old.Job && plan.Agent == old.Agent
+		plan.WatchOff = old.WatchOff && plan.Job == old.Job && plan.Agent == old.Agent
 	}
 	return plan
 }
@@ -1794,6 +1798,7 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 		next.Paused, next.JobUnavailable = live.Paused, live.JobUnavailable
 	}
 	next.Watch = live.Watch && next.Job == live.Job && next.Agent == live.Agent
+	next.WatchOff = live.WatchOff && next.Job == live.Job && next.Agent == live.Agent
 	return next
 }
 

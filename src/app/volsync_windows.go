@@ -1272,7 +1272,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				}
 			}
 		}
-		watch := plan != nil && plan.Watch && plan.Every > 0
+		watch := vsWatchOn(plan)
 		a.volsync.mu.Unlock()
 		for _, line := range upgrades {
 			a.vmwareLog("%s", line)
@@ -1533,7 +1533,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusInternalServerError, &userMsg{Say: "Could not save the drive settings.", Details: err.Error()})
 			return
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": plan.Watch, "plan": plan})
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": vsWatchOn(plan), "plan": plan})
 	case "system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
 		// or "" to let the application choose again (rule 215).
