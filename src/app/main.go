@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.90"
-	collectorVersion   = "3.5.90"
+	appVersion         = "3.5.91"
+	collectorVersion   = "3.5.91"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -256,6 +256,9 @@ type internalState struct {
 }
 
 type application struct {
+	growGate             growGate    // operations on this Windows target
+	growUI               growConsole // previews and activity on this console
+	openDriveWizard      bool
 	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
@@ -1580,6 +1583,11 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	}
 	html := string(data)
 	html = strings.ReplaceAll(html, "__TOKEN__", a.token)
+	if a.openDriveWizard {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "yes")
+	} else {
+		html = strings.ReplaceAll(html, "__OPEN_DRIVE__", "no")
+	}
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -2788,6 +2796,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
 	mux.HandleFunc("/api/repl/targets", a.handleReplTargets)
+	mux.HandleFunc("/api/drive-expansion", a.handleGrowth)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
 	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)
@@ -2911,6 +2920,8 @@ func main() {
 		return
 	}
 
+	exe, _ := os.Executable()
+	app.openDriveWizard = growStartup(exe, os.Args[1:])
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		messageBox("The local web interface could not start.\r\n\r\n"+err.Error(), displayName, mbOK|mbIconError)

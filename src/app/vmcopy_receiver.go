@@ -141,10 +141,11 @@ type vmReceiver struct {
 	listener   net.Listener
 	log        func(string)
 
-	mu       sync.Mutex
-	sessions map[string]*vmReceiverSession
-	restart  func() error
-	names    map[string]string
+	mu        sync.Mutex
+	sessions  map[string]*vmReceiverSession
+	expanding bool // drive layout reserved by the paired Windows target
+	restart   func() error
+	names     map[string]string
 	// holds are disk names a VM was started from (a test failover or the
 	// production VM); they are refused until released.
 	holds map[string]string
@@ -899,6 +900,11 @@ func (r *vmReceiver) open(w http.ResponseWriter, request *http.Request) {
 	trustOwn := false
 retry:
 	r.mu.Lock()
+	if r.expanding {
+		r.mu.Unlock()
+		vmReceiverError(w, http.StatusLocked, "The target is expanding a drive. Retry once the disk is verified.")
+		return
+	}
 	if reason, held := r.holds[key]; held {
 		r.mu.Unlock()
 		vmReceiverError(w, http.StatusLocked, body.Name+" is held: "+reason+". Copies resume when that ends.")

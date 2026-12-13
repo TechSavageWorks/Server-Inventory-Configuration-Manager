@@ -27,6 +27,7 @@ import (
 // vsState is the data drives' plan and the pass that runs. The password of a
 // different account stays here in memory only.
 type vsState struct {
+	expanding bool // Drive expansion reserves an idle interval, without changing Pause.
 	review    *vsReview
 	mu        sync.Mutex
 	plan      *vsPlan
@@ -526,7 +527,7 @@ func (a *application) vsRunCheckedPasses(letters []string, final bool, trigger s
 	}
 	a.volsync.mu.Lock()
 	plan := a.vsLoadLocked()
-	if plan == nil || a.volsync.verifying || (check == nil && !final) || (check != nil && !check.allowedLocked(&a.volsync)) {
+	if plan == nil || a.volsync.expanding || a.volsync.verifying || (check == nil && !final) || (check != nil && !check.allowedLocked(&a.volsync)) {
 		a.volsync.mu.Unlock()
 		return
 	}
@@ -1390,7 +1391,12 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	}
 	a.volsync.mu.Lock()
 	verifying := a.volsync.verifying
+	expanding := a.volsync.expanding
 	a.volsync.mu.Unlock()
+	if expanding {
+		fail(http.StatusConflict, &userMsg{Say: "The target is expanding a drive.", Do: "Wait for the drive check to finish."})
+		return
+	}
 	if verifying {
 		fail(http.StatusConflict, &userMsg{Say: "The last copy is checking permissions.", Do: "Wait for the check to finish."})
 		return
