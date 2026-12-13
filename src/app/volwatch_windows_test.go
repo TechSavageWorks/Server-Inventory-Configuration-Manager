@@ -130,7 +130,7 @@ func TestVSWatchDeferredMixedWindow(t *testing.T) {
 	plan := vsTestWatchPlan(now)
 	p := &plan.Pairs[0]
 	st := vsWatchStatus{CheckedAt: now}
-	reply := vsJournalReply{Cursor: p.Journal, Incremental: true, Changes: []vsChange{{"folder\\old", 512, false}, {"file", 1, false}, {"pagefile.sys", 1, false}}}
+	reply := vsJournalReply{Cursor: p.Journal, Incremental: true, Changes: []vsChange{{"folder\\old", 512, true}, {"file", 1, false}, {"pagefile.sys", 1, false}}} // a folder delete waits; a file delete is quick (rule 273)
 	reply.Cursor.Next = 200
 	s := vsWatchSelect(*p, reply, &st)
 	if len(s.files) != 1 || s.files[0].Path != "file" || st.Pending != 2 || len(s.folders) != 0 {
