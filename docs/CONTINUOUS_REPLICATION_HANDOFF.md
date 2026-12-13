@@ -44,7 +44,41 @@ A separate run captured 48 writes and 12 flushes in 0.733 seconds. Committing in
 
 The normal Go build (SHA-256 6235e1872b1bff560635c1b4aac5f3c4486f3e0e0804ddc621d851c95108c09b) passed another 130 concurrency runs under the same verifier settings. All 2,080 disjoint pairs replayed correctly and all 2,080 ambiguous overlaps reported loss. After rechecking the selected guest, scratch, process and outstanding command, the operator interrupted power to the disposable source alone at epoch 7784. Windows reported a new boot and the driver attached to the same one of six volumes. The independent executable and receipt file survived intact. The flushed block matched. The new instance started disarmed at epoch zero and refused the previous receipt even when presented with the current epoch and sequence. All four sealed trial files were byte-identical by SHA-256 after the power cut. One-boot verification ended as expected.
 
-Next, compare grouped admission under the same writer and check the sealed input in the independent guest. Test live receipt loss when both guests fit. Finish RAW trials before formatting only the verified scratch partition for the NTFS writer.
+### Grouped capture and private replay
+
+After [f7a9151](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f7a915135bc0e75cffd40bd0019cc2f2c0807353), the driver gained bounded look-ahead for the current owner. The [group read procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#bounded-group-reads) keeps kernel and journal capacity independent. The owner can inspect at most 64 contiguous, ready records. The journal commits the group before any member can be acknowledged by the test reader. Driver receipts and receiver proofs still advance per record. Reader exit between two peeks and durable admission invalidates the window.
+
+The unsigned driver SHA-256 was c0c8e1b919bdd1e8c64a46f9a0b302fbe8b232273a13d42ab355d33ab8bab790. The capture and independent decoder executable was f6821b106d2a404cb2182bf8434a45bd5781509f08b1ad9de4488cd0d4e9e177. The double-tagged paired executable was b1be3c8519d5f263780bcb5565249edf8caf94387a55fb4aa262873974952f30. Both guests ran Server 2025 build 26100. Only the source scratch node had a filter. The receiver kept Secure Boot on and its new 256 MiB disk RAW. None of four destination volume stacks contained the driver.
+
+The first input journal survived the supervised power cut. The second used a single 60-record group. The destination verified four copied artifacts per trial. Its separate decoder rejected edits to the seed, seal, independent head, journal page and payload in each trial. It replayed both traces into file-only targets and reopened each paused at 60. Full readback of each 16 KiB data window matched the source SHA-256 e2093632deea766fe11c4f538ef0b3e77ae8d13f5768851fb13834d66080771e.
+
+Pinned TLS over the private switch delivered both traces from the source journals. Each started paused and resumed on the destination first. The sender discarded the first valid proof, reopened its journal at zero confirmed and repeated the same record. Each receiver returned the identical proof without applying the change twice. Both sides reopened paused at generation 3 with 60 records confirmed from 61 attempts. The listener and guest firewall rule were gone after each run.
+
+| Input | Ordered chain | Offline replay | Source process | Destination process |
+| --- | --- | ---: | ---: | ---: |
+| Individual | ba07b27a4a1e76ba21934dc46bdb395c5dd3fc430195efeb0726f4b467d4de57 | 9.87 s | 12.872 s | 13.923 s |
+| Grouped | 1776a207dfc96de666fea43d1da94e3d5b5b9e6339ffcec37a0ac962341251a8 | 6.61 s | 13.880 s | 13.956 s |
+
+The chains include different trial IDs. The two data images were identical. These elapsed times include setup and reopen. The paired replay tests cover sealed data and a test-only flush trailer. They do not stream an open volume or establish durable hardware ordering.
+
+### Matched driver intake trials
+
+After shutting down the destination, the grouped driver attached automatically on a clean boot. Driver Verifier confirmed SimmVolLab.sys alone with flags 0x001209bb. All ten RAW and reader tests passed ten times. Of 160 overlapping pairs, 159 ambiguities invalidated capture and one pair completed serially with correct readback. All 160 disjoint pairs matched. Another 100 runs each of the concurrency and bounded read tests passed. All 1,600 additional disjoint pairs matched and 1,600 conflicting pairs reported loss. An input journal with space for either member of a pair but insufficient space for both rejected the group before the callback. Neither slot changed. Reader exit invalidated the window.
+
+The comparison used the same source boot, signed module, storage, journal sizes and test executable, in individual, grouped, grouped, individual order. Each run used a new trial ID. For an already sealed window of 48 writes and 12 flushes, the 60 individual commits took 15.718 and 15.343 seconds. Each grouped run committed all 60 in one operation, taking 0.222 and 0.203 seconds. The independently read data matched in all four.
+
+For live capture a writer issued 240 writes at 125 ms intervals with one flush per four writes. The reader took only completed records, without waiting to build larger groups. Delivery remained paused. Each run committed 300 records, matched the independent chain for its epoch and reproduced the same 16 KiB image SHA-256 7ecd092930fef6cdfb1e499710431dde440055dc149de18585066d3bf75edd47.
+
+| Intake | Commits | Largest group | Records acknowledged before writer exit | Largest sampled backlog of 256 | Total seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Individual | 300 | 1 | 83 | 216 | 85.276 |
+| Grouped | 163 | 4 | 296 | 4 | 30.364 |
+| Grouped | 116 | 5 | 295 | 5 | 30.370 |
+| Individual | 300 | 1 | 103 | 196 | 72.204 |
+
+These are two trials per mode on shared lab storage. Sampling can miss short peaks. The workload is deliberately paced. No claim about production throughput, lossless outage duration, Pause latency or recovery objectives follows from it.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49162027218) and the handoff check passed on f7a9151. After all RAW tests, the lab operator verified the host and guest scratch identities and formatted only that partition as NTFS with 4 KiB clusters. The first locked baseline stopped 4,096 bytes short of the 224 MiB partition before arming the driver. The filesystem reported 234,876,928 bytes. Keep the full partition comparison. Check the last cluster using a read-only handle on this fixture before running the independent writer. Roll back the disposable guests and verify all original disk hashes. Keep production replication unchanged.
 
 ## Windows guest qualification for #909 (development only)
 

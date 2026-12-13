@@ -33,6 +33,7 @@ const (
 	ack
 	seal
 	reset
+	peekAt
 )
 const (
 	off = iota
@@ -196,8 +197,13 @@ func (v *volume) do(t *testing.T, op uint32, seq uint64) reply {
 		loss: le.Uint32(buf[72:]), pending: le.Uint32(buf[76:]), detail: le.Uint32(buf[80:]), payload: buf[replyBytes:n]}
 	copy(r.instance[:], buf[8:24])
 	r.epoch = le.Uint64(buf[24:])
+	want := r.ack + 1
+	if op == peekAt {
+		want = seq
+	}
 	if r.instance == ([16]byte{}) || r.mode > lost || (r.mode == lost) != (r.loss != 0) || r.ack > r.tail || r.tail-r.ack > depth ||
-		(r.seq != 0 && (op != peek || r.seq != r.ack+1 || r.seq > r.tail)) || (r.seq == 0 && (len(r.payload) != 0 || r.flags != 0 || r.offset != 0)) {
+		(r.seq != 0 && ((op != peek && op != peekAt) || r.seq != want || r.seq <= r.ack || r.seq-r.ack > 64 || r.seq > r.tail)) ||
+		(r.seq == 0 && (len(r.payload) != 0 || r.flags != 0 || r.offset != 0)) {
 		t.Fatalf("inconsistent reply %s", r)
 	}
 	if op == arm {

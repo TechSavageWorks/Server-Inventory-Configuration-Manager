@@ -82,6 +82,16 @@ Use two more fresh trial IDs inside SIMM909-SRC while X is still RAW. Run TestCa
 - TestCaptureWhileWriting starts from a locked seed. An independent goroutine offers a write every 125 ms and flushes every fourth write. It never waits for journal space or an acknowledgment. The reader copies completed records while the writer runs and must cycle through the 256 slots. Compare all 240 writes and 60 flushes against the expected chain, require concurrent durable admissions, read back the source and reopen the paused journal. The reported high water mark samples the backlog at peek time. This paced test provides no production throughput guarantee.
 - TestCapturePressure deliberately sizes the input journal to fit the second change alone. The first committed change leaves too little room for the second. Require refusal before the callback, the same unconsumed record on the next peek and an unchanged durable prefix. Let local writes exhaust the driver ring. Require a sticky loss, refusal to accept the outstanding receipt or seal the window, and correct local data. Check the paired sender's publication gate rejects both a missing seal and the digest of the readable prefix. Only a new locked baseline may start another trial.
 
+## Bounded group reads
+
+Run TestRawLookAhead with the RAW suite and again under targeted one-boot verification. The same control owner may inspect up to 64 consecutive records starting at the first unacknowledged sequence. A short buffer, an unobserved predecessor or a request beyond the bounded window cannot expose another slot. A request whose I/O is unfinished yields no data. Acknowledgments remain per record and must advance in order.
+
+Run TestCaptureBatchPressure with a fresh trial ID. The pair of records fits in an empty journal, but not after the first committed record. Require the input callback to stay uncalled and both driver records to remain identical. Simulate reader exit and check the next reader sees a lost window and cannot consume either record.
+
+Use a fresh trial ID for each of TestCaptureBatchPausedWindow and TestCaptureBatchWhileWriting. Compare each against the ungrouped equivalent. The reader takes the first completed record and inspects only the contiguous, ready part of the tail it observed. It never waits for a larger group. Recheck each record during CaptureBatch. Only after the group is durable may the reader acknowledge its members one by one. Any error still disqualifies the trial. A complete sealed journal uses the existing per-record format and the same independent receiver and private paired checks.
+
+When comparing elapsed times, keep the writer, partition, journal capacity, storage and verification mode the same. Alternate the order of the runs. Report the sampled queue depth, receipts completed during writing, count of journal commits and largest group. The source disk flushes, driver acknowledgments and receiver receipts stay separate.
+
 ## NTFS file and mapped writes
 
 Finish all RAW cases first. Revalidate the exact empty lab partition identity and both the host and guest scratch identifiers. Only then format this disposable partition as NTFS with 4096-byte clusters and label `SIMM909DRV`. Never format a volume to get past a failed guard. Use the x64 .NET Framework compiler on DESKTOP for [the separate writer](../tests/volumelab/writer/Writer.cs).

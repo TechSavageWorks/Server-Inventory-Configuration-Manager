@@ -10,9 +10,10 @@
 #define LAB_DATA_BYTES 16384u
 #define LAB_DEPTH 256u
 #define LAB_MAX_WRITE (1024u * 1024u)
+#define LAB_MAX_PEEK 64u
 #define LAB_TAG '909S'
 
-enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset };
+enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset, LabPeekAt };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
     LossNone, LossFull, LossRange, LossConcurrent, LossBuffer,

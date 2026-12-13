@@ -57,6 +57,14 @@ func pausedPrefix(t *testing.T, dir string, want cr.Position) {
 }
 
 func TestCaptureWhileWriting(t *testing.T) {
+	capturePaced(t, false)
+}
+
+func TestCaptureBatchWhileWriting(t *testing.T) {
+	capturePaced(t, true)
+}
+
+func capturePaced(t *testing.T, grouped bool) {
 	const writes = 240
 	const count = writes + writes/4
 	epoch := trial(t, "SIMM909-SRC")
@@ -82,7 +90,7 @@ func TestCaptureWhileWriting(t *testing.T) {
 	}()
 	// Join even on t.Fatal, before releasing the exclusive lock or handles.
 	defer func() { cancel(); <-done }()
-	var high, during uint64
+	var high, during, largest, calls uint64
 	for tip.Cursor < count {
 		fail(t, ctx.Err())
 		r := v.do(t, peek, 0)
@@ -101,11 +109,21 @@ func TestCaptureWhileWriting(t *testing.T) {
 		if n := r.tail - r.ack; n > high {
 			high = n
 		}
-		tip = captureRecord(t, v, q, tip, r, count, active)
+		before := tip.Cursor
+		if grouped {
+			tip = captureGroup(t, v, q, tip, r, count, active)
+		} else {
+			tip = captureRecord(t, v, q, tip, r, count, active)
+		}
+		size := tip.Cursor - before
+		calls++
+		if size > largest {
+			largest = size
+		}
 		select {
 		case <-done:
 		default:
-			during++
+			during += size
 		}
 	}
 	<-done
@@ -124,6 +142,7 @@ func TestCaptureWhileWriting(t *testing.T) {
 	fail(t, q.Close())
 	pausedPrefix(t, dir, want)
 	v.do(t, reset, 0)
+	t.Logf("grouped=%t commits=%d largest group=%d", grouped, calls, largest)
 	t.Logf("%d writes and %d flushes, %d durable receipts during writing, largest observed backlog %d/%d, %s, chain=%x, SHA256=%x",
 		writes, count-writes, during, high, depth, elapsed, tip.Digest, sha256.Sum256(got))
 }

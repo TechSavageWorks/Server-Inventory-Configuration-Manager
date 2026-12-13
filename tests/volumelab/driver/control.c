@@ -125,14 +125,38 @@ LabCloseOwner(WDFFILEOBJECT file)
 }
 
 static NTSTATUS
+PeekLocked(LAB_LOG *log, ULONGLONG seq, LAB_REPLY *reply, size_t capacity)
+{
+    LAB_SLOT *s;
+    if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;
+    // An ordered, bounded look ahead. Do not expose a hole or let a
+    // short buffer mark a slot seen. Receipts remain strictly per slot.
+    if (seq <= log->Ack || seq > log->Tail || seq - log->Ack > LAB_MAX_PEEK) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (seq != log->Ack + 1 && !Slot(log, seq - 1)->Seen) return STATUS_INVALID_DEVICE_STATE;
+    s = Slot(log, seq);
+    if (!s->Ready) return STATUS_SUCCESS;
+    if (capacity < sizeof(*reply) + s->Length) return STATUS_BUFFER_TOO_SMALL;
+    reply->Sequence = seq;
+    reply->Offset = s->Offset;
+    reply->Length = s->Length;
+    reply->Flags = s->Flags;
+    RtlCopyMemory(reply + 1, s->Data, s->Length);
+    s->Seen = TRUE;
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS
 ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REPLY *reply, size_t capacity)
 {
     LAB_SLOT *s;
+    NTSTATUS status;
 
     if (!owner || LabFile(owner)->Closed) return STATUS_FILE_CLOSED;
     if (!log->Online) return STATUS_DEVICE_NOT_READY;
     if (cmd->Version != LAB_VERSION ||
-        (cmd->Action != LabAck && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
+        (cmd->Action != LabAck && cmd->Action != LabPeekAt && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
 
     if (cmd->Action != LabQuery) {
         if (!IsEqualGUID(&cmd->Instance, &log->Instance) || cmd->Epoch != log->Epoch) {
@@ -154,15 +178,12 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     case LabPeek:
         if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;
         if (log->Ack == log->Tail) break;
-        s = Slot(log, log->Ack + 1);
-        if (!s->Ready) break;
-        if (capacity < sizeof(*reply) + s->Length) return STATUS_BUFFER_TOO_SMALL;
-        reply->Sequence = log->Ack + 1;
-        reply->Offset = s->Offset;
-        reply->Length = s->Length;
-        reply->Flags = s->Flags;
-        RtlCopyMemory(reply + 1, s->Data, s->Length);
-        s->Seen = TRUE;
+        status = PeekLocked(log, log->Ack + 1, reply, capacity);
+        if (!NT_SUCCESS(status)) return status;
+        break;
+    case LabPeekAt:
+        status = PeekLocked(log, cmd->Sequence, reply, capacity);
+        if (!NT_SUCCESS(status)) return status;
         break;
     case LabAck:
         if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;

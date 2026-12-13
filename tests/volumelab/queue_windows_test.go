@@ -20,8 +20,13 @@ import (
 // Only this bounded fixture accepts these offsets. Larger, fragmented or
 // unrelated writes require a new trial, even if a partial image looks good.
 func windowPatch(r reply, expected, limit uint64, mode uint32) ([]byte, error) {
+	return observedPatch(r, expected, expected-1, limit, mode)
+}
+
+func observedPatch(r reply, expected, base, limit uint64, mode uint32) ([]byte, error) {
 	if (mode != sealed && mode != active) || r.mode != mode || r.loss != 0 || expected == 0 ||
-		r.seq != expected || r.tail > limit || (mode == sealed && r.tail != limit) || r.ack+1 != expected ||
+		r.seq != expected || r.tail > limit || (mode == sealed && r.tail != limit) ||
+		r.ack != base || expected <= base || expected-base > cr.MaxCaptureBatch ||
 		r.flags & ^uint32(throughFlag|firstFlag|lastFlag|dataFlag|flushFlag) != 0 ||
 		r.flags&(firstFlag|lastFlag) != firstFlag|lastFlag {
 		return nil, cr.ErrReconcile
@@ -99,6 +104,14 @@ func writeBlock(h windows.Handle, i int) error {
 // The writer never waits for a ring consumer or for journal admission.
 // Only a complete, sealed, independently verified trial may be delivered.
 func TestCapturePausedWindow(t *testing.T) {
+	capturePaused(t, false)
+}
+
+func TestCaptureBatchPausedWindow(t *testing.T) {
+	capturePaused(t, true)
+}
+
+func capturePaused(t *testing.T, grouped bool) {
 	epoch := trial(t, "SIMM909-SRC")
 	want, image, err := Reference(epoch)
 	fail(t, err)
@@ -130,13 +143,21 @@ func TestCapturePausedWindow(t *testing.T) {
 	}
 	tip := id.Boundary()
 	queued := time.Now()
-	for seq := uint64(1); seq <= Records; seq++ {
-		tip = captureRecord(t, v, q, tip, v.do(t, peek, 0), Records, sealed)
+	calls := 0
+	for tip.Cursor < Records {
+		first := v.do(t, peek, 0)
+		if grouped {
+			tip = captureGroup(t, v, q, tip, first, Records, sealed)
+		} else {
+			tip = captureRecord(t, v, q, tip, first, Records, sealed)
+		}
+		calls++
 	}
 	durable := time.Since(queued)
-	if tip != want {
+	if tip != want || (grouped && calls != 1) {
 		t.Fatal("ordered trace differs from independent writer")
 	}
+	t.Logf("grouped=%t, durable commits=%d", grouped, calls)
 	if _, err = q.Drain(context.Background(), func(context.Context, cr.Record) ([]byte, error) {
 		t.Fatal("delivery while paused")
 		return nil, nil
