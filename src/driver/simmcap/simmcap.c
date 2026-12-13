@@ -483,8 +483,8 @@ VOID SimmCapWake(WDFDPC dpc)
         if (g.PendingReads == NULL || !NT_SUCCESS(WdfIoQueueRetrieveNextRequest(g.PendingReads, &request))) {
             return;
         }
-        PVOID out;
-        size_t room;
+        PVOID out = NULL;
+        size_t room = 0;
         NTSTATUS status = WdfRequestRetrieveOutputBuffer(request, sizeof(SIMMCAP_RECORD), &out, &room);
         SIZE_T used = 0;
         if (NT_SUCCESS(status)) {
