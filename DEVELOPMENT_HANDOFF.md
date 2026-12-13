@@ -1,3 +1,17 @@
+## Slow disk inventory and Windows reconnection | 3.5.94 pending
+
+The job editor requests only disk identities and volume layout. It cancels the read when closed, gives older agents up to 90 seconds and blocks saving an outdated list. Periodic drive checks use the plan without probing blank disks. File-only saves skip the redundant device scan. Full source space and shadow readings remain available to the normal capacity checks.
+
+For [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847), an eligible paused job can reconnect its Windows files directly from the drive pane. The receiver checks the live source job twice, uses the last recorded source sizes, measures the original folder and saves just the system mapping. The next pass compares the files. No resume, cutover, restart or deletion runs from the shortcut.
+
+Live mode admits a waiting reconnected drive to the next comparison even if regular full checks are off or daily. The receiver checks the saved directory identity before comparing files. Manual and schedule-only jobs keep their selected timing. Use Sync now for an immediate pass.
+
+During comparison, keep old file totals out of the progress bar, time estimate and verification panel. A complete directory walk makes its file and byte counts available to the open-file and Windows link stages without changing verification. The in-use percentage tracks only those open files. See the `reuse a detached Windows stage` workspace check and `TestVolSyncLiveListingDoesNotVerifyOldStage`.
+
+The same check verifies that opening Drive Inspector or completing a pass refreshes the job's history. A delayed response from an earlier selection cannot replace the current history. The system drive's space estimate and verified file sizes have separate labels.
+
+Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause|VSCatchUp)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks. Next, verify CI and the signed Windows upgrade.
+
 ## Resume Windows staging | 3.5.93 | [#963](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/963)
 
 Shipped [v3.5.93](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.93) at [308abccde570baad44a324a64be1e91b599fd5f0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/308abccde570baad44a324a64be1e91b599fd5f0). The 47,172,392-byte signed executable matches the public checksum and updater manifest. SHA-256 `f803edcb0a35d717b4533cd617a0e80361d3dcf97b026286f64a0fc579971ab5`. See [verification evidence](docs/VALIDATION.md#simm-3593-published-verification) and [instructions for an existing copy](docs/USER_GUIDE.md#reuse-a-staged-windows-drive).

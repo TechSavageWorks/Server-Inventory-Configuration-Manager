@@ -770,6 +770,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		runKind = "initial"
 	}
 	driveKey := mhNormDriveKey(p.Letter)
+	// The folder can move between reconnecting and the first comparison.
+	// Never let the mirror create a replacement or follow a redirected stage.
+	if p.System && p.StagePending {
+		if id, err := vsStageIdentity(p.Dest); err != nil || id == "" || id != p.StageID {
+			const reason = "The original Windows staging folder is missing, inaccessible or changed. Check the folder before syncing again."
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
+				q.ErrorCount++
+			})
+			a.vmwareLog("Data drives: %s: %s", p.Letter+":", reason)
+			return
+		}
+	}
 	// A drive that is almost full is not copied into (rule 226): the pass
 	// waits, says why, and runs on its schedule once space is freed.
 	if used, total, ok := vsSpace(p.Dest); ok && spaceLow(uint64(total-used), uint64(total)) {
@@ -916,6 +929,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
+	listing := vsLiveListing(summary, incremental)
 	failedDetails := vsFailedFileDetails(judged, 100)
 	// Files a program holds open (SQL Server databases), files denied access
 	// over file sharing (error 5), and when robocopy cannot copy them, the
@@ -974,14 +988,14 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					started := time.Now().UTC()
 					a.vsSetPair(p.Letter, func(q *vsPair) {
 						q.Step = fmt.Sprintf("copying %d file(s) from a shadow copy", len(want))
-						q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
+						q.SnapNow = &vsSnapNow{Listing: listing, Files: len(want), StartedAt: started}
 					})
 					a.vmwareLog("Data drives: %s: copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
 					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
 						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
 						a.vsSetPair(p.Letter, func(q *vsPair) {
-							q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
+							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
 						})
 					})
 					if d := time.Since(snapCopyStart).Seconds(); d > 0 {
@@ -996,7 +1010,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					started := time.Now().UTC()
 					a.vsSetPair(p.Letter, func(q *vsPair) {
 						q.Step = "copying Windows links from a shadow copy"
-						q.SnapNow = &vsSnapNow{Name: "Windows links", StartedAt: started}
+						q.SnapNow = &vsSnapNow{Listing: listing, Name: "Windows links", StartedAt: started}
 					})
 					linker, ok := reader.(replSnapLinker)
 					if !ok {
@@ -1592,12 +1606,19 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": vsWatchOn(plan), "plan": plan})
-	case "system":
+	case "system", "reconnect-system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
 		// or "" to let the application choose again (rule 215).
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		stamp := vsSystemStamp(plan)
+		reconnect := input.Action == "reconnect-system"
+		epoch := a.volsync.jobEpoch
+		if reconnect && !a.volsync.canReconnectLocked(input.Agent, input.Job) {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "This job has no paused Windows file copy to reconnect.", Do: "Wait for all drives to stop and select the original paused job."})
+			return
+		}
 		var copy *vsPlan
 		if plan != nil {
 			if p := vsSystemPair(plan); p != nil && a.vsActiveLocked(p.Letter) {
@@ -1626,16 +1647,25 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Read the drives for this job first."})
 			return
 		}
-		if want != "vhdx" {
-			vsApplyAgentVolumes(copy, a.vsSourceDisks(request.Context(), copy.Agent))
-		}
-		if m := a.vsApplySystemMethod(request.Context(), copy, want); m != nil {
-			fail(http.StatusBadRequest, m)
-			return
+		if reconnect {
+			if m := a.vsReconnectSystem(request.Context(), copy); m != nil {
+				fail(http.StatusConflict, m)
+				return
+			}
+		} else {
+			if want != "vhdx" {
+				vsApplyAgentVolumes(copy, a.vsSourceDisks(request.Context(), copy.Agent))
+			}
+			if m := a.vsApplySystemMethod(request.Context(), copy, want); m != nil {
+				fail(http.StatusBadRequest, m)
+				return
+			}
 		}
 		a.volsync.mu.Lock()
 		current := a.vsLoadLocked()
-		if request.Context().Err() != nil || vsSystemStamp(current) != stamp || a.volsync.verifying || a.volsync.expanding || a.vsActiveLocked(vsSystemPair(copy).Letter) {
+		changed := reconnect && (a.volsync.jobEpoch != epoch || !a.volsync.canReconnectLocked(input.Agent, input.Job) ||
+			!current.Updated.Equal(copy.Updated))
+		if request.Context().Err() != nil || vsSystemStamp(current) != stamp || changed || a.volsync.verifying || a.volsync.expanding || a.vsActiveLocked(vsSystemPair(copy).Letter) {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "The drive plan changed during the space check.", Do: "Wait for the copy to finish and choose again."})
 			return

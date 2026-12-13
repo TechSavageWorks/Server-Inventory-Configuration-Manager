@@ -680,6 +680,30 @@ func TestVolSyncNormalizeLoadedPlanLastOKSemantics(t *testing.T) {
 	}
 }
 
+func TestVolSyncLiveListingDoesNotVerifyOldStage(t *testing.T) {
+	const gb = 1 << 30
+	old := vsPair{System: true, State: "running", StagePending: true, SourceBytes: 477 * gb, SyncedBytes: 477 * gb, Files: 386285, SyncedFiles: 386285}
+	s := vsRobocopySummary{Found: true}
+	s.Files[0], s.Bytes[0] = 301400, 60*gb
+	if vsLiveListing(s, true) != nil || vsLiveListing(vsRobocopySummary{}, false) != nil {
+		t.Fatal("missing and journal-only summaries cannot describe the whole drive")
+	}
+	old.SnapNow = &vsSnapNow{Name: "Windows links", Listing: vsLiveListing(s, false)}
+	b, err := json.Marshal(old)
+	var live vsPair
+	if err != nil || json.Unmarshal(b, &live) != nil || live.SnapNow == nil || live.SnapNow.Listing == nil {
+		t.Fatal("missing live file listing")
+	}
+	if l := live.SnapNow.Listing; l.Files != 301400 || l.Bytes != 60*gb || !live.StagePending || live.SourceBytes != 477*gb || live.SyncedFiles != 386285 {
+		t.Fatal("live listing overwrote the previous verification")
+	}
+	live.SnapNow = nil
+	vsApplyPassCounts(&live, s, vsSnapResult{}, vsPassResult{State: "done"})
+	if live.SourceBytes != 60*gb || live.SyncedBytes != 60*gb || live.SyncedFiles != 301400 {
+		t.Fatal("a clean comparison must replace previous file totals")
+	}
+}
+
 func TestVolSyncApplyPassCountsAndReset(t *testing.T) {
 	const (
 		used368 = int64(3687 * (vsGiB / 10))
