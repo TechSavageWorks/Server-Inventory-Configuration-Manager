@@ -13,8 +13,15 @@
 #define LAB_MAX_PEEK 64u
 #define LAB_CONTROL_LIMIT 16u
 #define LAB_TAG '909S'
+#define LAB_PAGE_BYTES 4096u
+#define LAB_MAP_BYTES (LAB_VOLUME_BYTES / LAB_PAGE_BYTES / 8)
+C_ASSERT(LAB_MAP_BYTES * 8 * LAB_PAGE_BYTES == LAB_VOLUME_BYTES);
+C_ASSERT(LAB_MAP_BYTES + sizeof(ULONGLONG) <= LAB_DATA_BYTES);
 
-enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset, LabPeekAt, LabUnsupported };
+enum LAB_ACTION {
+    LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset,
+    LabPeekAt, LabUnsupported, LabReadDirty
+};
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
     LossNone, LossFull, LossRange, LossConcurrent, LossBuffer,
@@ -48,7 +55,7 @@ typedef struct {
     ULONG InFlight;
     ULONG Detail;
     ULONG Depth;
-    // Peek payload or a list of unsupported control numbers, Length bytes.
+    // Peek payload, control numbers or write count and bitmap, Length bytes.
 } LAB_REPLY;
 
 C_ASSERT(sizeof(LAB_COMMAND) == 40);
@@ -88,6 +95,9 @@ struct _LAB_LOG {
     ULONG InFlight;
     ULONG UnsupportedCount;
     ULONG Unsupported[LAB_CONTROL_LIMIT];
+    BOOLEAN DirtyValid;
+    ULONGLONG DirtyWrites;
+    UCHAR Dirty[LAB_MAP_BYTES];
     LAB_PENDING Pass;
     LAB_SLOT *Slots;
 };

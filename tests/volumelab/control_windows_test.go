@@ -33,6 +33,7 @@ const (
 	reset
 	peekAt
 	unsupported
+	readDirty
 )
 const (
 	off = iota
@@ -223,7 +224,9 @@ func (v *volume) request(op uint32, seq uint64) (reply, error) {
 	}
 	if r.instance == ([16]byte{}) || r.mode > lost || (r.mode == lost) != (r.loss != 0) || r.ack > r.tail || r.tail-r.ack > depth ||
 		(r.seq != 0 && ((op != peek && op != peekAt) || r.seq != want || r.seq <= r.ack || r.seq-r.ack > 64 || r.seq > r.tail)) ||
-		(r.seq == 0 && ((op != unsupported && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
+		(r.seq == 0 && ((op != unsupported && op != readDirty && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
+		(op == readDirty && (r.mode != lost || (r.loss != 1 && r.loss != 3) || r.pending != 0 ||
+			len(r.payload) != 8+mapBytes || le.Uint64(r.payload) == 0)) ||
 		(op == unsupported && (r.mode != lost || r.loss != 6 || len(r.payload) < 4 || len(r.payload) > 16*4 ||
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		return reply{}, fmt.Errorf("inconsistent reply %s", r)
@@ -297,8 +300,10 @@ func TestVolumeControl(t *testing.T) {
 	v.reject(t, cmd, replyBytes)
 	v.reject(t, encode(v.key, 99, 0), replyBytes)
 	v.reject(t, encode(v.key, unsupported, 0), replyBytes+chunkBytes)
+	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(v.key, peek, 0), replyBytes)
 	v.do(t, arm, 0)
+	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(initial.identity, seal, 0), replyBytes)
 	v.reject(t, encode(v.key, reset, 0), replyBytes)
 	v.reject(t, encode(v.key, ack, 1), replyBytes)
@@ -306,6 +311,7 @@ func TestVolumeControl(t *testing.T) {
 		t.Fatalf("expected empty head %s", r)
 	}
 	v.do(t, seal, 0)
+	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.require(t, sealed)
 	v.do(t, reset, 0)
 	t.Logf("final %s", v.require(t, off))

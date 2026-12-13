@@ -220,6 +220,36 @@ func checkNTFS(t *testing.T) {
 	}
 }
 
+// Inspect a failed monitored baseline with the original trial ID after
+// the reader exits. Never run the writer or retry a moving seed in place.
+func TestNTFSAbortedBaseline(t *testing.T) {
+	id := trial(t, "SIMM909-SRC")
+	checkNTFS(t)
+	v := openSource(t)
+	gap := v.require(t, lost)
+	if gap.ack != 0 || gap.loss != 7 {
+		t.Fatalf("expected a failed baseline abandoned by the owner, got %s", gap)
+	}
+	got, err := os.ReadFile("X:\\SIMM909-" + id + ".bin")
+	fail(t, err)
+	initial := pattern(fileSize, 911)
+	copy(initial, id)
+	if !bytes.Equal(got, initial) {
+		t.Fatal("fixture changed before baseline acceptance")
+	}
+	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+id+"-ntfs")
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("cannot rule out output from rejected baseline")
+	}
+	for _, op := range []uint32{peek, seal, arm, readDirty} {
+		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
+	}
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	t.Logf("unaltered fixture, no journal or seal, abandoned %s", gap)
+	v.do(t, reset, 0)
+	waitDisarmed(t, v)
+}
+
 // This Server 2025 fixture issues private storage controls while remounting.
 // A window which crosses that transition cannot be used, even when the
 // filesystem writer completes and the final file contents are correct.
@@ -262,6 +292,7 @@ func TestNTFSRemountGap(t *testing.T) {
 	v.reject(t, encode(v.key, ack, 1), replyBytes)
 	v.reject(t, encode(v.key, peekAt, 1), replyBytes+chunkBytes)
 	cmd := encode(v.key, unsupported, 0)
+	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.reject(t, cmd, replyBytes)
 	v.reject(t, encode(v.key, unsupported, 1), replyBytes+chunkBytes)
 	other.reject(t, cmd, replyBytes+chunkBytes)
@@ -290,12 +321,15 @@ func TestNTFSRemountGap(t *testing.T) {
 	t.Logf("local file verified, refused consumption and seal, abandoned %s", gap)
 }
 
-func runNTFS(t *testing.T, archive bool) {
-	id := trial(t, "SIMM909-SRC")
-	mode := os.Getenv("SIMM_NTFS_MODE")
-	if mode != "cached" && mode != "mapped" && mode != "overwrite" && !(archive && mode == "mixed") {
-		t.Skip("requires a specific guest writer")
-	}
+type ntfsBaseline struct {
+	path   string
+	at     int
+	data   []byte
+	digest [32]byte
+}
+
+func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
+	t.Helper()
 	checkNTFS(t)
 	v := openSource(t)
 	waitDisarmed(t, v)
@@ -304,7 +338,6 @@ func runNTFS(t *testing.T, archive bool) {
 	copy(initial, id)
 	saveNew(t, path, initial)
 	at := fileOffset(t, v.h, path)
-	expected, transient := witness(initial, mode)
 	baseline := make([]byte, scratchBytes)
 	lockNTFS(t, v.h)
 	preflight := scanNTFS(t, v.h, baseline, false)
@@ -322,20 +355,27 @@ func runNTFS(t *testing.T, archive bool) {
 		t.Fatal("fixture moved during remount")
 	}
 	// Direct reads can flush metadata dirtied by mounting. These bounded
-	// samples only determine when to try. Discard them all. The monitored
-	// pair below must still succeed on the first attempt or fail the trial.
+	// samples only determine when to try. A delayed paging write was seen
+	// after one quiet interval, so require two in a row. Discard them all.
+	// The monitored pair below must still pass on its first attempt.
 	prime := scanNTFS(t, v.h, baseline, false)
-	for attempt := 1; ; attempt++ {
+	quiet := 0
+	for attempt := 1; attempt <= 5; attempt++ {
 		time.Sleep(2 * time.Second)
 		next := scanNTFS(t, v.h, baseline, false)
 		if next == prime {
-			break
+			quiet++
+			if quiet == 2 {
+				break
+			}
+		} else {
+			quiet = 0
+			t.Logf("discarded changing disarmed preflight %d", attempt)
 		}
-		if attempt == 4 {
-			t.Fatal("disarmed NTFS preflight never stabilized")
-		}
-		t.Logf("discarded changing disarmed preflight %d", attempt)
 		prime = next
+	}
+	if quiet != 2 {
+		t.Fatal("disarmed NTFS preflight never stabilized")
 	}
 	waitDisarmed(t, v)
 	v.do(t, arm, 0)
@@ -354,6 +394,19 @@ func runNTFS(t *testing.T, archive bool) {
 		}
 	}
 	t.Logf("discarded preflight %x, repeated mounted seed %x, no writes, %d initial flushes retained", preflight, seed, observed.tail)
+	return v, ntfsBaseline{path, at, baseline, seed}
+}
+
+func runNTFS(t *testing.T, archive bool) {
+	id := trial(t, "SIMM909-SRC")
+	mode := os.Getenv("SIMM_NTFS_MODE")
+	if mode != "cached" && mode != "mapped" && mode != "overwrite" && !(archive && mode == "mixed") {
+		t.Skip("requires a specific guest writer")
+	}
+	v, b := prepareNTFS(t, id)
+	path, at, baseline, seed := b.path, b.at, b.data, b.digest
+	file := baseline[at : at+fileSize]
+	expected, transient := witness(file, mode)
 	var input *ntfsInput
 	var reader func(<-chan struct{})
 	if archive {

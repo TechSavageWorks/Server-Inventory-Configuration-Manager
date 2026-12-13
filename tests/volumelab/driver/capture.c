@@ -12,10 +12,36 @@ static IO_COMPLETION_ROUTINE CompleteObservation;
 static VOID
 LoseLocked(LAB_LOG *log, ULONG reason, ULONG detail)
 {
+    // Even after an ordering gap, a later unknown operation or device
+    // interruption must disqualify the change map. Keep the first loss.
+    if (reason != LossFull && reason != LossConcurrent) log->DirtyValid = FALSE;
     if (log->Mode == LabActive) {
         log->Loss = reason;
         log->Detail = detail;
         log->Mode = LabLost;
+    }
+}
+
+// This is only a read hint for a completely new seed. Track every
+// attempted write from Arm, including previously acknowledged changes,
+// the request that poisons capture and later local writes. An unsuccessful
+// write can over-report a page. No map can authorize an ordered receipt.
+static VOID
+TrackWriteLocked(LAB_LOG *log, ULONGLONG offset, ULONG bytes)
+{
+    ULONG page, last;
+    if (!log->DirtyValid || !log->Owner ||
+        (log->Mode != LabActive && log->Mode != LabLost)) return;
+    if (!bytes || bytes > LAB_MAX_WRITE || offset > LAB_VOLUME_BYTES - bytes ||
+        log->DirtyWrites == MAXULONGLONG) {
+        log->DirtyValid = FALSE;
+        return;
+    }
+    ++log->DirtyWrites;
+    page = (ULONG)(offset / LAB_PAGE_BYTES);
+    last = (ULONG)((offset + bytes - 1) / LAB_PAGE_BYTES);
+    for (; page <= last; ++page) {
+        log->Dirty[page / 8] |= (UCHAR)(1u << (page % 8));
     }
 }
 
@@ -241,6 +267,8 @@ observe:
     KeAcquireSpinLock(&log->Lock, &old);
     ++log->InFlight;
     if (flags & LabData) {
+        TrackWriteLocked(log, (ULONGLONG)stack->Parameters.Write.ByteOffset.QuadPart,
+                         stack->Parameters.Write.Length);
         p = ReserveLocked(log, (ULONGLONG)stack->Parameters.Write.ByteOffset.QuadPart,
                           stack->Parameters.Write.Length, flags);
     } else if (flags & LabFlush) {

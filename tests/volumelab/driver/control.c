@@ -114,6 +114,7 @@ LabCloseOwner(WDFFILEOBJECT file)
     KeAcquireSpinLock(&log->Lock, &old);
     LabFile(file)->Closed = TRUE;
     if (log->Owner == file) {
+        log->DirtyValid = FALSE;
         if (log->Mode != LabLost) {
             log->Mode = LabLost;
             log->Loss = LossOwner;
@@ -167,6 +168,19 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     switch (cmd->Action) {
     case LabQuery:
         break;
+    case LabReadDirty:
+        // Only the same live reader may inspect its own failed window.
+        // A non-consuming sample. Require an external volume lock and
+        // full readback in the supervised guest before re-seeding.
+        if (log->Mode != LabLost || log->Owner != owner || !log->DirtyValid ||
+            (log->Loss != LossFull && log->Loss != LossConcurrent) ||
+            log->InFlight || !log->DirtyWrites) return STATUS_INVALID_DEVICE_STATE;
+        reply->Length = (ULONG)(sizeof(log->DirtyWrites) + sizeof(log->Dirty));
+        if (capacity < sizeof(*reply) + reply->Length) return STATUS_BUFFER_TOO_SMALL;
+        RtlCopyMemory(reply + 1, &log->DirtyWrites, sizeof(log->DirtyWrites));
+        RtlCopyMemory((PUCHAR)(reply + 1) + sizeof(log->DirtyWrites),
+                      log->Dirty, sizeof(log->Dirty));
+        break;
     case LabUnsupported:
         if (log->Mode != LabLost || log->Loss != LossControl || log->Owner != owner) {
             return STATUS_INVALID_DEVICE_STATE;
@@ -181,6 +195,7 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         }
         log->Owner = owner;
         ++log->Epoch;
+        log->DirtyValid = TRUE;
         log->Mode = LabActive;
         break;
     case LabPeek:
@@ -218,6 +233,9 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         log->Loss = log->Detail = 0;
         log->UnsupportedCount = 0;
         RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
+        log->DirtyValid = FALSE;
+        log->DirtyWrites = 0;
+        RtlZeroMemory(log->Dirty, sizeof(log->Dirty));
         break;
     default:
         return STATUS_INVALID_PARAMETER;

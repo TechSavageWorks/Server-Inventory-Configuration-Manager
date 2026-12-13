@@ -30,7 +30,7 @@ func (in *ntfsInput) appendRecord(t *testing.T, r reply) {
 
 // Bound this read at the tail observed on entry. During active intake
 // new data may be appended but an earlier ready slot cannot change.
-func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) {
+func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) error {
 	t.Helper()
 	base := in.Tip.Cursor
 	if first.tail-first.ack > in.peak {
@@ -40,7 +40,11 @@ func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) {
 	r := first
 	for seq := base + 1; seq <= first.tail && len(parts) < cr.MaxCaptureBatch; seq++ {
 		if seq != base+1 {
-			r = v.do(t, peekAt, seq)
+			next, err := v.request(peekAt, seq)
+			if err != nil {
+				return err
+			}
+			r = next
 			if r.seq == 0 && mode == active {
 				break
 			}
@@ -66,27 +70,46 @@ func (in *ntfsInput) admit(t *testing.T, v *volume, first reply, mode uint32) {
 		return again, nil
 	})
 	if err != nil {
-		t.Fatalf("NTFS admission failed at %s: %v", v.do(t, query, 0), err)
+		return err
 	}
 	size := uint64(len(parts))
 	if next.Cursor != base+size {
 		t.Fatal("partial NTFS journal admission")
 	}
 	// The input journal and its independent head precede every receipt.
+	// Keep the committed position even if the driver rejects a receipt
+	// during a concurrent gap. This is not a seal.
+	in.Tip = next
 	for seq := base + 1; seq <= next.Cursor; seq++ {
-		r := v.do(t, ack, seq)
+		r, err := v.request(ack, seq)
+		if err != nil {
+			return err
+		}
 		if r.mode != mode || r.ack != seq || r.tail < first.tail || (mode == sealed && r.tail != first.tail) {
 			t.Fatal("wrong NTFS acknowledgment")
 		}
 	}
-	in.Tip = next
 	in.commits++
 	if size > in.largest {
 		in.largest = size
 	}
+	return nil
 }
 
 func (in *ntfsInput) live(t *testing.T, v *volume, done <-chan struct{}) {
+	t.Helper()
+	if err := in.consume(t, v, done); err != nil {
+		r := v.do(t, query, 0)
+		if r.mode == lost && r.loss == 6 && r.identity == v.key {
+			v.logControls(t)
+		}
+		t.Fatalf("live intake stopped at %s: %v", r, err)
+	}
+}
+
+// Only the separate recovery trial keeps the same control owner after
+// a gap. The ordinary capture test must still fail on every error.
+func (in *ntfsInput) consume(t *testing.T, v *volume, done <-chan struct{}) error {
 	t.Helper()
 	start := time.Now()
 	var during uint64
@@ -97,10 +120,13 @@ func (in *ntfsInput) live(t *testing.T, v *volume, done <-chan struct{}) {
 				t.Fatalf("only %d records acknowledged while the writer ran", during)
 			}
 			t.Logf("active NTFS intake %s, %d records acknowledged before writer exit", time.Since(start), during)
-			return
+			return nil
 		default:
 		}
-		first := v.do(t, peek, 0)
+		first, err := v.request(peek, 0)
+		if err != nil {
+			return err
+		}
 		if first.mode != active || first.ack != in.Tip.Cursor || first.tail > maxMixedRecords {
 			t.Fatalf("live NTFS input discontinuity %s", first)
 		}
@@ -108,7 +134,9 @@ func (in *ntfsInput) live(t *testing.T, v *volume, done <-chan struct{}) {
 			time.Sleep(5 * time.Millisecond)
 			continue
 		}
-		in.admit(t, v, first, active)
+		if err := in.admit(t, v, first, active); err != nil {
+			return err
+		}
 		select {
 		case <-done:
 		default:
@@ -128,7 +156,7 @@ func (in *ntfsInput) finish(t *testing.T, v *volume, state reply) {
 		if r.tail != state.tail {
 			t.Fatal("NTFS capture changed at seal")
 		}
-		in.admit(t, v, r, sealed)
+		fail(t, in.admit(t, v, r, sealed))
 	}
 	end := v.require(t, sealed)
 	if end.tail != state.tail || end.ack != end.tail || uint64(len(in.trace)) != end.tail ||

@@ -97,6 +97,32 @@ func inputFiles(t *testing.T, dir string) func(string, int64) []byte {
 	}
 }
 
+// Reopen only an expendable copy. Preserve every original file even if
+// journal recovery would normally complete a pending transition.
+func copyNTFSQueue(t *testing.T, head, ring, queue []byte) string {
+	t.Helper()
+	tmp := t.TempDir()
+	saveNew(t, filepath.Join(tmp, "capture.head"), head)
+	saveNew(t, filepath.Join(tmp, "capture.crq"), ring)
+	saveNew(t, filepath.Join(tmp, "source.crq"), queue)
+	return tmp
+}
+
+func rejectInterruptedGroup(t *testing.T, tip cr.Position, head, ring, queue []byte) {
+	t.Helper()
+	if _, err := decodeInput(tip, head, ring, NTFSHistory); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("decoder accepted an interrupted group")
+	}
+	q, err := cr.OpenBufferedSource(copyNTFSQueue(t, head, ring, queue), tip.Stream)
+	if err == nil {
+		q.Close()
+		t.Fatal("journal resumed with an unresolved group")
+	}
+	if !errors.Is(err, cr.ErrReconcile) {
+		t.Fatalf("unexpected recovery failure: %v", err)
+	}
+}
+
 // A loss may race an in-progress commit. It is possible for the paused
 // journal to lead the driver's last receipt by up to one complete group.
 // Inspect it read-only. A valid prefix must never become a final image.
@@ -123,22 +149,7 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 	}
 	tip := cr.Position{Stream: h.ID, Cursor: h.Captured, Digest: h.Tail}
 	if bytes.Equal(head, make([]byte, sha256.Size)) {
-		if _, err := decodeInput(tip, head, ring, NTFSHistory); !errors.Is(err, cr.ErrReconcile) {
-			t.Fatal("decoder accepted an interrupted group")
-		}
-		// Exercise ordinary recovery on a copy, preserving all evidence.
-		tmp := t.TempDir()
-		saveNew(t, filepath.Join(tmp, "capture.head"), head)
-		saveNew(t, filepath.Join(tmp, "capture.crq"), ring)
-		saveNew(t, filepath.Join(tmp, "source.crq"), read("source.crq", 4096+64<<10))
-		q, err := cr.OpenBufferedSource(tmp, h.ID)
-		if err == nil {
-			q.Close()
-			t.Fatal("journal resumed with an unresolved group")
-		}
-		if !errors.Is(err, cr.ErrReconcile) {
-			t.Fatalf("unexpected recovery failure: %v", err)
-		}
+		rejectInterruptedGroup(t, tip, head, ring, read("source.crq", 4096+64<<10))
 		t.Logf("no seal, interrupted group after %d, both decoder and journal refused recovery", h.Captured)
 	} else {
 		records, err := decodeInput(tip, head, ring, NTFSHistory)
