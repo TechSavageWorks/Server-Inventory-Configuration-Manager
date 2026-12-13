@@ -72,15 +72,19 @@ func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, wan
 	if want == "vhdx" || want == "" && plan.SystemSet && plan.SystemMethod == "vhdx" {
 		return vsSetSystemMethod(plan, want, system, vsSystemFacts{})
 	}
-	f := vsSystemFacts{Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: p.SourceBytes}
+	f := vsLocalSystemFacts(p, system)
 	f.Reclaim = a.vsReclaimable(system, plan.Job)
-	f.FromVHD = sfNativeVHDBoot()
-	f.BitLocker = sfBitLocker(system)
-	f.WinRE = sfHasWinRE()
 	if err := vsInspectSystemStage(ctx, plan, system, &f); err != nil {
 		return &userMsg{Say: "Could not check the existing Windows file copy.", Do: "Check the staging folder and try again.", Details: err.Error()}
 	}
 	return vsSetSystemMethod(plan, want, system, f)
+}
+
+func vsLocalSystemFacts(p *vsPair, system string) vsSystemFacts {
+	return vsSystemFacts{
+		Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: p.SourceBytes,
+		FromVHD: sfNativeVHDBoot(), BitLocker: sfBitLocker(system), WinRE: sfHasWinRE(),
+	}
 }
 
 func vsSetSystemMethod(plan *vsPlan, want, system string, f vsSystemFacts) *userMsg {

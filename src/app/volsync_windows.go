@@ -1592,12 +1592,19 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": vsWatchOn(plan), "plan": plan})
-	case "system":
+	case "system", "reconnect-system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
 		// or "" to let the application choose again (rule 215).
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		stamp := vsSystemStamp(plan)
+		reconnect := input.Action == "reconnect-system"
+		epoch := a.volsync.jobEpoch
+		if reconnect && !a.volsync.canReconnectLocked(input.Agent, input.Job) {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "This job has no paused Windows file copy to reconnect.", Do: "Wait for all drives to stop and select the original paused job."})
+			return
+		}
 		var copy *vsPlan
 		if plan != nil {
 			if p := vsSystemPair(plan); p != nil && a.vsActiveLocked(p.Letter) {
@@ -1626,16 +1633,25 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Read the drives for this job first."})
 			return
 		}
-		if want != "vhdx" {
-			vsApplyAgentVolumes(copy, a.vsSourceDisks(request.Context(), copy.Agent))
-		}
-		if m := a.vsApplySystemMethod(request.Context(), copy, want); m != nil {
-			fail(http.StatusBadRequest, m)
-			return
+		if reconnect {
+			if m := a.vsReconnectSystem(request.Context(), copy); m != nil {
+				fail(http.StatusConflict, m)
+				return
+			}
+		} else {
+			if want != "vhdx" {
+				vsApplyAgentVolumes(copy, a.vsSourceDisks(request.Context(), copy.Agent))
+			}
+			if m := a.vsApplySystemMethod(request.Context(), copy, want); m != nil {
+				fail(http.StatusBadRequest, m)
+				return
+			}
 		}
 		a.volsync.mu.Lock()
 		current := a.vsLoadLocked()
-		if request.Context().Err() != nil || vsSystemStamp(current) != stamp || a.volsync.verifying || a.volsync.expanding || a.vsActiveLocked(vsSystemPair(copy).Letter) {
+		changed := reconnect && (a.volsync.jobEpoch != epoch || !a.volsync.canReconnectLocked(input.Agent, input.Job) ||
+			!current.Updated.Equal(copy.Updated))
+		if request.Context().Err() != nil || vsSystemStamp(current) != stamp || changed || a.volsync.verifying || a.volsync.expanding || a.vsActiveLocked(vsSystemPair(copy).Letter) {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "The drive plan changed during the space check.", Do: "Wait for the copy to finish and choose again."})
 			return

@@ -544,6 +544,12 @@ async function fixture(browser,old=false){
       send(200,{ok:true,review:V.review});return;
     }
     if(data.action==='read'){V.plan={source:'OLDSRV',user:'',every:0,shutdown:true,systemMethod:V.sysAuto||'vhdx',systemWhy:V.sysAuto==='files'?'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.':'This computer has no Windows Recovery image to start for the swap.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85899345920,totalBytes:2199023255552,dest:V.sysAuto==='files'?'C:\\Moved server\\C\\':'',state:''},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:386547056640,totalBytes:5992622211072,dest:'X:\\',state:''},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3307124817920,totalBytes:11984248422400,dest:'',state:''}]};send(200,{ok:true,plan:V.plan});return;}
+    if(data.action==='reconnect-system'){
+      if(V.reconnectError){send(409,{error:V.reconnectError});return;}
+      V.plan.systemMethod='files';V.plan.systemSet=true;
+      Object.assign(V.plan.pairs[0],{dest:'C:\\Moved server\\C\\',state:'waiting',stagePending:true,destUsed:466*1073741824});
+      send(200,{ok:true,plan:V.plan});return;
+    }
     if(data.action==='system'){
       if(!V.plan){send(400,{error:'Read the old server\'s drives first.'});return;}
       if(V.waitForSystem){await V.waitForSystem;}
@@ -11365,5 +11371,61 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.opens.slice(-1),['statusreport:0']);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: slow source inventory can retry or reconnect a paused Windows copy',async()=>{const f=await fixture(browser);let release;try{
+  const now=new Date().toISOString(),gb=1073741824;
+  const spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
+    agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',os:'Windows',live:{reachable:true,computer:'LAB',platform:'Windows',jobs:[{spec,status:{state:'paused',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],summary:{agents:1,jobs:1,paused:1}});
+  f.volsync.plan={source:'LAB',agent:'ag1',job:'files',paused:true,every:15,systemMethod:'vhdx',pairs:[
+    {letter:'C',system:true,dest:'',state:'',usedBytes:677*gb,shadowStorageBytes:200*gb,sourceBytes:477*gb,syncedBytes:477*gb,lastPass:now},
+    {letter:'D',dest:'D:\\',state:'done'},{letter:'E',dest:'E:\\',state:'done'}]};
+  const other=JSON.stringify(f.volsync.plan.pairs.slice(1));
+  let reads=0,fail=true,wait=null,full=0;
+  f.page.on('request',r=>{if(r.url().includes('/api/repl/volsync?dests=1')){full++;}});
+  await f.page.route('**/api/repl/agent',async route=>{
+    const data=route.request().postDataJSON();
+    if(!data||data.action!=='disks'){await route.continue();return;}
+    reads++;assert.equal(data.layoutOnly,true);
+    if(wait){await wait;}
+    if(fail){await route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:"The agent's disks could not be listed: context deadline exceeded"})});return;}
+    await route.continue();
+  });
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"] td:first-child').click();
+  const reconnect=f.page.locator('#rpReconnect'),save=f.page.locator('#rpJobSave'),refresh=f.page.locator('#rpDisksRefresh');
+  await reconnect.waitFor({timeout:10000});
+  assert.equal(full,0,'viewing the paused job should not enumerate blank disks');
+  await viaTask(f,'#rpEdit');
+  const failed=()=>f.page.waitForFunction(()=>document.querySelector('#rpDisksRead').textContent==='Could not read disks',null,{timeout:9000});
+  await failed();
+  assert(await save.isDisabled()&&await refresh.isEnabled());
+  assert.match(await f.page.locator('#rpJobDisks').textContent(),/Reconnect Windows files/);
+  assert.doesNotMatch(await f.page.locator('#rpJobDisks').textContent(),/Asking the server/);
+  fail=false;await refresh.click();await f.page.locator('[data-rp-how="0"]').waitFor();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpJobSave').disabled);
+  assert.equal(reads,2);assert.doesNotMatch(await f.page.locator('#rpJobStatus').textContent(),/deadline exceeded/);
+  fail=true;await refresh.click();await failed();
+  assert(await save.isDisabled()&&await refresh.isEnabled(),'stale list cannot be saved');
+  assert.match(await f.page.locator('#rpJobDisks').textContent(),/earlier read/);
+  wait=new Promise(resolve=>{release=resolve;});
+  const pending=f.page.waitForRequest(r=>r.url().endsWith('/api/repl/agent')&&r.postDataJSON().action==='disks');
+  await refresh.click();await pending;await f.page.locator('#rpJobCancel').click();
+  await reconnect.click();await f.page.locator('#cfmDialogCancel').click();
+  const requests=()=>f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='reconnect-system');
+  assert.equal(requests().length,0);
+  f.volsync.reconnectError='Could not verify the original Windows folder.';
+  await reconnect.click();await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpDetailsStatus').textContent.includes('Could not verify'));
+  assert.equal(f.volsync.plan.pairs[0].dest,'');assert(f.volsync.plan.paused);
+  f.volsync.reconnectError='';await reconnect.click();await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rpLiveDrives').textContent.includes('466 GB already staged'),null,{timeout:9000});
+  release();
+  assert.equal(requests().length,2);
+  assert.deepEqual(requests().at(-1).body,{action:'reconnect-system',agent:'ag1',job:'files'});
+  assert(await reconnect.isHidden());assert(f.volsync.plan.paused);
+  assert.equal(JSON.stringify(f.volsync.plan.pairs.slice(1)),other);
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.method==='POST'));
+  assert.deepEqual(f.errors,[]);
+ }finally{if(release){release();}await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

@@ -8771,6 +8771,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               </label>
               <p class="vm-note" id="rpFixedNote">Dynamic disk files use only the space the data needs. Fixed ones take each disk's whole size on the receiver at once, which some database servers prefer. Disk files already on the receiver keep their type.</p>
               <div class="vs-block hidden" id="vsBlock">
+                <div class="migrate-inline-status" id="rpDestReadStatus" role="status" aria-live="polite"></div>
                 <div class="rp-subhead vs-title">Where each drive's files go</div>
                 <p class="migrate-help">These drives are copied as files with Windows' own robocopy into volumes of this computer that only need room for the data they use, so this computer never holds the data twice. Pick a volume for each drive, or make one on an empty disk. A volume already filled by hand is used as it is: only changes are sent. The job keeps them in step on its own schedule, and its Cut over makes the last copy and gives each volume the old drive's letter.</p>
                 <div class="rp-two"><label class="vm-field">Old server<input id="vsSource" type="text" autocomplete="off" spellcheck="false" placeholder="SERVER01"></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="vsRead" type="button">Read its drives</button><button class="secondary-button" id="vsGrow" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="vsForget" type="button" aria-haspopup="dialog" disabled>Forget&hellip;</button></div></div></div>
@@ -8841,6 +8842,10 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           <div class="hidden" id="rpDetailsHome"><section class="rp-details" id="rpDetails" aria-labelledby="rpDetailsTitle">
             <h4 class="sr-only" id="rpDetailsTitle"></h4>
             <div class="rp-cards" id="rpCardsGrid"><div class="rp-cards-part" id="rpDetailsDisks" aria-label="Disks"></div><div class="rp-cards-part" id="rpLiveDrives" aria-label="Drives copied as files"></div></div>
+            <div class="migrate-row hidden" id="rpReconnectRow">
+              <button class="secondary-button" type="button" id="rpReconnect">Reconnect Windows files</button>
+              <span class="vm-note" id="rpReconnectHint">Check the original folder and reuse the files already copied. The job stays paused.</span>
+            </div>
             <div class="restore-alert danger hidden" id="rpDetailsError" role="status"></div>
             <div class="hidden" id="rpLiveBox"><div class="migrate-row hidden" id="rpLivePass"><label class="vm-field"><span id="rpLivePassLabel">Password</span><input type="password" id="rpLivePassword" autocomplete="off"></label><button class="secondary-button" id="rpLivePassGo" type="button">Copy the drives</button></div><div class="vm-note" id="rpLiveStatus"></div><div class="rp-subhead hidden" id="rpLiveStepsTitle">Cut over</div><ol class="vm-findings rp-live-steps" id="rpLiveSteps"></ol></div>
             <div class="hidden" id="rpAlsoBox"><div class="rp-subhead">Other targets</div><div class="vm-table-wrap"><table class="vm-table" id="rpAlsoTable"><thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Recovery point</th><th scope="col">Sent last round</th><th scope="col">Passes on to</th></tr></thead><tbody id="rpAlsoRows"></tbody></table></div></div>
@@ -8893,6 +8898,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div></div>
             <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="rpcoTask" data-dp-order="11" type="button" aria-haspopup="dialog">Cutover settings&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
+            <div class="migrate-inline-status" id="rpPlanReadStatus" role="status" aria-live="polite"></div>
           </section></div>
           <div class="dock-bar rp-bar-dock" id="rpBar" aria-label="Details of the selected job"><div class="dock-row"><span class="dock-count" id="rpCount"></span><span class="migrate-inline-status dock-note" id="rpRunbookStatus" role="status" aria-live="polite"></span></div></div>
           <dialog class="shortcuts-dialog act-dialog hidden" id="rpPairDialog" aria-labelledby="rpPairTitle">
@@ -10315,6 +10321,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       else { callback((data && data.error) ? data.error : ('Request failed with status ' + xhr.status + '.'), data || {}); }
     };
     xhr.send(body !== null && body !== undefined ? JSON.stringify(body) : null);
+    return xhr;
   }
   // Top tabs, and the tools inside Discovery and Migration and replication.
   // Each tool says what it is for and which computer it runs on; panes keep
@@ -23320,10 +23327,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function rpBrowseLocal(input,statusId){request('POST','/api/repl/local',{action:'browse'},function(err,data){if(err){vmSetStatus(statusId,err,true);return;}if(data&&data.selected){input.value=data.path;rpRenderChecks();}});}
   // The job editor opens in its own window (rule 206): it never pushes the jobs list.
-  function rpEditorClosed(){rpReviewReset();rpEditing=null;byId('rpRecvCode').value='';if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value='';}}
+  function rpEndDiskRead(){
+    var edit=rpEditing,xhr=edit&&edit.diskRequest;
+    if(xhr){edit.diskRequest=null;edit.readingDisks=false;xhr.abort();}
+  }
+  function rpEditorClosed(){rpEndDiskRead();rpReviewReset();rpEditing=null;byId('rpRecvCode').value='';if(byId('rpRemoteTargetSelect')){byId('rpRemoteTargetSelect').value='';}}
   function rpEditorDone(){rpEditorClosed();actShow(byId('rpEditor'),false);}
   function openRpEditor(agentId,job){
-    rpSetupClose();rpSysErr='';byId('rpJobDisks').removeAttribute('data-touched');
+    rpEndDiskRead();rpSetupClose();rpSysErr='';byId('rpJobDisks').removeAttribute('data-touched');vmSetStatus('rpDestReadStatus','',false);
     var a=rpAgent(agentId);if(!a){return;}
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
@@ -23362,18 +23373,29 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   // Refresh disks). Ticks are kept; a disk that appears after the first read
   // starts unticked, and a job disk that is gone is dropped on save.
   function rpReadDisks(recheck){
-    if(!rpEditing){return;}
-    var edit=rpEditing,agent=edit.agent,b=byId('rpDisksRefresh');b.disabled=true;byId('rpDisksRead').textContent='Reading the disks…';
-    rpPost('/api/repl/agent',{action:'disks',id:agent},'rpJobStatus',function(err,data){
-      b.disabled=false;if(rpEditing!==edit){return;}
-      edit.readFailed=!!err;
-      if(err){byId('rpDisksRead').textContent='';return;}
+    if(!rpEditing||rpEditing.readingDisks||rpEditing.checkingSystem){return;}
+    var edit=rpEditing,agent=edit.agent;
+    edit.readingDisks=true;edit.readFailed=false;
+    byId('rpDisksRead').textContent='Reading the disks…';vmSetStatus('rpJobStatus','',false);
+    if(!rpDisks){renderRpJobDisks();}syncRpButtons();
+    // Scope this read to its own editor. Closing a slow read must not
+    // block another job or let the previous answer change its controls.
+    edit.diskRequest=request('POST','/api/repl/agent',{action:'disks',id:agent,layoutOnly:true},function(err,data){
+      if(rpEditing!==edit||!edit.readingDisks){return;}
+      edit.diskRequest=null;edit.readingDisks=false;
+      if(err||!Array.isArray(data.disks)){
+        edit.readFailed=true;
+        byId('rpDisksRead').textContent='Could not read disks';
+        vmSetStatus('rpJobStatus',err||'The source did not return a disk list.',true);
+        renderRpJobDisks();syncRpButtons();return;
+      }
       var first=!rpDisks;rpDisks=vmArr(data.disks);rpDisksAt=Date.now();
       if(first){rpDisksSeen={};rpDisks.forEach(function(d){rpDisksSeen[d.id]=d;});}
       byId('rpDisksRead').textContent='Read at '+fmtClock(new Date(rpDisksAt));
       renderRpJobDisks();
       if(recheck===true&&rpSupportsFilesMode()&&rpFilesWanted()){vsLoad(rpEditorTargetId());}
-      // New migration can select the target while the source read still owns rpBusy.
+      syncRpButtons();
+      // New migration can select a target while the source read is pending.
       var paired=rpEditorTargetId(),manual=vmReceiverReady(byId('rpRecvAddress').value,byId('rpRecvThumbprint').value,byId('rpRecvCode').value);
       if(byId('rpTargetRemote').checked&&(paired||manual)&&(recheck===true||!rpReceiver||!rpReceiver.checked)){checkRpReceiver();}
     });
@@ -23394,6 +23416,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                     serial:i.getAttribute('data-rp-serial'),size:Number(i.getAttribute('data-rp-size'))};
     });
     box.textContent='';
+    if(rpEditing&&rpEditing.readFailed){
+      var msg=rpDisks?'The list below is from an earlier read. Refresh disks before saving.':'Choose Refresh disks to try again.';
+      if(rpCanReconnect(rpEditing.agent,rpEditing.id)){msg+=' To reuse the Windows copy, close this panel and choose Reconnect Windows files under the drives.';}
+      box.appendChild(el('div','vm-note xfer-error',msg));
+      if(!rpDisks){vsShowBlock();return;}
+    }
     if(!rpDisks){box.appendChild(el('div','vm-note','Asking the server for its disks.'));vsShowBlock();return;}
     if(!rpDisks.length){box.appendChild(el('div','vm-empty','The server listed no disks.'));vsShowBlock();return;}
     var spec=rpEditing&&rpEditing.spec,chosen={},saved={},listed={};vmArr(spec&&spec.disks).forEach(function(d){chosen[d.source]=d.target;saved[d.source]=d;});
@@ -23511,7 +23539,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function rpSysPost(v){var tid=rpEditorTargetId(),st=rpEditorVsState(),pl=st&&st.plan,h=document.querySelector('#rpJobDisks [data-rp-how] option[value="auto"]'),sel=h&&h.parentNode;var back=function(){if(sel){sel.value=pl&&pl.systemSet?(pl.systemMethod==='files'?'sysfiles':'vhdx'):'auto';}};
     if(!pl||!vmArr(pl.pairs).some(function(p){return p.system;})){if(v==='auto'){return;}back();rpSysWhy('Read the old server\'s drives first: click Read its drives below, then choose again.');var r=byId('vsRead');if(r){r.scrollIntoView({block:'nearest'});}return;}
     var edit=rpEditing;
-    if(!edit||edit.checkingSystem){return;}
+    if(!edit||edit.checkingSystem||edit.readingDisks||edit.readFailed){back();return;}
     rpSysWhy('');edit.checkingSystem=true;rpSysSync();syncRpButtons();
     vsPost({action:'system',method:v==='sysfiles'?'files':(v==='vhdx'?'vhdx':''),agent:edit.agent,job:edit.id},function(err,data){
       edit.checkingSystem=false;
@@ -23523,8 +23551,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       rpSysSync();syncRpButtons();
     },tid);}
   function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var st=rpEditorVsState(),pl=st&&st.plan,auto=h.querySelector('option[value="auto"]');var box=byId('rpJobDisks'),id=h.getAttribute('data-rp-how'),check=box.querySelector('[data-rp-disk="'+id+'"]');
-    h.disabled=!!(rpEditing&&rpEditing.checkingSystem);
-    if(h.disabled){var note=h.parentNode.querySelector('[data-rp-sys-why]');if(note){note.textContent='Checking available space and existing Windows files…';}return;}
+    h.disabled=!!(rpEditing&&(rpEditing.checkingSystem||rpEditing.readingDisks||rpEditing.readFailed));
+    if(h.disabled){var note=h.parentNode.querySelector('[data-rp-sys-why]');if(note){note.textContent=rpEditing.readFailed?'Refresh disks to confirm this choice.':rpEditing.readingDisks?'Checking the disk list…':'Checking available space and existing Windows files…';}return;}
     var disk=vmArr(rpDisks).filter(function(d){return String(d.id)===id;})[0],spec=rpEditing&&rpEditing.spec;
     if(spec&&disk&&disk.system&&check&&!box.hasAttribute('data-touched')&&!box.querySelector('[data-rp-disk-new],[data-rp-disk-changed]')&&!vmArr(spec.disks).some(function(x){return String(x.source)===id;})&&rpFilesDefault(disk,spec,{})){
       check.checked=true;if(pl.systemSet){h.value='sysfiles';}
@@ -23721,7 +23749,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var checks=[],jobs=[],box=byId('rpJobDisks'),s=rpEditorVsState()||{},files=rpSupportsFilesMode()&&rpFilesWanted();
     function add(level,title,detail,field,action){checks.push({level:level,title:title,detail:detail,field:field,action:action||'Review'});}
     if(!trimText(byId('rpJobName').value)){add('error','Job name','Give this migration a name.','rpJobName');}
-    if(!rpDisks||edit.readFailed){add('unknown','Source inventory',edit.readFailed?'Disk refresh failed. The last list may be stale.':'Waiting for the source disk list.','rpDisksRefresh');}
+    if(!rpDisks||edit.readFailed||edit.readingDisks){add('unknown','Source inventory',edit.readFailed?'Disk refresh failed. Refresh disks before saving.':'Waiting for the source disk list.','rpDisksRefresh');}
     else if(live.reachable===false){add('warn','Source inventory','Source is currently unavailable. Recheck connectivity.','rpDisksRefresh');}
     else{add('pass','Source inventory',vmPlural(rpDisks.length,'disk')+' reported by '+(a.name||a.address)+'.','rpDisksRefresh');}
     if(local){
@@ -23783,7 +23811,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!rpEditing){return;}
     rpReviewBind();
     var checks=rpJobChecks(),hide=byId('rpIssuesOnly').checked,box=byId('rpCheckList'),totals=byId('rpCheckTotals');
-    byId('rpRecheck').disabled=rpBusy;
+    byId('rpRecheck').disabled=rpBusy||rpEditing.readingDisks||rpEditing.checkingSystem;
     var signature=JSON.stringify([checks,hide,rpDisksAt]);
     var dest=rpEditorTargetObj(),local=rpLocalInfo()||{};
     var target=byId('rpTargetLocal').checked?local.computer:dest?(((dest.live||{}).info||{}).computer||dest.name||dest.address):'';
@@ -23826,7 +23854,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function rpNumber(id,min,max,label){var text=trimText(byId(id).value)||'0';if(!/^[0-9]{1,6}$/.test(text)||Number(text)<min||Number(text)>max){throw new Error(label);}return Number(text);}
   function saveRpJob(){
-    if(!rpEditing||rpEditing.checkingSystem){return;}
+    if(!rpEditing||rpEditing.checkingSystem||rpEditing.readingDisks||rpEditing.readFailed||!rpDisks){return;}
     var spec;
     try{
       spec={id:rpEditing.id,name:trimText(byId('rpJobName').value),disks:[],receiver:{address:trimText(byId('rpRecvAddress').value),alternates:vmAlternatesOf(byId('rpRecvAddress')),thumbprint:vmThumbHex(byId('rpRecvThumbprint').value),code:trimText(byId('rpRecvCode').value)},
@@ -25443,7 +25471,10 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-trust]'),function(b){b.disabled=rpBusy||!!s.pushing;});
     byId('rpRunbook').disabled=rpBusy||!(s.summary&&s.summary.jobs);
     byId('rpAdd').disabled=rpBusy||!trimText(byId('rpAddAddress').value)||!trimText(byId('rpAddThumbprint').value)||!trimText(byId('rpAddKey').value);
-    byId('rpJobSave').disabled=rpBusy||!rpDisks||!!(rpEditing&&rpEditing.checkingSystem);byId('rpDisksRefresh').disabled=rpBusy||!rpEditing||rpEditing.checkingSystem;byId('rpRecvCheck').disabled=rpBusy||!trimText(byId('rpRecvAddress').value)||!trimText(byId('rpRecvThumbprint').value)||(!trimText(byId('rpRecvCode').value)&&!rpEditorTargetId());
+    var reading=!!(rpEditing&&(rpEditing.readingDisks||rpEditing.checkingSystem));
+    byId('rpJobSave').disabled=rpBusy||!rpDisks||reading||!!(rpEditing&&rpEditing.readFailed);
+    byId('rpDisksRefresh').disabled=rpBusy||!rpEditing||reading;
+    byId('rpRecvCheck').disabled=rpBusy||!trimText(byId('rpRecvAddress').value)||!trimText(byId('rpRecvThumbprint').value)||(!trimText(byId('rpRecvCode').value)&&!rpEditorTargetId());
     rpRenderChecks();
     var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),a=rpDetail&&rpAgent(rpDetail.agent),alive=(a&&a.live)||{},spec=(j&&j.spec)||{},st=(j&&j.status)||{},done=st.state==='cut-over',busy=st.state==='cutting-over',typed=j&&cfmOk(byId('rpCutoverTyped'),spec.name,spec.id);
     var paused=st.state==='paused',reasons=[],hasBlock=vmArr(spec.disks).length>0,seeded=!!j&&rpSeeded(j),fs=j?rpFilesSummary(j):null,canCut=fs?seeded:(!!st.rounds||seeded);
@@ -25670,8 +25701,48 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(inCut){cfmClear(byId('rpCutoverTyped'));actShow(byId('rpCutForm'),false);}
     });
   }
+  // Reuse a detached file stage without re-saving the job's disk mappings.
+  // The receiver rechecks the live job and measures the original directory.
+  function rpCanReconnect(agent,id){
+    var j=rpJob(agent,id),a=rpAgent(agent);
+    if(!rpIsFilesOnly(j)||!a||!a.live||!a.live.reachable||!j.status||j.status.state!=='paused'||!j.spec.receiver||
+       vmArr(j.spec.also).length||j.spec.receiver.then||rpTime(j.spec.cutoverAt)){return null;}
+    var t=rpTargetForJob(agent,j),pl=rpLivePlanFor(agent,id);
+    if(!t&&!rpIsLocalAddress(j.spec.receiver.address)){return null;}
+    if(!pl||!pl.paused||pl.jobUnavailable||!id||pl.job!==id||pl.agent!==agent||!pl.source){return null;}
+    var pairs=vmArr(pl.pairs),systems=pairs.filter(function(p){return p.system;}),p=systems[0];
+    if(systems.length!==1||p.dest||!(p.usedBytes>0&&p.sourceBytes>0)||!rpTime(p.lastPass)||
+       !(p.syncedBytes>0||p.destUsed>0)||pairs.some(function(q){return q.state==='running';})){return null;}
+    return {agent:agent,job:id,source:pl.source,letter:p.letter,to:j.spec.receiver.address,target:t?t.id:''};
+  }
+  byId('rpReconnect').addEventListener('click',function(){
+    var choice=rpDetail&&rpCanReconnect(rpDetail.agent,rpDetail.id);
+    if(!choice||rpBusy){return;}
+    cfmAsk({force:true,title:'Reconnect Windows files?',text:[
+      'Check the original '+choice.letter+': file copy from '+choice.source+' on '+choice.to+'. SIMM will use the last source readings and measure the space available on the target.',
+      'If the files fit, SIMM will select the Windows swap at restart and keep the job paused. When you resume, it compares the files and copies changes. Other drives keep their destinations. Neither computer will restart now.'
+    ],button:'Reconnect'},function(){
+      if(rpBusy||!rpDetail||JSON.stringify(choice)!==JSON.stringify(rpCanReconnect(rpDetail.agent,rpDetail.id))){return;}
+      var b=byId('rpReconnect');b.disabled=true;
+      byId('rpReconnectHint').textContent='Checking the paused job, existing files and free space…';
+      rpPost(vsUrl(choice.target,''),{action:'reconnect-system',agent:choice.agent,job:choice.job},'rpDetailsStatus',function(err,data){
+        b.disabled=false;byId('rpReconnectHint').textContent='Check the original folder and reuse the files already copied. The job stays paused.';
+        var pl=data.plan,sys=pl&&vmArr(pl.pairs).filter(function(p){return p.system;})[0];
+        if(!err&&pl&&pl.paused&&pl.agent===choice.agent&&pl.job===choice.job&&pl.systemMethod==='files'&&sys&&sys.dest&&sys.stagePending){
+          var state=choice.target?vs.remote[choice.target]:rpLocalVsState();
+          if(state){state.plan=pl;}
+          if(vs.state&&choice.target===(vs.target||'')){vs.state.plan=pl;}
+          if(rpDetail&&choice.agent===rpDetail.agent&&choice.job===rpDetail.id){
+            renderRpLive();vmSetStatus('rpDetailsStatus','Windows files reconnected at '+sys.dest+' The job is paused. Choose Resume to compare files and copy changes.',false);
+          }
+        }else if(!err){vmSetStatus('rpDetailsStatus','The target did not confirm the Windows folder. Check the drive before resuming.',true);}
+        vsLoad(choice.target);
+      });
+    });
+  });
   function renderRpLive(){
     var pl=rpLivePlan(),box=byId('rpLiveBox'),body=byId('rpLiveDrives');box.classList.toggle('hidden',!pl);
+    byId('rpReconnectRow').classList.toggle('hidden',!pl||!rpDetail||!rpCanReconnect(rpDetail.agent,rpDetail.id));
     if(!pl){
       if(body.getAttribute('data-sig')){body.setAttribute('data-sig','');body.textContent='';}
       return;
@@ -26361,7 +26432,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',rpEditorDone);byId('rpEditorClose').addEventListener('click',rpEditorDone);
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
-  byId('rpDisksRefresh').addEventListener('click',rpReadDisks);
+  byId('rpDisksRefresh').addEventListener('click',function(){rpReadDisks(true);});
   byId('rpJobDisks').addEventListener('input',function(){this.setAttribute('data-touched','');});
   byId('rpJobDisks').addEventListener('change',function(e){this.setAttribute('data-touched','');var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
@@ -26699,7 +26770,32 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     box.appendChild(vs.sign.el);box.appendChild(f);})();
   function vsAccount(){if(vs.sign.current()){return {user:'',password:''};}return {user:trimText(byId('vsUser').value),password:byId('vsPassword').value};}
   function vsStatusId(){return rpEditing?'rpJobStatus':'rpDetailsStatus';}
-  function vsLoad(targetId){var tid=targetId!==undefined?targetId:vsCurrentTargetId();vs.target=tid||'';request('GET',vsUrl(tid,'dests=1'),null,function(err,data){if(err){vmSetStatus(vsStatusId(),err,true);return;}var obj=data||{};if(tid){vs.remote[tid]=obj;}else{vs.local=obj;}if(!tid||tid===vsCurrentTargetId()){vs.state=obj;vsRender();}if(rpState&&(rpHasFilesOnlyJob()||(obj&&obj.plan)||rpView==='targets')){renderRp();}else if(rpDetail){renderRpDetails();}if(asDisksShown()){asPaneRender(asShown());}var jd=byId('rpJobDisks');if(jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}});}
+  // Job progress needs the plan, not a search for every blank physical disk.
+  // Keep the last destination choices for this target during status polls.
+  var vsReads=new Map();
+  function vsLoad(targetId,poll){
+    var tid=targetId!==undefined?targetId:vsCurrentTargetId(),edit=rpEditing;
+    if(poll&&vsReads.has(tid)){return;}
+    var full=!!edit&&!poll,read={};vsReads.set(tid,read);vs.target=tid||'';
+    request('GET',vsUrl(tid,full?'dests=1':''),null,function(err,data){
+      if(vsReads.get(tid)!==read){return;}
+      vsReads.delete(tid);
+      var here=tid===vsCurrentTargetId(),prior=tid?vs.remote[tid]:vs.local;
+      // A later successful read clears its own warning, never the result of
+      // a save, a pause or a cutover. A status poll cannot clear a failed
+      // destination inventory in the editor.
+      var status=full?'rpDestReadStatus':'rpPlanReadStatus';
+      if(here&&edit===rpEditing){vmSetStatus(status,err||'',!!err);}
+      if(err){return;}
+      var obj=data||{};
+      if(!full&&prior){obj.dests=prior.dests;obj.blankDisks=prior.blankDisks;}
+      if(tid){vs.remote[tid]=obj;}else{vs.local=obj;}
+      if(here){vs.state=obj;vsRender();}
+      if(rpState&&(rpHasFilesOnlyJob()||obj.plan||rpView==='targets')){renderRp();}else if(rpDetail){renderRpDetails();}
+      if(asDisksShown()){asPaneRender(asShown());}
+      var jd=byId('rpJobDisks');if(here&&jd&&!jd.hasAttribute('data-touched')&&rpDisks&&jd.offsetParent){renderRpJobDisks();}
+    });
+  }
   function rpRefreshLocalVs(){var cur=typeof vs!=='undefined'&&vs?vs:{};if(cur._localReq){return;}cur._localReq=true;request('GET',vsUrl('',''),null,function(err,data){cur._localReq=false;if(err){return;}cur.local=data||{};if(rpState&&rpView==='targets'){renderRp();}});}
   // asDisksShown: All jobs and servers' pane shows a job's drives, so the
   // drive copies' state follows there too.
@@ -27161,7 +27257,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   });
   byId('vsForget').addEventListener('click',function(){var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer',pl=(vs.state||{}).plan||{};
     openMigrateDialog({title:'Forget '+pl.source,paragraphs:['The list of drives and where they go is forgotten. Files already copied stay on '+tName+'\'s volumes.'],understand:'I understand the plan for '+pl.source+' is forgotten',path:vsUrl(tid,''),field:'confirm',body:{action:'forget'},expected:pl.source,label:'Type the old server\'s name',button:'Forget',after:function(){byId('vsSource').value='';vsLoad(tid);}});});
-  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)))||rpTargets().some(function(t){var li=t.live&&t.live.info;return li&&(li.volSyncRunning||li.liveCutRunning);});if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);
+  setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)))||rpTargets().some(function(t){var li=t.live&&t.live.info;return li&&(li.volSyncRunning||li.liveCutRunning);});if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad(undefined,true);}},1000);
   byId('fvRefresh').addEventListener('click',function(){vmSetStatus('fvStatus','',false);fvLoad(true);bhLoad();});
   if(byId('fvTargetSelect')){byId('fvTargetSelect').addEventListener('change',function(){fvTargetId=this.value;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;vmSetStatus('fvStatus','',false);vmSetStatus('bhStatus','',false);syncFvTargetOptions();fvLoad(true);bhLoad();});}
   byId('fvCopies').addEventListener('change',function(e){
