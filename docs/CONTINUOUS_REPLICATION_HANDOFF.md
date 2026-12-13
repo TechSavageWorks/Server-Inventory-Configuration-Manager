@@ -1,6 +1,31 @@
 # Continuous replication development handoff
 
-## Resume checkpoint 13 lab preparation after checkpoint 15
+## Checkpoints 13–15 Windows lab follow-up (2026-12-12, development only)
+
+[#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) and [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) remain on feat/continuous-replication-foundation. Parent 44fcb654e45580991e283c47e2f3a9daa16c39d3 passed CI and the cross-agent handoff. Check the draft for subsequent CI.
+
+- Direct SERVER2025 session, Windows Server 2025 Standard build 26100. Hyper-V listed BUILDVM02 running (6 GiB) and SERVER2025-CI-PILOT off (4 GiB startup), both with two vCPUs. No VM named BUILDVM01 appeared. Do not assume the pilot is BUILDVM01. No existing guest or runner changed.
+- About 23.7 GiB installed, 5 GiB free in Windows, only 2,594–2,948 MiB available to Hyper-V outside builds and as little as 1,016 MiB during compilation. Two [Server 2025 Core guests](https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements#ram) need 4 GiB combined at the documented 2 GiB minimum each, plus overhead. NTFS free space was about 82 GiB on C and 142 GiB on D. Server 2025 evaluation ISO present. SIMM-CI and WSL were internal switches. No private switch existed. No VM or switch created.
+- [NTFS test 381c424](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/381c424c5f169fa81cc57751340d58a9c1c51009) passed on a new disposable 96 MiB VHDX. With 42,807,296 bytes free, a 67,108,864-byte replacement queue returned ERROR_DISK_FULL before seed input. The original remained byte-identical. Reopening, releasing the reserve, staging, switching and checking the reopened image succeeded. TestRollingHistory passed on the same volume. The disk was detached and removed.
+- [Paced replay 4142069](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/41420695872a0893adf012fa3ff9b7cac12b22d3) passed 12 local cycles at a 256 KiB/s logical ceiling, with a lost reply, 32 offline writes, both journals reopened and eight more writes during replay each cycle. All 672 changes matched at cursor 3672 with zero backlog. Attempted 2,804,400 and confirmed 2,755,200 payload bytes. Capture took 0.867 s in aggregate, replay 11.104 s including overlapping capture. Maximum age from first unconfirmed input to the end of its replay batch was 1.030 s. These are synthetic local timings.
+- Windows amd64 Go 1.20.14 passed 76 ordinary package tests, seven paired tests and nine Pause or rollback regressions. Loopback matched cursor 564 and the expected digest. The guest entry skipped without settings. Tagged vet, production dependency exclusion, formatting, layout, baseline, release notes and renderer checks passed. Quote dotted Go flags in PowerShell.
+- Next, obtain enough Hyper-V memory without taking capacity from runners. Run both disposable guests on a dedicated private switch, interrupt both directions, reboot independently and repeat NTFS tests through shutdown. Physical I/O, sustained network lag, writer freeze, snapshot, application recovery, authorized rehearsal and rollback remain unqualified. Keep checkpoint 16 blocked, engine inactive and PR in draft. No production or Pause changes. Windows publication and updater verification precede any related README, tour, screenshots or demo.
+
+### Repeat the local checks
+
+Run the following command in the checkout for simulated interruption and recovery.
+
+    go test -tags=simm_repl_lab -count=1 -v -run '^TestLabPacedOutageCycles$' ./internal/continuousrepl
+
+Build the NTFS test binary outside the checkout and outside the disposable volume.
+
+    go test -tags=simm_repl_lab -c -o ..\pressure.test.exe ./internal/continuousrepl
+
+In a separate shell, point TEMP and TMP at a fresh 96 MiB disposable NTFS VHDX labeled SIMM909LAB with at least 72 MiB free. Set SIMM_LAB_NTFS to disposable in that shell only. The test reserves 40 MiB. Require both tests to pass without skips, then close that shell and detach the scratch disk.
+
+    ..\pressure.test.exe '-test.v' '-test.run' '^Test(LabNTFSAllocationRecovery|RollingHistory)$'
+
+## Earlier checkpoint 13 lab preparation after checkpoint 15
 
 Continue [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909) in [draft PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation in TechSavageWorks/Server-Inventory-Configuration-Manager. Review the live PR head, [checks](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911/checks) and latest issue comment first. This work is separate from the 3.5.79 application baseline and the release queue. Related work includes #847 and #908.
 
@@ -332,7 +357,7 @@ Use a fresh random 20-character lab pairing code from the base32 alphabet A-Z an
 On the target guest only, start the receiver. It binds the given target address and accepts the synthetic stream path only from the given source address. The printed fingerprint is public.
 
     try {
-        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe -test.v -test.run '^TestContinuousReplicationGuestLab$' -lab-role target -lab-source $src -lab-target $dst
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe '-test.v' '-test.run' '^TestContinuousReplicationGuestLab$' -lab-role target -lab-source $src -lab-target $dst
         if ($LASTEXITCODE -ne 0) { throw 'Target check failed' }
     } finally { $labCode.Dispose() }
 
@@ -340,7 +365,7 @@ On the source guest only, copy the exact public fingerprint from the target cons
 
     $pin = Read-Host 'Target SHA-256 fingerprint'
     try {
-        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe -test.v -test.run '^TestContinuousReplicationGuestLab$' -lab-role source -lab-source $src -lab-target $dst -lab-pin $pin
+        [Net.NetworkCredential]::new('', $labCode).Password | .\replication-lab.test.exe '-test.v' '-test.run' '^TestContinuousReplicationGuestLab$' -lab-role source -lab-source $src -lab-target $dst -lab-pin $pin
         if ($LASTEXITCODE -ne 0) { throw 'Source check failed' }
     } finally { $labCode.Dispose() }
 
