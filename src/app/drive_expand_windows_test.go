@@ -1,0 +1,189 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func growTestTarget(t *testing.T) *application {
+	a := &application{admin: true, computerName: "SAMPLE", token: "this-console", update: updateRuntime{appDataRoot: t.TempDir()}}
+	a.volsync.loaded = true
+	a.volsync.plan = &vsPlan{Source: "OLD", Agent: "source", Job: "active", Paused: true}
+	a.vmReceive.receiver = &vmReceiver{folder: t.TempDir(), names: map[string]string{}, sessions: map[string]*vmReceiverSession{}}
+	return a
+}
+
+func TestDriveGrowthTargetLock(t *testing.T) {
+	a := growTestTarget(t)
+	f := growExample(false)
+	p, _ := planGrowth(f, 250*growGiB, nil)
+	p.Job = "active"
+	applied := 0
+	engine := func(in growTargetInput) growTargetResult {
+		if in.Action == "apply" {
+			applied++
+			if !a.volsync.expanding || a.criticalOperations != 1 || in.Plan.Bytes != p.Bytes {
+				t.Fatal("unprotected write or substituted size")
+			}
+			after := growExample(false)
+			after.Bytes = p.Bytes
+			after.Parts[1].Bytes = p.Bytes
+			return growTargetResult{OK: true, Facts: after}
+		}
+		return growTargetResult{OK: true, Facts: f}
+	}
+	reserve := func() growTargetResult { return a.runGrowTarget(growTargetInput{Action: "reserve", Plan: &p}, engine) }
+	a.volsync.running = true
+	if reserve().OK {
+		t.Fatal("overlapped full pass")
+	}
+	a.volsync.running = false
+	a.volsync.active = map[string]context.CancelFunc{"C": func() {}}
+	if reserve().OK {
+		t.Fatal("overlapped quick copy")
+	}
+	a.volsync.active = nil
+	a.vmReceive.receiver.names["disk.vhdx"] = ""
+	if reserve().OK {
+		t.Fatal("overlapped receiver")
+	}
+	delete(a.vmReceive.receiver.names, "disk.vhdx")
+	a.volsync.plan.Job = "other"
+	if reserve().OK {
+		t.Fatal("wrong job")
+	}
+	a.volsync.plan.Job = "active"
+	f.Layout = "changed"
+	if reserve().OK {
+		t.Fatal("stale review")
+	}
+	f.Layout = p.Facts.Layout
+	h := reserve()
+	if !h.OK || h.Ticket == "" || !a.volsync.expanding || !a.vmReceive.receiver.expanding || reserve().OK {
+		t.Fatal("missing reservation", h)
+	}
+	w := httptest.NewRecorder()
+	a.vmReceive.receiver.open(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"base.vhdx","chunkSize":4194304,"size":4194304}`)))
+	if w.Code != http.StatusLocked {
+		t.Errorf("receiver returned %d: %s", w.Code, w.Body.String())
+	}
+	if got := a.runGrowTarget(growTargetInput{Action: "apply", Ticket: "wrong"}, engine); got.OK || applied != 0 {
+		t.Fatal("accepted other ticket")
+	}
+	bad := p
+	bad.Bytes = 5 * growGiB
+	in := growTargetInput{Action: "apply", Ticket: h.Ticket, Plan: &bad}
+	if got := a.runGrowTarget(in, engine); !got.OK || applied != 1 {
+		t.Fatalf("%+v", got)
+	}
+	if a.runGrowTarget(in, engine).OK || a.volsync.expanding || a.vmReceive.receiver.expanding || a.boothere.running != "" || a.criticalOperations != 0 || !a.volsync.plan.Paused {
+		t.Fatal("replay or leaked gate")
+	}
+	if h = reserve(); !h.OK {
+		t.Fatal(h.Error)
+	}
+	a.growExpire(a.growGate.hold)
+	if a.growGate.hold != nil || a.criticalOperations != 0 {
+		t.Fatal("orphaned reservation")
+	}
+}
+func TestDriveGrowthTargetRecoveryConsent(t *testing.T) {
+	a := growTestTarget(t)
+	p, _ := planGrowth(growExample(true), 250*growGiB, nil)
+	engine := func(in growTargetInput) growTargetResult { return growTargetResult{OK: true, Facts: growExample(true)} }
+	in := growTargetInput{Action: "reserve", Plan: &p}
+	if a.runGrowTarget(in, engine).OK || a.growGate.hold != nil {
+		t.Fatal("missing backup allowed")
+	}
+	in.Backup = true
+	h := a.runGrowTarget(in, engine)
+	if !h.OK {
+		t.Fatal(h.Error)
+	}
+	unchanged := a.runGrowTarget(growTargetInput{Action: "apply", Ticket: h.Ticket}, engine)
+	if unchanged.OK || a.growGate.hold != nil || a.criticalOperations != 0 {
+		t.Fatal("unchanged drive reported as verified")
+	}
+}
+
+func TestDriveGrowthConsoleGuards(t *testing.T) {
+	a := growTestTarget(t)
+	connection := vmTargetConnection{Server: "cluster.example.com", User: "operator", Password: "not-sent-to-any-browser-or-target", Platform: vmTargetScale}
+	a.kvm.Set(&kvmSession{Source: vmSourceHyperCore, Server: connection.Server, API: connection})
+	request := func(token, input string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/drive-expansion", strings.NewReader(input))
+		r.Header.Set("X-App-Token", token)
+		w := httptest.NewRecorder()
+		a.handleGrowth(w, r)
+		return w
+	}
+	if request("", `{"action":"options"}`).Code != 403 {
+		t.Fatal("unauthorized request")
+	}
+	for _, body := range []string{`{"action":"read"}`, `{"action":"apply","confirm":true}`, `{"action":"review","target":" " }`, `{"action":"resize"}`} {
+		if request(a.token, body).Code == 200 {
+			t.Error(body)
+		}
+	}
+	opts := request(a.token, `{"action":"options"}`)
+	if opts.Code != 200 || !strings.Contains(opts.Body.String(), connection.Server) || strings.Contains(opts.Body.String(), connection.Password) {
+		t.Fatal("unsafe connection list")
+	}
+	p, _ := planGrowth(growExample(true), 250*growGiB, nil)
+	a.growUI.review = &growPreview{plan: p, id: "chosen", target: "_local", until: time.Now().Add(time.Minute)}
+	for _, in := range []growInput{{ID: "chosen", Confirm: true}, {ID: "chosen", Backup: true}, {ID: "different", Confirm: true, Backup: true}} {
+		if a.startGrowth(in) == nil {
+			t.Fatal("unauthorized operation")
+		}
+	}
+	a.growUI.review.until = time.Now().Add(-time.Second)
+	if a.startGrowth(growInput{ID: "chosen", Confirm: true, Backup: true}) == nil || a.criticalOperations != 0 {
+		t.Fatal("stale plan accepted")
+	}
+	a.serviceMode = true
+	raw, _ := json.Marshal(growTargetInput{Action: "read"})
+	w := httptest.NewRecorder()
+	a.handleGrowthTarget(w, httptest.NewRequest("POST", "/", bytes.NewReader(raw)))
+	if w.Code != 403 {
+		t.Fatal("target endpoint exposed outside paired receiver")
+	}
+}
+
+func TestDriveGrowthPairedService(t *testing.T) {
+	f := growExample(false)
+	p, _ := planGrowth(f, 250*growGiB, nil)
+	var actions []string
+	call := func(ctx context.Context, in growTargetInput) growTargetResult {
+		actions = append(actions, in.Action)
+		if in.Action == "reserve" {
+			return growTargetResult{OK: true, Ticket: "opaque"}
+		}
+		if in.Ticket != "opaque" || in.Plan != nil {
+			t.Fatal("plan resubmitted on apply")
+		}
+		after := growExample(false)
+		after.Bytes = p.Bytes
+		after.Parts[1].Bytes = p.Bytes
+		return growTargetResult{OK: true, Facts: after}
+	}
+	if got := executeGrowth(p, false, call, nil, func(string) {}); !got.OK || strings.Join(actions, ",") != "reserve,apply" {
+		t.Fatalf("%v %v", got, actions)
+	}
+	actions = nil
+	c := &vmHyperCore{}
+	p.Scale = &growScaleDisk{}
+	if got := executeGrowth(p, false, call, c, func(string) {}); got.OK || strings.Join(actions, ",") != "reserve,release" {
+		t.Fatal("changed Windows after failed Scale preflight")
+	}
+	actions = nil
+	p.RecoveryBytes = growGiB
+	if got := executeGrowth(p, false, call, c, func(string) {}); got.OK || len(actions) != 0 {
+		t.Fatal("called target without backup consent")
+	}
+}

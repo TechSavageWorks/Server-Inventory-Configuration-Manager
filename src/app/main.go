@@ -256,6 +256,8 @@ type internalState struct {
 }
 
 type application struct {
+	growGate             growGate    // operations on this Windows target
+	growUI               growConsole // previews and activity on this console
 	discoveryReportPaths map[string]string
 	// vmLogs keeps the VMware log and each VM's own log on disk (vmlog.go).
 	vmLogs                *vmLogFiles
@@ -2785,6 +2787,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/vmware/agent/receiverdisks", a.handleVMwareAgentReceiverDisks)
 	mux.HandleFunc("/api/repl/state", a.handleReplState)
 	mux.HandleFunc("/api/repl/targets", a.handleReplTargets)
+	mux.HandleFunc("/api/drive-expansion", a.handleGrowth)
 	mux.HandleFunc("/api/repl/push", a.handleReplPush)
 	mux.HandleFunc("/api/repl/receiverpush", a.handleReplReceiverPush)
 	mux.HandleFunc("/api/repl/findagents", a.handleReplFindAgents)

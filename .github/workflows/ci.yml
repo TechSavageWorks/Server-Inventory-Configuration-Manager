@@ -308,6 +308,9 @@ jobs:
       - name: Validate source
         shell: powershell
         run: .\scripts\Test-Source.ps1
+      - name: Windows drive extension and recovery fault cases
+        shell: powershell
+        run: .\scripts\Test-DriveExpansion.ps1
       - name: Vet Go source
         shell: powershell
         run: go vet ./...
