@@ -1,6 +1,6 @@
 // Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).
 window.TOUR_SHOTS = {
- "version": "3.5.91",
+ "version": "3.5.92",
  "width": 1440,
  "height": 900,
  "shots": {
@@ -667,7 +667,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive": {
    "screen": "Extend Windows drive",
-   "sha256": "4202021b0c1a8e15637c64bcbff27fbe28736f70c79ae66b3a8cef7c5e750b40",
+   "sha256": "ad19a7ce5c6a67ed59f086e22197373e39d271e15caa9c5006d99458bf737b39",
    "selectors": [
     "#growTarget",
     "#growLayout .grow-partitions",
@@ -676,26 +676,26 @@ window.TOUR_SHOTS = {
    ],
    "pins": [
     [
-     32.9,
-     35.4
+     26.3,
+     26.6
     ],
     [
-     33.9,
-     45.9
+     27.6,
+     41.8
     ],
     [
-     32.9,
-     53.7
+     26.3,
+     57.8
     ],
     [
-     54.6,
-     63.3
+     58.7,
+     72
     ]
    ]
   },
   "extend-drive-review": {
    "screen": "Review drive extension",
-   "sha256": "5ab6a783383cbdc56f94712be8fa25dcfcd182052fdf289900ef883ce065536b",
+   "sha256": "eb2acec0942740ef3b4b2bac9d4f5c5bc9737cc71c2d96ccab9de547d7c5e834",
    "selectors": [
     "#growChange",
     "#growSteps",
@@ -703,16 +703,16 @@ window.TOUR_SHOTS = {
    ],
    "pins": [
     [
-     32.9,
-     39.1
+     26.3,
+     28
     ],
     [
-     32.9,
-     52.7
+     26.3,
+     55.4
     ],
     [
-     30.6,
-     66.3
+     24.9,
+     76.2
     ]
    ]
   },
@@ -1038,6 +1038,34 @@ window.TOUR_SHOTS = {
     [
      35.7,
      58.5
+    ]
+   ]
+  },
+  "extend-drive-existing": {
+   "screen": "Extend Windows drive",
+   "sha256": "45a1cc97b527345486d0887fc2dea9e643b43174a9eba0efa5d1c9bb4a5bd663",
+   "selectors": [
+    "#growRead",
+    "#growLayout .grow-legend",
+    "#growFree",
+    "#growScaleNote summary"
+   ],
+   "pins": [
+    [
+     73.3,
+     20.3
+    ],
+    [
+     27.4,
+     39.9
+    ],
+    [
+     68.3,
+     48.3
+    ],
+    [
+     27.2,
+     70.3
     ]
    ]
   }

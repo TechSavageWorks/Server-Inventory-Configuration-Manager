@@ -937,7 +937,7 @@ window.TOUR_STEPS = [
   "title": "Extend a Windows drive",
   "where": "Extend Windows drive",
   "runs": "the Windows guest or an admin computer with a paired Windows target",
-  "lede": "Read the destination of a live file migration, check its partitions and choose the final size in Windows. The same wizard is available from Tools and as a separate download.",
+  "lede": "Preview the destination drive in a live file migration. See when Windows can use existing space, when Scale needs to grow the disk and when Windows Recovery needs to move.",
   "shots": [
    {
     "name": "extend-drive",
@@ -951,13 +951,13 @@ window.TOUR_STEPS = [
      ],
      [
       "#growLayout .grow-partitions",
-      "Partition order",
-      "Recovery sits between the Windows partition and the unallocated space. SIMM checks which recovery image Windows actually uses."
+      "Now and Preview",
+      "The gold Windows Recovery partition is between C: and the striped unallocated space. Teal shows the proposed growth. Select any region for its size and position."
      ],
      [
       "#growSize",
       "Final size",
-      "Enter 750 to grow this 500 GiB Windows volume to 750 GiB. Use available space fills the current disk without asking for more capacity."
+      "Enter 750 for a final size of 750 GiB, or choose a preset or the slider. This change adds 250 GiB to C: and needs a larger virtual disk."
      ],
      [
       "#growMatch",
@@ -974,7 +974,7 @@ window.TOUR_STEPS = [
      [
       "#growChange",
       "Confirm the destination",
-      "Check the Windows computer, drive, VM and disk ID. This is the last review before the change."
+      "Compare Now and After, then open Scale and Windows disk details. Confirm the computer, drive, VM and disk ID before applying."
      ],
      [
       "#growSteps",
@@ -987,16 +987,44 @@ window.TOUR_STEPS = [
       "Moving recovery requires a current, restorable backup. The final button stays disabled until you confirm it."
      ]
     ]
+   },
+   {
+    "name": "extend-drive-existing",
+    "label": "Use existing space",
+    "screen": "Extend Windows drive",
+    "pins": [
+     [
+      "#growRead",
+      "Rescan both systems",
+      "With a Scale cluster selected, Rescan checks the Windows layout and the matching virtual disk. A size you entered stays selected on the same drive."
+     ],
+     [
+      "#growLayout .grow-legend",
+      "Inspect free space",
+      "Free space inside X: is already part of the volume. Select Unallocated to see how much Windows can add. Select Added to X: for the estimated free space afterward."
+     ],
+     [
+      "#growFree",
+      "Use available space",
+      "X: can reach 700 GiB on the current disk. This button uses the exact supported maximum without growing Scale or moving Recovery."
+     ],
+     [
+      "#growScaleNote summary",
+      "Disk details",
+      "Windows reports 401 KiB more in this example. Check the byte counts and disk ID. The difference is below 1 MiB and this extension fits within both limits."
+     ]
+    ]
    }
   ],
   "say": [
    "In the demo, open Tools → Extend Windows drive and choose APP03-NEW. Select hc3.example.com, choose Read Scale and enter 750 GiB. Review the plan.",
-   "Go back and choose Windows only. Select X and Use available space. This case extends the data volume without moving Recovery or changing Scale.",
+   "Go back and select X. Choose Rescan and open Disk details. Try +50 GiB, then Use available space. Review shows a snapshot and no Scale capacity change.",
+   "Choose Windows only for existing space without a Scale snapshot. The wizard still verifies the Windows result.",
    "In a live Windows file job, choose Tasks → Extend target drive to start with its destination already selected."
   ],
   "guard": [
    "Reading or reviewing leaves both disks unchanged. Wait for any copy pass or cutover to finish before applying.",
-   "Uncertain identity, encryption and unsupported partitions stop the operation. If Windows has yet to see a larger disk, rescan before adding any more capacity."
+   "An uncertain identity, encryption, an unsupported partition or a difference of 1 MiB or more stops a Scale change. Check the matched disk and pending resize task before retrying."
   ],
   "limits": [
    "The browser demo uses fictional servers. Its size changes disappear when you reload the page. A real disk extension cannot be reversed here."
