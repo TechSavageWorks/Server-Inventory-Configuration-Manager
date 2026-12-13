@@ -98,6 +98,8 @@ Try the [browser demo](https://migrationmanager.techsavage3d.com/demo/) with the
 
 In **Replicate servers**, choose **Pause** and wait for the target to confirm **Paused**. **Resume** keeps the copy schedule. The [file copy guide](docs/USER_GUIDE.md#pausing-file-copies) explains what to check if the target has yet to confirm.
 
+If the Windows drive says **Pick destination** after a file copy, [reconnect the staged files](docs/USER_GUIDE.md#reuse-a-staged-windows-drive) in the same job. SIMM checks the remaining space and skips matching files on the next pass.
+
 <img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
 
 </details>

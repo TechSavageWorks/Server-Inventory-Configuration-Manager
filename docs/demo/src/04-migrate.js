@@ -350,11 +350,13 @@ function seedRepl(){var t=now();
   live:{reachable:true,checked:iso(),info:{ok:true,computer:'APP03-NEW',os:'Windows Server 2025 Standard',version:'3.5.91',isHyperV:false,capabilities:['volsync','boothere','livecut','permanent','netuse','drive-expansion']}}});
  REPL.targets.push({id:'tg-hv01',name:'HV01',address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',folder:'D:\\Migration\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:'HV01',os:'Windows Server 2025 Datacenter',version:'3.5.91',isHyperV:true,runningFromVhd:false,folder:'D:\\Migration\\Received',capabilities:['volsync','boothere','livecut','permanent','failover','netuse','drive-expansion'],failoverCount:0}}});
  var fileTarget=vsStore('tg-hv01');
- fileTarget.plan={source:'FILE-SRV02',agent:'ag4',job:'j-filesrv02',user:'EXAMPLE\\svc-mig',every:5,readAt:iso(t-86400000),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[
+ fileTarget.plan={source:'FILE-SRV02',agent:'ag4',job:'j-filesrv02',user:'EXAMPLE\\svc-mig',every:5,readAt:iso(t-86400000),systemMethod:'files',pairs:[
   {letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:120*G,totalBytes:250*G,base:118*G,dest:'C:\\Moved server\\C\\',destUsed:118*G,state:'failed',copiedBytes:116*G,lastPass:iso(t-8*MIN),failed:296,error:'296 files skipped (sharing violation error 32)',snapError:'VSS snapshot creation failed for volume \\\\?\\Volume{8b2c4e10-9a11-4f3c-8d12-1049a8e7c201}\\: Writer Microsoft SQL Server VSS Writer timed out (0x800423f4) while quiescing C:\\ProgramData\\Microsoft\\SQL.',failedFiles:['C:\\Windows\\System32\\config\\SYSTEM: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\SQL\\tempdb.mdf: The process cannot access the file because it is being used by another process. (error 32)','C:\\System Volume Information\\DFSR\\database_8B2C_4E10\\dfsr.db: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\System.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\Application.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'C:\\Windows\\System32\\config\\SYSTEM',reason:'The process cannot access the file because it is being used by another process.',code:32,size:26214400},{path:'C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd',reason:'The process cannot access the file because it is being used by another process.',code:32,size:68157440},{path:'C:\\ProgramData\\SQL\\tempdb.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:536870912}]},
   {letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:Math.round(368.7*G),totalBytes:500*G,dest:'D:\\Moved\\FILE-SRV02\\D\\',destUsed:Math.round(368.7*G),state:'done',copiedBytes:Math.round(368.7*G),lastPass:iso(t-8*MIN),failed:7,failedFiles:['D:\\SQLData\\ContosoERP.mdf: The process cannot access the file because it is being used by another process. (error 32)','D:\\SQLData\\ContosoERP_log.ldf: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'D:\\SQLData\\ContosoERP.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:8589934592},{path:'D:\\SQLData\\ContosoERP_log.ldf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:2147483648}]},
   {letter:'E',label:'Images',fileSystem:'NTFS',cluster:4096,usedBytes:142*G,totalBytes:250*G,dest:'E:\\Moved\\FILE-SRV02\\E\\',destUsed:142*G,state:'done',sourceBytes:142*G,syncedBytes:142*G,files:12840,syncedFiles:12840,lastOk:iso(t-8*MIN),lastPass:iso(t-8*MIN),failed:0,note:'NTFS journal checked 0 paths. Copied 0 files (0 GB transferred).'}
  ]};
+ Object.assign(fileTarget.plan.pairs[0],{base:80*G,destTotal:500*G,shadowStorageBytes:2*G,syncedBytes:116*G});
+ fileTarget.plan.systemWhy=demoWindowsSpace(fileTarget.plan);
  REPL.targets.find(function(t){return t.id==='tg-hv01';}).live.info.volSyncPlan=fileTarget.plan;
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
@@ -423,7 +425,10 @@ on('/api/repl/agent',function(q){var d=q.data,a=agentById(d.id||d.agent);
   ]);}
   return ok({agent:a.id,services:services});
  }
- if(d.action==='disks'){return ok({disks:[{id:'0',size:GB(80),system:true,serial:'DEMO-0001',bus:'SAS',volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(79.9)}]},{id:'1',size:GB(400),system:false,serial:'DEMO-0002',bus:'SAS',volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]},{id:'2',size:GB(1000),system:false,serial:'DEMO-USB1',bus:'USB',removable:true,model:'Example Backup Drive',volumes:[{name:'v4',mounts:['F:\\'],fileSystem:'NTFS',length:GB(999.9)}]}]});}
+ if(d.action==='disks'){
+  var systemSize=a&&a.id==='ag4'?250.1:80;
+  return ok({disks:[{id:'0',size:GB(systemSize),system:true,serial:'DEMO-0001',bus:'SAS',volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:GB(systemSize-0.1)}]},{id:'1',size:GB(400),system:false,serial:'DEMO-0002',bus:'SAS',volumes:[{name:'v3',mounts:['D:\\'],fileSystem:'NTFS',length:GB(399.9)}]},{id:'2',size:GB(1000),system:false,serial:'DEMO-USB1',bus:'USB',removable:true,model:'Example Backup Drive',volumes:[{name:'v4',mounts:['F:\\'],fileSystem:'NTFS',length:GB(999.9)}]}]});
+ }
  if(d.action==='receiverdisks'){var tg=d.target?targetById(d.target):null;return ok({from:'agent',address:tg?tg.address:d.address,folder:true,disks:[]});}
  if(d.action==='forget'){REPL.agents=REPL.agents.filter(function(x){return x!==a;});REPL.serial++;return ok();}
  if(d.action==='uninstall'){if(!a){return bad('That agent is no longer listed. Refresh the list.');}var nm=a.name,u={id:a.id,name:nm,target:nm,running:true,started:iso(),log:[]};REPL.uninstall=u;
@@ -533,6 +538,19 @@ on('/api/netuse',function(q){var t=Date.now()/1000,i=Math.round(620e6+180e6*Math
 /* The old server's other drives copied as files: the demo reads a fictional server and pretends each copy pass. */
 var VS={plan:null,running:false,error:''};var G=1073741824;var VS_REMOTE={};
 function vsStore(tid){if(!tid){return VS;}if(!VS_REMOTE[tid]){VS_REMOTE[tid]={plan:null,running:false,error:''};}return VS_REMOTE[tid];}
+// Use the fictional target's baseline and the files in its stage to show
+// the same remaining-space calculation as the Windows job editor.
+function demoWindowsSpace(plan){
+ var p=plan.pairs.find(function(pair){return pair.system;});if(!p){return '';}
+ var shadow=p.shadowStorageBytes>0&&p.shadowStorageBytes<p.usedBytes?p.shadowStorageBytes:0;
+ var data=Math.max(p.usedBytes-shadow,p.sourceBytes||0);
+ var staged=Math.min(p.destUsed||0,p.syncedBytes||p.destUsed||0,data);
+ var free=(p.destTotal||500*G)-(p.base||0)-(p.destUsed||0);
+ var need=data-staged+Math.max(G,Math.floor(data/100))+4*G;
+ function gb(n){return (n/G).toFixed(1)+' GB';}
+ return (plan.systemSet?'You chose to copy it as files. ':'')+(shadow?gb(shadow)+' of source shadow storage excluded. ':'')+
+  (staged?gb(staged)+' already staged. ':'')+'The remaining files and reserve need '+gb(need)+' of the '+gb(free)+' free on the Windows drive.';
+}
 function demoDriveStores(t){return t==='tg-app03'?[vsStore(t)]:[VS,vsStore('tg-hv01')];}
 X.demoCopyActive=function(t){return demoDriveStores(t).some(function(s){return s.running;});};
 X.demoDriveUpdated=function(t,letter,bytes){
@@ -558,6 +576,11 @@ function demoStartFiles(store,fin,letters){
    delete store.timers[p.letter];
    p.state='done';p.step='';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];
    p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;
+   if(p.system){
+    p.stagePending=false;
+    p.destUsed=p.copiedBytes=p.syncedBytes=p.sourceBytes=p.usedBytes-(p.shadowStorageBytes||0);
+    activePlan.systemWhy=demoWindowsSpace(activePlan);
+   }
    p.watchStatus=activePlan.watch&&!fin?{mode:'idle',pending:0,checkedAt:iso()}:null;
    if(fin){p.finalOk=true;p.finalAt=iso();}
    store.running=activePlan.pairs.some(function(pair){return pair.state==='running';});
@@ -593,18 +616,29 @@ on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'
  if(d.action==='read'){
   var source=String(d.source||'FS01').toUpperCase(),old=store.plan;
   if(old&&old.source===source&&old.agent===(d.agent||'')){old.readAt=iso();return ok({plan:old});}
-  store.plan={source:source,agent:d.agent||'',user:d.user||'',every:0,readAt:iso(),systemMethod:'files',systemWhy:'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85*G,totalBytes:2200*G,base:80*G,dest:'C:\\Moved server\\C\\',state:'',files:0},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:360*G,totalBytes:5580*G,dest:'X:\\',state:'',files:0},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3080*G,totalBytes:11160*G,dest:'Y:\\',state:'',files:0}]};
+  store.plan={source:source,agent:d.agent||'',user:d.user||'',every:0,readAt:iso(),systemMethod:'files',pairs:[{letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:85*G,totalBytes:2200*G,base:80*G,dest:'C:\\Moved server\\C\\',state:'',files:0},{letter:'D',label:'Data',fileSystem:'NTFS',cluster:4096,usedBytes:360*G,totalBytes:5580*G,dest:'X:\\',state:'',files:0},{letter:'E',label:'Archive',fileSystem:'NTFS',cluster:4096,usedBytes:3080*G,totalBytes:11160*G,dest:'Y:\\',state:'',files:0}]};
   if(d.agent==='ag5'){
    store.plan.pairs=store.plan.pairs.slice(0,2);
    Object.assign(store.plan.pairs[0],{usedBytes:48*G,totalBytes:80*G});
    Object.assign(store.plan.pairs[1],{usedBytes:190*G,totalBytes:400*G});
-   store.plan.systemWhy='The new Windows drive has enough free space to stage the source files.';
   }
+  if(d.agent==='ag4'){store.plan.pairs[0].totalBytes=250*G;}
+  store.plan.pairs[0].shadowStorageBytes=5*G;
+  store.plan.systemWhy=demoWindowsSpace(store.plan);
   return ok({plan:store.plan});
  }
  if(!store.plan){return J(400,{error:'Read the old server\'s drives first.'});}
  if(d.action==='set'){store.plan.pairs.forEach(function(p){if(p.letter===d.letter&&p.dest!==d.dest){p.dest=d.dest;p.state='';p.finalOk=false;}});return J(200,{ok:true,plan:store.plan});}
- if(d.action==='system'){var m=d.method==='vhdx'?'vhdx':'files';store.plan.systemMethod=m;store.plan.systemSet=!!d.method;store.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':(d.method?'You chose to copy it as files. ':'')+'Copied as files into this computer\'s system drive (420 GB free, needs 98 GB) and swapped in at the restart.';store.plan.pairs.forEach(function(p){if(p.system){p.dest=m==='files'?'C:\\Moved server\\C\\':'';}});return J(200,{ok:true,plan:store.plan});}
+ if(d.action==='system'){
+  var m=d.method==='vhdx'?'vhdx':'files';store.plan.systemMethod=m;store.plan.systemSet=!!d.method;
+  store.plan.pairs.forEach(function(p){
+   if(!p.system){return;}
+   if(m==='files'&&!p.dest&&p.destUsed){p.stagePending=true;p.state='waiting';p.finalOk=false;}
+   p.dest=m==='files'?'C:\\Moved server\\C\\':'';
+  });
+  store.plan.systemWhy=m==='vhdx'?'You chose a virtual disk.':demoWindowsSpace(store.plan);
+  return J(200,{ok:true,plan:store.plan});
+}
  if(['readAdapters','saveAdapters','resetAdapters'].includes(d.action)){
   var plan=store.plan;
   if(d.agent!==plan.agent||d.source!==plan.source||(d.job||'')!==(plan.job||'')){return bad('Read the selected server again.');}
