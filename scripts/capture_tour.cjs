@@ -93,6 +93,20 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
+R['disk-calculator']={focus:'#dsDialog',go:async p=>{
+ await click(p,'#helpMenuButton');await click(p,'#mbDiskSize');
+ await p.locator('#dsNumber').filter({hasText:/^646$/}).waitFor();
+}};
+R['disk-calculator-reverse']={focus:'#dsDialog',go:async p=>{
+ await R['disk-calculator'].go(p);await click(p,'[data-ds-mode="plat"]');
+ await p.locator('#dsDialog [data-ds="value"]').fill('550');await click(p,'#dsCompareToggle');
+ await p.locator('#dsRows .ds-pick').filter({hasText:'511.1 GiB'}).waitFor();
+}};
+R['disk-calculator-live']={focus:'#dsDialog',go:async p=>{
+ await R['disk-calculator'].go(p);await click(p,'[data-ds-mode="move"]');
+ await p.locator('#dsDialog [data-ds="used"]').fill('396');await click(p,'#dsDetailsToggle');
+ await p.locator('#dsDetails').filter({hasText:'514 GiB'}).waitFor();
+}};
 R['extend-drive']={go:async p=>{
  await click(p,'#helpMenuButton');await click(p,'#mbGrow');
  await p.locator('#growLayout:not(.hidden)').waitFor();
@@ -141,7 +155,7 @@ async function capture(names,check){
  const record=old&&names.length?old:{version:appVersion(),width:W,height:H,shots:{}};record.version=appVersion();
  try{
  for(const w of list){
-  const r=R[w.shot.name],page=await browser.newPage({viewport:{width:W,height:H}});
+  const r=R[w.shot.name],page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
   await page.addStyleTag({content:'#demoBadge{display:none!important}*{caret-color:transparent!important}'});
@@ -151,6 +165,15 @@ async function capture(names,check){
   await sleep(r.settle||600);
   let screen=r.doc?r.screen:await page.evaluate(appScreen);
   if(r.sub){screen+=' → '+(await page.locator(r.sub).first().innerText()).trim().replace(/\s+/g,' ');}
+  // Frame a small dialog at a readable size. Keep the app's normal viewport,
+  // and measure pins in the same CSS pixels as the actual screenshot area.
+  let area={x:0,y:0,width:W,height:H};
+  if(r.focus){
+   const box=await page.locator(r.focus).boundingBox();
+   if(!box)throw new Error(w.shot.name+': missing dialog '+r.focus);
+   const x=Math.max(0,Math.floor(box.x)-22),y=Math.max(0,Math.floor(box.y)-22);
+   area={x,y,width:Math.min(W,Math.ceil(box.x+box.width)+22)-x,height:Math.min(H,Math.ceil(box.y+box.height)+22)-y};
+  }
   const pins=[];
   for(const pin of (w.shot.pins||[])){
    // The first match that is on screen (a selector may also match hidden panes).
@@ -162,9 +185,9 @@ async function capture(names,check){
      var cy=b.y+Math.min(b.height/2,24);if(!first){first=o;}if(!o.hidden&&b.x+b.width>0&&b.x<W&&cy>0&&cy<H){return o;}}
     return first;},[pin[0],W,H]);
    if(!box){problems.push(w.shot.name+': pin "'+pin[1]+'" finds nothing for '+pin[0]);pins.push(null);continue;}
-   const cx=box.x+Math.min(box.w/2,40),cy=box.y+Math.min(box.h/2,24);// the top left of large controls, where their label is
-   if(box.hidden||cx<0||cy<0||cx>W||cy>H){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
-   pins.push([+(cx/W*100).toFixed(1),+(cy/H*100).toFixed(1)]);
+   const cx=box.x+Math.min(box.w/2,40)-area.x,cy=box.y+Math.min(box.h/2,24)-area.y;// the top left of large controls, where their label is
+   if(box.hidden||cx<0||cy<0||cx>area.width||cy>area.height){problems.push(w.shot.name+': pin "'+pin[1]+'" ('+pin[0]+') is not on screen');}
+   pins.push([+(cx/area.width*100).toFixed(1),+(cy/area.height*100).toFixed(1)]);
   }
   if(errors.length){problems.push(w.shot.name+': page errors: '+errors.join(' | '));}
   if(check){
@@ -173,9 +196,10 @@ async function capture(names,check){
    else{if(was.screen!==screen){problems.push(w.shot.name+': shows "'+screen+'" now, captured as "'+was.screen+'"');}
     pins.forEach((q,i)=>{const o=was.pins[i];if(q&&o&&(Math.abs(q[0]-o[0])>MOVE_LIMIT||Math.abs(q[1]-o[1])>MOVE_LIMIT)){console.warn('WARN: '+w.shot.name+': pin "'+w.shot.pins[i][1]+'" sits at '+q+' here, captured at '+o+'; recapture if the screen itself changed');}});}
   }else{
-   const file=path.join(SHOTS,w.shot.name+'.png');await page.screenshot({path:file});
+   const file=path.join(SHOTS,w.shot.name+'.png');await page.screenshot({path:file,clip:r.focus?area:undefined});
    const sha=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
    record.shots[w.shot.name]={screen,sha256:sha,selectors:(w.shot.pins||[]).map(p=>p[0]),pins};
+   if(r.focus)record.shots[w.shot.name].clip=area;
    console.log(w.shot.name+': '+screen);
   }
   await page.close();

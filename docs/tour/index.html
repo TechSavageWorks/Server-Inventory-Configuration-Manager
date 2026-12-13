@@ -65,6 +65,8 @@ h3{font-size:16px;letter-spacing:.01em;margin-bottom:8px}
 .runs{display:inline-flex;gap:6px;flex-wrap:wrap;margin:8px 0 18px}
 .tag{font-size:12.5px;border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:2px 10px;color:var(--muted)}
 .tag b{color:var(--fg);font-weight:600}
+.tag.try-calculator{font-weight:600;color:var(--accent);border-color:currentColor;text-decoration:none}
+.tag.try-calculator:hover,.tag.try-calculator:focus-visible{text-decoration:underline}
 .tag.ok{border-color:transparent;background:var(--ok-soft);color:var(--ok)}
 .tag.warn{border-color:transparent;background:var(--warn-soft);color:var(--warn)}
 .stage{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:start}
@@ -230,7 +232,9 @@ function render(){
   var c=C[cur];activePin=-1;
   if(c.render){chap.innerHTML=c.render();return after();}
   var h='<div class="eyebrow">'+esc(c.group)+(c.where?' · '+esc(c.where):'')+'</div><h2>'+esc(c.title)+'</h2><p class="lede">'+esc(c.lede)+'</p>';
-  h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'')+'</div>';
+  h+='<div class="runs">'+(c.runs?'<span class="tag"><b>Runs on</b> '+esc(c.runs)+'</span>':'');
+  if(c.id==='disk-calculator')h+='<a class="tag try-calculator" href="../demo/?example=disk-calculator">Try the calculator ↗</a>';
+  h+='</div>';
   if(c.id==='safety'){chap.innerHTML=h+illustration('safety');return after();}
   var shots=c.shots||[],s=shots[Math.min(altIdx,Math.max(shots.length-1,0))],pins=s?(s.pins||[]):[];
   var at=s&&SHOTS.shots[s.name]?SHOTS.shots[s.name].pins:[];

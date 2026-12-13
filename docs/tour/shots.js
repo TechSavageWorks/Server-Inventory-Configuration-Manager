@@ -1091,6 +1091,108 @@ window.TOUR_SHOTS = {
      58.5
     ]
    ]
+  },
+  "disk-calculator": {
+   "screen": "Disk size calculator",
+   "sha256": "ada6d2aea80b437e483212c6b20cd2d048ff60a09e33017da6fbcd8b3e231e72",
+   "selectors": [
+    "#dsValueUnit",
+    "#dsPlatformField",
+    "#dsCopy .ui-ico",
+    "#dsCompareToggle .ui-ico"
+   ],
+   "pins": [
+    [
+     26.5,
+     45.8
+    ],
+    [
+     70.3,
+     41.3
+    ],
+    [
+     77.1,
+     68.8
+    ],
+    [
+     7.8,
+     88.9
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 217,
+    "width": 704,
+    "height": 466
+   }
+  },
+  "disk-calculator-reverse": {
+   "screen": "Disk size calculator",
+   "sha256": "38a09cb897663fcf0c70fc7ea0be9e8542010f6b6dc0b11b3479b6b43aa1e442",
+   "selectors": [
+    "#dsModes [data-ds-mode=\"plat\"]",
+    "#dsValueUnit",
+    "#dsRows .ds-pick td:first-child",
+    "#dsRows tr:nth-child(2) .ui-ico"
+   ],
+   "pins": [
+    [
+     41.5,
+     17.1
+    ],
+    [
+     26.7,
+     28.6
+    ],
+    [
+     12.2,
+     67.5
+    ],
+    [
+     62.7,
+     73.7
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 78,
+    "width": 704,
+    "height": 744
+   }
+  },
+  "disk-calculator-live": {
+   "screen": "Disk size calculator",
+   "sha256": "86e786a47dd4bfde1c5131afd43ec511ed1e1575b96644201601c5ea826397d3",
+   "selectors": [
+    "#dsFields [data-ds=\"used\"] + span",
+    "#dsFields [data-ds=\"os\"] + span",
+    "#dsCopy .ui-ico",
+    "#dsDetailsToggle .ui-ico"
+   ],
+   "pins": [
+    [
+     23.8,
+     32.1
+    ],
+    [
+     43.5,
+     32.1
+    ],
+    [
+     77.1,
+     48.3
+    ],
+    [
+     77.2,
+     62.4
+    ]
+   ],
+   "clip": {
+    "x": 368,
+    "y": 118,
+    "width": 704,
+    "height": 664
+   }
   }
  }
 };
