@@ -8,7 +8,7 @@
 - The host had 61.6 GiB usable memory. Windows reported 10,351 MiB available and 20,256 MiB of commit headroom before provisioning. The balancer counter reported 63,120 MiB, about the entire host, so sizing used the lower Windows number. The separate NTFS lab disk had about 2,689 GiB available. Local media included Server 2022 and 2025 evaluation images and Server 2025 volume media. The existing Hyper-V ISO contained Standard Core at index 1, build 26100.32230.
 - Created only SIMM909-SRC and SIMM909-DST on SIMM909-Private. Each has two lower-weight vCPUs, 2 GiB static RAM, a separate dynamic 48 GiB system disk, Secure Boot, no automatic start and one private NIC. Management uses PowerShell Direct. Keep guest setup files, lab accounts and one-time pairing codes out of Git and logs.
 - Go 1.20.14 windows/amd64 built the tagged package test binary with SHA-256 6f85ae14c56c1242b95dada852e71647996976070ef6e0a8c82982c6936ed28e. Tagged package vet, layout, release notes, renderer, original baseline, five layout tests, five sharding tests and whitespace passed. Both NTFS tests skipped without explicit lab settings. An intentional launch on a normal TEMP failed the volume guard before any fixture was created.
-- Continue with independent guest restarts, pressure recovery, sustained replay and frozen application recovery. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
+- The isolated checks passed through checkpoint 15. Do not enable integration, promotion or publication. Build, sign, validate, publish and verify Windows and its updater before release-related README, tour, screenshot or demo work.
 
 ### First two-guest results on DESKTOP
 
@@ -21,6 +21,69 @@ At cda93b8df150a75dac09dae02cccf626ec21dfbd the 96 MiB source scratch VHDX retur
 At 438fa2a22041c2cd5079c922477a532f802eb3a5 the source rejected an unrelated seed proof and a changed receipt. Outbound denial at the private source adapter prevented receipt of record 17. A separate denial at the target blocked its durable reply. Both roles passed at the expected different positions. Input reached 549, confirmation stopped at 516 and the receiver persisted 517. Independent replay matched SHA-256 6a57746f6f02e6c883aeceb0791e0c5570a3e4f30c3580b63e346e1d3933a3a7 and 187b469894c8d4f20956b2fc1b581e37daf9b96816dd3c5bed77040057d7b03d respectively for the input and receiver. Both temporary adapter denials were removed.
 
 Both guests completed a graceful shutdown and restart one at a time. The peer's uptime continued during each restart. The original positions and hashes matched on reopen. The sender retried record 17, accepted eight further changes while draining and confirmed all 41 outstanding records without applying the duplicate again. Both guests paused at cursor 557, generation 1, with zero backlog and SHA-256 087371206d4ad03b337bef23b93b0d246da0f9f6e36790b748f12c2d3a3d1890, independently reconstructed. Drain took 13.100 s and the oldest change through full confirmation spanned 351.087 s including both outages, setup and shutdown time. On the pressure volume all seven hashes survived restart. The second allocation failed as required before the reserve was released. The selector then advanced to 94 and the next input reached 98.
+
+### Checkpoint 14 measured guest load
+
+For the second independent restarts, both roles and test rules had exited, with no listener or active shadow. Each disposable guest was powered off without an OS shutdown while its peer remained running. Both reopened at paused generation 1 and cursor 557. All eleven NTFS scratch hashes matched before recovery. The selector reused the retired slot once and reopened image 5678 at cursor 98, generation 2. Retrying left that generation unchanged. These were cuts after completed writes.
+
+The recovery binary from 438fa2a22041c2cd5079c922477a532f802eb3a5 then ran 16 batches of 64 changes on the private link. The paused source refused delivery. Resume generation 2 released it. The source adapter was disconnected for 9.155 s after the eighth batch. Its eight-second attempt failed with 48 outstanding and the receipt still at 1069. Exactly one extra payload was attempted. After reconnection, both guests confirmed all 1,024 updates and paused at 1581, generation 3, with zero backlog. An independent reconstruction matched SHA-256 900b36ba5e38a711fb7e2c770e490562bfeeb1eb11810ce301016ff6d9b249a9 on both guests.
+
+| Observation | Request and reply interruption | Restart and catch-up | Sustained replay with link loss |
+| --- | ---: | ---: | ---: |
+| Source readback bytes | 200,704 | 32,768 | 4,194,304 |
+| Attempted payload bytes | 77,900 | 168,100 | 4,202,500 |
+| Confirmed payload bytes | 65,600 | 168,100 | 4,198,400 |
+| Ingest / drain / pacing wait, seconds | 26.610 / 32.219 / 0.382 | 2.296 / 13.100 / 0.907 | 184.858 / 230.170 / 23.761 |
+| Source elapsed, seconds | 61.944 | 13.303 | 376.697 |
+| Peak outstanding changes | 33 | 41 | 64 |
+| Oldest through batch, seconds | 28.783 | 351.087 | 38.555 |
+| Source NIC sent / received bytes | 168,084 / 7,938 | 279,703 / 14,805 | 6,957,809 / 343,755 |
+| Target NIC sent / received bytes | 12,844 / 150,732 | 14,805 / 279,703 | 344,644 / 6,957,809 |
+| Source guest disk read / write bytes | 0 / 4,505,600 | 303,104 / 2,306,048 | 402,944 / 30,650,368 |
+| Target guest disk read / write bytes | 0 / 729,088 | 91,136 / 1,318,912 | 256,512 / 8,450,048 |
+| Source data VHDX read / write bytes | 0 / 4,505,600 | 303,104 / 2,306,048 | 411,136 / 115,826,688 |
+| Target data VHDX read / write bytes | 0 / 729,112 | 91,136 / 1,331,200 | 256,512 / 33,517,568 |
+| Source / target data VHDX flushes | 479 / 62 | 237 / 128 | 12,403 / 3,130 |
+| Entire host storage disk read / write bytes | 307,470,336 / 380,683,776 | 8,958,976 / 56,596,480 | 90,502,144 / 408,950,272 |
+
+Each pass used before and after samples from the guest NIC and raw physical disk counters, the Hyper-V virtual storage device for each dedicated data disk, and the physical disk containing G. Virtual disk error deltas were zero. These are different observation points. Guest and virtual disk byte counts diverged on the longer pass. The host disk includes other I/O, including the scratch work during the first interval and development work during load. Do not add these counters or assign the host total to replication. Readback can be cached. Network bytes include framing and unrelated guest traffic.
+
+Observed load readback was 22.158 KiB/s during ingress. Confirmed payload averaged 17.813 KiB/s during drain and 10.884 KiB/s over the source interval, well below the 256 KiB/s logical ceiling. Ingress overlaps drain. The timing bound for the oldest change includes the entire batch and time offline. The 351.087 s restart value includes operator delays. This is a paced, bounded workload on two VMs sharing one physical disk. It establishes neither a continuous arrival rate nor a production bandwidth or recovery objective. Investigate the 15,533 combined virtual disk flushes without weakening durable receipt ordering.
+
+### Abrupt interruption during a write
+
+[Windows interruption tests](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a97746e06850680c18f8ac56717f06436379e1bf) a97746e06850680c18f8ac56717f06436379e1bf operate only in a tagged Windows test build. On DESKTOP the pinned Go 1.20.14 race run passed 81 package tests and 20 selected application tests without skips. These covered both forced child exits, the full automated package suite, seven authenticated paired tests, the ledger and signal fixtures and eleven Pause or rollback regressions. The separate manual test skipped without explicit settings. Its guard rejected an ordinary TEMP before creating a directory. Tagged vet, layout, formatting and whitespace passed.
+
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -skip '^TestLabNTFS' ./internal/continuousrepl
+    go test -buildvcs=false -tags=simm_repl_lab -race -count=1 -run '^Test(ContinuousReplication(Paired.*|TrialGate|LedgerFixture)|PausingOneVMStopsItsRunningRound|PlanPauseStopsRoundsWithoutCountingFailure|ReplicationPausesAtAWholeRecoveryPoint|PausedFileRoundCannot.*|ReplicationJobRollbackStartsTheStoppedServicesAndPauses|VSPause.*)$' ./src/app
+
+Use only the [guarded NTFS scratch setup](#repeat-the-ntfs-restart-test) with at least 8 MiB free and the package binary built at this commit (SHA-256 1485bdf09233e3e2ad92456c42d2c4b9063b5e9689c05c2c18f98c0982af7637). TestLabNTFSInterruptedWrite uses two independent local synthetic pairs, one per disposable guest. It never controls a VM. Verify the binary, VM identity and scratch attachment first. Use SIMM_LAB_POWER=source in one guest and target in the other. Give each its own fresh SIMM_LAB_CASE. Run only this test, with SIMM_LAB_PHASE=arm. Observe the live test process and matching case ID in cut.ready under the new case directory (simm909- plus the case ID and the side, separated by a hyphen). Interrupt only that disposable guest at this barrier. A normal exit, timeout or missing marker invalidates the attempt. Verify a new boot time before SIMM_LAB_PHASE=check with the same settings. Preserve evidence before opening the files. Run one guest at a time.
+
+The source pauses inside the capture callback after a writer flush but before publication. Its zero capture head must force reconciliation twice. The target stops after flushing an intent and a frame, before committing a receipt. Neither its image nor a receipt can be published yet. Require an exact replay, a duplicate with the same receipt and one stored frame on reopen at cursor 91. A forced process exit only rehearses these checks.
+
+The first controller dry run rejected a local time versus UTC comparison before power-off. It was discarded. The controller now compares UTC times, checks that the process is still alive at cut.ready, records the off state and requires a later boot. On fresh source and target cases the two abrupt Hyper-V power-offs occurred while the relevant callbacks were blocked, one guest at a time. Each peer retained uninterrupted uptime. Both checks passed.
+
+- The source writer contained XY00 while the journal and receiver still covered X000. The independent capture head was zero. Two open attempts required full reconciliation. A separate decoder verified that neither attempt changed any file.
+- The target's first payload and intent were on disk with zero applied records and zero source confirmations. The image was unavailable. Retrying the exact record and then a duplicate left one applied and one confirmed record at cursor 91. The decoder independently verified the header checksums, the chain from the frozen seed and the unchanged 41-byte frame before and after replay. The interrupted source and target cases use separate epochs.
+- The tests interrupt VMs at specific software boundaries. No physical machine lost power. No test authorizes replay of a missing change, promotion or production activation.
+
+### Checkpoint 15 on Windows Server 2025 Core
+
+At 48c6c2b269f2be21a79a8a19e61b331313cb800c both guests verified the ledger executable. The first controller attempt stopped before VSS because the default PowerShell file hash operation denied the open SQLite writer. A fresh case used a read-only FileStream with FileShare.ReadWrite and Get-FileHash -InputStream. The SQLite write reservation remained in force. The controller made no change to the writer's locks.
+
+Two distinct, writer-enabled VSS shadows of the source guest's dedicated 3 GiB NTFS volume completed at transfers 16 and 64 in 10.497 s and 8.856 s including the surrounding checks. Each reported nine stable VSS writers with no errors. SQLite was frozen by a separate BEGIN IMMEDIATE reservation and rejected a competing writer. SQLite is not one of those nine VSS writers. The controller checked each shadow's metadata, exposure, volume identity, bytes and absence of sidecars, then removed that exact shadow. Neither the host nor a real application volume was snapshotted.
+
+The tagged trial delivered 48 whole post-commit database images, eight at a time. The target recovered against a separately transferred source witness. With the source still frozen, the controller allowed the disposable rehearsal on a third copy only. It committed and reopened transfer 65, rolled back to 64 and verified the byte-for-byte restore before releasing the source. The source then verified it could write and roll back. These operations involved only generated ledger data.
+
+| Image | Transfers | SHA-256 |
+| --- | ---: | --- |
+| Initial VSS seed | 16 | cdf3003af21220174b21e0f89177ba883cc136ec611e90ec30a82158f71607fa |
+| Final VSS shadow, live source, recovered target and rolled-back third copy | 64 | 3a6a56534a89b2bcfdda5bfdbcef8c4da345d539b699b9302c3b63a6fb24bd0f |
+| Reopened rehearsal before rollback | 65 | 3ca026e4e9a1dc96f67349940620f0eb9abead49282f5591682eb5d6356332c8 |
+
+Independent, immutable SQLite reads on DESKTOP checked integrity, every transaction number and amount, both balances, the epoch and the SHA-256 of each of the five retained files. Transfer 16 had balances 99,527 and 100,473. All four files at transfer 64 had 98,231 and 101,769. This qualifies the controlled single-volume ledger case. It cannot establish a general VSS boundary for arbitrary writers, production cutover or rollback of real services.
+
+All five guest files retained the same hashes after the subsequent interrupted-write power tests. Both guest audits found zero remaining test processes, temporary firewall rules, listeners on the test port or shadow copies, and no exposed R drive. The private NICs were reconnected with no test denials.
 
 ### Frozen ledger and controlled rehearsal
 
@@ -371,6 +434,8 @@ A temporary four-byte image represents a two-step transfer between two balances.
 
 #### Remaining qualification gates
 
+These were the entry criteria for the DESKTOP trial. Review the current [guest observations](#first-two-guest-results-on-desktop), [sustained measurements](#checkpoint-14-measured-guest-load), [power tests](#abrupt-interruption-during-a-write) and [ledger results](#checkpoint-15-on-windows-server-2025-core) separately from the original loopback evidence.
+
 1. Connect a local management session to SERVER2025 or Desktop and confirm the actual host. Inventory guest roles and the memory, storage, private switch and Windows media available for a disposable pair. Preserve BUILDVM01, BUILDVM02, existing runners and existing application jobs. No Hyper-V guest was created or changed from the cloud workspace.
 2. Exercise the authenticated transfer between the two guests on a private network. The current automated process test deliberately binds to loopback. Use the dedicated two-guest check below. Check interruption in both directions, independent host restart, cursor recovery, exact image equality and refusal of mismatched proofs. Repeat allocation and rollover with a constrained disposable NTFS volume and controlled shutdown.
 3. Measure sustained ingress, transfer and replay, physical byte counts, oldest outstanding change and recovery lag during throttling, disconnection and resumption. Keep synthetic CPU and local timing results separate from observed Windows throughput.
@@ -378,7 +443,7 @@ A temporary four-byte image represents a two-step transfer between two balances.
 
 Go 1.20.14 on Linux amd64 passed 74 package tests at 90.1% statement coverage, three paired tests and four Pause and rollback regressions under the race detector without skips. Linux and Windows vet, Windows amd64 test cross-compilation, both production dependency checks, formatting, layout, release notes, renderer, baseline and ten layout and sharding tests passed. Native CI status and the handoff commit are recorded on [PR #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911).
 
-Only the isolated parts of checkpoints 13 through 15 have been exercised here. A two-process loopback test, local rate measurements and a synthetic invariant do not qualify a two-machine deployment, VSS recovery, application cutover or production release.
+The original Linux tests covered only the isolated parts of checkpoints 13 through 15. A two-process loopback test, local rate measurements and a synthetic invariant do not qualify a two-machine deployment, VSS recovery, application cutover or production release.
 
 At 80dd9b6ab081c8fb84179f6a6445a26b177fd15b, [Windows Go 1.20.14](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398919/job/150822598301) passed 76 isolated package tests with no skips, including both native file notification cases. The 128-change pacing test confirmed 524,800 logical bytes and drained the backlog in 4.792 seconds on the Windows runner. This measures temporary-file replay only. [Cross-agent handoff](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49033398927) passed.
 
@@ -434,8 +499,8 @@ Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c
 
 ## Limits and next work
 
-1. See [the DESKTOP results](#first-two-guest-results-on-desktop) for the paired check and directional interruption. Continue the guest restart, constrained NTFS, sustained lag and independent application recovery checks before checkpoint 16.
+1. The isolated DESKTOP checks for checkpoints 13–15 passed. Keep checkpoint 16 experimental. The next question is whether a bounded group of cooperative source writes can share the same durable admission and final flushes while preserving every ordered frame. Compare with single-record capture, verify interrupted groups and retain the existing delivery, pause and reconciliation rules. No production integration, release or user-facing documentation is in scope.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
-3. Qualify NTFS creation, power loss, disk exhaustion, sustained load and recovery lag on disposable Windows hosts. No application-consistent recovery, live capture, production transport, automatic promotion or cutover claim is supported.
+3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.
