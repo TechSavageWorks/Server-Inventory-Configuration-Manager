@@ -8589,6 +8589,10 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <div class="rp-subhead rp-disks-head"><span>Disks to replicate</span><button class="secondary-button" id="rpDisksRefresh" type="button" title="Read this server's disks again, for a disk plugged in or removed since">Refresh disks</button><span class="vm-note" id="rpDisksRead"></span></div>
               <p class="migrate-help">Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked.</p>
               <div id="rpJobDisks"></div>
+              <label class="vm-field rp-fixed-field" id="rpFixedBox">Disk files on the receiver
+                <select id="rpFixed" aria-describedby="rpFixedNote"><option value="">Grow as data is written (dynamic, recommended)</option><option value="fixed">Take their full size now (fixed)</option></select>
+              </label>
+              <p class="vm-note" id="rpFixedNote">Dynamic disk files use only the space the data needs. Fixed ones take each disk's whole size on the receiver at once, which some database servers prefer. Disk files already on the receiver keep their type.</p>
               <div class="vs-block hidden" id="vsBlock">
                 <div class="rp-subhead vs-title">Where each drive's files go</div>
                 <p class="migrate-help">These drives are copied as files with Windows' own robocopy into volumes of this computer that only need room for the data they use, so this computer never holds the data twice. Pick a volume for each drive, or make one on an empty disk. A volume already filled by hand is used as it is: only changes are sent. The job keeps them in step on its own schedule, and its Cut over makes the last copy and gives each volume the old drive's letter.</p>
@@ -23000,6 +23004,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     add('Copy volumes as they are when no snapshot is available',!files,files?'Drives copied as files are not read from disk snapshots.':lin?'Needed for a mounted volume that is not on LVM, other than /boot and /boot/efi.':'Used only when Volume Shadow Copy is unavailable.');
     add('Free space to keep on the server\'s volumes',!lin&&!files,lin?'A Linux snapshot takes its space from the volume group, and LVM refuses a snapshot the group cannot hold.':files?'Drives copied as files take no shadow copies in the job\'s rounds.':'');
     add('Read every used block at cutover',!files,files?'Drives copied as files send no disk blocks.':'');
+    add('Dynamic or fixed disk files',!files,files?'Drives copied as files go into volumes, not disk files.':'Applies when the receiver creates a disk file.');
     add('Services to stop at cutover',true,lin?'systemd units.':'Windows services.');
     add('Shut down the source after the final copy',true,'');
     return {method:lin?'Linux disk copy':files?'Windows copy with drives as files':'Windows disk copy',rows:rows};
@@ -23077,7 +23082,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     svcField('rpServices',[{agent:agentId,name:svcSourceName(a)}],choices);
     byId('rpShutdownLabel').textContent=svcShutdownLabel([a]);
     rpEditorLinux=/linux/i.test(String((a.live||{}).platform||'')+' '+String(a.platform||'')+' '+String(a.os||''));
-    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;
+    byId('rpShutdown').checked=!!spec.shutdownAfterCutover;byId('rpFullRead').checked=!!spec.fullReadAtCutover;byId('rpRescanFirst').checked=!!spec.rescanFirst;byId('rpLive').checked=!!spec.allowLive;byId('rpFixed').value=spec.fixedDisks?'fixed':'';
     byId('rpJobSave').textContent=job?'Save':'Save and start';vmSetStatus('rpJobStatus','',false);
     var local=rpLocalInfo();byId('rpLocalFolder').value='';
     rpSyncRemoteTargetSelect();
@@ -23528,6 +23533,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         throttle:{limitMbps:rpNumber('rpLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:rpNumber('rpBusinessLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:rpNumber('rpBusinessStart',0,24,'Business hours are hours from 0 to 24.'),businessEnd:rpNumber('rpBusinessEnd',0,24,'Business hours are hours from 0 to 24.')},
         stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
+      if(byId('rpFixed').value==='fixed'){spec.fixedDisks=true;} // sent only when chosen; dynamic is the default
       rpFanSpec(spec);
     }catch(e){vmSetStatus('rpJobStatus',e.message,true);return;}
     var useLocal=byId('rpTargetLocal').checked,tid=!useLocal?rpEditorTargetId():'',body={agent:rpEditing.agent,action:'save',spec:spec};

@@ -5894,6 +5894,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rpRecvNote').textContent.includes('could not reach 10.10.100.11:44380'));
   await f.page.waitForFunction(()=>document.querySelector('[data-rp-target="1"]').tagName==='SELECT');
   await f.page.locator('#rpInterval').selectOption('5');await f.page.locator('#rpLimit').fill('100');await f.page.locator('#rpBusinessLimit').fill('20');await f.page.locator('#rpBusinessStart').fill('8');await f.page.locator('#rpBusinessEnd').fill('18');
+  assert.equal(await f.page.locator('#rpFixed').inputValue(),'','new disk files grow as data is written by default');
   await f.page.locator('#rpServices').fill('MSSQLSERVER, W3SVC');
   await f.page.locator('#rpcoEditor').click();
   await f.page.locator('#rpcoNetwork').selectOption('keep');
@@ -9001,8 +9002,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await pick.check();await page.locator('#rpRecheck').click();
   await page.waitForFunction(()=>!document.querySelector('#rpRecheck').disabled);
   assert(await pick.isChecked(),'an explicitly selected replacement survives the next read');
+  await page.locator('#rpFixed').selectOption('fixed');
   await page.locator('#rpJobSave').click();await page.waitForFunction(()=>!document.querySelector('#rpEditor').open);
   assert.deepEqual(saves()[0].body.spec.disks,[{source:'0',target:'disk-0',serial:'replacement',size}]);
+  assert.equal(saves()[0].body.spec.fixedDisks,true,'fixed-size disk files are sent when chosen');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job checks catch conflicting disks, preserve corrections on recheck and leave warnings actionable',async()=>{const f=await fixture(browser);try{

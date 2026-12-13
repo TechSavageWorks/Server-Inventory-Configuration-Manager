@@ -118,6 +118,8 @@ console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths a
   assert.equal(files['Read every used block at cutover'],false);
   assert.equal(files["Free space to keep on the server's volumes"],false);
   assert.equal(files['Services to stop at cutover'],true);
+  assert.equal(files['Dynamic or fixed disk files'],false,'drives as files make no disk files');
+  assert.equal(used({linux:false,filesAvailable:false,files:false})['Dynamic or fixed disk files'],true);
   for(const r of ctx.rpMethodOptions({linux:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }

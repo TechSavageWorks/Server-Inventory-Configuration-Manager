@@ -1,3 +1,7 @@
+## Dynamic or fixed disk files | next release after 3.5.87
+
+Migration review item 312 (AGENTS rule 274). The agent job editor's **Disk files on the receiver** chooses dynamic (default) or fixed VHDX for new disk files; the receiver checks the space before making a fixed one. Older receivers ignore the choice. Unit and workspace tests pass locally; a fixed disk on a real receiver (time to allocate a large file, Hyper-V attaching it) is not yet checked on real hardware.
+
 ## Computer name after a live move | next release after 3.5.87
 
 Migration review items 343 and 344 (AGENTS rule 273). The cutover settings of a live move can keep the new server's name or give a new one; after the cutover the Computer name check offers **Rename to … and restart**, which renames only a moved server (Windows calls, no PowerShell) with an optional domain account used once. Unit and workspace tests pass locally. Not run on real servers: a domain rename with and without an account, and an existing computer account of the same name, need the paired rehearsal.

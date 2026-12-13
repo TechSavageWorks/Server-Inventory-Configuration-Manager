@@ -285,6 +285,7 @@ func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec r
 			remote, _ := sink.(*vmRemoteSink)
 			if remote != nil {
 				remote.Owner = spec.ID + "/" + target.ID
+				remote.Fixed = spec.FixedDisks
 				remote.Level = vmCompressFlateLevel(spec.CompressLevel)
 				remote.Forward = replForwardFor(link.Then)
 				remote.Waiting = func(string) { activity("waiting for " + target.Name + " to pass the last copy on") }
