@@ -24868,6 +24868,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var skippedFiles=Number(p.skippedFiles)||0,skippedBytes=Number(p.skippedBytes)||0;
     var snapFiles=vmArr(p.snapFiles),snapBytes=Number(p.snapBytes)||0;
     var usedBytes=Number(p.usedBytes)||0,destUsed=Number(p.destUsed)||0;
+    var staged=!!(p.system&&p.dest);
     var hasPass=!!(rpTime(p.lastPass)||rpTime(p.lastOk)||p.finalOk);
     var ex=vsExcludedBreakdown(p);
     if(ex&&ex.used>0){
@@ -24898,7 +24899,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       ]);
       var tgtBytes=destUsed>0?destUsed:ex.verified;
       if(tgtBytes>0||hasPass){
-        var tgtLabel=destUsed>0?(formatBytesShort(destUsed)+' used'):(ex.verified>0?(formatBytesShort(ex.verified)+' verified'):'0 B');
+        var tgtLabel=destUsed>0?(formatBytesShort(destUsed)+(staged?' estimated':' used')):(ex.verified>0?(formatBytesShort(ex.verified)+' verified'):'0 B');
         addTrack('This computer'+(p.dest?' ('+p.dest+')':''),tgtLabel,[
           {cls:'seg-copy'+activeCls,bytes:tgtBytes}
         ]);
@@ -24940,8 +24941,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(syncedFiles>0&&totalFiles>0){vParts.push(formatCount(syncedFiles)+' of '+formatCount(totalFiles)+' files'+(syncedBytes>0?' ('+formatBytesShort(syncedBytes)+')':''));}
       else if(syncedFiles>0){vParts.push(formatCount(syncedFiles)+' '+(syncedFiles===1?'file':'files')+(syncedBytes>0?' ('+formatBytesShort(syncedBytes)+')':''));}
       else if(syncedBytes>0){vParts.push(formatBytesShort(syncedBytes));}
-      if(destUsed>0){vParts.push(formatBytesShort(destUsed)+' used on drive');}
+      if(destUsed>0&&!staged){vParts.push(formatBytesShort(destUsed)+' used on drive');}
       if(vParts.length){addRow('Verified on this computer',vParts.join(', '));}
+    }
+    if(staged&&destUsed>0){
+      addRow('Estimated space for staged files',formatBytesShort(destUsed));
+      box.appendChild(el('p','drive-insp-vnote','Verified totals add up file sizes. The space estimate uses changes in Windows drive usage, including other activity on this computer.'));
     }
     if(hasPass&&(copiedFiles>0||copiedBytes>0||skippedFiles>0||skippedBytes>0||snapFiles.length>0||snapBytes>0)){
       var lp=[formatCount(copiedFiles)+' '+(copiedFiles===1?'file':'files')+' changed'+(copiedBytes>0?' ('+formatBytesShort(copiedBytes)+')':'')];
@@ -25092,6 +25097,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     syncDriveCardSelection();
   }
   function openDriveInspector(opts,selectedKey){
+    driveInsp.history=null;
     driveInsp.source=opts.source||'rp';
     driveInsp.agentId=opts.agentId||'';
     driveInsp.jobId=opts.jobId||'';
@@ -40796,8 +40802,6 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     detailCache: {},
     detailLoadingId: '',
     detailErr: '',
-    jobDetailCache: {},
-    jobDetailPending: {},
     rpCutEstCache: {},
     rpCutEstPending: {},
     rpCutSeq: 0,
@@ -41678,7 +41682,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       addKv('Initial copy', mhDur(dSum.initialSeconds || 0));
       addKv('Last pass', mhDur(dSum.lastSeconds || 0));
       addKv('Median delta', mhDur(dSum.medianDeltaSeconds || 0));
-      addKv('Last sync', mhFmtWhen(dSum.lastSyncAt, 'Never'));
+      var newer = item.kind === 'file' && item.raw && Date.parse(item.raw.lastPass) > (Date.parse(dSum.lastSyncAt) || 0);
+      addKv(newer ? 'Last recorded run' : 'Last sync', mhFmtWhen(dSum.lastSyncAt, 'Never'));
+      if (newer) { addKv('Latest drive pass', mhFmtWhen(item.raw.lastPass, '')); }
       addKv('Failed runs', formatCount(dSum.failedCount || 0));
     } else {
       meta.textContent = formatCount(m.syncCount || 0) + ' job runs';
@@ -41716,25 +41722,27 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if (sec) { sec.classList.add('hidden'); }
       return;
     }
-    var k = rpCutEstKey(driveInsp.agentId, driveInsp.jobId);
-    var cached = mhState.jobDetailCache[k];
-    if (cached) {
-      mhPaintDriveHistory(cached, item);
+    // Scope the history to this open inspector and the passes it shows.
+    // A new pass refreshes the job once, not on every progress sample.
+    var key = JSON.stringify([driveInsp.agentId, driveInsp.jobId, driveInsp.contextKey, driveInsp.items.map(function (x) {
+      var p = x.raw || {};
+      return [x.key, p.lastPass, p.lastOk, p.passCount];
+    })]);
+    var cached = driveInsp.history;
+    if (cached && cached.key === key && (cached.pending || Date.now() < cached.until)) {
+      mhPaintDriveHistory(cached.migration, item);
       return;
     }
-    if (mhState.jobDetailPending[k]) { return; }
-    mhState.jobDetailPending[k] = true;
+    var entry = {key:key, pending:true, migration:cached && cached.key === key ? cached.migration : null};
+    driveInsp.history = entry;
+    mhPaintDriveHistory(entry.migration, item);
     request('GET', '/api/history/migrations?agent=' + encodeURIComponent(driveInsp.agentId) + '&job=' + encodeURIComponent(driveInsp.jobId), null, function (err, data) {
-      delete mhState.jobDetailPending[k];
-      if (err || !data || !data.migration) {
-        if (driveInsp.open) { mhPaintDriveHistory(null, item); }
-        return;
-      }
-      mhState.jobDetailCache[k] = data.migration;
-      if (driveInsp.open) {
-        var cur = (driveInsp.items || []).filter(function (x) { return x.key === driveInsp.selectedKey; })[0];
-        if (cur) { mhPaintDriveHistory(data.migration, cur); }
-      }
+      if (!driveInsp.open || driveInsp.history !== entry) { return; }
+      entry.pending = false;
+      entry.migration = !err && data && data.migration || null;
+      entry.until = Date.now() + (entry.migration ? 30000 : 10000);
+      var cur = driveInsp.items.filter(function (x) { return x.key === driveInsp.selectedKey; })[0];
+      if (cur) { mhPaintDriveHistory(entry.migration, cur); }
     });
   }
 

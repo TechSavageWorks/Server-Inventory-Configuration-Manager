@@ -8,6 +8,8 @@ Live mode admits a waiting reconnected drive to the next comparison even if regu
 
 During comparison, keep old file totals out of the progress bar, time estimate and verification panel. A complete directory walk makes its file and byte counts available to the open-file and Windows link stages without changing verification. The in-use percentage tracks only those open files. See the `reuse a detached Windows stage` workspace check and `TestVolSyncLiveListingDoesNotVerifyOldStage`.
 
+The same check verifies that opening Drive Inspector or completing a pass refreshes the job's history. A delayed response from an earlier selection cannot replace the current history. The system drive's space estimate and verified file sizes have separate labels.
+
 Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause|VSCatchUp)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks. Next, verify CI and the signed Windows upgrade.
 
 ## Resume Windows staging | 3.5.93 | [#963](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/963)

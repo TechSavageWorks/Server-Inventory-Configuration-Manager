@@ -588,7 +588,11 @@ async function fixture(browser,old=false){
    }
    if(action==='agent'&&data.action==='disks'){if(repl.diskList){send(200,{ok:true,disks:repl.diskList});return;}send(200,{ok:true,disks:[{id:'0',size:107374182400,system:true,volumes:[{name:'v1',mounts:[],fileSystem:'FAT32',length:104857600},{name:'v2',mounts:['C:\\'],fileSystem:'NTFS',length:106300000000}]},{id:'1',size:536870912000,system:false,volumes:[{name:'v3',mounts:['D:\\','E:\\'],fileSystem:'NTFS',length:536700000000,kind:'spanned'}]}]});return;}
    if(action==='agent'&&data.action==='receiverdisks'){if(data.target){send(200,{ok:true,from:'agent',address:data.address,folder:true,disks:[]});return;}const alt=(data.alternates||[]).find(a=>a.startsWith('198.51.100.'));send(200,{ok:true,from:data.id?'agent':'console',address:alt||data.address,folder:false,disks:repl.bootDisks||[{name:'disk-0',label:'Disk 0, QEMU HARDDISK',size:107374182400},{name:'disk-1',label:'Disk 1, QEMU HARDDISK',size:536870912000}]});return;}
-   if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};repl.agents[0].live.jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;send(200,{ok:true,job});return;}
+   if(action==='job'&&data.action==='save'){const now=new Date();const hide=r=>r&&r.address?Object.assign({},r,{code:undefined,then:r.then?Object.assign({},r.then,{code:undefined}):undefined}):undefined;const also=(data.spec.also||[]).map((t,i)=>Object.assign({},t,{id:t.id||('f0f0f0f0f0f0f0f'+i),receiver:hide(t.receiver)}));const job={spec:Object.assign({},data.spec,{id:'a1b2c3d4e5f60718',also,receiver:{address:data.spec.receiver.address.replace(/:44380$/,'')+':44380',thumbprint:data.spec.receiver.thumbprint,then:hide(data.spec.receiver.then)}}),status:{also:also.map(t=>({id:t.id,name:t.name,address:t.receiver.address,state:'ok',recoveryPoint:new Date(Date.now()-95000).toISOString(),lastSent:52428800,disks:(data.spec.disks||[]).map(d=>({target:d.target,forward:t.receiver.then?{to:t.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))})),state:'idle',message:'Up to date as of 14:20:05 UTC. Next round at 14:21 UTC.',rounds:2,recoveryPoint:new Date(now-95000).toISOString(),lastStart:now.toISOString(),nextRun:new Date(+now+60000).toISOString(),lastDurationSeconds:42,lastSent:268435456,totalSent:161061273600,disks:data.spec.disks.map((d,i)=>({source:d.source,target:d.target,size:i?536870912000:107374182400,passes:2,chunks:100,done:100,sent:134217728,verified:false,forward:data.spec.receiver.then?{to:data.spec.receiver.then.address,state:'done',at:new Date(Date.now()-60000).toISOString()}:undefined}))},rpoSeconds:95,hasCode:true};
+    const jobs=repl.agents[0].live.jobs,existing=jobs.findIndex(j=>data.spec.id&&j.spec.id===data.spec.id);
+    if(existing>=0){job.spec.id=data.spec.id;jobs[existing]=job;}
+    else{jobs.push(job);repl.summary.jobs++;repl.summary.healthy++;}
+    send(200,{ok:true,job});return;}
    if(action==='job'&&data.action==='log'){send(200,{ok:true,lines:repl.logLines||['2026-11-25 14:18:00  Round 1 finished in 41 minutes; recovery point 2026-11-25 13:37:00.','2026-11-25 14:20:05  Round 2 finished in 42 seconds; recovery point 2026-11-25 14:19:23.']});return;}
    if(action==='vss'){
     const tgtName=req.method==='GET'?(url.searchParams.get('target')||''):(data.target||'');
@@ -6098,6 +6102,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await save.click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
   const body=f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').pop().body;
   assert.equal(body.spec.id,'files');assert(body.spec.filesOnly);assert.deepEqual(body.spec.disks,[]);
+  assert.deepEqual(f.repl.agents[0].live.jobs.map(j=>j.spec.id),['files'],'editing retains the original job');
   await f.page.waitForFunction(()=>document.querySelector('#rpLiveDrives').textContent.includes('Next pass compares existing files'),null,{timeout:12000});
   assert.match(await f.page.locator('#rpLiveDrives').textContent(),/477 GB already staged/);
   assert.match(await f.page.locator('#rpLiveDrives').textContent(),/Comparison pending/);
@@ -6112,9 +6117,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await card.textContent(),/92%/);
   assert.doesNotMatch(await card.textContent(),/477 GB| left/);
   assert.doesNotMatch(await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"]').textContent(),/477 GB| left|Initial copy/);
+  let historyReads=0;
+  await f.page.route('**/api/history/migrations?agent=ag1&job=files',async r=>{
+   historyReads++;
+   const lastSyncAt=historyReads===1?new Date(Date.parse(now)-3600000).toISOString():c.lastPass;
+   await r.fulfill({json:{ok:true,migration:{drives:[{key:'C:',syncCount:175+historyReads,lastSyncAt}]}}});
+  });
   await card.click();
   await f.page.waitForSelector('#rpDriveDrawer[open]');
   const drawer=f.page.locator('#rpDriveDrawer'),verify=f.page.locator('#rpDriveVerifyBox');
+  const waitHistory=async n=>f.page.waitForFunction(n=>document.querySelector('#rpDriveHistMeta').textContent===n+' runs',n,{timeout:12000});
+  await waitHistory(176);
+  assert.match(await f.page.locator('#rpDriveHistBox').textContent(),/Latest drive pass/);
   assert.match(await verify.textContent(),/Outside shadow storage 95\.0 GB/);
   assert.match(await verify.textContent(),/Volume Shadow Copies 200 GB/);
   assert.doesNotMatch(await drawer.textContent(),/477 GB|386,285|482 h|Verified on this computer/);
@@ -6124,11 +6138,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.doesNotMatch(await drawer.textContent(),/477 GB|386,285|12%|Verified on this computer/);
   assert.doesNotMatch(await card.textContent(),/%| left|477 GB/);
   assert.equal(await card.locator('[role=progressbar]').getAttribute('aria-valuenow'),null);
+  assert.equal(historyReads,1,'progress updates share one history request');
   f.volsync.running=false;
-  Object.assign(c,{state:'done',stagePending:false,rate:0,sourceBytes:60*gb,syncedBytes:60*gb,files:301400,syncedFiles:301400,snapNow:null});
+  Object.assign(c,{state:'done',stagePending:false,rate:0,sourceBytes:60*gb,syncedBytes:60*gb,files:301400,syncedFiles:301400,snapNow:null,lastPass:new Date().toISOString()});
   await f.page.waitForFunction(()=>document.querySelector('#rpDriveVerifyBox')?.textContent.includes('301,400 of 301,400 files'),null,{timeout:15000});
   assert.match(await card.textContent(),/60\.0 GB synced/);
   assert.match(await verify.textContent(),/Verified on this computer/);
+  assert.match(await verify.textContent(),/Estimated space for staged files59\.3 GB/);
+  await waitHistory(177);
+  assert.doesNotMatch(await f.page.locator('#rpDriveHistBox').textContent(),/Latest drive pass/);
+  await f.page.locator('#rpDriveClose').click();
+  await card.click();
+  await waitHistory(178);
   assert.equal(f.volsync.plan.pairs[1].dest,'D:\\');assert.deepEqual(f.errors,[]);
  }finally{if(release){release();}await f.close();}});
  await check('Replicate servers: Change restores the staged system drive and keeps the copy interval visible',async()=>{const f=await fixture(browser);try{
