@@ -1160,7 +1160,21 @@ async function openTree(f,label){await f.page.locator('#vmInvTree li.vm-inv-item
 async function treeLines(f){return f.page.locator('#vmInvTree li.vm-inv-item').evaluateAll(list=>list.map(li=>li.getAttribute('aria-level')+' '+li.querySelector('.vm-inv-label').textContent));}
 // A details pane's action rows (.dp-actions) live in its Tasks column; viaTask
 // clicks the Tasks entry of the hidden button sel names.
-const viaTask=async(f,sel)=>{const b=f.page.locator(sel).first();await b.waitFor({state:'attached'});const [l,pane,inSel]=await b.evaluate(x=>{const bar=x.closest('.dock-bar'),p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(x.closest('.dock-list')&&x.closest('.dock-list').querySelector('.dp-pane'))||null;return [(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,''),(p&&p.id)||'',!!x.closest('.dp-sel-src')];});const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
+const viaTask=async(f,sel)=>{
+ const b=f.page.locator(sel).first();
+ // Polls may redraw a VM pane between selecting a button and reading its owner.
+ // Read both in one DOM evaluation. Resolve a missing node again before any click.
+ let entry;
+ for(let i=0;i<3&&!entry;i++){
+  await b.waitFor({state:'attached'});
+  entry=await b.evaluateAll(nodes=>{
+   const x=nodes[0];if(!x){return null;}
+   const bar=x.closest('.dock-bar'),p=x.closest('.dp-pane,#vmDrawer')||(bar&&bar.parentElement&&bar.parentElement.querySelector(':scope > .dp-pane'))||(x.closest('.dock-list')&&x.closest('.dock-list').querySelector('.dp-pane'))||null;return [(x.getAttribute('data-label')||x.textContent||'').replace(/\s+/g,' ').trim().replace(/\s*\(\d+\)$/,''),(p&&p.id)||'',!!x.closest('.dp-sel-src')];
+  });
+ }
+ assert(entry&&entry[1],'Missing Tasks pane for '+sel);
+ const [l,pane,inSel]=entry;
+ const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
 // Migration plans' plans are in a dropdown (#mpPlanPick opens #mpPlanMenu).
 const planMenu=async f=>{if(await f.page.locator('#mpPlanMenu').isHidden()){await f.page.locator('#mpPlanPick').click();}await f.page.locator('#mpPlanMenu').waitFor({state:'visible'});};
 const planPick=async(f,id)=>{await planMenu(f);await f.page.locator(id==='*'?'#mpAllPlans':'#mpPlanMenu [data-mp-plan="'+id+'"]').click();await f.page.locator('#mpPlanMenu').waitFor({state:'hidden'});};

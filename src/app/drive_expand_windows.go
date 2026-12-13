@@ -78,7 +78,7 @@ func growRemote(client replTargetAPI) growCall {
 			return growTargetFail(errors.New("The Windows Target Service did not answer. Check its connection and try again"))
 		}
 		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
-			return growTargetFail(errors.New("Update the SIMM Target Service on this Windows machine to use drive expansion"))
+			return growTargetFail(errors.New("Update the Target Service on this Windows machine to use drive expansion"))
 		}
 		var out growTargetResult
 		if status != http.StatusOK || json.Unmarshal(body, &out) != nil || (!out.OK && out.Error == "") {
@@ -343,7 +343,7 @@ func (a *application) runGrowth(p growPreview, backup bool) {
 	var out growTargetResult
 	var file *os.File
 	log := func(message string) {
-		line := time.Now().Format("15:04:05") + "  " + message
+		line := uiLogStamp(time.Now()) + "  " + message
 		ui.mu.Lock()
 		ui.activity.Steps = append(ui.activity.Steps, line)
 		ui.mu.Unlock()

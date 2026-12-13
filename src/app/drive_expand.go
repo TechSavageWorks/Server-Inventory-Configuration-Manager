@@ -148,7 +148,7 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 				if growLetter(r.Letter) {
 					name = r.Letter + ":"
 				}
-				return p, fmt.Errorf("%s follows %s: on disk %d. SIMM will not move or delete a data, boot or unknown partition", name, f.Letter, f.Disk)
+				return p, fmt.Errorf("%s follows %s: on disk %d. The application will not move or delete a data, boot or unknown partition", name, f.Letter, f.Disk)
 			}
 			if !f.System || len(tail) != 1 || recoveries != 1 || r.Letter != "" || r.Number != f.Recovery {
 				return p, errors.New("Only one registered Windows Recovery partition immediately after the system drive can be moved")

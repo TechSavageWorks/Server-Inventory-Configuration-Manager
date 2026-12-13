@@ -9308,7 +9308,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
           <label class="vm-field">Account<input type="text" id="growUser" autocomplete="off" spellcheck="false"></label>
           <label class="vm-field">Password<input type="password" id="growPassword" autocomplete="off"></label>
         </div>
-        <p class="vm-note">SIMM keeps this connection in memory until you disconnect, replace it or close SIMM. Your Discovery selection stays open.</p>
+        <p class="vm-note">This connection stays in memory until you disconnect, replace it or close the application. Your Discovery selection stays open.</p>
         <div class="restore-alert hidden" id="growCert" role="alert"></div>
         <button class="secondary-button" id="growConnect" type="button">Connect</button>
       </div>
@@ -18196,7 +18196,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(vmToolId==='environment'){
         if(vm.source==='hypercore'&&vm.id&&vmInventory&&vmInventory.server){
           var cluster=vmInventory.server,growVM=vmActionButton('Extend Windows drive…','Match the Windows guest to '+vm.name+' on '+cluster,function(){
-            growOpen({vmId:vm.id,server:cluster,context:'Scale · '+cluster+' · '+vm.name+'. Choose the matching Windows target. SIMM verifies both the VM and disk.'});
+            growOpen({vmId:vm.id,server:cluster,context:'Scale · '+cluster+' · '+vm.name+'. Choose the matching Windows target. The application verifies both the VM and disk.'});
           });growVM.id='vmGrow';growVM.setAttribute('aria-haspopup','dialog');box.appendChild(growVM);
         }
         if(vmObjCurrentTab!=='readiness'){box.appendChild(vmActionButton('Check readiness','Everything to fix before moving '+vm.name+' to '+vmTargetName(vmTarget()),function(){vmShowTab('readiness');}));}
@@ -28151,8 +28151,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   var driveWizard=null,driveGiB=1073741824;
   function growShow(id,on){byId(id).classList.toggle('hidden',!on);}
   function growOption(id,value,name){var o=el('option','',name);o.value=value;byId(id).appendChild(o);}
-  function growGiB(n){return (Number(n)/driveGiB).toLocaleString(undefined,{maximumFractionDigits:3})+' GiB';}
-  function growGB(n){return (Number(n)/1e9).toLocaleString(undefined,{maximumFractionDigits:3})+' GB';}
+  var growAmount=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
+  function growGiB(n){return growAmount.format(Number(n)/driveGiB)+' GiB';}
+  function growGB(n){return growAmount.format(Number(n)/1e9)+' GB';}
   function growStatus(text,err){
     var node=byId('growStatus');node.textContent=text||'';node.className='migrate-inline-status'+(err?' error':'');
     if(err){node.scrollIntoView({block:'nearest'});}
@@ -28198,7 +28199,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var s=byId('growServer').value;
     growShow('growMatch',!!s);
     growShow('growForget',!!s&&s===w.inline);
-    byId('growScaleNote').textContent=s?'SIMM will match the VM and virtual disk, then create and verify a Scale snapshot before changing the drive.':w.opt.vmId?'Connect to the cluster for the selected VM. SIMM checks its identity before any changes.':'Use space already visible to Windows, or connect to Scale to grow the virtual disk as needed.';
+    byId('growScaleNote').textContent=s?'The application matches the VM and virtual disk, then creates and verifies a Scale snapshot before changing the drive.':w.opt.vmId?'Connect to the cluster for the selected VM. The application checks its identity before any changes.':'Use space already visible to Windows, or connect to Scale to grow the virtual disk as needed.';
     growBusy(w,w.busy);
   }
   function growServers(w,d,preferred){
@@ -28305,7 +28306,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function growOpen(o){
     o=o||{};
-    var w=driveWizard={opt:o};byId('growContext').textContent=o.context||'Choose this computer or a paired Windows Target Service. SIMM checks the layout again when you approve.';
+    var w=driveWizard={opt:o};byId('growContext').textContent=o.context||'Choose this computer or a paired Windows Target Service. The application checks the layout again when you approve.';
     byId('growTarget').textContent='';byId('growLetter').textContent='';byId('growServer').textContent='';
     byId('growSize').value='';byId('growHint').textContent='';byId('growUser').value='';
     byId('growHost').value=o.server||'';byId('growHost').readOnly=!!o.server;
@@ -28325,7 +28326,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       }
       w.review=d.id;f=p.facts;box.textContent='';steps.textContent='';
       box.appendChild(el('strong','',f.computer+' · '+f.letter+':  '+growGiB(f.bytes)+' → '+growGiB(p.bytes)));
-      box.appendChild(el('div','vm-note','Windows disk '+f.disk+' · '+f.style+' · Partition '+f.part+' · '+p.bytes.toLocaleString()+' bytes after extension'));
+      box.appendChild(el('div','vm-note','Windows disk '+f.disk+' · '+f.style+' · Partition '+f.part+' · '+formatCount(p.bytes)+' bytes after extension'));
       function step(text){steps.appendChild(el('li','',text));}
       if(s){
         box.appendChild(el('div','','Scale · '+p.server+' · '+s.vm));
@@ -28359,7 +28360,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     w.last=a;w.op=a.id;
     var box=byId('growResult'),list=el('ol','grow-progress');
     growPage(w,a.running?'running':'result');
-    byId('growContext').textContent=a.running?'Drive extension in progress. Keep SIMM running. You can hide this window and reopen the tool to check progress.':'Drive operation · '+(a.success?'Passed':'Needs attention');
+    byId('growContext').textContent=a.running?'Drive extension in progress. Keep the application running. You can hide this window and reopen the tool to check progress.':'Drive operation · '+(a.success?'Passed':'Needs attention');
     box.textContent='';
     if(a.after&&a.success){
       var f=a.after;

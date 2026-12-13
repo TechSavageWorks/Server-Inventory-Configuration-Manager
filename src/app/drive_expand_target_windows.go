@@ -79,7 +79,7 @@ func (a *application) growScript(in growTargetInput) growTargetResult {
 		}
 	}
 	if a.update.appDataRoot == "" || !a.admin {
-		return growTargetFail(errors.New("Run SIMM as an administrator on the Windows target"))
+		return growTargetFail(errors.New("Run the application as an administrator on the Windows target"))
 	}
 	root := filepath.Join(a.update.appDataRoot, "Drive-Expansion")
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -200,7 +200,7 @@ func (a *application) holdGrowth(job string) (func(), error) {
 		unlocks = append(unlocks, func() { windows.CloseHandle(handle) })
 	}
 	if err != nil {
-		return nil, errors.New("Another SIMM instance is expanding a drive or the system lock is unavailable")
+		return nil, errors.New("Another copy of the application is expanding a drive or the system lock is unavailable")
 	}
 	a.mu.Lock()
 	r := a.vmReceive.receiver
