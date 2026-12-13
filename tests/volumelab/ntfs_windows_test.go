@@ -22,6 +22,7 @@ const (
 	ntfsVolumeData    = 0x90064
 	retrievalPointers = 0x90073
 	retrievalBase     = 0x90234
+	extendedVolumeIO  = 0x90083
 	fileSize          = 128 << 10
 )
 
@@ -76,13 +77,42 @@ func unlockNTFS(t *testing.T, h windows.Handle) {
 	fail(t, err)
 }
 
-// Take or compare the entire partition under the exclusive volume lock.
-// The only raw operation in the filesystem tests is reading.
+// Mount I/O may still be in flight when Windows returns a handle. This
+// wait is permitted only before the trial. Never wait away a capture gap.
+func waitDisarmed(t *testing.T, v *volume) {
+	t.Helper()
+	end := time.Now().Add(12 * time.Second)
+	quiet := 0
+	for time.Now().Before(end) {
+		r := v.do(t, query, 0)
+		if r.identity != v.key || r.mode != off || r.tail != 0 || r.ack != 0 {
+			t.Fatalf("unexpected state before baseline %s", r)
+		}
+		if r.pending == 0 {
+			quiet++
+			if quiet == 4 {
+				return
+			}
+		} else {
+			quiet = 0
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("mount did not settle")
+}
+
+// Read the full extent under a volume lock or during the independently
+// observed quiet interval. The NTFS tests never raw-write a byte.
 func scanNTFS(t *testing.T, h windows.Handle, baseline []byte, compare bool) [32]byte {
 	t.Helper()
 	if len(baseline) != scratchBytes {
 		t.Fatal("invalid size")
 	}
+	// NTFS reports one cluster less than the exact partition extent on
+	// this fixture. Only use extended access on the checked read-only
+	// handle. The loop reads exactly the previously checked extent.
+	_, err := ctl(h, extendedVolumeIO, nil, nil)
+	fail(t, err)
 	pos, err := windows.SetFilePointer(h, 0, nil, windows.FILE_BEGIN)
 	fail(t, err)
 	if pos != 0 {
@@ -150,19 +180,102 @@ func runWriter(t *testing.T, mode string) {
 }
 
 func TestNTFSWindow(t *testing.T) {
-	id := trial(t, "SIMM909-SRC")
-	mode := os.Getenv("SIMM_NTFS_MODE")
-	if mode != "cached" && mode != "mapped" && mode != "overwrite" {
-		t.Skip("requires a specific guest writer")
-	}
+	runNTFS(t, false)
+}
+
+func TestNTFSImage(t *testing.T) {
+	runNTFS(t, true)
+}
+
+func checkNTFS(t *testing.T) {
+	t.Helper()
 	var fs, label [128]uint16
 	var serial, component, flags uint32
 	fail(t, windows.GetVolumeInformation(windows.StringToUTF16Ptr("X:\\"), &label[0], 128, &serial, &component, &flags, &fs[0], 128))
 	if windows.UTF16ToString(fs[:]) != "NTFS" || windows.UTF16ToString(label[:]) != "SIMM909DRV" {
 		t.Fatal("unexpected NTFS fixture")
 	}
+}
+
+// This Server 2025 fixture issues private storage controls while remounting.
+// A window which crosses that transition cannot be used, even when the
+// filesystem writer completes and the final file contents are correct.
+func TestNTFSRemountGap(t *testing.T) {
+	id := trial(t, "SIMM909-SRC")
+	if os.Getenv("SIMM_NTFS_MODE") != "cached" {
+		t.Skip("requires the independent cached writer")
+	}
+	checkNTFS(t)
 	v := openSource(t)
-	v.require(t, off)
+	waitDisarmed(t, v)
+	path := "X:\\SIMM909-" + id + ".bin"
+	initial := pattern(fileSize, 911)
+	copy(initial, id)
+	saveNew(t, path, initial)
+	lockNTFS(t, v.h)
+	v.do(t, arm, 0)
+	unlockNTFS(t, v.h)
+	fail(t, windows.CloseHandle(v.h))
+	v.h = windows.InvalidHandle // keep the control owner alive
+	runWriter(t, "cached")
+	got, err := os.ReadFile(path)
+	fail(t, err)
+	want, _ := witness(initial)
+	if !bytes.Equal(got, want[len(want)-1]) {
+		t.Fatal("capture failure changed the local file")
+	}
+	other := openSource(t)
+	end := time.Now().Add(10 * time.Second)
+	for v.do(t, query, 0).pending != 0 && time.Now().Before(end) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	gap := v.require(t, lost)
+	if gap.loss != 6 || gap.ack != 0 || gap.detail == 0 || other.key != v.key {
+		t.Fatalf("expected an unsupported remount control, got %s", gap)
+	}
+	for _, op := range []uint32{peek, seal, arm} {
+		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
+	}
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	v.reject(t, encode(v.key, peekAt, 1), replyBytes+chunkBytes)
+	cmd := encode(v.key, unsupported, 0)
+	v.reject(t, cmd, replyBytes)
+	v.reject(t, encode(v.key, unsupported, 1), replyBytes+chunkBytes)
+	other.reject(t, cmd, replyBytes+chunkBytes)
+	other.reject(t, encode(other.key, reset, 0), replyBytes)
+	list := v.do(t, unsupported, 0)
+	if list.detail != gap.detail || list.ack != 0 || list.tail != gap.tail {
+		t.Fatal("original diagnostic changed")
+	}
+	seen := map[uint32]bool{}
+	for b := list.payload; len(b) > 0; b = b[4:] {
+		code := le.Uint32(b)
+		if seen[code] {
+			t.Fatalf("duplicate remount code %#x", code)
+		}
+		seen[code] = true
+		t.Logf("unverified remount control %#x", code)
+	}
+	v.close()
+	other.reject(t, cmd, replyBytes+chunkBytes)
+	if r := other.require(t, lost); r.detail != gap.detail || r.loss != gap.loss || r.tail != gap.tail || r.ack != 0 {
+		t.Fatalf("loss changed on owner exit %s", r)
+	}
+	other.do(t, reset, 0)
+	other.reject(t, cmd, replyBytes+chunkBytes)
+	waitDisarmed(t, other)
+	t.Logf("local file verified, refused consumption and seal, abandoned %s", gap)
+}
+
+func runNTFS(t *testing.T, archive bool) {
+	id := trial(t, "SIMM909-SRC")
+	mode := os.Getenv("SIMM_NTFS_MODE")
+	if mode != "cached" && mode != "mapped" && mode != "overwrite" {
+		t.Skip("requires a specific guest writer")
+	}
+	checkNTFS(t)
+	v := openSource(t)
+	waitDisarmed(t, v)
 	path := "X:\\SIMM909-" + id + ".bin"
 	initial := pattern(fileSize, 911)
 	copy(initial, id)
@@ -171,15 +284,41 @@ func TestNTFSWindow(t *testing.T) {
 	expected, transient := witness(initial)
 	baseline := make([]byte, scratchBytes)
 	lockNTFS(t, v.h)
-	seed := scanNTFS(t, v.h, baseline, false)
+	preflight := scanNTFS(t, v.h, baseline, false)
 	file := baseline[at : at+fileSize]
 	if !bytes.Equal(file, initial) {
 		t.Fatal("file and locked baseline disagree")
 	}
-	// All file handles are closed. Start under the same exclusive lock as
-	// the seed, then release the filesystem to an independent .NET writer.
-	v.do(t, arm, 0)
+	// Reopening NTFS can issue private controls and change metadata.
+	// Discard the preflight image. The experiment has one writer which
+	// cannot run until the new, mounted boundary has been verified.
 	unlockNTFS(t, v.h)
+	v.close()
+	v = openSource(t)
+	if fileOffset(t, v.h, path) != at {
+		t.Fatal("fixture moved during remount")
+	}
+	// A first direct read of the mounted volume can itself flush dirty
+	// metadata from the mount. This priming read is never a baseline.
+	scanNTFS(t, v.h, baseline, false)
+	time.Sleep(2 * time.Second)
+	waitDisarmed(t, v)
+	v.do(t, arm, 0)
+	seed := scanNTFS(t, v.h, baseline, false)
+	if !bytes.Equal(file, initial) || scanNTFS(t, v.h, baseline, true) != seed {
+		t.Fatal("mounted seed did not repeat")
+	}
+	observed := v.require(t, active)
+	if observed.tail > 64 {
+		t.Fatalf("unexpected baseline activity %s", observed)
+	}
+	for seq := uint64(1); seq <= observed.tail; seq++ {
+		r := v.do(t, peekAt, seq)
+		if r.seq != seq || r.flags != flushFlag|firstFlag|lastFlag || r.offset != 0 || len(r.payload) != 0 || r.ack != 0 {
+			t.Fatalf("baseline changed under observation %s", r)
+		}
+	}
+	t.Logf("discarded preflight %x, repeated mounted seed %x, no writes, %d initial flushes retained", preflight, seed, observed.tail)
 	runWriter(t, mode)
 	v.require(t, active)
 	if fileOffset(t, v.h, path) != at {
@@ -189,10 +328,20 @@ func TestNTFSWindow(t *testing.T) {
 	state := v.require(t, active)
 	v.do(t, seal, 0)
 
+	var trace []reply
+	var publish func([32]byte)
+	if archive {
+		trace, publish = archiveNTFS(t, v, state, id, mode, at, baseline, seed)
+	}
 	var writes, flushes, matched, paging, payload, early int
 	seen := make([]bool, len(transient))
 	for seq := uint64(1); seq <= state.tail; seq++ {
-		r := v.receive(t)
+		var r reply
+		if archive {
+			r = trace[seq-1]
+		} else {
+			r = v.receive(t)
+		}
 		if r.seq != seq {
 			t.Fatal("sequence gap")
 		}
@@ -239,5 +388,8 @@ func TestNTFSWindow(t *testing.T) {
 		mode, seed, final, at, writes, paging, payload, flushes, matched, early)
 	if matched != len(expected) {
 		t.Fatal("missing distinct writer state at a volume flush")
+	}
+	if archive {
+		publish(final)
 	}
 }

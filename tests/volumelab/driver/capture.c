@@ -29,12 +29,18 @@ LabOnline(LAB_LOG *log, BOOLEAN online, ULONG detail)
     KeReleaseSpinLock(&log->Lock, old);
 }
 
-// Only non-mutating controls are exempt. In particular pass-through,
-// offload, trim and zeroing requests can change bytes outside IRP_MJ_WRITE.
+// Only controls known to leave volume contents unchanged are exempt.
+// Pass-through, offload, trim and zeroing can change bytes outside writes.
 static BOOLEAN
-IsQuery(ULONG code)
+LeavesDataUnchanged(PIO_STACK_LOCATION stack)
 {
-    switch (code) {
+    switch (stack->Parameters.DeviceIoControl.IoControlCode) {
+    case IOCTL_DISK_MEDIA_REMOVAL:
+        // NTFS changes the media ejection lock when the exclusive lock
+        // is released. This control carries no write payload. Continue
+        // to treat removal and power transitions as loss.
+        return stack->Parameters.DeviceIoControl.InputBufferLength == sizeof(PREVENT_MEDIA_REMOVAL) &&
+               stack->Parameters.DeviceIoControl.OutputBufferLength == 0;
     case IOCTL_MOUNTDEV_QUERY_DEVICE_NAME:
     case IOCTL_MOUNTDEV_QUERY_SUGGESTED_LINK_NAME:
     case IOCTL_MOUNTDEV_QUERY_UNIQUE_ID:
@@ -48,10 +54,12 @@ IsQuery(ULONG code)
     case IOCTL_DISK_CHECK_VERIFY:
     case IOCTL_STORAGE_CHECK_VERIFY:
     case IOCTL_STORAGE_CHECK_VERIFY2:
+    case IOCTL_STORAGE_GET_HOTPLUG_INFO:
     case IOCTL_STORAGE_GET_DEVICE_NUMBER:
     case IOCTL_STORAGE_GET_DEVICE_NUMBER_EX:
     case IOCTL_STORAGE_QUERY_PROPERTY:
     case IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS:
+    case IOCTL_VOLUME_GET_GPT_ATTRIBUTES:
     case IOCTL_VOLUME_IS_OFFLINE:
     case IOCTL_VOLUME_IS_CLUSTERED:
     case IOCTL_VOLUME_SUPPORTS_ONLINE_OFFLINE:
@@ -59,6 +67,22 @@ IsQuery(ULONG code)
     default:
         return FALSE;
     }
+}
+
+// Preserve the original reason. While the same reader still owns a failed
+// window, retain a small set of control numbers for diagnosis. Never keep
+// control input, output, caller addresses or any post-loss write payload.
+static VOID
+UnsupportedLocked(LAB_LOG *log, ULONG code)
+{
+    ULONG i;
+    LoseLocked(log, LossControl, code);
+    if (!log->Owner || log->Mode != LabLost || log->Loss != LossControl ||
+        log->UnsupportedCount >= LAB_CONTROL_LIMIT) return;
+    for (i = 0; i < log->UnsupportedCount; ++i) {
+        if (log->Unsupported[i] == code) return;
+    }
+    log->Unsupported[log->UnsupportedCount++] = code;
 }
 
 // Reserve every chunk of one request before exposing any part of it.
@@ -188,7 +212,7 @@ LabObserve(WDFDEVICE device, PIRP irp)
     switch (stack->MajorFunction) {
     case IRP_MJ_DEVICE_CONTROL:
         code = stack->Parameters.DeviceIoControl.IoControlCode;
-        if (IsQuery(code)) break;
+        if (LeavesDataUnchanged(stack)) break;
         goto observe;
     case IRP_MJ_INTERNAL_DEVICE_CONTROL:
         code = stack->Parameters.DeviceIoControl.IoControlCode;
@@ -216,7 +240,7 @@ observe:
     } else if (flags & LabFlush) {
         p = ReserveLocked(log, 0, 0, flags);
     } else {
-        LoseLocked(log, LossControl, code);
+        UnsupportedLocked(log, code);
         p = &log->Pass;
     }
     KeReleaseSpinLock(&log->Lock, old);

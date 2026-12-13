@@ -167,6 +167,14 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     switch (cmd->Action) {
     case LabQuery:
         break;
+    case LabUnsupported:
+        if (log->Mode != LabLost || log->Loss != LossControl || log->Owner != owner) {
+            return STATUS_INVALID_DEVICE_STATE;
+        }
+        reply->Length = log->UnsupportedCount * sizeof(ULONG);
+        if (capacity < sizeof(*reply) + reply->Length) return STATUS_BUFFER_TOO_SMALL;
+        RtlCopyMemory(reply + 1, log->Unsupported, reply->Length);
+        break;
     case LabArm:
         if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
             return STATUS_DEVICE_BUSY;
@@ -208,6 +216,8 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         log->Mode = LabOff;
         log->Ack = log->Tail = 0;
         log->Loss = log->Detail = 0;
+        log->UnsupportedCount = 0;
+        RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
         break;
     default:
         return STATUS_INVALID_PARAMETER;

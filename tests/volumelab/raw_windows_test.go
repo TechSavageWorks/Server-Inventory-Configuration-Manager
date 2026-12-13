@@ -34,7 +34,7 @@ func openRawMode(t *testing.T, async bool) *volume {
 	if err != windows.ERROR_UNRECOGNIZED_VOLUME {
 		t.Fatalf("expected RAW partition, got %q %v", windows.UTF16ToString(fs[:]), err)
 	}
-	v := openSourceMode(t, async)
+	v := openSourceMode(t, async, true)
 	v.require(t, off)
 	_, err = volumeCtl(v.h, lockVolume, nil, async)
 	fail(t, err)

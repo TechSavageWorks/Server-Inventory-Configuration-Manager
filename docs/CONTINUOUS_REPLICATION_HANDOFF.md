@@ -78,7 +78,37 @@ For live capture a writer issued 240 writes at 125 ms intervals with one flush p
 
 These are two trials per mode on shared lab storage. Sampling can miss short peaks. The workload is deliberately paced. No claim about production throughput, lossless outage duration, Pause latency or recovery objectives follows from it.
 
-All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49162027218) and the handoff check passed on f7a9151. After all RAW tests, the lab operator verified the host and guest scratch identities and formatted only that partition as NTFS with 4 KiB clusters. The first locked baseline stopped 4,096 bytes short of the 224 MiB partition before arming the driver. The filesystem reported 234,876,928 bytes. Keep the full partition comparison. Check the last cluster using a read-only handle on this fixture before running the independent writer. Roll back the disposable guests and verify all original disk hashes. Keep production replication unchanged.
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49162027218) and the handoff check passed on f7a9151. After all RAW tests, the lab operator verified the host and guest scratch identities and formatted only that partition as NTFS with 4 KiB clusters. The first locked baseline stopped 4,096 bytes short of the 224 MiB partition before arming the driver. The filesystem reported 234,876,928 bytes. The remedy and the limits of the mounted baseline follow.
+
+### NTFS baseline and independent replay
+
+After [036e800](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/036e8009b1bd304ef3c2195f51bac9095534a99c), the [NTFS procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#ntfs-file-and-mapped-writes) used read-only access to verify the complete partition, including the last 4,096 bytes. The locked preflight and mounted seed differed. Opening NTFS also triggered private controls. The observer now recognizes only three additional documented operations that leave volume contents unchanged. For a control-related gap, the owner can inspect up to sixteen distinct control codes. No control buffers are returned.
+
+All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49163818925) and the handoff check passed on 036e800. The source guest loaded the filter on one of six volumes with targeted Driver Verifier flags 0x001209bb. Two tracked allocations peaked at 4,210,880 bytes. SHA-256 values for this run follow.
+
+| Input | SHA-256 |
+| --- | --- |
+| Unsigned x64 driver | c906402c85ec0476fc20f7dc67eadcbf1d6f38ee5d5901a60162b427a6d19ee1 |
+| Signed copy in the source guest | 935b1e5de099b1c8ac2ec8f615c74718a130dc1b17f8074cff3a36dd03c6ccd4 |
+| Independent x64 writer | e596ff179397ddc58a84c182adccf16b564488e51d44e77141b69e4a05ea79ae |
+| Initial capture executable | e69eb4fe903cbb16ea13d53a94f3166952a5edc3755081f2ab02fab593d7d253 |
+| Remount tests and destination decoder | 0c8c53e8541daf40eb92c189c932eeb3776015b6912893fc6220a6565a3283da |
+
+TestNTFSRemountGap deliberately armed before unlocking. All three trials encountered 0x2d1190 first and then observed 0x66001b, 0x700f8 and 0x70214. The local file matched after all six writes. Each window stayed unusable, including after owner exit. A second reader could neither retrieve the list nor take over the window. Ten repeats each of the control, handle close and reader process exit tests passed.
+
+The positive trial discards the locked preflight and primes the reopened volume. The driver must cover two identical full reads with no observed writes before the independent writer may start. One repeat detected a 4 KiB paging write at offset 75,927,552 during this check. It stopped before the writer and published nothing. The operator recorded the failure, restarted only the scratch node and rechecked the single binding. Two fresh rounds then passed in all three modes. Never accept a moving baseline.
+
+Each mode passed three in-memory replays and one [sealed input journal trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#full-partition-replay). The table covers the three sealed trials. The source compared every partition byte under the final lock, reopened the test file and reopened the source journal paused. Four synthetic files per trial crossed PowerShell Direct with matching hashes. The destination had no driver on any of its four volumes. Its independent decoder rejected an altered payload for each trial, applied the changes to an ordinary temporary file and reopened exactly 234,881,024 bytes with the matching source digest.
+
+| Mode | Data records | Paging records | Payload bytes | Flushes | Writer states at flush | Reopened partition SHA-256 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Cached | 35 | 28 | 217,088 | 16 | 6/6 | 356beca94dcdbc96b1b9efab313f6cf46633de8b222d005067ad207b131d1d9f |
+| Memory mapped | 27 | 20 | 180,224 | 16 | 6/6 | a2818ba6dfadd38b65351b04608a820e05eaf8560928c7bd9836d50da253b5b5 |
+| Same-offset overwrite | 35 | 28 | 217,088 | 16 | 6/6 | fcc2d53c95b7bf0889a91058187de07184f418961982069b050c6e0cce91b27b |
+
+None of the six transient versions in any successful overwrite trial appeared in volume replay. The observed flush states and final bytes provide no guarantee of every application write. Both earlier 60-record RAW trials also passed again after sharing the journal decoder. Tagged Windows vet, compile-only builds, Windows and Linux application dependency exclusions, layout, baseline, release notes, renderer, ten Python tests and whitespace passed.
+
+Next, exercise a longer mixed workload with durable intake while the filesystem writer runs. Require a complete replay after the driver ring wraps. Keep the app inactive, the destination driver-free and the original guest disks untouched. Restore the guests and recheck all four original hashes at the end of the lab.
 
 ## Windows guest qualification for #909 (development only)
 

@@ -18,9 +18,16 @@ import (
 // input ring. No source journal open, network service or host execution.
 // This also lets the two isolated VMs alternate when RAM is scarce.
 func decodeEvidence(want cr.Position, seed, seal, head, ring []byte) ([]cr.Record, error) {
+	if want.Cursor != Records || !bytes.Equal(seed, Baseline()) || !bytes.Equal(seal, want.Digest[:]) {
+		return nil, cr.ErrReconcile
+	}
+	return decodeInput(want, head, ring, 1<<20)
+}
+
+func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record, error) {
 	const page = 4096
-	const capacity = 1 << 20
-	if !bytes.Equal(seed, Baseline()) || !bytes.Equal(seal, want.Digest[:]) || !bytes.Equal(head, seal) || len(ring) != page+capacity {
+	if want.Stream.Seed.Cursor != 0 || want.Cursor == 0 || want.Cursor > depth ||
+		(capacity != 1<<20 && capacity != ntfsCapacity) || !bytes.Equal(head, want.Digest[:]) || len(ring) != page+capacity {
 		return nil, cr.ErrReconcile
 	}
 	var h struct {
@@ -39,13 +46,13 @@ func decodeEvidence(want cr.Position, seed, seal, head, ring []byte) ([]cr.Recor
 	chain := sha256.Sum256(genesis)
 	if !bytes.Equal(sum[:], ring[:32]) || json.Unmarshal(bytes.TrimRight(header, "\x00"), &h) != nil ||
 		h.ID != want.Stream || h.Epoch != want.Stream.Epoch || h.Version != 4 || h.Role != "capture" || h.Phase != "streaming" ||
-		h.Capacity != capacity || h.Start != 0 || h.Used <= 0 || h.Used > capacity || h.Applied != 0 || h.Captured != Records ||
+		h.Capacity != capacity || h.Start != 0 || h.Used <= 0 || h.Used > capacity || h.Applied != 0 || h.Captured != int(want.Cursor) ||
 		h.Before != chain || h.Tail != want.Digest || h.Pending != nil || h.Deferred != nil {
 		return nil, cr.ErrReconcile
 	}
 	body := ring[page : page+h.Used]
-	records := make([]cr.Record, 0, Records)
-	for seq := uint64(1); seq <= Records; seq++ {
+	records := make([]cr.Record, 0, want.Cursor)
+	for seq := uint64(1); seq <= want.Cursor; seq++ {
 		if len(body) < 36 {
 			return nil, cr.ErrReconcile
 		}

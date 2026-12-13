@@ -11,9 +11,10 @@
 #define LAB_DEPTH 256u
 #define LAB_MAX_WRITE (1024u * 1024u)
 #define LAB_MAX_PEEK 64u
+#define LAB_CONTROL_LIMIT 16u
 #define LAB_TAG '909S'
 
-enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset, LabPeekAt };
+enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset, LabPeekAt, LabUnsupported };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
     LossNone, LossFull, LossRange, LossConcurrent, LossBuffer,
@@ -47,7 +48,7 @@ typedef struct {
     ULONG InFlight;
     ULONG Detail;
     ULONG Depth;
-    // Peek only, followed by exactly Length bytes.
+    // Peek payload or a list of unsupported control numbers, Length bytes.
 } LAB_REPLY;
 
 C_ASSERT(sizeof(LAB_COMMAND) == 40);
@@ -85,6 +86,8 @@ struct _LAB_LOG {
     ULONG Loss;
     ULONG Detail;
     ULONG InFlight;
+    ULONG UnsupportedCount;
+    ULONG Unsupported[LAB_CONTROL_LIMIT];
     LAB_PENDING Pass;
     LAB_SLOT *Slots;
 };

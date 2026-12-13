@@ -34,6 +34,7 @@ const (
 	seal
 	reset
 	peekAt
+	unsupported
 )
 const (
 	off = iota
@@ -111,7 +112,7 @@ func ctl(h windows.Handle, code uint32, in, out []byte) (uint32, error) {
 	return n, err
 }
 
-func openVolume(t *testing.T, async bool) windows.Handle {
+func openVolume(t *testing.T, async, rawWriter bool) windows.Handle {
 	t.Helper()
 	assertGuest(t, "SIMM909-SRC")
 	id := os.Getenv("SIMM_SCRATCH_GUID")
@@ -128,7 +129,11 @@ func openVolume(t *testing.T, async bool) windows.Handle {
 	if async {
 		flags |= windows.FILE_FLAG_OVERLAPPED
 	}
-	h, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\X:"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
+	access := uint32(windows.GENERIC_READ)
+	if rawWriter {
+		access |= windows.GENERIC_WRITE
+	}
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\X:"), access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
 	fail(t, err)
 	var x [32]byte
 	n, err := volumeCtl(h, extents, x[:], async)
@@ -157,12 +162,12 @@ func (v *volume) close() {
 
 func openSource(t *testing.T) *volume {
 	t.Helper()
-	return openSourceMode(t, false)
+	return openSourceMode(t, false, false)
 }
 
-func openSourceMode(t *testing.T, async bool) *volume {
+func openSourceMode(t *testing.T, async, rawWriter bool) *volume {
 	t.Helper()
-	v := &volume{h: openVolume(t, async), ctrl: windows.InvalidHandle}
+	v := &volume{h: openVolume(t, async, rawWriter), ctrl: windows.InvalidHandle}
 	t.Cleanup(v.close)
 	var err error
 	v.ctrl, err = windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\Simm909VolumeLab"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
@@ -203,7 +208,9 @@ func (v *volume) do(t *testing.T, op uint32, seq uint64) reply {
 	}
 	if r.instance == ([16]byte{}) || r.mode > lost || (r.mode == lost) != (r.loss != 0) || r.ack > r.tail || r.tail-r.ack > depth ||
 		(r.seq != 0 && ((op != peek && op != peekAt) || r.seq != want || r.seq <= r.ack || r.seq-r.ack > 64 || r.seq > r.tail)) ||
-		(r.seq == 0 && (len(r.payload) != 0 || r.flags != 0 || r.offset != 0)) {
+		(r.seq == 0 && ((op != unsupported && len(r.payload) != 0) || r.flags != 0 || r.offset != 0)) ||
+		(op == unsupported && (r.mode != lost || r.loss != 6 || len(r.payload) < 4 || len(r.payload) > 16*4 ||
+			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		t.Fatalf("inconsistent reply %s", r)
 	}
 	if op == arm {
@@ -228,6 +235,14 @@ func (v *volume) require(t *testing.T, mode uint32) reply {
 	t.Helper()
 	r := v.do(t, query, 0)
 	if r.mode != mode || r.identity != v.key || r.pending != 0 {
+		if r.mode == lost && r.loss == 6 && r.identity == v.key && mode == active {
+			v.reject(t, encode(v.key, unsupported, 0), replyBytes)
+			list := v.do(t, unsupported, 0).payload
+			for len(list) > 0 {
+				t.Logf("unsupported volume control %#x", le.Uint32(list))
+				list = list[4:]
+			}
+		}
 		t.Fatalf("wanted idle mode %d, got %s", mode, r)
 	}
 	return r
@@ -246,6 +261,7 @@ func TestVolumeControl(t *testing.T) {
 	cmd[0]++
 	v.reject(t, cmd, replyBytes)
 	v.reject(t, encode(v.key, 99, 0), replyBytes)
+	v.reject(t, encode(v.key, unsupported, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(v.key, peek, 0), replyBytes)
 	v.do(t, arm, 0)
 	v.reject(t, encode(initial.identity, seal, 0), replyBytes)
