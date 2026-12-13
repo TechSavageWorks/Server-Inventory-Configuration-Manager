@@ -17,7 +17,50 @@ type cutoverPlan struct {
 	Checked  map[string]bool         `json:"checked,omitempty"`
 	Target   string                  `json:"target,omitempty"`
 	Revision uint64                  `json:"revision,omitempty"`
+	// Name is the moved server's computer name after a live move (rule 273):
+	// "" or "source" keeps the old server's name, "target" keeps the name the
+	// running target had, "new" takes NewName. NewName holds the name for
+	// "target" and "new".
+	Name    string `json:"name,omitempty"`
+	NewName string `json:"newName,omitempty"`
 }
+
+// cxComputerNameProblem checks a Windows computer name: 1 to 15 letters,
+// digits and hyphens, not only digits, not starting or ending with a hyphen.
+func cxComputerNameProblem(name string) string {
+	switch {
+	case name == "":
+		return "type the computer name"
+	case len(name) > 15:
+		return "a Windows computer name has at most 15 characters"
+	case name[0] == '-' || name[len(name)-1] == '-':
+		return "a computer name cannot start or end with a hyphen"
+	}
+	digits := true
+	for _, r := range name {
+		switch {
+		case r >= '0' && r <= '9':
+		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r == '-':
+			digits = false
+		default:
+			return "a computer name may use only letters, digits and hyphens"
+		}
+	}
+	if digits {
+		return "a computer name cannot be only digits"
+	}
+	return ""
+}
+
+// renameTo is the name the moved server should end up with, or "" to keep
+// the old server's name.
+func (p *cutoverPlan) renameTo() string {
+	if p == nil || (p.Name != "target" && p.Name != "new") {
+		return ""
+	}
+	return p.NewName
+}
+
 type cutoverDrive struct {
 	GB       float64 `json:"gb,omitempty"`
 	Schedule bool    `json:"schedule,omitempty"`
@@ -52,6 +95,17 @@ func (p *cutoverPlan) validate(s jdSettings) error {
 		}
 	default:
 		return errors.New("choose how to review shadow copies")
+	}
+	switch p.Name {
+	case "", "source":
+		p.Name, p.NewName = "", ""
+	case "target", "new":
+		p.NewName = strings.ToUpper(strings.TrimSpace(p.NewName))
+		if why := cxComputerNameProblem(p.NewName); why != "" {
+			return errors.New(why)
+		}
+	default:
+		return errors.New("choose which name the moved server keeps")
 	}
 	if len(p.Target) > 512 {
 		return errors.New("target name is too long")

@@ -8742,6 +8742,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         </div>
       </div>
       <p class="vm-note" id="rpcoNetNote"></p>
+      <div id="rpcoNameBox" class="rpco-stack hidden">
+        <label class="vm-field">Computer name after the move
+          <select id="rpcoName"><option value="source">Keep the old server's name</option><option value="target" id="rpcoNameTarget">Keep the new server's name</option><option value="new">Give it a new name</option></select>
+        </label>
+        <label class="vm-field hidden" id="rpcoNewNameBox">New computer name<input id="rpcoNewName" maxlength="15" spellcheck="false" placeholder="APP02" aria-describedby="rpcoNameNote"></label>
+        <p class="vm-note" id="rpcoNameNote"></p>
+      </div>
       <div><button type="button" id="jdOpen" class="secondary-button">Review DNS records and rollback</button></div>
     </section>
     <section class="iv-card" id="rpcoStorageCard">
@@ -27364,6 +27371,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       return;
     }
     if(!e){rpcoRow(box,'Cutover settings','Checking','auto',edit);return;}
+    if(p.name==='target'||p.name==='new'){rpcoRow(box,'Computer name','Rename to '+p.newName+' after the move','check',edit);}
     rpcoRow(box,'Network',p.network==='keep'?'Keep address':p.network==='change'?'Configure '+p.address:'Decide at cutover',p.network==='keep'?'ok':'check',edit);
     rpcoRow(box,'DNS records',!s.enabled?'No update':st.state==='failed'?'Review error':preview&&preview.block?'Review records':approved?(s.auto?'Approved - automatic':'Approved - manual'):'Review and approve',!s.enabled?'':approved?(s.auto?'auto':'ok'):'check',edit);
     rpcoRow(box,'Shadow copies',({match:'Match after startup',custom:'Custom limits',review:'Review after startup',skip:'Leave unchanged',later:'Decide at cutover'})[p.storage],p.storage==='skip'?'':'check',edit);
@@ -27416,6 +27424,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     c.target=c.editor?(byId('rpTargetLocal').checked||rpIsLocalAddress(byId('rpRecvAddress').value)?'local':vssHostOf(byId('rpRecvAddress').value)):vssTargetHint(j,pl);
     c.sourceIP=vssHostOf(a.address);
     c.linux=/linux/i.test(String(a.live&&a.live.os||a.os||''));
+    // A live move (the running target becomes the server) can rename the
+    // moved server afterwards (rule 273); the target's own name is offered.
+    var t=j?rpTargetForJob(c.agent,j):null;
+    c.live=!!(pl||(j&&j.spec&&j.spec.filesOnly)||(c.editor&&byId('rpFilesOnly')&&byId('rpFilesOnly').checked));
+    c.targetName=String((t&&((t.live&&t.live.computer)||t.name))||(c.target==='local'?(latestState&&latestState.computerName)||'':c.target||'')).split('.')[0].toUpperCase();
   }
   function rpcoAudit(c,refresh,cb){
     if(c.linux){cb('Windows shadow copies do not apply to Linux.');return;}
@@ -27464,8 +27477,19 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('rpcoChange').classList.toggle('hidden',!different);
     byId('rpcoDnsFields').classList.toggle('hidden',!dns);
     byId('rpcoNetNote').textContent=!dns&&rpcoCurrent&&rpcoCurrent.settings&&rpcoCurrent.settings.enabled?'Saving will turn off the previous DNS plan and clear approval.':dns?'DNS changes require approval after the job is saved.':different?'Update DNS separately if required.':'No DNS changes will be scheduled.';
+    var nm=byId('rpcoName').value;byId('rpcoNewNameBox').classList.toggle('hidden',nm!=='new');
+    byId('rpcoNameNote').textContent=nm==='source'?'The moved server answers as the old server, so clients, shares and DNS keep working.':'After the cutover, the moved server\'s checks offer Rename, which renames it'+(nm==='target'&&rpcoCurrent&&rpcoCurrent.targetName?' to '+rpcoCurrent.targetName:'')+' and restarts it once. Clients that used the old name need DNS or an alias.';
     byId('rpcoDriveRows').classList.toggle('hidden',['later','skip'].indexOf(byId('rpcoStorage').value)>=0);
     Array.prototype.forEach.call(byId('rpcoDriveRows').querySelectorAll('.rpco-custom'),function(n){n.classList.toggle('hidden',byId('rpcoStorage').value!=='custom');});
+  }
+  // The same rules as cxComputerNameProblem (repl_cutover_plan.go).
+  function rpcoNameProblem(n){
+    if(!n){return 'Type the new computer name.';}
+    if(n.length>15){return 'A Windows computer name has at most 15 characters.';}
+    if(!/^[A-Za-z0-9-]+$/.test(n)){return 'A computer name may use only letters, digits and hyphens.';}
+    if(/^-|-$/.test(n)){return 'A computer name cannot start or end with a hyphen.';}
+    if(/^\d+$/.test(n)){return 'A computer name cannot be only digits.';}
+    return '';
   }
   function rpcoSafeCap(v,b){
     var t=v.target;
@@ -27522,7 +27546,31 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var t=el('span','',x.name);r.appendChild(t);
       r.appendChild(el('span','rpco-badge '+({pass:'ok',warn:'check',fail:'stop'}[x.result]||'check'),{pass:'Pass',warn:'Warn',fail:'Fail'}[x.result]||x.result));
       box.appendChild(r);box.appendChild(el('div','vm-note',x.evidence||''));
+      if(x.fix==='rename'){box.appendChild(acRenameBox(c));}
     });
+  }
+  // Rename the moved server to the cutover settings' name (rule 273). The
+  // account is only needed when the domain refuses the moved server's own
+  // rights; it is sent once and cleared.
+  function acRenameBox(c){
+    var plan=(jdCache[rpcoKey(c)]||{}).plan||{},to=plan.newName||'',wrap=el('div','rpco-stack');wrap.id='acRenameBox';
+    var grid=el('div','set-grid');
+    var u=document.createElement('input');u.id='acRenameUser';u.placeholder='EXAMPLE\\admin';u.autocomplete='off';u.spellcheck=false;
+    var pw=document.createElement('input');pw.id='acRenamePass';pw.type='password';pw.autocomplete='new-password';
+    var lu=el('label','vm-field','Domain account (only if asked)');lu.appendChild(u);var lp=el('label','vm-field','Password');lp.appendChild(pw);grid.appendChild(lu);grid.appendChild(lp);wrap.appendChild(grid);
+    var row=el('div','rpco-row');var b=el('button','primary-button','Rename to '+to+' and restart');b.type='button';b.id='acRename';row.appendChild(b);
+    var st=el('span','vm-note','');st.id='acRenameStatus';st.setAttribute('role','status');row.appendChild(st);wrap.appendChild(row);
+    b.addEventListener('click',function(){
+      cfmAsk({title:'Rename the moved server to '+to+'?',text:['Windows renames the moved server'+(u.value.trim()?' and its domain account':'')+', then restarts it in about a minute. Clients that used the old name need DNS or an alias.'],names:[to],button:'Rename and restart',force:true},function(){
+        b.disabled=true;st.className='vm-note';st.textContent='Renaming...';
+        request('POST','/api/repl/aftercut',{agent:c.agent,job:c.id,action:'rename',user:u.value.trim(),password:pw.value},function(err,data){
+          pw.value='';b.disabled=false;
+          if(err){st.className='vm-note error';st.textContent=err;return;}
+          st.textContent=(data&&data.note)||'Renamed. The moved server restarts in about a minute.';delete acCache[rpcoKey(c)];
+        });
+      });
+    });
+    return wrap;
   }
   function acCovered(ac){
     var out={};vmArr(ac&&ac.checks).forEach(function(x){if(x.result==='pass'&&x.covers){out[x.covers]=true;}});return out;
@@ -27598,6 +27646,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('rpcoServer').value=s.server||'';byId('rpcoHost').value=s.hostName||c.server||'';
     byId('rpcoZone').value=s.zone||'';byId('rpcoOld').value=s.oldAddress||'';byId('rpcoAuto').checked=s.auto!==false;
     byId('rpcoSource').textContent=c.sourceIP?'Source connection - '+c.sourceIP:'';
+    byId('rpcoNameBox').classList.toggle('hidden',!c.live||c.linux);
+    byId('rpcoNameTarget').textContent='Keep the new server\'s name'+(c.targetName?' ('+c.targetName+')':'');byId('rpcoNameTarget').disabled=!c.targetName;
+    byId('rpcoName').value=p.name==='target'||p.name==='new'?p.name:'source';byId('rpcoNewName').value=p.name==='new'?p.newName||'':'';
     byId('rpcoSave').disabled=false;
     byId('rpcoNetworkCard').classList.toggle('hidden',c.post);
     byId('rpcoStorageCard').classList.toggle('hidden',c.linux);
@@ -27687,6 +27738,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }else{
       p.network=byId('rpcoNetwork').value;p.storage=c.linux?'skip':byId('rpcoStorage').value;p.target=c.target;
       p.address=trimText(byId('rpcoAddress').value);
+      if(c.live&&!c.linux){
+        p.name=byId('rpcoName').value;p.newName=p.name==='target'?c.targetName:p.name==='new'?trimText(byId('rpcoNewName').value).toUpperCase():'';
+        if(p.name==='source'){p.name='';p.newName='';}
+        else{var nameWhy=rpcoNameProblem(p.newName);if(nameWhy){vmSetStatus('rpcoStatus',nameWhy,true);return;}}
+      }
       s.enabled=p.network==='change'&&byId('rpcoDns').checked;
       if(p.network==='change'){
         var oct=p.address.split(/[ /]/)[0].split('.');
@@ -27751,7 +27807,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('rpcoCancel').addEventListener('click',rpcoClose);
   byId('rpcoDialog').addEventListener('close',function(){if(!byId('rpcoDialog').open){rpcoCurrent=null;}});
   byId('rpcoVerify').addEventListener('click',function(){var c=rpcoCurrent;if(!c){return;}rpcoInspect(c,false);});
-  ['rpcoNetwork','rpcoDns','rpcoStorage'].forEach(function(id){byId(id).addEventListener('change',rpcoSync);});
+  ['rpcoNetwork','rpcoDns','rpcoStorage','rpcoName'].forEach(function(id){byId(id).addEventListener('change',rpcoSync);});
   ['rpCutShutdown','rpCutRestart'].forEach(function(id){byId(id).addEventListener('change',rpcoReview);});
   byId('jdDialog').addEventListener('close',function(){var c=rpcoCurrent;if(c&&rpcoSame(c)){
     byId('rpcoSave').disabled=true;

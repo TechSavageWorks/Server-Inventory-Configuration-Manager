@@ -855,6 +855,14 @@ func (a *replAgent) clearAlertsLocked(job *replJob, kind string) {
 	}
 }
 
+// isMovedServer reports whether this agent runs in the server a live move
+// switched to (moved-server.json, rule 258).
+func (a *replAgent) isMovedServer() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.moved) > 0
+}
+
 // replMovedServerJobs reads moved-server.json, which a live target
 // cutover's Prepare writes into the copy's agent folder (rule 258): the jobs
 // that were cut over to the computer this agent now runs in.

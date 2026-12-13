@@ -29,6 +29,11 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	var input struct {
 		Agent string `json:"agent"`
 		Job   string `json:"job"`
+		// Action "rename" renames the moved server to the cutover plan's
+		// name and restarts it (rule 273); "" only reads.
+		Action   string `json:"action"`
+		User     string `json:"user"`
+		Password string `json:"password"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -54,15 +59,23 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 			}
 		}
 	}
+	rename := ""
+	if e := a.jobDNS().Get(input.Agent, input.Job); e != nil {
+		rename = e.Plan.renameTo()
+	}
+	if input.Action == "rename" {
+		a.acRename(response, request, console, record, rename, input.User, input.Password)
+		return
+	}
 	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
 	defer cancel()
-	facts := a.acGather(ctx, console, record, spec)
+	facts := a.acGather(ctx, console, record, spec, rename)
 	checks := acEvaluate(facts, spec.StopServices)
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 
-func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec) acFacts {
-	f := acFacts{Expected: record.Name, Address: record.Address}
+func (a *application) acGather(ctx context.Context, console *replConsole, record replAgentRecord, spec replJobSpec, rename string) acFacts {
+	f := acFacts{Expected: record.Name, Address: record.Address, Rename: rename}
 	if want := acLoadDrives(console.path)[record.ID]; len(want) > 0 {
 		f.Want = want
 	}
@@ -109,6 +122,9 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 		return f
 	}
 	name := f.Expected
+	if f.Rename != "" && acShort(f.Computer) == acShort(f.Rename) {
+		name, f.LookedUp = f.Rename, f.Rename
+	}
 	if name != "" {
 		if addrs, err := net.DefaultResolver.LookupHost(ctx, name); err != nil {
 			f.ResolveErr = err.Error()
@@ -658,4 +674,34 @@ func lmWakeTargets(ips []string) []string {
 		}
 	}
 	return out
+}
+
+// acRename asks the moved server's agent to take the name chosen in the
+// cutover settings and restart (rule 273). The agent refuses unless it runs
+// in a moved server (moved-server.json), so the old server is never renamed.
+// The account, when typed, is used once and never saved.
+func (a *application) acRename(response http.ResponseWriter, request *http.Request, console *replConsole, record replAgentRecord, name, user, password string) {
+	if name == "" {
+		a.replFail(response, http.StatusBadRequest, "The cutover settings keep the old server's name. Choose another name there first.")
+		return
+	}
+	client, err := console.Client(record.ID)
+	if err != nil {
+		a.replFail(response, http.StatusBadGateway, "The moved server does not answer: "+err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Minute)
+	defer cancel()
+	renamer, ok := client.(interface {
+		Rename(context.Context, replRenameRequest) error
+	})
+	if !ok {
+		a.replFail(response, http.StatusBadRequest, "This server's connection cannot rename it.")
+		return
+	}
+	if err := renamer.Rename(ctx, replRenameRequest{Name: name, User: strings.TrimSpace(user), Password: password}); err != nil {
+		a.replFail(response, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "name": name, "note": "Renamed to " + name + ". The moved server restarts in about a minute; check again once it answers."})
 }

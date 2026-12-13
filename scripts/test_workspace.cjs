@@ -556,6 +556,7 @@ async function fixture(browser,old=false){
    if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}repl.targets=repl.targets||[];const id='tgt-'+(repl.targets.length+1),up=data.computer.toUpperCase(),fo=data.folder||'C:\\Received',th='AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899';repl.targets.push({id,name:up,address:'198.51.100.40:44380',thumbprint:th,folder:fo,pushed:true,live:{reachable:true,info:{ok:true,computer:up,isHyperV:false,folder:fo}}});send(200,{ok:true,targetId:id,computer:up,address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:fo,thumbprint:th,code:'ABCDEFGHJKLMNPQRSTUV'});return;}
+   if(action==='aftercut'){if(data.action==='rename'){if(!repl.renameOk){send(400,{ok:false,error:'The domain needs an account that may rename computers. Type one and press Rename again.'});return;}send(200,{ok:true,name:'APP-02',note:'Renamed to APP-02. The moved server restarts in about a minute; check again once it answers.'});return;}send(200,{ok:true,checks:repl.aftercut||[],checkedAt:new Date().toISOString()});return;}
    if(action==='jobdns'){const k=(req.method==='GET'?url.searchParams.get('agent')+'|'+url.searchParams.get('job'):data.agent+'|'+data.job);const e=jobDns[k]||{agent:k.split('|')[0],job:k.split('|')[1],settings:{auto:true},status:{}};
     if(req.method==='GET'){send(200,{ok:true,entry:e});return;}
     if(data.action==='save'){if(data.plan){e.plan=data.plan;}else if(e.plan&&data.settings.enabled){e.plan.network='change';e.plan.address=data.settings.newAddress;}e.settings=Object.assign({},data.settings,{newAddress:data.settings.newAddress.replace(' 255.255.255.0','/24'),approved:''});e.status.preview=null;jobDns[k]=e;send(200,{ok:true,entry:e});return;}
@@ -10683,6 +10684,40 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live move: the cutover settings choose the moved server\'s computer name, and the moved server checks offer Rename with an account only when the domain asks',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.87',computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'OLDSRV',filesOnly:true,rpoMinutes:15,receiver:{address:'newsrv.example.com:44380'},disks:[]},rpoSeconds:0,status:{state:'idle',rounds:0,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await viaTask(f,'#rpcoTask');await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&!document.querySelector('#rpcoSave').disabled);
+  assert(await f.page.locator('#rpcoNameBox').isVisible(),'a live move offers the computer name');
+  assert.equal(await f.page.locator('#rpcoName').inputValue(),'source','keeping the old name is the default');
+  assert(await f.page.locator('#rpcoNewNameBox').isHidden());
+  await f.page.locator('#rpcoName').selectOption('new');await f.page.locator('#rpcoNewName').fill('app.02');
+  await f.page.locator('#rpcoNetwork').selectOption('keep');await f.page.locator('#rpcoStorage').selectOption('skip');
+  await f.page.locator('#rpcoSave').click();
+  assert((await f.page.locator('#rpcoStatus').textContent()).includes('only letters, digits and hyphens'),'a bad name is refused in the window');
+  await f.page.locator('#rpcoNewName').fill('app-02');await f.page.locator('#rpcoSave').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
+  const saved=f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='save').at(-1).body.plan;
+  assert.equal(saved.name,'new');assert.equal(saved.newName,'APP-02');
+  // After the move the checks say the name is still the old one and offer Rename.
+  f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'name',area:'identity',name:'Computer name',result:'warn',evidence:'OLDSRV still has the old server\'s name. The cutover settings rename it to APP-02; Rename restarts it once.',fix:'rename'}];
+  f.repl.agents[0].live.jobs[0].status.state='cut-over';f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&document.querySelector('#acRename'),null,{timeout:15000});
+  assert.equal(await f.page.locator('#acRename').textContent(),'Rename to APP-02 and restart');
+  await f.page.locator('#acRename').click();await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>/account that may rename/.test(document.querySelector('#acRenameStatus').textContent));
+  await f.page.locator('#acRenameUser').fill('EXAMPLE\\admin');await f.page.locator('#acRenamePass').fill('pw-123');f.repl.renameOk=true;
+  await f.page.locator('#acRename').click();await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>/restarts in about a minute/.test(document.querySelector('#acRenameStatus').textContent));
+  assert.equal(await f.page.locator('#acRenamePass').inputValue(),'','the password is cleared at once');
+  const calls=f.replCalls.filter(c=>c.action==='aftercut'&&c.body.action==='rename').map(c=>c.body);
+  assert.deepEqual(calls.map(c=>[c.user,c.password]),[['',''],['EXAMPLE\\admin','pw-123']]);
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Tasks sidebar consistency: Plans, All jobs, Move VMs, Discovery, and Move SQL databases all route item and selection actions through Tasks with zero bottom action strips',async()=>{const f=await fixture(browser);try{
   const contrast=sel=>f.page.evaluate(s=>{

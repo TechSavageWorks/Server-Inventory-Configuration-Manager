@@ -1,3 +1,7 @@
+## Computer name after a live move | next release after 3.5.87
+
+Migration review items 343 and 344 (AGENTS rule 273). The cutover settings of a live move can keep the new server's name or give a new one; after the cutover the Computer name check offers **Rename to … and restart**, which renames only a moved server (Windows calls, no PowerShell) with an optional domain account used once. Unit and workspace tests pass locally. Not run on real servers: a domain rename with and without an account, and an existing computer account of the same name, need the paired rehearsal.
+
 ## Save an unfinished New migration | next release after 3.5.87
 
 Migration review items 190 and 191 (AGENTS rule 272). New migration keeps the wizard as it was left on the console and offers **Save for later** for a named copy; What lists them under **Saved migrations to finish** with Continue and Delete. Continue stops at the first step whose choices no longer hold. Drafts keep no passwords, codes, confirmations or service answers. Tests: `go test -run TestWizardDraft ./src/app`, workspace check "Save for later keeps the choices" (passed locally on Chromium with the existing New migration, cut-off and step-bar checks). Not run on a real console yet.
