@@ -60,6 +60,30 @@ The Hyper-V operator must match the saved source VM ID, attached overlay and scr
 
 After restart check the new boot time, artifact hashes, driver stack and precise partition identity. No other test should open a capture window first. Use the same trial ID with `SIMM_POWER_STAGE=recover` and run only TestPowerRecovery. Require byte-exact source data, a new disarmed driver instance and rejection of the old receipt even with matching epoch and sequence. Input loss requires a fresh locked baseline. A guest power cut does not qualify physical power loss.
 
+## Paused capture and independent replay
+
+Before formatting X, set a fresh lowercase hexadecimal trial ID in `SIMM_VOLUME_TRIAL`. Run TestCapturePausedWindow on the source with the other guest settings above. It takes a direct 16 KiB baseline under the volume lock. It then issues 48 writes and 12 flushes without waiting on the ring consumer. A test-only eight-byte trailer in the receiver image holds the last flush sequence. The trailer never touches X and makes no claim about physical flush propagation.
+
+The reader accepts only the exact closed window. It peeks without consuming, checks the head again inside the admission callback, and acknowledges only after the existing buffered source commits the change. The source remains paused. The test publishes `sealed.bin` after direct comparison, complete acknowledgment and successful journal reopen. Never transmit a partial or unsealed trial. Use a new trial after any error.
+
+The receiver has two separate checks. Always use the approved private pair. Only the synthetic trial files are suitable for transfer.
+
+- For an independent readback, use PowerShell Direct to transfer only `capture.crq`, `capture.head`, `seed.bin` and `sealed.bin` from the source trial directory `C:\SIMM909Driver\simm909-<id>-source` to the matching fresh `simm909-<id>-offline` directory on the destination. Verify hashes at both ends. Set `SIMM_VOLUME_LAB=SIMM909-DST` and the same trial ID there. Run TestStoredWindow. It decodes the initial unwrapped input journal, checks five negative cases in memory and replays into a temporary file-only target. These checks can run with one guest powered at a time.
+- For live delivery, compile the app test executable on DESKTOP with `go test -buildvcs=false -trimpath '-tags=simm_volume_lab,simm_repl_lab' -c -o "$out\paired.test.exe" ./src/app`. Keep the normal app separate. Follow the [private paired protocol](CONTINUOUS_REPLICATION_HANDOFF.md#request-loss-receipt-loss-and-sustained-replay) with TestContinuousReplicationVolumeLab, stage `volume` and the same epoch. In each guest set its own volume lab role, the same trial ID, `SIMM_LAB_RECOVERY=disposable` and TEMP and TMP to `C:\SIMM909Driver`. Use a fresh one-time code over stdin, a pinned endpoint and a temporary firewall rule restricted to the two private addresses, port and target test executable. The receiver never attaches a driver or writes a live disk. Require a paused source before sending, target-first resume, one deliberately discarded proof, identical redelivery and both sides reopened paused at the expected digest. Remove the test rule and check the listener closed.
+
+## NTFS file and mapped writes
+
+Finish all RAW cases first. Revalidate the exact empty lab partition identity and both the host and guest scratch identifiers. Only then format this disposable partition as NTFS with 4096-byte clusters and label `SIMM909DRV`. Never format a volume to get past a failed guard. Use the x64 .NET Framework compiler on DESKTOP for [the separate writer](../tests/volumelab/writer/Writer.cs).
+
+```powershell
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror+ /optimize+ /platform:x64 /target:exe "/out:$out\writer1.exe" tests\volumelab\writer\Writer.cs
+if ($LASTEXITCODE) { throw 'Writer compilation failed' }
+```
+
+Stage that executable on the source overlay at `C:\SIMM909Driver\writer1.exe`. Set `SIMM_WRITER` to the guest path and `SIMM_WRITER_HASH` to its verified SHA-256. Run TestNTFSWindow once per `SIMM_NTFS_MODE` value with a fresh trial ID each time. The modes are `cached`, `mapped` and `overwrite`. The writer opens only a marked 128 KiB fixture file. For mapped writes it flushes the view before the file, following [Microsoft's guidance](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-flushviewoffile).
+
+The reader requires one unchanged allocation extent, a matching locked baseline, all six expected states at flush boundaries, reopened file bytes and byte-for-byte equality across the whole 224 MiB partition. The overwrite case also counts intermediate versions observed before the corresponding flush. A missing intermediate version is relevant even if the final comparison succeeds.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.

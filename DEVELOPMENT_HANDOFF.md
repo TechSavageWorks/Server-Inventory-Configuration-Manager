@@ -21,6 +21,8 @@ The initial [KMDF filter](https://github.com/TechSavageWorks/Server-Inventory-Co
 
 The [control and raw I/O checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e6bc492a6e49169f156e965dbd417b81f50b36e8) e6bc492 passed all 25 CI jobs and the handoff check. A disposable diagnostic build located the early exit in the firmware identity check. The next candidate requires firmware and Hyper-V checks on reader open and still checks the computer name and PnP identity during attachment. It compiled and is staged in the source overlay. Guest validation is pending sufficient free memory on DESKTOP.
 
+The [startup change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e189e2587e94ec4650e532101cd07ac092e9632) 2e189e2 passed 25 CI jobs and the handoff check. The new tagged Windows tests compile for sealed input while paused, independent decoding on the destination, paired delivery through the existing test protocol, and NTFS changes from a separate .NET writer. Execution is pending guest capacity. The Windows app has no dependency on the volume fixture or the stream even with both test tags.
+
 Read the [lab procedure](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md) and [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Next check unattended attachment with capture off, prove stale receipt refusal after power loss, then exercise the durable queue and cached and mapped writes. Preserve the existing methods and Pause. Keep the new engine inactive.
 
 ## Continuous replication checkpoint 16 for #909 (development only)

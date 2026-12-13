@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 // Independent wire decoder. Keep this executable out of ordinary test runs
@@ -81,24 +80,7 @@ func assertGuest(t *testing.T, guest string) {
 	if os.Getenv("SIMM_VOLUME_LAB") == "" {
 		t.Skip("requires a disposable SIMM909 guest")
 	}
-	if guest != "SIMM909-SRC" && guest != "SIMM909-DST" {
-		t.Fatal("invalid role")
-	}
-	name, err := os.Hostname()
-	fail(t, err)
-	if !strings.EqualFold(name, guest) || os.Getenv("SIMM_VOLUME_LAB") != guest {
-		t.Fatal("wrong guest")
-	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Virtual Machine\\Guest\\Parameters", registry.QUERY_VALUE)
-	fail(t, err)
-	defer key.Close()
-	for field, want := range map[string]string{"VirtualMachineName": guest, "PhysicalHostName": "DESKTOP"} {
-		got, _, err := key.GetStringValue(field)
-		fail(t, err)
-		if !strings.EqualFold(got, want) {
-			t.Fatalf("unexpected Hyper-V %s", field)
-		}
-	}
+	fail(t, CheckGuest(guest))
 }
 
 func manageVolume(t *testing.T, enable bool) {
