@@ -230,8 +230,8 @@ type vmLocalSink struct {
 	// fixed makes a new target a fixed VHDX (every block allocated up front)
 	// instead of a dynamic one (rule 274). An existing target keeps its type.
 	fixed bool
-	disk   *vhdxFile
-	state  *vmCopyState
+	disk  *vhdxFile
+	state *vmCopyState
 	// points keeps recovery points (vmpoints.go); nil or Keep 0 keeps none
 	// and removes any left from earlier rounds, which a round without its
 	// journal would make wrong.
