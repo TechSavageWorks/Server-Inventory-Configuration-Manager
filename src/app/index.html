@@ -26487,9 +26487,15 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!on||p.finalOk||!/^NTFS$/i.test(p.fileSystem||'')){return null;}
     var w=p.watchStatus,t=w&&rpTime(w.checkedAt),fresh=t&&Date.now()-Date.parse(t)<120000;
     if(!w||!fresh){return {cls:'ok',text:'In sync',title:'Changes are copied within seconds once the source answers the next quick check. The scheduled copies cover it meanwhile.'};}
-    if(w.mode==='copying'){return {cls:'ok',text:'Copying changes',title:'Copying the changes saved in the last few seconds.'};}
-    if(w.mode==='idle'&&w.pending===0&&!w.observed){return {cls:'ok',text:'Live',title:'Every change copied up to '+rpWhen(t)+'.'};}
-    if(w.mode==='idle'||w.mode==='pending'){return {cls:'ok',text:'Live',title:'Changes found at '+rpWhen(t)+' are being copied.'};}
+    // How far behind: from the oldest change still waiting, else from the
+    // last check that found the drive caught up (rule 273).
+    var since=rpTime(w.since),behind=Math.max(0,Math.round((Date.now()-Date.parse(since&&w.pending!==0?since:t))/1000));
+    var lag=behind<60?behind+' s behind':Math.round(behind/60)+' min behind';
+    if(w.mode==='copying'){return {cls:'ok',text:'Live, '+lag,title:'Copying the changes saved in the last few seconds.'};}
+    // Caught up: the source wakes a check within seconds of a new write,
+    // so a recent check means current; an older one gives its age.
+    if(w.mode==='idle'&&w.pending===0&&!w.observed){return {cls:'ok',text:behind<45?'Live, current':'Live, '+lag,title:'Every change copied up to '+rpWhen(t)+'.'};}
+    if(w.mode==='idle'||w.mode==='pending'){return {cls:'ok',text:'Live, '+lag,title:'Changes found at '+rpWhen(t)+' are being copied.'};}
     return {cls:'ok',text:'In sync',title:(w.detail||'Quick copies are waiting.')+' Sync now copies everything early.'};
   }
   function vsStateText(p,plan){

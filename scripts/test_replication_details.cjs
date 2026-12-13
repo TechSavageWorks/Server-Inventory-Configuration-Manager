@@ -140,3 +140,18 @@ console.log('PASS: automatic quick copies, job details, observed pending paths, 
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }
 console.log('method options checks passed');
+
+// Rule 273: the drive row says how far behind a live copy is.
+{
+  const ctx={rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,vmArr:a=>a||[]};vm.createContext(ctx);
+  vm.runInContext(section('  function vsLiveState(','  function vsStateText('),ctx);
+  const ago=s=>new Date(Date.now()-s*1000).toISOString();
+  const plan={agent:'a',job:'j'},pair=w=>({fileSystem:'NTFS',watchStatus:w});
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),plan).text,'Live, current');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(80)}),plan).text,'Live, 80 s behind'.replace('80 s','1 min'));
+  assert.equal(ctx.vsLiveState(pair({mode:'pending',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'Live, 12 s behind');
+  assert.equal(ctx.vsLiveState(pair({mode:'deferred',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'In sync');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(500)}),plan).text,'In sync','A stale check is not live');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),{agent:'a',job:'j',watchOff:true}),null);
+  console.log('PASS: live drive rows say how far behind they are');
+}

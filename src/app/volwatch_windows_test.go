@@ -292,3 +292,54 @@ func TestVSWatchQuickCopyBounds(t *testing.T) {
 		t.Fatal("unbounded mirror")
 	}
 }
+
+// Rule 273: a deleted or renamed-away file is removed on the target by
+// name; a folder of that name, or a quick copy without remove, waits.
+func TestVSWatchQuickDeletesAndRenames(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, name := range []string{"gone.txt", "old.txt", "new.txt"} {
+		if err := os.WriteFile(filepath.Join(dst, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "new.txt"), []byte("renamed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dst, "folder.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var removed []string
+	s := vsSelection{quick: true, files: []vsChange{{"gone.txt", 0x80000200, false}, {"old.txt", 0x1000, false}, {"new.txt", 0x80002000, false}, {"never.txt", 0x80000200, false}},
+		remove: func(ctx context.Context, dst string) error {
+			removed = append(removed, filepath.Base(dst))
+			return os.Remove(dst)
+		}}
+	run := func(ctx context.Context, args []string) (vsRobocopySummary, error) {
+		if args[2] != "new.txt" {
+			t.Fatal(args)
+		}
+		var reply vsRobocopySummary
+		reply.Files[1], reply.Bytes[1] = 1, 7
+		return reply, nil
+	}
+	counts, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run)
+	if err != nil || counts.files != 4 || len(removed) != 2 {
+		t.Fatal(counts, err, removed)
+	}
+	for _, name := range []string{"gone.txt", "old.txt"} {
+		if _, err := os.Stat(filepath.Join(dst, name)); !os.IsNotExist(err) {
+			t.Fatal(name, "still on the target")
+		}
+	}
+	s.files = []vsChange{{"folder.txt", 0x80000200, false}}
+	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
+		t.Fatal("a folder removed by a file's name")
+	}
+	s.files, s.remove = []vsChange{{"gone.txt", 0x80000200, false}}, nil
+	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
+		t.Fatal("removed without the quick remover")
+	}
+	if !vsQuickNameChange(vsChange{"a", 0x200, false}) || vsQuickNameChange(vsChange{"a", 0x200, true}) || vsQuickNameChange(vsChange{"a", 0x10200, false}) || vsQuickNameChange(vsChange{"a", 0x2, false}) {
+		t.Fatal("name change rules")
+	}
+}

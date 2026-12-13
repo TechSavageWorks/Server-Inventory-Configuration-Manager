@@ -1,3 +1,7 @@
+## Live file replication: deletes and renames within seconds | candidate
+
+AGENTS rule 273. Quick copies remove a deleted or renamed-away file on the target by name, and drive rows say Live, current or Live, N s behind. Windows test `TestVSWatchQuickDeletesAndRenames`. Not field-validated.
+
 ## Quick copies without the sweep | candidate
 
 AGENTS rule 272. Full check every can be a day or Only when needed: drives whose quick copies hit something they cannot take (deletions, renames, large or open files, a lost journal position) get an ordinary journal pass by themselves within minutes (`vsCatchUpDue`). Linux test `TestVSCatchUpDue`. Not field-validated.
