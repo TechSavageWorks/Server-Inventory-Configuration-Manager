@@ -1,24 +1,24 @@
-## Application time in the downtime estimate | 3.5.90
+## Application time in the downtime estimate | ships in 3.5.90
 
 Migration review items 640 and 641 (AGENTS rule 280). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.
 
-## Service startup type in the cutover picker | 3.5.90
+## Service startup type in the cutover picker | ships in 3.5.90
 
 Migration review items 537 and 535 (AGENTS rule 279). The cutover service picker shows each service's startup type (Automatic, Automatic (delayed), Manual, Disabled) and its description, and the search matches both. Older agents show the list as before. Not yet checked against a real source's service list.
 
-## Data still waiting to copy | 3.5.90
+## Data still waiting to copy | ships in 3.5.90
 
 Migration review item 395 (AGENTS rule 278). With quick NTFS checks on, the source agent reports each changed file's size, and the job's Ongoing replication card shows about how much is still to copy. Without sizes (older agent, slow volume) it shows only the path count. The Windows unit tests compile here but run only in Windows CI; a busy real volume is not yet checked.
 
-## Dynamic or fixed disk files | 3.5.90
+## Dynamic or fixed disk files | ships in 3.5.90
 
 Migration review item 312 (AGENTS rule 277). The agent job editor's **Disk files on the receiver** chooses dynamic (default) or fixed VHDX for new disk files; the receiver checks the space before making a fixed one. Older receivers ignore the choice. Unit and workspace tests pass locally; a fixed disk on a real receiver (time to allocate a large file, Hyper-V attaching it) is not yet checked on real hardware.
 
-## Computer name after a live move | 3.5.90
+## Computer name after a live move | ships in 3.5.90
 
 Migration review items 343 and 344 (AGENTS rule 276). The cutover settings of a live move can keep the new server's name or give a new one; after the cutover the Computer name check offers **Rename to … and restart**, which renames only a moved server (Windows calls, no PowerShell) with an optional domain account used once. Unit and workspace tests pass locally. Not run on real servers: a domain rename with and without an account, and an existing computer account of the same name, need the paired rehearsal.
 
-## Save an unfinished New migration | 3.5.90
+## Save an unfinished New migration | ships in 3.5.90
 
 Migration review items 190 and 191 (AGENTS rule 275). New migration keeps the wizard as it was left on the console and offers **Save for later** for a named copy; What lists them under **Saved migrations to finish** with Continue and Delete. Continue stops at the first step whose choices no longer hold. Drafts keep no passwords, codes, confirmations or service answers. Tests: `go test -run TestWizardDraft ./src/app`, workspace check "Save for later keeps the choices" (passed locally on Chromium with the existing New migration, cut-off and step-bar checks). Not run on a real console yet.
 ## Keep the copy current | ships in 3.5.89
