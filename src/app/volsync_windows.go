@@ -770,6 +770,19 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		runKind = "initial"
 	}
 	driveKey := mhNormDriveKey(p.Letter)
+	// The folder can move between reconnecting and the first comparison.
+	// Never let the mirror create a replacement or follow a redirected stage.
+	if p.System && p.StagePending {
+		if id, err := vsStageIdentity(p.Dest); err != nil || id == "" || id != p.StageID {
+			const reason = "The original Windows staging folder is missing, inaccessible or changed. Check the folder before syncing again."
+			a.vsSetPair(p.Letter, func(q *vsPair) {
+				q.State, q.Error, q.Resume, q.Rate = "failed", reason, false, 0
+				q.ErrorCount++
+			})
+			a.vmwareLog("Data drives: %s: %s", p.Letter+":", reason)
+			return
+		}
+	}
 	// A drive that is almost full is not copied into (rule 226): the pass
 	// waits, says why, and runs on its schedule once space is freed.
 	if used, total, ok := vsSpace(p.Dest); ok && spaceLow(uint64(total-used), uint64(total)) {
@@ -916,6 +929,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	_ = os.MkdirAll(logDir, 0700)
 	_ = os.WriteFile(filepath.Join(logDir, p.Letter+"-"+time.Now().Format("20060102-150405")+".log"), []byte(text), 0600)
 	summary := vsParseSummary(judged)
+	listing := vsLiveListing(summary, incremental)
 	failedDetails := vsFailedFileDetails(judged, 100)
 	// Files a program holds open (SQL Server databases), files denied access
 	// over file sharing (error 5), and when robocopy cannot copy them, the
@@ -974,14 +988,14 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					started := time.Now().UTC()
 					a.vsSetPair(p.Letter, func(q *vsPair) {
 						q.Step = fmt.Sprintf("copying %d file(s) from a shadow copy", len(want))
-						q.SnapNow = &vsSnapNow{Files: len(want), StartedAt: started}
+						q.SnapNow = &vsSnapNow{Listing: listing, Files: len(want), StartedAt: started}
 					})
 					a.vmwareLog("Data drives: %s: copying %d locked or restricted file(s) from a shadow copy on the old server.", p.Letter+":", len(want))
 					snap = vsSnapCopyWithID(ctx, reader, id, p.Dest, filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), want, func(line string) {
 						a.vmwareLog("Data drives: %s: %s", p.Letter+":", line)
 					}, func(at vsSnapProgress) {
 						a.vsSetPair(p.Letter, func(q *vsPair) {
-							q.SnapNow = &vsSnapNow{File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
+							q.SnapNow = &vsSnapNow{Listing: listing, File: at.File, Files: at.Files, Name: at.Name, Sent: at.Sent, FileDone: at.FileDone, FileSize: at.FileSize, StartedAt: started}
 						})
 					})
 					if d := time.Since(snapCopyStart).Seconds(); d > 0 {
@@ -996,7 +1010,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 					started := time.Now().UTC()
 					a.vsSetPair(p.Letter, func(q *vsPair) {
 						q.Step = "copying Windows links from a shadow copy"
-						q.SnapNow = &vsSnapNow{Name: "Windows links", StartedAt: started}
+						q.SnapNow = &vsSnapNow{Listing: listing, Name: "Windows links", StartedAt: started}
 					})
 					linker, ok := reader.(replSnapLinker)
 					if !ok {

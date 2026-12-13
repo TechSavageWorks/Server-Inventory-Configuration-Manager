@@ -73,6 +73,30 @@ func TestReconnectSystemRequiresCurrentLocalSourceJob(t *testing.T) {
 	}
 }
 
+func TestReconnectSystemStopsIfTheStageChangedBeforeComparison(t *testing.T) {
+	plan := vsReconnectTestPlan()
+	system := t.TempDir()
+	stage := vsStagePath(system, "C")
+	if err := os.MkdirAll(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	id, err := vsStageIdentity(stage)
+	if err != nil || id == "" {
+		t.Fatal(err)
+	}
+	p := vsSystemPair(plan)
+	p.Dest, p.StageID, p.StagePending, p.State = stage, id+"-old", true, "waiting"
+	a := &application{serviceMode: true}
+	a.update.appDataRoot = t.TempDir()
+	a.volsync.loaded, a.volsync.plan = true, plan
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a.vsPass(ctx, "unused.invalid", *p, false, false, "test", "scheduled", mhMigrationMeta{})
+	if p.State != "failed" || p.Error == "" || !p.StagePending || p.FinalOK || p.ErrorCount != 1 {
+		t.Fatalf("changed stage was not stopped: %+v", p)
+	}
+}
+
 func TestReconnectSystemOnlyReusesExistingDirectory(t *testing.T) {
 	ctx := context.Background()
 	system := t.TempDir()

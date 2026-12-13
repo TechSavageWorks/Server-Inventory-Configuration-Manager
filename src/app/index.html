@@ -22226,8 +22226,22 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function vsPairHasCleanCopy(p){
     return !!(p&&!p.stagePending&&(rpTime(p.lastOk)||p.finalOk));
   }
+  // A previous pass and a current disk sample can be hours apart. Only
+  // the current full file walk can provide a new logical size during VSS.
+  function vsCurrentListing(p){
+    return p&&p.state==='running'&&p.snapNow&&p.snapNow.listing||null;
+  }
+  function vsComparingStage(p){
+    if(!p||!p.system){return false;}
+    if(p.stagePending){return true;}
+    // Older targets may only send the old file total and current usage.
+    var listing=vsCurrentListing(p),old=Number(p.sourceBytes)||0;
+    return p.state==='running'&&old>0&&((listing&&Math.abs(old-listing.bytes)>1073741824)||
+      (!listing&&p.usedBytes>0&&old>Number(p.usedBytes)+1073741824));
+  }
   function vsPairExpectedBytes(p){
     if(!p){return 0;}
+    if(vsComparingStage(p)){var listing=vsCurrentListing(p);return listing?Number(listing.bytes)||0:0;}
     var sb=Number(p.sourceBytes)||0;
     return sb>0?sb:(Number(p.usedBytes)||0);
   }
@@ -22243,6 +22257,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var used=Number(p.usedBytes)||0,src=Number(p.sourceBytes)||0,destUsed=Number(p.destUsed)||0;
     var synced=Number(p.syncedBytes)||0,rawVss=Number(p.shadowStorageBytes)||0;
     var gib=1073741824;
+    // While the comparison is open, show physical allocation separately
+    // from logical file counts. Space outside VSS includes Windows files.
+    if(vsComparingStage(p)){
+      if(rawVss<gib||used<rawVss){return null;}
+      return {used:used,src:0,copyable:used-rawVss,copyableLabel:'Outside shadow storage',destUsed:destUsed,verified:0,
+        excluded:rawVss,vss:rawVss,other:0,showOnCard:true,cardLabel:'+ '+formatBytesShort(rawVss)+' shadow copies not copied',
+        detailNote:'Space outside shadow storage includes system files that may be skipped. File totals update after comparison.'};
+    }
     var excluded=0;
     if(src>0&&used>src+gib){excluded=used-src;}
     else if(rawVss>=gib&&used>rawVss){excluded=rawVss;}
@@ -22274,6 +22296,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!pairs.length){return out;}
     var allClean=true,oldestMs=Infinity;
     pairs.forEach(function(p){
+      if(vsComparingStage(p)){out.comparing=p;}
       var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
       var there=expected>0?Math.min(destUsed,expected):destUsed;
       var sbSynced=Number(p.syncedBytes)||0;
@@ -23956,13 +23979,18 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(hold&&(fs||st.state==='paused')){td.title=hold.message;td.appendChild(el('span','rp-progress-text',short?hold.label:hold.message));return td;}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       var fRun=fs.runningCount>0||fs.state==='syncing',fErr=fs.state==='error',fHard=fErr&&fs.failedCount>0;
+      var stage=fs.comparing;
+      var comparison=stage?(stage.state==='running'?'Comparing files':'Comparison pending'):'';
       var fTone=fErr?(fHard?'danger':'warning'):(fRun?'active':(rpJobBucket(j)==='behind'?'warning':'good'));
       var fBar=el('div','rp-bar '+fTone);fBar.setAttribute('role','progressbar');fBar.setAttribute('aria-valuemin','0');fBar.setAttribute('aria-valuemax','100');fBar.setAttribute('aria-valuenow',String(fs.pct));fBar.setAttribute('aria-label',((j.spec&&j.spec.name)||'Job')+' progress');
       var fFill=el('span','rp-bar-fill');fFill.style.width=fs.pct+'%';fBar.appendChild(fFill);
-      var fEta=(fRun&&!fs.seeded&&fs.writeRate>=1024&&fs.used>fs.copied)?xferDuration((fs.used-fs.copied)/fs.writeRate):'';
+      if(stage){fBar.removeAttribute('aria-valuenow');fFill.style.width='0%';}
+      var fEta=(!stage&&fRun&&!fs.seeded&&fs.writeRate>=1024&&fs.used>fs.copied)?xferDuration((fs.used-fs.copied)/fs.writeRate):'';
       var fLine;
       if(fErr){
         fLine=(fHard?'Failed':'Files in use')+(fs.firstError?': '+fs.firstError:'')+(fs.runningCount>0?' ('+vmPlural(fs.runningCount,'other drive')+' copying, '+fs.pct+'%)':'');
+      }else if(stage){
+        fLine=stage.letter+': '+comparison+'. '+formatBytesShort(stage.destUsed||0)+' already staged. The comparison skips matching files.';
       }else if(fRun){
         if(fs.seeded){
           fLine=(fs.rate>=1024?'Syncing changes: ':'Checking changes: ')+formatBytesShort(fs.copied)+' verified'+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'');
@@ -23977,7 +24005,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(short){
         var fCell=el('div','dp-cell');fBar.classList.add('rp-bar-thin');fCell.appendChild(fBar);
         var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fs.seeded?'Ready to cut over':'Waiting for the first copy'));
-        var fKeep=[];if(fRun){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}if(fEta){fKeep.push(fEta+' left');}}
+        if(stage&&!fErr){fWord=comparison;}
+        var fKeep=[];if(fRun){if(!stage){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}if(fEta){fKeep.push(fEta+' left');}}
         fCell.appendChild(el('span','rp-progress-text',fWord));fCell.appendChild(dpPct(fKeep));td.appendChild(fCell);td.title=fLine;return td;
       }
       td.appendChild(fBar);td.appendChild(el('div','rp-progress-text',fLine));
@@ -24268,6 +24297,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var s=vsStateText(p,plan),sn=vsSnapTelemetry(p),used=Number(p.usedBytes)||0,expected=vsPairExpectedBytes(p);
     var destUsed=Number(p.destUsed)||0,destShown=expected>0?Math.min(destUsed,expected):destUsed;
     var live=s.cls==='run',copying=live&&p.state!=='waiting',isDelta=vsPairHasCleanCopy(p);
+    var comparing=vsComparingStage(p),noPct=comparing&&!sn.active;
     var srcBytes=Number(p.sourceBytes)||0,sbSynced=Number(p.syncedBytes)||0,sfSynced=Number(p.syncedFiles)||0;
     var files=driveParseFiles(p),waitingCount=Number(p.failed)||files.length;
     var errKind=driveFileErrorKind(files),hasErr32=errKind.hasInUse;
@@ -24299,7 +24329,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(live){
       badgeTone='active';
       if(isSnap){badgeText='Shadow copy';}
-      else if(p.state==='waiting'){badgeText='Copies soon';}
+      else if(p.state==='waiting'){badgeText=p.stagePending?'Comparison pending':'Copies soon';}
+      else if(p.stagePending&&p.step!=='final copy'){badgeText='Comparing files';}
       else if(isDelta){badgeText=(p.step==='final copy'?'Final copy':(rate>=1024?'Syncing changes':'Checking changes'))+(waitingCount>0?' \u00b7 '+formatCount(waitingCount)+(errKind.allInUse?' in use':' skipped'):'');}
       else{badgeText=(p.step==='final copy'?'Final copy':'Copying')+(waitingCount>0?' \u00b7 '+formatCount(waitingCount)+(errKind.allInUse?' in use':' skipped'):'');}
     }else if(p.state==='failed'){
@@ -24339,6 +24370,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Waiting for copy';
       }
       etaText=paused?'':(plan&&plan.jobUnavailable?'Waiting for the source job':(p.stagePending?'Next pass compares existing files':'Copies again in a moment'));
+      if(p.stagePending&&!paused&&plan&&!plan.jobUnavailable&&plan.watchOff&&!plan.watch){
+        etaText=plan.every?'Next scheduled check or Sync now':'Choose Sync now to compare files';
+      }
     }else if(p.state==='waiting'&&p.full){
       amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Destination full';
       etaText='Paused until space is freed';
@@ -24365,7 +24399,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var where='Goes to '+(p.dest||'not chosen yet');
     var whereTitle=excluded?(where+' \u00b7 '+excluded.detailNote):where;
     var lastText=p.lastPass&&String(p.lastPass).indexOf('0001-')!==0?('Last copy '+fmtWhen(p.lastPass)+(p.lastFinal?' (final)':'')):'Not copied yet';
-    var inspectorSub=where+(srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
+    var inspectorSub=where+(!comparing&&srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
     var techError=driveTechError(p,agentErr);
     var hasIssue=badgeTone==='danger'||badgeTone==='warning'||!!p.error||!!techError||driveNoteNeedsReview(p.note)||!!p.restored||waitingCount>0;
     var cueText='Healthy',cueCls='cue-good';
@@ -24374,10 +24408,10 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     else if(badgeTone!=='good'){cueText='Details \u25b8';cueCls='cue-muted';}
     var liveInfo=null;
     if(copying){
-      var facts=[['Drive progress',amountText+' ('+pct+'%)']];
+      var facts=[[comparing?'On this computer':'Drive progress',amountText+(comparing?'':' ('+pct+'%)')]];
       if(rateText){facts.push(['Speed',rateText]);}
       if(sn.active){
-        facts.push(['In-use files','File '+formatCount(sn.file)+' of '+formatCount(sn.files)]);
+        facts.push(['In-use files','File '+formatCount(sn.file)+' of '+formatCount(sn.files)+(comparing?' ('+pct+'%)':'')]);
         if(sn.fileSize>0){facts.push(['Current file progress',formatBytesShort(sn.fileDone)+' of '+formatBytesShort(sn.fileSize)]);}
         if(sn.sent>0||sn.fileSize<=0){facts.push(['Read from shadow copy',formatBytesShort(sn.sent)]);}
       }
@@ -24386,8 +24420,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       liveInfo={title:sn.active?'Active shadow copy':(sn.links?'Shadow copy links':'Current transfer'),facts:facts,curFile:sn.active?sn.path:''};
     }
     var swSuffix=waitingCount>0?(p.state==='failed'||errKind.hasNonInUse?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(isDelta&&!isSnap?badgeText:(pct+'%')):badgeText)));
+    if(noPct&&badgeTone==='active'&&!waitingCount){swSuffix=sn.links?'Windows links':badgeText;}
     return {
-      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,paused:paused,
+      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,paused:paused,noPct:noPct,
       name:name,how:'Files',where:where,whereTitle:whereTitle,inspectorSub:inspectorSub,pct:pct,
       amountText:amountText,rateText:rateText,rateMuted:rateMuted,etaText:etaText,ctxText:ctxText,ctxTitle:ctxTitle,
       metricText:metricText,lastText:lastText,liveInfo:liveInfo,excluded:excluded,
@@ -24582,7 +24617,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       rows.appendChild(row);
     };
     if(spec.used>0){addRow('seg-src',spec.usedLabel||'Source drive used',formatBytesShort(spec.used),false);}
-    if(spec.copyable>0){addRow('seg-copy'+(spec.active?' is-active':''),'Copyable files',formatBytesShort(spec.copyable),false);}
+    if(spec.copyable>0){addRow('seg-copy'+(spec.active?' is-active':''),spec.copyableLabel||'Copyable files',formatBytesShort(spec.copyable),false);}
     if(spec.vss>0){addRow('seg-vss','Volume Shadow Copies (not copied)',formatBytesShort(spec.vss),false);}
     if(spec.other>0){addRow('seg-sys',spec.vss>0?'Other excluded system / recycle':'Excluded shadow, system / recycle',formatBytesShort(spec.other),false);}
     if(spec.verified>0){addRow('',spec.verifiedLabel||'Verified on this computer',formatBytesShort(spec.verified),true);}
@@ -24624,7 +24659,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     c.setAttribute('data-drive-ctx',opts.contextKey||'');
     if(item.kind==='disk'){c.setAttribute('data-rp-disk',item.source);}
     if(item.kind==='file'&&opts.asAttr){c.setAttribute('data-as-drive',item.letter);}
-    c.setAttribute('aria-label',item.name+' ('+item.badgeText+', '+pctVal+'%) \u2014 Inspect drive details');
+    c.setAttribute('aria-label',item.name+' ('+item.badgeText+(item.noPct?'':', '+pctVal+'%')+') \u2014 Inspect drive details');
     var top=el('div','rp-card-top'),head=el('div','rp-card-head'),id=el('div','rp-card-id');
     var nm=el('strong','rp-card-name',item.name);nm.title=item.name;id.appendChild(nm);
     id.appendChild(el('span','rp-card-how',item.how));head.appendChild(id);
@@ -24638,6 +24673,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         pill:item.name,
         used:ex.used,
         copyable:ex.copyable,
+        copyableLabel:ex.copyableLabel,
         vss:ex.vss,
         other:ex.other,
         verified:ex.verified,
@@ -24652,7 +24688,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pctVal));
     barRow.appendChild(bar);
     var pctCls=item.badgeTone==='good'?' tone-good':(item.badgeTone==='danger'?' tone-danger':'');
-    barRow.appendChild(el('span','dp-pct'+pctCls,pctVal+'%'));
+    if(item.noPct){fill.style.width='0%';bar.removeAttribute('aria-valuenow');bar.setAttribute('aria-label',item.badgeText);}
+    else{barRow.appendChild(el('span','dp-pct'+pctCls,pctVal+'%'));}
     top.appendChild(barRow);
     var met=el('div','rp-card-metrics');
     if(item.kind==='file'&&opts.liveAttr){met.setAttribute('data-vs-live',item.letter);}
@@ -24873,7 +24910,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         lg.appendChild(el('span','',txt));
         leg.appendChild(lg);
       };
-      if(ex.copyable>0){addLeg('seg-copy'+activeCls,'Copyable files '+formatBytesShort(ex.copyable));}
+      if(ex.copyable>0){addLeg('seg-copy'+activeCls,(ex.copyableLabel||'Copyable files')+' '+formatBytesShort(ex.copyable));}
       if(ex.vss>0){addLeg('seg-vss','Volume Shadow Copies '+formatBytesShort(ex.vss));}
       if(ex.other>0){addLeg('seg-sys',(ex.vss>0?'Other excluded ':'Excluded shadow / system ')+formatBytesShort(ex.other));}
       if(leg.childNodes.length){cmp.appendChild(leg);}
@@ -24885,6 +24922,15 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       r.appendChild(el('span','drive-insp-vval',val));
       box.appendChild(r);
     };
+    if(vsComparingStage(p)){
+      var listing=vsCurrentListing(p);
+      if(!ex&&usedBytes>0){addRow('Source drive',formatBytesShort(usedBytes)+' used');}
+      if(!ex&&destUsed>0){addRow('Staged on this computer',formatBytesShort(destUsed));}
+      if(listing){addRow('Files listed this pass',formatCount(listing.files)+' files ('+formatBytesShort(listing.bytes)+')');}
+      addRow('Verification',p.state==='running'?'Comparing existing files. Verified totals appear when the pass finishes.':'Waiting for a successful comparison of the existing files.');
+      if(ex){box.appendChild(el('p','drive-insp-vnote',ex.detailNote));}
+      sec.classList.remove('hidden');return;
+    }
     if(totalFiles>0||srcBytes>0){
       var srcText=totalFiles>0&&srcBytes>0?(formatCount(totalFiles)+' '+(totalFiles===1?'file':'files')+' ('+formatBytesShort(srcBytes)+')'):(totalFiles>0?(formatCount(totalFiles)+' '+(totalFiles===1?'file':'files')):formatBytesShort(srcBytes));
       addRow('Copyable files on source',srcText);
@@ -25235,7 +25281,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var late=hasRP&&rpSec>(Number(spec.rpoMinutes)||15)*60;
     var offline=(a.live&&a.live.reachable===false)||(jobTgt&&jobTgt.live&&jobTgt.live.reachable===false);
     var seedPct=-1;
-    if(fs){if(!fs.seeded&&fs.used){seedPct=fs.pct;}}
+    if(fs){if(!fs.seeded&&fs.used&&!fs.comparing){seedPct=fs.pct;}}
     else if(!seeded){var wd=0,wt=0;vmArr(st.disks).forEach(function(d){var cv=rpDiskCover(d);if(cv>=0){wd+=cv*d.diskSize;wt+=d.diskSize;}else if(d.workTotal>0){wd+=d.workDone||0;wt+=d.workTotal;}else if(d.chunks){wd+=d.done||0;wt+=d.chunks;}});if(wt){seedPct=Math.min(99,Math.floor(wd*100/wt));}}
     var initVal,initTone;
     if(seeded){initVal='Complete';initTone='good';}
@@ -25248,7 +25294,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     tiles.appendChild(rpTile('Initial copy',initVal,initTone,seeded?'All selected drives have a copy. Review current replication before cutover.':''));
     tiles.appendChild(rpTile('Recovery point',hasRP?rpAge(rpSec)+' old':'None yet',hasRP?(late||offline?'warning':'good'):'',hasRP?(ds?'Oldest successful copy ':'')+rpWhen(rpAt)+', alert after '+(spec.rpoMinutes||15)+' minutes':''));
     var copyTile=rpTile(fs?('Copied \u00b7 '+vmPlural(fs.count,'drive')):('Rounds \u00b7 '+formatCount(st.rounds||0)),fs?(fs.used?formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used):'0 B'):(st.totalSent?formatBytesShort(st.totalSent):formatCount(st.rounds||0)),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):'');
-    if(fs&&fs.excludedBytes>=1073741824&&fs.rawUsed>fs.used){
+    if(fs&&fs.comparing){copyTile=rpTile('Windows files',fs.comparing.state==='running'?'Comparing files':'Comparison pending','','Verified totals appear after the comparison.');}
+    if(fs&&!fs.comparing&&fs.excludedBytes>=1073741824&&fs.rawUsed>fs.used){
       var lbl=copyTile.querySelector('.rp-tile-label');
       if(lbl){
         lbl.classList.add('rp-tile-label-row');
@@ -25719,8 +25766,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var choice=rpDetail&&rpCanReconnect(rpDetail.agent,rpDetail.id);
     if(!choice||rpBusy){return;}
     cfmAsk({force:true,title:'Reconnect Windows files?',text:[
-      'Check the original '+choice.letter+': file copy from '+choice.source+' on '+choice.to+'. SIMM will use the last source readings and measure the space available on the target.',
-      'If the files fit, SIMM will select the Windows swap at restart and keep the job paused. When you resume, it compares the files and copies changes. Other drives keep their destinations. Neither computer will restart now.'
+      'Check the original '+choice.letter+': file copy from '+choice.source+' on '+choice.to+'. The check uses the last source readings and measures the space available on the target.',
+      'If the files fit, the job will use the Windows swap at restart and stay paused. When you resume, it compares the files and copies changes. Other drives keep their destinations. Neither computer will restart now.'
     ],button:'Reconnect'},function(){
       if(rpBusy||!rpDetail||JSON.stringify(choice)!==JSON.stringify(rpCanReconnect(rpDetail.agent,rpDetail.id))){return;}
       var b=byId('rpReconnect');b.disabled=true;
@@ -26899,12 +26946,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var expected=vsPairExpectedBytes(p),destUsed=Number(p.destUsed)||0;
       var there=expected>0?Math.min(destUsed,expected):destUsed;
       var writeRate=Number(p.rate)||0,effRate=vsPairRate(p),sn=vsSnapTelemetry(p);
-      var isDelta=vsPairHasCleanCopy(p);
+      var isDelta=vsPairHasCleanCopy(p),comparing=vsComparingStage(p);
+      var staged=destUsed>0?formatBytesShort(destUsed)+' staged':'Checking staged files';
       if(sn.active){
         var spct=vsSnapPct(sn);
         var sAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on this computer'):'Shadow copy running');
         var sRate=effRate>=1024?(formatBytesShort(effRate)+'/s'):(sn.fileSize>0?'Checking file':'Measuring speed');
-        var sEta=(!isDelta&&writeRate>=1024&&expected>there)?fmtEtaLeft((expected-there)/writeRate):'';
+        if(comparing){sAmt=staged;}
+        var sEta=(!comparing&&!isDelta&&writeRate>=1024&&expected>there)?fmtEtaLeft((expected-there)/writeRate):'';
         var sCtx='In-use '+formatCount(sn.file)+' of '+formatCount(sn.files)+(sn.fileSize>0?' \u00b7 '+formatBytesShort(sn.fileDone)+' of '+formatBytesShort(sn.fileSize):(sn.sent>0?' \u00b7 '+formatBytesShort(sn.sent)+' read':''));
         var sCtxTitle=sn.path?('Current in-use file: '+sn.path+(sn.fileSize>0?' ('+formatBytesShort(sn.fileDone)+' of '+formatBytesShort(sn.fileSize)+')':(sn.sent>0?' ('+formatBytesShort(sn.sent)+' read)':''))):'';
         var sSum=[sAmt];if(sRate){sSum.push(sRate);}if(sEta){sSum.push(sEta);}
@@ -26913,8 +26962,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       if(sn.links){
         var lPct=isDelta?100:(expected>0?Math.min(99,Math.round(100*there/expected)):0);
         var lAmt=!isDelta&&expected>0?(formatBytesShort(there)+' of '+formatBytesShort(expected)+' copied'):(destUsed>0?(formatBytesShort(destUsed)+' on this computer'):'Shadow copy running');
+        if(comparing){lAmt=staged;}
         var lRate=effRate>=1024?(formatBytesShort(effRate)+'/s'):'';
         return {cls:'run',text:'Copying Windows links from a shadow copy',pct:lPct,detail:[lAmt,lRate].filter(Boolean).join(' \u00b7 '),amountText:lAmt,rateText:lRate,rateMuted:false,etaText:'',ctxText:'Copying Windows links',ctxTitle:'',snap:sn,title:'Junctions and symbolic links are read from a shadow copy on the old server.'};
+      }
+      if(comparing){
+        return {cls:'run',text:'Comparing Windows files',detail:staged,amountText:staged,rateText:'',etaText:'',ctxText:'Checking existing files',snap:sn};
       }
       if(isDelta){
         var failNum=Number(p.failed)||vmArr(p.failedFiles).length;

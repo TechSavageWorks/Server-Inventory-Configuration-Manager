@@ -4,7 +4,11 @@ The job editor requests only disk identities and volume layout. It cancels the r
 
 For [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847), an eligible paused job can reconnect its Windows files directly from the drive pane. The receiver checks the live source job twice, uses the last recorded source sizes, measures the original folder and saves just the system mapping. The next pass compares the files. No resume, cutover, restart or deletion runs from the shortcut.
 
-Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks. Next, verify CI and the signed Windows upgrade.
+Live mode admits a waiting reconnected drive to the next comparison even if regular full checks are off or daily. The receiver checks the saved directory identity before comparing files. Manual and schedule-only jobs keep their selected timing. Use Sync now for an immediate pass.
+
+During comparison, keep old file totals out of the progress bar, time estimate and verification panel. A complete directory walk makes its file and byte counts available to the open-file and Windows link stages without changing verification. The in-use percentage tracks only those open files. See the `reuse a detached Windows stage` workspace check and `TestVolSyncLiveListingDoesNotVerifyOldStage`.
+
+Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause|VSCatchUp)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks. Next, verify CI and the signed Windows upgrade.
 
 ## Resume Windows staging | 3.5.93 | [#963](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/963)
 

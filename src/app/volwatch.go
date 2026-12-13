@@ -62,7 +62,16 @@ const (
 // everything when the journal cannot be trusted.
 func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
 	if !vsWatchOn(plan) || plan.Paused || plan.JobUnavailable || p.Dest == "" || p.FinalOK || p.LastFinal ||
-		p.State != "done" || p.LastPass.IsZero() || vsStillFilling(p, now) || p.Full {
+		vsStillFilling(p, now) || p.Full {
+		return false, ""
+	}
+	// A reattached Windows drive is waiting, not done. In live mode its
+	// comparison cannot wait for a daily full check (or one that is off).
+	// The active-drive lock and the source pause check still govern dispatch.
+	if p.System && p.StagePending && p.StageID != "" && plan.SystemMethod == "files" && p.State == "waiting" {
+		return true, "comparing the reconnected Windows files"
+	}
+	if p.State != "done" || p.LastPass.IsZero() {
 		return false, ""
 	}
 	since := now.Sub(p.LastPass)

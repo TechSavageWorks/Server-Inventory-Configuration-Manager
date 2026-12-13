@@ -6100,6 +6100,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(body.spec.id,'files');assert(body.spec.filesOnly);assert.deepEqual(body.spec.disks,[]);
   await f.page.waitForFunction(()=>document.querySelector('#rpLiveDrives').textContent.includes('Next pass compares existing files'),null,{timeout:12000});
   assert.match(await f.page.locator('#rpLiveDrives').textContent(),/477 GB already staged/);
+  assert.match(await f.page.locator('#rpLiveDrives').textContent(),/Comparison pending/);
+  // Previous pass totals must not leak into the new comparison. Simulate
+  // an older target without a live listing, then a new one with it.
+  const c=f.volsync.plan.pairs[0],card=f.page.locator('#rpCardsGrid [data-drive-key="file:C"]');
+  f.volsync.running=true;
+  Object.assign(c,{state:'running',usedBytes:295*gb,shadowStorageBytes:200*gb,files:386285,syncedFiles:386285,
+   rate:258000,destUsed:Math.round(59.3*gb),snapNow:{file:887,files:967,sent:Math.round(2.4*gb),startedAt:new Date(Date.now()-112000).toISOString()}});
+  await f.page.waitForFunction(()=>document.querySelector('#rpCardsGrid [data-drive-key="file:C"]')?.textContent.includes('887 of 967'),null,{timeout:15000});
+  assert.match(await card.textContent(),/59\.3 GB staged/);
+  assert.match(await card.textContent(),/92%/);
+  assert.doesNotMatch(await card.textContent(),/477 GB| left/);
+  assert.doesNotMatch(await f.page.locator('#rpAgents tr[data-rp-row="ag1|files"]').textContent(),/477 GB| left|Initial copy/);
+  await card.click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  const drawer=f.page.locator('#rpDriveDrawer'),verify=f.page.locator('#rpDriveVerifyBox');
+  assert.match(await verify.textContent(),/Outside shadow storage 95\.0 GB/);
+  assert.match(await verify.textContent(),/Volume Shadow Copies 200 GB/);
+  assert.doesNotMatch(await drawer.textContent(),/477 GB|386,285|482 h|Verified on this computer/);
+  c.snapNow={name:'Windows links',listing:{files:301400,bytes:60*gb},startedAt:now};
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveVerifyBox')?.textContent.includes('301,400 files'),null,{timeout:15000});
+  assert.match(await verify.textContent(),/Files listed this pass301,400 files \(60\.0 GB\)/);
+  assert.doesNotMatch(await drawer.textContent(),/477 GB|386,285|12%|Verified on this computer/);
+  assert.doesNotMatch(await card.textContent(),/%| left|477 GB/);
+  assert.equal(await card.locator('[role=progressbar]').getAttribute('aria-valuenow'),null);
+  f.volsync.running=false;
+  Object.assign(c,{state:'done',stagePending:false,rate:0,sourceBytes:60*gb,syncedBytes:60*gb,files:301400,syncedFiles:301400,snapNow:null});
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveVerifyBox')?.textContent.includes('301,400 of 301,400 files'),null,{timeout:15000});
+  assert.match(await card.textContent(),/60\.0 GB synced/);
+  assert.match(await verify.textContent(),/Verified on this computer/);
   assert.equal(f.volsync.plan.pairs[1].dest,'D:\\');assert.deepEqual(f.errors,[]);
  }finally{if(release){release();}await f.close();}});
  await check('Replicate servers: Change restores the staged system drive and keeps the copy interval visible',async()=>{const f=await fixture(browser);try{
