@@ -261,6 +261,7 @@ type application struct {
 	vmLogs                *vmLogFiles
 	collectionPreferences *collectionPreferences
 	uiSettings            uiSettings
+	wizardDrafts          *wizardDraftStore
 	// prodGuard keeps production's space and bandwidth during copies
 	// (prodguard.go).
 	prodGuard *pgGuard
@@ -1328,6 +1329,7 @@ func newApplication() (*application, error) {
 	app.loadCollectionPreferences()
 	app.moveOutputOffDesktop()
 	app.uiSettings = loadUISettings(app.update.settingsDir)
+	app.wizardDrafts = newWizardDraftStore(app.update.settingsDir)
 	setUITimeFormat(app.uiSettings.TimeFormat)
 	app.prodGuard = newPGGuard(loadPGSettings(app.update.settingsDir))
 	app.pointPolicy = loadVMPointPolicy(app.update.settingsDir)
@@ -2681,6 +2683,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/ui-settings", a.handleUISettings)
 	mux.HandleFunc("/api/vmware/roles", a.handleRoleDetect)
 	mux.HandleFunc("/api/ui-place", a.handleUIPlace)
+	mux.HandleFunc("/api/wizard-drafts", a.handleWizardDrafts)
 	mux.HandleFunc("/api/profiles", a.handleMigrationProfiles)
 	mux.HandleFunc("/api/vddk", a.handleVDDK)
 	mux.HandleFunc("/api/production", a.handleProduction)

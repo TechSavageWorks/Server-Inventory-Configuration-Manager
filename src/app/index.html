@@ -1101,6 +1101,7 @@ button .ui-ico.btn-ico{margin-right:calc(5*var(--sp));margin-left:-2px}
 .wz-nav .primary-button{margin-left:auto}
 /* Prepare and fix up lives in the VMware pane: its step scrolls inside a height that keeps the footer in view. */
 #vmViewGuest .wz-body{overflow:visible}#vmViewGuest .wz-step{max-height:max(220px,calc(100vh - 300px))}
+.nw-drafts{display:flex;flex-direction:column;gap:calc(4*var(--sp));width:100%}.nw-draft{display:flex;align-items:center;gap:calc(8*var(--sp));min-width:0}.nw-draft-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nw-draft-when{color:var(--muted,#5b6575);white-space:nowrap}
 .nw-running{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--sp)) calc(10*var(--sp));padding:calc(8*var(--sp)) calc(10*var(--sp));border:1px solid #c9d6ea;border-radius:9px;background:#f5f8fd;font-size:max(10.5px,calc(12.5*var(--fz)))}
 /* Source picker (rule 138): where VMs are moved from, chosen in place in every tool that needs it. */
 .src-picker{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3) calc(12*var(--sp));border:1px solid #cfd8e4;border-radius:9px;background:#fbfcfe;margin-bottom:var(--s2)}
@@ -7225,7 +7226,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         <div class="card-body wz-body">
           <ol class="wz-stepper" id="nwStepper" aria-label="Steps"></ol>
           <div class="wz-step" id="nwStep"></div>
-          <div class="wz-nav"><button class="secondary-button" id="nwBack" type="button">Back</button><span class="wz-why" id="nwWhy" role="status" aria-live="polite"></span><button class="primary-button" id="nwNext" type="button">Next</button></div>
+          <div class="wz-nav"><button class="secondary-button" id="nwBack" type="button">Back</button><button class="link-button hidden" id="nwSaveDraft" type="button" title="Keep these choices to finish later, after a restart or an update">Save for later</button><span class="wz-why" id="nwWhy" role="status" aria-live="polite"></span><button class="primary-button" id="nwNext" type="button">Next</button></div>
         </div>
       </div></div>
       <dialog class="shortcuts-dialog act-dialog hidden" id="nwReplica" aria-labelledby="nwReplicaTitle">
@@ -30304,6 +30305,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function renderNwNav(){
     var why=nwWhyNot(nw.step),next=byId('nwNext'),back=byId('nwBack'),count=nwStepCount();
     back.classList.toggle('hidden',nw.step===0||nw.step===5);back.disabled=nw.busy;
+    var sd=byId('nwSaveDraft');if(sd){sd.classList.toggle('hidden',!nwDraftCan());sd.disabled=nw.busy||nwDraftBusy;}
     wzWhy(byId('nwWhy'),nw.error||why,!!nw.error);
     var label='Next';
     if(nw.step===4){label=nw.busy?'Starting…':'Start';}
@@ -30337,9 +30339,11 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(same){Array.prototype.forEach.call(box.querySelectorAll('details[id]'),function(d){nwOpenDetails[d.id]=d.open;});}
     box.textContent='';nwFollowSource();box.setAttribute('data-step',String(nw.step));nw.error=nw.error||'';
     if(nw.source==='vms'&&nw.step>=1){nwFillDefaults();}
+    if(nw.draftNote&&nw.step<5){var dn=el('div','vm-note nw-draft-note',nw.draftNote);dn.setAttribute('role','status');box.appendChild(dn);}
     [renderNwWhat,renderNwWhere,renderNwHow,renderNwWhen,renderNwReview,renderNwStatus][nw.step](box);
     Array.prototype.forEach.call(box.querySelectorAll('details[id]'),function(d){if(nwOpenDetails.hasOwnProperty(d.id)){d.open=nwOpenDetails[d.id];}});
     nwSig=nwSignature();renderNwStepper();renderNwNav();box.scrollTop=keep;
+    nwDraftAutosave();
   }
   var nwOpenDetails={};
   // Each source keeps its own ticks (rule 138): choosing another source in
@@ -30514,6 +30518,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       box.appendChild(cur);
     }
     if(vmArr(nw.srv.agents).length){var sr=el('div','nw-running');sr.appendChild(el('strong','','Servers replicating from New migration'));var sb=el('button','secondary-button','Show the status of '+vmPlural(vmArr(nw.srv.agents).length,'server'));sb.type='button';sb.id='nwSrvOpenStatus';sr.appendChild(sb);box.appendChild(sr);}
+    renderNwDrafts(box);
     var here=el('div','gd-here');here.id='nwHere';here.setAttribute('aria-label','This computer');renderGdHere(here);box.appendChild(here);
     nwReplicationChoices(box);
     box.appendChild(nwHeading('What do you want to move in a migration plan?'));
@@ -31743,7 +31748,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         nw.busy=false;
         if(err){fail(err);return;}
         var pid=tgt.id==='new'?((data&&data.plan&&data.plan.id)||(data&&data.plan)||''):tgt.id;
-        nwReset();renderNw();
+        nwDraftDone();nwReset();renderNw();
         if(typeof asOpenFor==='function'){asOpenFor({plan:pid,planName:pname,key:focusKey||keys[0]||''});}
         else{showTool('servers');}
       });
@@ -31933,7 +31938,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         nw.planId=data.id||'';nwStorePlan(nw.planId);nw.statusKind='plan';
         var timed=nwWaveList().filter(function(w){var c=nw.cut[w];return c&&c.mode==='at';}),errors=[];
         var next=function(i){
-          if(i>=timed.length){nw.busy=false;nw.error=errors.length?'Created, but '+errors.join(' '):'';nw.step=5;nw.reached=5;mpSelected=nw.planId;nwLoadPlans(false);renderNw();return;}
+          if(i>=timed.length){nwDraftDone();nw.busy=false;nw.error=errors.length?'Created, but '+errors.join(' '):'';nw.step=5;nw.reached=5;mpSelected=nw.planId;nwLoadPlans(false);renderNw();return;}
           var w=timed[i],wids=picked.filter(function(vm){return nwWaveOf(vm.id)===w;}).map(function(vm){return vm.id;});
           request('POST','/api/plans',{action:'cutover',id:nw.planId,vmIds:wids,at:new Date(nw.cut[w].at).toISOString(),confirm:confirm},function(err2){if(err2){errors.push('the cutover of wave '+w+' was not scheduled: '+err2);}next(i+1);});
         };
@@ -32511,7 +32516,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       nwSrvStore();s.receiver.code='';nwSrvResetRecvCheck();
       var done=function(planErr,planId,planLabel){
         nw.busy=false;if(planErr){nw.error='Jobs started, but the plan was not saved: '+planErr;}
-        s.planId=planId||'';s.planLabel=planLabel||'';nw.statusKind='servers';s.confirm='';nwSrvChosen={};nw.step=5;nw.reached=5;nwSrvLoad();renderNw();
+        nwDraftDone();s.planId=planId||'';s.planLabel=planLabel||'';nw.statusKind='servers';s.confirm='';nwSrvChosen={};nw.step=5;nw.reached=5;nwSrvLoad();renderNw();
       };
       if(s.planChoice==='new'){
         var pname=trimText(s.planName)||nwSrvDefaultPlanName();
@@ -32646,6 +32651,132 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(!shown.length){var none=el('div','vm-note','No servers in this view. ');var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-nw-filter','total');none.appendChild(clr);body.appendChild(none);}
     nwSrvSyncRun();
   }
+  // Unfinished New migrations (wizard_drafts.go, AGENTS rule 270). The
+  // wizard as it was left is kept in the "last" slot on the console, and Save
+  // for later keeps a named copy, so a migration can be finished after a
+  // restart or an update. Only the choices are kept: never a password,
+  // pairing code, typed confirmation, live read or service choice (services
+  // are read again, because no-stop answers last for one wizard only).
+  var nwDrafts=null,nwDraftsAsked=false,nwDraftBusy=false,nwDraftTimer=0,nwDraftSent='',nwDraftErr='';
+  var nwDraftTop={source:1,picks:1,methods:1,rdm:1,rdmAgent:1,vddkFolder:1,filter:1,target:1,copyRoot:1,vmFolder:1,cluster:1,node:1,hvHost:1,hvUser:1,net:1,method:1,opts:1,startMode:1,startAt:1,waveMode:1,waves:1,cut:1,name:1,srcKey:1,other:1,srv:1};
+  var nwDraftSrv={picks:1,folder:1,interval:1,rpo:1,compress:1,shutdown:1,fullRead:1,live:1,limit:1,biz:1,bizStart:1,bizEnd:1,hosts:1,platform:1,sshPort:1,user:1,watch:1,action:1,cutAt:1,recvComputer:1,recvFolder:1,recvUser:1,planChoice:1,planName:1,planId:1,planLabel:1};
+  var nwDraftDrop=/(busy|err|error|msg|note|checking|confirm|password|passwd|secret|token|thumbprint|credential)$/i;
+  function nwDraftCan(){return !!nw.source&&nw.step>=1&&nw.step<=4&&!nw.busy;}
+  function nwDraftState(){
+    var out={};
+    Object.keys(nwDraftTop).forEach(function(k){
+      if(!nw.hasOwnProperty(k)){return;}
+      var v=nw[k];
+      if(k==='srv'){var s={};Object.keys(nwDraftSrv).forEach(function(x){if(v&&v.hasOwnProperty(x)){s[x]=v[x];}});v=s;}
+      else if(k==='other'&&v){var o={};Object.keys(v).forEach(function(x){if(!nwDraftDrop.test(x)){o[x]=v[x];}});v=o;}
+      out[k]=v;
+    });
+    if(nw.source==='vms'){var p={};Object.keys(nw.picks||{}).forEach(function(id){if(nw.picks[id]){p[id]=true;}});out.picks=p;}
+    return JSON.parse(JSON.stringify(out,function(key,val){return key&&nwDraftDrop.test(key)?undefined:val;}));
+  }
+  function nwDraftSummary(){
+    var parts=[];
+    [0,2].forEach(function(i){var t=nwStepSummary(i);if(t){parts.push(t);}}); // the name already says where
+    var src=nwSources.filter(function(x){return x.id===nw.source;})[0];
+    if(!parts.length&&src){parts.push(src.name);}
+    return parts.join(' · ');
+  }
+  function nwDraftDefaultName(){
+    var n=trimText(nw.name||(nw.srv&&nw.srv.planName)||'');if(n){return n;}
+    var src=nwSources.filter(function(x){return x.id===nw.source;})[0],t=nwTargetInfo[nw.target];
+    return (src?src.name:'Migration')+(t?' to '+t.name:'');
+  }
+  function nwDraftBody(id,name){return {action:'save',draft:{id:id,name:name||'',step:Math.min(nw.step,4),source:nw.source,summary:nwDraftSummary(),state:nwDraftState()}};}
+  function nwDraftsLoad(){
+    nwDraftsAsked=true;
+    request('GET','/api/wizard-drafts',null,function(err,data){
+      if(err){nwDrafts=nwDrafts||[];return;} // an older console keeps no drafts
+      nwDrafts=vmArr(data&&data.drafts);if(activeTab==='wizard'&&nw.step===0){renderNw();}
+    });
+  }
+  function nwDraftAutosave(){
+    if(!nwDraftCan()||nwDraftsAsked&&nwDrafts===null){return;}
+    clearTimeout(nwDraftTimer);
+    nwDraftTimer=setTimeout(function(){
+      if(!nwDraftCan()){return;}
+      var body=nwDraftBody(nw.draftId||'last',nw.draftId?'':''),sig=JSON.stringify([body.draft.id,body.draft.step,body.draft.state]);
+      if(sig===nwDraftSent){return;}
+      nwDraftSent=sig;
+      request('POST','/api/wizard-drafts',body,function(err,data){
+        if(err){nwDraftSent='';return;}
+        if(data&&data.drafts){nwDrafts=vmArr(data.drafts);}
+      });
+    },2000);
+  }
+  function nwDraftSaveNamed(){
+    if(!nwDraftCan()||nwDraftBusy){return;}
+    var named=nw.draftId&&nw.draftId!=='last',name=named?nw.draftName:nwDraftDefaultName();
+    nwDraftBusy=true;var b=byId('nwSaveDraft');if(b){b.disabled=true;b.textContent='Saving…';}
+    request('POST','/api/wizard-drafts',nwDraftBody(named?nw.draftId:'',name),function(err,data){
+      nwDraftBusy=false;if(b){b.textContent='Save for later';}
+      if(err){notice(err,true);renderNwNav();return;}
+      var was=nw.draftId;
+      nw.draftId=(data&&data.draft&&data.draft.id)||nw.draftId;nw.draftName=(data&&data.draft&&data.draft.name)||name;nwDraftSent='';
+      if(was==='last'||!was){request('POST','/api/wizard-drafts',{action:'delete',ids:['last']},function(e2,d2){if(!e2&&d2&&d2.drafts){nwDrafts=vmArr(d2.drafts);}});}
+      if(data&&data.drafts){nwDrafts=vmArr(data.drafts);}
+      notice('Saved as "'+nw.draftName+'". Continue it from the top of New migration at any time.');renderNwNav();
+    });
+  }
+  function nwDraftDone(){
+    clearTimeout(nwDraftTimer);
+    var ids=['last'];if(nw.draftId&&nw.draftId!=='last'){ids.push(nw.draftId);}
+    nw.draftId='';nw.draftName='';nw.draftNote='';nwDraftSent='';
+    request('POST','/api/wizard-drafts',{action:'delete',ids:ids},function(err,data){if(!err&&data&&data.drafts){nwDrafts=vmArr(data.drafts);}});
+  }
+  function nwDraftApply(d){
+    var s=(d&&d.state)||{};
+    nwReset();
+    Object.keys(nwDraftTop).forEach(function(k){
+      if(!s.hasOwnProperty(k)){return;}
+      if(k==='opts'){Object.assign(nw.opts,s.opts||{});return;}
+      if(k==='other'){Object.assign(nw.other,s.other||{});return;}
+      if(k==='srv'){Object.keys(nwDraftSrv).forEach(function(x){if(s.srv&&s.srv.hasOwnProperty(x)){nw.srv[x]=s.srv[x];}});return;}
+      nw[k]=s[k];
+    });
+    nw.draftId=d.id;nw.draftName=d.id==='last'?'':d.name;nwDraftSent='';
+    if(nw.source==='servers'){nwSrvLoad();}
+    if(nw.source==='sqldbs'&&typeof sqLoad==='function'){sqLoad();}
+    if(nw.source==='dcs'&&typeof dcLoad==='function'){dcLoad();}
+    // Walk forward only through steps whose choices still hold: anything
+    // that changed since (a VM gone, a host not connected) stops there.
+    var goal=Math.min(Math.max(Number(d.step)||0,0),4),at=0;
+    if(s.srcKey&&s.picks){nwPicksBy[s.srcKey]=s.picks;}
+    nw.step=0;nw.reached=0;nwFollowSource();
+    if(nw.source==='vms'&&nw.step>=1){nwFillDefaults();}
+    while(at<goal&&!nwWhyNot(at)){at++;}
+    nw.step=at;nw.reached=at;
+    var label=nwStepNames[goal]||'';
+    nw.draftNote=at<goal?'Continued "'+(d.name||'Left unfinished')+'". This step needs another look before '+label+'; something changed since it was saved.':'Continued "'+(d.name||'Left unfinished')+'" at '+label+'. Check the choices, then carry on.';
+    if(nw.source==='vms'&&s.srcKey&&nw.srcKey!==s.srcKey){nw.draftNote='Continued "'+(d.name||'Left unfinished')+'". Its VMs were read from '+String(s.srcKey).replace(/^[a-z]+:/,'')+'. Choose that server under Where are the VMs now to bring its ticks back.';}
+    else if(nw.source==='servers'){nw.draftNote+=' Source services are read again.';}
+    renderNw();
+  }
+  function renderNwDrafts(box){
+    if(!nwDraftsAsked){nwDraftsLoad();}
+    var list=vmArr(nwDrafts).filter(function(d){return d.id!==nw.draftId;});
+    if(!list.length){return;}
+    var card=el('div','nw-running');card.setAttribute('aria-label','Saved migrations');
+    card.appendChild(el('strong','','Saved migrations to finish'));
+    var rows=el('div','nw-drafts');
+    list.forEach(function(d){
+      var row=el('div','nw-draft'),name=d.id==='last'?'Left unfinished':d.name;
+      var txt=el('span','nw-draft-text');txt.appendChild(el('strong','',name));
+      var bits=[d.summary||'',nwStepNames[d.step]?'at '+nwStepNames[d.step]:''].filter(Boolean).join(' · ');
+      if(bits){txt.appendChild(document.createTextNode(' · '+bits));}
+      txt.title=name+(bits?' · '+bits:'');row.appendChild(txt);
+      row.appendChild(el('span','nw-draft-when','Saved '+fmtWhen(d.saved,{today:true})));
+      var go=el('button','secondary-button','Continue');go.type='button';go.setAttribute('data-nw-draft',d.id);go.title='Open these choices in New migration';row.appendChild(go);
+      var del=el('button','link-button','Delete');del.type='button';del.setAttribute('data-nw-draft-del',d.id);del.title='Forget this saved migration';row.appendChild(del);
+      rows.appendChild(row);
+    });
+    card.appendChild(rows);box.appendChild(card);
+  }
+  byId('nwSaveDraft').addEventListener('click',nwDraftSaveNamed);
   function nwStorePlan(id){try{window.localStorage.setItem('simm.wizard.plan',id||'');}catch(e){}}
   function nwStoredPlan(){try{return window.localStorage.getItem('simm.wizard.plan')||'';}catch(e){return '';}}
   function nwResetOther(){nw.other={planChoice:'new',shareSource:'',shareUser:'',shareTarget:'',shareTargetUser:'',shareFolder:'',shareAuto:0,shareErr:'',shareMsg:'',shareBusy:false,imgSource:'',imgTarget:'',imgFormat:'vhdx',imgVerify:true,imgErr:'',imgMsg:'',imgBusy:false,sqlOld:'',sqlNew:'',sqlBackup:'',sqlBusy:false,sqlErr:'',sqlMsg:'',roleOld:'',roleNew:'',rolePkg:'',roleBusy:false,roleErr:'',roleMsg:'',dcOld:'',dcNew:'',dcBusy:false,dcErr:'',dcMsg:''};}
@@ -32728,8 +32859,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     nw.busy=true;nwSyncCut();var m=byId('nwStatusMsg');
     request('POST','/api/plans',body,function(err){nw.busy=false;if(m){m.setAttribute('data-sticky','1');m.textContent=err||'';m.className='migrate-inline-status'+(err?' error':'');setTimeout(function(){if(m){m.removeAttribute('data-sticky');}},6000);}if(done){done(err);}nwStatusSig='';nwLoadPlans(false);});
   }
-  function nwReset(){var keep={reached:0};nw.step=0;nw.reached=0;nw.picks={};nw.filter='';nw.target='';nw.method='';nw.net={};nw.waves={};nw.cut={};nw.waveMode='';nw.name='';nw.confirm='';nw.planId='';nw.error='';nw.filled='';nw.startMode='now';nw.startAt='';nwRowsChosen={};nw.statusFilter='';nw.statusKind='';nw.srv.picks={};nw.srv.serviceMap=null;nw.srv.noStops=null;nw.srv.confirm='';nw.srv.folder='';nw.srv.platform='windows';nw.srv.sshPort='22';nw.srv.receiver={address:'',thumbprint:'',code:''};nw.srv.recvAlt=[];nwSrvResetRecvCheck();nw.srv.recvNote='';nw.srv.recvErr=false;nw.srv.planChoice='new';nw.srv.planName='';nw.srv.planId='';nw.srv.planLabel='';nw.srv.found=null;nw.srv.findMsg='';nw.srv.findErr=false;nw.srv.findBusy=false;nwSrvChosen={};nw.rdm={};nw.rdmAgent=[];nwResetOther();return keep;}
+  function nwReset(){var keep={reached:0};nw.draftId='';nw.draftName='';nw.draftNote='';nw.step=0;nw.reached=0;nw.picks={};nw.filter='';nw.target='';nw.method='';nw.net={};nw.waves={};nw.cut={};nw.waveMode='';nw.name='';nw.confirm='';nw.planId='';nw.error='';nw.filled='';nw.startMode='now';nw.startAt='';nwRowsChosen={};nw.statusFilter='';nw.statusKind='';nw.srv.picks={};nw.srv.serviceMap=null;nw.srv.noStops=null;nw.srv.confirm='';nw.srv.folder='';nw.srv.platform='windows';nw.srv.sshPort='22';nw.srv.receiver={address:'',thumbprint:'',code:''};nw.srv.recvAlt=[];nwSrvResetRecvCheck();nw.srv.recvNote='';nw.srv.recvErr=false;nw.srv.planChoice='new';nw.srv.planName='';nw.srv.planId='';nw.srv.planLabel='';nw.srv.found=null;nw.srv.findMsg='';nw.srv.findErr=false;nw.srv.findBusy=false;nwSrvChosen={};nw.rdm={};nw.rdmAgent=[];nwResetOther();return keep;}
   function nwGo(step){
+    if(step!==nw.step){nw.draftNote='';}
     nw.error='';nw.step=step;if(step>nw.reached){nw.reached=step;}renderNw();var top=byId('nwStepper');if(top&&top.scrollIntoView&&top.getBoundingClientRect().top<0){top.scrollIntoView({block:'start'});}}
   byId('nwNext').addEventListener('click',function(){
     if(nw.step===5){nwReset();nwGo(0);return;}
@@ -32744,6 +32876,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(t.hasAttribute('data-nw-sort')){var k=t.getAttribute('data-nw-sort');nwSort=nwSort.key===k?{key:k,dir:-nwSort.dir}:{key:k,dir:1};tsSet('own:nw-vms',k,nwSort.dir);renderNwVmList();return;}
     if(t.hasAttribute('data-nw-drophidden')){var f=nw.filter.toLowerCase();nwPickedVMs().forEach(function(vm){if(f&&[vm.name,vm.host,vm.cluster,vm.folder].join(' ').toLowerCase().indexOf(f)<0){delete nw.picks[vm.id];}});renderNwVmList();return;}
     if(t.hasAttribute('data-nw-source')){var s=t.getAttribute('data-nw-source');if(s!==nw.source){nw.source=s;nw.target='';nw.method='';nw.filled='';nw.reached=0;}if(s==='servers'){nwSrvLoad();}if(s==='sqldbs'&&typeof sqLoad==='function'){sqLoad();}if(s==='dcs'&&typeof dcLoad==='function'){dcLoad();}renderNw();return;}
+    if(t.hasAttribute('data-nw-draft')){var dd=vmArr(nwDrafts).filter(function(x){return x.id===t.getAttribute('data-nw-draft');})[0];if(dd){nwDraftApply(dd);}return;}
+    if(t.hasAttribute('data-nw-draft-del')){var did=t.getAttribute('data-nw-draft-del');t.disabled=true;request('POST','/api/wizard-drafts',{action:'delete',ids:[did]},function(err,data){if(err){notice(err,true);t.disabled=false;return;}nwDrafts=vmArr(data&&data.drafts);renderNw();});return;}
     if(t.id==='nwSrvOpenStatus'){nw.statusKind='servers';nw.source='servers';nw.step=5;nw.reached=5;nwSrvChosen={};nwSrvLoad();renderNw();return;}
     if(t.id==='nwSrvSetup'){rpOpenSetup('',true);return;}
     if(t.id==='nwSrvInstall'||t.id==='nwSrvInstallHere'){nwSrvInstall();return;}

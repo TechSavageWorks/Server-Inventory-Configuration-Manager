@@ -108,7 +108,7 @@ hvBuildFieldFacts.facts.disks=[{number:0,name:'Boot',sizeBytes:480e9,style:'GPT'
 async function fixture(browser,old=false){
  let saved=null,started=[],saveCalls=0,rejectStart=false,skipRequests=[],opens=[],vmLogSaves=[],restoreReject=null,restoreScanExtra=null,migrateReject={},vmwareReject={};const receiverPair={allowed:false};
  let startPane='';const saveTextCalls=[];const serverMoveCalls=[],cxCalls=[];const reip={sets:[]};const logs=[],dialogs=[],errors=[],restoreCalls={browse:0,scan:[],start:[],cancel:0,tokens:[]},migrateCalls=[],vmwareCalls=[],convertCalls=[],replCalls=[],planCalls=[],serverCalls=[];const servers={rows:[],summary:{total:0,states:{},scheduled:0,methods:{}},bulk:{running:false,action:'',total:0,results:[]},hyperVHere:true,isAdministrator:true,local:{hyperV:true,computer:'HV01',running:false,folder:'',defaultFolder:'C:\\ClusterStorage\\Volume1\\Hyper-V\\Received',port:44380,addresses:['192.0.2.40']}};const plans={plans:[],inventory:{open:true,server:'vc01.example.com',serverType:'vCenter Server',live:true}};let convertReject={},convertSize=0;const tidy={folders:[],calls:[]};const elevate={calls:0,status:200,reply:{ok:true}};const pickCalls=[],outputRootCalls=[],profileCalls=[],profiles=[];let pickReject='';
- const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
+ const consoleCalls=[],consoleStreams=[],consoleOpt={needSignIn:'',caps:null};const uiPlace={saved:null,posts:0};const wizardDrafts={list:[],posts:[]};const automation={listen:false,port:47443,network:false,keys:[],module:'',calls:[]};const uiCalls=[],vddkCalls=[],channelCalls=[],productionCalls=[],pointCalls=[];let vddk={folder:'',ready:false,loaded:false,message:'Off. Copies of running VMware VMs read whole disks through vSphere\'s export when the datastore refuses them.'};const state={ui:{schema:1,confirmStyle:'typed',timeFormat:'24'},status:'idle',phase:'Ready',running:false,computerName:'SRV-DEMO-01',signedInAccount:'EXAMPLE\\operator',isAdministrator:true,powerShellVersion:'5.1',defaultOutputRoot:'C:\\Reports',update:{status:'current',title:'Up to date',message:'Installed v3.2.10. Latest v3.2.10.',canCheck:true},
   restore:{status:'idle',packages:{lastCollection:'',loadedReport:''},items:[],logs:[]},migrate:migrateIdle(),vmware:vmwareIdle(),convert:convertIdle()};
  const reportsLib={root:'C:\\Reports',reports:[],truncated:false},reportOpenCalls=[];
  const vm={inventory:null,plan:null,sizing:null,guest:null,compare:null};
@@ -247,6 +247,18 @@ async function fixture(browser,old=false){
    let body='';for await(const chunk of req)body+=chunk;const data=JSON.parse(body);productionCalls.push(data);
    if(data.stopPercent>data.reservePercent){send(400,{ok:false,error:'The stop level must not be above the free space kept for production.'});return;}
    state.production=Object.assign({},state.production||{},{settings:data,limit:'set'});send(200,{ok:true,production:state.production});return;
+  }
+  if(url.pathname==='/api/wizard-drafts'){
+   // Unfinished New migrations (wizard_drafts.go): kept in memory like the console's file.
+   let body='';for await(const chunk of req)body+=chunk;
+   if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
+   if(req.method==='GET'){send(200,{ok:true,drafts:wizardDrafts.list});return;}
+   const data=JSON.parse(body);wizardDrafts.posts.push(data);
+   if(data.action==='delete'){wizardDrafts.list=wizardDrafts.list.filter(d=>!data.ids.includes(d.id));send(200,{ok:true,drafts:wizardDrafts.list});return;}
+   const d=Object.assign({},data.draft,{saved:new Date().toISOString()});
+   if(!d.id){d.id='wd-'+wizardDrafts.posts.length;}
+   const old=wizardDrafts.list.find(x=>x.id===d.id);if(old&&!d.name){d.name=old.name;}if(d.id==='last'&&!d.name){d.name='Left unfinished';}
+   wizardDrafts.list=[d].concat(wizardDrafts.list.filter(x=>x.id!==d.id));send(200,{ok:true,draft:d,drafts:wizardDrafts.list});return;
   }
   if(url.pathname==='/api/ui-place'){
    // Remembered places (ui_place.go): off (404, as an older backend) until a check turns it on.
@@ -816,7 +828,7 @@ async function fixture(browser,old=false){
  try{await page.goto(url);await page.waitForFunction(()=>document.querySelector('#serverName').textContent==='SRV-DEMO-01');
   // Discovery opens at Servers, the server list (2026-12-06); most checks start from What to collect.
   startPane=await page.evaluate(()=>{const p=document.querySelector('#discoveryHost .tool-pane.active');return p?p.id:'';});const toCollect=async()=>{if(await page.locator('#tabRemoteRead.active [data-srv-mode="server"]').count()){await page.locator('#tabRemoteRead [data-srv-mode="server"]').click();}};await toCollect();const reload0=page.reload.bind(page);page.reload=async(...a)=>{const r=await reload0(...a);await page.waitForSelector('#discoveryHost .tool-pane.active',{timeout:15000}).catch(()=>{});await toCollect().catch(()=>{});return r;};}catch(e){await context.close().catch(()=>{});server.close();throw new Error('Fixture page did not load ('+errors.concat(dialogs).join('; ')+'): '+e.message);}
-  return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
+  return {reportsLib,reportOpenCalls,boothere,reverse,reip,automation,filejobs,volsync,vss,startPane,saveTextCalls,tidy,elevate,roleCalls,hostArchive,rd,dx,cxCalls,pointCalls,support,customers,customerCalls,uiPlace,wizardDrafts,ncCalls,nc,hvperf,vcperf,backups,alerts,serverMoveCalls,sqlCalls,sqlFix,dcCalls,dcFix,consoleCalls,consoleStreams,consoleOpt,page,context,state,profiles,profileCalls,rollbackCalls,uiCalls,vddkCalls,channelCalls,productionCalls,pickCalls,outputRootCalls,rejectPick(message){pickReject=message},vm,repl,netuse,plans,planCalls,servers,serverCalls,failover,receiverPair,targetTest,replCalls,vmwareCalls,convertCalls,rejectConvert(action,message){convertReject[action]=message},setConvertSize(size){convertSize=size},rejectVmware(action,message){vmwareReject[action]=message},logs,dialogs,errors,started,skipRequests,opens,vmLogSaves,restoreCalls,migrateCalls,rejectMigrate(action,message){migrateReject[action]=message},rejectRestore(message){restoreReject=message},setRestoreScan(fn){restoreScanExtra=fn},get saved(){return saved},get saveCalls(){return saveCalls},reject(){rejectStart=true},async close(){assert.deepEqual(errors,[]);if(process.env.SIMM_SWEEP_ROWS){for(const width of [1008,1350,1904]){try{await page.setViewportSize({width,height:width>1900?1000:690});await page.waitForTimeout(120);const r=(await apartControls(page)).filter(x=>/one row/.test(x));if(r.length){console.log('ROWS',width,r.join('; '));}}catch(e){}}}await context.close();await new Promise(r=>server.close(r));}};
 }
 // Move SQL databases: a synthetic read of two servers and one plan.
 function sqlDbFixture(name,method,state){return {name,method,wave:0,state,facts:{name},nextTry:'0001-01-01T00:00:00Z',seeded:state==='ready'||state==='done'?'2026-11-28T08:00:00Z':'0001-01-01T00:00:00Z',lastRound:state==='ready'?'2026-11-28T09:45:00Z':'0001-01-01T00:00:00Z',cutoverAt:'0001-01-01T00:00:00Z',cutAt:state==='done'?'2026-11-28T09:00:00Z':'0001-01-01T00:00:00Z',testedAt:'0001-01-01T00:00:00Z',rolledBackAt:'0001-01-01T00:00:00Z'};}
@@ -6314,6 +6326,45 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(cx.vms.find(v=>v.vmId==='vm-lin01').keepAddress,true);assert(!cx.vms.some(v=>v.vmId==='vm-app01'&&v.address),'the rule\'s address is worked out at the cutover, not typed');
   assert.equal(cx.dns.approved['vm-app01'],'h-vm-app01','an approval of a VM addressed only by a rule is kept');
  }finally{await f.close();}});
+ await check('New migration: Save for later keeps the choices without any secret, the wizard as it was left comes back after a restart, and Continue lands on the first step that still needs a look',async()=>{const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
+  await f.page.keyboard.press('Alt+2');
+  assert(await f.page.locator('#nwSaveDraft').isHidden(),'nothing to save on the first screen');
+  await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
+  await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('[data-nw-pick="vm-sql01"]').check();
+  await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
+  await f.page.locator('[data-nw-switch="VM-Servers"]').selectOption('Isolated');
+  await f.page.locator('#nwNext').click();
+  assert(await f.page.locator('#nwSaveDraft').isVisible(),'Save for later sits in the footer');
+  await f.page.waitForFunction(()=>true);await f.page.waitForTimeout(2300);
+  assert(f.wizardDrafts.list.some(d=>d.id==='last'&&d.step===2),'the wizard as it was left is kept on the console: '+JSON.stringify(f.wizardDrafts.list.map(d=>[d.id,d.step])));
+  await f.page.locator('#nwSaveDraft').click();
+  await f.page.waitForFunction(()=>/Saved as/.test(document.querySelector('#appNoticeText').textContent));
+  const named=f.wizardDrafts.list.find(d=>d.id!=='last');assert(named,'a named copy is saved');assert(!f.wizardDrafts.list.some(d=>d.id==='last'),'the unnamed slot is replaced by the named copy');
+  assert.equal(named.step,2);assert.equal(named.source,'vms');assert.deepEqual(Object.keys(named.state.picks).sort(),['vm-app01','vm-sql01']);
+  assert.equal(named.state.target,'here');assert.equal(named.state.net['VM-Servers'].sw,'Isolated');
+  const text=JSON.stringify(f.wizardDrafts.posts);for(const k of ['"confirm"','"code"','assword','"busy"','thumbprint','serviceMap','noStops']){assert(!text.includes(k),'a draft never carries '+k);}
+  assert(named.summary.includes('2 VMs'),named.summary);
+  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
+  await f.page.waitForSelector('[data-nw-draft]');
+  await f.page.screenshot({path:out+'/new-migration-saved-1440x1000.png'});
+  const card=await f.page.locator('[aria-label="Saved migrations"]').innerText();assert(card.includes(named.name)&&card.includes('at How'),card);
+  await f.page.locator('[data-nw-draft="'+named.id+'"]').click();
+  assert.equal(await f.page.locator('#nwStepper .wz-stepper-item.current').textContent(),'3How','Continue opens the step it was saved at');
+  assert((await f.page.locator('.nw-draft-note').textContent()).includes('Continued'),'and says it was continued');await f.page.screenshot({path:out+'/new-migration-continued-1440x1000.png'});
+  await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();
+  assert(await f.page.locator('[data-nw-pick="vm-app01"]').isChecked()&&await f.page.locator('[data-nw-pick="vm-sql01"]').isChecked(),'the ticks came back');
+  // A VM gone since the save stops the walk at What.
+  f.wizardDrafts.list.push({id:'wd-gone',name:'Gone VM',saved:new Date().toISOString(),step:3,source:'vms',summary:'1 VM',state:{source:'vms',picks:{'vm-nothere':true},target:'here',net:{}}});
+  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
+  await f.page.waitForSelector('[data-nw-draft="wd-gone"]');await f.page.locator('[data-nw-draft="wd-gone"]').click();
+  assert.equal(await f.page.locator('#nwStepper .wz-stepper-item.current').textContent(),'1What','a draft whose VM is gone opens at What');
+  assert((await f.page.locator('.nw-draft-note').textContent()).includes('needs another look'));
+  await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));await f.page.keyboard.press('Alt+2');
+  await f.page.waitForSelector('[data-nw-draft-del="wd-gone"]');await f.page.locator('[data-nw-draft-del="wd-gone"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('[data-nw-draft="wd-gone"]'));
+  }finally{await f.close();}});
  await check('New migration: a VM with a physical-mode RDM can be ticked, and Review leaves the RDM out with a pass-through disk or sends the VM to the agent',async()=>{const f=await fixture(browser);try{
   f.state.ui={schema:1,confirmStyle:'tick'};f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   const base={label:'Hard disk 1',controller:'SCSI 0',bus:0,unit:0,capacityBytes:107374182400,datastore:'DS-SSD-01',provisioning:'thin',mode:'persistent',rdm:''};

@@ -54,3 +54,7 @@ A step bar across the top (1 What, 2 Where, 3 How, 4 When, 5 Review, 6 Status). 
 ## Guided migration folded in (2026-11-26, updated 2026-12-09)
 
 The separate Guided migration tool was removed. Every source and target in New migration goes through What, Where, How, When and Review and ends in a plan in **Plans**, with **Open in Plans** linking back from every dedicated tool under **Tools**.
+
+## Save for later (2026-12-13)
+
+The wizard keeps its choices on the console while you work (What to Review), so a restart or an update does not lose them. **Save for later** in the footer keeps a named copy. The first screen lists them under **Saved migrations to finish**; **Continue** opens the step you were on, or the first earlier step whose choices no longer hold (a VM removed, a host not connected). Passwords, pairing codes, confirmations and source service answers are never saved and are asked again. Starting the migration removes the saved copy. See AGENTS rule 272.

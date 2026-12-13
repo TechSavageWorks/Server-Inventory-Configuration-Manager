@@ -1,3 +1,7 @@
+## Save an unfinished New migration | next release after 3.5.87
+
+Migration review items 190 and 191 (AGENTS rule 272). New migration keeps the wizard as it was left on the console and offers **Save for later** for a named copy; What lists them under **Saved migrations to finish** with Continue and Delete. Continue stops at the first step whose choices no longer hold. Drafts keep no passwords, codes, confirmations or service answers. Tests: `go test -run TestWizardDraft ./src/app`, workspace check "Save for later keeps the choices" (passed locally on Chromium with the existing New migration, cut-off and step-bar checks). Not run on a real console yet.
+
 ## Last rehearsal gaps | ships in 3.5.86
 
 Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
