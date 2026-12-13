@@ -647,3 +647,17 @@ func acTrustVerdict(text string) (string, string) {
 	}
 	return "broken", "The secure channel to " + domain + " does not work: " + status + "."
 }
+
+// acAppsReady reports whether the moved server answered and every service
+// the cutover stopped is running again.
+func acAppsReady(f acFacts, services []string) bool {
+	if !f.Answered || f.ServicesErr != "" {
+		return false
+	}
+	for _, name := range services {
+		if !strings.EqualFold(f.Services[strings.ToLower(name)], "running") {
+			return false
+		}
+	}
+	return true
+}

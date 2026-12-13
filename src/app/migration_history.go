@@ -82,6 +82,7 @@ type mhMigration struct {
 	Drives                []mhDriveSummary `json:"drives"`
 	Syncs                 []mhSyncRun      `json:"syncs"`
 	Cutovers              []mhCutoverRun   `json:"cutovers"`
+	AppReady              []mhAppReady     `json:"appReady,omitempty"`
 
 	// Pruned-carry accumulators ensure bounded retention never shrinks totals.
 	PrunedSyncCount        int       `json:"prunedSyncCount,omitempty"`
@@ -3064,6 +3065,7 @@ func mhCloneMigration(m mhMigration) mhMigration {
 	for i := range m.Cutovers {
 		out.Cutovers[i] = mhCloneCutoverRun(m.Cutovers[i])
 	}
+	out.AppReady = append([]mhAppReady(nil), m.AppReady...)
 	return out
 }
 

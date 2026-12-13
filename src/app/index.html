@@ -39718,6 +39718,14 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         });
         row.appendChild(el('div', 'ce-phase-drives', drvParts.join(' \u00b7 ')));
       }
+      var stages = off ? [] : vmArr(p.substeps).filter(function (x) { return x && /^(restart|app_start|app_check)$/.test(x.id); });
+      if (stages.length) {
+        var st = el('div', 'ce-phase-drives ce-phase-stages');
+        st.setAttribute('data-ce-stages', '1');
+        st.textContent = stages.map(function (x) { return x.title + ': ' + mhDur(x.seconds || 0) + (x.source === 'measured' ? ' (measured)' : ''); }).join(' \u00b7 ');
+        st.title = stages.map(function (x) { return x.title + ': ' + (x.basis || mhSourceLabel(x.source)); }).join('\n');
+        row.appendChild(st);
+      }
       list.appendChild(row);
     });
     box.appendChild(list);

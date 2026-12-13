@@ -1,3 +1,7 @@
+## Application time in the downtime estimate | next release after 3.5.87
+
+Migration review items 640 and 641 (AGENTS rule 277). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.
+
 ## Service startup type in the cutover picker | next release after 3.5.87
 
 Migration review items 537 and 535 (AGENTS rule 276). The cutover service picker shows each service's startup type (Automatic, Automatic (delayed), Manual, Disabled) and its description, and the search matches both. Older agents show the list as before. Not yet checked against a real source's service list.

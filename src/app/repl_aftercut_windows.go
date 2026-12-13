@@ -69,8 +69,14 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 90*time.Second)
 	defer cancel()
+	began := time.Now()
 	facts := a.acGather(ctx, console, record, spec, rename)
 	checks := acEvaluate(facts, spec.StopServices)
+	if acAppsReady(facts, spec.StopServices) {
+		// The first time the applications answer after a cutover measures
+		// the downtime estimate's application stages (rule 277).
+		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
+	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
 }
 
