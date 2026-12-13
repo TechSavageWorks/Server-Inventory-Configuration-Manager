@@ -1,8 +1,12 @@
 ## Last rehearsal gaps | 3.5.86 candidate
 
-Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 267): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
+Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).
 
-## Shared cutover readiness | candidate
+## Lighter tracked rounds | ships in 3.5.85
+
+3.5.84 published 2026-12-12 23:44 UTC; this follows it. Continuous replication (#909) is folded into Replicate servers rounds rather than a separate job type (coordinator for James, 2026-12-12). First piece (AGENTS rule 268): tracked rounds read only the changed parts of `$MFT`, `$Bitmap` and `$UsnJrnl:$J` (`repl_trackdiff.go`, `repl_trackdiff_windows.go`). Linux unit tests `TestTrackDiff*`; native `TestReplicationChangeTrackingMissesNothing` checks a full re-read finds nothing the lighter round missed. Next pieces from draft PRs #911/#920: a copy that moves only between complete rounds on the receiver, resume of an interrupted round without re-reading, and a shorter round interval with live round progress in the job row.
+
+## Shared cutover readiness and migration roadmap 2 to 8 | ships in 3.5.85
 
 Migration priority 2 (docs/MIGRATION_PLAN.md, AGENTS rule 260). `src/app/readiness.go` keeps copy health apart from the cutover decision and gates Cut over, Schedule cutover and bulk Cut over in All jobs on the same result; `/api/repl/readiness` reads one job's result and records advisory exceptions; `/api/repl/state` carries `readiness` per job. Tests: `go test -run 'TestReadiness|TestScheduledCutoverHeld|TestBulkCutover|TestReplicationJob|TestAllServers' ./src/app`, `GOOS=windows go vet ./src/app`. Not rehearsed on paired Windows hosts. Next: priority 3, building on the live-target cutover PRs #921, #923 and #924.
 

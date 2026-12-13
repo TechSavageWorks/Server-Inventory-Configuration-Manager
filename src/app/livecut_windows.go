@@ -37,7 +37,7 @@ type lcWindowsOps struct {
 	agent  string
 	job    string
 	plan   *vsPlan
-	// rehearseFail fails the final drive copy once, on purpose (rule 267).
+	// rehearseFail fails the final drive copy once, on purpose (rule 268).
 	rehearseFail bool
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
@@ -230,7 +230,7 @@ func (o *lcWindowsOps) DrivesDone() bool {
 // Never request automatic rollback once shutdown or target preparation starts.
 func (o *lcWindowsOps) FinalPass() error {
 	if o.rehearseFail && !o.sourceCutover.IsZero() {
-		// Rehearsal (rule 267): nothing is copied; the services the cutover
+		// Rehearsal (rule 268): nothing is copied; the services the cutover
 		// stopped are started again exactly as after a real failure.
 		o.rehearseFail = false
 		return o.recoverFinalPass(errors.New(lcRehearsalFailure))

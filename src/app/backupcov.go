@@ -788,7 +788,7 @@ func bcFindFix(rows []bcRow, key, target, planID, resourceID string) (string, bc
 	return "", bcFix{}, fmt.Errorf("More than one plan could be applied to this VM. Choose the plan in Backups and identity.")
 }
 
-// bcLiveMoves adds the live target moves (rule 267): a cut-over agent job
+// bcLiveMoves adds the live target moves (rule 268): a cut-over agent job
 // with no cutover record moved a server into a running computer, which keeps
 // the server's name, so backups and the identity map match it by host name,
 // its addresses and the old server's adapter addresses (lmPower).

@@ -31,7 +31,7 @@ type targetLiveCutRequest struct {
 	Job        string            `json:"job"`
 	SourceLink *targetSourceLink `json:"sourceLink,omitempty"`
 	// Rehearse fails the final drive copy on purpose once the source
-	// services are stopped, to rehearse service recovery (rule 267).
+	// services are stopped, to rehearse service recovery (rule 268).
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
 }
 

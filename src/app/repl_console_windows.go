@@ -1175,7 +1175,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		At     *time.Time   `json:"at"`
 		Typed  string       `json:"typed"`
 		// RehearseFailFinal fails the final drive copy of this cutover on
-		// purpose (rule 267), for rehearsals only.
+		// purpose (rule 268), for rehearsals only.
 		RehearseFailFinal bool `json:"rehearseFailFinal"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.

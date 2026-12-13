@@ -193,7 +193,7 @@ func acPS(ctx context.Context, script string, limit time.Duration) (string, erro
 }
 
 // acSQL signs in to each SQL Server instance with this computer's Windows
-// sign-in (rule 267) and reads how many databases are online. Read only.
+// sign-in (rule 268) and reads how many databases are online. Read only.
 func acSQL(ctx context.Context, instances []string) ([]acSQLResult, string) {
 	quoted := make([]string, 0, len(instances))
 	for _, i := range instances {
@@ -240,7 +240,7 @@ ConvertTo-Json -InputObject @($out) -Compress`
 }
 
 // acTrust asks the moved server's domain secure channel over the network
-// (rule 267): Win32_ComputerSystem for its domain, then nltest /sc_query
+// (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
 // against it, both with this computer's Windows sign-in. Read only.
 func acTrust(ctx context.Context, target string) (string, string) {
 	q := vmPSQuote(target)

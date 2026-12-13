@@ -87,7 +87,7 @@ type lcHistoryOps interface {
 
 // lcSteps lists the steps for a plan.
 // lcRehearsalFailure is the error a rehearsal of a failed final copy
-// (rule 267) gives in place of a real copy failure.
+// (rule 268) gives in place of a real copy failure.
 const lcRehearsalFailure = "Rehearsal: the final drive copy was failed on purpose and nothing was copied"
 
 func lcSteps(plan *vsPlan) []lcStep {

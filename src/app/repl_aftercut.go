@@ -65,7 +65,7 @@ type acFacts struct {
 	WebOK      bool
 
 	// SQL is one result per SQL Server instance the cutover stopped,
-	// signed in with this computer's Windows sign-in (rule 267).
+	// signed in with this computer's Windows sign-in (rule 268).
 	SQL    []acSQLResult
 	SQLErr string
 	// Trust is the moved server's domain secure channel: "" not checked,
