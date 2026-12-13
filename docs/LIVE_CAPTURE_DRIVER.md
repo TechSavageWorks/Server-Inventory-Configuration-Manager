@@ -45,7 +45,7 @@ The control device is open to SYSTEM only and to one handle at a time.
 
 - `DriverEntry` and device add never fail for a reason of the driver's own. Memory is taken at the first `VOLUME_START`, not at boot.
 - `HKLM\SYSTEM\CurrentControlSet\Services\simmcap\Parameters\Disabled = 1` makes every volume pass-through. `RingMegabytes` sets the ring (4 to 512, default 64).
-- A Volume class filter whose driver file is missing stops volumes from starting. Uninstall removes `simmcap` from `UpperFilters` before the file. If a lab VM will not boot, remove `simmcap` from `HKLM\SYSTEM\ControlSet001\Control\Class\{71A27CDD-812A-11D0-BEC7-08002BE2F30B}\UpperFilters` in the recovery environment's registry editor, or restore the VM's checkpoint.
+- A Volume class filter whose driver file is missing stops volumes from starting. Uninstall removes `simmcap` from `UpperFilters` before the file. If a lab VM will not boot, remove `simmcap` from `HKLM\SYSTEM\ControlSet001\Control\Class\{71A27CDD-812A-11D0-BEC7-08002BE2092F}\UpperFilters` in the recovery environment's registry editor, or restore the VM's checkpoint.
 
 ## Lab use
 
