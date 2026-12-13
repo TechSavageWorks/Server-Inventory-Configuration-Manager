@@ -17,20 +17,6 @@ import (
 	cr "serverinventory/internal/continuousrepl"
 )
 
-const (
-	ntfsCapacity    = 5 << 20
-	maxMixedRecords = 2048
-)
-
-// Only this isolated receiver interprets a full partition-sized fixture.
-// The ordinary synthetic image limit and all application paths stay intact.
-type ntfsSeal struct {
-	Mode          string
-	Offset        int
-	Tip           cr.Position
-	Before, After [32]byte
-}
-
 func ntfsPatch(r reply, seq, acked, tail uint64, state uint32) ([]byte, error) {
 	if (state != active && state != sealed) || r.mode != state || r.loss != 0 || r.seq != seq ||
 		r.ack != acked || r.tail < tail || r.tail > maxMixedRecords || (state == sealed && r.tail != tail) ||
@@ -51,7 +37,7 @@ func ntfsPatch(r reply, seq, acked, tail uint64, state uint32) ([]byte, error) {
 type ntfsInput struct {
 	dir string
 	q   *cr.BufferedSource
-	ntfsSeal
+	NTFSSeal
 	trace                  []reply
 	commits, largest, peak uint64
 }
@@ -78,17 +64,17 @@ func beginNTFS(t *testing.T, epoch, mode string, at int, baseline []byte, before
 	fail(t, z.Close())
 	fail(t, f.Sync())
 	fail(t, f.Close())
-	q, err := cr.CreateBufferedSource(dir, id, 64<<10, ntfsCapacity)
+	q, err := cr.CreateBufferedSource(dir, id, 64<<10, NTFSHistory)
 	fail(t, err)
 	t.Cleanup(func() { q.Close() })
 	fail(t, q.SetPaused(id, 1, true))
-	return &ntfsInput{dir: dir, q: q, ntfsSeal: ntfsSeal{Mode: mode, Offset: at, Tip: id.Boundary(), Before: before}}
+	return &ntfsInput{dir: dir, q: q, NTFSSeal: NTFSSeal{Mode: mode, Offset: at, Tip: id.Boundary(), Before: before}}
 }
 
 func (in *ntfsInput) publish(t *testing.T, after [32]byte) {
 	t.Helper()
 	in.After = after
-	body, err := json.Marshal(in.ntfsSeal)
+	body, err := json.Marshal(in.NTFSSeal)
 	fail(t, err)
 	sum := sha256.Sum256(body)
 	saveNew(t, filepath.Join(in.dir, "image.seal"), append(sum[:], body...))
@@ -121,8 +107,8 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 		t.Fatal("failed experiment has a seal or uncertain seal status")
 	}
 	read := inputFiles(t, dir)
-	head, ring := read("capture.head", 32), read("capture.crq", 4096+ntfsCapacity)
-	if len(ring) != 4096+ntfsCapacity {
+	head, ring := read("capture.head", 32), read("capture.crq", 4096+NTFSHistory)
+	if len(ring) != 4096+NTFSHistory {
 		t.Fatal("truncated source")
 	}
 	var h struct {
@@ -137,7 +123,7 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 	}
 	tip := cr.Position{Stream: h.ID, Cursor: h.Captured, Digest: h.Tail}
 	if bytes.Equal(head, make([]byte, sha256.Size)) {
-		if _, err := decodeInput(tip, head, ring, ntfsCapacity); !errors.Is(err, cr.ErrReconcile) {
+		if _, err := decodeInput(tip, head, ring, NTFSHistory); !errors.Is(err, cr.ErrReconcile) {
 			t.Fatal("decoder accepted an interrupted group")
 		}
 		// Exercise ordinary recovery on a copy, preserving all evidence.
@@ -155,7 +141,7 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 		}
 		t.Logf("no seal, interrupted group after %d, both decoder and journal refused recovery", h.Captured)
 	} else {
-		records, err := decodeInput(tip, head, ring, ntfsCapacity)
+		records, err := decodeInput(tip, head, ring, NTFSHistory)
 		fail(t, err)
 		t.Logf("no seal, %d verified prefix records, %d committed beyond driver receipt", len(records), h.Captured-gap.ack)
 	}
@@ -175,24 +161,14 @@ func inspectPrefix(t *testing.T, epoch string, gap reply) {
 	t.Log("verified final file after lost capture")
 }
 
-func sealedImage(epoch string, seal, head, ring []byte) (ntfsSeal, []cr.Record, error) {
-	if len(seal) <= sha256.Size || len(seal) > 4096 {
-		return ntfsSeal{}, nil, cr.ErrReconcile
-	}
-	body := seal[sha256.Size:]
-	sum := sha256.Sum256(body)
-	var s ntfsSeal
-	if !bytes.Equal(seal[:sha256.Size], sum[:]) || json.Unmarshal(body, &s) != nil ||
-		(s.Mode != "cached" && s.Mode != "mapped" && s.Mode != "overwrite" && s.Mode != "mixed") ||
-		s.Offset < 4096 || s.Offset%4096 != 0 || s.Offset > scratchBytes-fileSize ||
-		s.Tip.Stream.Job != "volume-lab" || s.Tip.Stream.Epoch != epoch || s.Tip.Stream.Volume != "ntfs-"+s.Mode ||
-		s.Tip.Stream.Seed.Cursor != 0 || s.Tip.Stream.Seed.Bytes != scratchBytes+8 || s.Tip.Cursor == 0 ||
-		(s.Mode == "mixed") != (s.Tip.Cursor > depth) || s.Tip.Cursor > maxMixedRecords {
-		return ntfsSeal{}, nil, cr.ErrReconcile
-	}
-	records, err := decodeInput(s.Tip, head, ring, ntfsCapacity)
+func sealedImage(epoch string, seal, head, ring []byte) (NTFSSeal, []cr.Record, error) {
+	s, err := DecodeNTFSSeal(epoch, seal)
 	if err != nil {
-		return ntfsSeal{}, nil, err
+		return NTFSSeal{}, nil, err
+	}
+	records, err := decodeInput(s.Tip, head, ring, NTFSHistory)
+	if err != nil {
+		return NTFSSeal{}, nil, err
 	}
 	return s, records, nil
 }
@@ -204,7 +180,7 @@ func TestStoredNTFS(t *testing.T) {
 	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-ntfs-offline")
 	read := inputFiles(t, dir)
 	seal := read("image.seal", 4096)
-	head, ring := read("capture.head", 32), read("capture.crq", 4096+ntfsCapacity)
+	head, ring := read("capture.head", 32), read("capture.crq", 4096+NTFSHistory)
 	s, records, err := sealedImage(epoch, seal, head, ring)
 	fail(t, err)
 	// Disqualify incomplete and altered inputs before opening the output.
@@ -229,14 +205,72 @@ func TestStoredNTFS(t *testing.T) {
 	fail(t, err)
 	defer z.Close()
 	z.Multistream(false)
+	replayImage(t, epoch, s, records, z)
+	fail(t, z.Close())
+	if archive.Len() != 0 {
+		t.Fatal("extra compressed image data")
+	}
+}
+
+// After the pinned listener closes, verify just the transferred manifest
+// and the receiver's own journal. No source queue or offline replay input.
+func TestReceivedNTFS(t *testing.T) {
+	epoch := trial(t, "SIMM909-DST")
+	base := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch)
+	read := inputFiles(t, base+"-ntfs-seed")
+	s, err := DecodeNTFSSeal(epoch, read("image.seal", 4096))
+	fail(t, err)
+	path := filepath.Join(base+"-target", "target.crq")
+	info, err := os.Lstat(path)
+	fail(t, err)
+	const start = 4096 + scratchBytes + 8
+	if !info.Mode().IsRegular() || info.Size() <= start || info.Size() > start+NTFSHistory {
+		t.Fatal("wrong NTFS target length or type")
+	}
+	f, err := os.Open(path)
+	fail(t, err)
+	defer f.Close()
+	page := make([]byte, 4096)
+	_, err = f.ReadAt(page, 0)
+	fail(t, err)
+	var trailer [8]byte
+	_, err = f.ReadAt(trailer[:], start-8)
+	fail(t, err)
+	if trailer != ([8]byte{}) {
+		t.Fatal("changed initial flush trailer")
+	}
+	body := make([]byte, info.Size()-start)
+	_, err = f.ReadAt(body, start)
+	fail(t, err)
+	decode := func(b []byte) ([]cr.Record, error) {
+		return decodeFrames(s.Tip, page, b, NTFSHistory, true)
+	}
+	records, err := decode(body)
+	fail(t, err)
+	for _, part := range [][]byte{page, body, body[len(body)-1:]} {
+		part[0] ^= 1
+		_, err := decode(body)
+		part[0] ^= 1
+		if !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("receiver journal edit was accepted")
+		}
+	}
+	if _, err := decode(body[:len(body)-1]); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted truncated receiver journal")
+	}
+	t.Logf("target reopened paused at generation 3, rejected four journal changes, chain=%x", s.Tip.Digest)
+	replayImage(t, epoch, s, records, io.NewSectionReader(f, 4096, scratchBytes))
+}
+
+func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, seed io.Reader) {
+	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "simm909-*.bin")
 	fail(t, err)
 	defer f.Close()
 	sumSeed := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, sumSeed), io.LimitReader(z, scratchBytes+1))
+	n, err := io.Copy(io.MultiWriter(f, sumSeed), io.LimitReader(seed, scratchBytes+1))
 	fail(t, err)
-	fail(t, z.Close())
-	if n != scratchBytes || archive.Len() != 0 || !bytes.Equal(sumSeed.Sum(nil), s.Before[:]) {
+	if n != scratchBytes || !bytes.Equal(sumSeed.Sum(nil), s.Before[:]) {
 		t.Fatal("frozen NTFS image digest or length mismatch")
 	}
 	_, _ = sumSeed.Write(make([]byte, 8))

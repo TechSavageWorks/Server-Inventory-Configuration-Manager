@@ -27,11 +27,22 @@ func decodeEvidence(want cr.Position, seed, seal, head, ring []byte) ([]cr.Recor
 func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record, error) {
 	const page = 4096
 	limit := uint64(depth)
-	if capacity == ntfsCapacity && want.Stream.Volume == "ntfs-mixed" {
+	if capacity == NTFSHistory && want.Stream.Volume == "ntfs-mixed" {
 		limit = maxMixedRecords
 	}
 	if want.Stream.Seed.Cursor != 0 || want.Cursor == 0 || want.Cursor > limit ||
-		(capacity != 1<<20 && capacity != ntfsCapacity) || !bytes.Equal(head, want.Digest[:]) || len(ring) != page+capacity {
+		(capacity != 1<<20 && capacity != NTFSHistory) || !bytes.Equal(head, want.Digest[:]) || len(ring) != page+capacity {
+		return nil, cr.ErrReconcile
+	}
+	return decodeFrames(want, ring[:page], ring[page:], capacity, false)
+}
+
+// Target journals contain a seed before the linear history. Capture
+// journals use a fixed ring. Check the role-specific state before
+// verifying their common chain of frames.
+func decodeFrames(want cr.Position, page, body []byte, capacity int, target bool) ([]cr.Record, error) {
+	if len(page) != 4096 || want.Cursor == 0 || want.Cursor > maxMixedRecords ||
+		want.Stream.Seed.Cursor != 0 || len(body) > capacity {
 		return nil, cr.ErrReconcile
 	}
 	var h struct {
@@ -40,21 +51,30 @@ func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record
 		Version, Capacity, Start, Used, Captured, Applied int
 		Before, Tail                                      [32]byte
 		Pending, Deferred                                 *json.RawMessage
+		Paused                                            bool
+		PauseGeneration                                   uint64
 	}
-	header := ring[32:page]
+	header := page[32:]
 	sum := sha256.Sum256(header)
 	genesis, err := json.Marshal(want.Stream)
 	if err != nil {
 		return nil, err
 	}
 	chain := sha256.Sum256(genesis)
-	if !bytes.Equal(sum[:], ring[:32]) || json.Unmarshal(bytes.TrimRight(header, "\x00"), &h) != nil ||
-		h.ID != want.Stream || h.Epoch != want.Stream.Epoch || h.Version != 4 || h.Role != "capture" || h.Phase != "streaming" ||
-		h.Capacity != capacity || h.Start != 0 || h.Used <= 0 || h.Used > capacity || h.Applied != 0 || h.Captured != int(want.Cursor) ||
+	if !bytes.Equal(sum[:], page[:32]) || json.Unmarshal(bytes.TrimRight(header, "\x00"), &h) != nil ||
+		h.ID != want.Stream || h.Epoch != want.Stream.Epoch || h.Version != 4 || h.Phase != "streaming" ||
+		h.Capacity != capacity || h.Start != 0 || h.Used <= 0 || h.Used > len(body) || h.Captured != int(want.Cursor) ||
 		h.Before != chain || h.Tail != want.Digest || h.Pending != nil || h.Deferred != nil {
 		return nil, cr.ErrReconcile
 	}
-	body := ring[page : page+h.Used]
+	if target {
+		if h.Role != "target" || !h.Paused || h.PauseGeneration != 3 || h.Applied != h.Captured || h.Used != len(body) {
+			return nil, cr.ErrReconcile
+		}
+	} else if h.Role != "capture" || h.Applied != 0 || h.Paused || h.PauseGeneration != 0 || len(body) != capacity {
+		return nil, cr.ErrReconcile
+	}
+	body = body[:h.Used]
 	records := make([]cr.Record, 0, want.Cursor)
 	for seq := uint64(1); seq <= want.Cursor; seq++ {
 		if len(body) < 36 {

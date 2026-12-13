@@ -131,7 +131,22 @@ A separate short run detected different bytes in the two monitored reads. Disarm
 
 The unsigned diagnostic driver SHA-256 was 05be2624f94c000cec383f7e0a4ba5bf7eacff5496680b69e1c085490f9033c6. Only the source scratch volume used the guest-signed module 174e2099f02a20c8db58d3e3f22ec46fa0b5ef654f2fee7400ee79d13a3e2a8d. The writer was acf904fd15d5d29a34525f2d362350db2f479c7eb1377e9d814531cb633808b1. Trial 4 used reader 1daf56abd1e32a522324e9cdef83f255d41c47d2996648a0ed545a90e7ddc504. The last two trials used ecd811dabc6fe91af5cf69de1899d3f2f4ac10987882bfcc83a21b89f4a1c6d1.
 
-Next, use only a complete sealed journal for private paired NTFS delivery. Check the actual receiver journal independently and keep active capture separate from delivery. Do not enable the engine. The mixed-workload conflicts require further work before a capture provider can qualify.
+### Private NTFS delivery from sealed journals
+
+After [bfe5ff3](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/bfe5ff3372542352fb6efe83f04c6e4a284ace6a), [private NTFS delivery](CONTINUOUS_REPLICATION_VOLUME_LAB.md#paired-ntfs-delivery) used the existing test transport and the real buffered source and target journals. All four inputs had already passed the complete locked partition comparison. Only a compressed starting baseline and a seal were staged in each destination input directory. No source record file was used by the network receiver. PowerShell Direct verified the hashes. The seed confirmation and changes used pinned TLS over the isolated private switch. The source worked on a copy of its paused queues. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49167423496) and the handoff check passed on bfe5ff3. The Linux Chromium assertion for Revert choices failed initially and passed unchanged on a failed-job retry.
+
+The first paused drain sent nothing. The receiver resumed first. Each sender discarded the first proof and reopened at zero confirmed. The receiver returned an identical proof on the retry. Both ends reopened paused at generation 3. Independently reading the receiver's own closed target journal verified the complete chain and each state below. The decoder rejected header edits, first and last history edits and truncation. The resulting file was exactly 234,881,024 bytes in all four trials. No volume was attached to it.
+
+| Mode | Confirmed / attempts | Flushes | File states | Reopened partition SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Cached | 55 / 56 | 17 | 6/6 | f3161e7c55f1ea272d6171bbb891deb622aca5f2569f487212e05bdd35f52bb8 |
+| Memory mapped | 44 / 45 | 17 | 6/6 | 79343e709780f7afae0cf3333a222f7c756339c8ed701b264cc0774b642eded7 |
+| Same-offset overwrite | 51 / 52 | 16 | 6/6 | e20de7efa4c4f2a2bd644ff098f084aca1dc1da4b6dbebb22f6feedf24df0d72 |
+| Mixed trial 4 | 337 / 338 | 121 | 108/108 | b02535d6ab2e2ea5379ef8476e6fd6a0e992cfcf174b163a3def4e13859d9900 |
+
+The paired test executable SHA-256 was 03a29bc9df8c9de87e3308e26739d7bc55bb0e708f26d056a15331e0c469202a. The independent reader was f5215e7956f109cb52eaf08ee893ecfddc0457826a43a2b20a8cc992d423e212. The earlier RAW paired path also confirmed 60 records in 61 attempts with the expected SHA-256. All five temporary rules and listeners were gone after their runs. Four prior offline NTFS images and two prior RAW inputs passed again. Two concurrent PowerShell Direct session opens failed. Serial retries succeeded without a configuration change. Use one management session per guest at a time.
+
+Both tagged Windows test builds and vet passed. The app dependency checks still excluded both experimental packages on Windows and Linux. Layout, baseline, renderer, release notes, ten Python tests and whitespace passed. No app route, package, queue limit or Pause behavior changed. These results qualify only the specific sealed transfers. They do not resolve live capture conflicts. Next, test reconstruction of a separate, verified seed after a gap. Never deliver the failed epoch or represent a replacement as recovery of missing intermediate writes.
 
 ## Windows guest qualification for #909 (development only)
 

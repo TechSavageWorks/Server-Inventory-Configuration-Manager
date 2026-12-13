@@ -130,6 +130,16 @@ If a mixed trial stops with a lost driver window and a partial input journal, ke
 
 On a concurrency conflict, the low eight bits of the loss detail hold the new request flags, the next eight hold the first conflicting slot's flags and the high sixteen hold the earlier in-flight count, capped at 65,535. For example, 0x00010e11 records a paging write arriving with one unfinished flush. Preserve the loss. A retry requires discarding this whole window and observing a fresh seed.
 
+## Paired NTFS delivery
+
+Require a completed TestNTFSImage trial. The source keeps the sealed epoch under `C:\SIMM909Driver\simm909-<id>-ntfs`. Copy only `frozen.gz` and `image.seal` to a new `simm909-<id>-ntfs-seed` directory under the same base path on SIMM909-DST. Use PowerShell Direct and verify both SHA-256 hashes at both ends. No source queue or offline image belongs there.
+
+Use the same double-tagged test build, guest role checks, isolated addresses, private port, temporary rule, one-time pairing input and certificate pin as in [the RAW paired test](#paused-capture-and-independent-replay). Use TestContinuousReplicationVolumeLab with stage `ntfs-volume` and the same epoch. Both role directories must be new. The source copies its three paused queue files into its own role directory and checks the reopened head against the seal. The paired receiver installs the seed and eight zero trailer bytes into its own bounded target journal. Verify the seed before listening and start paused. The seed confirmation and ordered changes use pinned TLS. There is no change to the request size limit.
+
+Require an initial paused drain to send nothing. Resume the receiver first. Lose the first proof, reopen the sender at zero confirmed, repeat the first change and require an identical proof. Both sides must reopen at the exact sealed cursor, paused at generation 3. Require exactly one more attempt than confirmed records. Close the listener and remove the temporary rule.
+
+On the destination run TestReceivedNTFS with that epoch after the receiver closes. This check reads only the manifest and `simm909-<id>-target\target.crq`. Independently verify the target role, paused generation, lengths, seed, trailer, chain, every flushed file state and the full reopened partition digest. Reject changes to the journal header, beginning or end of history, and truncation. This reader streams the seed to an ordinary temporary file. Do not raise the app's fixture image limit, attach an image or open a target volume.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.

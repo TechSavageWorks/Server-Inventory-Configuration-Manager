@@ -22,8 +22,6 @@ const (
 	commandBytes = 40
 	replyBytes   = 88
 	chunkBytes   = 16384
-	scratchBytes = 224 << 20
-	depth        = 256
 )
 
 const (

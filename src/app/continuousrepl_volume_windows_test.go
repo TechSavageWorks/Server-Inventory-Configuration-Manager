@@ -6,9 +6,11 @@ package main
 // The driver and its control handle never enter the application process.
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -22,7 +24,8 @@ import (
 )
 
 func TestContinuousReplicationVolumeLab(t *testing.T) {
-	if *labStage != "volume" {
+	ntfs := *labStage == "ntfs-volume"
+	if *labStage != "volume" && !ntfs {
 		t.Skip("requires an explicitly staged disposable volume pair")
 	}
 	guest := "SIMM909-SRC"
@@ -34,27 +37,106 @@ func TestContinuousReplicationVolumeLab(t *testing.T) {
 		t.Fatal("unexpected volume trial")
 	}
 	src, dst, code := labGuestSettings(t)
-	dir := trialDir(t, *labRole == "target")
-	want, image, err := lab.Reference(*labEpoch)
-	trialOK(t, err)
+	dir := trialDir(t, *labRole == "target" || ntfs)
+	var want cr.Position
+	var image []byte
+	if ntfs {
+		want, image = stageNTFSTrial(t, dir)
+	} else {
+		var err error
+		want, image, err = lab.Reference(*labEpoch)
+		trialOK(t, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	if *labRole == "target" {
-		ln, identity := labListen(t, dst, code)
-		receiveVolumeTrial(t, ctx, dir, want, image, ln, src, identity)
+		receiveVolumeTrial(t, ctx, dir, want, image, src, dst, code, ntfs)
 		return
 	}
 	client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 	trialOK(t, err)
 	defer client.client.CloseIdleConnections()
-	deliverVolumeTrial(t, ctx, dir, want, client)
+	deliverVolumeTrial(t, ctx, dir, want, client, ntfs)
 }
 
-func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, image []byte, ln net.Listener, src netip.Addr, identity *vmReceiverIdentity) {
+// Copy only the paused source queues for delivery. The other VM receives
+// only a sealed manifest and compressed baseline through PowerShell Direct.
+// Neither guest reads an offline replica or takes a path over the network.
+func stageNTFSTrial(t *testing.T, dir string) (cr.Position, []byte) {
+	t.Helper()
+	base := filepath.Join(os.TempDir(), "simm909-"+*labEpoch+"-ntfs")
+	if *labRole == "target" {
+		base += "-seed"
+	}
+	info, err := os.Lstat(base)
+	trialOK(t, err)
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("expected private NTFS input directory")
+	}
+	read := func(name string, limit int64) []byte {
+		path := filepath.Join(base, name)
+		f, err := os.Lstat(path)
+		trialOK(t, err)
+		if !f.Mode().IsRegular() || f.Size() <= 0 || f.Size() > limit {
+			t.Fatal("invalid staged NTFS file")
+		}
+		data, err := os.ReadFile(path)
+		trialOK(t, err)
+		return data
+	}
+	s, err := lab.DecodeNTFSSeal(*labEpoch, read("image.seal", 4096))
+	trialOK(t, err)
+	if *labRole == "target" {
+		files, err := os.ReadDir(base)
+		trialOK(t, err)
+		if len(files) != 2 {
+			t.Fatal("destination staging must contain only the seal and baseline")
+		}
+		return s.Tip, read("frozen.gz", 32<<20)
+	}
+	for name, size := range map[string]int64{"capture.head": 32, "capture.crq": 4096 + lab.NTFSHistory, "source.crq": 4096 + 64<<10} {
+		data := read(name, size)
+		if int64(len(data)) != size {
+			t.Fatal("truncated NTFS source queue")
+		}
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		trialOK(t, err)
+		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		closeErr := f.Close()
+		trialOK(t, err)
+		trialOK(t, closeErr)
+	}
+	return s.Tip, nil
+}
+
+func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, image []byte, src, target netip.Addr, code string, ntfs bool) {
 	id := want.Stream
-	dst, err := cr.CreateTarget(dir, id, 1<<20)
+	capacity := int64(1 << 20)
+	if ntfs {
+		capacity = lab.NTFSHistory
+	}
+	dst, err := cr.CreateTarget(dir, id, capacity)
 	trialOK(t, err)
 	defer dst.Close()
+	if ntfs {
+		// InstallSeed checks the exact length and independently rereads
+		// the digest before the listener can return a seed confirmation.
+		b := bytes.NewReader(image)
+		z, err := gzip.NewReader(b)
+		trialOK(t, err)
+		defer z.Close()
+		z.Multistream(false)
+		_, err = dst.InstallSeed(id, io.MultiReader(z, bytes.NewReader(make([]byte, 8))))
+		trialOK(t, err)
+		if b.Len() != 0 {
+			t.Fatal("extraneous compressed seed data")
+		}
+		trialOK(t, dst.SetPaused(id, 1, true))
+	}
+	ln, identity := labListen(t, target, code)
 	var firstProof []byte
 	repeated := false
 	after := func(p cr.Progress, proof []byte) (bool, error) {
@@ -73,28 +155,41 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		if p.Applied > 1 && !repeated {
 			return false, errors.New("missing redelivery")
 		}
-		return p.Applied == lab.Records && p.Paused && p.PauseGeneration == 3, nil
+		return p.Applied == want.Cursor && p.Paused && p.PauseGeneration == 3, nil
 	}
 	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: dst}, after))
 	trialOK(t, dst.Close())
 	reopened, err := cr.OpenTarget(dir, id)
 	trialOK(t, err)
 	defer reopened.Close()
-	got, tip, err := reopened.FixtureImage()
-	trialOK(t, err)
 	p, err := reopened.Progress()
 	trialOK(t, err)
-	if !bytes.Equal(got, image) || tip != want || !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != want.Cursor {
+	if !repeated || !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != want.Cursor ||
+		p.CapturedCursor != want.Cursor || p.Pending || p.Phase != cr.Streaming {
+		t.Fatal("receiver pause, retry or boundary mismatch")
+	}
+	if ntfs {
+		// TestReceivedNTFS replays this closed target journal independently.
+		t.Logf("NTFS receiver reopened paused at %d, exact retry", p.AppliedCursor)
+		return
+	}
+	got, tip, err := reopened.FixtureImage()
+	trialOK(t, err)
+	if !bytes.Equal(got, image) || tip != want {
 		t.Fatal("target did not reconstruct the independent writer and flush chain")
 	}
 	t.Logf("receiver reopened paused at %d, exact retry, chain=%x, volume SHA256=%x", tip.Cursor, tip.Digest, sha256.Sum256(got[:lab.WindowSize]))
 }
 
-func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, client *replTargetClient) {
+func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, client *replTargetClient, ntfs bool) {
 	id := want.Stream
-	// The source publishes this marker only after raw readback and reopen.
-	seed, err := lab.SealedSeed(dir, want)
-	trialOK(t, err)
+	seed := streamTestRequest{Stream: id, Action: "confirm"}
+	if !ntfs {
+		var err error
+		seed.Action = "seed"
+		seed.Image, err = lab.SealedSeed(dir, want)
+		trialOK(t, err)
+	}
 	q, err := cr.OpenBufferedSource(dir, id)
 	trialOK(t, err)
 	defer q.Close()
@@ -120,7 +215,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	control("pause", 1)
 	control("resume", 2)
 	trialOK(t, q.SetPaused(id, 2, false))
-	raw, err := trialPost(ctx, client, streamTestRequest{Stream: id, Action: "seed", Image: seed})
+	raw, err := trialPost(ctx, client, seed)
 	trialOK(t, err)
 	proof, err := id.VerifySeedReply(raw)
 	trialOK(t, err)
@@ -147,7 +242,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 	}
 	confirmed, err := reopened.Drain(ctx, send)
 	trialOK(t, err)
-	if confirmed != lab.Records || attempted != lab.Records+1 {
+	if confirmed != want.Cursor || uint64(attempted) != want.Cursor+1 {
 		t.Fatalf("wrong receipt count %d/%d", confirmed, attempted)
 	}
 	trialOK(t, reopened.SetPaused(id, 3, true))

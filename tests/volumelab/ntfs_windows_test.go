@@ -23,7 +23,6 @@ const (
 	retrievalPointers = 0x90073
 	retrievalBase     = 0x90234
 	extendedVolumeIO  = 0x90083
-	fileSize          = 128 << 10
 )
 
 // Convert the one nonresident extent on this fresh NTFS volume to a
