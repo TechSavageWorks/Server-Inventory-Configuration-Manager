@@ -152,8 +152,8 @@ type vsPlan struct {
 	Watch          bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
 	// WatchOff is the person's explicit Off. Without it a bound job with a
 	// schedule follows the journal automatically (vsWatchOn, rule 270).
-	WatchOff bool `json:"watchOff,omitempty"`
-	Source         string        `json:"source"`
+	WatchOff bool   `json:"watchOff,omitempty"`
+	Source   string `json:"source"`
 	// Agent and Job tie the plan to the replication job of the same server:
 	// its Cut over makes the last copy of these drives too (livecut).
 	Agent string `json:"agent,omitempty"`
