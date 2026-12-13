@@ -539,7 +539,7 @@ An image or VM name already used on the destination stops the send before anythi
 
 ### Move to a running Windows server
 
-To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), select **APP03** as the source and **APP03-NEW** as the target. Both are fictional. After reading the drives, choose **15 minutes** under **Copy again every**. In **Network adapters at cutover**, match **Production** to **Ethernet 2** and **Backup** to **Ethernet**. The example puts the target adapters in reverse order so you can check the subnets before saving.
+To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/), select **APP03** as the source and **APP03-NEW** as the target. Both are fictional. After reading the drives, choose **15 minutes** under **Full check every**. In **Network adapters at cutover**, match **Production** to **Ethernet 2** and **Backup** to **Ethernet**. The example puts the target adapters in reverse order so you can check the subnets before saving.
 
 1. In **New migration**, choose **Full Windows server**. Select a paired Windows source and the running target, then choose **Configure job**. Use **Files and folders** for selected folders and shares or **Start from a restored copy** to use an existing eligible restore.
 2. Choose the disks and their destinations. Expand **Job checks**. Select **Review** beside a problem to reach that setting. Correct errors and select **Recheck**. A warning needs review. A check marked **Not checked** still needs confirmation. **Save checklist** exports all results, including hidden passes, to a text file. The list describes the configuration at that moment. Check it again after changing the servers.

@@ -8594,7 +8594,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 <div class="rp-two"><label class="vm-field">Old server<input id="vsSource" type="text" autocomplete="off" spellcheck="false" placeholder="SERVER01"></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="vsRead" type="button">Read its drives</button><button class="secondary-button" id="vsForget" type="button" aria-haspopup="dialog" disabled>Forget&hellip;</button></div></div></div>
                 <div id="vsSignIn"></div>
                 <div class="vm-table-wrap"><table class="vm-table" id="vsTable"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="vsBody"></tbody></table></div>
-                <div class="migrate-row"><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Copy again every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
+                <div class="migrate-row"><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Full check every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
                 <label class="vm-check"><input type="checkbox" id="vsWatch" aria-describedby="vsWatchHint" disabled> Copy changes within seconds (automatic)</label>
                 <p class="vm-note" id="vsWatchHint">Choose a copy interval first.</p>
                 <details class="vm-options" id="vsRealtime">
@@ -8622,6 +8622,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <details class="migrate-card" id="rpMethodCard"><summary id="rpMethodSummary">Settings this copy method uses</summary><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Setting</th><th>Used</th><th>Why</th></tr></thead><tbody id="rpMethodRows"></tbody></table></div><p class="vm-note">An agent older than this console may not keep newer settings. Save names any setting it did not keep.</p></details>
               <div class="rp-subhead">Schedule and network</div>
               <div class="rp-two">
+                <p class="vm-note hidden" id="rpIntervalFiles">Every drive is copied as files, so Full check every and Copy changes within seconds, under the drives, set how current the copy is.</p>
                 <label class="vm-field">Replicate<select id="rpInterval"><option value="0">Continuously (a new round a minute after each ends)</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option><option value="240">Every 4 hours</option><option value="1440">Once a day</option></select></label>
                 <label class="vm-field">Alert when the recovery point is older than (minutes)<input id="rpRpo" type="text" inputmode="numeric" maxlength="5" value="15"></label>
               </div>
@@ -23253,6 +23254,19 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var curPl=rpEditorVsState()&&rpEditorVsState().plan;
     if(on&&(b.classList.contains('hidden')||vs.target!==tid)){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(curPl&&curPl.source)||a.name||'';}vsLoad(tid);}
     b.classList.toggle('hidden',!on);
+    rpScheduleFields(on);
+  }
+  // One place for how current the copy is kept: a job whose every drive is
+  // copied as files sends no disk blocks, so its disk-round schedule is
+  // hidden and the drive section's Keep the copy current applies.
+  function rpScheduleFields(files){
+    var blocks=0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){
+      var how=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');
+      if(!(files&&how&&(how.value==='files'||rpSysFiles(how.value)))){blocks++;}
+    });
+    var only=files&&!blocks,field=byId('rpInterval').closest('label'),note=byId('rpIntervalFiles');
+    field.classList.toggle('hidden',only);note.classList.toggle('hidden',!only);
   }
   // One to many and chains (rule 221): more receivers each round goes to,
   // and the receiver a target passes its copies on to. Codes are typed or

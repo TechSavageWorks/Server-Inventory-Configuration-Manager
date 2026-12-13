@@ -283,7 +283,7 @@ func rtJournal(plan *vsPlan, p vsPair) rtMethod {
 		m.Checks = append(m.Checks, c)
 	}
 	add("File system", "NTFS", vmNonEmpty(p.FileSystem, "Not known"), strings.EqualFold(p.FileSystem, "NTFS"), "")
-	add("Regular copies", "A copy interval, so the scheduled copies catch what quick copies cannot", map[bool]string{true: fmt.Sprintf("Every %d minutes", plan.Every), false: "Off"}[plan.Every > 0], plan.Every > 0, "Choose Copy again every in the job.")
+	add("Regular copies", "A copy interval, so the scheduled copies catch what quick copies cannot", map[bool]string{true: fmt.Sprintf("Every %d minutes", plan.Every), false: "Off"}[plan.Every > 0], plan.Every > 0, "Choose Full check every in the job.")
 	add("Tied to the job", "The drives belong to the server's replication job", map[bool]string{true: "Yes", false: "No"}[plan.Agent != "" && plan.Job != ""], plan.Agent != "" && plan.Job != "", "Save the job with its drives.")
 	setting := rtCheck{Title: "Setting", Expected: "On (automatic)", Found: "On", Grade: rtPass}
 	if plan.WatchOff && !plan.Watch {
