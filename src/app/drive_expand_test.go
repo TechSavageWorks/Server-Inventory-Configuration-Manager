@@ -104,6 +104,145 @@ func TestDriveGrowthPlans(t *testing.T) {
 		t.Fatal("MBR limit", err)
 	}
 }
+
+// A decimal capacity can fall between whole MiB boundaries in the guest.
+// Use only fictional identities. The Windows maximum ends at the lower boundary.
+func growAlignedMBR() (growFacts, *growScaleDisk) {
+	f := growExample(false)
+	f.Style, f.Disk, f.Part = "MBR", 0, 2
+	f.DiskBytes, f.Bytes = 616074*growMiB, 564073*growMiB
+	f.SizeMax = 615572 * growMiB
+	f.Parts = []growPart{{1, growMiB, 500 * growMiB, "other", ""}, {2, 501 * growMiB, f.Bytes, "data", "C"}}
+	vm := growVMFixture(f)
+	vm.Disks[0].Capacity = 646_000_000_000
+	d, _ := matchScaleDrive([]growDomain{vm}, f, "")
+	return f, d
+}
+
+func TestDriveGrowthAlignedMBR(t *testing.T) {
+	f, d := growAlignedMBR()
+	if d == nil || f.DiskBytes-d.Capacity != 410624 {
+		t.Fatal("incorrect fixture")
+	}
+	p, err := planGrowth(f, 0, d)
+	if err != nil || p.Bytes != 615572*growMiB || p.DiskBytes != f.DiskBytes || p.RecoveryBytes != 0 || f.Parts[1].Offset+p.Bytes > d.Capacity {
+		t.Fatalf("A verified, aligned disk with contiguous space needs no host resize: %v, got %d", err, p.Bytes)
+	}
+	explicit, err := planGrowth(f, p.Bytes, d)
+	if err != nil || p.revision() != explicit.revision() {
+		t.Fatal("reservation must reproduce the reviewed plan", err)
+	}
+	after, _ := growAlignedMBR()
+	after.Bytes, after.Parts[1].Bytes = p.Bytes, p.Bytes
+	if err := growVerify(p, after); err != nil {
+		t.Fatal(err)
+	}
+	after.DiskBytes--
+	if growVerify(p, after) == nil {
+		t.Fatal("readback must still match the exact approved capacity")
+	}
+}
+
+func TestDriveGrowthCapacityBoundaries(t *testing.T) {
+	for _, delta := range []int64{-(growMiB + 1), -growMiB, -growMiB + 1, -1, 0, 1, growMiB - 1, growMiB, growMiB + 1} {
+		for _, move := range []bool{false, true} {
+			f := growExample(move)
+			d, err := matchScaleDrive([]growDomain{growVMFixture(f)}, f, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Capacity += delta
+			read := growthReadout(f, d)
+			c := read["comparison"].(growCapacityCheck)
+			aligned := delta > -growMiB && delta < growMiB
+			if c.Difference != delta || (c.Block == "") != aligned || (read["available"].(int64) > 0) != aligned || (c.State == "exact") != (delta == 0) {
+				t.Fatalf("inconsistent read at delta %d: %+v", delta, c)
+			}
+			for _, size := range []int64{0, 225 * growGiB, 500 * growGiB} {
+				p, err := planGrowth(f, size, d)
+				if (err == nil) != aligned {
+					t.Fatalf("move=%v delta=%d size=%d: %v", move, delta, size, err)
+				}
+				if err == nil && (p.DiskBytes > f.DiskBytes) != (size == 500*growGiB) {
+					t.Fatal("unexpected virtual disk change")
+				}
+			}
+		}
+	}
+	f, d := growAlignedMBR()
+	// Even the Windows maximum cannot authorize writing the extra fractional MiB.
+	f.SizeMax += growMiB
+	p, err := planGrowth(f, 0, d)
+	if err != nil || p.Bytes != f.SizeMax-growMiB {
+		t.Fatal("maximum should stay inside both capacities", err)
+	}
+	if _, err = planGrowth(f, f.SizeMax, d); err == nil {
+		t.Fatal("approved a write beyond Scale capacity")
+	}
+	f.Parts[1].Bytes = f.SizeMax
+	f.Bytes = f.SizeMax
+	if c := compareGrowthCapacity(f, d); c.Block == "" || c.State != "outside" {
+		t.Fatal("read should also flag an existing out-of-bounds partition")
+	}
+	if _, err = planGrowth(f, 700*growGiB, d); err == nil {
+		t.Fatal("accepted a disk with an existing out-of-bounds partition")
+	}
+	f, d = growAlignedMBR()
+	for _, invalid := range []int64{0, -1, -1 << 63, 1<<63 - 1, growMaxScale + 1} {
+		d.Capacity = invalid
+		if c := compareGrowthCapacity(f, d); c.Block == "" || c.State != "unknown" {
+			t.Fatalf("accepted capacity %d", invalid)
+		}
+	}
+}
+
+func TestDriveGrowthReadoutRecoverySizes(t *testing.T) {
+	f := growExample(true)
+	f.ImageBytes = 800 * growMiB
+	// A target with no room for the second copy needs Scale. Never offer
+	// "Use available space" just because the replacement can be sized.
+	f.DiskBytes = 202*growGiB + growMiB
+	read := growthReadout(f, nil)
+	if read["available"] != int64(0) || read["recoveryBytes"] != 1184*growMiB {
+		t.Fatal("incorrect preview when Windows needs host space", read)
+	}
+	// A little free space before WinRE should still be offered directly.
+	f.DiskBytes = 252*growGiB + growMiB
+	f.SizeMax += 8 * growGiB
+	f.Parts[2].Offset += 8 * growGiB
+	read = growthReadout(f, nil)
+	if read["available"] != f.SizeMax || read["recoveryBytes"] != 1184*growMiB {
+		t.Fatal("incorrect direct and staged sizes", read)
+	}
+	p, err := planGrowth(f, 0, nil)
+	if err != nil || p.RecoveryBytes != 0 {
+		t.Fatal("a preview must not schedule an unnecessary move", err)
+	}
+	f.RecoveryIssue = "Not registered"
+	if read = growthReadout(f, nil); read["recoveryBytes"] != nil {
+		t.Fatal("unverified recovery was shown as movable")
+	}
+}
+
+func TestDriveGrowthUsageIsAdvisory(t *testing.T) {
+	f, d := growAlignedMBR()
+	f.VolumeBytes = f.Bytes - 4096
+	f.FreeBytes = 11 * growGiB
+	p, err := planGrowth(f, 0, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := p
+	q.Facts.FreeBytes += 4096
+	if q.revision() != p.revision() {
+		t.Fatal("file activity invalidated the same disk layout")
+	}
+	q.Facts.SizeMax -= growMiB
+	if q.revision() == p.revision() {
+		t.Fatal("a changed Windows maximum must invalidate review")
+	}
+}
+
 func TestDriveGrowthRefusals(t *testing.T) {
 	for why, edit := range map[string]func(*growFacts){
 		"other data":           func(f *growFacts) { f.Parts[2].Kind = "data"; f.Parts[2].Letter = "D" },
@@ -180,16 +319,19 @@ func TestDriveGrowthScaleIdentity(t *testing.T) {
 	}
 }
 func TestDriveGrowthScaleTransaction(t *testing.T) {
-	for _, why := range []string{"success", "already large enough", "wrong snapshot", "another disk only", "task failed", "wrong VM", "lost capacity", "stale disk"} {
+	for _, why := range []string{"success", "already large enough", "aligned capacity", "wrong snapshot", "another disk only", "task failed", "wrong VM", "lost capacity", "stale disk"} {
 		t.Run(why, func(t *testing.T) {
 			f := growExample(false)
 			vm := growVMFixture(f)
+			if why == "aligned capacity" {
+				vm.Disks[0].Capacity -= 410624
+			}
 			d, err := matchScaleDrive([]growDomain{vm}, f, "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			desired := int64(500 * growGiB)
-			if why == "already large enough" {
+			if why == "already large enough" || why == "aligned capacity" {
 				desired = 225 * growGiB
 			}
 			p, err := planGrowth(f, desired, d)
@@ -255,11 +397,14 @@ func TestDriveGrowthScaleTransaction(t *testing.T) {
 			base, _ := url.Parse(srv.URL)
 			c := &vmHyperCore{http: &vmTargetHTTP{base: base, client: srv.Client()}}
 			err = c.growDisk(context.Background(), p, func(string) {})
-			if (err == nil) != (why == "success" || why == "already large enough") {
+			if (err == nil) != (why == "success" || why == "already large enough" || why == "aligned capacity") {
 				t.Fatal("unexpected result", err)
 			}
 			if patched > 1 || (patched == 1) != (why == "success" || why == "lost capacity") {
 				t.Fatalf("patch count %d", patched)
+			}
+			if why == "aligned capacity" && !verified {
+				t.Fatal("an aligned size must still require the snapshot")
 			}
 			if why == "stale disk" && label != "" {
 				t.Fatal("stale plan started snapshot")
