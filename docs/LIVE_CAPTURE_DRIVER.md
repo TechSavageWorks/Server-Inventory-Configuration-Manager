@@ -12,8 +12,9 @@ The live capture driver gives continuous Replicate servers jobs a recovery point
 | `src/driver/simmcap/simmcap_ring.h` | The write journal ring, plain C so the build machine tests it |
 | `src/driver/simmcap/simmcap_abi.h` | Requests, records and structures shared with the agent |
 | `src/driver/simmcap/simmcap.inf` | Lab install: adds `simmcap` to the Volume class `UpperFilters`, boot start |
-| `src/app/livecap.go` | The agent's mirror of the interface and the record parser |
+| `src/livecap/livecap.go` | The agent's mirror of the interface and the record parser |
 | `tests/driver/ring_test.c`, `tests/test_driver_ring.py` | Ring against a model, with AddressSanitizer and UndefinedBehaviorSanitizer |
+| `src/livecaplab/` | Lab check: writes a numbered pattern to a spare volume and proves the journal holds every write in order, replays to the volume's bytes and is covered by the bitmap; `-vss` also expects an application-consistent marker |
 | `scripts/Build-LiveCaptureDriver.ps1`, `.github/workflows/driver.yml` | WDK build and throwaway test signature; artifact `simmcap-lab-only` |
 
 ## How it works
@@ -52,7 +53,8 @@ The control device is open to SYSTEM only and to one handle at a time.
 1. Run the **Live capture driver (lab)** workflow, or `scripts\Build-LiveCaptureDriver.ps1` on a Windows machine, and take the `simmcap-lab-only` package.
 2. On a disposable VM with a checkpoint: `bcdedit /set testsigning on`, restart, import `SIMM-Lab-Test-Driver.cer` into Trusted Root and Trusted Publishers.
 3. `pnputil /add-driver simmcap.inf /install`, or right-click the INF and Install, then restart.
-4. Never install the lab package on a customer or production server.
+4. Attach a spare VHDX as `T:`, then run `livecaplab.exe -volume T: -writes 2000 -vss -out C:\simmcap-lab.json` as SYSTEM (for example from a one-time scheduled task). It prints a JSON result with `"pass": true` or the problems found.
+5. Never install the lab package on a customer or production server.
 
 ## Still to prove (stage 1 gate)
 

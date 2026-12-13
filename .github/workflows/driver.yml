@@ -4,7 +4,7 @@ name: Live capture driver (lab)
 # certificate. Runs only when the driver changes, so ordinary CI is unaffected.
 on:
   pull_request:
-    paths: ['src/driver/**', 'tests/driver/**', 'scripts/Build-LiveCaptureDriver.ps1', '.github/workflows/driver.yml']
+    paths: ['src/driver/**', 'src/livecap/**', 'src/livecaplab/**', 'tests/driver/**', 'scripts/Build-LiveCaptureDriver.ps1', '.github/workflows/driver.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +38,18 @@ jobs:
         with:
           path: ${{ runner.temp }}/wdk-packages
           key: wdk-nuget-${{ hashFiles('scripts/Build-LiveCaptureDriver.ps1') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache-dependency-path: go.sum
+      - name: Build the lab test tool
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\simmcap-tool" | Out-Null
+          go test -count=1 ./src/livecap
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          go build -trimpath -o "$env:RUNNER_TEMP\simmcap-tool\livecaplab.exe" ./src/livecaplab
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Build and test-sign the lab driver
         shell: powershell
         run: .\scripts\Build-LiveCaptureDriver.ps1 -Output "$env:RUNNER_TEMP\simmcap-lab" -Packages "$env:RUNNER_TEMP\wdk-packages"
@@ -51,5 +63,6 @@ jobs:
             ${{ runner.temp }}/simmcap-lab/**/simmcap.pdb
             ${{ runner.temp }}/simmcap-lab/**/SIMM-Lab-Test-Driver.cer
             ${{ runner.temp }}/simmcap-lab/**/LAB-ONLY.txt
+            ${{ runner.temp }}/simmcap-tool/livecaplab.exe
           retention-days: 7
           if-no-files-found: error

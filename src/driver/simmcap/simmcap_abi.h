@@ -1,6 +1,6 @@
 /*
  * simmcap_abi.h - the interface between simmcap.sys (the live capture volume
- * filter) and the replication agent. src/app/livecap.go mirrors every value
+ * filter) and the replication agent. src/livecap/livecap.go mirrors every value
  * here; TestLiveCaptureABIMatchesHeader keeps the two in step.
  *
  * Two kinds of handle reach the driver:
