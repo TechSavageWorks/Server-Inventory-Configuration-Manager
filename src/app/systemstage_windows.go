@@ -119,12 +119,21 @@ func vsMeasureStage(ctx context.Context, root string, limit int64) (int64, error
 		rel := dirs[len(dirs)-1]
 		dirs = dirs[:len(dirs)-1]
 		err := vsReadStageDir(ctx, filepath.Join(root, rel), buf, func(attr uint32, id uint64, size int64, name string) bool {
+			switch strings.ToLower(name) {
+			case "system volume information", "$recycle.bin", "pagefile.sys", "hiberfil.sys", "swapfile.sys":
+				return true
+			}
 			if attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
 				child := filepath.Join(rel, name)
 				if !replSkipLinkScanDir(child) {
 					dirs = append(dirs, child)
 				}
 			} else if _, duplicate := seen[id]; !duplicate && id != 0 && size > 0 {
+				for _, excluded := range vsSystemExcludeFiles {
+					if strings.EqualFold(name, excluded) {
+						return true
+					}
+				}
 				seen[id] = struct{}{}
 				if size >= limit-total {
 					total = limit
@@ -181,14 +190,11 @@ func vsReadStageDir(ctx context.Context, dir string, buf []byte, entry func(uint
 				if alloc < size {
 					size = alloc
 				}
-				name := ""
-				if attr&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
-					u := make([]uint16, n/2)
-					for i := range u {
-						u[i] = le.Uint16(b[header+i*2:])
-					}
-					name = string(utf16.Decode(u))
+				u := make([]uint16, n/2)
+				for i := range u {
+					u[i] = le.Uint16(b[header+i*2:])
 				}
+				name := string(utf16.Decode(u))
 				if name != "." && name != ".." && !entry(attr, le.Uint64(b[96:]), size, name) {
 					return nil
 				}
