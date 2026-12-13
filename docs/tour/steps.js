@@ -17,12 +17,12 @@ window.TOUR_STEPS = [
      [
       "#discoveryNav [data-tool=\"server\"]",
       "Discovery tools",
-      "Servers documents the computer the app runs on, or other Windows servers you pick (Other servers at the top); VMware and Hyper-V reads a whole estate. The selected tool says where it runs."
+      "Choose Servers for Windows computers or Virtualization Platforms for hypervisors and their guests. Each tool shows where it runs."
      ],
      [
       "#outputPath",
       "Where it saves",
-      "Every collection gets its own timestamped folder and ZIP under this folder. VMware and Hyper-V discovery saves here too."
+      "Every collection gets its own timestamped folder and ZIP under this folder. Virtualization Platforms saves its inventory here too."
      ],
      [
       "#presetMaximum",
@@ -191,15 +191,15 @@ window.TOUR_STEPS = [
  {
   "id": "vmware",
   "group": "Discover",
-  "title": "VMware and Hyper-V inventory",
-  "where": "Discovery → VMware and Hyper-V",
+  "title": "Virtualization Platforms",
+  "where": "Discovery → Virtualization Platforms",
   "runs": "your admin computer",
-  "lede": "Read vCenter, ESXi or a Hyper-V host or cluster and browse it like vSphere: hosts, VMs, storage and networks, each with its own page.",
+  "lede": "Read a host or cluster, then browse its VMs, storage and networks. For a Scale HyperCore VM, choose Extend Windows drive to match a Windows target and review its capacity.",
   "shots": [
    {
     "name": "vmware-host",
     "label": "Host page",
-    "screen": "Discovery → VMware and Hyper-V",
+    "screen": "Discovery → Virtualization Platforms",
     "pins": [
      [
       "#vmInvTree",
@@ -226,7 +226,7 @@ window.TOUR_STEPS = [
    {
     "name": "vmware-vm",
     "label": "VM page",
-    "screen": "Discovery → VMware and Hyper-V",
+    "screen": "Discovery → Virtualization Platforms",
     "pins": [
      [
       "#vmDrawerTitle",
@@ -248,7 +248,7 @@ window.TOUR_STEPS = [
    {
     "name": "vmware-utilization",
     "label": "VMware utilization",
-    "screen": "Discovery → VMware and Hyper-V",
+    "screen": "Discovery → Virtualization Platforms",
     "pins": [
      [
       "#hvuData [data-hvu-tile=\"cpu\"]",
@@ -270,7 +270,7 @@ window.TOUR_STEPS = [
    {
     "name": "hyperv-utilization",
     "label": "Live utilization",
-    "screen": "Discovery → VMware and Hyper-V",
+    "screen": "Discovery → Virtualization Platforms",
     "pins": [
      [
       "#vmConnTabs [data-conn-server]:not([aria-selected=\"true\"])",
@@ -355,14 +355,14 @@ window.TOUR_STEPS = [
   "id": "readiness",
   "group": "Discover",
   "title": "Readiness",
-  "where": "Discovery → VMware and Hyper-V",
+  "where": "Discovery → Virtualization Platforms",
   "runs": "your admin computer",
   "lede": "Every VM gets a readiness verdict for the chosen target, with every reason and its fix. Tiles filter the list; bulk selection works across hosts, clusters, folders and waves.",
   "shots": [
    {
     "name": "vmware-readiness",
     "label": "VMs",
-    "screen": "Discovery → VMware and Hyper-V",
+    "screen": "Discovery → Virtualization Platforms",
     "pins": [
      [
       "#vmCountBlocked",
@@ -929,6 +929,77 @@ window.TOUR_STEPS = [
   ],
   "limits": [
    "Local setup and pairing on real Windows and Linux servers, plus striped or mirrored dynamic Windows volumes, still need field validation."
+  ]
+ },
+ {
+  "id": "extend-drive",
+  "group": "Move servers and data",
+  "title": "Extend a Windows drive",
+  "where": "Extend Windows drive",
+  "runs": "inside the Windows guest or through its paired Target Service",
+  "lede": "Read the destination of a live file migration, check its partitions and choose the final size in Windows. The same wizard is available from Tools and as a separate download.",
+  "shots": [
+   {
+    "name": "extend-drive",
+    "label": "Read Scale",
+    "screen": "Extend Windows drive",
+    "pins": [
+     [
+      "#growTarget",
+      "Windows target",
+      "A saved live job selects its own destination. A mapping from D on the source to X on the destination opens X."
+     ],
+     [
+      "#growLayout .grow-partitions",
+      "Partition order",
+      "Recovery sits between the Windows partition and the unallocated space. SIMM checks which recovery image Windows actually uses."
+     ],
+     [
+      "#growSize",
+      "Final size",
+      "Enter 750 to grow this 500 GiB Windows volume to 750 GiB. Use available space fills the current disk without asking for more capacity."
+     ],
+     [
+      "#growMatch",
+      "Read Scale",
+      "Select a connected cluster and read the VM and disk. Connect to Scale also works here without leaving the job."
+     ]
+    ]
+   },
+   {
+    "name": "extend-drive-review",
+    "label": "Review changes",
+    "screen": "Review drive extension",
+    "pins": [
+     [
+      "#growChange",
+      "Confirm the destination",
+      "Check the Windows computer, drive, VM and disk ID. This is the last review before the change."
+     ],
+     [
+      "#growSteps",
+      "Planned changes",
+      "The Scale snapshot stays on the cluster. SIMM reserves room for Windows Recovery and verifies the replacement before removing the original."
+     ],
+     [
+      "#growBackup",
+      "Independent backup",
+      "Moving recovery requires a current, restorable backup. The final button stays disabled until you confirm it."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "In the demo, open Tools → Extend Windows drive and choose APP03-NEW. Select hc3.example.com, choose Read Scale and enter 750 GiB. Review the plan.",
+   "Go back and choose Windows only. Select X and Use available space. This case extends the data volume without moving Recovery or changing Scale.",
+   "In a live Windows file job, choose Tasks → Extend target drive to start with its destination already selected."
+  ],
+  "guard": [
+   "Reading or reviewing leaves both disks unchanged. Wait for any copy pass or cutover to finish before applying.",
+   "Uncertain identity, encryption and unsupported partitions stop the operation. If Windows has yet to see a larger disk, rescan before adding any more capacity."
+  ],
+  "limits": [
+   "The browser demo uses fictional servers. Its size changes disappear when you reload the page. A real disk extension cannot be reversed here."
   ]
  },
  {

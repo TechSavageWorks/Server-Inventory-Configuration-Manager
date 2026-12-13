@@ -107,6 +107,7 @@ function kvmInventory(host,platform,share){
  inv.datastores=[{name:platform==='proxmox'?'local-lvm on pve1':'default',datacenter:host,type:platform==='proxmox'?'lvmthin':'libvirt pool',capacityBytes:GB(2048),freeBytes:GB(1200),accessible:true,shared:false,vmCount:5,hosts:[host]}];
  inv.networks=[{name:'vmbr0 VLAN 20',datacenter:host,kind:'Linux bridge',switch:'vmbr0',vlan:'20',vmCount:5}];
  inv.vms.forEach(function(m,i){m.source=platform;m.id=platform==='kvm'?'0d4ce7b0-5a59-4c1a-9a43-8d7b3f0f1a2'+i:String(100+i);m.hardwareVersion='pc-q35-8.2';m.toolsStatus='qemu-guest-agent';
+  if(platform==='hypercore'){X.demoScaleGuest(host,m);}
   m.disks.forEach(function(d,j){d.controller='scsi';d.file=platform==='proxmox'?'local-lvm:vm-'+m.id+'-disk-'+j:'/var/lib/libvirt/images/'+m.name.toLowerCase()+(j?'-'+j:'')+'.qcow2';d.localPath='';d.datastore=inv.datastores[0].name;});
   m.nics.forEach(function(n,j){n.adapterType='virtio';n.network='vmbr0 VLAN 20';n.mac='bc:24:11:aa:0'+i+':0'+j;});
   var win=/Windows/.test(m.guestOs),f=[];
