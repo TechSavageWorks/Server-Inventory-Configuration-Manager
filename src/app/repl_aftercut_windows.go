@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
@@ -143,7 +145,112 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 			f.Web, f.WebOK = acWeb(ctx, target)
 		}
 	}
+	var wg2 sync.WaitGroup
+	if inst := acSQLInstances(target, spec.StopServices); len(inst) > 0 {
+		wg2.Add(1)
+		go func() {
+			defer wg2.Done()
+			f.SQL, f.SQLErr = acSQL(ctx, inst)
+		}()
+	}
+	if strings.Contains(strings.ToLower(f.OS), "windows") || f.OS == "" {
+		wg2.Add(1)
+		go func() {
+			defer wg2.Done()
+			f.Trust, f.TrustText = acTrust(ctx, target)
+		}()
+	}
+	wg2.Wait()
 	return f
+}
+
+// acPS runs a short read-only Windows PowerShell script on this computer
+// and returns its output.
+func acPS(ctx context.Context, script string, limit time.Duration) (string, error) {
+	pctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	file, err := os.CreateTemp("", "simm-check-*.ps1")
+	if err != nil {
+		return "", err
+	}
+	path := file.Name()
+	defer os.Remove(path)
+	// A BOM keeps Windows PowerShell reading the script as UTF-8.
+	_, werr := file.WriteString("\ufeff" + script)
+	if cerr := file.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return "", werr
+	}
+	cmd := exec.CommandContext(pctx, powershellPath(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	out, err := cmd.CombinedOutput()
+	if pctx.Err() != nil {
+		return string(out), errors.New("the check took too long")
+	}
+	return string(out), err
+}
+
+// acSQL signs in to each SQL Server instance with this computer's Windows
+// sign-in (rule 268) and reads how many databases are online. Read only.
+func acSQL(ctx context.Context, instances []string) ([]acSQLResult, string) {
+	quoted := make([]string, 0, len(instances))
+	for _, i := range instances {
+		quoted = append(quoted, vmPSQuote(i))
+	}
+	script := `$ErrorActionPreference = 'Stop'
+$out = @()
+foreach ($i in @(` + strings.Join(quoted, ",") + `)) {
+  $r = @{ instance = $i; ok = $false; login = $false; offline = 0; text = '' }
+  try {
+    $c = New-Object System.Data.SqlClient.SqlConnection ("Server=$i;Integrated Security=SSPI;Connect Timeout=15;Application Name=Migration Manager check")
+    $c.Open()
+    $q = $c.CreateCommand()
+    $q.CommandText = "SELECT CAST(@@SERVERNAME AS nvarchar(256)), (SELECT COUNT(*) FROM sys.databases), (SELECT COUNT(*) FROM sys.databases WHERE state_desc <> 'ONLINE')"
+    $d = $q.ExecuteReader(); [void]$d.Read()
+    $r.ok = $true; $r.offline = $d.GetInt32(2)
+    $r.text = ('{0}: {1} databases, {2} not online' -f $d.GetString(0), $d.GetInt32(1), $d.GetInt32(2))
+    $d.Close(); $c.Close()
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException -and -not ($e -is [System.Data.SqlClient.SqlException])) { $e = $e.InnerException }
+    $r.text = [string]$e.Message
+    if ($e -is [System.Data.SqlClient.SqlException] -and ($e.Number -eq 18456 -or $e.Number -eq 18452)) { $r.login = $true }
+  }
+  $out += New-Object psobject -Property $r
+}
+ConvertTo-Json -InputObject @($out) -Compress`
+	text, err := acPS(ctx, script, time.Duration(30*len(instances)+15)*time.Second)
+	start := strings.IndexByte(text, '[')
+	if start < 0 {
+		if err == nil {
+			err = errors.New("no answer")
+		}
+		return nil, acShortErr(err)
+	}
+	var out []acSQLResult
+	if jerr := json.Unmarshal([]byte(strings.TrimSpace(text[start:])), &out); jerr != nil {
+		return nil, "unreadable answer"
+	}
+	for i := range out {
+		out[i].Text = strings.TrimSpace(strings.SplitN(out[i].Text, "\n", 2)[0])
+	}
+	return out, ""
+}
+
+// acTrust asks the moved server's domain secure channel over the network
+// (rule 268): Win32_ComputerSystem for its domain, then nltest /sc_query
+// against it, both with this computer's Windows sign-in. Read only.
+func acTrust(ctx context.Context, target string) (string, string) {
+	q := vmPSQuote(target)
+	script := `$ErrorActionPreference = 'Stop'
+try { $cs = Get-WmiObject Win32_ComputerSystem -ComputerName ` + q + ` } catch { 'UNKNOWN ' + $_.Exception.Message; return }
+if (-not $cs.PartOfDomain) { 'WORKGROUP'; return }
+'DOMAIN ' + $cs.Domain
+& nltest.exe ('/server:' + ` + q + `) ('/sc_query:' + $cs.Domain) 2>&1 | Out-String`
+	text, _ := acPS(ctx, script, 60*time.Second)
+	return acTrustVerdict(text)
 }
 
 // acServiceStates reads the moved server's services through its agent,

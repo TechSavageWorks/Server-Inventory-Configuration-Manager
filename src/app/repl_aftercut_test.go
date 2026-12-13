@@ -263,3 +263,75 @@ func TestRollbackWakeOnLanPacketAndRecord(t *testing.T) {
 		t.Fatalf("record %+v", got)
 	}
 }
+
+func TestAfterCutoverSQLAndTrustChecks(t *testing.T) {
+	got := acSQLInstances("APP01", []string{"W3SVC", "MSSQL$REPORTS", "SQLAgent$REPORTS", "MSSQLSERVER", "mssql$reports"})
+	if strings.Join(got, "|") != `APP01\REPORTS|APP01` {
+		t.Fatalf("instances %v", got)
+	}
+	f := acFacts{Answered: true, Address: "10.0.0.5:44390", Computer: "APP01", Expected: "APP01",
+		SQL: []acSQLResult{
+			{Instance: `APP01\REPORTS`, OK: true, Text: `APP01\REPORTS: 6 databases, 0 not online`},
+			{Instance: "APP01", Login: true, Text: "Login failed for user 'CORP\\admin'."},
+		},
+		Trust: "broken", TrustText: "The secure channel to corp.example.com does not work: Trusted DC Connection Status Status = 1311 0x51f ERROR_NO_LOGON_SERVERS."}
+	byID := map[string]acCheck{}
+	for _, c := range acEvaluate(f, nil) {
+		byID[c.ID] = c
+	}
+	if c := byID[`sql:app01\reports`]; c.Result != "pass" || c.Covers != "apps" {
+		t.Fatalf("named instance %+v", c)
+	}
+	if c := byID["sql:app01"]; c.Result != "warn" || !strings.Contains(c.Evidence, "no SQL login") {
+		t.Fatalf("login %+v", c)
+	}
+	if c := byID["trust"]; c.Result != "fail" || !strings.Contains(c.Evidence, "1311") {
+		t.Fatalf("trust %+v", c)
+	}
+
+	ok := "DOMAIN corp.example.com\r\nFlags: 30 HAS_IP  HAS_TIMESERV\r\nTrusted DC Name \\\\DC01.corp.example.com\r\nTrusted DC Connection Status Status = 0 0x0 NERR_Success\r\nThe command completed successfully\r\n"
+	if st, text := acTrustVerdict(ok); st != "ok" || !strings.Contains(text, "DC01") {
+		t.Fatalf("ok: %s %s", st, text)
+	}
+	if st, _ := acTrustVerdict("WORKGROUP\r\n"); st != "workgroup" {
+		t.Fatal(st)
+	}
+	if st, text := acTrustVerdict("UNKNOWN Access is denied."); st != "unknown" || !strings.Contains(text, "denied") {
+		t.Fatal(st, text)
+	}
+	if st, _ := acTrustVerdict("DOMAIN corp\r\nI_NetLogonControl failed: Status = 5 0x5 ERROR_ACCESS_DENIED\r\n"); st != "unknown" {
+		t.Fatal(st)
+	}
+	if st, _ := acTrustVerdict("DOMAIN corp\r\nI_NetLogonControl failed: Status = 1355 0x54b ERROR_NO_SUCH_DOMAIN\r\n"); st != "broken" {
+		t.Fatal(st)
+	}
+}
+
+func TestBackupCoverageListsLiveTargetMoves(t *testing.T) {
+	at := time.Date(2026, 12, 12, 23, 0, 0, 0, time.UTC)
+	cut := replJobView{}
+	cut.Spec.ID, cut.Spec.Name = "j1", "APP01"
+	cut.Status.State, cut.Status.CutoverAt = replStateCutDone, at
+	vmJob := replJobView{}
+	vmJob.Spec.ID, vmJob.Status.State = "j2", replStateCutDone
+	idle := replJobView{}
+	idle.Spec.ID, idle.Status.State = "j3", "idle"
+	rows := []replAgentRow{
+		{ID: "a1", Name: "APP01", Address: "10.0.0.5:44390", Live: replAgentLive{Jobs: []replJobView{cut, idle}}},
+		{ID: "a2", Name: "VM02", Address: "10.0.0.6:44390", Live: replAgentLive{Jobs: []replJobView{vmJob}}},
+	}
+	records := []rbRecord{{ID: "r2", Source: rbSource{Job: "j2"}}}
+	power := map[string]lmPower{"a1": {MACs: []string{"00:15:5d:01:02:03"}, IPs: []string{"10.0.0.5"}}}
+	got := bcLiveMoves(rows, records, power)
+	if len(got) != 1 {
+		t.Fatalf("want only the live move, got %+v", got)
+	}
+	v := got[0]
+	if v.Key != "live:a1|j1" || v.NewKind != "live" || v.Hostname != "APP01" || !v.CutoverAt.Equal(at) || len(v.IPs) != 1 || len(v.MACs) != 1 {
+		t.Fatalf("live move %+v", v)
+	}
+	row := bcCoverage(&acSnapshot{}, v, at.Add(time.Hour))
+	if row.Check.Status != hvCheckFail || !strings.Contains(strings.Join(row.Problems, " "), "moved server keeps its name") {
+		t.Fatalf("coverage %+v %v", row.Check, row.Problems)
+	}
+}
