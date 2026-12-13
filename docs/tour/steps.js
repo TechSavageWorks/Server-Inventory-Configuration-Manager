@@ -876,7 +876,7 @@ window.TOUR_STEPS = [
   "title": "Replicate whole servers",
   "where": "Migration and replication → Replicate servers",
   "runs": "your admin computer; the agent on each source server",
-  "lede": "Review job checks before starting a copy. On a running Windows target you can map network adapters and copy small NTFS changes between scheduled passes. Select the job to see pending work and the last successful copy.",
+  "lede": "Review Job checks before starting a copy. See how much of the Windows drive is already staged and how much space the remaining files need. SIMM excludes source shadow storage. You can also map network adapters and copy small NTFS changes between scheduled passes.",
   "shots": [
    {
     "name": "replicate",

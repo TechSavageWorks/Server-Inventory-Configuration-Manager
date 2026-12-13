@@ -560,6 +560,19 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 **Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
 
+<a id="reuse-a-staged-windows-drive"></a>
+
+**Reuse a staged Windows drive.** If the Windows drive says **Pick destination** after you already copied its files, keep the original job and staging folder. The folder is usually `C:\Moved server\C\` on the target.
+
+1. Pause that job and wait for **Paused**. Open [SIMM 3.5.93 or later](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest) as administrator on the target while the receiver is idle. Update the console too if it runs on a different computer.
+2. In **Replicate servers**, select the existing job and choose **Change**. Check the system disk. Under **Goes to**, select **Its files, swapped into this computer's Windows drive at the restart**. The choice can name a remote target instead.
+3. Wait for the space check. Expand **Job checks** and clear **Hide passed checks** if selected. Find the Windows drive and confirm the **already staged** amount and the original path. If either is unexpected, verify the job and target before saving. A missing folder or a different job cannot claim the old copy.
+4. Choose **Save**, then **Resume**. Let the next pass compare the folder. Matching files are skipped. Wait for a successful pass and the usual final checks before cutover. Saving this choice does not restart Windows.
+
+SIMM subtracts the reported shadow storage from source drive usage and compares that estimate with the previous file listing. It uses the larger amount, subtracts the measured staged files up to the recorded copy progress, and keeps space for growth and the restart. If the target still needs space, the message shows the shortfall. The check leaves source shadow copies intact.
+
+![Example C drive check with 40 GB of shadow storage excluded, 142 GB already staged under Moved server and 23.6 GB needed out of 36 GB free.](images/windows-stage-space.png)
+
 **Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 
 ![Example drive cards showing a failed copy, seven files in use and a healthy Images drive after a journal check](images/drive-journal-health.png)
