@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
@@ -71,6 +72,10 @@ func WriterBlock(i int) (int, []byte) {
 }
 
 func Reference(epoch string) (cr.Position, []byte, error) {
+	return windowReference(epoch, Operations)
+}
+
+func windowReference(epoch string, writes int) (cr.Position, []byte, error) {
 	if _, err := cr.NewCheckpoint(epoch); err != nil {
 		return cr.Position{}, nil, err
 	}
@@ -83,7 +88,7 @@ func Reference(epoch string) (cr.Position, []byte, error) {
 	tip := id.Boundary()
 	// Build directly from the writer's calls, independently of the
 	// source-side decoder, driver sequence and slot layout.
-	for i := 0; i < Operations; i++ {
+	for i := 0; i < writes; i++ {
 		off, b := WriterBlock(i)
 		copy(image[off:], b)
 		patch := binary.BigEndian.AppendUint32(nil, uint32(off))
@@ -101,4 +106,22 @@ func Reference(epoch string) (cr.Position, []byte, error) {
 		}
 	}
 	return tip, image, nil
+}
+
+// SealedSeed is the publication gate shared by the paired guest test and
+// the loss trials. A readable paused journal can be a perfectly valid prefix
+// of an incomplete capture. It is insufficient for delivery on its own.
+func SealedSeed(dir string, want cr.Position) ([]byte, error) {
+	marker, err := os.ReadFile(filepath.Join(dir, "sealed.bin"))
+	if err != nil {
+		return nil, err
+	}
+	seed, err := os.ReadFile(filepath.Join(dir, "seed.bin"))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, Baseline()) {
+		return nil, cr.ErrReconcile
+	}
+	return seed, nil
 }

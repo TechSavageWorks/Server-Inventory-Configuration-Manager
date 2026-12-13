@@ -19,8 +19,9 @@ import (
 
 // Only this bounded fixture accepts these offsets. Larger, fragmented or
 // unrelated writes require a new trial, even if a partial image looks good.
-func windowPatch(r reply, expected uint64) ([]byte, error) {
-	if r.mode != sealed || r.loss != 0 || r.seq != expected || r.tail != Records || r.ack+1 != expected ||
+func windowPatch(r reply, expected, limit uint64, mode uint32) ([]byte, error) {
+	if (mode != sealed && mode != active) || r.mode != mode || r.loss != 0 || expected == 0 ||
+		r.seq != expected || r.tail > limit || (mode == sealed && r.tail != limit) || r.ack+1 != expected ||
 		r.flags & ^uint32(throughFlag|firstFlag|lastFlag|dataFlag|flushFlag) != 0 ||
 		r.flags&(firstFlag|lastFlag) != firstFlag|lastFlag {
 		return nil, cr.ErrReconcile
@@ -41,16 +42,32 @@ func windowPatch(r reply, expected uint64) ([]byte, error) {
 	return append(p, r.payload...), nil
 }
 
-// The writer never waits for a ring consumer or for journal admission.
-// Only a complete, sealed, independently verified trial may be delivered.
-func TestCapturePausedWindow(t *testing.T) {
-	epoch := trial(t, "SIMM909-SRC")
-	want, image, err := Reference(epoch)
+func captureRecord(t *testing.T, v *volume, q *cr.BufferedSource, tip cr.Position, r reply, limit uint64, mode uint32) cr.Position {
+	t.Helper()
+	seq := tip.Cursor + 1
+	patch, err := windowPatch(r, seq, limit, mode)
 	fail(t, err)
-	id := want.Stream
-	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-source")
-	fail(t, os.Mkdir(dir, 0700))
-	v := openRaw(t)
+	// The peek is nondestructive. Do not consume from the driver
+	// before the independent head and input journal are both durable.
+	next, err := q.Capture(tip, len(patch), func() ([]byte, error) {
+		again, err := windowPatch(v.do(t, peek, 0), seq, limit, mode)
+		if err != nil || !bytes.Equal(patch, again) {
+			return nil, cr.ErrReconcile
+		}
+		return again, nil
+	})
+	fail(t, err)
+	if next.Cursor != seq {
+		t.Fatal("durable input sequence mismatch")
+	}
+	if receipt := v.do(t, ack, seq); receipt.ack != seq || receipt.mode != mode {
+		t.Fatal("driver acknowledgement mismatch")
+	}
+	return next
+}
+
+func lockedSeed(t *testing.T, v *volume, id cr.Stream) []byte {
+	t.Helper()
 	frozen := aligned(WindowSize)
 	copy(frozen, Baseline())
 	fail(t, rawIO(v.h, rawBase, frozen, true))
@@ -63,6 +80,33 @@ func TestCapturePausedWindow(t *testing.T) {
 	if measured != id.Seed {
 		t.Fatal("unexpected frozen source bytes")
 	}
+	return seed
+}
+
+func writeBlock(h windows.Handle, i int) error {
+	at, value := WriterBlock(i)
+	data := aligned(len(value))
+	copy(data, value)
+	if err := rawIO(h, rawBase+at, data, true); err != nil {
+		return err
+	}
+	if (i+1)%4 == 0 {
+		return windows.FlushFileBuffers(h)
+	}
+	return nil
+}
+
+// The writer never waits for a ring consumer or for journal admission.
+// Only a complete, sealed, independently verified trial may be delivered.
+func TestCapturePausedWindow(t *testing.T) {
+	epoch := trial(t, "SIMM909-SRC")
+	want, image, err := Reference(epoch)
+	fail(t, err)
+	id := want.Stream
+	dir := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch+"-source")
+	fail(t, os.Mkdir(dir, 0700))
+	v := openRaw(t)
+	seed := lockedSeed(t, v, id)
 	saveNew(t, filepath.Join(dir, "seed.bin"), seed)
 	q, err := cr.CreateBufferedSource(dir, id, 64<<10, 1<<20)
 	fail(t, err)
@@ -71,13 +115,7 @@ func TestCapturePausedWindow(t *testing.T) {
 	v.do(t, arm, 0)
 	start := time.Now()
 	for i := 0; i < Operations; i++ {
-		at, value := WriterBlock(i)
-		data := aligned(len(value))
-		copy(data, value)
-		fail(t, rawIO(v.h, rawBase+at, data, true))
-		if (i+1)%4 == 0 {
-			fail(t, windows.FlushFileBuffers(v.h))
-		}
+		fail(t, writeBlock(v.h, i))
 	}
 	elapsed := time.Since(start)
 	state := v.require(t, active)
@@ -93,26 +131,7 @@ func TestCapturePausedWindow(t *testing.T) {
 	tip := id.Boundary()
 	queued := time.Now()
 	for seq := uint64(1); seq <= Records; seq++ {
-		r := v.do(t, peek, 0)
-		patch, err := windowPatch(r, seq)
-		fail(t, err)
-		// The peek is nondestructive. Do not consume from the driver
-		// before the independent head and input journal are both durable.
-		next, err := q.Capture(tip, len(patch), func() ([]byte, error) {
-			again, err := windowPatch(v.do(t, peek, 0), seq)
-			if err != nil || !bytes.Equal(patch, again) {
-				return nil, cr.ErrReconcile
-			}
-			return again, nil
-		})
-		fail(t, err)
-		if next.Cursor != seq {
-			t.Fatal("durable input sequence mismatch")
-		}
-		if receipt := v.do(t, ack, seq); receipt.ack != seq {
-			t.Fatal("driver acknowledgement mismatch")
-		}
-		tip = next
+		tip = captureRecord(t, v, q, tip, v.do(t, peek, 0), Records, sealed)
 	}
 	durable := time.Since(queued)
 	if tip != want {
@@ -125,22 +144,12 @@ func TestCapturePausedWindow(t *testing.T) {
 		t.Fatalf("pause was not retained: %v", err)
 	}
 	fail(t, q.Close())
-	reopened, err := cr.OpenBufferedSource(dir, id)
-	fail(t, err)
-	defer reopened.Close()
-	head, err := reopened.InputHead()
-	fail(t, err)
-	p, err := reopened.Progress()
-	fail(t, err)
-	if head != want || !p.Paused || p.PauseGeneration != 1 || p.Applied != 0 {
-		t.Fatal("paused source did not reopen intact")
-	}
-	fail(t, reopened.Close())
+	pausedPrefix(t, dir, tip)
 	if end := v.require(t, sealed); end.ack != Records || end.tail != Records {
 		t.Fatalf("incomplete final state %s", end)
 	}
 	v.do(t, reset, 0)
-	saveNew(t, filepath.Join(dir, "sealed.bin"), head.Digest[:])
+	saveNew(t, filepath.Join(dir, "sealed.bin"), tip.Digest[:])
 	t.Logf("locked seed %x, %d writes, %d flushes, writer=%s durable=%s, paused head=%d chain=%x, volume SHA256=%x",
-		id.Seed.Digest, Operations, Records-Operations, elapsed, durable, head.Cursor, head.Digest, sha256.Sum256(final))
+		id.Seed.Digest, Operations, Records-Operations, elapsed, durable, tip.Cursor, tip.Digest, sha256.Sum256(final))
 }

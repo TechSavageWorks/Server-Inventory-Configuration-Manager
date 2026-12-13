@@ -23,6 +23,8 @@ The [control and raw I/O checkpoint](https://github.com/TechSavageWorks/Server-I
 
 The [startup change](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e189e2587e94ec4650e532101cd07ac092e9632) 2e189e2 passed 25 CI jobs and the handoff check. The new tagged Windows tests compile for sealed input while paused, independent decoding on the destination, paired delivery through the existing test protocol, and NTFS changes from a separate .NET writer. Execution is pending guest capacity. The Windows app has no dependency on the volume fixture or the stream even with both test tags.
 
+The [paired and NTFS trials](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/b234520fd800ee33720600310e480c6027d1857c) b234520 are followed by two [live intake and pressure checks](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md#live-intake-and-journal-pressure). Guest test binaries compiled. The Windows and Linux app dependency checks, repository baseline, layout, renderer, release notes, ten Python tests and whitespace passed. All new driver execution remains pending in the disposable guests. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49148252139) for b234520 and its handoff check passed.
+
 Read the [lab procedure](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md) and [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Next check unattended attachment with capture off, prove stale receipt refusal after power loss, then exercise the durable queue and cached and mapped writes. Preserve the existing methods and Pause. Keep the new engine inactive.
 
 ## Continuous replication checkpoint 16 for #909 (development only)

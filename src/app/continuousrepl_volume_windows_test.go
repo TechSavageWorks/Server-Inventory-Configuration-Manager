@@ -93,13 +93,8 @@ func receiveVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.Position, client *replTargetClient) {
 	id := want.Stream
 	// The source publishes this marker only after raw readback and reopen.
-	marker, err := os.ReadFile(filepath.Join(dir, "sealed.bin"))
+	seed, err := lab.SealedSeed(dir, want)
 	trialOK(t, err)
-	seed, err := os.ReadFile(filepath.Join(dir, "seed.bin"))
-	trialOK(t, err)
-	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, lab.Baseline()) {
-		t.Fatal("missing or stale source evidence")
-	}
 	q, err := cr.OpenBufferedSource(dir, id)
 	trialOK(t, err)
 	defer q.Close()
