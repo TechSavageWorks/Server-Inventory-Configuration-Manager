@@ -288,6 +288,14 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 		}
 		plan, err := planGrowth(f, in.Bytes, disk)
 		if err != nil {
+			// A capacity change between Read Scale and Review must replace
+			// the old match in the editor, even after a subsequent size edit.
+			if disk != nil && compareGrowthCapacity(f, disk).Block != "" {
+				details := growthReadout(f, disk)
+				details["ok"], details["error"] = false, err.Error()
+				writeJSON(w, 409, details)
+				return
+			}
 			fail(err)
 			return
 		}

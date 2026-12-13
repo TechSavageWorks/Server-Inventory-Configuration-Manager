@@ -196,6 +196,34 @@ func TestDriveGrowthCapacityBoundaries(t *testing.T) {
 	}
 }
 
+func TestDriveGrowthReadoutRecoverySizes(t *testing.T) {
+	f := growExample(true)
+	f.ImageBytes = 800 * growMiB
+	// A target with no room for the second copy needs Scale. Never offer
+	// "Use available space" just because the replacement can be sized.
+	f.DiskBytes = 202*growGiB + growMiB
+	read := growthReadout(f, nil)
+	if read["available"] != int64(0) || read["recoveryBytes"] != 1184*growMiB {
+		t.Fatal("incorrect preview when Windows needs host space", read)
+	}
+	// A little free space before WinRE should still be offered directly.
+	f.DiskBytes = 252*growGiB + growMiB
+	f.SizeMax += 8 * growGiB
+	f.Parts[2].Offset += 8 * growGiB
+	read = growthReadout(f, nil)
+	if read["available"] != f.SizeMax || read["recoveryBytes"] != 1184*growMiB {
+		t.Fatal("incorrect direct and staged sizes", read)
+	}
+	p, err := planGrowth(f, 0, nil)
+	if err != nil || p.RecoveryBytes != 0 {
+		t.Fatal("a preview must not schedule an unnecessary move", err)
+	}
+	f.RecoveryIssue = "Not registered"
+	if read = growthReadout(f, nil); read["recoveryBytes"] != nil {
+		t.Fatal("unverified recovery was shown as movable")
+	}
+}
+
 func TestDriveGrowthUsageIsAdvisory(t *testing.T) {
 	f, d := growAlignedMBR()
 	f.VolumeBytes = f.Bytes - 4096

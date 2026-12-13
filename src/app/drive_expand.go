@@ -132,11 +132,20 @@ func growthReadout(f growFacts, disk *growScaleDisk) map[string]any {
 	if disk != nil {
 		out["scale"], out["comparison"] = disk, compareGrowthCapacity(f, disk)
 	}
-	if max, err := planGrowth(f, 0, disk); err == nil {
+	max, err := planGrowth(f, 0, disk)
+	if err == nil {
 		out["available"] = max.Bytes
-		out["recoveryBytes"] = max.RecoveryBytes
 	} else {
 		out["availabilityIssue"] = err.Error()
+	}
+	// The editor can illustrate the space needed even if the current disk
+	// cannot fit a second recovery partition yet. A direct maximum can also
+	// fall before WinRE. Ask the same planner for the next aligned step.
+	if max.RecoveryBytes == 0 && f.Recovery > 0 && f.SizeMax > 0 && f.SizeMax < growMaxDisk {
+		max, _ = planGrowth(f, growRound(f.SizeMax+1), disk)
+	}
+	if max.RecoveryBytes > 0 {
+		out["recoveryBytes"] = max.RecoveryBytes
 	}
 	return out
 }
