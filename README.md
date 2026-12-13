@@ -58,6 +58,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Migration and replication
 
 - In **New migration**, choose a full Windows server, files and folders, a restored copy or a migration plan. Open **Review** to recheck the plan, hide passed checks or save the full checklist.
+- Leave New migration part way and finish later: it keeps where you were, and **Save for later** keeps a named copy. Continue it from **Saved migrations to finish** on the first screen; passwords and service answers are asked again.
 - **Migration history** includes a report with per-drive times, sync dates, errors and the four phases of cutover. Export all migrations or one job to HTML, PDF, Word and Excel.
 - **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).

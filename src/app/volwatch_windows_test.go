@@ -293,6 +293,51 @@ func TestVSWatchQuickCopyBounds(t *testing.T) {
 	}
 }
 
+// Rule 278: the pending bytes add up the changed files' sizes when the agent
+// read them all, go down with a confirmed quick copy, and stay unknown when
+// an older agent or a slow volume gives no sizes.
+func TestVSWatchPendingBytes(t *testing.T) {
+	now := time.Now().UTC()
+	p := vsTestWatchPlan(now).Pairs[0]
+	reply := vsJournalReply{Cursor: p.Journal, Incremental: true, Sized: true,
+		Changes: []vsChange{{"Data\\a.mdb", 2, false}, {"Data\\b.txt", 2, false}, {"Data\\gone.tmp", 0x200, false}},
+		Sizes:   map[string]int64{"Data\\a.mdb": 3 << 20, "Data\\b.txt": 1 << 20}}
+	reply.Cursor.Next = 150
+	st := vsWatchStatus{CheckedAt: now}
+	vsWatchSelect(p, reply, &st)
+	if !st.BytesKnown || st.PendingBytes != 4<<20 || st.Pending != 3 {
+		t.Fatalf("sized: %+v", st)
+	}
+	vsWatchRecord(&p, st, 150, vsDeltaCounts{files: 2, bytes: 4 << 20, wire: 1 << 20}, true, now)
+	if w := p.WatchStatus; !w.BytesKnown || w.PendingBytes != 0 || w.Pending != 1 {
+		t.Fatalf("after a partial copy: %+v", w)
+	}
+	old := reply
+	old.Sized, old.Sizes = false, nil
+	st = vsWatchStatus{CheckedAt: now}
+	vsWatchSelect(vsTestWatchPlan(now).Pairs[0], old, &st)
+	if st.BytesKnown || st.PendingBytes != 0 || st.Pending != 3 {
+		t.Fatalf("an older agent leaves the bytes unknown: %+v", st)
+	}
+	if after := vsWatchAfterPass(&vsWatchStatus{PendingBytes: 9, BytesKnown: true}, now, false); after.BytesKnown || after.PendingBytes != 0 {
+		t.Fatalf("a scheduled copy clears the estimate: %+v", after)
+	}
+}
+
+func TestVSSizeChangesReadsTheLiveVolume(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.bin"), make([]byte, 5000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sizes, ok := vsSizeChanges(root, []vsChange{{"a.bin", 2, false}, {"missing.bin", 2, false}, {"dir", 2, true}}, time.Now().Add(time.Minute))
+	if !ok || sizes["a.bin"] != 5000 || len(sizes) != 1 {
+		t.Fatalf("%v %v", ok, sizes)
+	}
+	if sizes, ok := vsSizeChanges(root, []vsChange{{"a.bin", 2, false}}, time.Now().Add(-time.Second)); ok || sizes != nil {
+		t.Fatal("past the budget the sizes stay unknown")
+	}
+}
+
 // Rule 273: a deleted or renamed-away file is removed on the target by
 // name; a folder of that name, or a quick copy without remove, waits.
 func TestVSWatchQuickDeletesAndRenames(t *testing.T) {

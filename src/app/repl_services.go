@@ -14,6 +14,8 @@ import (
 type replServiceInfo struct {
 	Name       string   `json:"name"`
 	Display    string   `json:"display,omitempty"`
+	About      string   `json:"about,omitempty"`
+	StartType  string   `json:"startType,omitempty"`
 	State      string   `json:"state"`
 	Dependents []string `json:"dependents,omitempty"`
 	Blocked    string   `json:"blocked,omitempty"`
@@ -258,7 +260,7 @@ func replSystemdServices(text string) []replServiceInfo {
 		if !strings.HasSuffix(props["Id"], ".service") {
 			continue
 		}
-		row := replServiceInfo{Name: props["Id"], Display: props["Description"], Aliases: strings.Fields(props["Names"]), State: "Stopped"}
+		row := replServiceInfo{Name: props["Id"], Display: props["Description"], Aliases: strings.Fields(props["Names"]), State: "Stopped", StartType: replSystemdStartType(props["UnitFileState"])}
 		switch props["ActiveState"] {
 		case "active":
 			row.State = "Running"
@@ -291,4 +293,29 @@ func replSystemdServices(text string) []replServiceInfo {
 		rows[i].Dependents = deps
 	}
 	return rows
+}
+
+// replSystemdStartType names how a unit starts in the same words the Windows
+// picker uses. Units without a unit file state (transient, generated) stay
+// blank rather than guessed.
+func replSystemdStartType(state string) string {
+	switch strings.TrimSpace(state) {
+	case "enabled", "enabled-runtime":
+		return "Automatic"
+	case "disabled", "static", "indirect", "alias", "generated":
+		return "Manual"
+	case "masked", "masked-runtime":
+		return "Disabled"
+	}
+	return ""
+}
+
+// replServiceAbout keeps the picker's description to one short line. The
+// description is the service's own text, never its account or binary path.
+func replServiceAbout(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > 240 {
+		text = strings.TrimSpace(string(r[:239])) + "…"
+	}
+	return text
 }
