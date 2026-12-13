@@ -93,6 +93,17 @@ R['move-vms']={go:async p=>{await tool(p,'movevms');await openTree(p,'APP02');aw
 R['sql']={go:async p=>{await tool(p,'sqlmove');}};
 R['dc']={go:async p=>{await tool(p,'dcmove');}};
 R['all-servers']={go:async p=>{await tool(p,'servers');}};
+R['extend-drive']={go:async p=>{
+ await click(p,'#helpMenuButton');await click(p,'#mbGrow');
+ await p.locator('#growLayout:not(.hidden)').waitFor();
+ await p.locator('#growTarget').selectOption('tg-app03');
+ await p.locator('#growLayout').filter({hasText:'APP03-NEW'}).waitFor();
+ await p.locator('#growSize').fill('750');await p.locator('#growServer').selectOption('hc3.example.com');
+ await click(p,'#growMatch');await p.locator('#growScaleNote').filter({hasText:'virtual disk serial number'}).waitFor();
+}};
+R['extend-drive-review']={go:async p=>{
+ await R['extend-drive'].go(p);await click(p,'#growReview');await p.locator('#growBackup').waitFor();
+}};
 R['replicate']={go:async p=>{await tool(p,'replicate');await sleep(300);}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
