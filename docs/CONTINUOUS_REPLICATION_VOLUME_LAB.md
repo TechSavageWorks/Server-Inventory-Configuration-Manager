@@ -47,10 +47,18 @@ Install creates a nonexportable short-lived guest certificate, signs the staged 
 Set `SIMM_VOLUME_LAB=SIMM909-SRC` and `SIMM_SCRATCH_GUID` to the brace-delimited partition GUID in the test process. Run the following inside the source only.
 
 ```powershell
-.\volume.test.exe -test.v '-test.run=^Test(VolumeControl|OwnerExit|ReaderProcessExit|RawTrace|RawOverflow|RawWrap|RawConcurrency)$'
+.\volume.test.exe -test.v '-test.run=^Test(VolumeControl|OwnerExit|ReaderProcessExit|RawTrace|RawOverflow|RawWrap|RawConcurrency|RawSeal|RawLargeTransfer)$'
 ```
 
 Require every named test to run and pass. Raw tests require an unrecognized filesystem, the fixed single disk extent and an exclusive lock. They write only in a 4 MiB window starting at 8 MiB. Recheck the volume type before opening the direct handle. For targeted [Driver Verifier](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/verifier-command-line) runs, first confirm no existing verifier selection. Select standard checks for SimmVolLab.sys alone in one-boot mode. Verify the actual module load, rule flags, boot time and diagnostics after restart. Never enable system-wide verification.
+
+## Interrupted raw write trial
+
+Run this only before formatting X. Use a new 32-character lowercase hexadecimal `SIMM_VOLUME_TRIAL`. Verify the copied test executable hash, flush the executable and the guest C volume, then check the hash again. With `SIMM_POWER_STAGE=arm`, run only TestPowerArm. The test writes one block, flushes it, peeks its first completed record and stores a pending acknowledgment in the guest OS overlay. It keeps the writer locked and the receipt outstanding.
+
+The Hyper-V operator must match the saved source VM ID, attached overlay and scratch disk, switch and live test process. Validate the new 40-byte pending file under `C:\SIMM909Driver`, flush C, and record both hashes and the prior boot time. Only then interrupt power to this disposable source. Stop if any guard fails. Do not interrupt the host or another VM.
+
+After restart check the new boot time, artifact hashes, driver stack and precise partition identity. No other test should open a capture window first. Use the same trial ID with `SIMM_POWER_STAGE=recover` and run only TestPowerRecovery. Require byte-exact source data, a new disarmed driver instance and rejection of the old receipt even with matching epoch and sequence. Input loss requires a fresh locked baseline. A guest power cut does not qualify physical power loss.
 
 ## Capture contract
 

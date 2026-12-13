@@ -107,3 +107,78 @@ func TestRawWrap(t *testing.T) {
 	v.do(t, reset, 0)
 	t.Logf("writes=%d, %s", n, final)
 }
+
+func TestRawSeal(t *testing.T) {
+	v := openRaw(t)
+	// A reader that reached the device ACL without write access still
+	// cannot issue even a status request.
+	readOnly, err := windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\Simm909VolumeLab"),
+		windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	fail(t, err)
+	defer windows.CloseHandle(readOnly)
+	limited := &volume{ctrl: readOnly, key: v.key}
+	limited.reject(t, encode(v.key, query, 0), replyBytes)
+
+	before, after := pattern(4096, 15), pattern(4096, 16)
+	v.do(t, arm, 0)
+	fail(t, rawIO(v.h, rawBase, before, true))
+	fail(t, windows.FlushFileBuffers(v.h))
+	if r := v.do(t, seal, 0); r.tail != 2 {
+		t.Fatalf("seal %s", r)
+	}
+	fail(t, rawIO(v.h, rawBase, after, true))
+	fail(t, windows.FlushFileBuffers(v.h))
+	if r := v.receive(t); r.seq != 1 || !bytes.Equal(r.payload, before) {
+		t.Fatal("post-seal write leaked into capture")
+	}
+	if r := v.receive(t); r.seq != 2 || r.flags&flushFlag == 0 {
+		t.Fatal("missing final flush")
+	}
+	v.reject(t, encode(v.key, ack, 1), replyBytes)
+	if r := v.do(t, peek, 0); r.seq != 0 || r.tail != 2 {
+		t.Fatal("capture extended beyond seal")
+	}
+	current := aligned(4096)
+	fail(t, rawIO(v.h, rawBase, current, false))
+	if !bytes.Equal(current, after) {
+		t.Fatal("seal interfered with the local writer")
+	}
+	v.do(t, reset, 0)
+}
+
+func TestRawLargeTransfer(t *testing.T) {
+	v := openRaw(t)
+	for _, length := range []int{1 << 20, 2 << 20} {
+		v.do(t, arm, 0)
+		b := pattern(length, 903)
+		fail(t, rawIO(v.h, rawBase, b, true))
+		got := aligned(length)
+		fail(t, rawIO(v.h, rawBase, got, false))
+		if !bytes.Equal(got, b) {
+			t.Fatal("large local write failed")
+		}
+		state := v.do(t, query, 0)
+		if state.mode == lost {
+			if length <= 1<<20 || state.loss != 2 || state.detail <= 1<<20 {
+				t.Fatalf("unexpected size gap %s", state)
+			}
+			v.reject(t, encode(v.key, peek, 0), replyBytes+chunkBytes)
+		} else {
+			// An upper layer is allowed to split before this filter.
+			v.do(t, seal, 0)
+			var reconstructed []byte
+			for i := uint64(1); i <= state.tail; i++ {
+				r := v.receive(t)
+				if r.seq != i || r.flags&dataFlag == 0 || r.offset != uint64(rawBase+len(reconstructed)) {
+					t.Fatalf("bad large fragment %s", r)
+				}
+				reconstructed = append(reconstructed, r.payload...)
+			}
+			if !bytes.Equal(reconstructed, b) {
+				t.Fatal("accepted partial large request")
+			}
+		}
+		t.Logf("bytes=%d %s", length, state)
+		v.do(t, reset, 0)
+	}
+}

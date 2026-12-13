@@ -31,14 +31,17 @@ RegistryEquals(PCWSTR path, PCWSTR value, PCWSTR expected)
     return NT_SUCCESS(status) && RtlEqualUnicodeString(&actual, &wanted, TRUE);
 }
 
-// Hyper-V's guest parameters live in SOFTWARE. They may arrive after the
-// storage stack starts. Require them at each consumer open, never use their
-// early absence to silently skip a correctly scoped device.
+// The firmware description and Hyper-V integration properties can arrive
+// after PnP starts the volume. Require all of them at every reader open.
+// The computer name and exact PnP identity still gate attachment at boot.
 BOOLEAN
 LabGuestReady(VOID)
 {
     PCWSTR path = L"\\Registry\\Machine\\Software\\Microsoft\\Virtual Machine\\Guest\\Parameters";
-    return RegistryEquals(path, L"VirtualMachineName", L"SIMM909-SRC") &&
+    PCWSTR bios = L"\\Registry\\Machine\\Hardware\\Description\\System\\BIOS";
+    return RegistryEquals(bios, L"SystemProductName", L"Virtual Machine") &&
+           RegistryEquals(bios, L"SystemManufacturer", L"Microsoft Corporation") &&
+           RegistryEquals(path, L"VirtualMachineName", L"SIMM909-SRC") &&
            RegistryEquals(path, L"PhysicalHostName", L"DESKTOP");
 }
 
@@ -53,9 +56,7 @@ IsScratchVolume(PWDFDEVICE_INIT init)
     NTSTATUS status;
 
     if (!RegistryEquals(L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
-                        L"ComputerName", L"SIMM909-SRC") ||
-        !RegistryEquals(L"\\Registry\\Machine\\Hardware\\Description\\System\\BIOS",
-                        L"SystemProductName", L"Virtual Machine")) {
+                        L"ComputerName", L"SIMM909-SRC")) {
         return FALSE;
     }
     WDF_DEVICE_PROPERTY_DATA_INIT(&property, &DEVPKEY_Device_InstanceId);

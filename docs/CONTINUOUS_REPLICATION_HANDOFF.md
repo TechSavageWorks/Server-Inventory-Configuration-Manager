@@ -18,7 +18,13 @@ One boot with standard Driver Verifier limited to SimmVolLab.sys reported flags 
 - Across five runs, 80 disjoint asynchronous pairs matched direct reads. All 80 ambiguous overlapping pairs invalidated the window. Each wrap test acknowledged 1,011 records from 785 writes. With one slot free, a two-slot request poisoned the window without publishing a prefix. Local writes and a new baseline still worked.
 - Closing the owner or exiting its process without cleanup invalidated the session. The next reader could only abandon the old window. No production listener, replication job or Pause behavior changed.
 
-The filter did not attach automatically after reboot even with an unchanged per-device upper-filter entry. Deferring the guest integration registry checks until control open passed reader-exit, control and trace tests but did not resolve attachment. Diagnose startup, then check reboot with an outstanding record, paired replay, cached writes and memory mapping. Never infer continuity from a service entry or reuse a volatile cursor.
+The [control and raw I/O checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e6bc492a6e49169f156e965dbd417b81f50b36e8) e6bc492 passed all 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49144146949) and the handoff check. The filter did not attach automatically after reboot even with an unchanged per-device upper-filter entry. Deferring the guest integration registry checks until control open passed reader-exit, control and trace tests but did not resolve attachment.
+
+### Attachment during boot
+
+An instrumented guest-only build recorded stage 12 on boot. The expected computer name was available and the firmware description check failed. It succeeded after boot. The temporary build was removed. The new candidate checks computer name and PnP identity on attachment, then requires both firmware values and the Hyper-V guest and host names on every reader open. Its unsigned SHA-256 is e7794389b03dcd6d5213dd0f4d297c78ca37af12baa1eb2d07ff9017d3d2ba8a. The driver was signed and staged in the source overlay with targeted one-boot verification. DESKTOP memory fell below the lab startup threshold after shutdown. Both test guests were off at this checkpoint. No workload was stopped to make room.
+
+When capacity returns, check the exact stack, inactive state, negative controls, sealing and transfer sizes. Then run the [supervised interruption trial](CONTINUOUS_REPLICATION_VOLUME_LAB.md#interrupted-raw-write-trial) with a pending record, paired replay, cached writes and memory mapping. Never infer continuity from a service entry or reuse a volatile cursor.
 
 ## Windows guest qualification for #909 (development only)
 

@@ -19,7 +19,9 @@ The [expanded scope](https://github.com/TechSavageWorks/Server-Inventory-Configu
 
 The initial [KMDF filter](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2365d4366d2e7a4e13b904a9c53b1c6ea0344618) 2365d43 compiled on DESKTOP with MSVC 14.44 and matching WDK and SDK 10.0.26100.6584. CI and cross-agent handoff passed. Its first guest reader-close check failed. The revised admin-only control file receives cleanup independently of the filesystem. Seven raw guest tests passed five times under targeted Driver Verifier, including reader exit, disjoint replay, overlap loss, saturation, ring reuse and flush order. A subsequent change deferred Hyper-V integration checks to reader open and passed three smoke tests. The filter still required restarting the scratch node after guest boot.
 
-Read the [lab procedure](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md) and [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Next diagnose attachment after reboot, prove restart refusal, then exercise the durable queue and cached and mapped writes. Preserve the existing methods and Pause. Keep the new engine inactive.
+The [control and raw I/O checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/e6bc492a6e49169f156e965dbd417b81f50b36e8) e6bc492 passed all 25 CI jobs and the handoff check. A disposable diagnostic build located the early exit in the firmware identity check. The next candidate requires firmware and Hyper-V checks on reader open and still checks the computer name and PnP identity during attachment. It compiled and is staged in the source overlay. Guest validation is pending sufficient free memory on DESKTOP.
+
+Read the [lab procedure](docs/CONTINUOUS_REPLICATION_VOLUME_LAB.md) and [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Next check unattended attachment with capture off, prove stale receipt refusal after power loss, then exercise the durable queue and cached and mapped writes. Preserve the existing methods and Pause. Keep the new engine inactive.
 
 ## Continuous replication checkpoint 16 for #909 (development only)
 
