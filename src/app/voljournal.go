@@ -30,7 +30,7 @@ type vsJournalReply struct {
 }
 
 func (p vsPair) canUseJournal(scope string, now time.Time) bool {
-	return p.Journal.usable(scope, now) && p.State == "done" && !p.LastOK.IsZero() && p.LastPass.Equal(p.LastOK) && !p.Resume && !p.Full && !p.SnapMissed && p.Failed == 0
+	return !p.StagePending && p.Journal.usable(scope, now) && p.State == "done" && !p.LastOK.IsZero() && p.LastPass.Equal(p.LastOK) && !p.Resume && !p.Full && !p.SnapMissed && p.Failed == 0
 }
 
 func (c vsCursor) usable(scope string, now time.Time) bool {

@@ -60,34 +60,58 @@ func (a *application) sfSaveRecord(r sfRecord) error {
 // and points its pair at the stage folder for files, or at nothing for a
 // virtual disk. want is "" (keep the person's choice), "auto", "files" or
 // "vhdx". It reads this computer only.
-func (a *application) vsApplySystemMethod(plan *vsPlan, want string) *userMsg {
+func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, want string) *userMsg {
 	p := vsSystemPair(plan)
 	if p == nil {
 		return nil
-	}
-	f := a.vsSystemFacts(p)
-	method, refused := vsSystemDecision(plan, f, want)
-	if refused != "" {
-		return &userMsg{Say: refused, Do: "Copy it as a virtual disk instead, or fix that first."}
 	}
 	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
 	if system == "" {
 		system = "C:"
 	}
+	if want == "vhdx" || want == "" && plan.SystemSet && plan.SystemMethod == "vhdx" {
+		return vsSetSystemMethod(plan, want, system, vsSystemFacts{})
+	}
+	f := vsSystemFacts{Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: p.SourceBytes}
+	f.Reclaim = a.vsReclaimable(system, plan.Job)
+	f.FromVHD = sfNativeVHDBoot()
+	f.BitLocker = sfBitLocker(system)
+	f.WinRE = sfHasWinRE()
+	if err := vsInspectSystemStage(ctx, plan, system, &f); err != nil {
+		return &userMsg{Say: "Could not check the existing Windows file copy.", Do: "Check the staging folder and try again.", Details: err.Error()}
+	}
+	return vsSetSystemMethod(plan, want, system, f)
+}
+
+func vsSetSystemMethod(plan *vsPlan, want, system string, f vsSystemFacts) *userMsg {
+	p := vsSystemPair(plan)
+	method, refused := vsSystemDecision(plan, f, want)
+	if refused != "" {
+		return &userMsg{Say: refused, Do: "Resolve this before selecting files."}
+	}
 	if method == "files" {
 		dest := vsStagePath(system, p.Letter)
 		if err := os.MkdirAll(dest, 0700); err != nil {
-			plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "The stage folder "+dest+" could not be made: "+err.Error(), false
-			p.Dest = ""
-			return nil
+			return &userMsg{Say: "Could not open the Windows staging folder.", Details: err.Error()}
 		}
-		if !strings.EqualFold(p.Dest, dest) || p.Base <= 0 {
-			if used, _, ok := vsSpace(system + `\`); ok {
-				p.Base = used
+		id, err := vsStageIdentity(dest)
+		if err != nil || id == "" || p.StageID != "" && id != p.StageID {
+			return &userMsg{Say: "The Windows staging folder changed during the space check.", Do: "Check the destination before trying again."}
+		}
+		// A detached stage needs a fresh comparison. Keep the existing
+		// files, verified counters, open-file list and other drives intact.
+		if !strings.EqualFold(p.Dest, dest) {
+			p.State, p.FinalOK, p.Full, p.Error, p.Note = "", false, false, "", ""
+			p.Rate, p.SampledAt = 0, time.Time{}
+			if f.Staged > 0 {
+				p.State = "waiting"
+				p.StagePending = true
+				p.Note = "Existing Windows files found. The next pass compares them and copies changes."
 			}
-			p.State, p.FinalOK, p.Error, p.Note = "", false, "", ""
 		}
-		p.Dest = dest
+		p.Dest, p.StageID = dest, id
+		p.Base = f.Total - f.Free - f.Staged
+		p.DestUsed, p.DestTotal = f.Staged, f.Total
 		return nil
 	}
 	if p.Dest != "" {
@@ -101,23 +125,6 @@ var sfWinREOnce struct {
 	sync.Mutex
 	at time.Time
 	ok bool
-}
-
-// vsSystemFacts reads what the choice needs from this computer.
-func (a *application) vsSystemFacts(p *vsPair) vsSystemFacts {
-	system := strings.TrimRight(os.Getenv("SystemDrive"), `\`)
-	if system == "" {
-		system = "C:"
-	}
-	f := vsSystemFacts{Used: p.UsedBytes}
-	if used, total, ok := vsSpace(system + `\`); ok {
-		f.Free = vsStagedFree(p, total-used, used)
-	}
-	f.Reclaim = a.vsReclaimable(system)
-	f.FromVHD = sfNativeVHDBoot()
-	f.BitLocker = sfBitLocker(system)
-	f.WinRE = sfHasWinRE()
-	return f
 }
 
 var sfIsNativeVhdBoot = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsNativeVhdBoot")
@@ -307,13 +314,7 @@ func (a *application) sfRestart() *userMsg {
 // vsReclaimable is the space the bound job's own virtual disk copies take on
 // this computer's system drive: once its system drive comes as files they
 // are removed, so the files method may count it (rule 226).
-func (a *application) vsReclaimable(system string) int64 {
-	job := ""
-	a.volsync.mu.Lock()
-	if plan := a.vsLoadLocked(); plan != nil {
-		job = plan.Job
-	}
-	a.volsync.mu.Unlock()
+func (a *application) vsReclaimable(system, job string) int64 {
 	if job == "" {
 		return 0
 	}
@@ -389,8 +390,8 @@ func (a *application) vsReclaimSystemCopy(job string) {
 	if used, _, ok := vsSpace(system + `\`); ok {
 		a.volsync.mu.Lock()
 		if cur := a.vsLoadLocked(); cur != nil && cur.Job == job && cur.SystemMethod == "files" {
-			if p := vsSystemPair(cur); p != nil && p.Base > used {
-				p.Base = used
+			if p := vsSystemPair(cur); p != nil && p.DestUsed >= 0 && p.DestUsed < used && p.Base > used-p.DestUsed {
+				p.Base = used - p.DestUsed
 				a.vsSaveLocked()
 			}
 		}
