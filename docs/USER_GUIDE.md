@@ -581,16 +581,32 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 <a id="reuse-a-staged-windows-drive"></a>
 
-**Reuse a staged Windows drive.** If the Windows drive says **Pick destination** after you already copied its files, keep the original job and staging folder. The folder is usually `C:\Moved server\C\` on the target.
+**Reuse a staged Windows drive.** In **Replicate servers**, select the existing job. If the Windows drive already shows its original target folder, usually `C:\Moved server\C\`, keep that mapping. If it is paused, verify the other destinations and choose **Resume** when ready. Leave an active comparison running.
 
-1. Pause that job and wait for **Paused**. Open [SIMM 3.5.93 or later](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest) as administrator on the target while the receiver is idle. Update the console too if it runs on a different computer.
-2. In **Replicate servers**, select the existing job and choose **Change**. Check the system disk. Under **Goes to**, select **Its files, swapped into this computer's Windows drive at the restart**. The choice can name a remote target instead.
-3. Wait for the space check. Expand **Job checks** and clear **Hide passed checks** if selected. Find the Windows drive and confirm the **already staged** amount and the original path. If either is unexpected, verify the job and target before saving. A missing folder or a different job cannot claim the old copy.
-4. Choose **Save**, then **Resume**. Let the next pass compare the folder. Matching files are skipped. Wait for a successful pass and the usual final checks before cutover. Saving this choice does not restart Windows.
+If the drive says **Pick destination** after a previous file copy, keep the folder and the job.
+
+1. Choose **Pause**. Wait for **Paused** and for every drive to stop. Open [SIMM 3.5.94 or later](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest) as administrator on the idle target. Update a separate console too. Update the source agent for the faster disk list.
+2. Close **Change** if it is open. Under the drive cards, choose **Reconnect Windows files**. Check the source and receiver, then choose **Reconnect**. This works even when **Refresh disks** times out. The target checks the paused job, measures its original folder and uses the last recorded source sizes to check free space.
+3. Confirm the original path, the **already staged** amount and the other drive destinations. Reconnecting leaves the job paused. If a value looks wrong, check the original job and folder before proceeding.
+4. Choose **Resume**. A live job compares the reconnected drive automatically. For a manual job, choose **Sync now**. A scheduled job keeps its interval unless you choose **Sync now**. Matching files are skipped. Wait for a successful comparison and review the cutover checks before switching servers.
+
+**If the shortcut is missing**, check that this is a paused, file-only job with one target, a previous Windows file pass and no scheduled cutover. For other jobs, open **Change** and wait for the disk list. If a refresh fails, retry **Refresh disks** before saving. Select the system disk and choose **Its files, swapped into this computer's Windows drive at the restart** under **Goes to**. The choice can name a remote target. Expand **Job checks**, show passed checks and confirm the staged amount and original path before choosing **Save**. Saving the mapping does not restart Windows.
 
 SIMM subtracts the reported shadow storage from source drive usage and compares that estimate with the previous file listing. It uses the larger amount, subtracts the measured staged files up to the recorded copy progress, and keeps space for growth and the restart. If the target still needs space, the message shows the shortfall. The check leaves source shadow copies intact.
 
 ![Example C drive check with 40 GB of shadow storage excluded, 142 GB already staged under Moved server and 23.6 GB needed out of 36 GB free.](images/windows-stage-space.png)
+
+**Try the [reconnection example](https://migrationmanager.techsavage3d.com/demo/?example=reconnect).** Under **Migration and replication → Replicate servers**, select **FILE-SRV02 to HV01**. Choose **Reconnect Windows files**, confirm the job and check that the Windows card shows **116 GB already staged**. Choose **Resume** to watch the comparison finish. The example uses fictional files in your browser.
+
+![The paused example after reconnection. C shows the original folder and 116 GB already staged. D and E keep their destinations, and Resume appears under Tasks.](images/windows-files-reconnected.png)
+
+**During comparison**, the staged amount describes files already on the target. The **In-use** counter tracks open files in the current pass. After the scan, **Drive Inspector** shows the current listing, then the verified totals when the pass finishes. File sizes and estimated disk usage can differ.
+
+**Where to find Changes deferred.** Look beside the job name above the drive cards. Open **Job details → Ongoing replication → Observed changes** and read each drive's row. A regular copy can establish a fresh NTFS journal position or retry changes that a quick check could not finish. Let an active copy finish. If changes are still deferred while idle, **Sync now** starts the next pass early. Check **Recovery age** for the oldest completed drive copy across the job.
+
+![Fictional Ongoing replication panel. C needs a fresh NTFS journal position, D will retry outstanding changes and E has zero paths pending.](images/file-changes-deferred.png)
+
+In this example E reports zero pending paths, but its last complete copy is the oldest, so the recovery age is 14 minutes. In versions 3.5.93 through 3.5.95 the time beside **Next scheduled copy** shows when the quick check ran. Use **Last successful copy** to confirm a completed pass.
 
 **Reading a drive card.** While a drive only checks for changes, its badge says **Checking changes** and the line under it shows only the verified total; **Syncing changes** with a rate appears when files are actually being sent. A successful NTFS journal check shows **In sync** and **Healthy** when there is nothing else to review. Select the card to open **Drive Inspector**. If the latest check shows zero paths and zero files copied, no changes needed copying on that pass. The verified total still includes the files already on the target. If a completed drive shows **Details**, open it to review any warnings or notes.
 

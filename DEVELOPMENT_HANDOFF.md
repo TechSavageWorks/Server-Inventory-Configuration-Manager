@@ -8,7 +8,11 @@ Local Windows validation on December 13 passed Go tests including the real windo
 
 Next, validate this source against `release/next` and publish with the separate `release/VERSION` gate. Verify the public executables, manifest and upgrade. Update the guide, tour and demo in a separate follow-up after Windows verification.
 
-## Slow disk inventory and Windows reconnection | 3.5.94 pending
+## Slow disk inventory and Windows reconnection | 3.5.94 | [#972](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/972)
+
+Published [v3.5.94](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.94) from [00c436d377ba9083988407883741e0cc6c9de8b1](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/00c436d377ba9083988407883741e0cc6c9de8b1) on December 13, 2026 at 21:30:09 UTC. The signed Windows executable is 47,198,000 bytes with SHA-256 `aea9c2dbbd8df883d1b42a22148c66c03667f716e1c5af69542270e2c8fa4a4e`. See [verification evidence](docs/VALIDATION.md#simm-3594-published-verification) and [steps to reuse the existing job](docs/USER_GUIDE.md#reuse-a-staged-windows-drive).
+
+The [source run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49162520381) at `0d599234` waited 21 seconds for the first job and finished in 16m52s. [Batch #974](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/974) merged as `59c5691`, followed by the [publication marker](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/976). [Publish Release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49165477687) started at 21:21:21 UTC with a two-second queue and finished in 12m11s. The 5m27s build included 18 seconds signing scripts, 50 seconds compiling the executable and four seconds signing it. The public feed and download check took 3m17s.
 
 The job editor requests only disk identities and volume layout. It cancels the read when closed, gives older agents up to 90 seconds and blocks saving an outdated list. Periodic drive checks use the plan without probing blank disks. File-only saves skip the redundant device scan. Full source space and shadow readings remain available to the normal capacity checks.
 
@@ -20,7 +24,15 @@ During comparison, keep old file totals out of the progress bar, time estimate a
 
 The same check verifies that opening Drive Inspector or completing a pass refreshes the job's history. A delayed response from an earlier selection cannot replace the current history. The system drive's space estimate and verified file sizes have separate labels.
 
-Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause|VSCatchUp)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks. Next, verify CI and the signed Windows upgrade.
+Run `go test ./src/app -run 'Test(EditorLayout|ReconnectSystem|WindowsStage|SystemCopySpace|SystemSpace|VSPause|VSCatchUp)'` on Windows and the `slow source inventory` workspace check. Tests use synthetic jobs and temporary folders. Live service response time and a real two-server cutover remain field checks.
+
+All 46 checks passed in the [published upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49166451258) from 3.5.8 to 3.5.94. The Windows run took 12m22s and included real timer waits, settings preservation, native relaunch and rollback after a failed start. A direct 3.5.93 upgrade was outside this test.
+
+The [post-release guide](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f446e8384ec590906b5c1eaecba8b8d6d2460ef7) and [browser example](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/90c0432355548e21a33a72c87b78d7e8b51e924a) on `docs/verify-windows-stage-3.5.94` are tracked in [#978](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/978). The example uses a fictional paused source and target. The default demo keeps the existing drive warning. No release marker or additional Windows build is needed for this documentation.
+
+Reviewed [the generated documentation in #980](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/980) separately after the [automated refresh](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49166790043) passed. Its demo HTML matched the 3.5.94 build here byte for byte. All 35 shared screens used the same 157 selectors. With the new recovery screen, the complete 36-screen capture and second browser pass succeeded against the published source.
+
+The shared branch advanced to [3.5.95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49167641579) during review. The [3.5.94 captures](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d161fbeea74d3de735e4ff51dd9b2151d745b158) preserve the original result. The current demo and tour use the newer published interface. The reconnection and deferred-status examples were checked in Edge on that version as well.
 
 ## Resume Windows staging | 3.5.93 | [#963](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/963)
 

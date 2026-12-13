@@ -124,9 +124,16 @@ R['extend-drive-existing']={go:async p=>{
  await p.locator('#growScaleNote .grow-detail[open]').waitFor();
 }};
 R['extend-drive-review']={go:async p=>{
+ await quiet(p);
  await R['extend-drive'].go(p);await click(p,'#growReview');await p.locator('#growBackup').waitFor();
 }};
 R['replicate']={go:async p=>{await tool(p,'replicate');await sleep(300);}};
+R['reconnect-windows']={query:'?example=reconnect',go:async p=>{
+ await tool(p,'replicate');
+ await click(p,'#rpAgents tr[data-rp-row="ag4|j-filesrv02"] td:first-child');
+ await p.locator('#rpReconnect').waitFor();
+ await p.locator('#rpReconnect').scrollIntoViewIfNeeded();
+}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};
@@ -150,7 +157,7 @@ async function capture(names,check){
  for(const w of list){
   const r=R[w.shot.name],page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:r.focus?2:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+(r.doc||'demo/index.html'));
+  await page.goto(base+(r.doc||'demo/index.html')+(r.query||''));
   await page.addStyleTag({content:'#demoBadge{display:none!important}*{caret-color:transparent!important}'});
   await sleep(r.doc?800:2500);
   await r.go(page);
