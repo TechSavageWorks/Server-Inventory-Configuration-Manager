@@ -4,6 +4,8 @@ package continuousrepl
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,15 +14,15 @@ import (
 	"time"
 )
 
-// Stop at an actual sync, after writing the intention and payload but
-// before publishing the checkpoint. Never simulate success on a failed sync.
-type stopAfterData struct {
+// Each case wraps one file immediately before the two syncs under test.
+// Never simulate success on a failed sync.
+type stopAfterSecondSync struct {
 	journalFile
 	syncs int
 	stop  func()
 }
 
-func (f *stopAfterData) Sync() error {
+func (f *stopAfterSecondSync) Sync() error {
 	if err := f.journalFile.Sync(); err != nil {
 		return err
 	}
@@ -44,12 +46,16 @@ func powerStream(t *testing.T, epoch string) Stream {
 func armPowerTrial(t *testing.T, dir string, id Stream, side string, stop func()) {
 	t.Helper()
 	q, dst := stagedPair(t, dir, id, "0000")
+	if side == "staged" || side == "published" {
+		armGroupTrial(t, dir, q, id, side, stop)
+		return
+	}
 	tip := produce(t, q, id.Boundary(), []byte{0, 0, 0, 0, 'X'})
 	requireOK(t, q.CatchUp())
 	r, err := q.Next()
 	requireOK(t, err)
 	if side == "target" {
-		dst.file = &stopAfterData{journalFile: dst.file, stop: stop}
+		dst.file = &stopAfterSecondSync{journalFile: dst.file, stop: stop}
 		_, err = dst.Apply(r)
 		t.Fatalf("target returned before interruption: %v", err)
 	}
@@ -72,6 +78,10 @@ func armPowerTrial(t *testing.T, dir string, id Stream, side string, stop func()
 
 func checkPowerTrial(t *testing.T, dir string, id Stream, side string) {
 	t.Helper()
+	if side == "staged" || side == "published" {
+		checkGroupTrial(t, dir, id, side)
+		return
+	}
 	// A successful retry by itself would not prove that the first flush
 	// persisted the data. Check the bytes before opening either endpoint.
 	change := []byte{0, 0, 0, 0, 'X'}
@@ -138,15 +148,125 @@ func checkPowerTrial(t *testing.T, dir string, id Stream, side string) {
 	checkImage(t, dir, []byte("0000"), []byte("X000"), 1)
 }
 
-// A process exit checks both test boundaries without issuing any VM command.
+// A crash after the input header has reached disk can look identical to
+// success if an opener trusts only that header. Exercise the same two writes
+// on opposite sides of the independent head publication.
+func armGroupTrial(t *testing.T, dir string, q *BufferedSource, id Stream, side string, stop func()) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(dir, "writer.bin"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	requireOK(t, err)
+	defer f.Close()
+	requireOK(t, writeAt(f, []byte("0000"), 0))
+	requireOK(t, f.Sync())
+	j := q.input // data, then input checkpoint
+	if side == "published" {
+		j = q.fence // invalidation, then publication
+	}
+	j.file = &stopAfterSecondSync{journalFile: j.file, stop: stop}
+	_, err = q.CaptureBatch(id.Boundary(), []int{5, 5}, func(i int) ([]byte, error) {
+		change := []byte{0, 0, 0, byte(i), byte('X' + i)}
+		requireOK(t, writeAt(f, change[4:], int64(i)))
+		requireOK(t, f.Sync())
+		return change, nil
+	})
+	t.Fatalf("missed group interruption: %v", err)
+}
+
+func checkGroupTrial(t *testing.T, dir string, id Stream, side string) {
+	t.Helper()
+	writer, err := os.ReadFile(filepath.Join(dir, "writer.bin"))
+	requireOK(t, err)
+	head, err := os.ReadFile(filepath.Join(dir, "capture.head"))
+	requireOK(t, err)
+	raw, err := os.ReadFile(filepath.Join(dir, "capture.crq"))
+	requireOK(t, err)
+	first, x, err := id.Boundary().advance([]byte{0, 0, 0, 0, 'X'})
+	requireOK(t, err)
+	last, y, err := first.advance([]byte{0, 0, 0, 1, 'Y'})
+	requireOK(t, err)
+	frames := append(x.frame(), y.frame()...)
+	if string(writer) != "XY00" || len(raw) != headerSize+128 || !bytes.Equal(raw[headerSize:headerSize+len(frames)], frames) {
+		t.Fatal("two authoritative writes and both flushed frames required")
+	}
+	checkImage(t, dir, []byte("0000"), []byte("0000"), 0)
+	if side == "staged" {
+		if !bytes.Equal(head, make([]byte, len(last.Digest))) {
+			t.Fatal("staged group unexpectedly published")
+		}
+		_, err := OpenBufferedSource(dir, id)
+		requireError(t, err, ErrReconcile)
+		// Explicit full-copy rehearsal. Only this closed synthetic writer
+		// independently establishes the fresh snapshot and its boundary.
+		var nonce [16]byte
+		_, err = rand.Read(nonce[:])
+		requireOK(t, err)
+		fresh := id
+		fresh.Epoch = hex.EncodeToString(nonce[:])
+		fresh.Seed, err = MeasureSeed(92, bytes.NewReader(writer))
+		requireOK(t, err)
+		path := filepath.Join(dir, "fresh")
+		q, dst := stagedPair(t, path, fresh, string(writer))
+		refused(t, dst, x, ErrEpoch)
+		tip := produce(t, q, fresh.Boundary(), []byte{0, 0, 0, 2, 'Z'})
+		requireOK(t, q.CatchUp())
+		r, err := q.Next()
+		requireOK(t, err)
+		requireOK(t, q.Acknowledge(apply(t, dst, r)))
+		requireOK(t, q.Close())
+		requireOK(t, dst.Close())
+		if tip.Cursor != 93 || progress(t, resumeBuffered(t, path, fresh).journal).AppliedCursor != 93 {
+			t.Fatal("new epoch lost the first post-copy write")
+		}
+		checkImage(t, path, writer, []byte("XYZ0"), 1)
+		_, err = OpenBufferedSource(dir, id)
+		requireError(t, err, ErrReconcile)
+		t.Log("staged group refused twice, full copy at 92 rejected stale record and confirmed 93")
+		return
+	}
+	if !bytes.Equal(head, last.Digest[:]) {
+		t.Fatal("published group lacks the exact input commitment")
+	}
+	q := resumeBuffered(t, dir, id)
+	got, err := q.InputHead()
+	requireOK(t, err)
+	if got != last || progress(t, q.journal).DeferredThrough != 92 {
+		t.Fatal("missing published group")
+	}
+	dst, err := OpenTarget(dir, id)
+	requireOK(t, err)
+	keep(t, dst)
+	requireOK(t, q.CatchUp())
+	for _, want := range []Record{x, y} {
+		r, err := q.Next()
+		requireOK(t, err)
+		if r.Digest != want.Digest || r.Sequence != want.Sequence {
+			t.Fatal("incorrect recovered sequence")
+		}
+		requireOK(t, q.Acknowledge(apply(t, dst, r)))
+	}
+	requireOK(t, q.Close())
+	requireOK(t, dst.Close())
+	p := progress(t, resumeBuffered(t, dir, id).journal)
+	if p.AppliedCursor != 92 || p.StoredBytes != 0 || p.DeferredThrough != 0 {
+		t.Fatal("incomplete group recovery")
+	}
+	checkImage(t, dir, []byte("0000"), writer, 2)
+	t.Log("published group reopened and delivered both records through 92")
+}
+
+func powerCase(s string) bool {
+	return s == "source" || s == "target" || s == "staged" || s == "published"
+}
+
+// A process exit checks the test boundaries without issuing any VM command.
 func TestPowerLossProcessFixture(t *testing.T) {
 	const key = "SIMM_TEST_POWER_CHILD"
 	id := powerStream(t, testEpoch)
-	if side := os.Getenv(key); side == "source" || side == "target" {
+	if side := os.Getenv(key); powerCase(side) {
 		armPowerTrial(t, "fixture", id, side, func() { os.Exit(42) })
 		return
 	}
-	for _, side := range []string{"source", "target"} {
+	for _, side := range []string{"source", "target", "staged", "published"} {
 		t.Run(side, func(t *testing.T) {
 			dir := t.TempDir()
 			exe, err := os.Executable()
@@ -173,8 +293,8 @@ func TestLabNTFSInterruptedWrite(t *testing.T) {
 		t.Skip("requires an operator-controlled disposable guest")
 	}
 	phase, epoch := os.Getenv("SIMM_LAB_PHASE"), os.Getenv("SIMM_LAB_CASE")
-	if _, err := NewCheckpoint(epoch); err != nil || (side != "source" && side != "target") || (phase != "arm" && phase != "check") {
-		t.Fatal("expected a fresh case, source or target, and arm or check")
+	if _, err := NewCheckpoint(epoch); err != nil || !powerCase(side) || (phase != "arm" && phase != "check") {
+		t.Fatal("expected a fresh case, source, target, staged or published, and arm or check")
 	}
 	if labFreeSpace(t) < 8*labMiB {
 		t.Fatal("insufficient disposable space")
