@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -94,9 +95,14 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 	newPaths := 0
 	var newBytes int64
 	for _, change := range reply.Changes {
-		one, err := vsSelectChanges([]vsChange{change}, p.System)
+		probe := change
+		if vsQuickNameChange(change) {
+			// Settled by name (rule 273): check the same skip rules as a write.
+			probe.Reason &^= vsQuickNameReasons
+		}
+		one, err := vsSelectChanges([]vsChange{probe}, p.System)
 		if err != nil || len(one.folders) != 0 {
-			// Deletions and folder operations need the scheduled mirror.
+			// Folder operations need the scheduled mirror (a catch-up pass).
 			newPaths++
 			newBytes += reply.Sizes[change.Path]
 		} else if len(one.files) != 0 {
@@ -279,6 +285,12 @@ func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPai
 			return vsRobocopySummary{}, context.Canceled
 		}
 		return vsScopedCopy(ctx, args)
+	}
+	s.remove = func(ctx context.Context, dst string) error {
+		if !a.vsWatchWriteReady(ctx, plan, p) {
+			return context.Canceled
+		}
+		return os.Remove(dst)
 	}
 	counts, err := vsApplySelection(ctx, nil, source, p, s, links, copyFiles)
 	if err == nil && counts.files > 0 && !a.vsWatchWriteReady(ctx, plan, p) {

@@ -17,7 +17,7 @@ type cutoverPlan struct {
 	Checked  map[string]bool         `json:"checked,omitempty"`
 	Target   string                  `json:"target,omitempty"`
 	Revision uint64                  `json:"revision,omitempty"`
-	// Name is the moved server's computer name after a live move (rule 273):
+	// Name is the moved server's computer name after a live move (rule 276):
 	// "" or "source" keeps the old server's name, "target" keeps the name the
 	// running target had, "new" takes NewName. NewName holds the name for
 	// "target" and "new".

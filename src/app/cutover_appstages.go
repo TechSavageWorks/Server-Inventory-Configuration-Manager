@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Application stages of the downtime estimate (rule 277, migration review
+// Application stages of the downtime estimate (rule 280, migration review
 // items 640 and 641). The fourth phase, Reboot into production, is split
 // into Restart, Applications start and Check applications. The two new
 // stages appear only when the job stops services at cutover or the

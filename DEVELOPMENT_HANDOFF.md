@@ -1,26 +1,42 @@
 ## Application time in the downtime estimate | 3.5.90
 
-Migration review items 640 and 641 (AGENTS rule 277). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.
+Migration review items 640 and 641 (AGENTS rule 280). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.
 
 ## Service startup type in the cutover picker | 3.5.90
 
-Migration review items 537 and 535 (AGENTS rule 276). The cutover service picker shows each service's startup type (Automatic, Automatic (delayed), Manual, Disabled) and its description, and the search matches both. Older agents show the list as before. Not yet checked against a real source's service list.
+Migration review items 537 and 535 (AGENTS rule 279). The cutover service picker shows each service's startup type (Automatic, Automatic (delayed), Manual, Disabled) and its description, and the search matches both. Older agents show the list as before. Not yet checked against a real source's service list.
 
 ## Data still waiting to copy | 3.5.90
 
-Migration review item 395 (AGENTS rule 275). With quick NTFS checks on, the source agent reports each changed file's size, and the job's Ongoing replication card shows about how much is still to copy. Without sizes (older agent, slow volume) it shows only the path count. The Windows unit tests compile here but run only in Windows CI; a busy real volume is not yet checked.
+Migration review item 395 (AGENTS rule 278). With quick NTFS checks on, the source agent reports each changed file's size, and the job's Ongoing replication card shows about how much is still to copy. Without sizes (older agent, slow volume) it shows only the path count. The Windows unit tests compile here but run only in Windows CI; a busy real volume is not yet checked.
 
 ## Dynamic or fixed disk files | 3.5.90
 
-Migration review item 312 (AGENTS rule 274). The agent job editor's **Disk files on the receiver** chooses dynamic (default) or fixed VHDX for new disk files; the receiver checks the space before making a fixed one. Older receivers ignore the choice. Unit and workspace tests pass locally; a fixed disk on a real receiver (time to allocate a large file, Hyper-V attaching it) is not yet checked on real hardware.
+Migration review item 312 (AGENTS rule 277). The agent job editor's **Disk files on the receiver** chooses dynamic (default) or fixed VHDX for new disk files; the receiver checks the space before making a fixed one. Older receivers ignore the choice. Unit and workspace tests pass locally; a fixed disk on a real receiver (time to allocate a large file, Hyper-V attaching it) is not yet checked on real hardware.
 
 ## Computer name after a live move | 3.5.90
 
-Migration review items 343 and 344 (AGENTS rule 273). The cutover settings of a live move can keep the new server's name or give a new one; after the cutover the Computer name check offers **Rename to … and restart**, which renames only a moved server (Windows calls, no PowerShell) with an optional domain account used once. Unit and workspace tests pass locally. Not run on real servers: a domain rename with and without an account, and an existing computer account of the same name, need the paired rehearsal.
+Migration review items 343 and 344 (AGENTS rule 276). The cutover settings of a live move can keep the new server's name or give a new one; after the cutover the Computer name check offers **Rename to … and restart**, which renames only a moved server (Windows calls, no PowerShell) with an optional domain account used once. Unit and workspace tests pass locally. Not run on real servers: a domain rename with and without an account, and an existing computer account of the same name, need the paired rehearsal.
 
 ## Save an unfinished New migration | 3.5.90
 
-Migration review items 190 and 191 (AGENTS rule 272). New migration keeps the wizard as it was left on the console and offers **Save for later** for a named copy; What lists them under **Saved migrations to finish** with Continue and Delete. Continue stops at the first step whose choices no longer hold. Drafts keep no passwords, codes, confirmations or service answers. Tests: `go test -run TestWizardDraft ./src/app`, workspace check "Save for later keeps the choices" (passed locally on Chromium with the existing New migration, cut-off and step-bar checks). Not run on a real console yet.
+Migration review items 190 and 191 (AGENTS rule 275). New migration keeps the wizard as it was left on the console and offers **Save for later** for a named copy; What lists them under **Saved migrations to finish** with Continue and Delete. Continue stops at the first step whose choices no longer hold. Drafts keep no passwords, codes, confirmations or service answers. Tests: `go test -run TestWizardDraft ./src/app`, workspace check "Save for later keeps the choices" (passed locally on Chromium with the existing New migration, cut-off and step-bar checks). Not run on a real console yet.
+## Keep the copy current | ships in 3.5.89
+
+AGENTS rule 274. One select (`#vsKeep`) sets live quick copies and the full-check interval together; the old controls stay hidden underneath. Checked by `node scripts/test_replication_details.cjs` and the workspace check "keeps the copy interval visible".
+
+## Live file replication: deletes and renames within seconds | ships in 3.5.88
+
+AGENTS rule 273. Quick copies remove a deleted or renamed-away file on the target by name, and drive rows say Live, current or Live, N s behind. Windows test `TestVSWatchQuickDeletesAndRenames`. Not field-validated.
+
+## Quick copies without the sweep | ships in 3.5.88
+
+AGENTS rule 272. Full check every can be a day or Only when needed: drives whose quick copies hit something they cannot take (deletions, renames, large or open files, a lost journal position) get an ordinary journal pass by themselves within minutes (`vsCatchUpDue`). Linux test `TestVSCatchUpDue`. Not field-validated.
+
+## Real-time copies, part 2: readiness check | ships in 3.5.88
+
+AGENTS rule 271. **Real-time copy** in the job editor's drive section checks, read-only, which real-time methods each drive can use (quick journal copies, Storage Replica, SQL/Exchange offers) with Pass, Review or Fail and expected/found evidence. Facts are read natively on the target and through the agent's `rtfacts` call on the source. Linux tests `TestRealtime*`. Not run on real servers yet; Storage Replica detection relies on Server Manager's component cache.
+
 ## Real-time copies, part 1: automatic quick journal copies | ships in 3.5.87
 
 AGENTS rule 270. Drives copied as files follow the source's NTFS journal and copy each saved file within seconds by default (`vsWatchOn`, `vsPlan.WatchOff` for an explicit Off). The drive row shows Live, the transfer card shows the time every change was copied up to. Checked by `node scripts/test_replication_details.cjs` and `TestVSWatchOptInAndPriority`. Next parts: real-time readiness check, Storage Replica for data drives, SQL/Exchange offers, manual dynamic-disk mirror. Not field-validated beyond the 3.5.71 opt-in.

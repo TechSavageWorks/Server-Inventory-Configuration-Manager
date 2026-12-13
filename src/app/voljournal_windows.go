@@ -142,7 +142,7 @@ func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, e
 const vsSizeBudget = 3 * time.Second
 
 // vsSizeChanges reads each changed file's current size from the live
-// volume (rule 275); a file gone since has none. It answers nil and false,
+// volume (rule 278); a file gone since has none. It answers nil and false,
 // and the bytes stay unknown, when the budget runs out first.
 func vsSizeChanges(root string, changes []vsChange, until time.Time) (map[string]int64, bool) {
 	sizes := map[string]int64{}

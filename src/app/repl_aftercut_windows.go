@@ -30,7 +30,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		Agent string `json:"agent"`
 		Job   string `json:"job"`
 		// Action "rename" renames the moved server to the cutover plan's
-		// name and restarts it (rule 273); "" only reads.
+		// name and restarts it (rule 276); "" only reads.
 		Action   string `json:"action"`
 		User     string `json:"user"`
 		Password string `json:"password"`
@@ -74,7 +74,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks := acEvaluate(facts, spec.StopServices)
 	if acAppsReady(facts, spec.StopServices) {
 		// The first time the applications answer after a cutover measures
-		// the downtime estimate's application stages (rule 277).
+		// the downtime estimate's application stages (rule 280).
 		mhStoreForDir(a.update.appDataRoot).RecordAppReady(input.Agent, input.Job, time.Now(), time.Since(began).Seconds(), len(spec.StopServices))
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": checks, "checkedAt": time.Now().UTC()})
@@ -683,7 +683,7 @@ func lmWakeTargets(ips []string) []string {
 }
 
 // acRename asks the moved server's agent to take the name chosen in the
-// cutover settings and restart (rule 273). The agent refuses unless it runs
+// cutover settings and restart (rule 276). The agent refuses unless it runs
 // in a moved server (moved-server.json), so the old server is never renamed.
 // The account, when typed, is used once and never saved.
 func (a *application) acRename(response http.ResponseWriter, request *http.Request, console *replConsole, record replAgentRecord, name, user, password string) {

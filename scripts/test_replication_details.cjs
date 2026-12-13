@@ -29,7 +29,7 @@ const input=state.input;
 const render=()=>state.vsRenderWatch(state.plan,state.target);
 const save=()=>state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,state.rpEditing));
 render();
-assert(input.disabled,'An explicit fallback schedule is required');
+assert(!input.disabled&&input.checked,'Quick copies no longer need a full-check schedule (rule 272)');
 state.plan.every=15;
 render();
 assert(!input.disabled&&input.checked,'Quick copies are on automatically (rule 270)');
@@ -83,7 +83,7 @@ const snap=()=>state.rpTransferSnapshot(files,drives);
 assert.equal(snap().at,first.lastOk,'Journal polls do not advance the recovery point');
 assert.equal(snap().waiting,'4 paths pending');
 second.watchStatus.bytesKnown=true;second.watchStatus.pendingBytes=4096;
-assert.equal(snap().waiting,'4 paths pending, about 4096 B still to copy','Known sizes give the bytes still to copy (rule 275)');
+assert.equal(snap().waiting,'4 paths pending, about 4096 B still to copy','Known sizes give the bytes still to copy (rule 278)');
 assert.match(JSON.stringify(snap().rows),/4 paths pending, about 4096 B to copy/);
 second.watchStatus.bytesKnown=false;delete second.watchStatus.pendingBytes;
 assert.equal(snap().waiting,'4 paths pending','Without sizes the bytes are not guessed');
@@ -147,3 +147,33 @@ console.log('PASS: automatic quick copies, job details, observed pending paths, 
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }
 console.log('method options checks passed');
+
+// Rule 273: the drive row says how far behind a live copy is.
+{
+  const ctx={rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,vmArr:a=>a||[]};vm.createContext(ctx);
+  vm.runInContext(section('  function vsLiveState(','  function vsStateText('),ctx);
+  const ago=s=>new Date(Date.now()-s*1000).toISOString();
+  const plan={agent:'a',job:'j'},pair=w=>({fileSystem:'NTFS',watchStatus:w});
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),plan).text,'Live, current');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(80)}),plan).text,'Live, 80 s behind'.replace('80 s','1 min'));
+  assert.equal(ctx.vsLiveState(pair({mode:'pending',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'Live, 12 s behind');
+  assert.equal(ctx.vsLiveState(pair({mode:'deferred',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'In sync');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(500)}),plan).text,'In sync','A stale check is not live');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),{agent:'a',job:'j',watchOff:true}),null);
+  console.log('PASS: live drive rows say how far behind they are');
+}
+
+// Rule 274: one Keep the copy current control reflects both settings.
+{
+  const ctx={rpEditing:null,rpEditorTargetId:()=>'t',vsWatchChoice:()=>undefined};vm.createContext(ctx);
+  vm.runInContext(section('  function vsKeepValue(','  function vsRenderKeep('),ctx);
+  assert.equal(ctx.vsKeepValue({every:1440}),'live:1440','Live by default');
+  assert.equal(ctx.vsKeepValue({every:0}),'live:0');
+  assert.equal(ctx.vsKeepValue({every:60,watchOff:true}),'sched:60');
+  assert.equal(ctx.vsKeepValue({every:0,watchOff:true}),'sched:0','Manual');
+  ctx.rpEditing={};ctx.vsWatchChoice=()=>false;
+  assert.equal(ctx.vsKeepValue({every:15}),'sched:15','An unsaved choice wins');
+  const opts=[...section('<select id="vsKeep"','</select>').matchAll(/value="([^"]+)"/g)].map(m=>m[1]);
+  for(const v of ['live:1440','live:0','sched:15','sched:0']){assert(opts.includes(v),v);}
+  console.log('PASS: one Keep the copy current control');
+}

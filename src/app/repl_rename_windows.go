@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Renaming a moved server (rule 273). Windows' own calls only, never a
+// Renaming a moved server (rule 276). Windows' own calls only, never a
 // PowerShell process: NetRenameMachineInDomain renames the computer and its
 // domain account in one step; a workgroup computer only changes its name.
 // shutdown.exe then restarts it in a minute, the way every other restart in

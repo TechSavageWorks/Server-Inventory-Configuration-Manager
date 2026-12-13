@@ -451,7 +451,7 @@ type vmReceiverOpen struct {
 	// rule 221). Older receivers ignore it, so the sender checks Forward in
 	// the answer.
 	Forward *vmReceiverForward `json:"forward,omitempty"`
-	// Fixed creates a new target as a fixed-size VHDX (rule 274). Older
+	// Fixed creates a new target as a fixed-size VHDX (rule 277). Older
 	// receivers ignore it and create a dynamic one.
 	Fixed bool `json:"fixed,omitempty"`
 }

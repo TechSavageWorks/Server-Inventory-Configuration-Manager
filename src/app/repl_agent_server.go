@@ -732,7 +732,7 @@ func (c *replAgentClient) VSSSetCap(ctx context.Context, volume string, maxBytes
 }
 
 // Rename asks a moved server's agent to take another computer name and
-// restart (rule 273). An agent older than this console answers "not found".
+// restart (rule 276). An agent older than this console answers "not found".
 func (c *replAgentClient) Rename(ctx context.Context, req replRenameRequest) error {
 	var answer struct {
 		OK bool `json:"ok"`

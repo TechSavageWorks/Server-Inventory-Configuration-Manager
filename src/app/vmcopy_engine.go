@@ -228,7 +228,7 @@ type vmCopySink interface {
 type vmLocalSink struct {
 	target string
 	// fixed makes a new target a fixed VHDX (every block allocated up front)
-	// instead of a dynamic one (rule 274). An existing target keeps its type.
+	// instead of a dynamic one (rule 277). An existing target keeps its type.
 	fixed bool
 	disk  *vhdxFile
 	state *vmCopyState

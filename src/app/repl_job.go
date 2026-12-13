@@ -166,7 +166,7 @@ type replJobSpec struct {
 	AllowLive bool `json:"allowLive"`
 	// FixedDisks makes the receiver create new disk files as fixed-size VHDX
 	// (every block allocated at once) instead of dynamic ones that grow as
-	// data is written (rule 274). Disks already on the receiver keep their
+	// data is written (rule 277). Disks already on the receiver keep their
 	// type. Off by default: a fixed disk takes its whole size on the target.
 	FixedDisks bool `json:"fixedDisks,omitempty"`
 	// RPOMinutes raises an alert when the recovery point is older.

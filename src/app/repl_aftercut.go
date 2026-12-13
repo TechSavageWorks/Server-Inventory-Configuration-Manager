@@ -30,7 +30,7 @@ type acCheck struct {
 	Evidence string `json:"evidence"`
 	// Covers names the post-cutover checklist line a passing row confirms.
 	Covers string `json:"covers,omitempty"`
-	// Fix names the one-button fix the row offers: "rename" (rule 273).
+	// Fix names the one-button fix the row offers: "rename" (rule 276).
 	Fix string `json:"fix,omitempty"`
 }
 
