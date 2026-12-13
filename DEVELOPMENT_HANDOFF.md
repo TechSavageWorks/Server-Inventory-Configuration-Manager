@@ -1,3 +1,7 @@
+## Live capture driver, stage 1 | lab only, not in any release
+
+`simmcap.sys` source, ring host test, agent-side parser and a lab build workflow (AGENTS.md rule 270, docs/LIVE_CAPTURE_DRIVER.md). Signing is on hold at James's request, so the driver is test-signed for disposable lab VMs only and nothing shipped installs or needs it. Next: run `.github/workflows/driver.yml`, load the lab package on a Server2025 lab VM with Driver Verifier, check the flush-and-hold marker and the write-order proof, then stage 2 (stream into Replicate servers through PR 911's queue).
+
 ## Last rehearsal gaps | ships in 3.5.86
 
 Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).

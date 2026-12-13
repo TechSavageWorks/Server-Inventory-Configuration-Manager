@@ -1,0 +1,94 @@
+<#
+.SYNOPSIS
+  Builds simmcap.sys (the live capture volume filter) and test-signs it for
+  disposable lab VMs (AGENTS.md rule 270). Never used by a release.
+
+.DESCRIPTION
+  Finds a Visual Studio or Build Tools installation with the Windows Driver
+  Kit. When the WDK toolset is missing it adds the C++ tools, the Windows SDK
+  and the Windows Driver Kit component (Microsoft.Windows.DriverKit) to that
+  installation, or installs Build Tools 2022 when there is none. It then
+  builds the Release x64 driver, signs the .sys and .cat with a throwaway
+  self-signed "SIMM Lab Test Driver" certificate and writes the package and
+  the certificate to -Output. The private key never leaves the machine's
+  CurrentUser store and is removed at the end.
+
+  Loading the result needs test-signing mode (bcdedit /set testsigning on),
+  which belongs only on disposable lab VMs. Nothing shipped needs it.
+#>
+param(
+    [string]$Output = (Join-Path $PSScriptRoot '..\build\simmcap-lab')
+)
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path (Join-Path $PSScriptRoot '..')
+$project = Join-Path $root 'src\driver\simmcap\simmcap.vcxproj'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+
+function Find-Install {
+    if (-not (Test-Path $vswhere)) { return $null }
+    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $path) { $path = & $vswhere -latest -products * -property installationPath }
+    return $path
+}
+
+function Test-Wdk([string]$install) {
+    if (-not $install) { return $false }
+    $toolset = Get-ChildItem -Path (Join-Path $install 'MSBuild\Microsoft\VC') -Recurse -Directory -Filter 'WindowsKernelModeDriver10.0' -ErrorAction SilentlyContinue
+    $kmdf = Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\wdf\kmdf\1.15')
+    return [bool]$toolset -and $kmdf
+}
+
+$components = @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                'Microsoft.VisualStudio.Component.Windows11SDK.26100',
+                'Microsoft.Windows.DriverKit')
+$install = Find-Install
+if (-not (Test-Wdk $install)) {
+    $adds = $components | ForEach-Object { '--add', $_ }
+    $setup = Join-Path $env:TEMP 'vs_buildtools.exe'
+    Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vs_buildtools.exe' -OutFile $setup
+    $sig = Get-AuthenticodeSignature $setup
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw "The Build Tools installer is not signed by Microsoft ($($sig.Status))."
+    }
+    if ($install) {
+        Write-Host "Adding the driver kit to $install"
+        $setupArgs = @('modify', '--installPath', $install) + $adds + @('--quiet', '--norestart', '--wait')
+    } else {
+        Write-Host 'Installing Build Tools 2022 with the driver kit'
+        $setupArgs = @('--quiet', '--norestart', '--wait') + $adds
+    }
+    $p = Start-Process -FilePath $setup -ArgumentList $setupArgs -Wait -PassThru
+    if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio setup exited with $($p.ExitCode)." }
+    $install = Find-Install
+    if (-not (Test-Wdk $install)) { throw 'The Windows Driver Kit toolset is still missing after setup.' }
+}
+
+$msbuild = Join-Path $install 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+& $msbuild $project /nologo /m /p:Configuration=Release /p:Platform=x64 /p:OutDir="$Output\\" /p:IntDir="$Output\obj\\"
+if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with $LASTEXITCODE." }
+
+$package = Get-ChildItem -Path $Output -Recurse -Filter 'simmcap.sys' | Select-Object -First 1
+if (-not $package) { throw 'simmcap.sys was not produced.' }
+$dir = $package.DirectoryName
+$signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe |
+    Where-Object { $_.DirectoryName -match '\\x64$' } | Sort-Object FullName -Descending | Select-Object -First 1
+
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=SIMM Lab Test Driver' `
+    -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(30) -KeyExportPolicy NonExportable
+try {
+    foreach ($file in @('simmcap.sys', 'simmcap.cat')) {
+        $path = Join-Path $dir $file
+        if (-not (Test-Path $path)) { throw "$file was not produced." }
+        & $signtool.FullName sign /fd sha256 /sha1 $cert.Thumbprint /s My $path
+        if ($LASTEXITCODE -ne 0) { throw "signtool failed on $file." }
+    }
+    Export-Certificate -Cert $cert -FilePath (Join-Path $dir 'SIMM-Lab-Test-Driver.cer') | Out-Null
+} finally {
+    Remove-Item -Path ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -DeleteKey -ErrorAction SilentlyContinue
+}
+Set-Content -Path (Join-Path $dir 'LAB-ONLY.txt') -Value @(
+    'simmcap.sys test build: for disposable lab VMs only.',
+    'It loads only with test signing on (bcdedit /set testsigning on) after trusting SIMM-Lab-Test-Driver.cer.',
+    'Never install it on a customer or production server.')
+Get-FileHash -Algorithm SHA256 (Join-Path $dir 'simmcap.sys') | Format-List
+Write-Host "Lab package: $dir"

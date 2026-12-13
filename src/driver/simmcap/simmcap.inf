@@ -1,0 +1,70 @@
+;
+; simmcap.inf - live capture volume filter, LAB USE ONLY until it is
+; Microsoft-signed (AGENTS.md rule 270, docs/LIVE_CAPTURE_DRIVER.md).
+; Installs simmcap.sys as an upper filter of the Volume class. Uninstall
+; removes the filter from the class list before the file, because a class
+; filter whose driver is missing stops volumes from starting.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Volume
+ClassGuid   = {71A27CDD-812A-11D0-BEC7-08002BE2F30B}
+Provider    = %Provider%
+DriverVer   = 12/13/2026,0.1.0.0
+CatalogFile = simmcap.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[DefaultInstall.NTamd64]
+CopyFiles = SimmCap.Files
+AddReg    = SimmCap.ClassFilter
+
+[DefaultInstall.NTamd64.Services]
+AddService = simmcap,,SimmCap.Service
+
+[DefaultUninstall.NTamd64]
+DelReg   = SimmCap.ClassFilter.Remove
+DelFiles = SimmCap.Files
+
+[DefaultUninstall.NTamd64.Services]
+DelService = simmcap,0x200
+
+[SimmCap.Files]
+simmcap.sys
+
+[SimmCap.ClassFilter]
+; FLG_ADDREG_TYPE_MULTI_SZ | FLG_ADDREG_APPEND: on top of volsnap and fvevol
+HKLM, System\CurrentControlSet\Control\Class\{71A27CDD-812A-11D0-BEC7-08002BE2F30B}, UpperFilters, 0x00010008, simmcap
+
+[SimmCap.ClassFilter.Remove]
+; FLG_DELREG_MULTI_SZ_DELSTRING
+HKLM, System\CurrentControlSet\Control\Class\{71A27CDD-812A-11D0-BEC7-08002BE2F30B}, UpperFilters, 0x00018002, simmcap
+
+[SimmCap.Service]
+DisplayName    = %ServiceName%
+Description    = %ServiceDescription%
+ServiceType    = 1
+StartType      = 0
+ErrorControl   = 1
+ServiceBinary  = %12%\simmcap.sys
+LoadOrderGroup = "PnP Filter"
+AddReg         = SimmCap.Parameters
+
+[SimmCap.Parameters]
+; FLG_ADDREG_TYPE_DWORD | FLG_ADDREG_NOCLOBBER: keep values an administrator set
+HKR, Parameters, RingMegabytes, 0x00010003, 64
+HKR, Parameters, Disabled,      0x00010003, 0
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+simmcap.sys = 1
+
+[Strings]
+Provider           = "TechSavageWorks"
+ServiceName        = "Server Inventory and Migration Manager live capture"
+ServiceDescription = "Records volume writes for live replication. Turned on only by the replication agent."
+DiskName           = "Live capture driver"
