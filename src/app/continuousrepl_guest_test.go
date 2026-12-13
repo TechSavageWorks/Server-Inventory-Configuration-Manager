@@ -37,6 +37,24 @@ func TestContinuousReplicationGuestLab(t *testing.T) {
 	if *labRole == "" && *labSender == "" && *labDestination == "" && *labPin == "" {
 		t.Skip("two disposable Windows guests required")
 	}
+	src, dst, code := labGuestSettings(t)
+	var evidence string
+	var err error
+	if *labRole == "source" {
+		peer := labPeer{testPeer{labPort, *labPin, code, false}, dst.String()}
+		evidence, err = labSource(ctx, t.TempDir(), t.Name(), peer)
+	} else {
+		ln, identity := labListen(t, dst, code)
+		evidence, err = labTarget(ctx, t.TempDir(), ln, src, identity)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(*labRole, evidence)
+}
+
+func labGuestSettings(t *testing.T) (netip.Addr, netip.Addr, string) {
+	t.Helper()
 	src, dst, err := labAddresses(*labSender, *labDestination)
 	if err != nil {
 		t.Fatal(err)
@@ -54,25 +72,21 @@ func TestContinuousReplicationGuestLab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var evidence string
-	if *labRole == "source" {
-		peer := labPeer{testPeer{labPort, *labPin, code, false}, dst.String()}
-		evidence, err = labSource(ctx, t.TempDir(), t.Name(), peer)
-	} else {
-		identity, e := vmNewReceiverIdentity("synthetic-test")
-		if e != nil {
-			t.Fatal(e)
-		}
-		identity.Code = code
-		ln, e := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.AddrPortFrom(dst, labPort)))
-		if e != nil {
-			t.Fatal(e)
-		}
-		fmt.Println("Lab target fingerprint", identity.Thumbprint)
-		evidence, err = labTarget(ctx, t.TempDir(), ln, src, identity)
-	}
+	return src, dst, code
+}
+
+func labListen(t *testing.T, dst netip.Addr, code string) (net.Listener, *vmReceiverIdentity) {
+	t.Helper()
+	identity, err := vmNewReceiverIdentity("synthetic-test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Log(*labRole, evidence)
+	identity.Code = code
+	ln, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.AddrPortFrom(dst, labPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	fmt.Println("Lab target fingerprint", identity.Thumbprint)
+	return ln, identity
 }

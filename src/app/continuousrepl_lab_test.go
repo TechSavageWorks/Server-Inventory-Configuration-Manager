@@ -167,14 +167,21 @@ type labReceiver struct {
 	finished bool
 }
 
-func (r *labReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+func labAuthorized(w http.ResponseWriter, req *http.Request, source netip.Addr, auth *vmReceiver) bool {
 	addr, err := netip.ParseAddrPort(req.RemoteAddr)
-	if err != nil || addr.Addr() != r.source || req.Method != http.MethodPost || req.URL.Path != streamTestPath || req.URL.RawQuery != "" {
+	if err != nil || addr.Addr() != source || req.Method != http.MethodPost || req.URL.Path != streamTestPath || req.URL.RawQuery != "" || req.URL.ForceQuery {
 		http.NotFound(w, req)
-		return
+		return false
 	}
-	if !r.auth.authorized(req) {
+	if !auth.authorized(req) {
 		w.WriteHeader(http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
+func (r *labReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if !labAuthorized(w, req, r.source, r.auth) {
 		return
 	}
 	r.mu.Lock()
@@ -291,6 +298,7 @@ func TestContinuousReplicationPairedLabScope(t *testing.T) {
 		{"127.0.0.1:1234", "POST", "/v1/pair", code, 404},
 		{"127.0.0.1:1234", "POST", "/v1/open", code, 404},
 		{"127.0.0.1:1234", "POST", streamTestPath + "?dir=outside", code, 404},
+		{"127.0.0.1:1234", "POST", streamTestPath + "?", code, 404},
 		{"127.0.0.1:1234", "POST", streamTestPath, "", 401},
 		{"127.0.0.1:1234", "POST", streamTestPath, "wrong", 401},
 	} {
