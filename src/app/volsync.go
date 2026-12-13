@@ -72,6 +72,12 @@ type vsPair struct {
 	// folder on this computer's own system drive (rule 215): Dest is that
 	// folder, and the restart at the cutover swaps it into place.
 	System bool `json:"system,omitempty"`
+	// StageID identifies the directory on the destination volume, even if
+	// the job temporarily switches to a virtual disk.
+	StageID string `json:"stageId,omitempty"`
+	// StagePending keeps the historical pass visible without calling a
+	// reattached folder current until a new comparison succeeds.
+	StagePending bool `json:"stagePending,omitempty"`
 	// Base is how much this computer's system drive held when staging
 	// began: a staging folder's volume is the whole system drive, so the
 	// copied amount is what the drive holds now less Base.
@@ -172,6 +178,7 @@ type vsPlan struct {
 	SystemMethod string    `json:"systemMethod,omitempty"`
 	SystemWhy    string    `json:"systemWhy,omitempty"`
 	SystemSet    bool      `json:"systemSet,omitempty"`
+	SystemShort  bool      `json:"systemShort,omitempty"` // existing stage kept while more space is needed
 	ReadAt       time.Time `json:"readAt,omitempty"`
 	Updated      time.Time `json:"updated,omitempty"`
 	// DNS is set for the cutover when the job changes DNS records.
@@ -1125,6 +1132,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 		return
 	}
 	q.Dest = dest
+	q.StageID, q.StagePending = "", false
 	q.Journal = vsCursor{}
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
@@ -1298,6 +1306,10 @@ func vsStagePath(systemDrive, letter string) string {
 // vsSystemFacts is what choosing the system drive's method needs.
 type vsSystemFacts struct {
 	Used      int64 // the old system drive's data in use
+	Shadow    int64 // VSS storage physically allocated on that source volume
+	Listed    int64 // last file listing, already net of excluded paths
+	Staged    int64 // verified or measured files still on this target
+	Total     int64 // capacity of the target's system volume
 	Free      int64 // free space on this computer's system drive
 	WinRE     bool  // a recovery image this computer can start for the swap
 	BitLocker bool  // this computer's system drive is encrypted
@@ -1319,6 +1331,9 @@ func vsSystemNeed(used int64) int64 {
 	if grow < vsGiB {
 		grow = vsGiB
 	}
+	if used > (1<<63-1)-grow-vsSwapReserve {
+		return 1<<63 - 1
+	}
 	return used + grow + vsSwapReserve
 }
 
@@ -1327,14 +1342,42 @@ func vsSystemNeed(used int64) int64 {
 // both are on the drive.
 const vsSwapReserve = 4 * vsGiB
 
+// The file listing can be older than the volume reading. Allow for growth
+// since that pass, and never deduct shadow storage from a file listing.
+// Reusable files reduce the data left to write, never the safety margins.
+func (f vsSystemFacts) space() (need int64, detail string) {
+	data := f.Used
+	if f.Shadow > 0 && f.Shadow < data {
+		data -= f.Shadow
+		detail = vsGB(f.Shadow) + " of source shadow storage excluded. "
+	}
+	if f.Listed > data {
+		data = f.Listed
+	}
+	staged := f.Staged
+	if staged > data {
+		staged = data
+	}
+	if staged < 0 {
+		staged = 0
+	}
+	if staged > 0 {
+		detail += vsGB(staged) + " already staged. "
+	}
+	return vsSystemNeed(data) - staged, detail
+}
+
 // vsChooseSystemMethod picks how the system drive comes over: as files
 // whenever this computer can swap them in, because the target then needs
 // only the data in use and the moved server runs from a real volume; as a
 // virtual disk otherwise, with the reason.
 func vsChooseSystemMethod(f vsSystemFacts) (string, string) {
-	need := vsSystemNeed(f.Used)
+	if f.Free < 0 || f.Used < 0 || f.Listed < 0 {
+		return "vhdx", "Read the Windows drives again to check their sizes."
+	}
+	need, detail := f.space()
 	free := f.Free
-	if f.Explicit {
+	if f.Explicit && f.Reclaim > 0 && f.Reclaim <= (1<<63-1)-free {
 		free += f.Reclaim
 	}
 	switch {
@@ -1346,15 +1389,15 @@ func vsChooseSystemMethod(f vsSystemFacts) (string, string) {
 		return "vhdx", "This computer's system drive uses BitLocker, so the files cannot be swapped in at the restart."
 	case !f.WinRE:
 		return "vhdx", "This computer has no Windows Recovery image to start for the swap."
-	case free < need && f.Free+f.Reclaim >= need:
-		return "vhdx", fmt.Sprintf("This computer's system drive has %s free and the virtual disk copy holds %s; copying the files needs %s. Choose its files to replace the virtual disk copy.", vsGB(f.Free), vsGB(f.Reclaim), vsGB(need))
+	case free < need && !f.Explicit && f.Reclaim >= need-free:
+		return "vhdx", detail + fmt.Sprintf("The Windows drive has %s free and needs %s including reserve. Choose its files to replace the %s virtual disk copy.", vsGB(f.Free), vsGB(need), vsGB(f.Reclaim))
 	case free < need:
-		return "vhdx", fmt.Sprintf("This computer's system drive has %s free; copying the files needs %s.", vsGB(free), vsGB(need))
+		return "vhdx", detail + fmt.Sprintf("The Windows drive needs %s including reserve and has %s available. Free up another %s.", vsGB(need), vsGB(free), vsGB(need-free))
 	}
 	if f.Explicit && f.Free < need {
-		return "files", fmt.Sprintf("Copied as files into this computer's system drive (%s free once the %s virtual disk copy is removed, needs %s) and swapped in at the restart.", vsGB(free), vsGB(f.Reclaim), vsGB(need))
+		return "files", detail + fmt.Sprintf("The Windows drive needs %s including reserve and will have %s free after removing the %s virtual disk copy.", vsGB(need), vsGB(free), vsGB(f.Reclaim))
 	}
-	return "files", fmt.Sprintf("Copied as files into this computer's system drive (%s free, needs %s) and swapped in at the restart.", vsGB(free), vsGB(need))
+	return "files", detail + fmt.Sprintf("The remaining files and reserve need %s of the %s free on the Windows drive.", vsGB(need), vsGB(free))
 }
 
 // vsSystemPair is the system drive's pair while it goes as files, or nil.
@@ -1389,15 +1432,6 @@ func vsLessBase(p vsPair, used int64) int64 {
 	return used
 }
 
-// vsStagedFree is the free space for choosing the system drive's method:
-// once staging began, what the stage already holds still counts as free.
-func vsStagedFree(p *vsPair, free, used int64) int64 {
-	if p == nil || p.Base <= 0 || p.Dest == "" || used <= p.Base {
-		return free
-	}
-	return free + (used - p.Base)
-}
-
 // vsSystemDecision applies a method choice to a plan. want is "" (keep the
 // person's choice, else choose), "auto", "files" or "vhdx". It returns the
 // chosen method and a message only when the person's explicit choice cannot
@@ -1418,7 +1452,7 @@ func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, strin
 		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = "vhdx", "You chose a virtual disk.", true
 	case "":
 		kept := auto == "files"
-		if !kept && plan.SystemMethod == "files" {
+		if !kept && plan.SystemSet && plan.SystemMethod == "files" {
 			// A choice of files may count the copy it replaces.
 			if m, w := vsChooseSystemMethod(explicit); m == "files" {
 				kept, why = true, w
@@ -1430,6 +1464,14 @@ func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, strin
 			}
 			break
 		}
+		// Refreshing a job must never turn a space warning into a change
+		// of method that detaches its existing copy. The live space guard
+		// still pauses writes, and a new selection must still fit.
+		if p := vsSystemPair(plan); !kept && plan.SystemMethod == "files" && p != nil && p.Dest != "" &&
+			f.Block == "" && !f.FromVHD && !f.BitLocker && f.WinRE {
+			plan.SystemShort, plan.SystemWhy = true, "Keeping the existing file copy. "+why
+			return "files", ""
+		}
 		if plan.SystemSet && plan.SystemMethod == "files" {
 			why = "Your choice of files no longer fits: " + why
 		}
@@ -1437,6 +1479,7 @@ func vsSystemDecision(plan *vsPlan, f vsSystemFacts, want string) (string, strin
 	default: // "auto"
 		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = auto, why, false
 	}
+	plan.SystemShort = false
 	return plan.SystemMethod, ""
 }
 
@@ -1691,6 +1734,26 @@ func vsOfferPlanPassword(plan *vsPlan, held *string, store *vcRemember, host, ag
 	return true
 }
 
+// A capacity check can run while other drives copy. Reject a stale result
+// when this Windows drive or its owner changed, ignoring unrelated updates.
+type vsSystemRevision struct {
+	Source, Agent, Job, Method, Letter, Dest, StageID string
+	Chosen                                            bool
+	LastPass                                          time.Time
+}
+
+func vsSystemStamp(plan *vsPlan) vsSystemRevision {
+	var s vsSystemRevision
+	if plan != nil {
+		s.Source, s.Agent, s.Job = plan.Source, plan.Agent, plan.Job
+		s.Method, s.Chosen = plan.SystemMethod, plan.SystemSet
+		if p := vsSystemPair(plan); p != nil {
+			s.Letter, s.Dest, s.StageID, s.LastPass = p.Letter, p.Dest, p.StageID, p.LastPass
+		}
+	}
+	return s
+}
+
 // vsApplySystemChoiceToPlan copies only the system-drive decision and the
 // system pair onto current, leaving D:/E: data-drive pairs untouched.
 func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
@@ -1700,6 +1763,7 @@ func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
 	current.SystemMethod = updated.SystemMethod
 	current.SystemWhy = updated.SystemWhy
 	current.SystemSet = updated.SystemSet
+	current.SystemShort = updated.SystemShort
 	if p, q := vsSystemPair(current), vsSystemPair(updated); p != nil && q != nil {
 		*p = *q
 	}
@@ -1747,6 +1811,7 @@ func vsMergeReadPlan(old *vsPlan, host, user, agent, job string, fresh []vsPair,
 			plan.Agent, plan.Job = old.Agent, old.Job
 		}
 		plan.SystemMethod, plan.SystemWhy, plan.SystemSet = old.SystemMethod, old.SystemWhy, old.SystemSet
+		plan.SystemShort = old.SystemShort
 		if plan.Job == old.Job && plan.Agent == old.Agent {
 			plan.Network = old.Network
 			plan.Paused, plan.JobUnavailable = old.Paused, old.JobUnavailable
@@ -1773,8 +1838,11 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 		if !ok {
 			continue
 		}
-		if lp.System && next.Pairs[i].System && (active == nil || !active(lp.Letter)) {
-			continue
+		if lp.System && next.Pairs[i].System {
+			if active == nil || !active(lp.Letter) {
+				continue
+			}
+			next.SystemMethod, next.SystemWhy, next.SystemSet, next.SystemShort = live.SystemMethod, live.SystemWhy, live.SystemSet, live.SystemShort
 		}
 		u, t, ss := next.Pairs[i].UsedBytes, next.Pairs[i].TotalBytes, next.Pairs[i].ShadowStorageBytes
 		suggestDest := next.Pairs[i].Dest
@@ -1814,7 +1882,9 @@ func vsApplyAgentVolumes(plan *vsPlan, disks []replDiskInfo) bool {
 		for _, v := range d.Volumes {
 			for _, m := range v.Mounts {
 				m = strings.TrimSpace(m)
-				if len(m) >= 2 && m[1] == ':' && ((m[0] >= 'A' && m[0] <= 'Z') || (m[0] >= 'a' && m[0] <= 'z')) {
+				// A volume mounted below C:\ is not C:. Never deduct its
+				// shadow allocation from the drive containing the mount.
+				if (len(m) == 2 || len(m) == 3 && (m[2] == '\\' || m[2] == '/')) && m[1] == ':' && ((m[0] >= 'A' && m[0] <= 'Z') || (m[0] >= 'a' && m[0] <= 'z')) {
 					byLetter[strings.ToUpper(m[:1])] = v
 					break
 				}

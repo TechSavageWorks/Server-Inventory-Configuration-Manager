@@ -76,11 +76,96 @@ func TestStagedSystemDriveCountsOnlyItsOwnData(t *testing.T) {
 	if got := vsLessBase(vsPair{Base: 30 * vsGiB}, 45*vsGiB); got != 45*vsGiB {
 		t.Fatalf("a data drive keeps its count: %d", got)
 	}
-	if got := vsStagedFree(&p, 100*vsGiB, 45*vsGiB); got != 115*vsGiB {
-		t.Fatalf("what the stage holds counts as free: %d", got)
+	f := vsSystemFacts{Used: 100 * vsGiB, Staged: 15 * vsGiB}
+	if need, _ := f.space(); need != vsSystemNeed(f.Used)-15*vsGiB {
+		t.Fatalf("only staged data reduces remaining need: %d", need)
 	}
-	if got := vsStagedFree(nil, 100*vsGiB, 45*vsGiB); got != 100*vsGiB {
-		t.Fatalf("no pair: %d", got)
+	f.Staged = 0
+	if need, _ := f.space(); need != vsSystemNeed(f.Used) {
+		t.Fatalf("no stage: %d", need)
+	}
+}
+
+func TestSystemCopySpaceExcludesShadowStorageAndCountsStageOnce(t *testing.T) {
+	gb := func(n float64) int64 { return int64(n * float64(vsGiB)) }
+	f := vsSystemFacts{Used: gb(711.5), Shadow: gb(196.06), Listed: gb(477), Staged: gb(477), Free: gb(61.1), WinRE: true}
+	need, why := f.space()
+	if need != vsSystemNeed(f.Used-f.Shadow)-f.Staged || need < gb(47.5) || need > gb(47.7) || !strings.Contains(why, "196.1 GB") || !strings.Contains(why, "477.0 GB") {
+		t.Fatalf("space = %s, %q", vsGB(need), why)
+	}
+	plan := &vsPlan{SystemMethod: "vhdx"}
+	if m, err := vsSystemDecision(plan, f, "files"); m != "files" || err != "" || !plan.SystemSet || !strings.Contains(plan.SystemWhy, "47.6 GB") {
+		t.Fatalf("could not reselect: %q %q %#v", m, err, plan)
+	}
+	for _, change := range []func(*vsSystemFacts){
+		func(v *vsSystemFacts) { v.Staged = 0 },
+		func(v *vsSystemFacts) { v.Shadow = 0 },
+		func(v *vsSystemFacts) { v.Free = need - 1 },
+		func(v *vsSystemFacts) { v.WinRE = false },
+		func(v *vsSystemFacts) { v.BitLocker = true },
+		func(v *vsSystemFacts) { v.FromVHD = true },
+		func(v *vsSystemFacts) { v.Shadow = v.Used + 1 },
+		func(v *vsSystemFacts) { v.Shadow = -1 },
+		func(v *vsSystemFacts) { v.Listed = gb(550) },
+	} {
+		bad := f
+		change(&bad)
+		if m, err := vsSystemDecision(plan, bad, "files"); m != "" || err == "" {
+			t.Fatalf("permitted insufficient or unsafe destination: %+v", bad)
+		}
+	}
+	f.Free = need
+	if m, _ := vsChooseSystemMethod(f); m != "files" {
+		t.Fatal("exact fit refused")
+	}
+	f.Staged = gb(700)
+	if n, _ := f.space(); n != vsSystemNeed(f.Used-f.Shadow)-(f.Used-f.Shadow) {
+		t.Fatal("stage consumed reserve")
+	}
+	f.Listed = gb(530)
+	if n, _ := f.space(); n != vsSystemNeed(f.Listed)-f.Listed {
+		t.Fatal("shadow storage deducted twice")
+	}
+}
+
+func TestSystemRefreshDoesNotDetachAnExistingStage(t *testing.T) {
+	p := vsPair{Letter: "C", System: true, Dest: `C:\Moved server\C\`, Base: 23 * vsGiB, SyncedBytes: 400 * vsGiB}
+	plan := &vsPlan{SystemMethod: "files", SystemSet: true, Pairs: []vsPair{p}}
+	f := vsSystemFacts{Used: 500 * vsGiB, Staged: 400 * vsGiB, Free: 1, WinRE: true}
+	if method, _ := vsSystemDecision(plan, f, ""); method != "files" || !plan.SystemShort || !plan.SystemSet || !reflect.DeepEqual(p, plan.Pairs[0]) {
+		t.Fatalf("lost mapping: %+v", plan)
+	}
+	f.Shadow = 80 * vsGiB
+	f.Free = 30 * vsGiB
+	if method, _ := vsSystemDecision(plan, f, ""); method != "files" || plan.SystemShort || !plan.SystemSet {
+		t.Fatalf("warning not cleared: %+v", plan)
+	}
+}
+
+func TestSystemSpaceUsesOnlyMatchingVolumeAndKeepsActiveStage(t *testing.T) {
+	drive := vsPair{Letter: "C", System: true, UsedBytes: 600 * vsGiB, Dest: vsStagePath("C:", "C"), StageID: "dir", State: "running"}
+	live := &vsPlan{SystemMethod: "files", SystemSet: true, Source: "LAB", Job: "j", Agent: "a", Pairs: []vsPair{drive, {Letter: "D"}}}
+	next := vsMergeReadPlan(live, "LAB", "", "a", "j", []vsPair{drive}, time.Now())
+	vsApplyAgentVolumes(next, []replDiskInfo{{Volumes: []replVolumeInfo{
+		{Mounts: []string{`C:\`}, Used: 600 * vsGiB, ShadowStorageBytes: 100 * vsGiB},
+		{Mounts: []string{`C:\mount\`, `D:\`}, Used: 1 * vsGiB, ShadowStorageBytes: vsGiB / 2},
+	}}})
+	if next.Pairs[0].ShadowStorageBytes != 100*vsGiB || next.Pairs[0].UsedBytes != 600*vsGiB {
+		t.Fatalf("attributed another volume to C: %+v", next.Pairs)
+	}
+	next.SystemMethod, next.SystemSet, next.Pairs[0].Dest = "vhdx", false, ""
+	final := vsFinalizeReadPlan(live, next, func(string) bool { return true })
+	if !vsFilesSystem(final) || !final.SystemSet || final.Pairs[0].StageID != "dir" {
+		t.Fatalf("lost active stage %+v", final)
+	}
+	stamp := vsSystemStamp(live)
+	live.Pairs[1].DestUsed = 123
+	if vsSystemStamp(live) != stamp {
+		t.Fatal("another drive interfered")
+	}
+	live.Pairs[0].LastPass = time.Now()
+	if vsSystemStamp(live) == stamp {
+		t.Fatal("missed an intervening pass")
 	}
 }
 

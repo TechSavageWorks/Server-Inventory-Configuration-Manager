@@ -16,6 +16,14 @@ On December 13 UTC, source CI queued for 21 seconds and finished in 16m19s. Publ
 
 For [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847), preserve the live job’s actual destination, wait for an idle target, require the current paired service and use the same planner from Tools and Discovery. The Scale snapshot stays on the cluster. Operations log to `Drive-Expansion`. Before production use, rehearse the signed tools, a real snapshot and volume expansion, WinRE registration and a recovery boot on an isolated guest. HyperCore and recovery registration were simulated in CI.
 
+## Resume Windows staging | 3.5.93 pending | [#963](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/963)
+
+The live Windows file method measures the existing stage when reading drives or changing methods. It excludes the source volume's allocated shadow storage, allows for growth since the previous listing and keeps the swap reserve. New plans record the directory identity. An older plan with a missing destination can reuse its saved copy history and the files still present in the standard staging folder. Its next pass compares the tree and transfers changes. No cleanup, snapshot removal or change to the copy exclusions is involved.
+
+Pause the existing job, wait for copies to stop and open the new version as administrator on the target. When the local receiver service owns an idle plan, `resumeVMReceiver` updates its program and logs the result. Update a separate console too. In the existing job, select the system disk and its files at restart. Confirm the original staging path and save. Leave the old folder in place. A drive read can keep a mapped copy and warn if it genuinely needs more space. A new selection still enforces capacity and Windows Recovery checks.
+
+Windows Go tests cover space arithmetic, detached stages, hard links, junctions, directory replacement, large directories, stale selections and journal eligibility. Run `go test ./src/app -run 'Test(WindowsStage|SystemCopySpace|SystemRefresh|SystemSpace)'`. Run `scripts/test_workspace.cjs` with `SIMM_CHECK` set to `reuse a detached Windows stage` to check the editor, pending selection and existing job save. Synthetic data only. A real two-server cutover and restart remain field checks.
+
 ## Application time in the downtime estimate | ships in 3.5.90
 
 Migration review items 640 and 641 (AGENTS rule 280). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.

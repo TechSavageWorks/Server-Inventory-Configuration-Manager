@@ -641,32 +641,45 @@ func (a *application) vsRefreshSourceShadowStorage(parent context.Context) {
 	if plan == nil || plan.Agent == "" {
 		return
 	}
-	a.mu.Lock()
-	console := a.replConsoleLocked()
-	a.mu.Unlock()
-	if console == nil {
-		return
-	}
-	client, err := console.Client(plan.Agent)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-	disks, err := client.Disks(ctx)
-	if err != nil || len(disks) == 0 {
+	disks := a.vsSourceDisks(parent, plan.Agent)
+	if len(disks) == 0 {
 		return
 	}
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	live := a.vsLoadLocked()
-	if live == nil || !strings.EqualFold(live.Agent, plan.Agent) {
+	if live == nil || !strings.EqualFold(live.Agent, plan.Agent) || live.Job != plan.Job || !ffSameServer(live.Source, plan.Source) {
 		return
 	}
 	if vsApplyAgentVolumes(live, disks) {
 		live.Updated = time.Now().UTC()
 		a.vsSaveLocked()
 	}
+}
+
+// SMB describes total usage. Get the matching agent's shadow allocation
+// before choosing the Windows copy method, including on the first read.
+func (a *application) vsSourceDisks(parent context.Context, agent string) []replDiskInfo {
+	if agent == "" {
+		return nil
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return nil
+	}
+	client, err := console.Client(agent)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	disks, err := client.Disks(ctx)
+	if err != nil {
+		return nil
+	}
+	return disks
 }
 
 // vsActiveLocked says whether a drive copies now.
@@ -1115,6 +1128,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
 			q.LastOK = passEnded
+			q.StagePending = false
 			q.WatchStatus = vsWatchAfterPass(q.WatchStatus, passEnded, final)
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark
@@ -1436,35 +1450,55 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Lock()
 		old := a.vsLoadLocked()
 		sameServer := old != nil && ffSameServer(old.Source, host)
+		if sameServer && input.Job != "" && old.Job != "" && input.Job != old.Job {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "The Windows drive is already mapped to a different job on that server.", Do: "Reopen the original job before reading its drives."})
+			return
+		}
 		if a.volsync.running && !sameServer {
 			a.volsync.mu.Unlock()
 			fail(http.StatusConflict, &userMsg{Say: "A copy is running now.", Do: "Stop it or wait for it to finish."})
 			return
 		}
 		plan := vsMergeReadPlan(old, host, input.User, input.Agent, input.Job, pairs, time.Now().UTC())
+		stamp := vsSystemStamp(old)
+		system := vsSystemPair(plan)
+		activeSystem := system != nil && a.vsActiveLocked(system.Letter)
 		a.volsync.mu.Unlock()
-		a.vsApplySystemMethod(plan, "")
+		vsApplyAgentVolumes(plan, a.vsSourceDisks(request.Context(), plan.Agent))
+		if !activeSystem {
+			if m := a.vsApplySystemMethod(request.Context(), plan, ""); m != nil {
+				fail(http.StatusBadRequest, m)
+				return
+			}
+		}
 		plan.Pairs = vsSuggest(plan.Pairs, a.vsListDests())
 		a.volsync.mu.Lock()
 		live := a.vsLoadLocked()
+		if request.Context().Err() != nil || vsSystemStamp(live) != stamp || a.volsync.verifying || a.volsync.expanding || (!sameServer && a.volsync.running) {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "The drive plan changed during the space check.", Do: "Read the drives again."})
+			return
+		}
 		plan = vsFinalizeReadPlan(live, plan, a.vsActiveLocked)
 		a.volsync.plan = plan
+		if err := a.vsSavePlanLocked(); err != nil {
+			a.volsync.plan = live
+			a.volsync.mu.Unlock()
+			fail(http.StatusInternalServerError, &userMsg{Say: "Could not save the refreshed drive plan.", Details: err.Error()})
+			return
+		}
 		if !sameServer || input.Password != "" {
 			a.volsync.password = input.Password
 			a.vsKeepPasswordLocked(input.Password)
 		}
-		a.vsSaveLocked()
+		reply := *plan
+		reply.Pairs = append([]vsPair(nil), plan.Pairs...)
 		a.volsync.mu.Unlock()
-		if plan != nil && plan.Agent != "" {
-			a.vsRefreshSourceShadowStorage(request.Context())
-			if refreshed := a.vsPlanCopy(); refreshed != nil {
-				plan = refreshed
-			}
+		if reply.Agent != "" || reply.Source != "" {
+			a.vssRefreshSourceAsync(reply.Agent, reply.Source)
 		}
-		if plan != nil && (plan.Agent != "" || plan.Source != "") {
-			a.vssRefreshSourceAsync(plan.Agent, plan.Source)
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": plan})
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": reply})
 	case "set":
 		dests := a.vsListDests()
 		a.volsync.mu.Lock()
@@ -1563,6 +1597,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		// or "" to let the application choose again (rule 215).
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
+		stamp := vsSystemStamp(plan)
 		var copy *vsPlan
 		if plan != nil {
 			if p := vsSystemPair(plan); p != nil && a.vsActiveLocked(p.Letter) {
@@ -1587,16 +1622,35 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		if want == "" {
 			want = "auto"
 		}
-		if m := a.vsApplySystemMethod(copy, want); m != nil {
+		if input.Job != "" && copy.Job != "" && input.Job != copy.Job || input.Agent != "" && copy.Agent != "" && input.Agent != copy.Agent {
+			fail(http.StatusConflict, &userMsg{Say: "This Windows copy belongs to another job.", Do: "Read the drives for this job first."})
+			return
+		}
+		if want != "vhdx" {
+			vsApplyAgentVolumes(copy, a.vsSourceDisks(request.Context(), copy.Agent))
+		}
+		if m := a.vsApplySystemMethod(request.Context(), copy, want); m != nil {
 			fail(http.StatusBadRequest, m)
 			return
 		}
 		a.volsync.mu.Lock()
-		if current := a.vsLoadLocked(); current != nil && strings.EqualFold(current.Source, copy.Source) {
-			vsApplySystemChoiceToPlan(current, copy)
-			a.vsSaveLocked()
-			copy = current
+		current := a.vsLoadLocked()
+		if request.Context().Err() != nil || vsSystemStamp(current) != stamp || a.volsync.verifying || a.volsync.expanding || a.vsActiveLocked(vsSystemPair(copy).Letter) {
+			a.volsync.mu.Unlock()
+			fail(http.StatusConflict, &userMsg{Say: "The drive plan changed during the space check.", Do: "Wait for the copy to finish and choose again."})
+			return
 		}
+		previous := *current
+		previous.Pairs = append([]vsPair(nil), current.Pairs...)
+		vsApplySystemChoiceToPlan(current, copy)
+		if err := a.vsSavePlanLocked(); err != nil {
+			*current = previous
+			a.volsync.mu.Unlock()
+			fail(http.StatusInternalServerError, &userMsg{Say: "Could not save the Windows drive settings.", Details: err.Error()})
+			return
+		}
+		*copy = *current
+		copy.Pairs = append([]vsPair(nil), current.Pairs...)
 		a.volsync.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "plan": copy})
 	case "every":
