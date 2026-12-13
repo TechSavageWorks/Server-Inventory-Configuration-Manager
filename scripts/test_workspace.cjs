@@ -7121,9 +7121,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#spClose').click();assert.equal(await f.page.locator('#spDialog').evaluate(d=>d.open),false);
  }finally{await f.close();}});
  // Synthetic responses only. A browser test must never reach a real drive or cluster.
- async function driveFixture(f){
+ async function driveFixture(f,scenario={}){
   const GiB=2**30,calls=[],cluster='hc3.example.com',targets=[{id:'_local',name:'DESKTOP (this computer)'},{id:'tgt-1',name:'SCALE-VM01'}];
-  let facts,plan,request,activity,inline='';
+  let facts,plan,request,activity,inline='',available=0;
+  const MiB=2**20;
+  const virtual=()=>({vm:scenario.vm||'SCALE-VM01',vmId:'vm-id',id:'specific-disk-id',match:'virtual disk serial number',
+   capacity:facts.diskBytes+(scenario.delta||0)});
+  const readout=()=>({ok:true,facts,available,recoveryBytes:facts.recovery?GiB:0});
   const options=()=>({ok:true,targets,servers:[cluster],inline,activity});
   await f.page.route('**/api/drive-expansion',async r=>{
    const data=r.request().postDataJSON();calls.push(data);
@@ -7137,16 +7141,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    if(data.action==='read'){
     const letter=data.letter||'C',system=letter==='C';
     facts={computer:data.target==='_local'?'DESKTOP':'SCALE-VM01',letter,letters:['C','X','Z'],disk:system?0:1,diskBytes:120*GiB,style:'GPT',layout:'valid',bytes:96*GiB,
-     part:2,system,sizeMax:(system?96:119)*GiB,parts:[{number:2,letter,kind:'data',bytes:96*GiB,offset:GiB}],block:letter==='Z'?'Drive is encrypted.':''};
+     part:2,system,volumeBytes:96*GiB,freeBytes:35*GiB,sizeMax:(system?96:119)*GiB,parts:[{number:2,letter,kind:'data',bytes:96*GiB,offset:GiB}],block:letter==='Z'?'Drive is encrypted.':''};
     if(system){facts.recovery=3;facts.parts.push({number:3,kind:'recovery',bytes:GiB,offset:97*GiB});}
-    return send({ok:true,facts,available:system?0:119*GiB});
+    available=system?0:119*GiB;
+    if(scenario.aligned&&system){
+     facts={...facts,diskBytes:616074*MiB,bytes:564073*MiB,style:'MBR',sizeMax:615572*MiB,recovery:0,
+      volumeBytes:564073*MiB-4096,freeBytes:88*GiB,parts:[{number:1,offset:MiB,bytes:500*MiB,kind:'other'},
+       {number:2,offset:501*MiB,bytes:564073*MiB,kind:'data',letter}]};
+     available=facts.sizeMax;
+    }
+    return send(readout());
    }
-   if(data.action==='match'){return send({ok:true,facts,scale:{vm:'SCALE-VM01',id:'specific-disk-id',match:'virtual disk serial number',capacity:facts.diskBytes}});}
+   if(data.action==='match'){
+    if(scenario.matchError){return send({error:scenario.matchError},400);}
+    const state=scenario.state||'exact',difference=scenario.delta||0;
+    return send({...readout(),comparison:{state,difference,block:scenario.block},scale:virtual()});
+   }
    if(data.action==='review'){
-    if(facts.system&&!data.server){return send({error:'Connect to Scale or enlarge your disk'},400);}
+    if(facts.recovery&&!data.server){return send({error:'Connect to Scale or enlarge your disk'},400);}
+    if(scenario.reviewStop){return send({...readout(),ok:false,error:'Check capacities',comparison:{state:'scaleLarger',difference:GiB,block:'The guest has not confirmed this capacity.'},scale:{...virtual(),capacity:facts.diskBytes+GiB}},409);}
     request=data;
-    plan={facts,server:data.server,bytes:data.bytes||119*GiB,diskBytes:data.server?502*GiB:facts.diskBytes,recoveryBytes:facts.system?GiB:0};
-    if(data.server){plan.scale={vm:'SCALE-VM01',vmId:'vm-id',id:'specific-disk-id',capacity:facts.diskBytes,match:'virtual disk serial number'};}
+    plan={facts,server:data.server,bytes:data.bytes||available,diskBytes:data.server&&data.bytes>available?502*GiB:facts.diskBytes,recoveryBytes:facts.recovery?GiB:0};
+    if(data.server){plan.scale={...virtual(),...scenario.reviewChange};}
     return send({ok:true,id:'review-1',plan});
    }
    if(data.action==='apply'){
@@ -7162,6 +7178,113 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   });
   return calls;
  }
+ await check('Extend Windows drive visualizes an aligned MBR disk and rescans Windows and Scale without rounding the request up',async()=>{const f=await fixture(browser);try{
+  const p=f.page,scenario={aligned:true,state:'aligned',delta:-410624},calls=await driveFixture(f,scenario),dlg=p.locator('#growDialog');
+  await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();
+  await p.waitForSelector('#growLayout .grow-key[data-key="add"]');
+  const editor=p.locator('#growLayout'),field=p.locator('#growSize'),range=p.locator('#growRange');
+  assert.equal(await field.inputValue(),'601.145');assert.equal(await p.locator('#growFree').getAttribute('aria-pressed'),'true');
+  assert.match(await editor.innerText(),/601\.635 GiB/);
+  assert.match(await editor.innerText(),/88 GiB free inside C:/);
+  assert.match(await editor.innerText(),/50\.293 GiB/);
+  assert.match(await editor.innerText(),/\+50\.292 GiB/);
+  await p.locator('#growServer').selectOption('hc3.example.com');await p.locator('#growMatch').click();
+  await p.waitForSelector('#growScaleNote .grow-link');
+  assert.match(await p.locator('#growScaleNote').innerText(),/Windows reports 401 KiB more/);
+  assert.match(await p.locator('#growHint').innerText(),/Fits on this disk.*No recovery partition move/);
+  assert(await p.locator('#growReview').isEnabled());
+  assert.equal(await p.locator('#growStatus').innerText(),'');
+  await dlg.screenshot({path:out+'/extend-mbr.png',animations:'disabled'});
+  await p.locator('#growScaleNote summary').click();
+  assert.match(await p.locator('#growScaleNote').innerText(),/646,000,410,624 bytes/);
+  assert.match(await p.locator('#growScaleNote').innerText(),/646,000,000,000 bytes/);
+  assert.match(await p.locator('#growScaleNote').innerText(),/410,624 bytes more in Windows/);
+  await p.locator('#growScaleNote summary').click();
+  await editor.locator('.grow-key[data-key="add"]').click();
+  assert.match(await editor.locator('.grow-fact').innerText(),/138\.292 GiB would be free inside C:/);
+  await editor.locator('.grow-key .grow-space').first().click();
+  assert.match(await editor.locator('.grow-fact').innerText(),/Windows can add 50\.292 GiB.*1 MiB/);
+  await editor.locator('.grow-key[data-key="p2"]').press('Enter');
+  assert.match(await editor.locator('.grow-fact').innerText(),/Partition 2.*Selected NTFS drive/);
+  assert.equal(await editor.locator('.grow-segment.selected').count(),2);
+  await editor.locator('.grow-key[data-key="p2"]').press('Space');
+  assert(await editor.locator('.grow-fact').isHidden());
+  await p.locator('#growPresets [data-grow-add="10"]').click();
+  assert.equal(await field.inputValue(),'560.853');
+  assert.equal(await editor.locator('.grow-delta').innerText(),'+10 GiB');
+  const added=()=>editor.locator('.grow-segment.grow-extra').evaluate(x=>parseFloat(x.style.width));
+  const small=await added();assert(small>1&&small<2);
+  await range.press('End');assert.equal(await field.inputValue(),'601.145');
+  assert(await added()>8);
+  await range.press('ArrowLeft');assert.equal(await field.inputValue(),'601');
+  await field.fill('590.125');
+  await p.locator('#growRead').click();await p.waitForSelector('#growScaleNote .grow-link');
+  assert.deepEqual(calls.slice(-2).map(c=>c.action),['read','match']);
+  assert.equal(await field.inputValue(),'590.125');
+  await p.locator('#growPresets [data-grow-add="100"]').click();
+  assert.match(await p.locator('#growHint').innerText(),/Scale disk growth required/);
+  await p.locator('#growFree').click();
+  assert(!calls.some(c=>c.action==='review'||c.action==='apply'));
+  await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
+  const rev=calls.find(c=>c.action==='review');
+  assert.equal(rev.server,'hc3.example.com');assert.equal(rev.letter,'C');assert(rev.useFree&&!rev.bytes);
+  assert.match(await p.locator('#growChange').innerText(),/601\.145/);
+  assert.match(await p.locator('#growSteps').textContent(),/snapshot.*capacity stays the same/);
+  assert(!/recovery partition|Grow the virtual disk/.test(await p.locator('#growSteps').textContent()));
+  assert(await p.locator('#growBackup').isHidden());assert.equal(await p.locator('#growApply').innerText(),'Extend C: to 601.145 GiB');
+  await dlg.screenshot({path:out+'/extend-mbr-review.png',animations:'disabled'});
+  await p.locator('#growBack').click();await field.fill('601.145');await p.locator('#growReview').click();
+  await p.waitForSelector('#growApply:visible');assert(calls.filter(c=>c.action==='review').every(c=>c.useFree&&!c.bytes));
+  assert(!calls.some(c=>c.action==='apply'));
+ }finally{await f.close();}});
+ await check('Extend Windows drive preserves capacity and identity stops while editing and clears them only on a new read or explicit Windows only',async()=>{const f=await fixture(browser);try{
+  const p=f.page,scenario={aligned:true,state:'scaleLarger',delta:2**30,block:'Scale reports 1073741824 bytes more than Windows. Check the resize task.'},calls=await driveFixture(f,scenario);
+  await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();await p.waitForSelector('#growLayout:not(.hidden)');
+  await p.locator('#growServer').selectOption('hc3.example.com');await p.locator('#growMatch').click();
+  const note=p.locator('#growScaleNote'),review=p.locator('#growReview');
+  await p.waitForSelector('#growScaleNote .blocked');assert.match(await note.innerText(),/Check the resize task/);
+  await p.locator('#growSize').fill('591');assert(await review.isDisabled());
+  await p.locator('#growFree').click();assert(await review.isDisabled());assert.match(await note.innerText(),/Check the resize task/);
+  Object.assign(scenario,{state:'windowsLarger',delta:-(2**20),block:'Windows reports 1048576 bytes more than Scale. Check the cluster and VM.'});
+  await p.locator('#growRead').click();await note.getByText(/Check the cluster/).waitFor();assert(await review.isDisabled());
+  assert.deepEqual(calls.slice(-2).map(c=>c.action),['read','match']);
+  assert(!calls.some(c=>c.action==='review'||c.action==='apply'));
+  await p.locator('#growDialog').screenshot({path:out+'/extend-capacity-stop.png',animations:'disabled'});
+  Object.assign(scenario,{matchError:'No unique disk match.'});
+  await p.locator('#growMatch').click();await note.getByText(/No unique/).waitFor();assert(await review.isDisabled());
+  await p.locator('#growServer').selectOption('');assert(await review.isEnabled());assert(!/No unique/.test(await note.innerText()));
+  await p.locator('#growServer').selectOption('hc3.example.com');
+  Object.assign(scenario,{state:'aligned',delta:512,block:'',matchError:'',reviewStop:true});
+  await p.locator('#growRead').click();await note.getByText(/Scale reports 512 bytes more/).waitFor();
+  await review.click();await note.getByText(/guest has not confirmed/).waitFor();
+  await p.locator('#growSize').fill('580');assert(await review.isDisabled());
+  Object.assign(scenario,{reviewStop:false,reviewChange:{id:'different-disk'}});
+  await p.locator('#growRead').click();await note.getByText(/Scale reports 512 bytes more/).waitFor();
+  await review.click();await p.locator('#growStatus').getByText(/matched Scale VM, disk or capacity changed/).waitFor();
+  assert(await review.isDisabled());assert(await p.locator('#growApply').isHidden());
+  assert(!calls.some(c=>c.action==='apply'));
+ }finally{await f.close();}});
+ await check('Extend Windows drive fits compact windows, long Scale names, keyboard navigation and reduced motion',async()=>{const f=await fixture(browser);try{
+  const p=f.page,scenario={aligned:true,state:'aligned',delta:-410624},calls=await driveFixture(f,scenario);
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();
+  await p.waitForSelector('#growLayout:not(.hidden)');await p.locator('#growServer').selectOption('hc3.example.com');
+  await p.locator('#growMatch').click();await p.waitForSelector('#growScaleNote .grow-link');
+  const dlg=p.locator('#growDialog');
+  for(const [width,height] of [[820,690],[640,660],[480,660],[390,740],[320,580],[784,522]]){
+   await p.setViewportSize({width,height});
+   assert(await dlg.evaluate(d=>[d,...d.querySelectorAll('#growBody,#growLayout,#growEditor,.grow-footer')].every(x=>x.scrollWidth<=x.clientWidth+1)),'Drive preview fits at '+width);
+   const position=await p.locator('#growReview').boundingBox();assert(position&&position.y+position.height<=height);
+   assert.equal(await p.locator('#growLayout').evaluate(el=>getComputedStyle(el).animationName),'none');
+   if(width===390||width===820||width===640){await dlg.screenshot({path:out+'/extend-'+width+'.png'});}
+  }
+  scenario.vm='Scale-VM-'+('VeryLongHostName'.repeat(9));
+  await p.locator('#growRead').click();await p.waitForSelector('#growScaleNote .grow-link');
+  await p.setViewportSize({width:390,height:740});
+  await p.locator('#growScaleNote summary').press('Enter');
+  assert(await p.locator('#growBody').evaluate(x=>x.scrollWidth<=x.clientWidth+1));
+  assert(!/NaN|undefined/.test(await dlg.innerText()));assert(!calls.some(c=>c.action==='apply'));
+ }finally{await f.close();}});
  await check('Extend Windows drive from Tools reads a local volume, blocks encryption, verifies a direct extension and never asks Scale',async()=>{const f=await fixture(browser);try{
   const p=f.page,calls=await driveFixture(f);
   await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();
@@ -7204,14 +7327,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(calls.filter(c=>c.action==='connect').map(c=>c.thumbprint),['','','12:34:56:78']);
   await p.waitForFunction(()=>document.querySelector('#growScaleNote').textContent.includes('specific-disk-id'));
   assert(!calls.some(c=>c.action==='apply'),'reading Scale never changes the disk');
-  await p.locator('#growDialog').screenshot({path:out+'/extend-target.png'});
+  await p.locator('#growDialog').screenshot({path:out+'/extend-target.png',animations:'disabled'});
   await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
   assert.match(await p.locator('#growChange').textContent(),/specific-disk-id/);assert.match(await p.locator('#growSteps').textContent(),/snapshot.*decimal.*Windows Recovery/);
   assert.match(await p.locator('#growSteps').textContent(),/original recovery partition 3/);
   assert(!/undefined|NaN/.test(await p.locator('#growDialog').innerText()));
   const rev=calls.filter(c=>c.action==='review').pop();assert.equal(rev.bytes,500*2**30);assert.equal(rev.target,'tgt-1');
   assert(!calls.some(c=>c.action!=='connect'&&c.password));assert(await p.locator('#growApply').isDisabled());
-  await p.locator('#growDialog').screenshot({path:out+'/extend-review.png'});
+  await p.locator('#growDialog').screenshot({path:out+'/extend-review.png',animations:'disabled'});
   await p.setViewportSize({width:480,height:660});
   assert(await p.locator('#growBody').evaluate(x=>x.scrollWidth<=x.clientWidth+2),'drive review fits a narrow window');
   await p.locator('#growBackup').check();await p.locator('#growApply').click();
@@ -10341,12 +10464,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await viaTask(f,'#rpGrow');
   await f.page.waitForSelector('#growLayout:not(.hidden)');
   assert.equal(await f.page.locator('#growTarget').inputValue(),'tgt-1','saved P2V job reopens the same paired target');
+  assert(await f.page.locator('#growTarget').isDisabled());
+  assert.match(await f.page.locator('#growContext').innerText(),/Only the destination changes/);
   await f.page.locator('#growLetter').selectOption('X');
   await f.page.locator('#growSize').fill('500');
   await f.page.locator('#growServer').selectOption('hc3.example.com');
   await f.page.locator('#growMatch').click();
   await f.page.waitForFunction(()=>document.querySelector('#growScaleNote').textContent.includes('specific-disk-id'));
   assert.equal(growCalls.find(c=>c.action==='match').target,'tgt-1');
+  await f.page.locator('#growRead').click();await f.page.waitForSelector('#growScaleNote .grow-link');
+  assert.deepEqual(growCalls.slice(-2).map(c=>[c.action,c.target,c.letter]),[['read','tgt-1','X'],['match','tgt-1','X']]);
+  assert.equal(await f.page.locator('#growSize').inputValue(),'500');
   await f.page.locator('#growReview').click();
   await f.page.waitForSelector('#growApply:visible');
   const growPlan=growCalls.find(c=>c.action==='review');

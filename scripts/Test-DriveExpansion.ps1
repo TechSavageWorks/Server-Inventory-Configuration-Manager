@@ -100,6 +100,7 @@ function Invoke-GrowthExample([string]$Failure,[bool]$Move) {
     $script:registered = 5
     if ($Move) { $script:parts += [pscustomobject]@{DiskNumber=2;PartitionNumber=5;Offset=201GB;Size=1GB;Guid='old';GptType=$script:reType;DriveLetter='';AccessPaths=@('\\?\Volume{test}\')} }
     $facts=Read-GrowthFacts 'C'
+    Assert-Growth ($facts.volumeBytes -eq $script:primary.Size -and $facts.freeBytes -eq 40GB) 'The filesystem size or its free space was lost.'
     Assert-Growth (-not $facts.block -and $facts.layout -and $facts.disk -eq 2) ('Invalid fixture: ' + $facts.block)
     Assert-Growth (-not $Move -or ($facts.recovery -eq 5 -and $facts.imageBytes -eq 584MB)) ('Registration read failed: '+$facts.recoveryIssue)
     $plan=@{facts=$facts;diskBytes=$script:fake.Size;bytes=250GB;recoveryBytes=0}

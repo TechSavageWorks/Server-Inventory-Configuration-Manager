@@ -102,6 +102,7 @@ function Read-GrowthFacts([string]$Letter) {
         $facts.disk = [int]$disk.Number; $facts.diskBytes = [int64]$disk.Size
         $facts.style = [string]$disk.PartitionStyle; $facts.serial = ([string]$disk.SerialNumber).Trim()
         $facts.part = [int]$os.PartitionNumber; $facts.bytes = [int64]$os.Size
+        $facts.volumeBytes = [int64]$vol.Size; $facts.freeBytes = [int64]$vol.SizeRemaining
         if ($disk.IsOffline -or $disk.IsReadOnly -or $disk.IsClustered -or $disk.HealthStatus -ne 'Healthy' -or
             $disk.PartitionStyle -notin @('MBR','GPT') -or $disk.BusType -in @('Spaces','iSCSI','Fibre Channel') -or
             ($disk.BusType -eq 'File Backed Virtual' -and ($facts.system -or $disk.IsBoot -or $disk.IsSystem)) -or
