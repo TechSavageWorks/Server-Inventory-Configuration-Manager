@@ -13,6 +13,12 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Continuous replication checkpoint 16 for #909 (development only)
+
+[Bounded source groups](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f4a7c64c7a9cd81031ba8922921aa6c21379585) 0f4a7c64c7a9cd81031ba8922921aa6c21379585 follow [the two-guest qualification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/39658181dd61773d1f6877831e7a9c9eb8305232) 39658181dd61773d1f6877831e7a9c9eb8305232 on draft #911. Checkpoint 16 is an isolated performance experiment prompted by 15,533 combined data-disk flushes for 1,024 updates. No production caller, release marker, existing replication method or Pause behavior changed.
+
+Windows Go 1.20.14 passed seven new package tests four times under the race detector, including five exit points, pending delivery during Pause and a byte-for-byte comparison of both paths. Two grouped changes required four intake flushes versus ten individually. The tagged comparison and marker fixtures, tagged vet, layout, formatting and whitespace checks passed. [The paired experiment](docs/CONTINUOUS_REPLICATION_HANDOFF.md#checkpoint-16-bounded-cooperative-intake) compares single admissions with groups of eight, including the elapsed time of the slowest admission call. A producer that cannot wait for admission or freeze safely still requires a different capture provider.
+
 ## Windows guest qualification for #909 (development only)
 
 [Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation resumed at b31a47a827ef878ca06b07d67a36a761793df817. The new [NTFS restart test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cda93b8df150a75dac09dae02cccf626ec21dfbd) cda93b8df150a75dac09dae02cccf626ec21dfbd is limited to Windows test builds with simm_repl_lab. The ordinary application still excludes the engine. Keep existing jobs, replication methods, pairing, Pause and release files unchanged. Leave the PR in draft.
