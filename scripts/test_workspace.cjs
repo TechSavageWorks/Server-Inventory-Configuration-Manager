@@ -6074,7 +6074,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     const label=s.parentElement,r=document.createRange();r.selectNodeContents(label.firstChild);
     const b=s.getBoundingClientRect(),row=label.parentElement.getBoundingClientRect(),editor=document.querySelector('#rpEditor').getBoundingClientRect();
     return r.getClientRects().length===1&&b.width>=90&&b.right<=Math.min(row.right,editor.right,innerWidth)+1;
-   }),'Copy again every fits at '+width);
+   }),'Full check every fits at '+width);
   }
   await disk.uncheck();
   await f.page.locator('#rpDisksRefresh').click();

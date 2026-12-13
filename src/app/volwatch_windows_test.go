@@ -21,11 +21,22 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 	yes, no := true, false
 	plan.Watch = false
 	p := plan.Pairs[0]
-	if vsWatchCandidate(plan, p, now) {
-		t.Fatal("enabled without opt in")
+	if !vsWatchCandidate(plan, p, now) {
+		t.Fatal("not automatic for a bound job with a schedule")
 	}
-	if msg := vsSetWatch(plan, "bind", "a", "j", &yes); msg != "" || !vsWatchCandidate(plan, p, now) {
+	if msg := vsSetWatch(plan, "watch", "a", "j", &no); msg != "" || vsWatchCandidate(plan, p, now) || !plan.WatchOff {
+		t.Fatal("explicit off ignored", msg)
+	}
+	if fresh := vsMergeReadPlan(plan, plan.Source, "", plan.Agent, plan.Job, []vsPair{p}, now); vsWatchOn(fresh) || vsWatchOn(vsFinalizeReadPlan(plan, fresh, nil)) {
+		t.Fatal("explicit off lost on refresh")
+	}
+	if msg := vsSetWatch(plan, "bind", "a", "j", &yes); msg != "" || !vsWatchCandidate(plan, p, now) || plan.WatchOff {
 		t.Fatal(msg)
+	}
+	for _, off := range []*vsPlan{{Every: 15, Agent: "a"}, {Every: 15, Job: "j"}, nil} {
+		if vsWatchOn(off) {
+			t.Fatal("automatic without a bound job and schedule", off)
+		}
 	}
 	if vsWatchCandidate(plan, p, now.Add(15*time.Minute)) {
 		t.Fatal("watch displaced the normal pass")
@@ -47,12 +58,13 @@ func TestVSWatchOptInAndPriority(t *testing.T) {
 		t.Fatal("lost option on refresh")
 	}
 	plan.Pairs[0].WatchStatus = &vsWatchStatus{Pending: 9}
-	if msg := vsSetWatch(plan, "bind", "a", "k", nil); msg != "" || plan.Watch || plan.Pairs[0].WatchStatus != nil {
+	plan.WatchOff = true
+	if msg := vsSetWatch(plan, "bind", "a", "k", nil); msg != "" || plan.Watch || plan.WatchOff || plan.Pairs[0].WatchStatus != nil {
 		t.Fatal("watch followed another job")
 	}
 	plan.Every = 0
-	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg == "" || plan.Watch {
-		t.Fatal("watch without reconciliation")
+	if msg := vsSetWatch(plan, "watch", "a", "k", &yes); msg != "" || !vsWatchOn(plan) {
+		t.Fatal("quick copies need no full-check schedule (rule 272)", msg)
 	}
 }
 
@@ -118,7 +130,7 @@ func TestVSWatchDeferredMixedWindow(t *testing.T) {
 	plan := vsTestWatchPlan(now)
 	p := &plan.Pairs[0]
 	st := vsWatchStatus{CheckedAt: now}
-	reply := vsJournalReply{Cursor: p.Journal, Incremental: true, Changes: []vsChange{{"folder\\old", 512, false}, {"file", 1, false}, {"pagefile.sys", 1, false}}}
+	reply := vsJournalReply{Cursor: p.Journal, Incremental: true, Changes: []vsChange{{"folder\\old", 512, true}, {"file", 1, false}, {"pagefile.sys", 1, false}}} // a folder delete waits; a file delete is quick (rule 273)
 	reply.Cursor.Next = 200
 	s := vsWatchSelect(*p, reply, &st)
 	if len(s.files) != 1 || s.files[0].Path != "file" || st.Pending != 2 || len(s.folders) != 0 {
@@ -278,5 +290,56 @@ func TestVSWatchQuickCopyBounds(t *testing.T) {
 	s.folders = map[string]bool{"dept": true}
 	if _, err = vsApplySelection(context.Background(), nil, src, p, s, false, run); err == nil || calls != 1 {
 		t.Fatal("unbounded mirror")
+	}
+}
+
+// Rule 273: a deleted or renamed-away file is removed on the target by
+// name; a folder of that name, or a quick copy without remove, waits.
+func TestVSWatchQuickDeletesAndRenames(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, name := range []string{"gone.txt", "old.txt", "new.txt"} {
+		if err := os.WriteFile(filepath.Join(dst, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "new.txt"), []byte("renamed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dst, "folder.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var removed []string
+	s := vsSelection{quick: true, files: []vsChange{{"gone.txt", 0x80000200, false}, {"old.txt", 0x1000, false}, {"new.txt", 0x80002000, false}, {"never.txt", 0x80000200, false}},
+		remove: func(ctx context.Context, dst string) error {
+			removed = append(removed, filepath.Base(dst))
+			return os.Remove(dst)
+		}}
+	run := func(ctx context.Context, args []string) (vsRobocopySummary, error) {
+		if args[2] != "new.txt" {
+			t.Fatal(args)
+		}
+		var reply vsRobocopySummary
+		reply.Files[1], reply.Bytes[1] = 1, 7
+		return reply, nil
+	}
+	counts, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run)
+	if err != nil || counts.files != 4 || len(removed) != 2 {
+		t.Fatal(counts, err, removed)
+	}
+	for _, name := range []string{"gone.txt", "old.txt"} {
+		if _, err := os.Stat(filepath.Join(dst, name)); !os.IsNotExist(err) {
+			t.Fatal(name, "still on the target")
+		}
+	}
+	s.files = []vsChange{{"folder.txt", 0x80000200, false}}
+	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
+		t.Fatal("a folder removed by a file's name")
+	}
+	s.files, s.remove = []vsChange{{"gone.txt", 0x80000200, false}}, nil
+	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
+		t.Fatal("removed without the quick remover")
+	}
+	if !vsQuickNameChange(vsChange{"a", 0x200, false}) || vsQuickNameChange(vsChange{"a", 0x200, true}) || vsQuickNameChange(vsChange{"a", 0x10200, false}) || vsQuickNameChange(vsChange{"a", 0x2, false}) {
+		t.Fatal("name change rules")
 	}
 }

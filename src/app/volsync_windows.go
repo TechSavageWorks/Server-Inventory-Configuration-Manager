@@ -1252,6 +1252,14 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					due = append(due, p.Letter)
 					continue
 				}
+				if ok, why := vsCatchUpDue(plan, p, time.Now()); ok {
+					// Say why in the drive's row until the pass reports.
+					plan.Pairs[i].Note = "Copying again now, " + why + "."
+					a.vsSaveLocked()
+					upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: %s.", p.Letter+":", why))
+					due = append(due, p.Letter)
+					continue
+				}
 				if vsSnapRetryDue(p, answers, time.Now()) {
 					// The old reason (the agent did not answer) is no longer true.
 					plan.Pairs[i].Note = "The agent answers again, so the files in use left out earlier are copied from a shadow copy now."
@@ -1272,7 +1280,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				}
 			}
 		}
-		watch := plan != nil && plan.Watch && plan.Every > 0
+		watch := vsWatchOn(plan)
 		a.volsync.mu.Unlock()
 		for _, line := range upgrades {
 			a.vmwareLog("%s", line)
@@ -1364,6 +1372,16 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": input.Job})
+		return
+	}
+	if input.Action == "realtime" {
+		// Read-only (rule 271): nothing on either server changes.
+		report, msg := a.vsRealtimeReport(request.Context())
+		if msg != "" {
+			fail(http.StatusConflict, &userMsg{Say: msg})
+			return
+		}
+		writeJSON(response, http.StatusOK, report)
 		return
 	}
 	if strings.HasPrefix(input.Action, "review") {
@@ -1533,7 +1551,7 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			fail(http.StatusInternalServerError, &userMsg{Say: "Could not save the drive settings.", Details: err.Error()})
 			return
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": plan.Watch, "plan": plan})
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "watch": vsWatchOn(plan), "plan": plan})
 	case "system":
 		// How the old server's Windows drive comes over: "files", "vhdx",
 		// or "" to let the application choose again (rule 215).
@@ -1583,9 +1601,6 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Lock()
 		if plan := a.vsLoadLocked(); plan != nil {
 			plan.Every = input.Every
-			if plan.Every == 0 {
-				vsDisableWatch(plan)
-			}
 			a.vsSaveLocked()
 		}
 		a.volsync.mu.Unlock()

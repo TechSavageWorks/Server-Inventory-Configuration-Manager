@@ -1,3 +1,19 @@
+## Live file replication: deletes and renames within seconds | ships in 3.5.88
+
+AGENTS rule 273. Quick copies remove a deleted or renamed-away file on the target by name, and drive rows say Live, current or Live, N s behind. Windows test `TestVSWatchQuickDeletesAndRenames`. Not field-validated.
+
+## Quick copies without the sweep | ships in 3.5.88
+
+AGENTS rule 272. Full check every can be a day or Only when needed: drives whose quick copies hit something they cannot take (deletions, renames, large or open files, a lost journal position) get an ordinary journal pass by themselves within minutes (`vsCatchUpDue`). Linux test `TestVSCatchUpDue`. Not field-validated.
+
+## Real-time copies, part 2: readiness check | ships in 3.5.88
+
+AGENTS rule 271. **Real-time copy** in the job editor's drive section checks, read-only, which real-time methods each drive can use (quick journal copies, Storage Replica, SQL/Exchange offers) with Pass, Review or Fail and expected/found evidence. Facts are read natively on the target and through the agent's `rtfacts` call on the source. Linux tests `TestRealtime*`. Not run on real servers yet; Storage Replica detection relies on Server Manager's component cache.
+
+## Real-time copies, part 1: automatic quick journal copies | ships in 3.5.87
+
+AGENTS rule 270. Drives copied as files follow the source's NTFS journal and copy each saved file within seconds by default (`vsWatchOn`, `vsPlan.WatchOff` for an explicit Off). The drive row shows Live, the transfer card shows the time every change was copied up to. Checked by `node scripts/test_replication_details.cjs` and `TestVSWatchOptInAndPriority`. Next parts: real-time readiness check, Storage Replica for data drives, SQL/Exchange offers, manual dynamic-disk mirror. Not field-validated beyond the 3.5.71 opt-in.
+
 ## Last rehearsal gaps | ships in 3.5.86
 
 Closes gaps 2, 5, 7 and 9 of the [live-target cutover rehearsal](https://claude.ai/artifact/Da4wtjrGHr2r5jFiL7P2sm) (AGENTS rule 268): a rehearsal switch that fails the final drive copy on purpose, SQL Server sign-in and domain trust checks after the cutover, and live moves in Backups and identity. Unit tests cover the instance names, grading, the nltest reading and the live-move rows. Not field-validated. Version bump to 3.5.86 follows 3.5.85 (engine thread).

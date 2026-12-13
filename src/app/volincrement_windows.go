@@ -24,6 +24,19 @@ type vsSelection struct {
 	folders map[string]bool
 	files   []vsChange
 	quick   bool // bounded exact-name updates only, without VSS or folder mirrors
+	// remove deletes one file on the target whose source name is gone
+	// (rule 273). Only quick copies set it; without it a missing source
+	// file sends the batch back to the scheduled pass as before.
+	remove func(ctx context.Context, dst string) error
+}
+
+// Reasons a quick copy can settle by name alone (rule 273): a file deleted,
+// or either side of a file rename. Hard-link and reparse changes, and any
+// folder, still go to the pass that mirrors the folder.
+const vsQuickNameReasons = 0x200 | 0x1000 | 0x2000
+
+func vsQuickNameChange(c vsChange) bool {
+	return !c.Directory && c.Reason&vsQuickNameReasons != 0 && c.Reason&(0x10000|0x100000) == 0
 }
 
 func vsSelectChanges(changes []vsChange, system bool) (vsSelection, error) {
@@ -130,6 +143,24 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		}
 		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
 		info, err := os.Lstat(src)
+		if err != nil && os.IsNotExist(err) && s.quick && s.remove != nil && vsQuickNameChange(c) {
+			// The name is gone on the source: deleted, or renamed away.
+			// Remove only a plain file of that name on the target; a folder,
+			// link or anything else waits for the scheduled pass.
+			d, e := os.Lstat(dst)
+			if e == nil && !d.Mode().IsRegular() {
+				return counts, errVSJournal
+			}
+			if e == nil {
+				if err := s.remove(ctx, dst); err != nil {
+					return counts, err
+				}
+			} else if !os.IsNotExist(e) {
+				return counts, errVSJournal
+			}
+			counts.files++
+			continue
+		}
 		if err != nil || !info.Mode().IsRegular() {
 			return counts, errVSJournal
 		}

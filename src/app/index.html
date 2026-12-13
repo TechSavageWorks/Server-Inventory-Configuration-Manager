@@ -8594,9 +8594,16 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 <div class="rp-two"><label class="vm-field">Old server<input id="vsSource" type="text" autocomplete="off" spellcheck="false" placeholder="SERVER01"></label><div class="vm-field"><span>&nbsp;</span><div class="migrate-row"><button class="secondary-button" id="vsRead" type="button">Read its drives</button><button class="secondary-button" id="vsForget" type="button" aria-haspopup="dialog" disabled>Forget&hellip;</button></div></div></div>
                 <div id="vsSignIn"></div>
                 <div class="vm-table-wrap"><table class="vm-table" id="vsTable"><thead><tr><th>Drive</th><th>Used</th><th>Goes to</th><th>State</th><th>Last copy</th></tr></thead><tbody id="vsBody"></tbody></table></div>
-                <div class="migrate-row"><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Copy again every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
-                <label class="vm-check"><input type="checkbox" id="vsWatch" aria-describedby="vsWatchHint" disabled> Copy NTFS changes between scheduled copies</label>
+                <div class="migrate-row"><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Full check every<select id="vsEvery"><option value="0">Only when needed</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
+                <label class="vm-check"><input type="checkbox" id="vsWatch" aria-describedby="vsWatchHint" disabled> Copy changes within seconds (automatic)</label>
                 <p class="vm-note" id="vsWatchHint">Choose a copy interval first.</p>
+                <details class="vm-options" id="vsRealtime">
+                  <summary>Real-time copy <span class="vm-note" id="vsRtSummary">Not checked</span></summary>
+                  <p class="migrate-help">Checks, without changing either server, which real-time methods each drive can use: quick copies of saved files within seconds, Storage Replica for data drives (each write as it happens), and SQL Server or Exchange replication. The app only uses a method by itself when every check passes, and the scheduled copies always stay as the fallback.</p>
+                  <div class="migrate-row"><button class="secondary-button" id="vsRtCheck" type="button">Check now</button><span class="vm-note" id="vsRtStatus" role="status" aria-live="polite"></span></div>
+                  <div class="vm-table-wrap"><table class="vm-table" id="vsRtTable"><thead><tr><th>Drive</th><th>Now</th><th>Storage Replica</th><th>Checks</th></tr></thead><tbody id="vsRtBody"></tbody></table></div>
+                  <div id="vsRtApps"></div>
+                </details>
                 <details class="vm-options" id="vsNetwork">
                   <summary>Network adapters at cutover <span class="vm-note" id="vsNetMode">Automatic</span></summary>
                   <p class="migrate-help">Automatic matching uses the original MAC or a single available adapter. If the server has several networks, pair each static IPv4 adapter with the correct target. The moved server applies the settings on first boot.</p>
@@ -8615,6 +8622,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
               <details class="migrate-card" id="rpMethodCard"><summary id="rpMethodSummary">Settings this copy method uses</summary><div class="vm-table-wrap"><table class="vm-table"><thead><tr><th>Setting</th><th>Used</th><th>Why</th></tr></thead><tbody id="rpMethodRows"></tbody></table></div><p class="vm-note">An agent older than this console may not keep newer settings. Save names any setting it did not keep.</p></details>
               <div class="rp-subhead">Schedule and network</div>
               <div class="rp-two">
+                <p class="vm-note hidden" id="rpIntervalFiles">Every drive is copied as files, so Full check every and Copy changes within seconds, under the drives, set how current the copy is.</p>
                 <label class="vm-field">Replicate<select id="rpInterval"><option value="0">Continuously (a new round a minute after each ends)</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option><option value="240">Every 4 hours</option><option value="1440">Once a day</option></select></label>
                 <label class="vm-field">Alert when the recovery point is older than (minutes)<input id="rpRpo" type="text" inputmode="numeric" maxlength="5" value="15"></label>
               </div>
@@ -23246,6 +23254,19 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var curPl=rpEditorVsState()&&rpEditorVsState().plan;
     if(on&&(b.classList.contains('hidden')||vs.target!==tid)){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(curPl&&curPl.source)||a.name||'';}vsLoad(tid);}
     b.classList.toggle('hidden',!on);
+    rpScheduleFields(on);
+  }
+  // One place for how current the copy is kept: a job whose every drive is
+  // copied as files sends no disk blocks, so its disk-round schedule is
+  // hidden and the drive section's Keep the copy current applies.
+  function rpScheduleFields(files){
+    var blocks=0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){
+      var how=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');
+      if(!(files&&how&&(how.value==='files'||rpSysFiles(how.value)))){blocks++;}
+    });
+    var only=files&&!blocks,field=byId('rpInterval').closest('label'),note=byId('rpIntervalFiles');
+    field.classList.toggle('hidden',only);note.classList.toggle('hidden',!only);
   }
   // One to many and chains (rule 221): more receivers each round goes to,
   // and the receiver a target passes its copies on to. Codes are typed or
@@ -23697,7 +23718,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function rpTransferSnapshot(j,ds){
     var st=j.status||{},plan=ds&&ds.plan,pairs=ds&&ds.pairs||[],disk=!rpIsFilesOnly(j);
     var out={at:'',age:null,waiting:'',rows:[],pending:0,unknown:false},times=[];
-    var watch=!!(plan&&plan.every&&plan.watch),deferred=false,copying=false;
+    var watch=!!(plan&&plan.agent&&plan.job&&(plan.watch||!plan.watchOff)),deferred=false,copying=false;
     if(disk){
       times.push(st.recoveryPoint);
       if(st.rounds>0&&typeof st.lastRead==='number'&&typeof st.lastSent==='number'){
@@ -23711,7 +23732,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     }
     if(ds){
       if(!pairs.length){times.push('');out.rows.push(['File copies','Waiting for drive details']);return out;}
-      out.rows.push(['File copies',(plan&&plan.every?'Every '+plan.every+' minutes':'Manual')+(watch?' with quick NTFS checks':'')]);
+      out.rows.push(['File copies',watch?'Changes copied within seconds'+(plan&&plan.every?', full check every '+plan.every+' minutes':', full checks only when needed'):(plan&&plan.every?'Every '+plan.every+' minutes':'Manual')]);
       pairs.forEach(function(p){
         var ok=rpTime(p.lastOk)||(p.finalOk?rpTime(p.finalAt):'')||(p.state==='done'&&!p.failed&&!p.snapMissed&&!p.full&&!p.error?rpTime(p.lastPass):'');
         times.push(ok);
@@ -23742,6 +23763,18 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       out.age=Math.max(0,Math.round((Date.now()-Date.parse(out.at))/1000));
     }
     if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
+    if(watch&&pairs.length){
+      // Live only while every NTFS drive reported "caught up" in the last
+      // two minutes; the recovery age above stays the last complete copy.
+      var caught=pairs.filter(function(p){return !p.finalOk&&/^NTFS$/i.test(p.fileSystem||'');}).map(function(p){
+        var w=p.watchStatus,t=w&&rpTime(w.checkedAt);
+        return w&&w.mode==='idle'&&w.pending===0&&!w.observed&&t&&Date.now()-Date.parse(t)<120000?t:'';
+      });
+      if(caught.length&&caught.every(function(t){return t;})){
+        out.live=caught.reduce(function(a,b){return Date.parse(a)<Date.parse(b)?a:b;});
+        out.rows.unshift(['Live copy','Every change copied up to '+rpWhen(out.live)]);
+      }
+    }
     if(watch){
       if(copying){out.waiting='Copying changes';}
       else if(out.pending){out.waiting=(out.unknown?'At least ':'')+vmPlural(out.pending,'path')+' pending';}
@@ -26447,6 +26480,24 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(plan&&(plan.paused||plan.jobUnavailable)){return false;}
     return p.state!=='failed'&&!(p.state==='waiting'&&p.full)&&Number(p.rate)>1048576&&Date.now()-Date.parse(p.sampledAt||'')<120000;
   }
+  // Quick journal copies (rule 270): Live while the drive is caught up,
+  // otherwise In sync with why the scheduled copies are covering it.
+  function vsLiveState(p,plan){
+    var on=plan&&plan.agent&&plan.job&&(plan.watch||!plan.watchOff)&&!plan.paused&&!plan.jobUnavailable;
+    if(!on||p.finalOk||!/^NTFS$/i.test(p.fileSystem||'')){return null;}
+    var w=p.watchStatus,t=w&&rpTime(w.checkedAt),fresh=t&&Date.now()-Date.parse(t)<120000;
+    if(!w||!fresh){return {cls:'ok',text:'In sync',title:'Changes are copied within seconds once the source answers the next quick check. The scheduled copies cover it meanwhile.'};}
+    // How far behind: from the oldest change still waiting, else from the
+    // last check that found the drive caught up (rule 273).
+    var since=rpTime(w.since),behind=Math.max(0,Math.round((Date.now()-Date.parse(since&&w.pending!==0?since:t))/1000));
+    var lag=behind<60?behind+' s behind':Math.round(behind/60)+' min behind';
+    if(w.mode==='copying'){return {cls:'ok',text:'Live, '+lag,title:'Copying the changes saved in the last few seconds.'};}
+    // Caught up: the source wakes a check within seconds of a new write,
+    // so a recent check means current; an older one gives its age.
+    if(w.mode==='idle'&&w.pending===0&&!w.observed){return {cls:'ok',text:behind<45?'Live, current':'Live, '+lag,title:'Every change copied up to '+rpWhen(t)+'.'};}
+    if(w.mode==='idle'||w.mode==='pending'){return {cls:'ok',text:'Live, '+lag,title:'Changes found at '+rpWhen(t)+' are being copied.'};}
+    return {cls:'ok',text:'In sync',title:(w.detail||'Quick copies are waiting.')+' Sync now copies everything early.'};
+  }
   function vsStateText(p,plan){
     if(plan&&plan.paused&&p.state==='waiting'&&!p.full){return {cls:'',text:'Paused'};}
     if(plan&&plan.jobUnavailable&&p.state==='waiting'&&!p.full){return {cls:'',text:'Waiting for the source job'};}
@@ -26498,6 +26549,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     if(p.state==='done'){
       if(p.failed){return {cls:'warn',text:p.failed+' file(s) not copied'};}
       if(p.snapMissed){return {cls:'warn',text:'Shadow copy pending'};}
+      var lw=vsLiveState(p,plan);if(lw){return lw;}
       return {cls:'ok',text:'In sync'};
     }
     return {cls:'',text:p.dest?'Not copied yet':'Pick where it goes'};
@@ -26511,9 +26563,9 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     var same=!!(rpEditing&&tid===rpEditorTargetId()&&plan&&rpEditPlan()===plan);
     var eligible=same&&vmArr(plan.pairs).some(function(p){return p.dest&&/^NTFS$/i.test(p.fileSystem||'')&&!p.finalOk;});
     var draft=same&&rpEditing.watchDraft;
-    box.disabled=!same||!plan.every||(!eligible&&!plan.watch);
-    box.checked=!!(same&&plan.every&&(draft&&draft.key===vsWatchKey(plan,tid)?draft.value:plan.watch));
-    hint.textContent=!same?'Read the source drives to enable this option.':!plan.every?'Choose a copy interval first. Scheduled copies handle changes the quick checks cannot copy.':!eligible?'Map an NTFS drive to use quick checks.':'After the first copy, watch the NTFS journal for small changes. Large or busy files and deletions wait for a scheduled copy. Applies when you save the job.';
+    box.disabled=!same||(!eligible&&!plan.watch);
+    box.checked=!!(same&&(draft&&draft.key===vsWatchKey(plan,tid)?draft.value:(plan.watch||!plan.watchOff)));
+    hint.textContent=!same?'Read the source drives to enable this option.':!eligible?'Map an NTFS drive to copy its changes within seconds.':'On by default. After the first copy, each saved file is copied within seconds. Deletions, renames and large or open files start a catch-up copy by themselves within a few minutes, and if the journal cannot be followed the app compares the whole drive once and carries on. Full check every can then be a day, or Only when needed.';
   }
   byId('vsWatch').addEventListener('change',function(){
     var plan=rpEditPlan();
@@ -26521,7 +26573,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   });
   function vsWatchChoice(plan,tid,editor){
     var draft=editor&&editor.watchDraft;
-    if(draft&&plan&&plan.every&&draft.key===vsWatchKey(plan,tid,editor)){return draft.value;}
+    if(draft&&plan&&draft.key===vsWatchKey(plan,tid,editor)){return draft.value;}
   }
   function vsBindWatch(agent,job,tid,choice){
     var body={action:'bind',agent:agent,job:job};
@@ -26529,11 +26581,53 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     vsPost(body,function(err,data){
       if(body.watch===undefined){return;}
       if(err||!data||data.watch!==body.watch){
-        notice('Job saved. Could not confirm quick NTFS checks. '+(err||'Update the target service and reopen the job to verify the setting.'),true);
+        notice('Job saved. Could not confirm the quick copy setting. '+(err||'Update the target service and reopen the job to verify the setting.'),true);
       }
     },tid);
   }
   // End of quick copy settings.
+  // Real-time readiness (rule 271): read-only, graded per drive.
+  function rtGradeLabel(g){return {pass:{cls:'ok',text:'Pass'},warn:{cls:'warn',text:'Review'},fail:{cls:'fail',text:'Fail'},na:{cls:'',text:'Not applicable'}}[g]||{cls:'',text:'Unknown'};}
+  function rtCheckLines(m){
+    return vmArr(m.checks).map(function(c){
+      return rtGradeLabel(c.grade).text+': '+c.title+(c.expected?' · expected '+c.expected:'')+(c.found?' · found '+c.found:'')+(c.fix?' · '+c.fix:'');
+    });
+  }
+  function vsRenderRealtime(r){
+    var body=byId('vsRtBody'),apps=byId('vsRtApps');body.textContent='';apps.textContent='';
+    var drives=vmArr(r&&r.drives),live=0,sr=0;
+    drives.forEach(function(d){
+      var tr=document.createElement('tr'),methods=vmArr(d.methods);
+      var srm=methods.filter(function(m){return m.id==='storage-replica';})[0]||{grade:'na',summary:''};
+      if(d.chosen==='journal'){live++;}
+      if(srm.automatic){sr++;}
+      var td=function(node){var c=document.createElement('td');if(typeof node==='string'){c.textContent=node;}else{c.appendChild(node);}tr.appendChild(c);};
+      td(d.letter+':');
+      td(el('span','vs-state '+(d.chosen==='journal'?'ok':''),d.chosen==='journal'?'Within seconds':'Scheduled copies'));
+      var g=rtGradeLabel(srm.grade),lab=el('span','vs-state '+g.cls,srm.grade==='pass'||srm.grade==='warn'?'Ready':g.text==='Fail'?'Not available':g.text);lab.title=srm.summary||'';td(lab);
+      var b=el('button','secondary-button iv-open','View checks');b.type='button';b.setAttribute('aria-haspopup','dialog');
+      b.addEventListener('click',function(){
+        var lines=[];methods.forEach(function(m){lines.push(m.name+': '+m.summary);rtCheckLines(m).forEach(function(l){lines.push('  '+l);});});
+        ivOpen({title:'Drive '+d.letter+': real-time copy checks',intro:d.summary,lines:lines});
+      });
+      td(b);body.appendChild(tr);
+    });
+    vmArr(r&&r.server).forEach(function(m){
+      var row=el('div','migrate-row'),lab=el('span','vs-state warn','Ask first');row.appendChild(lab);row.appendChild(el('span','vm-note',m.name+'. '+m.summary));apps.appendChild(row);
+    });
+    var src=r&&r.source||{};
+    var sum=!drives.length?'No mapped drives':live+' of '+drives.length+' within seconds'+(sr?' · Storage Replica ready for '+vmPlural(sr,'drive'):'');
+    byId('vsRtSummary').textContent=sum;
+    byId('vsRtStatus').textContent=(src.error?src.error+' ':'')+(r&&rpTime(r.checked)?'Checked '+rpWhen(r.checked)+'.':'');
+  }
+  byId('vsRtCheck').addEventListener('click',function(){
+    var b=this,tid=vsCurrentTargetId();b.disabled=true;byId('vsRtStatus').textContent='Checking both servers…';
+    request('POST',vsUrl(tid,''),{action:'realtime'},function(err,data){
+      b.disabled=false;
+      if(err){byId('vsRtStatus').textContent=err;return;}
+      vsRenderRealtime(data);
+    });
+  });
   // Optional explicit mapping belongs to the target's drive plan. Never
   // send an IP configuration from the browser, only the reviewed MAC pairs.
   var vsNet={key:'',revision:'',pending:false,serial:0};
@@ -26743,7 +26837,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('vsFinal').addEventListener('click',function(){var tid=vsCurrentTargetId(),pl=(vs.state||{}).plan||{},a=vsAccount();
     openMigrateDialog({title:'Final copy from '+pl.source,paragraphs:['Stop the applications and file shares on '+pl.source+' first, so nothing changes while this copy runs. The copy tries locked files again. The job\'s Cut over makes this copy itself; use this only to see how long the last copy takes.'],understand:'I understand '+pl.source+'\'s applications are stopped',path:vsUrl(tid,''),field:'confirm',body:{action:'final',password:a.password},expected:pl.source,label:'Type the old server\'s name',button:'Copy',after:function(){vsLoad(tid);}});});
   byId('vsStop').addEventListener('click',function(){vsPost({action:'stop'});});
-  byId('vsEvery').addEventListener('change',function(){if(rpEditing&&!Number(this.value)){rpEditing.watchDraft=null;}byId('vsWatch').disabled=true;vsPost({action:'every',every:Number(byId('vsEvery').value)});});
+  byId('vsEvery').addEventListener('change',function(){vsPost({action:'every',every:Number(byId('vsEvery').value)});});
   byId('vsForget').addEventListener('click',function(){var tid=vsCurrentTargetId(),tgt=tid?rpTargetById(tid):null,tName=(tgt&&(tgt.name||tgt.address))||'this computer',pl=(vs.state||{}).plan||{};
     openMigrateDialog({title:'Forget '+pl.source,paragraphs:['The list of drives and where they go is forgotten. Files already copied stay on '+tName+'\'s volumes.'],understand:'I understand the plan for '+pl.source+' is forgotten',path:vsUrl(tid,''),field:'confirm',body:{action:'forget'},expected:pl.source,label:'Type the old server\'s name',button:'Forget',after:function(){byId('vsSource').value='';vsLoad(tid);}});});
   setInterval(function(){var shown=!byId('vsBlock').classList.contains('hidden')&&!!byId('vsBlock').offsetParent,detail=!!rpDetail&&!!byId('rpDetails').offsetParent||asDisksShown(),filesList=vmToolId==='replication'&&rpHasFilesOnlyJob();var fast=(vs.state&&(vs.state.running||(vs.state.cutover&&vs.state.cutover.running)))||rpTargets().some(function(t){var li=t.live&&t.live.info;return li&&(li.volSyncRunning||li.liveCutRunning);});if((shown||detail||filesList)&&Date.now()-vs.poll>=(fast?2000:8000)){vs.poll=Date.now();vsLoad();}},1000);

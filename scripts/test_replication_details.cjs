@@ -29,12 +29,16 @@ const input=state.input;
 const render=()=>state.vsRenderWatch(state.plan,state.target);
 const save=()=>state.vsBindWatch('source','job',state.target,state.vsWatchChoice(state.plan,state.target,state.rpEditing));
 render();
-assert(input.disabled,'An explicit fallback schedule is required');
+assert(!input.disabled&&input.checked,'Quick copies no longer need a full-check schedule (rule 272)');
 state.plan.every=15;
 render();
-assert(!input.disabled&&!input.checked);
+assert(!input.disabled&&input.checked,'Quick copies are on automatically (rule 270)');
 save();
-assert(!('watch' in state.request.body),'Leave existing jobs unchanged');
+assert(!('watch' in state.request.body),'Leave existing jobs on their automatic setting');
+state.plan.watchOff=true;
+render();
+assert(!input.checked,'An explicit Off is kept');
+delete state.plan.watchOff;
 input.checked=true;
 input.change();
 render();
@@ -52,8 +56,10 @@ assert.equal(state.message,undefined);
 state.request.done(null,{ok:true});
 assert.match(state.message,/Update the target/);
 state.target='other';
+state.plan.watchOff=true;
 render();
-assert(!input.checked,'A different target must not inherit an opt-in');
+assert(!input.checked,'A different target must not inherit an opt-in draft');
+delete state.plan.watchOff;
 save();
 assert(!('watch' in state.request.body));
 state.plan.watch=true;
@@ -72,7 +78,7 @@ const disk={spec:{filesOnly:false},status:{rounds:1,lastSent:64,lastRead:1024,re
 const files={spec:{filesOnly:true},status:disk.status};
 const first={letter:'C',fileSystem:'NTFS',state:'done',lastOk:ago(80),watchStatus:{mode:'idle',pending:0,checkedAt:ago(5),sentAt:ago(6),sentBytes:321,files:1}};
 const second={letter:'D',fileSystem:'NTFS',state:'done',lastOk:ago(60),watchStatus:{mode:'deferred',pending:4,checkedAt:ago(3),since:ago(20)}};
-const drives={pairs:[first,second],plan:{every:15,watch:true}};
+const drives={pairs:[first,second],plan:{every:15,agent:'source',job:'job'}};
 const snap=()=>state.rpTransferSnapshot(files,drives);
 assert.equal(snap().at,first.lastOk,'Journal polls do not advance the recovery point');
 assert.equal(snap().waiting,'4 paths pending');
@@ -96,10 +102,22 @@ second.state='failed';second.error='Target unavailable';delete second.lastOk;
 assert.equal(snap().age,null,'No recovery time without every drive');
 assert.match(JSON.stringify(snap().rows),/Unknown: 1 drive without a complete copy/);
 assert.match(JSON.stringify(snap().rows),/Target unavailable/);
-drives.plan.watch=false;
+drives.plan.watchOff=true;
 assert.equal(snap().waiting,'');
-assert.doesNotMatch(JSON.stringify(snap().rows),/quick NTFS/);
-console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths and conservative recovery time');
+assert.doesNotMatch(JSON.stringify(snap().rows),/within seconds/);
+delete drives.plan.watchOff;
+assert.match(JSON.stringify(snap().rows),/within seconds/,'Automatic without an explicit choice');
+// Live copy row: only when every NTFS drive was caught up in the last two minutes.
+second.state='done';second.lastOk=ago(60);delete second.error;
+first.watchStatus={mode:'idle',pending:0,checkedAt:ago(4)};
+second.watchStatus={mode:'idle',pending:0,checkedAt:ago(9)};
+assert.equal(snap().live,second.watchStatus.checkedAt,'Live up to the oldest caught-up drive');
+assert.equal(snap().at,first.lastOk,'The recovery age still comes from complete copies');
+second.watchStatus={mode:'idle',pending:0,checkedAt:ago(300)};
+assert.equal(snap().live,undefined,'A stale check is not live');
+second.watchStatus={mode:'deferred',pending:2,checkedAt:ago(2)};
+assert.equal(snap().live,undefined,'Deferred changes are not live');
+console.log('PASS: automatic quick copies, job details, observed pending paths, live copy and conservative recovery time');
 
 // Priority 5 (rule 269): the job editor names which settings the copy method uses.
 {
@@ -122,3 +140,18 @@ console.log('PASS: NTFS quick copy opt-in, job details, observed pending paths a
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }
 console.log('method options checks passed');
+
+// Rule 273: the drive row says how far behind a live copy is.
+{
+  const ctx={rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,vmArr:a=>a||[]};vm.createContext(ctx);
+  vm.runInContext(section('  function vsLiveState(','  function vsStateText('),ctx);
+  const ago=s=>new Date(Date.now()-s*1000).toISOString();
+  const plan={agent:'a',job:'j'},pair=w=>({fileSystem:'NTFS',watchStatus:w});
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),plan).text,'Live, current');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(80)}),plan).text,'Live, 80 s behind'.replace('80 s','1 min'));
+  assert.equal(ctx.vsLiveState(pair({mode:'pending',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'Live, 12 s behind');
+  assert.equal(ctx.vsLiveState(pair({mode:'deferred',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'In sync');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(500)}),plan).text,'In sync','A stale check is not live');
+  assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),{agent:'a',job:'j',watchOff:true}),null);
+  console.log('PASS: live drive rows say how far behind they are');
+}
