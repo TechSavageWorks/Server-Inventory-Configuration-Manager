@@ -401,8 +401,8 @@ static VOID VolumeInfo(PSIMMCAP_VOLUME v, SIMMCAP_VOLUME_INFO *info)
 
 static NTSTATUS VolumeSwapBitmap(PSIMMCAP_VOLUME v, WDFREQUEST request, size_t *written)
 {
-    PVOID out;
-    size_t room;
+    PVOID out = NULL;
+    size_t room = 0;
     if (v->Bitmap == NULL) {
         return STATUS_DEVICE_NOT_READY;
     }
@@ -441,7 +441,7 @@ VOID SimmCapVolumePassive(WDFQUEUE queue, WDFREQUEST request, size_t outLen, siz
     PSIMMCAP_VOLUME v = VolumeOf(WdfIoQueueGetDevice(queue));
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     size_t written = 0;
-    PVOID out;
+    PVOID out = NULL;
     UNREFERENCED_PARAMETER(outLen);
     UNREFERENCED_PARAMETER(inLen);
 
@@ -479,7 +479,7 @@ VOID SimmCapWake(WDFDPC dpc)
 {
     UNREFERENCED_PARAMETER(dpc);
     for (;;) {
-        WDFREQUEST request;
+        WDFREQUEST request = NULL;
         if (g.PendingReads == NULL || !NT_SUCCESS(WdfIoQueueRetrieveNextRequest(g.PendingReads, &request))) {
             return;
         }
@@ -509,8 +509,8 @@ VOID SimmCapWake(WDFDPC dpc)
 /* Answers a READ now, or parks it until records arrive. Always takes the request. */
 static VOID ControlRead(WDFREQUEST request)
 {
-    PVOID out;
-    size_t room;
+    PVOID out = NULL;
+    size_t room = 0;
     SIZE_T used = 0;
     NTSTATUS status = WdfRequestRetrieveOutputBuffer(request, SIMMCAP_READ_MIN, &out, &room);
     if (NT_SUCCESS(status) && (!g.RingReady || g.PendingReads == NULL)) {
@@ -539,7 +539,7 @@ VOID SimmCapControlRequest(WDFQUEUE queue, WDFREQUEST request, size_t outLen, si
 {
     NTSTATUS status = STATUS_INVALID_DEVICE_REQUEST;
     size_t written = 0;
-    PVOID in, out;
+    PVOID in = NULL, out = NULL;
     KLOCK_QUEUE_HANDLE lock;
     UNREFERENCED_PARAMETER(queue);
     UNREFERENCED_PARAMETER(outLen);
@@ -619,8 +619,8 @@ static NTSTATUS ControlCreate(WDFDRIVER driver)
     DECLARE_CONST_UNICODE_STRING(link, SIMMCAP_CONTROL_LINK);
     WDF_FILEOBJECT_CONFIG files;
     WDF_IO_QUEUE_CONFIG qc;
-    WDFDEVICE control;
-    WDFQUEUE queue;
+    WDFDEVICE control = NULL;
+    WDFQUEUE queue = NULL;
     NTSTATUS status;
 
     PWDFDEVICE_INIT init = WdfControlDeviceInitAllocate(driver, &sddl);
@@ -675,7 +675,7 @@ NTSTATUS SimmCapDeviceAdd(WDFDRIVER driver, PWDFDEVICE_INIT init)
 {
     WDF_OBJECT_ATTRIBUTES attributes;
     WDF_IO_QUEUE_CONFIG qc;
-    WDFDEVICE device;
+    WDFDEVICE device = NULL;
     NTSTATUS status;
 
     WdfFdoInitSetFilter(init);
@@ -754,8 +754,8 @@ VOID SimmCapUnload(WDFDRIVER driver)
 
 static VOID ReadParameters(WDFDRIVER driver)
 {
-    WDFKEY key;
-    ULONG value;
+    WDFKEY key = NULL;
+    ULONG value = 0;
     DECLARE_CONST_UNICODE_STRING(disabled, L"Disabled");
     DECLARE_CONST_UNICODE_STRING(ring, L"RingMegabytes");
     g.RingMegabytes = SIMMCAP_RING_DEFAULT_MB;
@@ -774,7 +774,7 @@ static VOID ReadParameters(WDFDRIVER driver)
 NTSTATUS DriverEntry(PDRIVER_OBJECT object, PUNICODE_STRING path)
 {
     WDF_DRIVER_CONFIG config;
-    WDFDRIVER driver;
+    WDFDRIVER driver = NULL;
     LARGE_INTEGER now;
 
     RtlZeroMemory(&g, sizeof(g));
