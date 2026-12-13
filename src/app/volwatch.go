@@ -16,20 +16,20 @@ const (
 type vsWatchStatus struct {
 	// After a deferred change this hint allows subsequent small files to
 	// proceed. It is never used as the scheduled copy's acknowledged USN.
-	Observed  int64     `json:"observed,omitempty"`
-	Mode      string    `json:"mode"`
-	Pending   int       `json:"pending"` // selected paths at CheckedAt, -1 if unknown
+	Observed int64  `json:"observed,omitempty"`
+	Mode     string `json:"mode"`
+	Pending  int    `json:"pending"` // selected paths at CheckedAt, -1 if unknown
 	// PendingBytes adds up the current sizes of the pending files when the
 	// agent reported them (BytesKnown, rule 275); robocopy sends whole files,
 	// so it is about what the next copy sends before compression.
-	PendingBytes int64 `json:"pendingBytes,omitempty"`
-	BytesKnown   bool  `json:"bytesKnown,omitempty"`
-	CheckedAt time.Time `json:"checkedAt"`
-	Since     time.Time `json:"since"`
-	SentAt    time.Time `json:"sentAt"`
-	SentBytes int64     `json:"sentBytes"` // file payload of last successful quick batch
-	Files     int64     `json:"files"`
-	Detail    string    `json:"detail,omitempty"`
+	PendingBytes int64     `json:"pendingBytes,omitempty"`
+	BytesKnown   bool      `json:"bytesKnown,omitempty"`
+	CheckedAt    time.Time `json:"checkedAt"`
+	Since        time.Time `json:"since"`
+	SentAt       time.Time `json:"sentAt"`
+	SentBytes    int64     `json:"sentBytes"` // file payload of last successful quick batch
+	Files        int64     `json:"files"`
+	Detail       string    `json:"detail,omitempty"`
 }
 
 func vsDisableWatch(plan *vsPlan) {
