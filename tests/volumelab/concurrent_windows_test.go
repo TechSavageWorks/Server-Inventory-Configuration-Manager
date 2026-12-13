@@ -15,33 +15,70 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// x/sys may mark the Windows entry points noescape. A goroutine stack can
+// move between submission and completion. On the pinned Go 1.20 toolchain,
+// construct the packet out of line so it stays on the nonmoving heap.
+// Keep it alive, along with the separate heap buffer, through completion.
+type asyncPacket struct {
+	windows.Overlapped
+	ignored uint32
+}
+
+//go:noinline
+func newPacket() (*asyncPacket, error) {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &asyncPacket{Overlapped: windows.Overlapped{HEvent: event}}, nil
+}
+
+// Each request owns a distinct manual-reset event. For pending I/O, wait
+// for the event before reading the completion packet. Ignore the byte count
+// passed to the initiating API. The Go race-enabled wrappers require a
+// non-nil pointer there even on an asynchronous handle.
+func completedBytes(h windows.Handle, op *windows.Overlapped, submitted error) (uint32, error) {
+	if submitted == windows.ERROR_IO_PENDING {
+		status, err := windows.WaitForSingleObject(op.HEvent, windows.INFINITE)
+		if err != nil || status != windows.WAIT_OBJECT_0 {
+			// Reap the request before releasing the buffer on a wait error.
+			var ignored uint32
+			_ = windows.GetOverlappedResult(h, op, &ignored, true)
+			return 0, fmt.Errorf("overlapped wait %#x: %v", status, err)
+		}
+	} else if submitted != nil {
+		return 0, submitted
+	}
+	var done uint32
+	err := windows.GetOverlappedResult(h, op, &done, false)
+	return done, err
+}
+
 func volumeCtl(h windows.Handle, code uint32, out []byte, async bool) (uint32, error) {
 	if !async {
 		return ctl(h, code, nil, out)
 	}
-	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	packet, err := newPacket()
 	if err != nil {
 		return 0, err
 	}
-	defer windows.CloseHandle(event)
-	op := &windows.Overlapped{HEvent: event}
+	defer windows.CloseHandle(packet.HEvent)
+	// The caller may have its extent array on its own stack.
+	result := make([]byte, len(out))
 	var data *byte
-	if len(out) > 0 {
-		data = &out[0]
+	if len(result) > 0 {
+		data = &result[0]
 	}
-	var n uint32
-	err = windows.DeviceIoControl(h, code, nil, 0, data, uint32(len(out)), &n, op)
-	if err == windows.ERROR_IO_PENDING {
-		err = windows.GetOverlappedResult(h, op, &n, true)
-	}
-	runtime.KeepAlive(out)
+	err = windows.DeviceIoControl(h, code, nil, 0, data, uint32(len(result)), &packet.ignored, &packet.Overlapped)
+	n, err := completedBytes(h, &packet.Overlapped, err)
+	copy(out, result)
+	runtime.KeepAlive(packet)
 	return n, err
 }
 
 type pendingIO struct {
 	block []byte
-	op    windows.Overlapped
-	done  uint32
+	op    *asyncPacket
 	err   error
 }
 
@@ -50,28 +87,28 @@ func (p *pendingIO) begin(h windows.Handle, offset int, write bool) {
 		p.err = errors.New("outside asynchronous fixture")
 		return
 	}
-	p.op.Offset = uint32(offset)
-	p.op.HEvent, p.err = windows.CreateEvent(nil, 1, 0, nil)
+	p.op, p.err = newPacket()
 	if p.err != nil {
 		return
 	}
+	p.op.Offset = uint32(offset)
 	if write {
-		p.err = windows.WriteFile(h, p.block, &p.done, &p.op)
+		p.err = windows.WriteFile(h, p.block, &p.op.ignored, &p.op.Overlapped)
 	} else {
-		p.err = windows.ReadFile(h, p.block, &p.done, &p.op)
+		p.err = windows.ReadFile(h, p.block, &p.op.ignored, &p.op.Overlapped)
 	}
 }
 
 func (p *pendingIO) finish(h windows.Handle) error {
 	defer runtime.KeepAlive(p)
-	if p.op.HEvent != 0 {
-		defer windows.CloseHandle(p.op.HEvent)
+	if p.op == nil {
+		return p.err
 	}
-	if p.err == windows.ERROR_IO_PENDING || p.err == nil {
-		p.err = windows.GetOverlappedResult(h, &p.op, &p.done, true)
-	}
-	if p.err != nil || p.done != uint32(len(p.block)) {
-		return fmt.Errorf("asynchronous transfer %d/%d: %v", p.done, len(p.block), p.err)
+	defer windows.CloseHandle(p.op.HEvent)
+	done, err := completedBytes(h, &p.op.Overlapped, p.err)
+	if err != nil || done != uint32(len(p.block)) {
+		return fmt.Errorf("asynchronous transfer %d/%d: %v (submitted %v, status %#x, information %d)",
+			done, len(p.block), err, p.err, p.op.Internal, p.op.InternalHigh)
 	}
 	return nil
 }

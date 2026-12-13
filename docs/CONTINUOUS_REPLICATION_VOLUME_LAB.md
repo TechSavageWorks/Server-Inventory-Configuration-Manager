@@ -52,6 +52,10 @@ Set `SIMM_VOLUME_LAB=SIMM909-SRC` and `SIMM_SCRATCH_GUID` to the brace-delimited
 
 Require every named test to run and pass. Raw tests require an unrecognized filesystem, the fixed single disk extent and an exclusive lock. They write only in a 4 MiB window starting at 8 MiB. Recheck the volume type before opening the direct handle. For targeted [Driver Verifier](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/verifier-command-line) runs, first confirm no existing verifier selection. Select standard checks for SimmVolLab.sys alone in one-boot mode. Verify the actual module load, rule flags, boot time and diagnostics after restart. Never enable system-wide verification.
 
+Use one manual-reset event per [overlapped operation](https://learn.microsoft.com/en-us/windows/win32/sync/synchronization-and-overlapped-input-and-output). Keep the event, completion packet and data alive at stable addresses through completion. For the pinned Go compiler, add `-gcflags=serverinventory/tests/volumelab=-m=2` to the compile-only test command and confirm that the asynchronous packet, extent output and aligned data are heap allocated. An event alone cannot protect a moving stack address. Never treat a short or undetermined byte count as success.
+
+Run TestRawConcurrency with `-test.failfast -test.count=100` as a separate stress check, then repeat all nine cases. If a test aborts, preserve its log and inspect the first error. Closing an armed reader can leave a lost window. After recording the evidence, restart only the verified scratch node and confirm its single binding and verifier selection before a fresh baseline.
+
 ## Interrupted raw write trial
 
 Run this only before formatting X. Use a new 32-character lowercase hexadecimal `SIMM_VOLUME_TRIAL`. Verify the copied test executable hash, flush the executable and the guest C volume, then check the hash again. With `SIMM_POWER_STAGE=arm`, run only TestPowerArm. The test writes one block, flushes it, peeks its first completed record and stores a pending acknowledgment in the guest OS overlay. It keeps the writer locked and the receipt outstanding.
