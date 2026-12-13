@@ -6698,8 +6698,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-nw-method="replicate"]').getAttribute('aria-pressed'),'true');assert((await f.page.locator('[data-nw-method="replicate"]').textContent()).includes('Runs from here, start to finish'));
   assert.equal(await f.page.locator('#nwNext').textContent(),'Next','replication jobs run from the flow instead of handing off');
   await f.page.locator('#nwSrvInterval').selectOption('5');await f.page.locator('#nwSrvRpo').fill('x');assert.equal(await f.page.locator('#nwWhy').textContent(),'Type the RPO alert as a number of minutes from 1 to 10080.');
-  f.repl.serviceLists={a1:[{name:'MSSQLSERVER',display:'SQL Server',state:'Running'}]};
+  f.repl.serviceLists={a1:[{name:'MSSQLSERVER',display:'SQL Server',about:'Provides storage, processing and controlled access of data.',startType:'Automatic (delayed)',state:'Running'}]};
   await f.page.locator('#nwSrvRpo').fill('20');await f.page.locator('#nwSrvServicesPick').click();
+  await f.page.waitForSelector('#svcList .svc-start');
+  {const row=await f.page.locator('#svcList .svc-row').first().textContent();assert(row.includes('Startup: Automatic (delayed)'),row);assert(row.includes('Provides storage, processing'),row);}
+  await f.page.locator('#svcSearch').fill('controlled access');assert.equal(await f.page.locator('#svcList .svc-row').count(),1,'the description is searchable');await f.page.locator('#svcSearch').fill('');
   await f.page.locator('#svcRecommend').click();await f.page.locator('#svcApply').click();
   assert.equal(await f.page.locator('#nwSrvServices').inputValue(),'MSSQLSERVER');
   await f.page.locator('#nwSrvServices').fill('MSSQLSERVER, W3SVC');await f.page.locator('#nwNext').click();

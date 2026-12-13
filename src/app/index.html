@@ -6569,6 +6569,8 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .svc-row span,.svc-row strong{min-width:0;white-space:normal}
 .svc-row .vm-note{display:block;margin:2px 0 0}
 .svc-row .svc-rec{color:var(--accent);font-weight:600}
+.svc-row .svc-about{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#svcDialog .svc-row .svc-start{font-weight:400}
 .svc-row input{accent-color:var(--accent)}
 #svcImpact{max-height:13vh;overflow:auto;overflow-wrap:anywhere}
 #svcList>.vm-note{padding:var(--s3)}
@@ -22919,7 +22921,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     d.rows.forEach(function(r){
       var key=d.key(r.name),selected=d.chosen.has(key),info=svcAdvice(r);
       if(only&&r.state!=='Running'&&!selected){return;}
-      if(search&&[r.name,r.display,info[1]].join(' ').toLowerCase().indexOf(search)<0){return;}
+      if(search&&[r.name,r.display,r.about,r.startType,info[1]].join(' ').toLowerCase().indexOf(search)<0){return;}
       shown++;
       var label=el('label','svc-row'+(selected?' is-selected':'')),check=el('input'),title=el('span'),detail=el('span');
       check.type='checkbox';check.checked=selected;check.setAttribute('aria-label',r.name);
@@ -22933,11 +22935,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       });
       title.appendChild(el('strong','',r.display||r.name));
       if(r.display&&r.display!==r.name){title.appendChild(el('span','vm-note',r.name));}
+      if(r.about){var about=el('span','vm-note svc-about',r.about);about.title=r.about;title.appendChild(about);}
+      var state=el('span','',r.state);if(r.startType){state.appendChild(el('span','vm-note svc-start','Startup: '+r.startType));}
       if(info[1]){detail.appendChild(el('strong',info[0]===0?'svc-rec':'',info[1]));}
       if(info[2]){detail.appendChild(el('span','vm-note',info[2]));}
       if(!check.disabled&&vmArr(r.dependents).length){detail.appendChild(el('span','vm-note','Also stops: '+r.dependents.join(', ')));}
       if(check.disabled&&!r.blocked&&r.state==='Running'){detail.appendChild(el('span','vm-note','Review required. '+svcImpact(d,new Set([key])).note));}
-      label.append(check,title,el('span','',r.state),detail);list.appendChild(label);
+      label.append(check,title,state,detail);list.appendChild(label);
     });
     byId('svcCount').textContent=d.loading?'Reading services from '+d.name+'...':d.error||shown+' shown of '+d.rows.length+' services';
     if(!shown){list.appendChild(el('div','vm-note',d.loading?'Waiting for the paired source.':d.error?'Close this window to enter service names manually. Confirm them on the source before cutover.':'No matching services. Try another search or turn off Running only.'));}

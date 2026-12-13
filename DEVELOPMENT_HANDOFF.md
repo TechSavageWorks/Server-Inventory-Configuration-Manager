@@ -1,3 +1,7 @@
+## Service startup type in the cutover picker | next release after 3.5.87
+
+Migration review items 537 and 535 (AGENTS rule 276). The cutover service picker shows each service's startup type (Automatic, Automatic (delayed), Manual, Disabled) and its description, and the search matches both. Older agents show the list as before. Not yet checked against a real source's service list.
+
 ## Data still waiting to copy | next release after 3.5.87
 
 Migration review item 395 (AGENTS rule 275). With quick NTFS checks on, the source agent reports each changed file's size, and the job's Ongoing replication card shows about how much is still to copy. Without sizes (older agent, slow volume) it shows only the path count. The Windows unit tests compile here but run only in Windows CI; a busy real volume is not yet checked.
