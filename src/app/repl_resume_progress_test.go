@@ -47,7 +47,7 @@ func TestInterruptedIncrementalCopyResumesAfterTwoDisconnects(t *testing.T) {
 		if i > 0 {
 			ranges = append(ranges, vmCopyRange{chunk, chunk})
 		}
-		_, err := vmCopyDisk(wave, source, target, vmCopyOptions{ChunkSize: chunk, resume: w, Ranges: ranges, checkpointEvery: time.Nanosecond, Progress: func(p vmCopyProgress) {
+		_, err := vmCopyDisk(wave, source, target, vmCopyOptions{ChunkSize: chunk, resume: w, Ranges: ranges, checkpointEachChunk: true, Progress: func(p vmCopyProgress) {
 			if p.SavedBytes >= stop {
 				cancel()
 			}
@@ -79,6 +79,30 @@ func TestInterruptedIncrementalCopyResumesAfterTwoDisconnects(t *testing.T) {
 		t.Fatal("missed a changed or pending chunk")
 	}
 	t.Logf("verified %d bytes after two disconnects, read %d bytes to finish", size, reader.read)
+}
+
+func TestInterruptedCopyAtLastWriteDoesNotPublishRecoveryPoint(t *testing.T) {
+	const chunk = 1 << 20
+	target := filepath.Join(t.TempDir(), "paused.vhdx")
+	source := &vmBytesSource{data: vmTestDiskBytes(8 * chunk), name: "original"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, err := vmCopyDisk(ctx, source, target, vmCopyOptions{ChunkSize: chunk, checkpointEachChunk: true, Progress: func(p vmCopyProgress) {
+		if p.SavedBytes == 8*chunk {
+			cancel()
+		}
+	}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation before Finish, got %v", err)
+	}
+	state, err := loadVMCopyState(target)
+	if err != nil || state.Complete || state.Verified {
+		t.Fatalf("paused pass was published: state=%+v err=%v", state, err)
+	}
+	out, err := vmCopyDisk(context.Background(), source, target, vmCopyOptions{ChunkSize: chunk, Verify: true})
+	if err != nil || !out.State.Verified || out.Progress.BytesWritten != 0 || !bytes.Equal(vmReadVHDX(t, target), source.data) {
+		t.Fatalf("resume after the final write: %+v, %v", out, err)
+	}
 }
 
 func TestInterruptedCopyRechecksChangedTargetAndOldTrackingBase(t *testing.T) {

@@ -169,9 +169,9 @@ type vmCopyOptions struct {
 	Activity func(phase string)
 	// retryDelay is shortened by tests.
 	retryDelay time.Duration
-	// checkpointEvery is how often the target saves progress (5 seconds;
-	// shortened by tests).
-	checkpointEvery time.Duration
+	// Tests interrupt at a deterministic chunk boundary. Windows may return
+	// the same clock reading for multiple writes, even one nanosecond apart.
+	checkpointEachChunk bool
 }
 
 type vmCopyRange struct {
@@ -726,11 +726,7 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 		if options.Activity != nil {
 			options.Activity("copying")
 		}
-		every := options.checkpointEvery
-		if every <= 0 {
-			every = 5 * time.Second
-		}
-		if time.Since(lastSave) >= every {
+		if options.checkpointEachChunk || time.Since(lastSave) >= 5*time.Second {
 			if err := checkpoint(); err != nil {
 				return nil, err
 			}
@@ -766,6 +762,12 @@ func vmCopyTo(ctx context.Context, source vmCopySource, sink vmCopySink, options
 			_ = checkpoint()
 			return nil, errors.New("some chunks were never copied; run a full pass without changed-block ranges first")
 		}
+	}
+	// The final write or its checkpoint can trigger Pause. There may be
+	// no more selected chunks on which to observe it before finishing.
+	if err := ctx.Err(); err != nil {
+		_ = checkpoint()
+		return nil, err
 	}
 	state.Complete = true
 	state.ChangeID, state.Round = options.ChangeID, options.Round
