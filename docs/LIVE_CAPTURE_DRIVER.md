@@ -51,13 +51,19 @@ The control device is open to SYSTEM only and to one handle at a time.
 ## Lab use
 
 1. Run the **Live capture driver (lab)** workflow, or `scripts\Build-LiveCaptureDriver.ps1` on a Windows machine, and take the `simmcap-lab-only` package.
-2. On a disposable VM with a checkpoint: `bcdedit /set testsigning on`, restart, import `SIMM-Lab-Test-Driver.cer` into Trusted Root and Trusted Publishers.
-3. `pnputil /add-driver simmcap.inf /install`, or right-click the INF and Install, then restart.
+2. On a disposable VM with a checkpoint, with Secure Boot turned off for that VM (Secure Boot refuses test signing): `bcdedit /set testsigning on`, restart, confirm `bcdedit` shows `testsigning Yes`, import `SIMM-Lab-Test-Driver.cer` into Trusted Root and Trusted Publishers.
+3. Only once test signing is on (a boot-start driver whose signature is refused leaves Windows unable to boot, 0xc0000017 in winload): `pnputil /add-driver simmcap.inf /install`, or right-click the INF and Install, then restart.
 4. Attach a spare VHDX as `T:`, then run `livecaplab.exe -volume T: -writes 2000 -vss -out C:\simmcap-lab.json` as SYSTEM (for example from a one-time scheduled task). It prints a JSON result with `"pass": true` or the problems found.
 5. Never install the lab package on a customer or production server.
 
+## Lab results
+
+- 2026-12-13, Server 2025 Core VM on Hyper-V, package from commit 6c5eb93: loaded as a boot-start filter (`UpperFilters = volsnap,simmcap`), clean restarts. `livecaplab` passed four runs (plain and `-vss`, each before and with Driver Verifier standard checks): about 2,030 to 2,090 records per run, no overflow, every block in order, replay equal to the volume (about 57 MB compared per run), one application marker on each VSS run. No bug check. Ring memory 64 MB as set.
+- Installing while test signing was off made the VM unbootable. The future installer must check that Windows will accept the driver's signature on this boot before it adds the filter, and never add it otherwise.
+
 ## Still to prove (stage 1 gate)
 
-- Load, start and stop on Server 2016, 2022 and 2025 lab VMs, with Driver Verifier (standard flags plus low resources) for 72 hours under load.
+
+- Load, start and stop on Server 2016 and 2022 lab VMs (2025 done), with Driver Verifier (standard flags plus low resources) for 72 hours under load.
 - The flush-and-hold request value and the position above `volsnap` and `fvevol`, on a real VSS snapshot.
 - Write-order proof: the copy rebuilt from the records at each marker matches an independent writer log.
