@@ -100,6 +100,10 @@ func TestContinuousReplicationRecoveryLab(t *testing.T) {
 // Wait for the local operator to confirm a specific adapter change over
 // PowerShell Direct. Never infer a successful interruption from a timer.
 func trialGate(ctx context.Context, dir, ready, release string) error {
+	return trialGateFor(ctx, dir, ready, release, 90*time.Second)
+}
+
+func trialGateFor(ctx context.Context, dir, ready, release string, limit time.Duration) error {
 	f, err := os.OpenFile(filepath.Join(dir, ready), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -109,7 +113,7 @@ func trialGate(ctx context.Context, dir, ready, release string) error {
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	timeout := time.NewTimer(90 * time.Second)
+	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 	for {
 		select {
