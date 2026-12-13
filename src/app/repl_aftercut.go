@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -450,6 +451,11 @@ func lmPickOwnEntry(entries []permBootEntry, current string) (string, error) {
 
 // lmState is what a live move's rollback sees at the server's address.
 type lmState struct {
+	Review        string            `json:"review,omitempty"`
+	CutoverAt     time.Time         `json:"cutoverAt,omitempty"`
+	Restoring     bool              `json:"restoring,omitempty"`
+	PowerReady    bool              `json:"powerReady,omitempty"`
+	OtherMove     bool              `json:"otherMove,omitempty"`
 	Answering     bool              `json:"answering"`
 	Error         string            `json:"error,omitempty"`
 	Computer      string            `json:"computer,omitempty"`
@@ -462,11 +468,50 @@ type lmState struct {
 	Note          string            `json:"note,omitempty"`
 }
 
+// Bind the review to the endpoint, role and cutover observed in this
+// dialog. Polling timestamps and transient error text are not identity.
+func lmRevision(record replAgentRecord, job string, st lmState) string {
+	data, _ := json.Marshal([]any{record.ID, record.Name, record.Address, record.Thumbprint, job, st.Answering,
+		st.Computer, st.Version, st.Moved, st.OtherMove, st.JobState, st.CutoverAt, st.Services, st.PowerReady, st.Restoring})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// A failed agent read does not prove that a computer is off. The person
+// reverting the move must account for changes on the replacement and check
+// isolation at the hypervisor or physical console before starting the source.
+func lmReview(action, writes string, isolated bool, st lmState) string {
+	if action == "state" {
+		return ""
+	}
+	if st.OtherMove {
+		return "The responding computer is the replacement for another job. Verify both servers before continuing."
+	}
+	if st.Restoring {
+		return "Wait for the source services to finish starting."
+	}
+	if st.Answering && (st.Error != "" || st.Computer == "") {
+		return "Check the responding server and its job before continuing."
+	}
+	if action == "power" && (!st.PowerReady || st.Answering) {
+		return "Verify the previous cutover and confirm the old server is still off before starting it."
+	}
+	if writes != "none" && writes != "saved" {
+		return "Account for writes on the moved server first. A rollback does not copy them back."
+	}
+	if (action == "power" || action == "rollback") && !isolated {
+		return "Confirm at the console that the moved server is off or isolated. A missing reply is not enough."
+	}
+	if action == "leave" && st.JobState != replStateCutDone {
+		return "The moved server did not confirm this cut-over job. Check both servers."
+	}
+	return ""
+}
+
 // lmLeaveRefusal says why the moved server may not be switched back now.
 func lmLeaveRefusal(st lmState) string {
 	switch {
 	case !st.Answering:
-		return "Nothing answers at the server's address, so the moved server is already off or restarting. Go on to the next step."
+		return "Nothing answers at the server's address. Check the moved server at its console before continuing."
 	case !st.Moved:
 		return "The computer answering is not the moved server (its agent does not say it was moved), so nothing was switched."
 	}

@@ -536,7 +536,7 @@ async function fixture(browser,old=false){
     if(data.action==='restart'){send(200,{ok:true});return;}
     if(data.action==='undo'){B.record=null;send(200,{ok:true});return;}
     send(400,{error:'unknown'});return;}
-   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
+   if(action==='volsync'){const V=volsync;if(req.method==='GET'){const o={ok:true,running:V.running,error:'',hasPassword:false};if(V.plan){o.plan=V.plan;}if(V.cutover){o.cutover=V.cutover;}if(url.searchParams.get('dests')==='1'){o.dests=[{path:'C:\\',label:'',fileSystem:'NTFS',usedBytes:85899345920,totalBytes:536870912000,why:'holds Windows'},{path:'X:\\',label:'Data',fileSystem:'NTFS',usedBytes:0,totalBytes:V.dataCapacity||644245094400}];o.blankDisks=[{number:3,size:4398046511104,blank:true}];}send(200,o);return;}
     if(/^review/.test(data.action)){
       if(data.action==='reviewStatus'){send(200,{ok:true,review:V.review||{}});return;}
       const run=data.action==='reviewFull',repair=data.action==='reviewRepair';
@@ -9474,6 +9474,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job checks catch conflicting disks, preserve corrections on recheck and leave warnings actionable',async()=>{const f=await fixture(browser);try{
+  require('./test_replication_preflight.cjs');
   f.repl.local={hyperV:true,computer:'HV01',running:true,folder:'C:\\Replicas',port:44380,addresses:['192.0.2.40']};
   f.repl.agents=[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}}];
   f.repl.summary={agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};
@@ -10629,11 +10630,23 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpRemoteTargetSelect').selectOption('tgt-1');
   await f.page.waitForFunction(()=>!document.querySelector('#vsBlock').classList.contains('hidden'),null,{timeout:10000});
   assert.equal(await f.page.locator('#rpRecvCode').getAttribute('placeholder'),'Stored securely on Admin console');
+  f.volsync.dataCapacity=300*1024**3;
+  f.repl.readiness={'ag1/a1b2c3d4e5f60718':{revision:'fixture-1',decision:'ready',checks:[]}};
   await f.page.locator('#vsRead').click();
   await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
   assert.equal(remoteRead.target,'tgt-1');
   const growCalls=await driveFixture(f);
+  // The check is labelled D: on the source. It must open the paired destination X:.
+  if(!await f.page.locator('#rpChecks').evaluate(d=>d.open))await f.page.locator('#rpChecks summary').click();
+  await f.page.locator('#rpCheckList [data-rp-check="warn"] button[aria-label="Extend drive… D:"]').click();
+  await f.page.waitForSelector('#growLayout:not(.hidden)');
+  assert.equal(await f.page.locator('#growLetter').inputValue(),'X');
+  assert.equal(await f.page.locator('#growTarget').inputValue(),'tgt-1');
+  assert(await f.page.locator('#growTarget').isDisabled());
+  assert(!growCalls.some(c=>c.action==='apply'));
+  await f.page.locator('#growClose').click();
+  await f.page.locator('#rpChecks summary').click();
   await f.page.locator('#vsBody [data-vs-letter="D"] [data-grow-dest="X"]').click();
   await f.page.waitForSelector('#growLayout:not(.hidden)');
   assert.deepEqual(growCalls.find(c=>c.action==='read'),{action:'read',target:'tgt-1',letter:'X'});
@@ -10679,6 +10692,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator('#rpCutShutdown + span').textContent(),/source server PHYS01/);
   assert.match(await f.page.locator('#rpCutRestart + span').textContent(),/target server SCALE-VM01/);
   assert.equal(await f.page.locator('#rpCutShutdown').isChecked(),false,'respect an explicit manual shutdown');
+  await f.page.locator('#rpCutForm .rp-rehearse summary').click();
+  await f.page.locator('#rpCutRehearse').check();
+  await f.page.locator('#rpCutoverTyped').fill('PHYS01');
+  assert(await f.page.locator('#rpFinishByHand').isDisabled());
+  assert(await f.page.locator('#rpCutShutdown').isDisabled());
+  assert.equal(await f.page.locator('#rpCutover').textContent(),'Rehearse recovery');
+  const beforeRehearsal=f.replCalls.length;
+  await f.page.locator('#rpCutover').click();await f.page.locator('#cfmDialogCancel').click();
+  assert(!f.replCalls.slice(beforeRehearsal).some(c=>c.action==='job'));
+  await f.page.locator('#rpCutover').click();await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpCutForm').open,null,{timeout:5000});
+  const called=f.replCalls.slice(beforeRehearsal);
+  const actions=called.filter(c=>c.action==='job').map(c=>c.body);
+  assert.deepEqual(actions.map(a=>a.action),['rehearse']);assert.equal(actions[0].reviewed,'fixture-1');
+  assert.equal(actions[0].target,'tgt-1');
+  assert(!called.some(c=>c.action==='volsync'&&c.body.action==='options'));
+  await viaTask(f,'#rpCutOpen');
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  assert(!await f.page.locator('#rpCutRehearse').isChecked());
   await f.page.locator('#rpCutShutdown').check();
   await f.page.locator('#rpCutoverTyped').fill('PHYS01');
   await f.page.locator('#rpCutover').click();
@@ -11205,6 +11237,49 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live rollback checks writes, isolation, current agent identity and service recovery before resuming',async()=>{const f=await fixture(browser);try{
+  f.state.ui.confirmStyle='tick';
+  Object.assign(f.repl,{serial:1,local:{computer:'NEWSRV',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  const calls=[],state={answering:true,version:'3.5.96',computer:'OLDSRV',moved:true,jobState:'cut-over',review:'moved'};
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{
+    const body=r.request().postDataJSON();calls.push(body);
+    if(body.action==='rollback'){Object.assign(state,{jobState:'paused',restoring:true,review:'restoring'});}
+    await r.fulfill({json:{ok:true,state}});
+  });
+  await goTool(f,'replicate');
+  const p=f.page,click=id=>p.locator('#'+id).click(),disabled=id=>p.locator('#'+id).isDisabled();
+  await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  const open=async()=>{await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');};
+  const read=async s=>{Object.assign(state,s);await click('lmCheck');await p.waitForSelector('#lmCheck:enabled');};
+  await open();
+  assert(await disabled('lmLeave'));assert(await disabled('lmPower'));assert(await disabled('lmRollback'));
+  await p.locator('#lmWrites').selectOption('saved');await click('lmLeave');await click('cfmDialogCancel');
+  assert(!calls.some(c=>c.action!=='state'));
+  await read({answering:false,computer:'',moved:false,review:'offline',powerReady:false,error:'No reply'});
+  await p.locator('#lmWrites').selectOption('none');await p.locator('#lmIsolated').check();assert(await disabled('lmPower'));
+  await read({powerReady:true,review:'confirmed'});assert(await disabled('lmPower'));
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(!await disabled('lmPower'));
+  await p.locator('#lmBmcBox summary').click();await p.locator('#lmBmcPass').fill('fixture-value');
+  await click('lmClose');await goTool(f,'rollback');await p.locator('#rbLiveList button').click();await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
+  assert.equal(await p.locator('#lmBmcPass').inputValue(),'');assert(await disabled('lmPower'));
+  await read({answering:true,computer:'OLDSRV',otherMove:true,powerReady:false,error:'',review:'wrong'});
+  assert.match(await p.locator('#lmStatus').textContent(),/another move/);
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(await disabled('lmRollback'));
+  await read({otherMove:false,review:'read-failed',jobState:'',error:'Could not verify the source job'});
+  assert(!/Done|Paused/.test(await p.locator('#lmSteps').textContent()));assert(await disabled('lmRollback'));
+  await read({jobState:'cut-over',review:'old',error:'',version:'3.5.83'});
+  await p.locator('#lmWrites').selectOption('saved');await p.locator('#lmIsolated').check();assert(await disabled('lmRollback'));
+  await p.locator('#lmOld').check();assert(!await disabled('lmRollback'));
+  if(process.env.SIMM_ROLLBACK_PREVIEW){await p.locator('#lmDialog').screenshot({path:process.env.SIMM_ROLLBACK_PREVIEW});}
+  await click('lmRollback');await click('cfmDialogGo');await p.waitForFunction(()=>document.querySelector('#lmSteps').textContent.includes('Starting services'));
+  assert.deepEqual(calls.filter(c=>c.action!=='state'),[{agent:'ag1',job:'j-files',computer:'OLDSRV',action:'rollback',reviewed:'old',writes:'saved',isolated:true,oldConfirmed:true}]);
+  assert(!JSON.stringify(calls).includes('fixture-value'));
+  await read({restoring:false,review:'restored',services:['Writer'],serviceStates:{Writer:'running'}});
+  assert.match(await p.locator('#lmSteps').textContent(),/Writer running/);assert(await disabled('lmRollback'));
+  await click('lmClose');assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live move: the cutover settings choose the moved server\'s computer name, and the moved server checks offer Rename with an account only when the domain asks',async()=>{const f=await fixture(browser);try{
   f.state.ui.confirmStyle='tick';

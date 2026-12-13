@@ -30,8 +30,8 @@ type targetLiveCutRequest struct {
 	Agent      string            `json:"agent"`
 	Job        string            `json:"job"`
 	SourceLink *targetSourceLink `json:"sourceLink,omitempty"`
-	// Rehearse fails the final drive copy on purpose once the source
-	// services are stopped, to rehearse service recovery (rule 268).
+	// Retain the old flag so a legacy console can be refused. A service
+	// rehearsal never reaches the live cutover runner.
 	Rehearse bool `json:"rehearseFailFinal,omitempty"`
 }
 

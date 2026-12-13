@@ -142,18 +142,39 @@ func vsDriveNames(plan *vsPlan) string {
 
 // lcRunner holds the one cutover that runs at a time.
 type lcRunner struct {
-	mu        sync.Mutex
-	view      *lcView
-	source    string
-	target    string
-	mode      string
-	onHistory func(lcHistoryEvent)
+	mu               sync.Mutex
+	binding          string
+	shutdownAccepted bool
+	view             *lcView
+	source           string
+	target           string
+	mode             string
+	onHistory        func(lcHistoryEvent)
 	// carried lists the steps a stopped cutover of the same job finished
 	// once the old server was asked to shut down: the next Cut over skips
 	// them, because an old server that is off can no longer answer for its
 	// own final round (lcCarried).
 	carried map[string]bool
 }
+
+// Do not carry a completed final pass to a remapped drive or another
+// adapter plan. Sampling and progress are intentionally not part of the key.
+func lcBinding(plan *vsPlan) string {
+	if plan == nil {
+		return ""
+	}
+	key := plan.Agent + "\x00" + plan.Job + "\x00" + strings.ToLower(plan.Source) + "\x00" + rdyRevision(rdyInput{Plan: plan})
+	for _, p := range plan.Pairs {
+		if p.System {
+			key += "\x00" + p.Letter
+		}
+	}
+	return key
+}
+
+// Only live moves have a reachable source to check. The explicit disaster
+// failover path already has its own preflight and confirmation.
+type lcTakeoverGuard interface{ BeforeTakeover(step string) error }
 
 // lcNoter is an optional part of lcOps: what a finished step found, shown
 // beside it (the shutdown step says how the old server was seen to be off).
@@ -261,6 +282,15 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	if r.view != nil && r.view.Running {
 		return errors.New("the cutover is running now")
 	}
+	carried := lcCarried(r.view, agent, job)
+	binding := lcBinding(plan)
+	if len(carried) != 0 && binding != r.binding {
+		return errors.New("the drive, network or shutdown plan changed after the source shutdown step. Restore the original plan and review the cutover before retrying")
+	}
+	r.binding = binding
+	if !carried["askedShutdown"] {
+		r.shutdownAccepted = false
+	}
 	r.source = ""
 	r.mode = "vhdx"
 	if plan != nil {
@@ -269,7 +299,7 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 			r.mode = "files"
 		}
 	}
-	r.carried = lcCarried(r.view, agent, job)
+	r.carried = carried
 	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now}
 	return nil
 }
@@ -364,6 +394,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	steps := r.View().Steps
 	r.mu.Lock()
 	carried := r.carried
+	failover := r.mode == "failover"
 	r.mu.Unlock()
 	finish := func(err error) {
 		r.mu.Lock()
@@ -379,7 +410,30 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	for _, step := range steps {
 		var skip bool
 		var run func() error
-		if carried[step.ID] && step.ID != "dns" {
+		started := false
+		start := func() {
+			if started {
+				return
+			}
+			started = true
+			r.startStep(step.ID, now())
+			if p, ok := ops.(lcProgresser); ok {
+				id := step.ID
+				p.SetProgress(func(detail string) { r.set(id, "running", detail) })
+			}
+		}
+		if !failover && (step.ID == "prepare" || step.ID == "restart" || step.ID == "dns") {
+			if guard, ok := ops.(lcTakeoverGuard); ok {
+				start()
+				if err := guard.BeforeTakeover(step.ID); err != nil {
+					r.endStep(step.ID, "failed", err.Error(), now())
+					log(step.Title + " stopped: " + err.Error())
+					finish(err)
+					return
+				}
+			}
+		}
+		if carried[step.ID] && step.ID != "dns" && step.ID != "prepare" {
 			r.set(step.ID, "done", "Already done.")
 			continue
 		}
@@ -408,7 +462,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				r.set(step.ID, "skipped", "")
 				continue
 			}
-			r.startStep(step.ID, now())
+			start()
 			log(step.Title + ".")
 			state, detail := d.DNS()
 			if state == cxWaiting || state == cxFailed {
@@ -423,14 +477,14 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			continue
 		}
 		if skip {
-			r.set(step.ID, "done", "Already done.")
+			if started {
+				r.endStep(step.ID, "done", "Already done.", now())
+			} else {
+				r.set(step.ID, "done", "Already done.")
+			}
 			continue
 		}
-		r.startStep(step.ID, now())
-		if p, ok := ops.(lcProgresser); ok {
-			id := step.ID
-			p.SetProgress(func(detail string) { r.set(id, "running", detail) })
-		}
+		start()
 		if step.ID == "restart" {
 			// Persist all completed cutover phases synchronously before OS
 			// restart can terminate the process.
