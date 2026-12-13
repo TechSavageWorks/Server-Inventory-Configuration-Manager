@@ -155,3 +155,18 @@ console.log('method options checks passed');
   assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),{agent:'a',job:'j',watchOff:true}),null);
   console.log('PASS: live drive rows say how far behind they are');
 }
+
+// Rule 274: one Keep the copy current control reflects both settings.
+{
+  const ctx={rpEditing:null,rpEditorTargetId:()=>'t',vsWatchChoice:()=>undefined};vm.createContext(ctx);
+  vm.runInContext(section('  function vsKeepValue(','  function vsRenderKeep('),ctx);
+  assert.equal(ctx.vsKeepValue({every:1440}),'live:1440','Live by default');
+  assert.equal(ctx.vsKeepValue({every:0}),'live:0');
+  assert.equal(ctx.vsKeepValue({every:60,watchOff:true}),'sched:60');
+  assert.equal(ctx.vsKeepValue({every:0,watchOff:true}),'sched:0','Manual');
+  ctx.rpEditing={};ctx.vsWatchChoice=()=>false;
+  assert.equal(ctx.vsKeepValue({every:15}),'sched:15','An unsaved choice wins');
+  const opts=[...section('<select id="vsKeep"','</select>').matchAll(/value="([^"]+)"/g)].map(m=>m[1]);
+  for(const v of ['live:1440','live:0','sched:15','sched:0']){assert(opts.includes(v),v);}
+  console.log('PASS: one Keep the copy current control');
+}

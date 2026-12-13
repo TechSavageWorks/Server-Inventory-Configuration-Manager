@@ -1,3 +1,7 @@
+## Keep the copy current | ships in 3.5.89
+
+AGENTS rule 274. One select (`#vsKeep`) sets live quick copies and the full-check interval together; the old controls stay hidden underneath. Checked by `node scripts/test_replication_details.cjs` and the workspace check "keeps the copy interval visible".
+
 ## Live file replication: deletes and renames within seconds | ships in 3.5.88
 
 AGENTS rule 273. Quick copies remove a deleted or renamed-away file on the target by name, and drive rows say Live, current or Live, N s behind. Windows test `TestVSWatchQuickDeletesAndRenames`. Not field-validated.
