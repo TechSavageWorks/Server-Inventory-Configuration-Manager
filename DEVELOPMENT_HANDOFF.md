@@ -13,6 +13,12 @@
 - Replicate servers excludes active initial copies from Behind. Keep real failures and overdue recovery points visible. Cutover eligibility, delivery, storage and the migration engine are unchanged.
 - The guide and tour distinguish job problems from delivery problems. Keep this distinction in future refreshes. The original server's exact trigger remains unconfirmed.
 
+## Windows volume capture prototype for #909 (development only)
+
+The [expanded scope](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287) allows Windows driver development. Install and test only in the two disposable private Hyper-V guests. The current experiment restricts the volume filter to one new scratch partition in SIMM909-SRC. Keep SIMM909-DST as an independent receiver. Never load or test this driver on DESKTOP, a runner, a customer system or another VM.
+
+The initial [KMDF filter](tests/volumelab/driver) compiled on DESKTOP with MSVC 14.44 and matching WDK and SDK 10.0.26100.6584. It has no product dependency or release path. Guest installation, capture correctness, recovery and replay still need evidence. See the [active handoff](docs/CONTINUOUS_REPLICATION_HANDOFF.md#volume-capture-lab). Keep the engine inactive and preserve existing methods and Pause.
+
 ## Continuous replication checkpoint 16 for #909 (development only)
 
 [Bounded source groups](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/0f4a7c64c7a9cd81031ba8922921aa6c21379585) 0f4a7c64c7a9cd81031ba8922921aa6c21379585 follow [the two-guest qualification](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/39658181dd61773d1f6877831e7a9c9eb8305232) 39658181dd61773d1f6877831e7a9c9eb8305232 on draft #911. Checkpoint 16 is an isolated performance experiment prompted by 15,533 combined data-disk flushes for 1,024 updates. No production caller, release marker, existing replication method or Pause behavior changed.
@@ -27,7 +33,7 @@ The [group power trials](docs/CONTINUOUS_REPLICATION_HANDOFF.md#group-publicatio
 
 Both private guests are off with automatic start disabled. All five database hashes survived the final power trials. The temporary scratch disks are gone. The initial zero-filled executable was removed and all 15 remaining guest test files matched their builds. The final live checks found no test process, listener, firewall rule, shadow copy or exposure. BUILDVM01 continued running.
 
-Development remains limited to the private lab on [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). The next gate is proof of Windows write capture and the exact frozen snapshot boundary for a writer that cannot wait for admission. Set measurable backlog, Pause latency and recovery objectives before any production decision. Preserve all existing engines, jobs and Pause. No driver, promotion, release or user-facing follow-up is authorized. Build, sign, validate, publish and verify Windows and the updater before any release-related documentation, tour, screenshots or demo.
+Development remains limited to the private lab on [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911). The next gate is proof of Windows write capture and the exact frozen snapshot boundary for a writer that cannot wait for admission. Set measurable backlog, Pause latency and recovery objectives before any production decision. Preserve all existing engines, jobs and Pause. Driver work is limited to the disposable lab described above. No promotion, release or user-facing follow-up is authorized. Build, sign, validate, publish and verify Windows and the updater before any release-related documentation, tour, screenshots or demo.
 
 ## Windows guest qualification for #909 (development only)
 

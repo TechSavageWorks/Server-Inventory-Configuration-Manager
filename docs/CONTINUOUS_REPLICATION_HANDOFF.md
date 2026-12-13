@@ -1,5 +1,13 @@
 # Continuous replication development handoff
 
+## Volume capture lab
+
+On December 13, 2026 the owner [approved Windows volume driver development](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909#issuecomment-7676932287) following ffaf188. Only the disposable SIMM909-SRC and SIMM909-DST guests may install or exercise a driver. This experiment narrows attachment to one new 224 MiB volume on a 256 MiB scratch VHDX in SIMM909-SRC. Keep the other guest independent. Never enable test signing, install the driver or execute its tests on the host, CI, a runner or another machine. Leave the app, existing replication, Pause and release workflows alone.
+
+DESKTOP has WinDbg and workspace-local WDK and SDK NuGet packages at 10.0.26100.6584. The x64 KMDF 1.31 [prototype](../tests/volumelab/driver) compiled with MSVC 14.44 and warnings as errors. It binds to one exact PnP instance supplied at compile time. It starts disarmed. A privileged volume handle can open a bounded observation window, read and acknowledge completed records, seal and reset it. A fault invalidates the window. The ring resides in volatile memory. A new driver instance requires a fresh baseline.
+
+Next verify guest-only loading, exact ordered writes, flushes, loss handling and independent replay. The source guest uses a temporary OS differencing disk with test signing. Its data disk was swapped for an empty scratch disk while off. Preserve the four recorded original VHDX hashes, private switch, VM settings and BUILDVM01. Restore and verify the original guest configuration after testing.
+
 ## Windows guest qualification for #909 (development only)
 
 [Draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) on feat/continuous-replication-foundation resumed at b31a47a827ef878ca06b07d67a36a761793df817. The new [NTFS restart test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/cda93b8df150a75dac09dae02cccf626ec21dfbd) cda93b8df150a75dac09dae02cccf626ec21dfbd is limited to Windows test builds with simm_repl_lab. The ordinary application still excludes the engine. Keep existing jobs, replication methods, pairing, Pause and release files unchanged. Leave the PR in draft.
@@ -577,7 +585,7 @@ Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c
 
 ## Limits and next work
 
-1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Do not install a driver or target real applications under this foundation.
+1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Driver installation and tests are limited to the disposable lab above. Never target real workloads.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
 3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
 

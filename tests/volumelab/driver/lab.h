@@ -1,0 +1,92 @@
+// Private test protocol. Only an elevated caller on the selected volume can
+// consume a record. All fields are fixed width, little endian and pointer free.
+#pragma once
+#include <ntddk.h>
+#include <wdf.h>
+
+#define LAB_IOCTL CTL_CODE(0x9090, 0x909, METHOD_BUFFERED, FILE_READ_DATA | FILE_WRITE_DATA)
+#define LAB_VERSION 1u
+#define LAB_VOLUME_BYTES (224ull * 1024 * 1024)
+#define LAB_DATA_BYTES 16384u
+#define LAB_DEPTH 256u
+#define LAB_MAX_WRITE (1024u * 1024u)
+#define LAB_TAG '909S'
+
+enum LAB_ACTION { LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset };
+enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
+enum LAB_LOSS {
+    LossNone, LossFull, LossRange, LossConcurrent, LossBuffer,
+    LossCompletion, LossControl, LossOwner, LossPower, LossChanged
+};
+enum LAB_FLAGS {
+    LabData = 1, LabFlush = 2, LabFirst = 4, LabLast = 8,
+    LabPaging = 16, LabWriteThrough = 32
+};
+
+typedef struct {
+    ULONG Version;
+    ULONG Action;
+    GUID Instance;
+    ULONGLONG Epoch;
+    ULONGLONG Sequence;
+} LAB_COMMAND;
+
+typedef struct {
+    ULONG Version;
+    ULONG Mode;
+    GUID Instance;
+    ULONGLONG Epoch;
+    ULONGLONG Ack;
+    ULONGLONG Tail;
+    ULONGLONG Sequence; // zero if the head is not yet available
+    ULONGLONG Offset;
+    ULONG Length;
+    ULONG Flags;
+    ULONG Loss;
+    ULONG InFlight;
+    ULONG Detail;
+    ULONG Depth;
+    // Peek only, followed by exactly Length bytes.
+} LAB_REPLY;
+
+C_ASSERT(sizeof(LAB_COMMAND) == 40);
+C_ASSERT(sizeof(LAB_REPLY) == 88);
+
+typedef struct _LAB_LOG LAB_LOG;
+typedef struct {
+    LAB_LOG *Log;
+    ULONGLONG Sequence;
+    ULONG Parts; // zero for a pass-through completion
+    ULONG Bytes;
+} LAB_PENDING;
+
+typedef struct {
+    LAB_PENDING Pending;
+    ULONGLONG Offset;
+    ULONG Length;
+    ULONG Flags;
+    BOOLEAN Ready;
+    BOOLEAN Seen;
+    UCHAR Data[LAB_DATA_BYTES];
+} LAB_SLOT;
+
+struct _LAB_LOG {
+    WDFDEVICE Device;
+    KSPIN_LOCK Lock;
+    GUID Instance;
+    PFILE_OBJECT Owner; // identity only, cleared on CLEANUP
+    ULONGLONG Epoch;
+    ULONGLONG Ack;
+    ULONGLONG Tail;
+    ULONG Mode;
+    ULONG Loss;
+    ULONG Detail;
+    ULONG InFlight;
+    LAB_PENDING Pass;
+    LAB_SLOT *Slots;
+};
+WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(LAB_LOG, LabLog)
+
+EVT_WDFDEVICE_WDM_IRP_PREPROCESS LabObserve;
+EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL LabControl;
+VOID LabInvalidate(LAB_LOG *log, ULONG loss, ULONG detail);
