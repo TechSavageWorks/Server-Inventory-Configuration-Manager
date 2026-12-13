@@ -56,6 +56,39 @@ func pausedPrefix(t *testing.T, dir string, want cr.Position) {
 	fail(t, q.Close())
 }
 
+// Inspect the sender's completed copy after a guest restart, with no
+// peer, driver request or network connection. The original capture was
+// paused at generation one and is a different directory.
+func TestDeliveredNTFS(t *testing.T) {
+	id := trial(t, "SIMM909-SRC")
+	base := filepath.Join("C:\\SIMM909Driver", "simm909-"+id)
+	seal := inputFiles(t, base+"-ntfs")("image.seal", 4096)
+	s, err := DecodeNTFSSeal(id, seal)
+	fail(t, err)
+	read := inputFiles(t, base+"-source")
+	tmp := copyNTFSQueue(t, read("capture.head", 32), read("capture.crq", 4096+NTFSHistory), read("source.crq", 4096+64<<10))
+	q, err := cr.OpenBufferedSource(tmp, s.Tip.Stream)
+	fail(t, err)
+	defer q.Close()
+	tip, err := q.InputHead()
+	fail(t, err)
+	p, err := q.Progress()
+	fail(t, err)
+	if tip != s.Tip || p.Phase != cr.Streaming || !p.Paused || p.PauseGeneration != 3 ||
+		p.CapturedCursor != tip.Cursor || p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 || p.Pending || p.DeferredThrough != 0 {
+		t.Fatalf("wrong reopened delivery boundary at %d: %+v", s.Tip.Cursor, p)
+	}
+	n, err := q.Drain(context.Background(), func(context.Context, cr.Record) ([]byte, error) {
+		t.Fatal("restarted sender attempted delivery")
+		return nil, nil
+	})
+	if n != 0 || !errors.Is(err, cr.ErrPaused) {
+		t.Fatalf("expected paused sender, got %d and %v", n, err)
+	}
+	fail(t, q.Close())
+	t.Logf("%s sender paused at %d, no backlog, chain=%x", s.Mode, tip.Cursor, tip.Digest)
+}
+
 func TestCaptureWhileWriting(t *testing.T) {
 	capturePaced(t, false)
 }

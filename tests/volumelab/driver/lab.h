@@ -20,7 +20,7 @@ C_ASSERT(LAB_MAP_BYTES + sizeof(ULONGLONG) <= LAB_DATA_BYTES);
 
 enum LAB_ACTION {
     LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset,
-    LabPeekAt, LabUnsupported, LabReadDirty
+    LabPeekAt, LabUnsupported, LabReadDirty, LabArmParallelFlushes
 };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
@@ -53,7 +53,7 @@ typedef struct {
     ULONG Flags;
     ULONG Loss;
     ULONG InFlight;
-    ULONG Detail;
+    ULONG Detail; // First loss, or count of overlapping plain flushes at seal.
     ULONG Depth;
     // Peek payload, control numbers or write count and bitmap, Length bytes.
 } LAB_REPLY;
@@ -76,6 +76,7 @@ typedef struct {
     ULONG Flags;
     BOOLEAN Ready;
     BOOLEAN Seen;
+    BOOLEAN PlainFlush;
     UCHAR Data[LAB_DATA_BYTES];
 } LAB_SLOT;
 
@@ -95,6 +96,8 @@ struct _LAB_LOG {
     ULONG InFlight;
     ULONG UnsupportedCount;
     ULONG Unsupported[LAB_CONTROL_LIMIT];
+    ULONG ParallelFlushes;
+    BOOLEAN AllowParallelFlushes;
     BOOLEAN DirtyValid;
     ULONGLONG DirtyWrites;
     UCHAR Dirty[LAB_MAP_BYTES];

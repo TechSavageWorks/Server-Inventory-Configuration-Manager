@@ -190,11 +190,13 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         RtlCopyMemory(reply + 1, log->Unsupported, reply->Length);
         break;
     case LabArm:
+    case LabArmParallelFlushes:
         if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
             return STATUS_DEVICE_BUSY;
         }
         log->Owner = owner;
         ++log->Epoch;
+        log->AllowParallelFlushes = cmd->Action == LabArmParallelFlushes;
         log->DirtyValid = TRUE;
         log->Mode = LabActive;
         break;
@@ -231,6 +233,8 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         log->Mode = LabOff;
         log->Ack = log->Tail = 0;
         log->Loss = log->Detail = 0;
+        log->AllowParallelFlushes = FALSE;
+        log->ParallelFlushes = 0;
         log->UnsupportedCount = 0;
         RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
         log->DirtyValid = FALSE;
@@ -248,7 +252,7 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     reply->Ack = log->Ack;
     reply->Tail = log->Tail;
     reply->Loss = log->Loss;
-    reply->Detail = log->Detail;
+    reply->Detail = log->Mode == LabSealed ? log->ParallelFlushes : log->Detail;
     reply->InFlight = log->InFlight;
     reply->Depth = LAB_DEPTH;
     return STATUS_SUCCESS;

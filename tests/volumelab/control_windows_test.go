@@ -34,6 +34,7 @@ const (
 	peekAt
 	unsupported
 	readDirty
+	armParallelFlushes
 )
 const (
 	off = iota
@@ -231,7 +232,7 @@ func (v *volume) request(op uint32, seq uint64) (reply, error) {
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		return reply{}, fmt.Errorf("inconsistent reply %s", r)
 	}
-	if op == arm {
+	if op == arm || op == armParallelFlushes {
 		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
 			return reply{}, fmt.Errorf("arm %s", r)
 		}
@@ -279,7 +280,7 @@ func TestNTFSLossStatus(t *testing.T) {
 	v := openSource(t)
 	gap := v.require(t, lost)
 	t.Logf("capture failed %s", gap)
-	for _, op := range []uint32{peek, seal, arm} {
+	for _, op := range []uint32{peek, seal, arm, armParallelFlushes, readDirty} {
 		v.reject(t, encode(v.key, op, 0), replyBytes+chunkBytes)
 	}
 	v.reject(t, encode(v.key, ack, gap.ack+1), replyBytes)
@@ -300,9 +301,11 @@ func TestVolumeControl(t *testing.T) {
 	v.reject(t, cmd, replyBytes)
 	v.reject(t, encode(v.key, 99, 0), replyBytes)
 	v.reject(t, encode(v.key, unsupported, 0), replyBytes+chunkBytes)
+	v.reject(t, encode(v.key, armParallelFlushes, 1), replyBytes+chunkBytes)
 	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(v.key, peek, 0), replyBytes)
 	v.do(t, arm, 0)
+	v.reject(t, encode(v.key, armParallelFlushes, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(v.key, readDirty, 0), replyBytes+chunkBytes)
 	v.reject(t, encode(initial.identity, seal, 0), replyBytes)
 	v.reject(t, encode(v.key, reset, 0), replyBytes)

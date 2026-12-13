@@ -155,6 +155,10 @@ func TestNTFSLiveReseed(t *testing.T) {
 	runReseed(t, liveReader)
 }
 
+func TestNTFSParallelReseed(t *testing.T) {
+	runReseed(t, parallelReader)
+}
+
 func TestNTFSInterruptedReseed(t *testing.T) {
 	runReseed(t, interruptedReader)
 }
@@ -165,6 +169,7 @@ const (
 	stoppedReader gapTrial = iota
 	saturatedRing
 	liveReader
+	parallelReader
 	interruptedReader
 )
 
@@ -194,7 +199,12 @@ func runReseed(t *testing.T, kind gapTrial) {
 	if os.Getenv("SIMM_NTFS_MODE") != "mixed" {
 		t.Skip("requires the separate mixed workload")
 	}
-	v, b := prepareNTFS(t, epoch)
+	live := kind == liveReader || kind == parallelReader
+	action := uint32(arm)
+	if kind == parallelReader {
+		action = armParallelFlushes
+	}
+	v, b := prepareNTFSMode(t, epoch, action)
 	in := beginNTFS(t, epoch, "mixed", b.at, b.data, b.digest)
 	request := encode(v.key, readDirty, 0)
 	v.reject(t, request, replyBytes+chunkBytes)
@@ -211,7 +221,7 @@ func runReseed(t *testing.T, kind gapTrial) {
 		fail(t, in.admit(t, v, v.do(t, peek, 0), active))
 	}
 	start := in.Tip.Cursor
-	if kind == liveReader {
+	if live {
 		var stopped error
 		runWriter(t, "mixed", func(done <-chan struct{}) {
 			stopped = in.consume(t, v, done)
@@ -231,9 +241,12 @@ func runReseed(t *testing.T, kind gapTrial) {
 		runWriter(t, "mixed", nil)
 	}
 	gap := v.require(t, lost)
+	if kind == parallelReader && (gap.loss != 3 || (gap.detail|(gap.detail>>8))&dataFlag == 0) {
+		t.Fatalf("expected a real write conflict with parallel flushes enabled, got %s", gap)
+	}
 	if (gap.loss != 1 && gap.loss != 3) || gap.ack < start || gap.ack > in.Tip.Cursor ||
 		in.Tip.Cursor > gap.tail || in.Tip.Cursor-gap.ack > cr.MaxCaptureBatch ||
-		(kind == liveReader && gap.ack == start) || (kind != liveReader && gap.ack != start) {
+		(live && gap.ack == start) || (!live && gap.ack != start) {
 		t.Fatalf("ineligible loss %s", gap)
 	}
 	fail(t, in.q.Close())

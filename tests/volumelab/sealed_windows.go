@@ -22,10 +22,12 @@ const (
 // NTFSSeal binds the quiet image, journal tip and verified locked result.
 // Only the guest tests use full partition-sized fixtures.
 type NTFSSeal struct {
-	Mode          string
-	Offset        int
-	Tip           cr.Position
-	Before, After [32]byte
+	Mode            string
+	Offset          int
+	Tip             cr.Position
+	Before, After   [32]byte
+	ParallelFlushes bool
+	Overlaps        uint32
 }
 
 // DecodeNTFSSeal verifies the privately staged identity. Its checksum
@@ -47,6 +49,8 @@ func DecodeNTFSSeal(epoch string, seal []byte) (NTFSSeal, error) {
 		s.Tip.Stream.Job != "volume-lab" || s.Tip.Stream.Epoch != epoch || s.Tip.Stream.Volume != "ntfs-"+s.Mode ||
 		s.Tip.Stream.Seed.Cursor != 0 || s.Tip.Stream.Seed.Bytes != scratchBytes+8 || s.Tip.Cursor == 0 ||
 		(s.Mode == "mixed") != (s.Tip.Cursor > depth) || s.Tip.Cursor > maxMixedRecords ||
+		(!s.ParallelFlushes && s.Overlaps != 0) || uint64(s.Overlaps) >= s.Tip.Cursor ||
+		(s.ParallelFlushes && s.Mode != "mixed" && s.Overlaps == 0) ||
 		s.Before == ([32]byte{}) || s.After == ([32]byte{}) || s.Tip.Digest == ([32]byte{}) {
 		return NTFSSeal{}, cr.ErrReconcile
 	}

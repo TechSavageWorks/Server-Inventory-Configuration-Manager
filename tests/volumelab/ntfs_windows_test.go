@@ -203,11 +203,15 @@ func runWriter(t *testing.T, mode string, reader func(<-chan struct{})) {
 }
 
 func TestNTFSWindow(t *testing.T) {
-	runNTFS(t, false)
+	runNTFS(t, false, arm)
 }
 
 func TestNTFSImage(t *testing.T) {
-	runNTFS(t, true)
+	runNTFS(t, true, arm)
+}
+
+func TestNTFSParallelImage(t *testing.T) {
+	runNTFS(t, true, armParallelFlushes)
 }
 
 func checkNTFS(t *testing.T) {
@@ -330,6 +334,14 @@ type ntfsBaseline struct {
 
 func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
 	t.Helper()
+	return prepareNTFSMode(t, id, arm)
+}
+
+func prepareNTFSMode(t *testing.T, id string, action uint32) (*volume, ntfsBaseline) {
+	t.Helper()
+	if action != arm && action != armParallelFlushes {
+		t.Fatal("unknown NTFS arm mode")
+	}
 	checkNTFS(t)
 	v := openSource(t)
 	waitDisarmed(t, v)
@@ -378,7 +390,7 @@ func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
 		t.Fatal("disarmed NTFS preflight never stabilized")
 	}
 	waitDisarmed(t, v)
-	v.do(t, arm, 0)
+	v.do(t, action, 0)
 	seed := scanNTFS(t, v.h, baseline, false)
 	if !bytes.Equal(file, initial) || scanNTFS(t, v.h, baseline, true) != seed {
 		t.Fatal("mounted seed did not repeat")
@@ -397,13 +409,13 @@ func prepareNTFS(t *testing.T, id string) (*volume, ntfsBaseline) {
 	return v, ntfsBaseline{path, at, baseline, seed}
 }
 
-func runNTFS(t *testing.T, archive bool) {
+func runNTFS(t *testing.T, archive bool, action uint32) {
 	id := trial(t, "SIMM909-SRC")
 	mode := os.Getenv("SIMM_NTFS_MODE")
 	if mode != "cached" && mode != "mapped" && mode != "overwrite" && !(archive && mode == "mixed") {
 		t.Skip("requires a specific guest writer")
 	}
-	v, b := prepareNTFS(t, id)
+	v, b := prepareNTFSMode(t, id, action)
 	path, at, baseline, seed := b.path, b.at, b.data, b.digest
 	file := baseline[at : at+fileSize]
 	expected, transient := witness(file, mode)
@@ -417,17 +429,28 @@ func runNTFS(t *testing.T, archive bool) {
 	}
 	runWriter(t, mode, reader)
 	v.require(t, active)
+	// Exercise a known overlap on the short fixtures. Keep the mixed
+	// workload identical between ordinary and opt-in arms.
+	if action == armParallelFlushes && mode != "mixed" {
+		flushFileConcurrently(t, path)
+		v.require(t, active)
+	}
 	if fileOffset(t, v.h, path) != at {
 		t.Fatal("fixture extent moved")
 	}
 	lockNTFS(t, v.h)
 	state := v.require(t, active)
-	v.do(t, seal, 0)
+	end := v.do(t, seal, 0)
+	if end.mode != sealed || end.tail != state.tail || (action == arm && end.detail != 0) {
+		t.Fatalf("unexpected NTFS seal %s", end)
+	}
 
 	if archive {
 		input.finish(t, v, state)
 	}
 	var writes, flushes, matched, paging, payload, early int
+	var lastFlush uint64
+	var adjacent uint32
 	for seq := uint64(1); seq <= state.tail; seq++ {
 		var r reply
 		if archive {
@@ -439,9 +462,13 @@ func runNTFS(t *testing.T, archive bool) {
 			t.Fatal("sequence gap")
 		}
 		if r.flags&flushFlag != 0 {
-			if len(r.payload) != 0 || r.flags != flushFlag|firstFlag|lastFlag {
+			if len(r.payload) != 0 || r.offset != 0 || r.flags != flushFlag|firstFlag|lastFlag {
 				t.Fatalf("bad flush %s", r)
 			}
+			if lastFlush != 0 && lastFlush+1 == seq {
+				adjacent++
+			}
+			lastFlush = seq
 			flushes++
 			if matched < len(expected) && bytes.Equal(file, expected[matched]) {
 				matched++
@@ -466,6 +493,10 @@ func runNTFS(t *testing.T, archive bool) {
 		t.Fatal("replayed file differs from writer")
 	}
 	final := scanNTFS(t, v.h, baseline, true)
+	if end.detail > adjacent || v.require(t, sealed).detail != end.detail {
+		t.Fatal("overlap count exceeds adjacent flushes or changed during replay")
+	}
+	t.Logf("arm %d, %d overlapping ordinary flushes, %d adjacent flush records", action, end.detail, adjacent)
 	v.do(t, reset, 0)
 	unlockNTFS(t, v.h)
 	got, err := os.ReadFile(path)
@@ -479,6 +510,11 @@ func runNTFS(t *testing.T, archive bool) {
 		t.Fatal("missing distinct writer state at a volume flush")
 	}
 	if archive {
+		input.ParallelFlushes = action == armParallelFlushes
+		input.Overlaps = end.detail
+		if input.ParallelFlushes && mode != "mixed" && end.detail == 0 {
+			t.Fatal("short trial did not observe overlapping flushes")
+		}
 		input.publish(t, final)
 	}
 }

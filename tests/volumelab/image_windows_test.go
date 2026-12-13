@@ -204,12 +204,21 @@ func TestStoredNTFS(t *testing.T) {
 	reject(epoch, nil)
 	reject(epoch, head)
 	reject(epoch+"0", seal)
+	for _, count := range []uint32{1, uint32(s.Tip.Cursor)} {
+		bad := s
+		bad.ParallelFlushes = count != 1
+		bad.Overlaps = count
+		body, err := json.Marshal(bad)
+		fail(t, err)
+		sum := sha256.Sum256(body)
+		reject(epoch, append(sum[:], body...))
+	}
 	for _, part := range [][]byte{seal, head, ring[:4096], ring[4096+36:]} {
 		part[0] ^= 1
 		reject(epoch, seal)
 		part[0] ^= 1
 	}
-	t.Log("rejected missing seal, prefix only, wrong trial and four altered inputs")
+	t.Log("rejected missing seal, prefix only, wrong trial, two impossible flush counts and four altered inputs")
 
 	archive := bytes.NewReader(read("frozen.gz", 32<<20))
 	z, err := gzip.NewReader(archive)
@@ -299,6 +308,8 @@ func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, se
 	}
 	fences, _ := witness(initial, s.Mode)
 	matched, flushes := 0, 0
+	var last uint64
+	var adjacent uint32
 	for _, r := range records {
 		at := int64(binary.BigEndian.Uint32(r.Payload))
 		b := r.Payload[4:]
@@ -308,6 +319,10 @@ func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, se
 			}
 			fail(t, f.Sync())
 			flushes++
+			if last != 0 && last+1 == r.Sequence {
+				adjacent++
+			}
+			last = r.Sequence
 			_, err = f.ReadAt(got, int64(s.Offset))
 			fail(t, err)
 			if matched < len(fences) && bytes.Equal(got, fences[matched]) {
@@ -334,5 +349,9 @@ func replayImage(t *testing.T, epoch string, s NTFSSeal, records []cr.Record, se
 	if n != scratchBytes || !bytes.Equal(final.Sum(nil), s.After[:]) || matched != len(fences) || !bytes.Equal(got, fences[len(fences)-1]) {
 		t.Fatal("reopened NTFS replica or writer states differed")
 	}
+	if s.Overlaps > adjacent {
+		t.Fatal("more observed overlaps than neighboring flush records")
+	}
+	t.Logf("parallel flushes %t, %d observed overlaps, %d adjacent", s.ParallelFlushes, s.Overlaps, adjacent)
 	t.Logf("%s, %d verified records, %d flushes, %d/%d writer states, %d bytes reopened, SHA256=%x", s.Mode, len(records), flushes, matched, len(fences), n, final.Sum(nil))
 }
