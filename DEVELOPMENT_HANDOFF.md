@@ -1,3 +1,13 @@
+## Disk size calculator | 3.5.95 | [#973](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/973)
+
+The calculator opens with the amount for the selected platform. The default example needs 646 GB on Scale for about 600.5 GiB in Windows. Copy size copies only the number. Compare platforms and How it works open on demand. Windows, existing disk and live migration inputs stay separate. Opening a VM disk uses its platform and disk type. A shortage with no known total prompts for the final Windows size. Tools keeps the operator’s own numbers in memory. No disk operation, connection or change to migration sizing is involved.
+
+The [application checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d7ac01080c76c16617a4928da4cc682196290cf8) and [native calculator checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/63e91faefca1736612f4377bb65a68667880150d) on `feat/simplify-disk-size-calculator` use the same Windows allowances and platform units. Keep the standalone window native and offline. At low heights it shows the comparison in place of the inputs and offers Back to inputs.
+
+Local Windows validation on December 13 passed Go tests including the real window, Go vet and all four calculator checks in both Edge and Chromium. A temporary comparison ran 1,930 cases through the Go estimator and actual application controls, with matching results, cleared invalid entries and all five comparison rows. Manual inspection covered the light and dark windows. This is synthetic testing. Older Windows Server desktops still need field testing.
+
+Next, validate this source against `release/next` and publish with the separate `release/VERSION` gate. Verify the public executables, manifest and upgrade. Update the guide, tour and demo in a separate follow-up after Windows verification.
+
 ## Slow disk inventory and Windows reconnection | 3.5.94 pending
 
 The job editor requests only disk identities and volume layout. It cancels the read when closed, gives older agents up to 90 seconds and blocks saving an outdated list. Periodic drive checks use the plan without probing blank disks. File-only saves skip the redundant device scan. Full source space and shadow readings remain available to the normal capacity checks.

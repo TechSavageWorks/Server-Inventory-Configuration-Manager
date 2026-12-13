@@ -1359,7 +1359,6 @@ tr.rck-warning td:nth-child(3){color:#9a6700;font-weight:600}
 tr.rck-passed td:nth-child(3){color:#1a7f37;font-weight:600}
 .mp-rck .rc-table{margin-top:var(--s1)}
 .api-key-row{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s1) 0;border-bottom:1px solid var(--line,#e3e7ee)}.api-key-row strong{min-width:8em}.api-access{font-size:max(10.5px,calc(12*var(--fz)));padding:1px 8px;border-radius:10px;background:#e8eef9}.api-newkey{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s2) var(--s3);border:1px solid #c9a227;border-radius:6px;background:#fff8e1}.api-newkey code{word-break:break-all}
-.ds-table{width:100%;border-collapse:collapse;margin-top:var(--s2)}.ds-table th,.ds-table td{padding:var(--s1) var(--s2);border-bottom:1px solid #e3e8ef;text-align:left}.ds-table .ds-n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.ds-table tr.ds-pick td{background:rgba(37,99,235,.08)}#dsModes{margin-bottom:var(--s2)}
 
 /* ==========================================================================
    Server Inventory and Migration Manager — Stitch UI/UX Overhaul (Phases 2-4)
@@ -6787,6 +6786,130 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
  #growDialog .grow-actions .primary-button{padding-inline:9px}
 }
 #vsBody .grow-pair{display:block;margin-top:3px}
+/* The calculator always leads with the selected result. Keep the five-way
+   comparison and the sizing assumptions available without crowding the inputs. */
+#dsDialog{
+  --ds-pad:clamp(14px,2.1vw,23px);--ds-gap:clamp(14px,2.25vh,20px);--ds-text:#152640;
+  --ds-blue:#1854bb;--ds-quiet:#50637e;--ds-track:#edf2f8;--ds-line:#cbd8e9;--ds-active:#fff;
+  --ds-fill:linear-gradient(106deg,#f4f9ff,#eaf3ff 67%,#ecf9fa);--ds-edge:#c8ddf6;--ds-bad:#b42318;
+  width:min(660px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:calc(100vh - 20px);
+  color:var(--ds-text);background:var(--panel);overflow:hidden;border-radius:17px;line-height:1.45;
+  font-size:max(13px,calc(14 * var(--fz)));font-variant-numeric:tabular-nums
+}
+#dsDialog[open]{display:flex;flex-direction:column}
+#dsDialog::backdrop{background:rgba(14,29,53,.44)}
+#dsDialog [hidden]{display:none!important}
+#dsDialog .shortcuts-head{gap:10px;flex:none;padding:13px var(--ds-pad);border-color:var(--border)}
+#dsDialogTitle{flex:1;line-height:1.25;letter-spacing:-.025em;font-size:max(17px,calc(19 * var(--fz)));color:inherit}
+#dsMark{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
+#dsDialog #dsMark svg{width:23px;height:23px}
+#dsBody{padding:var(--ds-gap) var(--ds-pad) 12px;overflow:auto;overscroll-behavior:contain;min-height:0;max-height:none;scroll-padding:12px;font:inherit;color:inherit}
+#dsDialog :is(button,input,select){margin:0;min-width:0;font:inherit;letter-spacing:normal}
+#dsDialog button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s,box-shadow .15s}
+#dsDialog :is(select,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#dsDialog .ds-action{color:var(--ds-quiet);background:transparent;border:0;box-shadow:none;padding:6px 9px;border-radius:8px;min-height:33px}
+#dsDialog .ds-action:is(:enabled:hover,[aria-expanded="true"]){color:var(--ds-blue);background:var(--accent-soft)}
+#dsDialog .ds-action:disabled{opacity:.55;cursor:default}
+#dsDialog .ui-ico{width:16px;height:16px}
+#dsDialog #dsClose{width:33px;margin-right:-6px;padding:0}
+#dsDialog #dsClose svg{width:18px;height:18px}
+#dsDialog .ds-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;background:var(--ds-track);border-radius:11px;padding:4px}
+#dsDialog .ds-switch button{padding:6px 5px;min-height:34px;color:var(--ds-quiet);border:1px solid transparent;background:transparent;border-radius:8px;box-shadow:none;line-height:1.2}
+#dsDialog .ds-switch button:hover{color:var(--ds-blue);background:var(--accent-soft)}
+#dsDialog .ds-switch button[aria-pressed="true"]{background:var(--ds-active);color:var(--ds-blue);border-color:var(--border);box-shadow:0 1px 3px rgba(21,50,93,.11)}
+#dsDialog #dsTypes{grid-template-columns:1.35fr 1fr;padding:3px;height:40px}
+#dsModes button span+span{display:none}
+#dsFields{display:grid;align-items:end;gap:13px;grid-template-columns:minmax(0,.83fr) minmax(0,1.13fr) minmax(0,1.04fr);margin:var(--ds-gap) 0}
+#dsFields.live :is(#dsAmount,#dsKind){display:none}
+#dsFields.live{grid-template-columns:1fr .9fr .84fr 1.33fr;gap:10px}
+#dsFields .ds-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:inherit;font-weight:600;color:inherit}
+#dsFields:not(.live) .ds-move{display:none}
+#dsDialog .ds-input,#dsDialog #dsPlatform{width:100%;min-width:0;height:40px;border:1px solid var(--ds-line);border-radius:9px;padding:0 11px;background:var(--panel);color:var(--ds-text);font-size:14px;font-weight:500;transition:border-color .15s,box-shadow .15s}
+#dsDialog #dsPlatform{cursor:pointer;padding-inline:9px 5px}
+#dsDialog .ds-input{display:flex;align-items:center;gap:6px}
+#dsDialog .ds-input:hover,#dsDialog #dsPlatform:hover{border-color:var(--accent)}
+#dsDialog .ds-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+#dsDialog .ds-input.invalid{border-color:var(--ds-bad)}
+#dsDialog .ds-input input{display:block;flex:1;width:100%;height:100%;color:inherit;font-size:15px;font-weight:600;padding:0;outline:none;border:0;background:transparent;box-shadow:none;font-variant-numeric:tabular-nums}
+#dsDialog .ds-input input::placeholder{font-size:13px;color:var(--ds-quiet);font-weight:400}
+#dsDialog .ds-input span{font-size:12px;color:var(--ds-quiet);font-weight:500}
+#dsResult{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 18px;padding:17px 20px;min-height:133px;position:relative;border:1px solid var(--ds-edge);border-radius:14px;background:var(--ds-fill)}
+#dsOutput{min-width:0;overflow-wrap:anywhere}
+#dsLabel{font-size:14px;font-weight:600}
+#dsReadout{color:var(--ds-blue);font-weight:600;font-size:20px;line-height:1.17;margin:4px 0 6px;letter-spacing:-.02em}
+#dsNumber{font-size:clamp(33px,5vw,42px);font-weight:680;letter-spacing:-.043em}
+#dsNumber.long{font-size:clamp(21px,3.6vw,31px)}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes ds-reveal{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}
+ #dsCompare:not([hidden]),#dsDetails:not([hidden]){animation:ds-reveal .16s ease-out}
+}
+#dsNote,#dsPrompt{color:var(--ds-quiet);text-wrap:pretty}
+#dsNote b,#dsNote span{white-space:nowrap}
+#dsNote b{font-weight:650;color:var(--ds-text)}
+#dsPrompt{font-size:14px;font-weight:550}
+#dsPrompt.error{color:var(--ds-bad)}
+#dsDialog #dsCopy{width:auto;min-width:121px;min-height:40px;border-radius:10px;padding:8px 15px;font-size:14px;white-space:nowrap;background:#205fe3;border:1px solid #1756d8;color:#fff;box-shadow:0 2px 4px rgba(31,86,185,.15)}
+#dsDialog #dsCopy:hover{background:#174dbd}
+#dsDialog #dsCopy.copied{background:#087762;border-color:#066951}
+#dsFeedback:not(:empty){grid-column:1/-1;color:var(--ds-bad);margin-top:6px}
+#dsDialog .ds-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:10px -6px 0}
+#dsDialog .ds-actions button{font-size:inherit;color:var(--ds-blue);padding:7px}
+#dsDialog .ds-actions button::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;margin:-3px 3px 0 4px;transform:rotate(45deg);transition:transform .15s}
+#dsDialog .ds-actions button[aria-expanded="true"]::after{transform:rotate(225deg);margin-top:3px}
+#dsCompare,#dsDetails{margin-top:10px;border-top:1px solid var(--border)}
+#dsDialog .ds-table{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit;background:none}
+#dsDialog .ds-table :is(th,td){position:static;text-align:right;background:transparent;vertical-align:middle;box-shadow:none;color:inherit;padding:6px 9px;border:0;border-bottom:1px solid var(--border);overflow-wrap:anywhere;white-space:normal;font:inherit}
+#dsDialog .ds-table :is(th,td):first-child{text-align:left;width:36%}
+#dsDialog .ds-table thead th{font-size:12px;font-weight:600;color:var(--ds-quiet);padding-block:10px}
+#dsDialog .ds-table tbody tr{background:transparent}
+#dsDialog .ds-table tbody tr.ds-pick{background:var(--accent-soft);color:var(--ds-blue);font-weight:600}
+#dsDialog .ds-table tbody tr:last-child td{border:0}
+#dsDialog .ds-table button{padding:4px 5px;gap:6px;border-radius:5px;font-size:inherit;color:var(--ds-blue)}
+#dsDialog .ds-table button:hover{box-shadow:inset 0 0 0 1px var(--ds-line)}
+#dsDialog .ds-table .ui-ico{width:13px;height:13px}
+#dsDialog .ds-table button.copied{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+#dsDetails dl{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;margin:13px 4px 6px}
+#dsDetails dt{font-weight:600}
+#dsDetails dd{margin:0;color:var(--ds-quiet);overflow-wrap:anywhere}
+html[data-theme="dark"] dialog#dsDialog{background:#172338;--panel:#172338;--border:#344860;--accent:#8ab8ff;--accent-soft:#203958;--ds-text:#e6eefc;--ds-quiet:#b2c2da;--ds-blue:#92bfff;--ds-track:#101c2f;--ds-active:#294467;--ds-line:#425777;--ds-fill:linear-gradient(112deg,#1b2b41,#172f50 66%,#123441);--ds-edge:#36587f;--ds-bad:#ffb4aa;color-scheme:dark}
+html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!important}
+@media(max-width:580px){
+ #dsDialog .shortcuts-head{padding-block:11px;gap:7px}
+ #dsDialogTitle{font-size:16px}
+ #dsDialog #dsReset span,#dsModes button span:first-child{display:none}
+ #dsModes button span+span{display:inline}
+ #dsFields,#dsFields.live{grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);gap:10px}
+ #dsFields:not(.live) #dsPlatformField{grid-column:1/-1}
+ #dsDialog #dsTypes{grid-template-columns:1.6fr 1fr}
+ #dsDialog .ds-switch button{font-size:12px;padding:4px 1px}
+ #dsResult{padding:14px;gap:10px}
+ #dsDialog #dsCopy{min-width:104px;min-height:38px;padding:6px 10px;font-size:13px}
+ #dsDialog .ds-actions button{font-size:12px;padding:6px 4px;gap:4px}
+ #dsDialog .ds-actions .ui-ico,#dsCompare thead span{display:none}
+ #dsDialog .ds-table :is(th,td){font-size:12px;padding:5px 3px}
+ #dsDetails dl{display:block}
+ #dsDetails dd{margin:2px 0 9px}
+}
+@media(max-width:465px){
+ #dsResult{grid-template-columns:1fr}
+ #dsDialog #dsCopy{width:100%}
+ #dsDialog #dsPlatform{font-size:13px}
+ #dsDialog .ds-table button{gap:3px;padding-inline:1px;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+ #dsDialog .ds-table .ui-ico{display:none}
+}
+@media(max-width:354px){
+ #dsMark{display:none}
+ #dsDialog .ds-actions{flex-wrap:wrap}
+ #dsFields,#dsFields.live{grid-template-columns:1fr 1.4fr}
+ #dsDialog .ds-input{padding-inline:7px;gap:3px}
+}
+@media(prefers-reduced-motion:reduce){
+ #dsDialog *,#dsDialog *::after{transition:none!important}
+}
+@media(forced-colors:active){
+ #dsDialog [aria-pressed="true"],#dsDialog [aria-expanded="true"]{outline:2px solid Highlight;outline-offset:-3px}
+ #dsDialog .ds-input:focus-within{outline:2px solid Highlight}
+}
 </style>
 </head>
 <body>
@@ -9496,12 +9619,67 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   </div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog" id="dsDialog" aria-labelledby="dsDialogTitle">
-  <div class="shortcuts-head"><h2 id="dsDialogTitle">Disk size calculator</h2><button class="secondary-button" id="dsClose" type="button">Close</button></div>
-  <div class="restore-dialog-body"><p>Converts disk sizes between Windows and virtualization platforms. Scale HyperCore uses decimal GB (1,000,000,000 bytes); Windows, Hyper-V, VMware, Nutanix and Proxmox use binary GB (1,073,741,824 bytes). Windows reserves part of each disk for its partitions.</p>
-  <div class="gd-choices" id="dsModes"></div>
-  <div class="set-grid set-grid-3" id="dsFields"></div>
-  <table class="ds-table" data-nosort><thead><tr><th>Platform</th><th>Platform size</th><th>Windows size</th></tr></thead><tbody id="dsRows"></tbody></table>
-  <div class="migrate-inline-status" id="dsNote" role="status" aria-live="polite">&nbsp;</div></div>
+  <div class="shortcuts-head">
+    <span id="dsMark" aria-hidden="true"></span>
+    <h2 id="dsDialogTitle">Disk size calculator</h2>
+    <button class="ds-action" id="dsReset" type="button" title="Reset calculator" aria-label="Reset calculator"><span>Reset</span></button>
+    <button class="ds-action" id="dsClose" type="button" title="Close" aria-label="Close">
+      <svg class="ui-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9"/></svg>
+    </button>
+  </div>
+  <div id="dsBody" class="restore-dialog-body">
+    <div class="ds-switch" id="dsModes" role="group" aria-label="Calculation">
+      <button type="button" data-ds-mode="win" aria-pressed="true"><span>Windows → Platform</span><span>To platform</span></button>
+      <button type="button" data-ds-mode="plat" aria-pressed="false"><span>Platform → Windows</span><span>To Windows</span></button>
+      <button type="button" data-ds-mode="move" aria-pressed="false"><span>Live migration</span><span>Live move</span></button>
+    </div>
+    <div id="dsFields">
+      <label class="ds-field" id="dsAmount"><span id="dsValueLabel">Windows size</span>
+        <span class="ds-input"><input type="text" data-ds="value" inputmode="decimal" autocomplete="off" aria-describedby="dsPrompt"><span id="dsValueUnit">GiB</span></span>
+      </label>
+      <div class="ds-field" id="dsKind"><span id="dsKindLabel">Disk type</span>
+        <div class="ds-switch" id="dsTypes" role="group" aria-labelledby="dsKindLabel">
+          <button type="button" data-ds-system="1" aria-pressed="true">System (C:)</button>
+          <button type="button" data-ds-system="0" aria-pressed="false">Data</button>
+        </div>
+      </div>
+      <label class="ds-field ds-move">Used on source
+        <span class="ds-input"><input type="text" data-ds="used" inputmode="decimal" autocomplete="off" placeholder="e.g. 396" aria-describedby="dsPrompt"><span>GiB</span></span>
+      </label>
+      <label class="ds-field ds-move">OS and apps
+        <span class="ds-input"><input type="text" data-ds="os" inputmode="decimal" autocomplete="off" aria-describedby="dsPrompt"><span>GiB</span></span>
+      </label>
+      <label class="ds-field ds-move">Memory
+        <span class="ds-input"><input type="text" data-ds="ram" inputmode="decimal" autocomplete="off" aria-describedby="dsPrompt"><span>GiB</span></span>
+      </label>
+      <label class="ds-field" id="dsPlatformField"><span id="dsPlatformLabel">Target platform</span>
+        <select data-ds="plat" id="dsPlatform"></select>
+      </label>
+    </div>
+    <div id="dsResult">
+      <div id="dsOutput" role="status" aria-live="polite" aria-atomic="true">
+        <div id="dsAnswer">
+          <div id="dsLabel"></div>
+          <div id="dsReadout" class="selectable"><strong id="dsNumber"></strong> <span id="dsUnit"></span></div>
+          <div id="dsNote"></div>
+        </div>
+        <div id="dsPrompt"></div>
+      </div>
+      <button class="primary-button" id="dsCopy" type="button" title="Copy size" aria-live="polite"><span>Copy size</span></button>
+      <span id="dsFeedback" role="status"></span>
+    </div>
+    <div class="ds-actions">
+      <button type="button" class="ds-action" aria-controls="dsCompare" aria-expanded="false" id="dsCompareToggle">Compare platforms</button>
+      <button type="button" class="ds-action" aria-controls="dsDetails" aria-expanded="false" id="dsDetailsToggle">How it works</button>
+    </div>
+    <div id="dsCompare" hidden>
+      <table class="ds-table" data-nosort data-noresize aria-label="Equivalent platform disk sizes">
+        <thead><tr><th scope="col">Platform</th><th scope="col">Disk size</th><th scope="col">Windows<span> shows</span></th></tr></thead>
+        <tbody id="dsRows"></tbody>
+      </table>
+    </div>
+    <div id="dsDetails" hidden><dl></dl></div>
+  </div>
 </dialog>
 <dialog class="shortcuts-dialog restore-dialog rc-dialog" id="rcDialog" aria-labelledby="rcDialogTitle">
   <div class="shortcuts-head"><h2 id="rcDialogTitle">Save a copy</h2><button class="secondary-button" id="rcClose" type="button">Close</button></div>
@@ -20551,7 +20729,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       upload.disabled=upload.disabled||!connected;m.appendChild(upload);
       if(t.iso&&connected){m.appendChild(el('div','migrate-detail good','Uploaded: '+t.iso));}
       var k=vmTargetStep(section,'3. Create the VM','Same CPUs, memory, firmware and disks as on VMware (disk sizes round up). Nothing is changed if a VM with this name already exists.','On '+label);
-      var dsP=dsPlatform(target);if(dsP){vmArr(vm.disks).forEach(function(d){var gb=Number(d.capacityBytes||0)/DS_GIB;if(gb>0){var row=el('div','migrate-detail','');row.setAttribute('data-ds-disk',d.label||'');row.appendChild(document.createTextNode((d.label||'Disk')+': '+dsNum(gb)+' GB as Windows counts it, '+dsNum(Number(d.capacityBytes)/dsP.bytes)+' '+(dsP.id==='scale'?'GB':'GB (binary)')+' on '+dsP.name+'. Made at the exact size, so nothing needs typing. '));var b=el('button','link-button','Disk size calculator…');b.type='button';b.addEventListener('click',function(){dsOpen({mode:'win',value:String(Math.round(gb*10)/10),system:d.bootCandidate?'1':'0'});});row.appendChild(b);k.appendChild(row);}});}
+      var dsP=dsPlatform(target);if(dsP){vmArr(vm.disks).forEach(function(d){var gb=Number(d.capacityBytes||0)/DS_GIB;if(gb>0){var row=el('div','migrate-detail','');row.setAttribute('data-ds-disk',d.label||'');row.appendChild(document.createTextNode((d.label||'Disk')+': '+dsNum(gb)+' GB as Windows counts it, '+dsNum(Number(d.capacityBytes)/dsP.bytes)+' '+(dsP.id==='scale'?'GB':'GB (binary)')+' on '+dsP.name+'. Made at the exact size, so nothing needs typing. '));var b=el('button','link-button','Disk size calculator…');b.type='button';b.addEventListener('click',function(){dsOpen({mode:'win',value:String(Math.round(gb*10)/10),system:d.bootCandidate?'1':'0',plat:dsP.id});});row.appendChild(b);k.appendChild(row);}});}
       if(created){k.appendChild(el('div','migrate-detail good','Created on '+vmTargetName(created.platform)+' as '+created.vm.name+' ('+created.vm.id+')'+(created.cutOver?', cut over.':'.')));}
       k.appendChild(vmTargetInput('name','New VM name',vm.name,{max:63}));
       var inv=t.inventory||{},storages=vmArr(inv.storages),networks=vmArr(inv.networks);
@@ -26730,7 +26908,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       vmArr(facts.blocks).forEach(function(b){list.appendChild(el('li','vm-finding-block',b));});
       list.appendChild(el('li','','This computer: '+(facts.windows||'Windows')+', '+(facts.uefi?'UEFI':'BIOS')+'. Copy on '+facts.volume+' ('+facts.fileSystem+'), '+bhGB(facts.imageBytes)+' of data on a '+bhGB(facts.virtualBytes)+' disk.'));
       list.appendChild(el('li','',facts.volume+' has '+bhGB(facts.freeBytes)+' free; '+bhGB(facts.needBytes)+' more are needed for growth and the page file.'));
-      if(Number(facts.needBytes)>Number(facts.freeBytes)){var short=(Number(facts.needBytes)-Number(facts.freeBytes))/DS_GIB,plat=(facts.guestDrivers&&facts.guestDrivers.platform)||'',grow=el('li','');grow.setAttribute('data-ds-grow','');var p=dsPlatform(plat);var growGB=Math.ceil(short+1);grow.appendChild(document.createTextNode('Grow '+facts.volume+' by at least '+growGB+' GB in Windows'+(p?': on '+p.name+' that is '+Math.ceil(growGB*DS_GIB/p.bytes)+' '+(p.id==='scale'?'GB (decimal)':'GB')+' more on the disk.':'.')+' '));var gb2=el('button','link-button','Disk size calculator…');gb2.type='button';gb2.addEventListener('click',function(){dsOpen({mode:'win',system:'1',plat:p?p.id:'scale'});});grow.appendChild(gb2);var bootTarget=fvTargetId||'_local',letter=String(facts.volume||'').charAt(0).toUpperCase();if(/^[A-Z]$/.test(letter)){grow.appendChild(vmActionButton('Extend '+letter+':…','Use free space or expand the Scale disk',function(){growOpen({target:bootTarget,boot:true,letter:letter,add:growGB*DS_GIB,context:'Space for the moved server and its page file.'});}));}list.appendChild(grow);}
+      if(Number(facts.needBytes)>Number(facts.freeBytes)){var short=(Number(facts.needBytes)-Number(facts.freeBytes))/DS_GIB,plat=(facts.guestDrivers&&facts.guestDrivers.platform)||'',grow=el('li','');grow.setAttribute('data-ds-grow','');var p=dsPlatform(plat);var growGB=Math.ceil(short+1);grow.appendChild(document.createTextNode('Grow '+facts.volume+' by at least '+growGB+' GB in Windows'+(p?': on '+p.name+' that is '+Math.ceil(growGB*DS_GIB/p.bytes)+' '+(p.id==='scale'?'GB (decimal)':'GB')+' more on the disk.':'.')+' '));var gb2=el('button','link-button','Disk size calculator…');gb2.type='button';gb2.addEventListener('click',function(){dsOpen({mode:'win',value:'',extra:growGB,system:'1',plat:p?p.id:'scale'});});grow.appendChild(gb2);var bootTarget=fvTargetId||'_local',letter=String(facts.volume||'').charAt(0).toUpperCase();if(/^[A-Z]$/.test(letter)){grow.appendChild(vmActionButton('Extend '+letter+':…','Use free space or expand the Scale disk',function(){growOpen({target:bootTarget,boot:true,letter:letter,add:growGB*DS_GIB,context:'Space for the moved server and its page file.'});}));}list.appendChild(grow);}
       vmArr(facts.disks).forEach(function(d){var li=el('li','');li.setAttribute('data-bh-disk',d.windows?'windows':'data');li.appendChild(el('span','vm-mono',String(d.image||'').split('\\').pop()));li.appendChild(document.createTextNode(': '+bhGB(d.imageBytes)+' of data on a '+bhGB(d.virtualBytes)+' disk on '+(d.volume||'')+', '+(d.windows?'holds Windows and starts the moved server.':'attached at every start with its own drive letters.')));list.appendChild(li);});
       vmArr(facts.notes).forEach(function(n){list.appendChild(el('li','',n));});
     }
@@ -29159,7 +29337,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   if('__OPEN_DRIVE__'==='yes'){setTimeout(function(){growOpen();},0);}
 
   // Disk size calculator (AGENTS.md rule 228). The same numbers as the
-  // standalone calculator (src/disksize/calculator.html) and disksize.go.
+  // native standalone calculator (src/disksize/calc.go).
   var DS_GIB=1073741824,DS_SYS_MIB=1141,DS_DATA_MIB=129;
   var dsPlatforms=[{id:'scale',name:'Scale HyperCore',unit:'GB (decimal)',bytes:1e9},{id:'nutanix',name:'Nutanix AHV',unit:'GiB',bytes:DS_GIB},{id:'proxmox',name:'Proxmox VE',unit:'GiB (G)',bytes:DS_GIB},{id:'hyperv',name:'Hyper-V',unit:'GB (binary)',bytes:DS_GIB},{id:'vmware',name:'VMware vSphere',unit:'GB (binary)',bytes:DS_GIB}];
   function dsPlatform(id){for(var i=0;i<dsPlatforms.length;i++){if(dsPlatforms[i].id===id){return dsPlatforms[i];}}return null;}
@@ -29174,29 +29352,194 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function dsNum(v){var r=Math.round(v*10)/10;return String(r).replace(/\B(?=(\d{3})+(?!\d))/g,",");}
   // dsAdvice: one line for a flow: what Windows needs and the number to type on platform p.
   function dsAdvice(winGB,system,platformId){var p=dsPlatform(platformId)||dsPlatforms[0];return 'Platform size required for '+dsNum(winGB)+' GB in Windows: '+dsToType(winGB,system,p)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+'.';}
-  var ds={mode:'win',system:'1',value:'600',plat:'scale',used:'',os:'40',ram:'16'};
-  function dsField(label,key,kind){var l=el('label','vm-field',label);var i;if(kind){i=document.createElement('select');kind.forEach(function(o){var op=el('option','',o[1]);op.value=o[0];i.appendChild(op);});}else{i=document.createElement('input');i.type='text';i.inputMode='decimal';}i.value=ds[key];i.setAttribute('data-ds',key);i.addEventListener('input',function(){ds[key]=i.value;dsDraw(false);});l.appendChild(i);return l;}
-  function dsDraw(rebuild){
-    var modes=byId('dsModes'),fields=byId('dsFields');
-    if(rebuild!==false){
-      modes.textContent='';[['win','Windows size \u2192 Platform','Platform size required for a target Windows size.'],['plat','Platform size \u2192 Windows','Windows size of an existing platform disk.'],['move','Live move sizing','System disk size required on a running target.']].forEach(function(m){var b=wzChoice('data-ds-mode',m[0],m[1],m[2],ds.mode===m[0]);b.addEventListener('click',function(){ds.mode=m[0];dsDraw();});modes.appendChild(b);});
-      fields.textContent='';var kind=[['1','System disk (C:)'],['0','Data disk']];
-      if(ds.mode==='move'){fields.appendChild(dsField('Used space on source (GB)','used'));fields.appendChild(dsField('OS and applications (GB)','os'));fields.appendChild(dsField('Memory (GB)','ram'));}
-      else{fields.appendChild(dsField(ds.mode==='win'?'Windows size (GB)':'Platform disk size','value'));fields.appendChild(dsField('Disk type','system',kind));if(ds.mode==='plat'){fields.appendChild(dsField('Source platform','plat',dsPlatforms.map(function(p){return [p.id,p.name];})));}}
-    }
-    var rows=byId('dsRows'),note=byId('dsNote');rows.textContent='';
-    var system=ds.mode==='move'||ds.system==='1',win;
-    if(ds.mode==='move'){var used=parseFloat(ds.used);if(!(used>0)){note.textContent='Enter the used space on the source system disk.';return;}win=dsMoveSize(used,parseFloat(ds.os)||0,parseFloat(ds.ram)||0);note.textContent='Required Windows size: '+dsNum(win)+' GB (used + 5%, OS, growth, memory, page file).';}
-    else{var v=parseFloat(ds.value);if(!(v>0)){note.textContent='Enter a size in GB.';return;}
-      if(ds.mode==='win'){win=v;note.textContent=system?'System disk: about 1.1 GB reserved for boot and recovery partitions.':'Data disk: about 0.1 GB reserved for the partition table.';}
-      else{var p=dsPlatform(ds.plat);win=dsWindowsShows(v,system,p);note.textContent='Windows size of '+dsNum(v)+' '+(p.id==='scale'?'GB':'GB (binary)')+' on '+p.name+': about '+dsNum(win)+' GB.';}}
-    dsPlatforms.forEach(function(p){var tr=el('tr',ds.mode==='plat'&&p.id===ds.plat?'ds-pick':'');tr.appendChild(el('td','',p.name+' ('+p.unit+')'));var n=dsToType(win,system,p);var td=el('td','ds-n selectable',String(n));tr.appendChild(td);tr.appendChild(el('td','ds-n',dsNum(dsWindowsShows(n,system,p))+' GB'));rows.appendChild(tr);});
+  function dsDefaults(){return {mode:'win',system:'1',value:'600',reverse:'',plat:'scale',used:'',os:'40',ram:'16'};}
+  var dsManual=dsDefaults(),ds=dsManual,dsLaunch,dsCopyTimer,dsRevision=0,dsCopied;
+  function dsUnit(p){return p.unit.indexOf('GiB')===0?'GiB':'GB';}
+  // Treat a single comma as a decimal mark, as in the standalone calculator.
+  // Reject partial numbers (e.g. "10GB") rather than silently sizing a disk.
+  function dsNumber(s){
+    // A pasted 1,024 could mean 1024 or 1.024. Never silently size it as 1 GiB.
+    if(/^[1-9]\d{0,2},\d{3}$/.test(s.trim())){return NaN;}
+    var text=s.trim().replace(',','.');
+    if(!/^(?:\d+\.?\d*|\.\d+)$/.test(text)){return NaN;}
+    var n=Number(text);
+    return n<=Number.MAX_SAFE_INTEGER?n:NaN;
   }
-  function dsOpen(o){var d=byId('dsDialog');if(o){for(var k in o){if(Object.prototype.hasOwnProperty.call(o,k)){ds[k]=String(o[k]);}}}dsDraw();if(d.showModal){d.showModal();}else{d.setAttribute('open','');}}
+  function dsInput(key){return byId('dsFields').querySelector('[data-ds="'+key+'"]');}
+  function dsClearCopy(){
+    dsRevision++;clearTimeout(dsCopyTimer);byId('dsFeedback').textContent='';
+    if(dsCopied){
+      dsCopied.querySelector('svg').replaceWith(uiIcon('copy'));
+      dsCopied.classList.remove('copied');dsCopied.setAttribute('aria-label',dsCopied.title);
+      if(dsCopied===byId('dsCopy')){dsCopied.querySelector('span').textContent='Copy size';}
+      dsCopied=null;
+    }
+  }
+  function dsCopySize(value,button){
+    dsClearCopy();
+    var rev=dsRevision;
+    copyText(String(value),function(ok){
+      if(rev!==dsRevision||!byId('dsDialog').open){return;}
+      if(!ok){byId('dsFeedback').textContent='Could not copy. Select the number and press Ctrl+C.';return;}
+      dsCopied=button;
+      button.querySelector('svg').replaceWith(uiIcon('verify'));button.setAttribute('aria-label','Copied '+value);
+      button.classList.add('copied');
+      if(button===byId('dsCopy')){button.querySelector('span').textContent='Copied';}
+      dsCopyTimer=setTimeout(dsClearCopy,1600);
+    });
+  }
+  function dsPanel(id){
+    ['dsCompare','dsDetails'].forEach(function(k){
+      var open=k===id;
+      byId(k).hidden=!open;
+      byId(k+'Toggle').setAttribute('aria-expanded',String(open));
+    });
+  }
+  function dsDetails(p,system,win){
+    var list=byId('dsDetails').querySelector('dl');list.textContent='';
+    function line(key,text){list.appendChild(el('dt','',key));list.appendChild(el('dd','',text));}
+    if(ds.mode==='move'&&win){
+      var used=dsNumber(ds.used);
+      line('Live migration',dsNum(used)+' GiB used + 5% copy allowance + '+dsNum(dsNumber(ds.os)||0)+' GiB for Windows and apps + '+dsNum(Math.max(10,used*.1))+' GiB for growth + '+dsNum(dsNumber(ds.ram)||0)+' GiB of memory + 2 GiB. Round up to '+dsNum(win)+' GiB for C:.');
+    }
+    line('Windows','Windows labels each GiB as GB. One GiB is 1,073,741,824 bytes.');
+    line(p.name,p.id==='scale'?'Scale uses decimal GB. Each GB is 1,000,000,000 bytes.':'Each '+p.unit+' on this platform equals one GiB in Windows.');
+    line('Reserved space',system?'Allow '+dsNum(DS_SYS_MIB)+' MiB for boot and recovery partitions.':'Allow '+dsNum(DS_DATA_MIB)+' MiB for the data disk’s reserved partition.');
+    line('Estimate','Recommended disk sizes round up to the next whole platform unit. Your partition layout can change the space available in Windows.');
+  }
+  function dsRows(p,system,win,source){
+    var list=byId('dsRows');list.textContent='';
+    dsPlatforms.forEach(function(q){
+      var selected=q===p,n=selected&&ds.mode==='plat'?source:dsToType(win,system,q);
+      var row=el('tr',selected?'ds-pick':''),cell=el('td'),button=el('button','ds-action',String(n)+' '+dsUnit(q));
+      button.type='button';button.title='Copy '+n+' for '+q.name;button.setAttribute('aria-label',button.title);
+      button.appendChild(uiIcon('copy'));
+      button.addEventListener('click',function(){dsCopySize(n,button);});
+      cell.appendChild(button);
+      row.appendChild(el('td','',q.name));row.appendChild(cell);
+      row.appendChild(el('td','selectable',dsNum(dsWindowsShows(n,system,q))+' GiB'));
+      list.appendChild(row);
+    });
+  }
+  function dsDraw(){
+    var p=dsPlatform(ds.plat),move=ds.mode==='move',reverse=ds.mode==='plat',system=move||ds.system==='1';
+    var value=move?ds.used:reverse?ds.reverse:ds.value,source=dsNumber(value),os=dsNumber(ds.os||'0'),ram=dsNumber(ds.ram||'0');
+    var prompt=byId('dsPrompt'),copy=byId('dsCopy'),note=byId('dsNote');
+    var message='',bad='',win=0;
+    dsClearCopy();
+    byId('dsValueUnit').textContent=reverse?dsUnit(p):'GiB';
+    if(!(source>0)){
+      bad=move?'used':'value';
+      message=value.trim()?'Enter a positive number without units.':move?'Enter the used space on the source C: drive.':'Enter a disk size to see the estimate.';
+      if(ds.extra&&ds.mode==='win'&&!value.trim()){
+        message='Enter the final Windows size, including at least '+dsNum(ds.extra)+' GiB of additional space.';
+      }
+    }else if(move&&(!isFinite(os)||!isFinite(ram))){
+      bad=!isFinite(os)?'os':'ram';
+      message='Enter zero or more for '+(bad==='os'?'Windows and apps.':'memory.');
+    }else{
+      win=move?dsMoveSize(source,os,ram):reverse?dsWindowsShows(source,system,p):source;
+      if(!Number.isSafeInteger(dsToType(win,system,dsPlatforms[0]))){
+        bad=move?'used':'value';message='The size is too large. Enter a smaller number.';
+      }else if(reverse&&Math.round(win*10)===0){
+        message='This disk has less than 0.1 GiB available after reserved space. Enter a larger size.';bad='value';
+      }
+    }
+    if(bad&&dsInput(bad).value.indexOf(',')>=0){message='Use a decimal point and leave out thousands separators.';}
+    var invalid=!!bad&&!!dsInput(bad).value.trim();
+    ['value','used','os','ram'].forEach(function(k){
+      var field=dsInput(k),mark=invalid&&k===bad;
+      field.setAttribute('aria-invalid',String(mark));field.parentNode.classList.toggle('invalid',mark);
+    });
+    prompt.textContent=message;prompt.hidden=!message;prompt.classList.toggle('error',invalid);
+    byId('dsAnswer').hidden=copy.hidden=!!message;
+    byId('dsCompareToggle').disabled=!!message;
+    dsDetails(p,system,message?0:win);
+    if(message){
+      byId('dsRows').textContent='';byId('dsNumber').textContent='';note.textContent='';copy.value='';
+      if(!byId('dsCompare').hidden){dsPanel('');}
+      return;
+    }
+    var n=dsToType(win,system,p),result=reverse?Math.round(win*10)/10:n;
+    byId('dsLabel').textContent=reverse?'Estimated size in Windows':'Enter on '+p.name;
+    var number=byId('dsNumber');number.textContent=dsNum(result);number.classList.toggle('long',number.textContent.length>9);
+    byId('dsUnit').textContent=reverse?'GiB':dsUnit(p);
+    copy.value=String(result);
+    note.textContent=move?'C: needs '+dsNum(win)+' GiB. ':'';
+    if(reverse){
+      note.appendChild(el('b','',value.trim()+' '+dsUnit(p)));
+      note.appendChild(document.createTextNode(' on '+p.name));
+    }else{
+      note.appendChild(document.createTextNode('Windows shows about '));
+      note.appendChild(el('b','',dsNum(dsWindowsShows(n,system,p))+' GiB'));
+    }
+    if(!move){note.appendChild(document.createTextNode(' · '));note.appendChild(el('span','',dsNum(dsOverhead(system)/DS_GIB)+' GiB reserved'));}
+    dsRows(p,system,win,source);
+  }
+  function dsShowFields(){
+    var move=ds.mode==='move',reverse=ds.mode==='plat';
+    byId('dsFields').classList.toggle('live',move);
+    byId('dsValueLabel').textContent=reverse?'Disk size':'Windows size';
+    byId('dsPlatformLabel').textContent=reverse?'Source platform':'Target platform';
+    byId('dsModes').querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.dsMode===ds.mode));});
+    byId('dsTypes').querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.dsSystem===ds.system));});
+    byId('dsFields').querySelectorAll('[data-ds]').forEach(function(input){
+      var k=input.dataset.ds;input.value=ds[reverse&&k==='value'?'reverse':k];
+    });
+    dsDraw();
+  }
+  function dsOpen(o){
+    // A VM's sizes are local to its shortcut. Keep a separate scratchpad for Tools.
+    dsLaunch=o;
+    ds=o?Object.assign(dsDefaults(),o):dsManual;
+    dsPanel('');dsShowFields();
+    actShow(byId('dsDialog'),true);byId('dsBody').scrollTop=0;
+    dsInput(ds.mode==='move'?'used':'value').select();
+  }
+  function dsInit(){
+    dsPlatforms.forEach(function(p){byId('dsPlatform').add(new Option(p.name,p.id));});
+    [['dsMark','disksize'],['dsCopy','copy'],['dsReset','undo'],['dsCompareToggle','compare'],['dsDetailsToggle','about']].forEach(function(pair){
+      byId(pair[0]).prepend(uiIcon(pair[1]));
+    });
+    ['dsModes','dsTypes'].forEach(function(id){
+      var buttons=byId(id).querySelectorAll('button');
+      buttons.forEach(function(b,i){
+        b.addEventListener('keydown',function(e){
+          var dir=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;
+          if(dir){e.preventDefault();var next=buttons[(i+dir+buttons.length)%buttons.length];next.focus();next.click();}
+        });
+        b.addEventListener('click',function(){
+          if(id==='dsTypes'){ds.system=b.dataset.dsSystem;}
+          else{
+            if(b.dataset.dsMode==='plat'&&ds.mode!=='plat'&&!ds.reverse){ds.reverse=byId('dsCopy').value;}
+            ds.mode=b.dataset.dsMode;
+          }
+          dsShowFields();
+        });
+      });
+    });
+    byId('dsFields').addEventListener('input',function(e){
+      var key=e.target.dataset.ds;
+      if(key){ds[ds.mode==='plat'&&key==='value'?'reverse':key]=e.target.value;dsDraw();}
+    });
+    ['dsCompare','dsDetails'].forEach(function(id){
+      byId(id+'Toggle').addEventListener('click',function(){
+        var panel=byId(id);dsPanel(panel.hidden?id:'');
+        if(!panel.hidden){panel.scrollIntoView({block:'nearest'});}
+      });
+    });
+    byId('dsReset').addEventListener('click',function(){
+      ds=Object.assign(dsDefaults(),dsLaunch);
+      if(!dsLaunch){dsManual=ds;}
+      dsPanel('');dsShowFields();
+      byId('dsBody').scrollTop=0;dsInput(ds.mode==='move'?'used':'value').select();
+    });
+    byId('dsCopy').addEventListener('click',function(){if(this.value){dsCopySize(this.value,this);}});
+  }
   function spOpen(){var d=byId('spDialog');if(d.showModal){d.showModal();}else{d.setAttribute('open','');}spPoll();byId('spStart').focus();}
   byId('spStart').addEventListener('click',function(){byId('spStart').disabled=true;request('POST','/api/support/bundle',{},function(err,data){if(err){byId('spStart').disabled=false;vmSetStatus('spStatus',err,true);return;}spDraw(data);});});
   byId('spFolder').addEventListener('click',function(){openKind('supportbundle');});
-  byId('dsClose').addEventListener('click',function(){var d=byId('dsDialog');if(d.close){d.close();}else{d.removeAttribute('open');}});
+  byId('dsClose').addEventListener('click',function(){actShow(byId('dsDialog'),false);});
   byId('spClose').addEventListener('click',function(){clearTimeout(spTimer);var d=byId('spDialog');if(d.close){d.close();}else{d.removeAttribute('open');}});
   byId('custDialogCancel').addEventListener('click',custClose);
   byId('custDialog').addEventListener('cancel',function(){custPending=null;});
@@ -38010,6 +38353,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     on('mbAlerts',function(){showTool('alerts');});
     on('mbRollback',function(){showTool('rollback');});
     on('mbGrow',function(){growOpen();});
+    dsInit();
     on('mbDiskSize',function(){dsOpen();});
     on('mbSettings',openSettings);
     on('mbUpdates',function(){openAbout(true);});
