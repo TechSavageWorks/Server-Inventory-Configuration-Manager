@@ -45,6 +45,7 @@ type growFacts struct {
 	Parts         []growPart `json:"parts"`
 	Bytes         int64      `json:"bytes"`
 	SizeMax       int64      `json:"sizeMax"`
+	ClusterBytes  int64      `json:"clusterBytes"`
 	Recovery      int        `json:"recovery"`
 	ImageBytes    int64      `json:"imageBytes"`
 	RecoveryIssue string     `json:"recoveryIssue,omitempty"`
@@ -90,7 +91,8 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 	}
 	if !growLetter(f.Letter) || f.Computer == "" || f.Layout == "" || f.Disk < 0 || f.Part < 1 ||
 		(f.Style != "GPT" && f.Style != "MBR") || f.DiskBytes <= 0 || f.DiskBytes > growMaxDisk ||
-		f.Bytes <= 0 || f.SizeMax < f.Bytes || requested < 0 || requested > growMaxDisk || requested%growMiB != 0 {
+		f.Bytes <= 0 || f.SizeMax < f.Bytes || requested < 0 || requested > growMaxDisk || requested%growMiB != 0 ||
+		f.ClusterBytes < 512 || f.ClusterBytes > growMiB*2 || f.ClusterBytes&(f.ClusterBytes-1) != 0 {
 		return p, errors.New("Windows could not confirm the disk layout or requested size. Read the drive again")
 	}
 	if scale != nil && (scale.ID == "" || scale.VMID == "" || scale.Capacity < f.DiskBytes || scale.Capacity-f.DiskBytes >= growMiB) {
@@ -187,6 +189,9 @@ func planGrowth(f growFacts, requested int64, scale *growScaleDisk) (growPlan, e
 		return p, errors.New("No additional space is available. Enter a larger final size or rescan after growing the virtual disk")
 	}
 	p.Bytes = requested
+	if requested > f.ClusterBytes*((1<<32)-1) {
+		return p, fmt.Errorf("The requested size exceeds the NTFS limit for %d-byte allocation units", f.ClusterBytes)
+	}
 	if f.Style == "MBR" && p.DiskBytes > 2<<40 {
 		return p, errors.New("This expansion exceeds the 2 TiB MBR limit")
 	}
@@ -207,15 +212,31 @@ func growVerify(p growPlan, f growFacts) error {
 		return errors.New(f.Block)
 	}
 	if !strings.EqualFold(f.Computer, p.Facts.Computer) || f.Disk != p.Facts.Disk || f.Letter != p.Facts.Letter ||
-		f.Part != p.Facts.Part || f.DiskBytes < p.DiskBytes || f.Bytes != p.Bytes || f.Style != p.Facts.Style {
+		f.Part != p.Facts.Part || f.DiskBytes != p.DiskBytes || f.Bytes != p.Bytes || f.Style != p.Facts.Style ||
+		f.ClusterBytes != p.Facts.ClusterBytes || f.System != p.Facts.System || f.Serial != p.Facts.Serial {
 		return fmt.Errorf("Windows reported %d bytes on %s: after the change, expected %d. Read the disk again before any further changes", f.Bytes, f.Letter, p.Bytes)
 	}
+	if len(f.Parts) == 0 || len(f.Parts) != len(p.Facts.Parts) {
+		return errors.New("The final partition count differs from the reviewed layout")
+	}
+	for i, old := range p.Facts.Parts {
+		if p.RecoveryBytes > 0 && i == len(f.Parts)-1 {
+			continue
+		}
+		if old.Number == p.Facts.Part {
+			old.Bytes = p.Bytes
+		}
+		if f.Parts[i] != old {
+			return errors.New("Windows returned an unexpected partition layout after the extension")
+		}
+	}
 	if p.RecoveryBytes > 0 {
-		if len(f.Parts) == 0 || f.RecoveryIssue != "" || f.ImageBytes <= 0 || f.Recovery == 0 {
+		if f.RecoveryIssue != "" || f.ImageBytes <= 0 || f.Recovery == 0 {
 			return errors.New("Windows Recovery verification failed. Keep the backup and review the recorded recovery steps")
 		}
 		last := f.Parts[len(f.Parts)-1]
-		if last.Kind != "recovery" || f.Recovery != last.Number || last.Letter != "" || last.Bytes < p.RecoveryBytes ||
+		if last.Kind != "recovery" || f.Recovery != last.Number || last.Letter != "" || last.Bytes != p.RecoveryBytes ||
+			last.Offset != (p.DiskBytes-growMiB-p.RecoveryBytes)/growMiB*growMiB ||
 			last.Offset < p.Facts.Parts[len(p.Facts.Parts)-1].Offset+p.Facts.Parts[len(p.Facts.Parts)-1].Bytes {
 			return errors.New("Windows Recovery is not on the expected replacement partition")
 		}

@@ -17,7 +17,7 @@ const growTestSnap = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 
 func growExample(move bool) growFacts {
 	f := growFacts{Computer: "SAMPLE", Machine: growTestVM, Serial: "aaaaaaaa-aaaa-aaaa-a", MACs: []string{"00:01:02:03:04:05"}, Letter: "C", System: true, Disk: 2, Style: "GPT", DiskBytes: 252*growGiB + growMiB,
-		Layout: "test layout", Part: 3, Bytes: 200 * growGiB, SizeMax: 251 * growGiB, Parts: []growPart{
+		Layout: "test layout", Part: 3, Bytes: 200 * growGiB, SizeMax: 251 * growGiB, ClusterBytes: 4096, Parts: []growPart{
 			{1, growMiB, 128 * growMiB, "other", ""}, {3, growGiB, 200 * growGiB, "data", "C"},
 		}}
 	if move {
@@ -61,6 +61,11 @@ func TestDriveGrowthPlans(t *testing.T) {
 		if err = growVerify(p, a); err != nil {
 			t.Fatal(err)
 		}
+		a.Parts[0].Offset++
+		if growVerify(p, a) == nil {
+			t.Fatal("unrelated partition moved")
+		}
+		a.Parts[0].Offset--
 		a.Bytes--
 		if growVerify(p, a) == nil {
 			t.Fatal("wrong final size accepted")
@@ -75,6 +80,9 @@ func TestDriveGrowthPlans(t *testing.T) {
 		}
 	}
 	f := growExample(true)
+	if _, err := planGrowth(f, 16<<40, nil); err == nil || !strings.Contains(err.Error(), "NTFS") {
+		t.Fatal("NTFS limit", err)
+	}
 	f.ImageBytes = 900 * growMiB
 	large, err := planGrowth(f, 220*growGiB, nil)
 	if err != nil || large.RecoveryBytes != 1284*growMiB {
@@ -172,7 +180,7 @@ func TestDriveGrowthScaleIdentity(t *testing.T) {
 	}
 }
 func TestDriveGrowthScaleTransaction(t *testing.T) {
-	for _, why := range []string{"success", "already large enough", "wrong snapshot", "task failed", "wrong VM", "lost capacity", "stale disk"} {
+	for _, why := range []string{"success", "already large enough", "wrong snapshot", "another disk only", "task failed", "wrong VM", "lost capacity", "stale disk"} {
 		t.Run(why, func(t *testing.T) {
 			f := growExample(false)
 			vm := growVMFixture(f)
@@ -219,7 +227,11 @@ func TestDriveGrowthScaleTransaction(t *testing.T) {
 					if why == "wrong snapshot" {
 						snapVM.Disks = nil
 					}
-					vmJSON(w, []any{map[string]any{"domainUUID": vm.UUID, "uuid": growTestSnap, "label": label, "domain": snapVM, "deviceSnapshots": []any{map[string]string{"uuid": growTestSnap}}}})
+					covered := growTestDisk
+					if why == "another disk only" {
+						covered = growTestSnap
+					}
+					vmJSON(w, []any{map[string]any{"domainUUID": vm.UUID, "uuid": growTestSnap, "label": label, "domain": snapVM, "deviceSnapshots": []any{map[string]string{"uuid": covered}}}})
 					verified = true
 					if why == "wrong VM" {
 						vm.UUID = growTestSnap

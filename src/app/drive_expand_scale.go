@@ -159,8 +159,23 @@ func (s growSnapshot) covers(d *growScaleDisk, label string) bool {
 	if s.DomainID != d.VMID || s.Label != label || !kvmUUIDPattern.MatchString(s.UUID) || len(s.Devices) == 0 {
 		return false
 	}
+	if s.Domain.UUID != "" && !strings.EqualFold(s.Domain.UUID, d.VMID) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, snapshot := range s.Devices {
+		if !kvmUUIDPattern.MatchString(snapshot.UUID) || seen[snapshot.UUID] {
+			return false
+		}
+		seen[snapshot.UUID] = true
+	}
+	// The VM configuration records even disks excluded from a snapshot.
+	// Require this specific disk in deviceSnapshots as well as blockDevs.
+	if !seen[d.ID] {
+		return false
+	}
 	for _, b := range s.Domain.Disks {
-		if b.UUID == d.ID && b.Capacity == d.Capacity && b.NoSnapshots != nil && !*b.NoSnapshots {
+		if b.UUID == d.ID && strings.HasSuffix(b.Kind, "_DISK") && b.Capacity == d.Capacity && b.NoSnapshots != nil && !*b.NoSnapshots {
 			return true
 		}
 	}

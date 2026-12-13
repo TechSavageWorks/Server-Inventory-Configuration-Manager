@@ -9298,6 +9298,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       <p class="vm-note" id="growHint"></p>
       <div class="grow-row">
         <label class="vm-field">Virtual disk<select id="growServer"></select></label>
+        <button class="secondary-button hidden" id="growMatch" type="button">Read Scale</button>
         <button class="secondary-button" id="growAdd" type="button" aria-expanded="false" aria-controls="growSignIn">Connect to Scale…</button>
         <button class="link-button hidden" id="growForget" type="button">Disconnect</button>
       </div>
@@ -23522,7 +23523,12 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     pairs.forEach(function(p){
       var label=p.letter+':',dest=p.dest||'',key=dest.toLowerCase(),field='drive:'+p.letter;
       if(p.system){
-        if(dest){add('pass',label,'Windows will be staged in '+dest+'.','vsRead');}
+        if(dest){
+          var stage=(Number(p.base)||0)+Math.floor((Number(p.usedBytes)||0)*1.05)+1073741824;
+          if(pl.systemMethod==='files'&&p.usedBytes&&p.destTotal&&stage>p.destTotal){
+            add('warn',label,'Staging Windows on '+dest+' needs '+formatBytesShort(stage)+' including existing system files and headroom.','drive:'+p.letter,growPairLetter(p)?'Extend drive…':'Review');
+          }else{add('pass',label,'Windows will be staged in '+dest+'.','vsRead');}
+        }
         return;
       }
       if(!dest){add('warn',label,'Excluded from the file copy. Map it if this server needs the data.',field);return;}
@@ -28154,6 +28160,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   function growBusy(w,b){
     w.busy=b;
     byId('growEditor').disabled=b;
+    byId('growMatch').disabled=b||!w.facts||!!w.facts.block||w.signing;
     ['growBack','growBackup','growLast','growRetry'].forEach(function(id){byId(id).disabled=b;});
     byId('growReview').disabled=b||!w.facts||!!w.facts.block||w.signing||(!w.free&&!(Number(byId('growSize').value)>0))||!!(w.opt.vmId&&!byId('growServer').value);
     byId('growApply').disabled=b||!w.plan||!!(w.plan.recoveryBytes&&!byId('growBackup').checked);
@@ -28189,6 +28196,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   }
   function growSelected(w){
     var s=byId('growServer').value;
+    growShow('growMatch',!!s);
     growShow('growForget',!!s&&s===w.inline);
     byId('growScaleNote').textContent=s?'SIMM will match the VM and virtual disk, then create and verify a Scale snapshot before changing the drive.':w.opt.vmId?'Connect to the cluster for the selected VM. SIMM checks its identity before any changes.':'Use space already visible to Windows, or connect to Scale to grow the virtual disk as needed.';
     growBusy(w,w.busy);
@@ -28217,6 +28225,21 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
         return;
       }
       growSignIn(w,false);growServers(w,d,d.inline);growStatus('Connected to '+d.inline+'. No disk changes yet.');
+      if(w.facts&&!w.facts.block){growMatch(w);}
+    });
+  }
+  function growMatch(w){
+    var f=w.facts,server=byId('growServer').value;
+    if(!f||f.block||!server||w.busy){return;}
+    growPost(w,{action:'match',target:byId('growTarget').value,letter:f.letter,vmId:w.opt.vmId||'',server:server},'Reading the Scale VM and its virtual disks…',function(err,d){
+      if(err){return;}
+      if(!d.facts||d.facts.layout!==f.layout||d.facts.computer!==f.computer||d.facts.diskBytes!==f.diskBytes){
+        growStatus('Windows changed during the read. Rescan the drive before continuing.',true);return;
+      }
+      var s=d.scale;
+      byId('growScaleNote').textContent='Scale · '+s.vm+' · '+f.letter+': matched by '+s.match+' · '+growGB(s.capacity)+' (decimal) · Disk '+s.id;
+      var different=s.capacity<f.diskBytes||s.capacity-f.diskBytes>=1048576;
+      growStatus(different?'Scale and Windows report different capacities. Rescan the target before continuing.':'Read complete. Review checks this match again before any change.',different);
     });
   }
   function growLayout(f){
@@ -28256,7 +28279,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       var letters=vmArr(f.letters).slice();if(letters.indexOf(f.letter)<0){letters.unshift(f.letter);}
       byId('growLetter').textContent='';
       letters.forEach(function(l){growOption('growLetter',l,l+':');});
-      byId('growLetter').value=f.letter;growLayout(f);
+      byId('growLetter').value=f.letter;growLayout(f);growSelected(w);
       var hints=w.opt.hints||{},n=hints[f.letter]||0;
       if(w.opt.add&&w.opt.letter===f.letter){n=f.bytes+w.opt.add;}
       w.suggested=n>f.bytes?Math.ceil(n/driveGiB)*driveGiB:0;
@@ -28287,7 +28310,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     byId('growSize').value='';byId('growHint').textContent='';byId('growUser').value='';
     byId('growHost').value=o.server||'';byId('growHost').readOnly=!!o.server;
     byId('growBackup').checked=false;byId('growFree').disabled=true;growShow('growLayout',false);growShow('growForget',false);
-    growSignIn(w,false);growPage(w,'edit');actShow(byId('growDialog'),true);growOptions(w);
+    growShow('growMatch',false);growSignIn(w,false);growPage(w,'edit');actShow(byId('growDialog'),true);growOptions(w);
   }
   function growReview(){
     var w=driveWizard,f=w.facts,n=Number(byId('growSize').value);
@@ -28328,7 +28351,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     w.refreshed=true;var tid=a.target==='_local'?'':a.target;
     if(w.opt.boot&&tid===fvTargetId){bhLoad();}
     if(w.opt.live||a.job){
-      vsLoad(tid);rpRefresh();
+      vsLoad(tid);rpRefresh();if(activeTool.migration==='servers'){asLoad();}
       if(rpEditing){rpEditing.checkSignature='';rpRenderChecks();}
     }
   }
@@ -28368,8 +28391,18 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
       growPoll(w);
     });
   }
+  function growHiddenStatus(w){
+    if(driveWizard&&driveWizard.op===w.op){return;}
+    request('POST','/api/drive-expansion',{action:'status',id:w.op},function(err,d){
+      if(err||!d.activity||d.activity.id!==w.op||(driveWizard&&driveWizard.op===w.op)){return;}
+      if(d.activity.running){setTimeout(function(){growHiddenStatus(w);},3000);return;}
+      growRefreshJob(w,d.activity);
+      notice(d.activity.success?'Windows verified the drive extension.':'Drive extension needs attention. '+(d.activity.error||'Open Extend Windows drive to see the result.'),!d.activity.success);
+    });
+  }
   function growClose(){
-    if(driveWizard){clearTimeout(driveWizard.timer);}
+    var w=driveWizard;
+    if(w){clearTimeout(w.timer);if(w.step==='running'&&w.op){setTimeout(function(){growHiddenStatus(w);},3000);}}
     driveWizard=null;byId('growPassword').value='';byId('growUser').value='';growResetCert();
     actShow(byId('growDialog'),false);
   }
@@ -28381,6 +28414,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
   byId('growFree').addEventListener('click',function(){var w=driveWizard;if(w.available){byId('growSize').value=String(w.available/driveGiB);w.free=true;growSizeHint(w);growStatus('');}});
   byId('growAdd').addEventListener('click',function(){growSignIn(driveWizard,!driveWizard.signing);growStatus('');});
   byId('growConnect').addEventListener('click',growConnect);
+  byId('growMatch').addEventListener('click',function(){growMatch(driveWizard);});
   ['growHost','growUser','growPassword'].forEach(function(id){byId(id).addEventListener('input',growResetCert);});
   byId('growServer').addEventListener('change',function(){growSelected(driveWizard);growStatus('');});
   byId('growForget').addEventListener('click',function(){
@@ -28409,7 +28443,7 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     vmArr(plan&&plan.pairs).forEach(function(p){
       var l=growPairLetter(p);if(!l){return;}
       if(!first){first=l;}if(p.system){system=l;}
-      var used=Number(p.usedBytes)||0,needed=used+Math.floor(used/20)+driveGiB;
+      var used=Number(p.usedBytes)||0,needed=used+Math.floor(used/20)+driveGiB+(p.system?(Number(p.base)||0):0);
       if(used){hints[l]=needed;}
       if(!small&&p.destTotal&&needed>p.destTotal){small=l;}
     });

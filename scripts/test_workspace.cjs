@@ -7086,6 +7086,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
     if(system){facts.recovery=3;facts.parts.push({number:3,kind:'recovery',bytes:GiB,offset:97*GiB});}
     return send({ok:true,facts,available:system?0:119*GiB});
    }
+   if(data.action==='match'){return send({ok:true,facts,scale:{vm:'SCALE-VM01',id:'specific-disk-id',match:'virtual disk serial number',capacity:facts.diskBytes}});}
    if(data.action==='review'){
     if(facts.system&&!data.server){return send({error:'Connect to Scale or enlarge your disk'},400);}
     request=data;
@@ -7146,6 +7147,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
   assert.equal(await p.locator('#growPassword').inputValue(),'');
   assert.deepEqual(calls.filter(c=>c.action==='connect').map(c=>c.thumbprint),['','','12:34:56:78']);
+  await p.waitForFunction(()=>document.querySelector('#growScaleNote').textContent.includes('specific-disk-id'));
+  assert(!calls.some(c=>c.action==='apply'),'reading Scale never changes the disk');
   await p.locator('#growDialog').screenshot({path:out+'/extend-target.png'});
   await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
   assert.match(await p.locator('#growChange').textContent(),/specific-disk-id/);assert.match(await p.locator('#growSteps').textContent(),/snapshot.*decimal.*Windows Recovery/);
@@ -10286,6 +10289,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#growLetter').selectOption('X');
   await f.page.locator('#growSize').fill('500');
   await f.page.locator('#growServer').selectOption('hc3.example.com');
+  await f.page.locator('#growMatch').click();
+  await f.page.waitForFunction(()=>document.querySelector('#growScaleNote').textContent.includes('specific-disk-id'));
+  assert.equal(growCalls.find(c=>c.action==='match').target,'tgt-1');
   await f.page.locator('#growReview').click();
   await f.page.waitForSelector('#growApply:visible');
   const growPlan=growCalls.find(c=>c.action==='review');

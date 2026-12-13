@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-// A preview belongs to one open console. Applying consumes a random, expiring
-// reference to the stored plan, never a size or disk supplied by the browser.
 // The separately downloadable tool is the signed application under a
 // second name. Startup only opens the wizard. No argument approves a plan.
 func growStartup(exe string, args []string) bool {
@@ -23,6 +21,8 @@ func growStartup(exe string, args []string) bool {
 		(len(args) > 0 && args[0] == "--extend-drive")
 }
 
+// A preview belongs to one open console. Applying consumes a random, expiring
+// reference to the stored plan, never a size or disk supplied by the browser.
 type growPreview struct {
 	id, target string
 	plan       growPlan
@@ -230,7 +230,11 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 		ui.inline, ui.review = account, nil
 		ui.mu.Unlock()
 		writeJSON(w, 200, a.growOptions())
-	case "read", "review":
+	case "read", "match", "review":
+		if in.Action == "match" && (in.Server == "" || !growLetter(in.Letter)) {
+			fail(errors.New("Select a Windows drive and a connected Scale cluster"))
+			return
+		}
 		call, err := a.growEndpoint(in.Target)
 		if err != nil {
 			fail(err)
@@ -251,11 +255,18 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 		}
 		f := out.Facts
 		if in.Action == "read" {
-			max, _ := planGrowth(f, 0, nil)
-			writeJSON(w, 200, map[string]any{"ok": true, "facts": f, "available": max.Bytes})
+			var available int64
+			if max, err := planGrowth(f, 0, nil); err == nil {
+				available = max.Bytes
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "facts": f, "available": available})
 			return
 		}
-		if !growLetter(in.Letter) || in.Letter != f.Letter || (in.UseFree && in.Bytes != 0) || (!in.UseFree && in.Bytes <= 0) {
+		if f.Block != "" {
+			fail(errors.New(f.Block))
+			return
+		}
+		if !growLetter(in.Letter) || in.Letter != f.Letter || (in.Action == "review" && ((in.UseFree && in.Bytes != 0) || (!in.UseFree && in.Bytes <= 0))) {
 			fail(errors.New("Choose a final drive size or use the available space"))
 			return
 		}
@@ -269,6 +280,10 @@ func (a *application) handleGrowth(w http.ResponseWriter, r *http.Request) {
 			disk, err = cluster.growMatch(ctx, f, in.VMID)
 			if err != nil {
 				fail(err)
+				return
+			}
+			if in.Action == "match" {
+				writeJSON(w, 200, map[string]any{"ok": true, "facts": f, "scale": disk})
 				return
 			}
 		} else if in.VMID != "" {

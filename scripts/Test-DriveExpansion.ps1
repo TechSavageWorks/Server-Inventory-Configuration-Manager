@@ -35,7 +35,7 @@ function Get-Volume {
 }
 function Get-CimInstance {
     param($ClassName,$Filter)
-    if ($ClassName -eq 'Win32_Volume') { return [pscustomobject]@{DirtyBitSet=$false} }
+    if ($ClassName -eq 'Win32_Volume') { return [pscustomobject]@{DirtyBitSet=$false;BlockSize=4096} }
     if ($ClassName -eq 'Win32_ComputerSystemProduct') { return [pscustomobject]@{UUID='testmachine'} }
 }
 function Get-PartitionSupportedSize {

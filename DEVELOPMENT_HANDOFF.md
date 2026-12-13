@@ -1,3 +1,11 @@
+## Extend Windows drive | 3.5.91 | [#951](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/951)
+
+Branch `feat/scale-windows-drive-expansion`. Planner and Scale transaction at `ba4cf87`, target and Windows engine at `eb3eebc`, UI and standalone launch at `b45ffc1`. Run `go test ./src/app -run ^TestDriveGrowth`, `scripts/Test-DriveExpansion.ps1` and `scripts/test_workspace.cjs` filtered by `Extend Windows drive` and `Admin console pairs`. These checks passed against simulated data before release preparation. The latter exercises a D to X remote mapping. The hosted-only disk fixtures use disposable VHDX files and simulated recovery registration. Review their CI evidence before publication.
+
+The button is in the live drive editor, saved job Tasks, Scale VM Tasks and the application menu under Tools. The standalone download uses the same signed bytes and opens the wizard by file name or `--extend-drive`. Remote execution requires an updated paired Windows Target Service. The console keeps the Scale sign-in in memory. An operation holds off copying and cutover, verifies the disk layout, retains the Scale snapshot and logs results in `Drive-Expansion`. Move only a single registered Windows RE partition blocking an NTFS system drive. Confirm a restorable backup, allow space to stage the replacement and refuse ambiguous mapping or unverified state.
+
+No real HyperCore capacity change or boot into a relocated Windows recovery image was tested. A lab rehearsal should exercise a representative Scale version, Guest Tools, signed Target Service and a disposable Windows guest with an independent backup. Track release and updater evidence under #951 and #847. Refresh the tour, demo and README separately after the Windows release is verified.
+
 ## Application time in the downtime estimate | ships in 3.5.90
 
 Migration review items 640 and 641 (AGENTS rule 280). The cutover estimate's Reboot into production phase now lists Restart, Applications start and Check applications for agent jobs that stop services at cutover. The first passing after-cutover checks after a cutover measure the two application stages, and later estimates use the measurement. Not yet measured on a real cutover.

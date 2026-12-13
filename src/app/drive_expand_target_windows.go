@@ -353,7 +353,7 @@ func (a *application) runGrowTarget(in growTargetInput, engine func(growTargetIn
 				result.OK = false
 				result.Error = err.Error()
 			} else {
-				a.refreshGrowthDestinations(h.plan)
+				a.refreshGrowthDestinations()
 			}
 		}
 		return result
@@ -361,20 +361,25 @@ func (a *application) runGrowTarget(in growTargetInput, engine func(growTargetIn
 	return growTargetFail(errors.New("Unknown target drive request"))
 }
 
-func (a *application) refreshGrowthDestinations(plan growPlan) {
+func (a *application) refreshGrowthDestinations() {
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	p := a.vsLoadLocked()
 	if p == nil {
 		return
 	}
+	updated := false
 	for i := range p.Pairs {
 		q := &p.Pairs[i]
 		if q.Dest != "" {
 			if used, total, ok := vsPairSpace(*q); ok {
 				q.DestUsed, q.DestTotal = used, total
+				updated = true
 			}
 		}
+	}
+	if updated {
+		a.vsSaveLocked()
 	}
 }
 

@@ -90,7 +90,7 @@ function Read-GrowthFacts([string]$Letter) {
     $facts = [ordered]@{
         computer = $env:COMPUTERNAME; letter = $Letter; system = (($Letter + ':') -eq $env:SystemDrive)
         machine = ''; macs = @(); letters = @(); disk = -1; diskBytes = [int64]0; serial = ''; style = ''; layout = ''
-        part = 0; parts = @(); bytes = [int64]0; sizeMax = [int64]0; recovery = 0; imageBytes = [int64]0; recoveryIssue = ''; block = ''
+        part = 0; parts = @(); bytes = [int64]0; sizeMax = [int64]0; clusterBytes = [int64]0; recovery = 0; imageBytes = [int64]0; recoveryIssue = ''; block = ''
     }
     try {
         $facts.letters = @(Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -match '^[A-Za-z]$' } | ForEach-Object { [string]$_.DriveLetter } | Sort-Object -Unique)
@@ -112,6 +112,8 @@ function Read-GrowthFacts([string]$Letter) {
         }
         $wvol = @(Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $Letter + ":'"))
         if ($wvol.Count -ne 1 -or $wvol[0].DirtyBitSet -ne $false) { throw 'Windows cannot confirm a clean NTFS volume. Resolve filesystem errors first.' }
+        $facts.clusterBytes = [int64]$wvol[0].BlockSize
+        if ($facts.clusterBytes -lt 512) { throw 'The NTFS allocation unit size could not be read.' }
         Confirm-GrowthUnencrypted $Letter
         $all = @(Get-Partition -DiskNumber $disk.Number | Sort-Object Offset)
         $layout = @((Get-GrowthDiskKey $disk), [string]$vol.UniqueId)
@@ -347,7 +349,8 @@ function Invoke-GrowthPlan($Plan) {
     $now = Read-GrowthFacts $letter
     if ($now.block) { throw $now.block }
     if ($now.diskBytes -lt $Plan.diskBytes) { throw 'Windows has not recognized the new disk capacity. No partitions were changed. Rescan after the guest refreshes its storage or restarts.' }
-    if ($now.diskBytes -ne $Plan.diskBytes -or $now.layout -ne $expected.layout -or $now.bytes -ne $expected.bytes -or $now.part -ne $expected.part -or $now.disk -ne $expected.disk) {
+    if ($now.diskBytes -ne $Plan.diskBytes -or $now.layout -ne $expected.layout -or $now.bytes -ne $expected.bytes -or
+        $now.clusterBytes -ne $expected.clusterBytes -or $now.part -ne $expected.part -or $now.disk -ne $expected.disk) {
         throw 'The reviewed layout or disk size changed. Rescan before continuing.'
     }
     $os = Get-Partition -DriveLetter $letter
