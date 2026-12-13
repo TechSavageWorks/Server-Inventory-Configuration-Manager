@@ -1366,6 +1366,16 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": input.Job})
 		return
 	}
+	if input.Action == "realtime" {
+		// Read-only (rule 271): nothing on either server changes.
+		report, msg := a.vsRealtimeReport(request.Context())
+		if msg != "" {
+			fail(http.StatusConflict, &userMsg{Say: msg})
+			return
+		}
+		writeJSON(response, http.StatusOK, report)
+		return
+	}
 	if strings.HasPrefix(input.Action, "review") {
 		a.vsReviewRequest(response, input.Action, input.Agent, input.Job, input.Revision, input.Confirm)
 		return

@@ -1,3 +1,7 @@
+## Real-time copies, part 2: readiness check | candidate
+
+AGENTS rule 271. **Real-time copy** in the job editor's drive section checks, read-only, which real-time methods each drive can use (quick journal copies, Storage Replica, SQL/Exchange offers) with Pass, Review or Fail and expected/found evidence. Facts are read natively on the target and through the agent's `rtfacts` call on the source. Linux tests `TestRealtime*`. Not run on real servers yet; Storage Replica detection relies on Server Manager's component cache.
+
 ## Real-time copies, part 1: automatic quick journal copies | ships in 3.5.87
 
 AGENTS rule 270. Drives copied as files follow the source's NTFS journal and copy each saved file within seconds by default (`vsWatchOn`, `vsPlan.WatchOff` for an explicit Off). The drive row shows Live, the transfer card shows the time every change was copied up to. Checked by `node scripts/test_replication_details.cjs` and `TestVSWatchOptInAndPriority`. Next parts: real-time readiness check, Storage Replica for data drives, SQL/Exchange offers, manual dynamic-disk mirror. Not field-validated beyond the 3.5.71 opt-in.

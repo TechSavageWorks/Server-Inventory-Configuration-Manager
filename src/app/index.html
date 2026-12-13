@@ -8597,6 +8597,13 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
                 <div class="migrate-row"><button class="secondary-button" id="vsFinal" type="button" aria-haspopup="dialog" disabled>Final copy&hellip;</button><button class="secondary-button" id="vsStop" type="button" disabled>Stop</button><label class="vm-field vs-every">Copy again every<select id="vsEvery"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">hour</option><option value="240">4 hours</option><option value="1440">day</option></select></label></div>
                 <label class="vm-check"><input type="checkbox" id="vsWatch" aria-describedby="vsWatchHint" disabled> Copy changes within seconds (automatic)</label>
                 <p class="vm-note" id="vsWatchHint">Choose a copy interval first.</p>
+                <details class="vm-options" id="vsRealtime">
+                  <summary>Real-time copy <span class="vm-note" id="vsRtSummary">Not checked</span></summary>
+                  <p class="migrate-help">Checks, without changing either server, which real-time methods each drive can use: quick copies of saved files within seconds, Storage Replica for data drives (each write as it happens), and SQL Server or Exchange replication. The app only uses a method by itself when every check passes, and the scheduled copies always stay as the fallback.</p>
+                  <div class="migrate-row"><button class="secondary-button" id="vsRtCheck" type="button">Check now</button><span class="vm-note" id="vsRtStatus" role="status" aria-live="polite"></span></div>
+                  <div class="vm-table-wrap"><table class="vm-table" id="vsRtTable"><thead><tr><th>Drive</th><th>Now</th><th>Storage Replica</th><th>Checks</th></tr></thead><tbody id="vsRtBody"></tbody></table></div>
+                  <div id="vsRtApps"></div>
+                </details>
                 <details class="vm-options" id="vsNetwork">
                   <summary>Network adapters at cutover <span class="vm-note" id="vsNetMode">Automatic</span></summary>
                   <p class="migrate-help">Automatic matching uses the original MAC or a single available adapter. If the server has several networks, pair each static IPv4 adapter with the correct target. The moved server applies the settings on first boot.</p>
@@ -26559,6 +26566,48 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
     },tid);
   }
   // End of quick copy settings.
+  // Real-time readiness (rule 271): read-only, graded per drive.
+  function rtGradeLabel(g){return {pass:{cls:'ok',text:'Pass'},warn:{cls:'warn',text:'Review'},fail:{cls:'fail',text:'Fail'},na:{cls:'',text:'Not applicable'}}[g]||{cls:'',text:'Unknown'};}
+  function rtCheckLines(m){
+    return vmArr(m.checks).map(function(c){
+      return rtGradeLabel(c.grade).text+': '+c.title+(c.expected?' · expected '+c.expected:'')+(c.found?' · found '+c.found:'')+(c.fix?' · '+c.fix:'');
+    });
+  }
+  function vsRenderRealtime(r){
+    var body=byId('vsRtBody'),apps=byId('vsRtApps');body.textContent='';apps.textContent='';
+    var drives=vmArr(r&&r.drives),live=0,sr=0;
+    drives.forEach(function(d){
+      var tr=document.createElement('tr'),methods=vmArr(d.methods);
+      var srm=methods.filter(function(m){return m.id==='storage-replica';})[0]||{grade:'na',summary:''};
+      if(d.chosen==='journal'){live++;}
+      if(srm.automatic){sr++;}
+      var td=function(node){var c=document.createElement('td');if(typeof node==='string'){c.textContent=node;}else{c.appendChild(node);}tr.appendChild(c);};
+      td(d.letter+':');
+      td(el('span','vs-state '+(d.chosen==='journal'?'ok':''),d.chosen==='journal'?'Within seconds':'Scheduled copies'));
+      var g=rtGradeLabel(srm.grade),lab=el('span','vs-state '+g.cls,srm.grade==='pass'||srm.grade==='warn'?'Ready':g.text==='Fail'?'Not available':g.text);lab.title=srm.summary||'';td(lab);
+      var b=el('button','secondary-button iv-open','View checks');b.type='button';b.setAttribute('aria-haspopup','dialog');
+      b.addEventListener('click',function(){
+        var lines=[];methods.forEach(function(m){lines.push(m.name+': '+m.summary);rtCheckLines(m).forEach(function(l){lines.push('  '+l);});});
+        ivOpen({title:'Drive '+d.letter+': real-time copy checks',intro:d.summary,lines:lines});
+      });
+      td(b);body.appendChild(tr);
+    });
+    vmArr(r&&r.server).forEach(function(m){
+      var row=el('div','migrate-row'),lab=el('span','vs-state warn','Ask first');row.appendChild(lab);row.appendChild(el('span','vm-note',m.name+'. '+m.summary));apps.appendChild(row);
+    });
+    var src=r&&r.source||{};
+    var sum=!drives.length?'No mapped drives':live+' of '+drives.length+' within seconds'+(sr?' · Storage Replica ready for '+vmPlural(sr,'drive'):'');
+    byId('vsRtSummary').textContent=sum;
+    byId('vsRtStatus').textContent=(src.error?src.error+' ':'')+(r&&rpTime(r.checked)?'Checked '+rpWhen(r.checked)+'.':'');
+  }
+  byId('vsRtCheck').addEventListener('click',function(){
+    var b=this,tid=vsCurrentTargetId();b.disabled=true;byId('vsRtStatus').textContent='Checking both servers…';
+    request('POST',vsUrl(tid,''),{action:'realtime'},function(err,data){
+      b.disabled=false;
+      if(err){byId('vsRtStatus').textContent=err;return;}
+      vsRenderRealtime(data);
+    });
+  });
   // Optional explicit mapping belongs to the target's drive plan. Never
   // send an IP configuration from the browser, only the reviewed MAC pairs.
   var vsNet={key:'',revision:'',pending:false,serial:0};

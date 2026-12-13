@@ -264,11 +264,19 @@ var replSnapOpenFile = func(path string) (replSnapSourceFile, os.FileInfo, error
 var vsJournalHandler http.HandlerFunc
 var liveNICHandler http.HandlerFunc
 
+// rtFactsHandler answers "rtfacts", the agent's read-only real-time
+// readiness facts (rule 271). Nil on computers that cannot read them.
+var rtFactsHandler http.HandlerFunc
+
 // replServeSnap answers snapopen, snapfile, snaplinks and snapclose. It
 // returns false for any other action.
 func replServeSnap(w http.ResponseWriter, request *http.Request, action string) bool {
 	if action == "liveadapters" && liveNICHandler != nil {
 		liveNICHandler(w, request)
+		return true
+	}
+	if action == "rtfacts" && rtFactsHandler != nil {
+		rtFactsHandler(w, request)
 		return true
 	}
 	if action == "filejournal" && vsJournalHandler != nil {
