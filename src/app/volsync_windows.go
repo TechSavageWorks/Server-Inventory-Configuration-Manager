@@ -1252,6 +1252,14 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					due = append(due, p.Letter)
 					continue
 				}
+				if ok, why := vsCatchUpDue(plan, p, time.Now()); ok {
+					// Say why in the drive's row until the pass reports.
+					plan.Pairs[i].Note = "Copying again now, " + why + "."
+					a.vsSaveLocked()
+					upgrades = append(upgrades, fmt.Sprintf("Data drives: %s: %s.", p.Letter+":", why))
+					due = append(due, p.Letter)
+					continue
+				}
 				if vsSnapRetryDue(p, answers, time.Now()) {
 					// The old reason (the agent did not answer) is no longer true.
 					plan.Pairs[i].Note = "The agent answers again, so the files in use left out earlier are copied from a shadow copy now."
@@ -1364,6 +1372,16 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "job": input.Job})
+		return
+	}
+	if input.Action == "realtime" {
+		// Read-only (rule 271): nothing on either server changes.
+		report, msg := a.vsRealtimeReport(request.Context())
+		if msg != "" {
+			fail(http.StatusConflict, &userMsg{Say: msg})
+			return
+		}
+		writeJSON(response, http.StatusOK, report)
 		return
 	}
 	if strings.HasPrefix(input.Action, "review") {
@@ -1583,9 +1601,6 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 		a.volsync.mu.Lock()
 		if plan := a.vsLoadLocked(); plan != nil {
 			plan.Every = input.Every
-			if plan.Every == 0 {
-				vsDisableWatch(plan)
-			}
 			a.vsSaveLocked()
 		}
 		a.volsync.mu.Unlock()
