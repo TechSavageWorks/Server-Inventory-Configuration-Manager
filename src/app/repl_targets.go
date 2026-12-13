@@ -219,6 +219,9 @@ func (c *replTargetClient) UpsertSourceLink(ctx context.Context, link targetSour
 }
 
 func (c *replTargetClient) StartLiveCutover(ctx context.Context, req targetLiveCutRequest) (int, []byte, error) {
+	if req.Rehearse {
+		return 0, nil, fmt.Errorf("a rehearsal cannot be sent to a cutover endpoint")
+	}
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return 0, nil, err

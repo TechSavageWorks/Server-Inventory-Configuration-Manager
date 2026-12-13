@@ -1,3 +1,9 @@
+## P2V rehearsal and rollback | 3.5.96 | [#985](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/985)
+
+The older rehearsal option could progress to a real takeover when its injected failure was skipped. Update the console, agent and Target Service together. Only the source now receives the separate rehearsal request. The job stays paused and recovery preserves the previous copy. Treat an unverified power state as unknown. Rollback does not return writes from the replacement.
+
+The [initial checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8fc4580913e7f8d4039b181406328239b236207b) covers D: mapped to X:. Windows passed 55 focused checks, additional history, live move simulations and a loopback VHDX recovery test including a failed save. Edge and Chromium exercised the paired editor and the rollback dialog. The latter now opens outside either tool pane. No production server or database was changed. Complete CI and the signed release before any tour refresh. Continue [the six approved items](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121) separately from the driver.
+
 ## Windows migration reliability · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
 
 Branch `feat/live-migration-reliability` starts at 7a38096. The first checkpoint fixes the standalone mapping test and runs it with the browser checks. A drive warning for source D: mapped to X: opened X: on the selected paired destination. Folder paths still require review. The preflight test, two Edge editor scenarios and the 57 focused Windows tests on the starting application passed using synthetic inputs.

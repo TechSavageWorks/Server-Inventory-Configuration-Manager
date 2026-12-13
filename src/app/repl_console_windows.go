@@ -1185,8 +1185,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		Spec   *replJobSpec `json:"spec"`
 		At     *time.Time   `json:"at"`
 		Typed  string       `json:"typed"`
-		// RehearseFailFinal fails the final drive copy of this cutover on
-		// purpose (rule 268), for rehearsals only.
+		// Refuse the old option even when a stale page submits it with cutover.
 		RehearseFailFinal bool `json:"rehearseFailFinal"`
 		// Local sends the job to this computer's receiver (started when
 		// needed) in Folder; the pairing code never reaches the page.
@@ -1293,7 +1292,11 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "lines": lines})
-	case "schedule", "cutover", "delete", "finish-by-hand":
+	case "schedule", "cutover", "rehearse", "delete", "finish-by-hand":
+		if input.RehearseFailFinal {
+			a.replFail(response, http.StatusConflict, "Reopen the job and use Rehearse service recovery. No cutover was requested.")
+			return
+		}
 		// Changing steps need the job's name typed, as elsewhere.
 		jobs, err := client.Jobs(ctx)
 		if err != nil {
@@ -1314,6 +1317,14 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		}
 		if (input.Action != "schedule" || input.At != nil) && !strings.EqualFold(strings.TrimSpace(input.Typed), name) {
 			a.replFail(response, http.StatusBadRequest, "Type the job's name, "+name+", to confirm.")
+			return
+		}
+		if input.Action == "rehearse" {
+			if err := a.rehearseLive(ctx, client, input.Agent, strings.TrimSpace(input.Target), matchedJob, strings.TrimSpace(input.Reviewed)); err != nil {
+				a.replFail(response, http.StatusConflict, err.Error())
+				return
+			}
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "rehearsal": true})
 			return
 		}
 		if input.Action == "cutover" || (input.Action == "schedule" && input.At != nil) {
@@ -1367,7 +1378,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 						}
 					}
 					if ownsPlan || matchedJob.Spec.FilesOnly {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, Rehearse: input.RehearseFailFinal}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1404,7 +1415,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			if targetID == "" {
 				if loc, ok := a.localTargetServiceClient(); ok {
 					if liveInfo, iErr := loc.Info(ctx); iErr == nil && volSyncPlanMatchesJob(liveInfo.VolSyncPlan, input.Agent, input.ID) {
-						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID, Rehearse: input.RehearseFailFinal}
+						req := targetLiveCutRequest{Agent: input.Agent, Job: input.ID}
 						if link, ok := a.sourceLinkForAgent(input.Agent); ok {
 							req.SourceLink = &link
 						}
@@ -1439,7 +1450,7 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			// A live target move: the whole cutover runs on this computer
 			// (livecut_windows.go), the job's final round first.
 			if plan := a.lcBoundPlan(input.Agent, input.ID); plan != nil {
-				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, input.RehearseFailFinal); err != nil {
+				if err := a.startLiveCutover(client, input.Agent, input.ID, plan, false); err != nil {
 					a.replFail(response, http.StatusConflict, err.Error())
 					return
 				}
