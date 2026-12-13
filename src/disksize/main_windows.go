@@ -211,12 +211,22 @@ func dr(x, y, w, h int) rect {
 }
 
 type settings struct {
-	Theme string `json:"theme,omitempty"` // "", "light" or "dark"
-	X     *int32 `json:"x,omitempty"`
-	Y     *int32 `json:"y,omitempty"`
-	W     int    `json:"w,omitempty"` // client size of the restored window, logical pixels
-	H     int    `json:"h,omitempty"`
-	Max   bool   `json:"max,omitempty"`
+	Theme         string `json:"theme,omitempty"` // "", "light" or "dark"
+	X             *int32 `json:"x,omitempty"`
+	Y             *int32 `json:"y,omitempty"`
+	W             int    `json:"w,omitempty"` // client size of the restored window, logical pixels
+	H             int    `json:"h,omitempty"`
+	Max           bool   `json:"max,omitempty"`
+	CompactLayout bool   `json:"compactLayout,omitempty"`
+}
+
+// The previous layout always saved its 720 × 700 default on exit. Remove
+// the unused comparison space once. Respect a size chosen in this layout.
+func (s *settings) useCompactLayout() {
+	if !s.CompactLayout && s.W == 720 && s.H == 700 {
+		s.H = minH
+	}
+	s.CompactLayout = true
 }
 
 // windowPlacement matches Windows' 44-byte WINDOWPLACEMENT.
@@ -1014,6 +1024,7 @@ func main() {
 	font, small, semi = mk(15, 400, "Segoe UI"), mk(13, 400, "Segoe UI"), mk(13, 600, "Segoe UI")
 	titleF, heroF, glyphF = mk(20, 600, "Segoe UI"), mk(37, 650, "Segoe UI"), mk(17, 400, "Segoe UI Symbol")
 	loadSettings()
+	saved.useCompactLayout()
 	applyTheme()
 
 	inst, _, _ = pModule.Call(0)

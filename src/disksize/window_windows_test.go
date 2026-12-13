@@ -165,6 +165,24 @@ func pShowVisible(h uintptr) bool {
 	return r != 0
 }
 
+func TestCalculatorKeepsCustomWindowSizes(t *testing.T) {
+	s := settings{W: 720, H: 700, Theme: "dark"}
+	s.useCompactLayout()
+	if s.H != minH || s.W != 720 || s.Theme != "dark" {
+		t.Fatalf("legacy default did not collapse cleanly: %+v", s)
+	}
+	s.H = 700
+	s.useCompactLayout()
+	if s.H != 700 {
+		t.Fatal("a deliberate resize was lost on the second launch")
+	}
+	custom := settings{W: 830, H: 700}
+	custom.useCompactLayout()
+	if custom.W != 830 || custom.H != 700 {
+		t.Fatal("a custom window size was lost")
+	}
+}
+
 func TestWindowPlacementMatchesWindows(t *testing.T) {
 	if n := unsafe.Sizeof(windowPlacement{}); n != 44 {
 		t.Fatalf("windowPlacement is %d bytes, Windows' WINDOWPLACEMENT is 44", n)
