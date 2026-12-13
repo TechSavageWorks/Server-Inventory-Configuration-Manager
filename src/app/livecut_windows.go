@@ -37,8 +37,8 @@ type lcWindowsOps struct {
 	agent  string
 	job    string
 	plan   *vsPlan
-	// rehearseFail fails the final drive copy once, on purpose (rule 268).
-	rehearseFail bool
+	// Keep the original addresses through a DNS change.
+	originalSource func() string
 	// Only this attempt may request service recovery. Never reactivate a
 	// previously cut-over source when resuming later takeover steps.
 	sourceCutover time.Time
@@ -126,6 +126,9 @@ func (o *lcWindowsOps) checkNICBinding() error {
 
 func (o *lcWindowsOps) Cutover() error {
 	// Re-read both endpoints before asking the source to stop any services.
+	if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
+		return errors.New("the live drive plan changed. Check the current drive and network settings before cutting over")
+	}
 	if err := o.checkNICBinding(); err != nil {
 		return err
 	}
@@ -222,19 +225,13 @@ func (o *lcWindowsOps) DrivesDone() bool {
 		return false
 	}
 	plan := o.a.vsPlanCopy()
-	return plan == nil || vsReadyForPrepare(plan) == ""
+	return plan != nil && lcBinding(plan) == lcBinding(o.plan) && vsReadyForPrepare(plan) == ""
 }
 
 // FinalPass is the last step before the source may be shut down. A failed
 // file copy/verification must not strand the services stopped by this run.
 // Never request automatic rollback once shutdown or target preparation starts.
 func (o *lcWindowsOps) FinalPass() error {
-	if o.rehearseFail && !o.sourceCutover.IsZero() {
-		// Rehearsal (rule 268): nothing is copied; the services the cutover
-		// stopped are started again exactly as after a real failure.
-		o.rehearseFail = false
-		return o.recoverFinalPass(errors.New(lcRehearsalFailure))
-	}
 	if err := o.copyFinalDrives(); err != nil {
 		return o.recoverFinalPass(err)
 	}
@@ -319,12 +316,19 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 
 func (o *lcWindowsOps) copyFinalDrives() error {
 	for attempt := 0; attempt < 120; attempt++ {
+		if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
+			return errors.New("the drive plan changed before the final copy. Verify the job and target before continuing")
+		}
 		o.a.volsync.mu.Lock()
 		busy := o.a.volsync.running
 		o.a.volsync.mu.Unlock()
 		if !busy {
 			o.a.vsRunPassesWithTrigger(o.letters(), true, "cutover")
-			if why := vsReadyForPrepare(o.a.vsPlanCopy()); why == "" {
+			current := o.a.vsPlanCopy()
+			if lcBinding(current) != lcBinding(o.plan) {
+				return errors.New("the drive plan changed during the final copy")
+			}
+			if why := vsReadyForPrepare(current); why == "" {
 				return o.verifyFiles(true)
 			} else if !strings.Contains(why, "being copied now") {
 				o.a.volsync.mu.Lock()
@@ -349,19 +353,30 @@ func (o *lcWindowsOps) copyFinalDrives() error {
 // lcOffWait stops the cutover before anything here changes (lcWaitOff).
 func (o *lcWindowsOps) Shutdown() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
+	if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
+		return errors.New("the drive plan changed before shutdown. Review the live job and the source services")
+	}
 	probe := o.sourceProbe()
+	o.originalSource = probe
 	if probe == nil {
 		return errors.New("could not find the old server's address to confirm it turns off. Check the replication job's agent address, then choose Cut over again")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	actionErr := o.client.Action(ctx, o.job, "shutdown")
-	cancel()
-	if actionErr != nil {
-		// A second Cut over after a slow shutdown finds the agent gone:
-		// carry on only when nothing of the old server answers.
-		if what := probe(); what != "" {
-			return actionErr
+	// A missed response alone must never authorize takeover. A retry of
+	// the same plan can keep waiting for a previously acknowledged request.
+	r := &o.a.livecut
+	r.mu.Lock()
+	accepted := r.shutdownAccepted
+	r.mu.Unlock()
+	if !accepted {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		actionErr := o.client.Action(ctx, o.job, "shutdown")
+		cancel()
+		if actionErr != nil {
+			return fmt.Errorf("the source did not acknowledge shutdown. Verify both servers before retrying: %w", actionErr)
 		}
+		r.mu.Lock()
+		r.shutdownAccepted = true
+		r.mu.Unlock()
 	}
 	note, err := lcWaitOff(probe, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
 	if err != nil {
@@ -489,12 +504,46 @@ func lcAnswering(ips, ports []string, agentPort string) string {
 	return strings.Join(parts, ", ")
 }
 
+func (o *lcWindowsOps) BeforeTakeover(step string) error {
+	if o.plan == nil || o.job == "" || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
+		return errors.New("the live drive plan has changed. Check the source, job and destination before retrying")
+	}
+	if vsFilesSystem(o.plan) {
+		if r := o.a.sfLoadRecord(); sfReady(r) && r.Job != o.job {
+			return errors.New("a different job has already prepared Windows. Review the existing boot entry first")
+		}
+	} else if r := o.a.bhLoadRecord(); r != nil && !r.Removed && r.Job != o.job {
+		return errors.New("a different job has already prepared a boot disk. Review the existing boot entry first")
+	}
+	if step == "restart" && !o.Prepared() {
+		return errors.New("this job no longer has a prepared boot entry. Check the target before restarting")
+	}
+	if o.originalSource == nil {
+		o.originalSource = o.sourceProbe()
+		if o.originalSource == nil {
+			return errors.New("could not verify the original server address. Check source isolation before continuing")
+		}
+		// Manual shutdown or a retry after preparation failed. Only observe
+		// the source. Never send a second shutdown from this step.
+		if o.progress != nil {
+			o.progress("Waiting for the original server to be turned off.")
+		}
+		_, err := lcWaitOff(o.originalSource, o.progress, lcOffWait, lcOffEvery, time.Sleep, time.Now)
+		return err
+	}
+	if what := o.originalSource(); what != "" {
+		return fmt.Errorf("the original address is answering again (%s). Keep the target isolated and verify both servers before continuing", what)
+	}
+	return nil
+}
+
 func (o *lcWindowsOps) Prepared() bool {
 	if vsFilesSystem(o.plan) {
-		return sfReady(o.a.sfLoadRecord())
+		r := o.a.sfLoadRecord()
+		return sfReady(r) && r.Job == o.job
 	}
 	rec := o.a.bhLoadRecord()
-	return rec != nil && !rec.Removed
+	return rec != nil && !rec.Removed && rec.Job == o.job
 }
 
 func (o *lcWindowsOps) Prepare() error {
@@ -582,8 +631,8 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	if !isAdministrator() {
 		return errors.New("the cutover switches this computer to the copy, which needs administrator rights; start the application as an administrator")
 	}
-	if rehearse && vsDriveNames(plan) == "" {
-		return errors.New("a rehearsal of a failed final copy needs a drive besides the system drive in the job; this job has none")
+	if rehearse {
+		return errors.New("rehearsals run only on the source agent. Update the console and source before rehearsing")
 	}
 	if entry := a.jobDNS().Get(agent, job); entry != nil && entry.Settings.Enabled {
 		copied := *plan
@@ -604,7 +653,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.livecut.mu.Unlock()
 		return errors.New("an update is being installed; try again after it finishes")
 	}
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, rehearseFail: rehearse}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, func(line string) { a.vmwareLog("Live cutover of %s: %s", plan.Source, line) }, time.Now)
