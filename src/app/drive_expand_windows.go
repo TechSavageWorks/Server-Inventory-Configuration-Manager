@@ -16,6 +16,13 @@ import (
 
 // A preview belongs to one open console. Applying consumes a random, expiring
 // reference to the stored plan, never a size or disk supplied by the browser.
+// The separately downloadable tool is the signed application under a
+// second name. Startup only opens the wizard. No argument approves a plan.
+func growStartup(exe string, args []string) bool {
+	return strings.EqualFold(filepath.Base(exe), "Extend-Windows-Drive.exe") ||
+		(len(args) > 0 && args[0] == "--extend-drive")
+}
+
 type growPreview struct {
 	id, target string
 	plan       growPlan

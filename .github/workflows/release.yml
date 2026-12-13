@@ -417,6 +417,14 @@ jobs:
         run: |
           .\scripts\Build-ReleaseManifest.ps1 -ExecutablePath .\build\Server-Inventory-Configuration-Manager.exe -ExpectedVersion '${{ needs.build.outputs.version }}' -OutputDirectory .\dist
           Copy-Item .\build\simm-agent-linux-amd64,.\build\simm-agent-linux-amd64.sha256.txt,.\build\Disk-Size-Calculator.exe,.\build\Disk-Size-Calculator.exe.sha256.txt .\dist\
+          # One signed executable and one implementation of every disk safety check.
+          $tool='Extend-Windows-Drive.exe'
+          $app=Join-Path (Resolve-Path .\dist) 'Server-Inventory-Configuration-Manager.exe'
+          $drive=Join-Path (Resolve-Path .\dist) $tool
+          Copy-Item -LiteralPath $app -Destination $drive
+          $hash=(Get-FileHash -LiteralPath $drive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if($hash -ne (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash){throw 'Drive tool differs from signed SIMM.'}
+          [IO.File]::WriteAllText("$drive.sha256.txt","$hash  $tool`n",(New-Object Text.UTF8Encoding($false)))
       - name: Publish complete new release
         if: needs.build.outputs.dryrun != 'true'
         shell: powershell
@@ -424,7 +432,7 @@ jobs:
           $version='${{ needs.build.outputs.version }}';$tag="v$version"
           $title="Server Inventory and Migration Manager $version";$pre=@()
           if('${{ needs.build.outputs.test }}' -eq 'true'){$title+=' (test build)';$pre=@('--prerelease')}
-          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\dist\Disk-Size-Calculator.exe .\dist\Disk-Size-Calculator.exe.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
+          gh release create $tag .\dist\Server-Inventory-Configuration-Manager.exe .\dist\Server-Inventory-Configuration-Manager.exe.sha256.txt .\dist\update-manifest.json .\dist\Server-Inventory-Configuration-Manager.svg .\dist\Server-Inventory-Configuration-Manager.svg.sha256.txt .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg .\dist\Server-Inventory-Configuration-Manager-Illustrator.svg.sha256.txt .\dist\Report-Preview.png .\dist\Report-Preview.png.sha256.txt .\dist\Application-Preview.png .\dist\Application-Preview.png.sha256.txt .\dist\simm-agent-linux-amd64 .\dist\simm-agent-linux-amd64.sha256.txt .\dist\Disk-Size-Calculator.exe .\dist\Disk-Size-Calculator.exe.sha256.txt .\dist\Extend-Windows-Drive.exe .\dist\Extend-Windows-Drive.exe.sha256.txt .\build\go-test-results.txt --draft --target '${{ github.sha }}' --title $title @pre --notes-file ".\docs\release-notes\$version.md"
           if($LASTEXITCODE -ne 0){throw 'Release create failed'}
           if('${{ needs.build.outputs.test }}' -eq 'true'){
             # A prerelease never becomes GitHub's latest release, so the stable

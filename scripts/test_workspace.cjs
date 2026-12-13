@@ -7065,6 +7065,122 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await new Promise(r=>setTimeout(r,300));assert(f.opens.includes('supportbundle'),'Open folder opens the Support folder');
   await f.page.locator('#spClose').click();assert.equal(await f.page.locator('#spDialog').evaluate(d=>d.open),false);
  }finally{await f.close();}});
+ // Synthetic responses only. A browser test must never reach a real drive or cluster.
+ async function driveFixture(f){
+  const GiB=2**30,calls=[],cluster='hc3.example.com',targets=[{id:'_local',name:'DESKTOP (this computer)'},{id:'tgt-1',name:'SCALE-VM01'}];
+  let facts,plan,request,activity,inline='';
+  const options=()=>({ok:true,targets,servers:[cluster],inline,activity});
+  await f.page.route('**/api/drive-expansion',async r=>{
+   const data=r.request().postDataJSON();calls.push(data);
+   const send=(x,status=200)=>r.fulfill({status,contentType:'application/json',body:JSON.stringify(x)});
+   if(data.action==='options'){return send(options());}
+   if(data.action==='connect'){
+    if(!data.thumbprint){return send({error:'Certificate not trusted',certificate:{subject:'CN=hc3.example.com',thumbprint:'12:34:56:78'}},409);}
+    inline=cluster;return send(options());
+   }
+   if(data.action==='forget'){inline='';return send(options());}
+   if(data.action==='read'){
+    const letter=data.letter||'C',system=letter==='C';
+    facts={computer:data.target==='_local'?'DESKTOP':'SCALE-VM01',letter,letters:['C','X','Z'],disk:system?0:1,diskBytes:120*GiB,style:'GPT',layout:'valid',bytes:96*GiB,
+     part:2,system,sizeMax:(system?96:119)*GiB,parts:[{number:2,letter,kind:'data',bytes:96*GiB,offset:GiB}],block:letter==='Z'?'Drive is encrypted.':''};
+    if(system){facts.recovery=3;facts.parts.push({number:3,kind:'recovery',bytes:GiB,offset:97*GiB});}
+    return send({ok:true,facts,available:system?0:119*GiB});
+   }
+   if(data.action==='review'){
+    if(facts.system&&!data.server){return send({error:'Connect to Scale or enlarge your disk'},400);}
+    request=data;
+    plan={facts,server:data.server,bytes:data.bytes||119*GiB,diskBytes:data.server?502*GiB:facts.diskBytes,recoveryBytes:facts.system?GiB:0};
+    if(data.server){plan.scale={vm:'SCALE-VM01',vmId:'vm-id',id:'specific-disk-id',capacity:facts.diskBytes,match:'virtual disk serial number'};}
+    return send({ok:true,id:'review-1',plan});
+   }
+   if(data.action==='apply'){
+    activity={id:data.id,target:request.target,job:request.job,running:true,steps:['Rechecking target']};
+    return send({ok:true,id:data.id});
+   }
+   if(data.action==='status'){
+    const res=send({ok:true,activity});
+    activity={...activity,running:false,success:true,after:{...facts,bytes:plan.bytes},steps:['Verified NTFS in Windows'],log:'operation.txt'};
+    return res;
+   }
+   return send({error:'Unknown action'},400);
+  });
+  return calls;
+ }
+ await check('Extend Windows drive from Tools reads a local volume, blocks encryption, verifies a direct extension and never asks Scale',async()=>{const f=await fixture(browser);try{
+  const p=f.page,calls=await driveFixture(f);
+  await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();
+  await p.waitForSelector('#growLayout:not(.hidden)');
+  assert.equal(await p.locator('#growTarget').inputValue(),'_local');
+  assert(await p.locator('#growReview').isDisabled());
+  await p.locator('#growLetter').selectOption('Z');
+  await p.waitForFunction(()=>document.querySelector('#growStatus').textContent.includes('encrypted'));
+  assert(await p.locator('#growReview').isDisabled());
+  await p.locator('#growLetter').selectOption('X');
+  await p.waitForFunction(()=>document.querySelector('#growSize').value==='119');
+  await p.locator('#growFree').click();await p.locator('#growReview').click();
+  await p.waitForSelector('#growApply:visible');
+  assert.match(await p.locator('#growSteps').textContent(),/No host changes/);
+  assert(await p.locator('#growBackup').isHidden());
+  const rev=calls.find(c=>c.action==='review');assert.equal(rev.letter,'X');assert(rev.useFree&&!rev.server&&!rev.bytes);
+  assert(!calls.some(c=>c.action==='apply'));
+  await p.locator('#growApply').click();
+  await p.waitForSelector('#growDone:visible');assert.match(await p.locator('#growResult').textContent(),/X: verified at 119 GiB/);
+  assert.deepEqual(calls.filter(c=>c.action==='apply'),[{action:'apply',id:'review-1',confirm:true,backup:false}]);
+  await p.locator('#growDone').click();assert(await p.locator('#growDialog').isHidden());
+ }finally{await f.close();}});
+ await check('Extend Windows drive connects inline to Scale, binds certificate trust, and requires a backup for recovery relocation',async()=>{const f=await fixture(browser);try{
+  const p=f.page,calls=await driveFixture(f);
+  await p.locator('#statusTheme').click();
+  await p.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='dark');
+  await p.locator('#helpMenuButton').click();await p.locator('#mbGrow').click();
+  await p.waitForSelector('#growLayout:not(.hidden)');
+  await p.locator('#growTarget').selectOption('tgt-1');
+  await p.waitForFunction(()=>document.querySelector('#growLayout').textContent.includes('SCALE-VM01'));
+  await p.locator('#growSize').fill('500');await p.locator('#growReview').click();
+  await p.waitForFunction(()=>document.querySelector('#growStatus').textContent.includes('Connect to Scale'));
+  await p.locator('#growAdd').click();await p.locator('#growHost').fill('hc3.example.com');await p.locator('#growUser').fill('example');await p.locator('#growPassword').fill('synthetic');
+  await p.locator('#growConnect').click();await p.waitForSelector('#growCert:visible');
+  assert.match(await p.locator('#growCert').textContent(),/12:34:56:78/);
+  await p.locator('#growUser').fill('sample');assert(await p.locator('#growCert').isHidden());
+  await p.locator('#growConnect').click();await p.waitForSelector('#growCert:visible');await p.locator('#growConnect').click();
+  await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
+  assert.equal(await p.locator('#growPassword').inputValue(),'');
+  assert.deepEqual(calls.filter(c=>c.action==='connect').map(c=>c.thumbprint),['','','12:34:56:78']);
+  await p.locator('#growDialog').screenshot({path:out+'/extend-target.png'});
+  await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
+  assert.match(await p.locator('#growChange').textContent(),/specific-disk-id/);assert.match(await p.locator('#growSteps').textContent(),/snapshot.*decimal.*Windows Recovery/);
+  assert.match(await p.locator('#growSteps').textContent(),/original recovery partition 3/);
+  assert(!/undefined|NaN/.test(await p.locator('#growDialog').innerText()));
+  const rev=calls.filter(c=>c.action==='review').pop();assert.equal(rev.bytes,500*2**30);assert.equal(rev.target,'tgt-1');
+  assert(!calls.some(c=>c.action!=='connect'&&c.password));assert(await p.locator('#growApply').isDisabled());
+  await p.locator('#growDialog').screenshot({path:out+'/extend-review.png'});
+  await p.setViewportSize({width:480,height:660});
+  assert(await p.locator('#growBody').evaluate(x=>x.scrollWidth<=x.clientWidth+2),'drive review fits a narrow window');
+  await p.locator('#growBackup').check();await p.locator('#growApply').click();
+  await p.waitForSelector('#growDone:visible');
+  assert.match(await p.locator('#growResult').textContent(),/C: verified at 500 GiB/);
+  assert.deepEqual(calls.filter(c=>c.action==='apply'),[{action:'apply',id:'review-1',confirm:true,backup:true}]);
+ }finally{await f.close();}});
+ await check('Extend Windows drive from a Scale VM reuses its cluster and requires the selected VM identity',async()=>{const f=await fixture(browser);try{
+  const p=f.page,calls=await driveFixture(f);
+  await goTool(f,'environment');
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
+  Object.assign(f.vm.inventory,{server:'hc3.example.com',serverType:'Scale HyperCore'});
+  f.vm.inventory.vms.forEach(v=>v.source='hypercore');
+  Object.assign(f.state.vmware,{status:'connected',server:'hc3.example.com',inventorySerial:2,summary:Object.assign(vmwareSummaryFixture(),{server:'hc3.example.com',serverType:'Scale HyperCore'})});
+  await p.waitForFunction(()=>document.querySelector('#vmDrawerTitle').textContent==='hc3.example.com');
+  await p.waitForFunction(()=>document.querySelector('#vmCardTitle').textContent==='Virtualization Platforms');
+  await p.waitForFunction(()=>document.querySelector('#vmTableBody').textContent.includes('APP01'));
+  await openVm(f,'vm-app01');
+  await viaTask(f,'#vmGrow');
+  await p.waitForFunction(()=>document.querySelector('#growServer').value==='hc3.example.com');
+  assert.equal(await p.locator('#growTarget').inputValue(),'');
+  assert(!calls.some(c=>c.action==='read'),'no local fallback when a VM is selected');
+  await p.locator('#growTarget').selectOption('tgt-1');await p.waitForSelector('#growLayout:not(.hidden)');
+  await p.locator('#growSize').fill('500');await p.locator('#growReview').click();await p.waitForSelector('#growApply:visible');
+  assert.equal(calls.find(c=>c.action==='review').vmId,'vm-app01');
+  assert(!calls.some(c=>c.action==='connect'||c.action==='apply'));
+ }finally{await f.close();}});
  await check('Tools > Disk size calculator gives the size to type on each platform for the size Windows should show',async()=>{const f=await fixture(browser);try{
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#mbDiskSize').click();await f.page.waitForSelector('#dsDialog[open]');
   const row=async name=>(await f.page.locator('#dsRows tr',{hasText:name}).innerText()).replace(/\s+/g,' ');
@@ -10144,6 +10260,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('[data-vs-dest="D"]')&&document.querySelector('[data-vs-dest="D"]').value==='X:\\',null,{timeout:10000});
   const remoteRead=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='read').pop();
   assert.equal(remoteRead.target,'tgt-1');
+  const growCalls=await driveFixture(f);
+  await f.page.locator('#vsBody [data-vs-letter="D"] [data-grow-dest="X"]').click();
+  await f.page.waitForSelector('#growLayout:not(.hidden)');
+  assert.deepEqual(growCalls.find(c=>c.action==='read'),{action:'read',target:'tgt-1',letter:'X'});
+  assert(await f.page.locator('#growTarget').isDisabled(),'the paired target stays locked to this migration');
+  await f.page.locator('#growClose').click();
   assert.match(await f.page.locator('#rpShutdownLabel').innerText(),/source server PHYS01/);
   assert.match(await f.page.locator('#rpShutdownHint').innerText(),/SCALE-VM01/);
   await f.page.locator('#rpShutdown').uncheck();
@@ -10158,6 +10280,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForTimeout(300);
   const remoteBind=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='bind').pop();
   assert.equal(remoteBind.target,'tgt-1');
+  await viaTask(f,'#rpGrow');
+  await f.page.waitForSelector('#growLayout:not(.hidden)');
+  assert.equal(await f.page.locator('#growTarget').inputValue(),'tgt-1','saved P2V job reopens the same paired target');
+  await f.page.locator('#growLetter').selectOption('X');
+  await f.page.locator('#growSize').fill('500');
+  await f.page.locator('#growServer').selectOption('hc3.example.com');
+  await f.page.locator('#growReview').click();
+  await f.page.waitForSelector('#growApply:visible');
+  const growPlan=growCalls.find(c=>c.action==='review');
+  assert.equal(growPlan.target,'tgt-1');assert(growPlan.job&&growPlan.job===remoteBind.body.job);
+  assert.equal(growPlan.server,'hc3.example.com');assert(!growCalls.some(c=>c.action==='apply'));
+  await f.page.locator('#growClose').click();
   await viaTask(f,'#rpCutOpen');
   await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert((await f.page.locator('#rpCutLiveText').textContent()).includes('SCALE-VM01'));

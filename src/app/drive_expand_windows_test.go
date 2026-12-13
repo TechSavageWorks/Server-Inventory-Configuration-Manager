@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +188,88 @@ func TestDriveGrowthPairedService(t *testing.T) {
 	p.RecoveryBytes = growGiB
 	if got := executeGrowth(p, false, call, c, func(string) {}); got.OK || len(actions) != 0 {
 		t.Fatal("called target without backup consent")
+	}
+}
+
+func TestDriveGrowthStandalone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{`C:\Tools\Extend-Windows-Drive.exe`, nil, true},
+		{`C:\Tools\EXTEND-WINDOWS-DRIVE.EXE`, nil, true},
+		{"Server-Inventory-Configuration-Manager.exe", []string{"--extend-drive"}, true},
+		{"Server-Inventory-Configuration-Manager.exe", nil, false},
+		{"Other.exe", []string{"--apply"}, false},
+	} {
+		a := growTestTarget(t)
+		a.openDriveWizard = growStartup(tc.name, tc.args)
+		w := httptest.NewRecorder()
+		a.handleIndex(w, httptest.NewRequest("GET", "/?token=this-console", nil))
+		page := w.Body.String()
+		if a.openDriveWizard != tc.want || w.Code != http.StatusOK || strings.Contains(page, "__OPEN_DRIVE__") ||
+			strings.Contains(page, "if('yes'==='yes'){setTimeout(function(){growOpen();}") != tc.want || a.growUI.review != nil {
+			t.Errorf("unexpected startup for %q %v", tc.name, tc.args)
+		}
+	}
+}
+
+// The only real disk fixture is a new blank VHDX on a disposable hosted
+// runner. Never attach or change a disk on a developer PC or a shared host.
+func TestDriveGrowthDisposableNTFS(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || !isAdministrator() {
+		t.Skip("requires a disposable hosted Windows runner")
+	}
+	image := filepath.Join(t.TempDir(), "drive-expansion.vhdx")
+	disk, err := createVHDX(image, growGiB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk.Close()
+	quoted := strings.ReplaceAll(image, "'", "''")
+	defer vmPowerShell(t, "if ((Get-DiskImage -ImagePath '"+quoted+"').Attached) { Dismount-DiskImage -ImagePath '"+quoted+"' | Out-Null }")
+	setup := vmPowerShell(t, `
+$img = Mount-DiskImage -ImagePath '`+quoted+`' -PassThru
+$d = @($img | Get-Disk)
+if ($d.Count -ne 1 -or $d[0].Size -ne 1GB -or $d[0].IsBoot -or $d[0].IsSystem -or
+    $d[0].PartitionStyle -ne 'RAW' -or $d[0].BusType -ne 'File Backed Virtual' -or $d[0].Number -lt 1) { throw 'Unexpected fixture disk' }
+$d = $d[0]
+Initialize-Disk -InputObject $d -PartitionStyle GPT
+$p = New-Partition -DiskNumber $d.Number -Size 256MB -AssignDriveLetter
+if ($p.DiskNumber -ne $d.Number -or $p.IsSystem -or $p.IsBoot -or $p.DriveLetter -notmatch '^[D-Z]$') { throw 'Unexpected fixture partition' }
+Format-Volume -Partition $p -FileSystem NTFS -NewFileSystemLabel SimmFixture -Confirm:$false | Out-Null
+[Console]::Out.Write([string]$d.Number + '|' + $p.DriveLetter)`)
+	parts := strings.Split(setup, "|")
+	if len(parts) != 2 || !growLetter(parts[1]) {
+		t.Fatalf("unexpected setup result %q", setup)
+	}
+	number, err := strconv.Atoi(parts[0])
+	if err != nil || number < 1 {
+		t.Fatalf("invalid fixture disk %q", setup)
+	}
+	a := growTestTarget(t)
+	a.powerShellPath = powershellPath()
+	read := a.growScript(growTargetInput{Action: "read", Letter: parts[1], Rescan: true})
+	f := read.Facts
+	if !read.OK || f.Block != "" || f.System || f.Disk != number || f.Letter != parts[1] || f.Bytes != 256*growMiB || f.DiskBytes != growGiB {
+		t.Fatalf("fixture read failed: %+v", read)
+	}
+	marker := parts[1] + `:\simm-fixture.txt`
+	if err := os.WriteFile(marker, []byte("keep this file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planGrowth(f, 512*growMiB, nil)
+	if err != nil || plan.RecoveryBytes != 0 || plan.DiskBytes != growGiB {
+		t.Fatalf("unexpected plan: %+v, %v", plan, err)
+	}
+	out := executeGrowth(plan, false, func(_ context.Context, in growTargetInput) growTargetResult {
+		return a.runGrowTarget(in, a.growScript)
+	}, nil, func(line string) { t.Log(line) })
+	if !out.OK || out.Facts.Disk != number || out.Facts.Bytes != 512*growMiB {
+		t.Fatalf("fixture extension failed: %+v", out)
+	}
+	if b, err := os.ReadFile(marker); err != nil || string(b) != "keep this file" {
+		t.Fatalf("file after extension: %q, %v", b, err)
 	}
 }
