@@ -943,11 +943,13 @@ window.TOUR_STEPS = [
    "Close Drive Inspector, select Pause for FILE-SRV02 and check that the target confirms it. Choose Resume to keep the existing copy schedule.",
    "In the separate reconnect example, select FILE-SRV02 and choose Reconnect Windows files. Confirm the source and receiver. Check the staged amount and the other drive destinations before resuming.",
    "Open the SQL01 job and choose Change, then Select services. Review the source name, SQL services and their dependencies before saving.",
-   "Show Find receivers: receivers on the network are listed, and pairing shows a six-digit check number on both screens."
+   "If Changes deferred appears above the drive cards, open Job details → Ongoing replication. Read the drive rows under Observed changes. An active pass can already be handling those changes.",
+   "Choose Find receivers to list receivers on the network. Pairing shows a six-digit check number on both screens."
   ],
   "guard": [
-   "No kernel driver: each round reads a fresh Volume Shadow Copy and sends only changed 4 MB chunks.",
-   "The agent runs no PowerShell, never deletes a shadow copy and is signed; docs/EDR-EXCLUSIONS.md lists exclusions for SentinelOne, Defender and CrowdStrike.",
+   "File copies skip matching files. Open files can be read from a temporary Windows shadow copy. Existing shadow storage stays on the source.",
+   "Windows releases the temporary snapshot when the signed agent finishes using it. The staged amount is an estimate until the comparison verifies the files.",
+   "Windows disk copies send changed 4 MB chunks. See docs/EDR-EXCLUSIONS.md for the endpoint protection guidance.",
    "At cutover the agent checks running services and stops dependents first. If the copy fails, check the recovery result and source applications before resuming. Recovery after shutdown needs an operator."
   ],
   "limits": [

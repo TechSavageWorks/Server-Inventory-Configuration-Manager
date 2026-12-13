@@ -579,6 +579,8 @@ SIMM subtracts the reported shadow storage from source drive usage and compares 
 
 **Try the [reconnection example](https://migrationmanager.techsavage3d.com/demo/?example=reconnect).** Under **Migration and replication → Replicate servers**, select **FILE-SRV02 to HV01**. Choose **Reconnect Windows files**, confirm the job and check that the Windows card shows **116 GB already staged**. Choose **Resume** to watch the comparison finish. The example uses fictional files in your browser.
 
+![The paused example after reconnection. C shows the original folder and 116 GB already staged. D and E keep their destinations, and Resume appears under Tasks.](images/windows-files-reconnected.png)
+
 **During comparison**, the staged amount describes files already on the target. The **In-use** counter tracks open files in the current pass. After the scan, **Drive Inspector** shows the current listing, then the verified totals when the pass finishes. File sizes and estimated disk usage can differ.
 
 **Where to find Changes deferred.** Look beside the job name above the drive cards. Open **Job details → Ongoing replication → Observed changes** and read each drive's row. A regular copy can establish a fresh NTFS journal position or retry changes that a quick check could not finish. Let an active copy finish. If changes are still deferred while idle, **Sync now** starts the next pass early. Check **Recovery age** for the oldest completed drive copy across the job.
