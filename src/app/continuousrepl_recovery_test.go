@@ -36,12 +36,19 @@ var (
 )
 
 const (
-	trialChunk   = 4096
-	trialRate    = 256 << 10
-	trialBatches = 16
-	trialBatch   = 64
-	trialEnd     = 57 + trialBatches*trialBatch
+	trialChunk             = 4096
+	trialRate              = 256 << 10
+	trialBatches           = 16
+	trialBatch             = 64
+	trialEnd               = 57 + trialBatches*trialBatch
+	trialComparisonBatches = 8
+	trialComparisonEnd     = trialComparisonBatches * trialBatch
+	trialGroup             = 8
 )
+
+func trialComparison() bool {
+	return *labStage == "compare-single" || *labStage == "compare-group"
+}
 
 // An operator-provided epoch survives a VM reboot. Each TLS connection
 // group still requires fresh out-of-band pinning and one-time pairing.
@@ -76,11 +83,11 @@ func TestContinuousReplicationRecoveryLab(t *testing.T) {
 	if *labStage == "" && *labEpoch == "" && *labRole == "" {
 		t.Skip("requires a disposable Windows guest pair")
 	}
-	if *labStage != "interrupt" && *labStage != "recover" && *labStage != "load" {
-		t.Fatal("expected interrupt, recover or load")
+	if *labStage != "interrupt" && *labStage != "recover" && *labStage != "load" && !trialComparison() {
+		t.Fatal("expected interrupt, recover, load, compare-single or compare-group")
 	}
 	src, dst, code := labGuestSettings(t)
-	dir := trialDir(t, *labStage == "interrupt")
+	dir := trialDir(t, *labStage == "interrupt" || trialComparison())
 	seed, err := cr.MeasureSeed(500, bytes.NewReader(make([]byte, 4*trialChunk)))
 	trialOK(t, err)
 	id := cr.Stream{Job: "guest-recovery", Volume: "fixture", Epoch: *labEpoch, Seed: seed}
@@ -256,9 +263,12 @@ func runTrialTarget(t *testing.T, ctx context.Context, dir string, id cr.Stream,
 	var err error
 	var generation uint64
 	end := 17
-	if *labStage == "interrupt" {
+	if *labStage == "interrupt" || trialComparison() {
 		dst, err = cr.CreateTarget(dir, id, 8<<20)
 		trialOK(t, err)
+		if trialComparison() {
+			end, generation = trialComparisonEnd, 1
+		}
 	} else {
 		dst, err = cr.OpenTarget(dir, id)
 		trialOK(t, err)
@@ -322,6 +332,31 @@ type trialWriter struct {
 	oldest                        time.Time
 	ingress, replay, wait, worst  time.Duration
 	in, attempts, confirmed, peak uint64
+	grouped                       bool
+	admissions                    int
+	longestAdmission              time.Duration
+}
+
+// Keep the actual write, flush and independent readback identical for
+// single and grouped intake. No application flush is batched away.
+func (w *trialWriter) writePatch(index int) ([]byte, error) {
+	patch := trialPatch(int(w.tip.Cursor-w.tip.Stream.Seed.Cursor) + 1 + index)
+	off := int64(binary.BigEndian.Uint32(patch))
+	if _, err := w.file.WriteAt(patch[4:], off); err != nil {
+		return nil, err
+	}
+	if err := w.file.Sync(); err != nil {
+		return nil, err
+	}
+	got := make([]byte, len(patch))
+	copy(got, patch[:4])
+	if _, err := w.file.ReadAt(got[4:], off); err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(got, patch) {
+		return nil, cr.ErrReconcile
+	}
+	return got, nil
 }
 
 func (w *trialWriter) capture(t *testing.T, count int) {
@@ -331,34 +366,79 @@ func (w *trialWriter) capture(t *testing.T, count int) {
 		w.oldest = start
 	}
 	defer func() { w.ingress += time.Since(start) }()
-	for i := 0; i < count; i++ {
-		patch := trialPatch(int(w.tip.Cursor-w.tip.Stream.Seed.Cursor) + 1)
-		off := int64(binary.BigEndian.Uint32(patch))
-		next, err := w.q.Capture(w.tip, len(patch), func() ([]byte, error) {
-			if _, err := w.file.WriteAt(patch[4:], off); err != nil {
-				return nil, err
+	for count > 0 {
+		n := 1
+		begin := time.Now()
+		var next cr.Position
+		var err error
+		if w.grouped {
+			n = trialGroup
+			if n > count {
+				n = count
 			}
-			if err := w.file.Sync(); err != nil {
-				return nil, err
+			sizes := make([]int, n)
+			for i := range sizes {
+				sizes[i] = trialChunk + 4
 			}
-			got := make([]byte, len(patch))
-			copy(got, patch[:4])
-			if _, err := w.file.ReadAt(got[4:], off); err != nil {
-				return nil, err
-			}
-			if !bytes.Equal(got, patch) {
-				return nil, cr.ErrReconcile
-			}
-			return got, nil
-		})
+			next, err = w.q.CaptureBatch(w.tip, sizes, w.writePatch)
+		} else {
+			next, err = w.q.Capture(w.tip, trialChunk+4, func() ([]byte, error) { return w.writePatch(0) })
+		}
 		trialOK(t, err)
+		w.admissions++
+		if elapsed := time.Since(begin); elapsed > w.longestAdmission {
+			w.longestAdmission = elapsed
+		}
 		w.tip = next
-		w.in += trialChunk
+		w.in += uint64(n * trialChunk)
+		count -= n
 	}
 	p, err := w.q.Progress()
 	trialOK(t, err)
 	if pending := w.tip.Cursor - p.AppliedCursor; pending > w.peak {
 		w.peak = pending
+	}
+}
+
+func TestContinuousReplicationCaptureComparison(t *testing.T) {
+	for _, grouped := range []bool{false, true} {
+		dir := t.TempDir()
+		baseline := make([]byte, 4*trialChunk)
+		seed, err := cr.MeasureSeed(500, bytes.NewReader(baseline))
+		trialOK(t, err)
+		id := cr.Stream{Job: "comparison", Volume: "fixture", Epoch: "0123456789abcdef0123456789abcdef", Seed: seed}
+		q, err := cr.CreateBufferedSource(dir, id, 3*(trialChunk+40), 128<<10)
+		trialOK(t, err)
+		defer q.Close()
+		dst, err := cr.CreateTarget(dir, id, 128<<10)
+		trialOK(t, err)
+		defer dst.Close()
+		proof, err := dst.InstallSeed(id, bytes.NewReader(baseline))
+		trialOK(t, err)
+		trialOK(t, q.ConfirmSeed(proof))
+		f, err := os.CreateTemp(dir, "live-")
+		trialOK(t, err)
+		defer f.Close()
+		_, err = f.Write(baseline)
+		trialOK(t, err)
+		trialOK(t, f.Sync())
+		w := trialWriter{q: q, file: f, tip: id.Boundary(), grouped: grouped}
+		const count = 2*trialGroup + 3 // exercise a short last group too
+		w.capture(t, count)
+		if (grouped && w.admissions != 3) || (!grouped && w.admissions != count) {
+			t.Fatal("wrong number of producer admissions")
+		}
+		n, err := q.Drain(context.Background(), func(_ context.Context, r cr.Record) ([]byte, error) {
+			receipt, err := dst.Apply(r)
+			trialOK(t, err)
+			return receipt.MarshalBinary()
+		})
+		trialOK(t, err)
+		if n != count {
+			t.Fatal("lost individual record boundaries")
+		}
+		w.check(t, id, count, count, 0)
+		checkTrialTarget(t, dst, id, count, 0)
 	}
 }
 
@@ -404,7 +484,7 @@ func runTrialSource(t *testing.T, ctx context.Context, dir string, id cr.Stream,
 	path := filepath.Join(dir, "live.bin")
 	var err error
 	var w trialWriter
-	if *labStage == "interrupt" {
+	if *labStage == "interrupt" || trialComparison() {
 		w.q, err = cr.CreateBufferedSource(dir, id, 32*(trialChunk+40), 128*(trialChunk+40))
 		trialOK(t, err)
 		defer w.q.Close()
@@ -474,6 +554,25 @@ func runTrialSource(t *testing.T, ctx context.Context, dir string, id cr.Stream,
 	stamp := filepath.Join(dir, "outstanding.utc")
 	var changes, retries uint64
 	switch *labStage {
+	case "compare-single", "compare-group":
+		changes = trialComparisonEnd
+		w.grouped = *labStage == "compare-group"
+		for i := 0; i < trialComparisonBatches; i++ {
+			w.capture(t, trialBatch-16)
+			drain(16)
+		}
+		control(1, true)
+		trialOK(t, w.q.Close())
+		w.q, err = cr.OpenBufferedSource(dir, id)
+		trialOK(t, err)
+		defer w.q.Close()
+		w.check(t, id, trialComparisonEnd, trialComparisonEnd, 1)
+		if w.in != trialComparisonEnd*trialChunk || w.peak != trialBatch ||
+			(w.grouped && w.admissions != trialComparisonEnd/trialGroup) ||
+			(!w.grouped && w.admissions != trialComparisonEnd) {
+			t.Fatal("unexpected comparison workload")
+		}
+		t.Logf("admissions=%d longestAdmission=%s", w.admissions, w.longestAdmission)
 	case "interrupt":
 		changes, retries = 16, 3 // altered proof, blocked request, blocked reply
 		w.capture(t, 16)
