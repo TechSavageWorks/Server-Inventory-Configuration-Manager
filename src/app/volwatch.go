@@ -19,6 +19,11 @@ type vsWatchStatus struct {
 	Observed  int64     `json:"observed,omitempty"`
 	Mode      string    `json:"mode"`
 	Pending   int       `json:"pending"` // selected paths at CheckedAt, -1 if unknown
+	// PendingBytes adds up the current sizes of the pending files when the
+	// agent reported them (BytesKnown, rule 275); robocopy sends whole files,
+	// so it is about what the next copy sends before compression.
+	PendingBytes int64 `json:"pendingBytes,omitempty"`
+	BytesKnown   bool  `json:"bytesKnown,omitempty"`
 	CheckedAt time.Time `json:"checkedAt"`
 	Since     time.Time `json:"since"`
 	SentAt    time.Time `json:"sentAt"`
@@ -64,6 +69,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 	s := *prev
 	s.Observed = 0
 	s.Mode, s.Pending, s.CheckedAt, s.Since, s.Detail = "waiting", -1, now, time.Time{}, "The scheduled copy finished. Waiting for the next journal check."
+	s.PendingBytes, s.BytesKnown = 0, false
 	return &s
 }
 

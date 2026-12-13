@@ -22,6 +22,11 @@ type vsJournalReply struct {
 	Cursor      vsCursor
 	Incremental bool
 	Changes     []vsChange
+	// Sizes holds each changed file's current size on the source (rule 275);
+	// a folder or a file gone since has none. Sized says every file was
+	// read, so the pending bytes can be added up; older agents never set it.
+	Sizes map[string]int64 `json:",omitempty"`
+	Sized bool             `json:",omitempty"`
 }
 
 func (p vsPair) canUseJournal(scope string, now time.Time) bool {

@@ -1,3 +1,7 @@
+## Data still waiting to copy | next release after 3.5.87
+
+Migration review item 395 (AGENTS rule 275). With quick NTFS checks on, the source agent reports each changed file's size, and the job's Ongoing replication card shows about how much is still to copy. Without sizes (older agent, slow volume) it shows only the path count. The Windows unit tests compile here but run only in Windows CI; a busy real volume is not yet checked.
+
 ## Dynamic or fixed disk files | next release after 3.5.87
 
 Migration review item 312 (AGENTS rule 274). The agent job editor's **Disk files on the receiver** chooses dynamic (default) or fixed VHDX for new disk files; the receiver checks the space before making a fixed one. Older receivers ignore the choice. Unit and workspace tests pass locally; a fixed disk on a real receiver (time to allocate a large file, Hyper-V attaching it) is not yet checked on real hardware.

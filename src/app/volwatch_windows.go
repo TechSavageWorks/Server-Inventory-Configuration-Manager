@@ -92,13 +92,16 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 	}
 	s := vsSelection{quick: true}
 	newPaths := 0
+	var newBytes int64
 	for _, change := range reply.Changes {
 		one, err := vsSelectChanges([]vsChange{change}, p.System)
 		if err != nil || len(one.folders) != 0 {
 			// Deletions and folder operations need the scheduled mirror.
 			newPaths++
+			newBytes += reply.Sizes[change.Path]
 		} else if len(one.files) != 0 {
 			newPaths++
+			newBytes += reply.Sizes[change.Path]
 			if len(s.files) < vsWatchPaths {
 				s.files = append(s.files, change)
 			}
@@ -106,9 +109,14 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 	}
 	if status.Observed == 0 {
 		status.Pending = newPaths
+		status.PendingBytes, status.BytesKnown = newBytes, reply.Sized || newPaths == 0
 	} else if newPaths > 0 {
 		// Two windows can refer to the same file. Never invent a total.
 		status.Pending = -1
+		status.PendingBytes, status.BytesKnown = 0, false
+	}
+	if !status.BytesKnown {
+		status.PendingBytes = 0
 	}
 	if status.Pending != 0 && status.Since.IsZero() {
 		status.Since = status.CheckedAt
@@ -128,6 +136,12 @@ func vsWatchRecord(p *vsPair, status vsWatchStatus, next int64, copied vsDeltaCo
 		status.Files, status.SentBytes, status.SentAt = copied.files, copied.wire, now
 		if status.Pending >= 0 {
 			status.Pending -= int(copied.files)
+		}
+		if status.BytesKnown {
+			status.PendingBytes -= copied.bytes
+			if status.PendingBytes < 0 || status.Pending == 0 {
+				status.PendingBytes = 0
+			}
 		}
 	}
 	if ok && status.Pending == 0 && status.Observed == 0 {
