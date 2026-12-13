@@ -134,7 +134,30 @@ func vsReadChanges(ctx context.Context, req vsJournalRequest) (vsJournalReply, e
 		out.Changes = append(out.Changes, item)
 	}
 	out.Incremental = true
+	out.Sizes, out.Sized = vsSizeChanges(root, out.Changes, time.Now().Add(vsSizeBudget))
 	return out, nil
+}
+
+// vsSizeBudget bounds how long a journal answer spends reading file sizes.
+const vsSizeBudget = 3 * time.Second
+
+// vsSizeChanges reads each changed file's current size from the live
+// volume (rule 278); a file gone since has none. It answers nil and false,
+// and the bytes stay unknown, when the budget runs out first.
+func vsSizeChanges(root string, changes []vsChange, until time.Time) (map[string]int64, bool) {
+	sizes := map[string]int64{}
+	for _, c := range changes {
+		if c.Directory {
+			continue
+		}
+		if time.Now().After(until) {
+			return nil, false
+		}
+		if st, err := os.Lstat(filepath.Join(root, c.Path)); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+			sizes[c.Path] = st.Size()
+		}
+	}
+	return sizes, true
 }
 
 // Resolve the parent and the name recorded at the time of the event, so

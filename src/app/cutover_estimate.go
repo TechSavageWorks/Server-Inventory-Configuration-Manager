@@ -169,6 +169,7 @@ func ceEstimateMigration(m mhMigration, ctx ceContext, opts ceOptions, now time.
 
 	// Phase 4: Reboot into production on destination.
 	p4 := ceEstimatePhase4(m, ctx, opts, topology, lastCut, minFactor, maxFactor)
+	p4 = ceAddAppStages(p4, m, ctx, minFactor, maxFactor)
 
 	phases := []cePhase{p1, p2, p3, p4}
 	var totalSec, minSec, maxSec int64

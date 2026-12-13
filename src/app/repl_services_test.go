@@ -535,3 +535,20 @@ func TestCutoverServicesCancelBeforeFirstStop(t *testing.T) {
 		t.Fatal(v.Status)
 	}
 }
+
+func TestCutoverServicesShowStartupType(t *testing.T) {
+	rows := replSystemdServices("Id=app.service\nDescription=App\nActiveState=active\nUnitFileState=enabled\n\nId=job.service\nActiveState=inactive\nUnitFileState=static\n\nId=off.service\nActiveState=inactive\nUnitFileState=masked\n\nId=run-1.service\nActiveState=active")
+	want := map[string]string{"app.service": "Automatic", "job.service": "Manual", "off.service": "Disabled", "run-1.service": ""}
+	for _, row := range rows {
+		if row.StartType != want[row.Name] {
+			t.Fatalf("%s starts %q, want %q", row.Name, row.StartType, want[row.Name])
+		}
+	}
+	long := strings.Repeat("Keeps the app\n running. ", 30)
+	if about := replServiceAbout(long); len([]rune(about)) != 240 || strings.Contains(about, "\n") || !strings.HasSuffix(about, "…") {
+		t.Fatalf("about %q", about)
+	}
+	if about := replServiceAbout("  Short   text "); about != "Short text" {
+		t.Fatalf("about %q", about)
+	}
+}

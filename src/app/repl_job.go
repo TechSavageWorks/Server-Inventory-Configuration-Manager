@@ -164,6 +164,11 @@ type replJobSpec struct {
 	CompressLevel string `json:"compressLevel,omitempty"`
 	// AllowLive copies a volume that cannot be snapshotted as it is.
 	AllowLive bool `json:"allowLive"`
+	// FixedDisks makes the receiver create new disk files as fixed-size VHDX
+	// (every block allocated at once) instead of dynamic ones that grow as
+	// data is written (rule 277). Disks already on the receiver keep their
+	// type. Off by default: a fixed disk takes its whole size on the target.
+	FixedDisks bool `json:"fixedDisks,omitempty"`
 	// RPOMinutes raises an alert when the recovery point is older.
 	RPOMinutes int `json:"rpoMinutes"`
 	// Cutover settings.
@@ -853,6 +858,14 @@ func (a *replAgent) clearAlertsLocked(job *replJob, kind string) {
 			a.logLocked(job, "Cleared: %s", a.alerts[i].Text)
 		}
 	}
+}
+
+// isMovedServer reports whether this agent runs in the server a live move
+// switched to (moved-server.json, rule 258).
+func (a *replAgent) isMovedServer() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.moved) > 0
 }
 
 // replMovedServerJobs reads moved-server.json, which a live target
@@ -1962,6 +1975,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			sink.Configure(spec.Compress, job.throttle, rescan)
 			if remote, ok := sink.(*vmRemoteSink); ok {
 				remote.Owner = spec.ID
+				remote.Fixed = spec.FixedDisks
 				// A rescan of a large disk takes minutes: its progress is
 				// activity, so the stall watch never stops a working rescan.
 				remote.RescanProgress = func(done, total int) { activity("rescanning") }

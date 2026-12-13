@@ -30,6 +30,8 @@ type acCheck struct {
 	Evidence string `json:"evidence"`
 	// Covers names the post-cutover checklist line a passing row confirms.
 	Covers string `json:"covers,omitempty"`
+	// Fix names the one-button fix the row offers: "rename" (rule 276).
+	Fix string `json:"fix,omitempty"`
 }
 
 // acShare is one shared folder of the moved server as this computer sees it.
@@ -46,6 +48,7 @@ type acFacts struct {
 	Address   string // the address the agent answered at
 	Computer  string // the computer name the agent reports
 	Expected  string // the old server's name
+	Rename    string // the name the cutover plan gives the moved server, "" keeps Expected
 	OS        string
 	Platform  string
 	Letters   []string // drive letters mounted on the moved server
@@ -56,6 +59,7 @@ type acFacts struct {
 	ServicesErr string
 
 	Resolved   []string // addresses the old name resolves to from here
+	LookedUp   string   // the name looked up, when not Expected (a renamed server)
 	ResolveErr string
 	AgentIPs   []string // addresses the agent's own address resolves to
 	Ports      map[string]bool
@@ -129,6 +133,13 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 	}
 	add("answers", "identity", "Moved server answers", "pass", "Its agent answered at "+f.Address+".", "")
 	switch {
+	case f.Rename != "" && f.Computer != "" && acShort(f.Computer) == acShort(f.Rename):
+		add("name", "identity", "Computer name", "pass", f.Computer+", the name chosen in the cutover settings.", "")
+	case f.Rename != "" && f.Computer != "" && f.Expected != "" && acShort(f.Computer) == acShort(f.Expected):
+		add("name", "identity", "Computer name", "warn", f.Computer+" still has the old server's name. The cutover settings rename it to "+f.Rename+"; Rename restarts it once.", "")
+		out[len(out)-1].Fix = "rename"
+	case f.Rename != "" && f.Computer != "":
+		add("name", "identity", "Computer name", "fail", "Reported "+f.Computer+", expected "+f.Rename+" (the name chosen in the cutover settings).", "")
 	case f.Expected == "" || f.Computer == "":
 		add("name", "identity", "Computer name", "warn", "Reported name: "+orText(f.Computer, "none")+".", "")
 	case acShort(f.Computer) == acShort(f.Expected):
@@ -186,13 +197,17 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		}
 	}
 
+	lookName := f.Expected
+	if f.LookedUp != "" {
+		lookName = f.LookedUp
+	}
 	agent := map[string]bool{}
 	for _, ip := range f.AgentIPs {
 		agent[ip] = true
 	}
 	switch {
 	case f.ResolveErr != "":
-		add("dns", "clients", "Name resolves", "fail", f.Expected+" does not resolve from this computer: "+f.ResolveErr, "")
+		add("dns", "clients", "Name resolves", "fail", lookName+" does not resolve from this computer: "+f.ResolveErr, "")
 	case len(f.Resolved) == 0:
 	default:
 		match := false
@@ -202,9 +217,9 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 			}
 		}
 		if match || len(agent) == 0 {
-			add("dns", "clients", "Name resolves", "pass", f.Expected+" resolves to "+strings.Join(f.Resolved, ", ")+".", "dns")
+			add("dns", "clients", "Name resolves", "pass", lookName+" resolves to "+strings.Join(f.Resolved, ", ")+".", "dns")
 		} else {
-			add("dns", "clients", "Name resolves", "warn", f.Expected+" resolves to "+strings.Join(f.Resolved, ", ")+", but the moved server answered at "+strings.Join(f.AgentIPs, ", ")+". Clients may reach the wrong computer until DNS is updated.", "")
+			add("dns", "clients", "Name resolves", "warn", lookName+" resolves to "+strings.Join(f.Resolved, ", ")+", but the moved server answered at "+strings.Join(f.AgentIPs, ", ")+". Clients may reach the wrong computer until DNS is updated.", "")
 		}
 	}
 	portNames := map[string]string{"445": "File sharing", "3389": "Remote desktop"}
@@ -631,4 +646,18 @@ func acTrustVerdict(text string) (string, string) {
 		return "ok", "The secure channel to " + domain + " works" + dc + "."
 	}
 	return "broken", "The secure channel to " + domain + " does not work: " + status + "."
+}
+
+// acAppsReady reports whether the moved server answered and every service
+// the cutover stopped is running again.
+func acAppsReady(f acFacts, services []string) bool {
+	if !f.Answered || f.ServicesErr != "" {
+		return false
+	}
+	for _, name := range services {
+		if !strings.EqualFold(f.Services[strings.ToLower(name)], "running") {
+			return false
+		}
+	}
+	return true
 }

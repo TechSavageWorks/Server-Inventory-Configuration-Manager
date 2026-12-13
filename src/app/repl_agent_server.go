@@ -393,6 +393,8 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		s.serveAgentVSS(w, request)
 	case "vsscap":
 		s.serveAgentVSSCap(w, request)
+	case "rename":
+		s.serveAgentRename(w, request)
 	case "update":
 		s.serveAgentUpdate(w, request)
 	default:
@@ -729,6 +731,19 @@ func (c *replAgentClient) VSSSetCap(ctx context.Context, volume string, maxBytes
 	return answer.Report, nil
 }
 
+// Rename asks a moved server's agent to take another computer name and
+// restart (rule 276). An agent older than this console answers "not found".
+func (c *replAgentClient) Rename(ctx context.Context, req replRenameRequest) error {
+	var answer struct {
+		OK bool `json:"ok"`
+	}
+	err := c.callWith(ctx, c.snapClient(), http.MethodPost, "rename", nil, req, &answer)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
+		return errors.New("the moved server's agent is too old to rename it; update the agent from its row, then press Rename again")
+	}
+	return err
+}
+
 func (c *replAgentClient) Log(ctx context.Context, id string) ([]string, error) {
 	var answer struct {
 		Lines []string `json:"lines"`
@@ -786,4 +801,46 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	replMarkStopped(dir)
 	log("Replication agent stopped.")
 	return nil
+}
+
+// replRenameRequest is the console's rename request; the account, when
+// given, is used once by Windows and never saved.
+type replRenameRequest struct {
+	Name     string `json:"name"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// replAgentRenameFn renames this computer and schedules a restart; nil
+// where the agent cannot (Linux).
+var replAgentRenameFn func(req replRenameRequest) error
+
+func (s *replAgentServer) serveAgentRename(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		vmReceiverError(w, http.StatusMethodNotAllowed, "POST is required")
+		return
+	}
+	if replAgentRenameFn == nil {
+		vmReceiverError(w, http.StatusNotFound, "not found")
+		return
+	}
+	var body replRenameRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, request.Body, 16*1024)).Decode(&body); err != nil {
+		vmReceiverError(w, http.StatusBadRequest, "the rename request could not be read")
+		return
+	}
+	body.Name = strings.ToUpper(strings.TrimSpace(body.Name))
+	if why := cxComputerNameProblem(body.Name); why != "" {
+		vmReceiverError(w, http.StatusBadRequest, why)
+		return
+	}
+	if !s.agent.isMovedServer() {
+		vmReceiverError(w, http.StatusConflict, "this computer is not a moved server, so it is not renamed; rename runs only on the server a live move switched to")
+		return
+	}
+	if err := replAgentRenameFn(body); err != nil {
+		vmReceiverError(w, http.StatusConflict, err.Error())
+		return
+	}
+	vmReceiverJSON(w, map[string]bool{"ok": true})
 }

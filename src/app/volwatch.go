@@ -16,15 +16,20 @@ const (
 type vsWatchStatus struct {
 	// After a deferred change this hint allows subsequent small files to
 	// proceed. It is never used as the scheduled copy's acknowledged USN.
-	Observed  int64     `json:"observed,omitempty"`
-	Mode      string    `json:"mode"`
-	Pending   int       `json:"pending"` // selected paths at CheckedAt, -1 if unknown
-	CheckedAt time.Time `json:"checkedAt"`
-	Since     time.Time `json:"since"`
-	SentAt    time.Time `json:"sentAt"`
-	SentBytes int64     `json:"sentBytes"` // file payload of last successful quick batch
-	Files     int64     `json:"files"`
-	Detail    string    `json:"detail,omitempty"`
+	Observed int64  `json:"observed,omitempty"`
+	Mode     string `json:"mode"`
+	Pending  int    `json:"pending"` // selected paths at CheckedAt, -1 if unknown
+	// PendingBytes adds up the current sizes of the pending files when the
+	// agent reported them (BytesKnown, rule 278); robocopy sends whole files,
+	// so it is about what the next copy sends before compression.
+	PendingBytes int64     `json:"pendingBytes,omitempty"`
+	BytesKnown   bool      `json:"bytesKnown,omitempty"`
+	CheckedAt    time.Time `json:"checkedAt"`
+	Since        time.Time `json:"since"`
+	SentAt       time.Time `json:"sentAt"`
+	SentBytes    int64     `json:"sentBytes"` // file payload of last successful quick batch
+	Files        int64     `json:"files"`
+	Detail       string    `json:"detail,omitempty"`
 }
 
 // vsWatchOn says whether quick journal copies run for the plan. They are
@@ -129,6 +134,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 	s := *prev
 	s.Observed = 0
 	s.Mode, s.Pending, s.CheckedAt, s.Since, s.Detail = "waiting", -1, now, time.Time{}, "The scheduled copy finished. Waiting for the next journal check."
+	s.PendingBytes, s.BytesKnown = 0, false
 	return &s
 }
 

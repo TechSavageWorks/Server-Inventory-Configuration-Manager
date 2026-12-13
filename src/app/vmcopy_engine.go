@@ -227,8 +227,11 @@ type vmCopySink interface {
 // vmLocalSink writes a VHDX file and its copy record on this computer.
 type vmLocalSink struct {
 	target string
-	disk   *vhdxFile
-	state  *vmCopyState
+	// fixed makes a new target a fixed VHDX (every block allocated up front)
+	// instead of a dynamic one (rule 277). An existing target keeps its type.
+	fixed bool
+	disk  *vhdxFile
+	state *vmCopyState
 	// points keeps recovery points (vmpoints.go); nil or Keep 0 keeps none
 	// and removes any left from earlier rounds, which a round without its
 	// journal would make wrong.
@@ -411,7 +414,12 @@ func (s *vmLocalSink) Open(source string, size, chunkSize int64) (*vmCopyState, 
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return nil, false, err
 	}
-	disk, err := createVHDXWithBlockSize(target, size, vhdxBlockSizeForChunk(chunkSize), false)
+	if s.fixed {
+		if why := vmFixedSpaceProblem(filepath.Dir(target), size); why != "" {
+			return nil, false, errors.New(why)
+		}
+	}
+	disk, err := createVHDXWithBlockSize(target, size, vhdxBlockSizeForChunk(chunkSize), s.fixed)
 	if err != nil {
 		return nil, false, err
 	}
@@ -971,4 +979,22 @@ func (s *vmLocalSink) Rescan(ctx context.Context, progress func(done, total int)
 	s.journal, s.prior = nil, nil
 	vmDropCopyPoints(s.target)
 	return saveVMCopyState(s.state)
+}
+
+// vmFixedSpaceProblem says why a fixed VHDX of size bytes does not fit in
+// dir: it takes its whole size at once, so the drive must hold it and keep
+// 10 GB (or 5 %, the smaller) free. "" when it fits or the space is unknown.
+func vmFixedSpaceProblem(dir string, size int64) string {
+	free, total, ok := pgMountFree(dir)
+	if !ok || total == 0 {
+		return ""
+	}
+	keep := uint64(10 << 30)
+	if total/20 < keep {
+		keep = total / 20
+	}
+	if uint64(size)+keep <= free {
+		return ""
+	}
+	return fmt.Sprintf("a fixed-size disk takes its whole %s at once, but the receiving drive has %s free; choose Grow as data is written (dynamic) in the job's disk settings, or make room", vmFormatBytes(size), vmFormatBytes(int64(free)))
 }
