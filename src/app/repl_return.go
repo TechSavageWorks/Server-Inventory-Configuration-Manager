@@ -169,8 +169,32 @@ func rvStartReturn(r rvRecord, seen replSeenJob, spec replJobSpec, pin string, n
 	return f, nil
 }
 
-// Match the exact reverse job, even after a lost save reply. The receiver
-// certificate is minted solely for the recorded failback media.
+// Bind the reviewed disks to the current receiver before asking the agent
+// to create a job. A table ID follows the copy. The hardware ID must not.
+func (r rvRecord) rvGuidedSpec(forward replJobSpec, link replReceiverLink, offered []vmReceiverDisk) (replJobSpec, error) {
+	if r.Return == nil || r.ID == "" || r.Job != forward.ID || rvRevision(forward) != r.Return.Boundary.Revision ||
+		r.Receiver == "" || r.Receiver != link.Address || !rmValidPin(r.Thumbprint) || r.Thumbprint != vmNormalizeThumbprint(link.Thumbprint) ||
+		r.Return.Boundary.Disks == "" || len(r.Disks) != len(forward.Disks) || rvDiskSet(r.Disks) != r.Return.Boundary.Disks {
+		return replJobSpec{}, errors.New("the reviewed disks or failback receiver changed. Keep both copies")
+	}
+	spec := rvReverseSpec(forward, r.Disks, link)
+	spec.ReturnID = r.ID
+	for i, d := range r.Disks {
+		if !recoveryDigest(d.Device) {
+			return replJobSpec{}, errors.New("a destination disk has no stable hardware identity. Keep both copies")
+		}
+		spec.Disks[i].Size, spec.Disks[i].TargetDevice = d.Size, d.Device
+		spec.Disks[i].ReturnIdentity = d.Identity
+	}
+	if err := pfMatchDevices(spec, offered); err != nil {
+		return replJobSpec{}, err
+	}
+	if forward.NoStopFor == r.Agent {
+		spec.NoStopFor = r.Agent
+	}
+	return spec, nil
+}
+
 func rvCheckSource(spec replJobSpec, listed []replDiskInfo) error {
 	if spec.ReturnID == "" {
 		return nil
@@ -191,6 +215,8 @@ func rvCheckSource(spec replJobSpec, listed []replDiskInfo) error {
 	return nil
 }
 
+// Match the exact reverse job, even after a lost save reply. The receiver
+// certificate is minted solely for the recorded failback media.
 func rvMatchesJob(r rvRecord, spec replJobSpec) bool {
 	if r.Return == nil || spec.ID == "" || spec.ReturnID != r.ID || spec.Receiver.Address != r.Receiver || !rmValidPin(r.Thumbprint) ||
 		vmNormalizeThumbprint(spec.Receiver.Thumbprint) != r.Thumbprint || spec.Receiver.Then != nil || !spec.ShutdownAfterCutover ||

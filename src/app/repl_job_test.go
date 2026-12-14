@@ -332,9 +332,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 		t.Fatal("a cut-over job accepted sync or pause")
 	}
 	// A live target's console shuts the server down after its own steps.
-	saved := replShutdownDelay
-	replShutdownDelay = 0
-	defer func() { replShutdownDelay = saved }()
+	agent.shutdownDelay = 0
 	if err := agent.Action(id, "shutdown"); err != nil {
 		t.Fatal(err)
 	}

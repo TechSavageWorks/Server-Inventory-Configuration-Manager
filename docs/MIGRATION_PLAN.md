@@ -20,6 +20,8 @@ The [3.5.77 review](MIGRATION_REVIEW_3.5.77.md) is a fixed baseline with all 308
 
 ## Resume here
 
+- [Phase 7 · #1029](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1029) starts the [full Windows migration and return rehearsal](VALIDATION.md#phase-7-full-windows-migration-and-return) for #847. Measure both directions with one client history, including writes during reverse protection. Require a verified forward point after the client returns. Keep transfer tests, Windows boot observations and the separate capture experiment distinct.
+
 - [PR #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) adds guided Windows disk return and matched recovery trials for #847, starting at [a0a8e260](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a0a8e260d0c8ed1bcda91c2619657f244ac7e85f). See [the lab procedure](VALIDATION.md#guided-returns-and-matched-recovery-trials). Local tests exercised a read-only inventory, recovery of saved operations, an approved reverse copy, replacement transactions, and paired measurements. Physical boot, sole ownership, real service recovery and licensed product trials still need isolated proof. Items 487, 618 and 866 remain open for field qualification.
 
 - The [eight follow-ups after 3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7685878171) shipped with job-level test outcomes, application checks, service planning, snapshot and disk preflight, compatibility checks, recovery trends, selected folder permissions and closeout. The continuous replication driver stays separate.

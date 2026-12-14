@@ -1,0 +1,378 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// Only the hardware, the service manager and the workload are fixtures.
+// The two agents and raw receivers exchange whole disk images over HTTPS.
+// Never use a host volume, service, real pairing or network interface here.
+type tripDisk struct {
+	vmMemoryDevice
+	media     *vmReceiverIdentity
+	records   string
+	interrupt bool
+}
+
+func (d *tripDisk) WriteAt(p []byte, off int64) (int, error) {
+	if d.interrupt && d.writes > 0 {
+		return 0, errors.New("test disk offline after first write")
+	}
+	return d.vmMemoryDevice.WriteAt(p, off)
+}
+
+func newTripDisk(t *testing.T, id string) *tripDisk {
+	t.Helper()
+	media, err := vmNewReceiverIdentity("localhost")
+	returnOK(t, err)
+	return &tripDisk{vmMemoryDevice: vmMemoryDevice{data: make([]byte, 20<<20), id: id}, media: media, records: t.TempDir()}
+}
+
+func (d *tripDisk) listen(t *testing.T, overwrite bool) (replReceiverLink, func()) {
+	t.Helper()
+	disk := vmReceiverDisk{Name: "disk-0", Device: nativeHash(d.id), Identity: vmReadDiskIdentity(bytes.NewReader(d.data)), Size: d.Size(), SectorSize: d.SectorSize(), Overwrite: overwrite,
+		open: func() (vmBlockDevice, error) { d.closed = false; return d, nil }}
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Disks: []vmReceiverDisk{disk}, Records: d.records, Identity: d.media}, nil)
+	returnOK(t, err)
+	closed := false
+	stop := func() {
+		if !closed {
+			closed = true
+			returnOK(t, receiver.Stop())
+		}
+	}
+	t.Cleanup(stop)
+	return replReceiverLink{Address: "127.0.0.1:" + strconv.Itoa(receiver.Port()), Thumbprint: receiver.Thumbprint(), Code: receiver.Code()}, stop
+}
+
+// Keep the client receipts outside the disks. Read back the application
+// state from the disk that actually received the bytes at each handoff.
+func (d *tripDisk) read(t *testing.T) rvInventory {
+	t.Helper()
+	var inv rvInventory
+	returnOK(t, json.Unmarshal(bytes.TrimRight(d.data[5<<20:6<<20], "\x00"), &inv))
+	return inv
+}
+
+func (d *tripDisk) commit(t *testing.T, inv rvInventory, ledger *[]recoveryWrite, id string) {
+	t.Helper()
+	if returnJSON(inv.Writes) != returnJSON(*ledger) {
+		t.Fatal("client history differs before " + id)
+	}
+	w := returnWrite(id)
+	inv.Writes = append(inv.Writes, w)
+	raw, err := json.Marshal(inv)
+	returnOK(t, err)
+	page := d.data[5<<20 : 6<<20]
+	copy(page, make([]byte, len(page)))
+	copy(page, raw)
+	// Change a separate chunk too, including on the final frozen pass.
+	d.data[16<<20] = byte(len(inv.Writes))
+	*ledger = append(*ledger, w)
+	if returnJSON(d.read(t).Writes) != returnJSON(*ledger) {
+		t.Fatal("read-back failed for " + id)
+	}
+}
+
+func TestGuidedReturnFullServerRoundTrip(t *testing.T) {
+	for _, mode := range []string{"planned", "interrupted"} {
+		t.Run(mode, func(t *testing.T) { runServerRoundTrip(t, mode == "interrupted") })
+	}
+}
+
+func runServerRoundTrip(t *testing.T, interrupted bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	clock := &replTestClock{now: time.Now().UTC().Truncate(time.Second)}
+	advance := func() { clock.Add(time.Minute) }
+	a, b := newTripDisk(t, "original"), newTripDisk(t, "replacement")
+	// A protective MBR and GPT disk GUID travel with the image. The
+	// underlying device, disk number and receiver pairing stay independent.
+	a.data[450], a.data[510], a.data[511] = 0xee, 0x55, 0xaa
+	copy(a.data[512:], "EFI PART")
+	copy(a.data[512+56:], "example-disk-id1")
+	a.data[len(a.data)-1] = 0x5a
+	ledger := []recoveryWrite{}
+	doc := rvObject{"file", "f1", "orders/draft", nativeHash("draft"), nativeHash("owner")}
+	old := rvObject{"file", "f2", "orders/expired", nativeHash("old"), doc.Access}
+	share := rvObject{"share", "s1", "Orders", nativeHash("share"), doc.Access}
+	a.commit(t, rvInventory{[]rvObject{doc, old, share}, []recoveryWrite{}}, &ledger, "order-001")
+
+	key := replNewAgentKey()
+	cert, pin, err := replAgentCertificate(t.TempDir())
+	returnOK(t, err)
+	consolePath := filepath.Join(t.TempDir(), "agents.json")
+	openConsole := func() *replConsole {
+		noop := func(b []byte) ([]byte, error) { return b, nil }
+		c, err := newReplConsole(consolePath, noop, noop)
+		returnOK(t, err)
+		return c
+	}
+	var agent *replAgent
+	var client *replAgentClient
+	var server *replAgentServer
+	var platform *returnTestPlatform
+	var owner string
+	stop := func() {
+		if server != nil {
+			server.Stop()
+			agent.Stop()
+			server = nil
+		}
+	}
+	defer stop()
+	start := func(d *tripDisk, number, dir string) {
+		t.Helper()
+		if server != nil {
+			t.Fatal("attempted to start a second writer")
+		}
+		platform = &returnTestPlatform{&replFakePlatform{disks: map[string][]byte{number: d.data}, serials: map[string]string{number: d.id}, snapshot: clock.Now}}
+		agent, err = newReplAgent(dir, platform)
+		returnOK(t, err)
+		agent.now, agent.sourcePin = clock.Now, vmNormalizeThumbprint(pin)
+		agent.shutdownDelay = 0
+		server, err = startReplAgentServer("127.0.0.1:0", agent, replAgentConfig{KeyHash: replKeyHash(key)}, cert, pin, "test")
+		returnOK(t, err)
+		addr := "127.0.0.1:" + strconv.Itoa(server.Port())
+		client, err = newReplAgentClient(addr, pin, key)
+		returnOK(t, err)
+		c := openConsole()
+		if owner == "" {
+			record, err := c.Add(ctx, addr, pin, key, false)
+			returnOK(t, err)
+			owner = record.ID
+		} else {
+			returnOK(t, c.UpsertLink(owner, "Orders", addr, pin, key))
+		}
+	}
+	round := func(id string) replJobView {
+		t.Helper()
+		agent.Tick()
+		v := replWaitIdle(t, agent, id)
+		if !v.Status.Consistent || v.Status.LastError != "" {
+			t.Fatalf("copy failed: %s / %s", v.Status.Message, v.Status.LastError)
+		}
+		return v
+	}
+	cut := func(id string, approval *rvCutoverApproval) replSeenJob {
+		t.Helper()
+		advance()
+		if approval == nil {
+			returnOK(t, client.Action(ctx, id, "cutover"))
+		} else {
+			returnOK(t, client.returnCutover(ctx, id, *approval))
+		}
+		v := round(id)
+		if v.Status.State != replStateCutDone {
+			t.Fatal(v.Status.Message)
+		}
+		openConsole().RefreshOne(ctx, owner)
+		proof := openConsole().Seen(owner, id)
+		if proof.Boundary == nil || proof.Boundary.Job != id {
+			t.Fatal("console lost the verified final boundary")
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			platform.mu.Lock()
+			n := platform.shutdown
+			platform.mu.Unlock()
+			if n == 1 {
+				break
+			}
+			if n != 0 || time.Now().After(deadline) {
+				t.Fatalf("shutdown count %d", n)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		stop()
+		if len(platform.stopped) != 1 || platform.stopped[0] != "Orders" {
+			t.Fatal("service was not drained once")
+		}
+		return proof
+	}
+	// Start on A. The client acknowledges another order after the seed.
+	start(a, "0", t.TempDir())
+	toB, stopB := b.listen(t, false)
+	forward := replJobSpec{Name: "Orders", Receiver: toB, Disks: []replDiskMap{{Source: "0", Target: "disk-0", Size: b.Size(), TargetDevice: nativeHash(b.id)}}, StopServices: []string{"Orders"}, Compress: true, IntervalMinutes: 15, FullReadAtCutover: true, ShutdownAfterCutover: true}
+	saved, err := client.SaveJob(ctx, forward)
+	returnOK(t, err)
+	round(saved.Spec.ID)
+	advance()
+	a.commit(t, a.read(t), &ledger, "order-002")
+	common := a.read(t)
+	first := cut(saved.Spec.ID, nil)
+	stopB()
+	if !bytes.Equal(a.data, b.data) {
+		t.Fatal("forward copy missed a write")
+	}
+	fallback := bytes.Clone(a.data)
+
+	// B assumes the same service identity on different hardware.
+	bDir := t.TempDir()
+	start(b, "4", bDir)
+	list, err := client.Disks(ctx)
+	returnOK(t, err)
+	ids, err := rvCopiedIdentities(saved.Spec, replJobStatus{}, first)
+	returnOK(t, err)
+	disks, err := rvDisksFor(ids, list)
+	returnOK(t, err)
+	r := rvRecord{ID: rvNewID(), Agent: owner, Job: saved.Spec.ID, Server: first.Boundary.Host, State: rvStateMedia, Disks: disks}
+	r.Return, err = rvStartReturn(r, first, saved.Spec, pin, clock.Now())
+	returnOK(t, err)
+	take := rvTakeover{Owner: "test owner", Report: "takeover", Rollback: "offline-copy", OriginalID: a.id, ReplacementID: b.id}
+	returnOK(t, r.rvTake(take, rvConfirmation{Confirm: r.Server, Sole: true, Protected: true, Evidence: returnJSON(common)}, clock.Now()))
+	inv := b.read(t)
+	doc.Name, doc.Content, doc.Access = "orders/accepted", nativeHash("accepted"), nativeHash("clerk")
+	share.Access = doc.Access
+	inv.Objects = []rvObject{doc, share, {"file", "f3", "orders/new", nativeHash("new"), doc.Access}}
+	b.commit(t, inv, &ledger, "order-003")
+	advance()
+
+	toA, stopA := a.listen(t, true)
+	_, offered, err := vmReceiverDescribe(ctx, toA.Address, toA.Thumbprint, toA.Code)
+	returnOK(t, err)
+	r.Disks, _, err = rvMatchReceiver(r.Disks, offered, len(saved.Spec.Disks))
+	returnOK(t, err)
+	r.Receiver, r.Thumbprint = toA.Address, toA.Thumbprint
+	reverse, err := r.rvGuidedSpec(saved.Spec, toA, offered)
+	returnOK(t, err)
+	review := func(record rvRecord, report string) rvConfirmation {
+		t.Helper()
+		e := rvEvidenceTemplate(record)
+		e.Report, e.Complete, e.Isolated, e.Protected, e.Frozen = report, true, true, true, record.Return.Step == rvCopying
+		e.Common, e.Original, e.Replacement, e.Acknowledged = common, a.read(t), b.read(t), ledger
+		return returnReview(t, record, e)
+	}
+	store := &rvStore{path: filepath.Join(t.TempDir(), "reverse.json")}
+	reopen := func() {
+		t.Helper()
+		store = &rvStore{path: store.path}
+		var ok bool
+		r, ok = store.Get(r.ID)
+		if !ok {
+			t.Fatal(store.health())
+		}
+	}
+	q := review(r, "initial")
+	err = store.rvSeed(&r, q, clock.Now(), func() (replJobView, error) {
+		v, err := client.SaveJob(ctx, reverse)
+		if err == nil && interrupted {
+			err = errors.New("save reply lost")
+		}
+		return v, err
+	})
+	if interrupted {
+		returnRefuse(t, err)
+		stop()
+		start(b, "4", bDir)
+		reopen()
+		jobs, err := client.Jobs(ctx)
+		returnOK(t, err)
+		q.Revision = r.Return.Version
+		returnOK(t, store.rvFindSeed(&r, q, jobs.Jobs, clock.Now()))
+		_, err = client.SaveJob(ctx, reverse)
+		returnRefuse(t, err)
+	} else {
+		returnOK(t, err)
+	}
+	reopen()
+	advance()
+	if interrupted {
+		// Fail after a real partial write. A half-updated disk cannot
+		// become a recovery point, even after the agent is restarted.
+		a.interrupt = true
+		agent.Tick()
+		broken := replWaitIdle(t, agent, r.ReverseJob)
+		if broken.Status.LastError == "" || broken.Status.Consistent || !broken.Status.RecoveryPoint.IsZero() ||
+			a.written == 0 || bytes.Equal(a.data, b.data) {
+			t.Fatal("partial copy was not detected", broken.Status.Message)
+		}
+		stop()
+		a.interrupt = false
+		start(b, "4", bDir)
+		advance()
+		returnOK(t, client.Action(ctx, r.ReverseJob, "sync"))
+	}
+	round(r.ReverseJob)
+	if !bytes.Equal(a.data, b.data) || a.written <= 0 || a.written >= a.Size() {
+		t.Fatal("reverse seed did not transfer just the differences")
+	}
+	seed := a.written
+	advance()
+	b.commit(t, b.read(t), &ledger, "order-004")
+	returnRefuse(t, client.Action(ctx, r.ReverseJob, "cutover"))
+	freeze := rvConfirmation{Revision: r.Return.Version, Confirm: r.Server, Sole: true, Services: true, Reference: "drained"}
+	returnOK(t, store.rvRecordDecision(&r, "freeze", freeze, clock.Now()))
+	last := cut(r.ReverseJob, &rvCutoverApproval{Operation: r.ID, Revision: r.Return.ReverseRevision, Frozen: r.Return.FrozenAt})
+	stopA()
+	if !bytes.Equal(a.data, b.data) || bytes.Equal(fallback, a.data) {
+		t.Fatal("final return missed a write")
+	}
+	reopen()
+	final := rvClone(r)
+	final.Return.Reverse = last.Boundary
+	q = review(final, "frozen")
+	restarts := 0
+	restart := func() error {
+		restarts++
+		start(a, "0", t.TempDir())
+		if interrupted {
+			return errors.New("restart reply lost")
+		}
+		return nil
+	}
+	err = store.rvSwitch(&r, q, last, clock.Now(), restart)
+	if interrupted {
+		returnRefuse(t, err)
+	} else {
+		returnOK(t, err)
+	}
+	reopen()
+	returnRefuse(t, store.rvSwitch(&r, q, last, clock.Now(), restart))
+	if restarts != 1 {
+		t.Fatal("replayed restart")
+	}
+	check := rvConfirmation{Revision: r.Return.Version, Confirm: first.Boundary.Host, Sole: true, Services: true, Reference: "verified-owner"}
+	if interrupted {
+		returnOK(t, store.rvRecordDecision(&r, "reconcile", check, clock.Now()))
+		check.Revision = r.Return.Version
+	}
+	advance()
+	restored := a.read(t)
+	if returnJSON(restored.Writes) != returnJSON(ledger) {
+		t.Fatal("missing or reordered receipt")
+	}
+	check.Read = restored.Writes[len(restored.Writes)-1].ID
+	check.Expected, check.Write = "order-004", "order-005"
+	a.commit(t, restored, &ledger, check.Write)
+	check.ReadBack = a.read(t).Writes[len(ledger)-1].ID
+	check.Reference = "client-verified"
+	returnOK(t, store.rvRecordDecision(&r, "client", check, clock.Now()))
+
+	// Only a new verified forward point after that write can close the return.
+	advance()
+	forward.Receiver, stopB = b.listen(t, true)
+	forward.RescanFirst = true
+	fresh, err := client.SaveJob(ctx, forward)
+	returnOK(t, err)
+	before := round(fresh.Spec.ID)
+	returnRefuse(t, r.rvReprotected(before, r.Server, clock.Now()))
+	advance()
+	returnOK(t, client.Action(ctx, fresh.Spec.ID, "verify-copy"))
+	protected := replWaitIdle(t, agent, fresh.Spec.ID)
+	returnOK(t, r.rvReprotected(protected, r.Server, clock.Now()))
+	returnOK(t, store.Put(r))
+	reopen()
+	stopB()
+	if r.State != rvStateDone || r.Return.Step != rvComplete || r.Return.Protected.Job != fresh.Spec.ID || !bytes.Equal(a.data, b.data) || returnJSON(b.read(t).Writes) != returnJSON(ledger) {
+		t.Fatal("missing fresh protection")
+	}
+	t.Logf("%d ordered receipts, %d of %d bytes sent in reverse seed, %d restart, verified new forward round %d", len(ledger), seed, a.Size(), restarts, r.Return.Protected.Round)
+}

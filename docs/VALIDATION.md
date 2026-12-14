@@ -11,6 +11,12 @@ This rehearsal follows the [guided return procedure](#return-to-the-original-ser
 
 Repeat with an interrupted copy and a lost acknowledgement. Retain the failed attempts. Check that a retry neither starts a second copy nor repeats an uncertain restart. Stop with clients blocked if ownership cannot be established. Keep the driver experiment, automatic failover, production services and comparative product trials separate.
 
+### Repeat the software test
+
+Run `go test -count=1 -v -run '^TestGuidedReturnFullServerRoundTrip$' ./src/app`. Both cases start the real console client, agents and raw disk receivers on loopback. Each uses two 20 MiB memory disks, a simulated Windows service and an independent list of client receipts. The disk number changes on B while the partition table ID stays the same. The test reads data back from each received image, including a marker in a separate block. Both paths require exactly one restart request and a new verified recovery point.
+
+The interrupted case loses the response after the agent saves the return job, reopens the console, fails the destination after a partial write and restarts the agent. The incomplete disk must have no usable recovery point. A lost reply to the later start request requires ownership reconciliation. Neither request may run twice. The test cannot establish a Windows boot, an actual power state or network availability.
+
 ## Guided returns and matched recovery trials
 
 [PR #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) implements the first Windows disk route and an independent comparison record. These checks belong in an isolated lab. The application does not establish licensing, guarantee physical isolation or run the other product.

@@ -48,10 +48,6 @@ const (
 	replMaxRecentRounds = 50
 )
 
-// replShutdownDelay is how long a shutdown waits after it is asked for (a
-// variable so tests need not wait).
-var replShutdownDelay = 30 * time.Second
-
 // The stall watchdog: a round that makes no progress for replStallAfter
 // (no chunk read and sent) is stopped and tried again; a read or write that
 // does not return within replStallGrace after that is abandoned, so a hung
@@ -619,15 +615,16 @@ type replJob struct {
 
 // replAgent runs jobs and keeps their records.
 type replAgent struct {
-	sourcePin string
-	mu        sync.Mutex
-	dir       string
-	platform  replPlatform
-	jobs      map[string]*replJob
-	alerts    []replAlert
-	alertID   int
-	now       func() time.Time
-	newSink   func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	shutdownDelay time.Duration
+	sourcePin     string
+	mu            sync.Mutex
+	dir           string
+	platform      replPlatform
+	jobs          map[string]*replJob
+	alerts        []replAlert
+	alertID       int
+	now           func() time.Time
+	newSink       func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -717,7 +714,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		return nil, err
 	}
-	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now}
+	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second}
 	a.newSink = func(ctx context.Context, link replReceiverLink, target string) (replSink, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
@@ -1633,12 +1630,7 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 		log := a.jobLog(job)
 		a.logLocked(job, "The console asked to shut this server down after its cutover.")
 		job.status.Message += " This server shuts down in 30 seconds."
-		go func() {
-			time.Sleep(replShutdownDelay)
-			if err := a.platform.Shutdown(log); err != nil {
-				log("This server could not be shut down: " + err.Error())
-			}
-		}()
+		a.queueShutdown(log)
 	case "leave-moved-server":
 		// Roll back a live target move (rule 259): this agent runs in the
 		// moved server. Set the computer's own Windows to start again and
@@ -2800,13 +2792,18 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	a.releaseTrackingLocked(job)
 	a.mu.Unlock()
 	if shutdown {
-		go func() {
-			time.Sleep(replShutdownDelay)
-			if err := a.platform.Shutdown(log); err != nil {
-				log("This server could not be shut down: " + err.Error())
-			}
-		}()
+		a.queueShutdown(log)
 	}
+}
+
+// Capture the delay when this agent receives the request. Independent
+// agents (including the two in a rehearsal) must not share a mutable timer.
+func (a *replAgent) queueShutdown(log func(string)) {
+	time.AfterFunc(a.shutdownDelay, func() {
+		if err := a.platform.Shutdown(log); err != nil {
+			log("This server could not be shut down: " + err.Error())
+		}
+	})
 }
 
 // restartInterruptedServices starts the services a cutover stopped when
