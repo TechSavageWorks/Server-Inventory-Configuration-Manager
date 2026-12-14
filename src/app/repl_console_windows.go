@@ -56,16 +56,19 @@ type replRuntime struct {
 	pushing bool
 	failing bool // a VM is being started from copies, or a test ended
 	// Test failover on a target platform (repl_targettest_windows.go).
-	ttRunning bool
-	ttLog     []string
-	ttError   string
-	ttCancel  context.CancelFunc
-	runbook   string
-	pushLog   []string
-	pushDone  []replPushResult
-	serial    int
-	cancel    context.CancelFunc
-	refreshed time.Time
+	ttRunning   bool
+	ttOperation string
+	ttAgent     string
+	ttJob       string
+	ttLog       []string
+	ttError     string
+	ttCancel    context.CancelFunc
+	runbook     string
+	pushLog     []string
+	pushDone    []replPushResult
+	serial      int
+	cancel      context.CancelFunc
+	refreshed   time.Time
 	// uninstall is the agent removal running or last finished, and
 	// uninstallCancel stops it.
 	uninstall       *replUninstall

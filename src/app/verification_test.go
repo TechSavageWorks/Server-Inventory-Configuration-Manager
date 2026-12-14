@@ -77,6 +77,14 @@ func TestVerificationTestSurvivesRestartAndRequiresCleanup(t *testing.T) {
 	}
 	in.Tests = []rdyTestRun{{Running: true, Name: "New test", Started: in.Now}}
 	check(rdyWarn)
+	in.Tests[0].Running, in.Tests[0].StartUnconfirmed = false, true
+	if c := rdyFind(t, rdyEvaluate(in), "test-failover"); c.Status != rdyWarn || !strings.Contains(c.Detail, "Startup was not confirmed") || strings.Contains(c.Detail, "running") {
+		t.Fatal("interrupted startup presented as a running test", c)
+	}
+	in.Tests[0] = rdyTestRun{ID: run.ID, Running: true, Name: run.Name, Started: run.Started}
+	if c := rdyFind(t, rdyEvaluate(in), "test-failover"); c.Status != rdyWarn || !strings.Contains(c.Detail, "Cleanup is unconfirmed") {
+		t.Fatal("active list and saved cleanup disagree", c)
+	}
 	in.Tests = nil
 	in.TestError = true
 	check(rdyUnknown)
@@ -428,5 +436,43 @@ func TestVerificationCleanupCanFinishWhenHistoryRecovers(t *testing.T) {
 	rec, err := history.verification(run.Agent, run.Job)
 	if err != nil || len(rec.Tests) != 1 || rec.Tests[0].Cleanup != "removed" {
 		t.Fatal("missing cleanup history", err)
+	}
+}
+
+func TestVerificationEndUsesReviewedClone(t *testing.T) {
+	_, _, copy := vrFixture(t)
+	copy.StartUnconfirmed = true
+	reviewed := copy.key()
+	other := copy
+	other.Agent, other.ID = "another-agent", "test-2"
+	got, err := replReviewedTest([]replTargetTest{other, copy}, copy.ID, reviewed)
+	if err != nil || got != copy {
+		t.Fatal(got, err)
+	}
+	bad := func(list []replTargetTest, id string, key replTargetTestKey) {
+		t.Helper()
+		if got, err := replReviewedTest(list, id, key); err == nil {
+			t.Fatal("unexpected permission to end", got)
+		}
+	}
+	bad(nil, copy.ID, reviewed)
+	bad([]replTargetTest{copy, copy}, copy.ID, reviewed)
+	bad([]replTargetTest{copy}, copy.ID, replTargetTestKey{})
+	for _, change := range []func(*replTargetTest){
+		func(v *replTargetTest) { v.Agent = "another-agent" },
+		func(v *replTargetTest) { v.Job = "different-job" },
+		func(v *replTargetTest) { v.Platform = "proxmox" },
+		func(v *replTargetTest) { v.Server = "another.example.com" },
+		func(v *replTargetTest) { v.SourceID = "different-receiver" },
+		func(v *replTargetTest) { v.VMID = "different-test" },
+	} {
+		item := copy
+		change(&item)
+		bad([]replTargetTest{item}, copy.ID, reviewed)
+	}
+	for _, id := range []string{"", " " + strings.ToUpper(copy.SourceID) + " "} {
+		item := copy
+		item.VMID = id
+		bad([]replTargetTest{item}, copy.ID, item.key())
 	}
 }

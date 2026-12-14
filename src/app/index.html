@@ -6526,6 +6526,14 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 .vr-hero{gap:4px;background:linear-gradient(105deg,var(--accent-soft),var(--panel));border-color:var(--border)}
 .vr-hero .vr-line,.vr-panel>.vr-line{justify-content:space-between}
 .vr-hero strong{font-size:1.07em}
+#ttOptions #ttCleanup{margin:0 0 12px;overflow-wrap:anywhere;background:linear-gradient(120deg,var(--accent-soft),var(--panel))}
+#ttCleanup dl{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:7px 12px;margin:0}
+#ttCleanup dt{font-weight:600;color:var(--muted);font-size:.93em}
+#ttCleanup dd,#ttCleanup p{margin:0}
+#ttOptions #ttConnected{overflow-wrap:anywhere}
+#ttOptions .about-actions{margin-top:14px}
+#ttCleanupEnd{background:#af2929;border-color:#af2929;color:white}
+#ttCleanupEnd:not(:disabled):hover{background:#932323;border-color:#932323}
 .vr-panel details{border-top:1px solid var(--border);padding-top:8px}
 .vr-panel summary{cursor:pointer;font-weight:600;color:var(--accent);padding:3px 0}
 .vr-guide{display:grid;gap:10px;margin:0;padding:3px 0;counter-reset:vrstep;list-style:none}
@@ -9291,7 +9299,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" data-dp-order="20" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
               <div id="ttOptions">
-              <p class="migrate-help">For copies received by receiver media in a VM on Scale Computing HyperCore, Nutanix AHV or Proxmox VE. Runs from this computer: the job pauses when its current round ends, the platform clones the receiver VM (the clone gets its own disks) and replication resumes at once. The clone's network is disconnected, it is set to start from its disk and started. Ending the test turns the clone off and deletes it; the receiver VM and its disks are never changed.</p>
+              <p class="migrate-help" id="ttHelp">For VMs on Scale Computing HyperCore, Nutanix AHV or Proxmox VE. SIMM pauses the job at the end of its current round, clones the receiver with separate disks and resumes replication. The test VM starts with its network disconnected. Ending the test removes only the test VM and its disks.</p>
+              <div id="ttCleanup" class="vr-panel hidden">
+                <strong id="ttCleanupName"></strong>
+                <dl><dt>Remove</dt><dd id="ttRemove"></dd><dt>Keep</dt><dd id="ttKeep"></dd></dl>
+                <p id="ttCleanupInfo" class="migrate-help"></p>
+              </div>
               <p class="migrate-help" id="ttConnected"></p>
               <div id="ttConnect">
                 <div class="rp-two"><label class="vm-field">Platform<select id="ttPlatform"><option value="scale">Scale Computing HyperCore</option><option value="nutanix">Nutanix AHV (Prism Central)</option><option value="proxmox">Proxmox VE</option></select></label><label class="vm-field">Server<input id="ttServer" type="text" spellcheck="false" autocomplete="off" placeholder="hc3.example.com"></label></div>
@@ -9299,10 +9312,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
                 <label class="vm-field hidden" id="ttNodeField">Proxmox node (blank for the first)<input id="ttNode" type="text" spellcheck="false" autocomplete="off"></label>
                 <div class="migrate-row"><button class="secondary-button" id="ttConnectButton" type="button">Connect</button><button class="secondary-button hidden" id="ttTrust" type="button">Trust this thumbprint and connect</button></div>
               </div>
+              <div id="ttStartFields">
               <div class="rp-two"><label class="vm-field">VM that runs the receiver<input id="ttSource" type="text" spellcheck="false" autocomplete="off"></label><label class="vm-field">Name for the test VM<input id="ttName" type="text" spellcheck="false" autocomplete="off"></label></div>
               <label class="vm-field">Type the test VM's name to confirm<input id="ttTyped" type="text" spellcheck="false" autocomplete="off"></label>
+              </div>
               <div class="migrate-inline-status" id="ttFormStatus" role="status" aria-live="polite"></div>
-              <div class="about-actions"><button class="primary-button" id="ttStart" type="button">Start test failover</button><button class="secondary-button" id="ttFormCancel" type="button">Cancel</button></div>
+              <div class="about-actions"><button class="primary-button" id="ttStart" type="button">Start test failover</button><button class="primary-button hidden" id="ttCleanupEnd" type="button" aria-haspopup="dialog">End test…</button><button class="secondary-button" id="ttFormCancel" type="button">Cancel</button></div>
               </div>
               <ul class="vm-findings hidden" id="ttTests"></ul>
               <div class="migrate-inline-status" id="ttStatus" role="status" aria-live="polite"></div>
@@ -26481,34 +26496,83 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   });
   document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-rm-fail]');if(!b||b.disabled){return;}e.stopPropagation();var k=b.getAttribute('data-rm-fail').split('|');rmFailAsk(k[0],k[1]);},true);
   // Test failover on HyperCore, Nutanix and Proxmox (receiver media jobs).
-  var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='';
-  function ttJob(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id);if(!j){return null;}var disks=vmArr(j.spec&&j.spec.disks);return disks.length&&disks.every(function(d){return /^disk-/i.test(d.target||'');})?j:null;}
-  function ttLoad(){ttLoaded=Date.now();request('GET','/api/repl/targettest',null,function(err,data){if(err){return;}ttState=data||{};renderTt();});}
+  var ttState=null,ttLoaded=0,ttBusy=false,ttJobKey='',ttReview=null,ttRead=0,ttTimer;
+  function ttCanStart(j){
+    var disks=vmArr(j&&j.spec&&j.spec.disks),state=j&&j.status&&j.status.state;
+    return !!(disks.length&&!j.spec.filesOnly&&state!=='cut-over'&&state!=='cutting-over'&&disks.every(function(d){return /^disk-/i.test(d.target||'');}));
+  }
+  function ttFor(x,detail){
+    if(!detail||x.job!==detail.id){return false;}
+    if(x.agent){return x.agent===detail.agent;}
+    // A legacy job ID alone must not pick between two source servers.
+    var matches=rpAgents().filter(function(a){return !!rpJob(a.id,x.job);});
+    return matches.length===1&&matches[0].id===detail.agent;
+  }
+  function ttMatch(x,t){
+    return !!(x&&t&&t.connected&&/^(scale|nutanix|proxmox)$/.test(x.platform)&&x.platform===t.platform&&String(x.server||'').toLowerCase()===String(t.server||'').toLowerCase()&&x.server);
+  }
+  function ttKey(x){return {agent:x.agent||'',job:x.job,platform:x.platform,server:x.server,sourceID:x.sourceID,vmID:x.vmID};}
+  function ttActive(x){
+    var matches=vmArr(ttState&&ttState.tests).filter(function(r){return r.id===x.id;});
+    return matches.length===1&&matches[0].name===x.name&&JSON.stringify(ttKey(matches[0]))===JSON.stringify(ttKey(x));
+  }
+  function ttLoad(){
+    clearTimeout(ttTimer);ttLoaded=Date.now();var seq=++ttRead;
+    request('GET','/api/repl/targettest',null,function(err,data){
+      if(seq!==ttRead){return;}
+      ttState=err?{error:err}:data||{};
+      if(ttReview){ttReview.waiting=false;}
+      renderTt();
+      if(ttState.running&&ttReview){ttTimer=setTimeout(ttLoad,1300);}
+    });
+  }
   function ttPost(body,message){
     if(ttBusy){return;}
     ttBusy=true;syncTt();ttSay(message||'',false);
     request('POST','/api/repl/targettest',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else if(body.action!=='cancel'){cfmClear(byId('ttTyped'));if(body.action==='start'){actShow(byId('ttForm'),false);}}ttLoad();});
   }
   function renderTt(){
-    var j=ttJob(),section=byId('ttSection');section.classList.toggle('hidden',!j);
-    if(!j){return;}
-    var key=rpDetail.agent+'|'+rpDetail.id;
-    if(key!==ttJobKey){ttJobKey=key;byId('ttSource').value=j.spec.name;byId('ttName').value=j.spec.name+'-TEST';cfmClear(byId('ttTyped'));ttSay('',false);}
-    if(!ttState||Date.now()-ttLoaded>(ttState.running?2500:10000)){if(Date.now()-ttLoaded>2000){ttLoad();}}
+    var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),section=byId('ttSection'),canStart=ttCanStart(j);
+    var active=vmArr(ttState&&ttState.tests).filter(function(x){return ttFor(x,rpDetail);});
+    var mine=ttFor(ttState||{},rpDetail);
+    var show=!!(j&&(canStart||active.length||mine&&ttState.running));
+    section.classList.toggle('hidden',!show);
+    byId('ttOpen').classList.toggle('hidden',!canStart);
+    var key=j?rpDetail.agent+'|'+rpDetail.id:'';
+    if(key&&key!==ttJobKey){ttJobKey=key;byId('ttSource').value=j.spec.name;byId('ttName').value=j.spec.name+'-TEST';cfmClear(byId('ttTyped'));ttSay('',false);}
+    if((show||ttReview||j&&!ttState)&&Date.now()-ttLoaded>(ttState?ttState.running?2500:10000:2000)){ttLoad();}
+    byId('ttCancel').classList.toggle('hidden',!(mine&&ttState.running));
+    if(!show&&!ttReview){return;}
     var t=ttState||{},supported=t.connected&&/^(scale|nutanix|proxmox)$/.test(t.platform||''),names={scale:'Scale Computing HyperCore',nutanix:'Nutanix AHV',proxmox:'Proxmox VE'};
     byId('ttConnected').textContent=t.connected?(supported?'Connected to '+names[t.platform]+' at '+t.server+' as '+t.user+'.':'Connected to '+t.server+', which is not HyperCore, Nutanix or Proxmox. Connect to one of those below.'):'Connect to the platform that runs the receiver VM. The password or token secret stays in memory only.';
+    if(ttReview){
+      var x=ttReview.test,found=ttActive(x),match=ttMatch(x,t);
+      supported=match||!found||ttReview.waiting;
+      byId('ttConnected').textContent=ttReview.waiting?'Checking the saved test…':!found?((!t.operation||mine)&&t.error||'This test is no longer in the active list or its identity changed. Close this window and refresh Verification.'):match?'Connected to '+names[t.platform]+' at '+t.server+'.':'Connect to '+x.server+' to end this test. The connection is shared with other tools in this application.';
+    }
     byId('ttConnect').classList.toggle('hidden',!!supported);
-    var cert=t.certificate&&!t.connected;byId('ttTrust').classList.toggle('hidden',!cert);
+    var cert=t.certificate&&!t.connected&&(!ttReview||ttReview.attempted);byId('ttTrust').classList.toggle('hidden',!cert);
     if(cert){byId('ttTrust').title='SHA-256 '+t.certificate.thumbprint;ttSay(t.certificate.message||('The certificate is not trusted. Its SHA-256 thumbprint is '+t.certificate.thumbprint+'. Check it, then trust it.'),true);}
-    byId('ttCancel').classList.toggle('hidden',!t.running);
-    var jst=(j&&j.status)||{},tdone=jst.state==='cut-over',tbusy=jst.state==='cutting-over';
-    byId('ttOpen').classList.toggle('hidden',tdone||tbusy);
-    var log=byId('ttLog'),lines=vmArr(t.log);log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
-    if(!t.running&&t.error&&!ttBusy){ttSay(t.error,true);}
+    if(ttReview&&ttReview.submitted&&!t.running&&!ttReview.waiting){
+      var same=!!ttReview.operation&&ttReview.operation===t.operation;
+      var done=same&&!t.error&&Array.isArray(t.tests)&&!t.tests.some(function(x){return x.id===ttReview.test.id;});
+      ttReview.submitted=false;
+      if(done){
+        var v=ttReview.view;
+        actShow(byId('ttForm'),false);
+        if(v&&v===vrView&&v.tab==='tests'){
+          if(v.testDraft){vrMessage('Test cleanup confirmed. Save your pending result or refresh to see the latest history.');}
+          else{vrSend(v,{action:'get'},'Test cleanup confirmed.');}
+        }
+      }else if(!same||!t.error){ttSay('Cleanup has not been confirmed. Refresh Verification and check the saved test before trying again.',true);}
+    }
+    var log=byId('ttLog'),lines=mine?vmArr(t.log):[];log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
+    if(!t.running&&t.error&&!ttBusy&&(mine||!t.operation)){ttSay(t.error,true);}
     var list=byId('ttTests');list.textContent='';
-    vmArr(t.tests).filter(function(x){return x.job===j.spec.id;}).forEach(function(x){
+    active.forEach(function(x){
       var item=el('li','warning',x.name+(x.startUnconfirmed?' needs cleanup on ':' runs on ')+x.server+' from the recovery point of '+rpWhen(x.recoveryPoint)+'. ');
-      var end=el('button','secondary-button','End test…');end.type='button';end.setAttribute('data-tt-end',x.id);end.setAttribute('data-tt-name',x.name);end.setAttribute('data-tt-server',x.server||'');end.setAttribute('aria-haspopup','dialog');
+      var end=el('button','secondary-button',ttMatch(x,t)?'End test…':'Review cleanup…');end.type='button';end.setAttribute('data-tt-end',x.id);end.setAttribute('aria-haspopup','dialog');
+      end.addEventListener('click',function(){if(!end.disabled){if(ttMatch(x,ttState)){ttEnd(x);}else{ttManage(x,null);}}});
       item.appendChild(end);list.appendChild(item);
     });
     list.classList.toggle('hidden',!list.childNodes.length);
@@ -26520,27 +26584,63 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('ttNodeField').classList.toggle('hidden',byId('ttPlatform').value!=='proxmox');
     byId('ttUserLabel').firstChild.nodeValue=byId('ttPlatform').value==='proxmox'?'API token ID (user@realm!token)':'User name';
     byId('ttPasswordLabel').firstChild.nodeValue=byId('ttPlatform').value==='proxmox'?'Token secret':'Password';
-    byId('ttConnectButton').disabled=busy||!trimText(byId('ttServer').value)||!trimText(byId('ttUser').value);byId('ttTrust').disabled=byId('ttConnectButton').disabled;
-    byId('ttStart').disabled=busy||!supported||!name||!trimText(byId('ttSource').value)||!cfmOk(byId('ttTyped'),name);
+    var blocked=ttReview&&(ttReview.waiting||ttReview.submitted||!ttActive(ttReview.test));
+    byId('ttConnectButton').disabled=busy||!!blocked||!trimText(byId('ttServer').value)||!trimText(byId('ttUser').value);byId('ttTrust').disabled=byId('ttConnectButton').disabled;
+    byId('ttStart').disabled=!!ttReview||!ttCanStart(rpDetail&&rpJob(rpDetail.agent,rpDetail.id))||busy||!supported||!name||!trimText(byId('ttSource').value)||!cfmOk(byId('ttTyped'),name);
+    byId('ttCleanupEnd').disabled=!ttReview||!!blocked||busy||!ttMatch(ttReview.test,t);
     byId('ttCancel').disabled=ttBusy;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-tt-end]'),function(b){b.disabled=busy||!supported;});
+    Array.prototype.forEach.call(byId('ttTests').querySelectorAll('[data-tt-end]'),function(b){b.disabled=busy;});
   }
   function ttConnect(thumbprint){
+    if(ttReview){
+      if(byId('ttConnectButton').disabled||byId('ttPlatform').value!==ttReview.test.platform||byId('ttServer').value!==ttReview.test.server){return;}
+      ttReview.attempted=true;
+    }
     var body={platform:byId('ttPlatform').value,server:trimText(byId('ttServer').value),user:trimText(byId('ttUser').value),password:byId('ttPassword').value,node:trimText(byId('ttNode').value)};
     if(thumbprint){body.thumbprint=thumbprint;}
     ttBusy=true;syncTt();ttSay('Connecting.',false);
-    request('POST','/api/vmware/target/connect',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else{byId('ttPassword').value='';ttSay('Connected.',false);}ttLoad();});
+    request('POST','/api/vmware/target/connect',body,function(err){ttBusy=false;if(err){ttSay(err,true);}else{byId('ttPassword').value='';ttSay(ttReview?'':'Connected.',false);}ttLoad();});
   }
   byId('ttConnectButton').addEventListener('click',function(){ttConnect('');});
   byId('ttTrust').addEventListener('click',function(){if(ttState&&ttState.certificate){ttConnect(ttState.certificate.thumbprint);}});
   byId('ttFormBody').appendChild(byId('ttOptions'));
-  byId('ttOpen').addEventListener('click',function(){actShow(byId('ttForm'),true);syncTt();});
+  function ttFormMode(cleanup){
+    byId('ttFormTitle').textContent=cleanup?'Review test cleanup':'Test failover on the target platform';
+    byId('ttFormCancel').textContent=cleanup?'Close':'Cancel';
+    ['ttStart','ttHelp','ttStartFields'].forEach(function(id){byId(id).classList.toggle('hidden',cleanup);});
+    ['ttCleanup','ttCleanupEnd'].forEach(function(id){byId(id).classList.toggle('hidden',!cleanup);});
+    byId('ttPlatform').disabled=cleanup;byId('ttServer').readOnly=cleanup;
+  }
+  function ttManage(x,v){
+    if(ttBusy||!ttFor(x,v||rpDetail)){return;}
+    ttReview={test:x,view:v,waiting:true};ttFormMode(true);
+    byId('ttCleanupName').textContent=x.startUnconfirmed?'Startup was not confirmed':'End this isolated test';
+    byId('ttRemove').textContent=x.name+' ('+x.vmID+') and its disks';
+    byId('ttKeep').textContent=x.sourceVM+' ('+x.sourceID+') and its disks';
+    byId('ttCleanupInfo').textContent='End test turns off and deletes the test VM. You cannot undo this step.';
+    byId('ttPlatform').value=x.platform;byId('ttServer').value=x.server;
+    ['ttUser','ttPassword','ttNode'].forEach(function(id){byId(id).value='';});
+    ttSay('',false);ttLoad();renderTt();actShow(byId('ttForm'),true);
+  }
+  byId('ttForm').addEventListener('close',function(){
+    if(ttReview){
+      clearTimeout(ttTimer);byId('ttPassword').value='';ttReview=null;ttFormMode(false);renderTt();
+    }
+  });
+  byId('ttOpen').addEventListener('click',function(){if(!ttCanStart(rpDetail&&rpJob(rpDetail.agent,rpDetail.id))){return;}ttFormMode(false);actShow(byId('ttForm'),true);syncTt();});
   byId('ttFormClose').addEventListener('click',function(){actShow(byId('ttForm'),false);});byId('ttFormCancel').addEventListener('click',function(){actShow(byId('ttForm'),false);});
-  byId('ttStart').addEventListener('click',function(){if(!rpDetail){return;}var nm=trimText(byId('ttName').value);cfmAsk({title:'Start the test VM '+nm,text:['The job pauses when its current round ends, then the receiver VM is cloned as '+nm+' with its network disconnected. The receiver VM is not changed.'],button:'Start test'},function(){ttPost({action:'start',agent:rpDetail.agent,job:rpDetail.id,sourceVM:trimText(byId('ttSource').value),name:nm,confirm:cfmVal(byId('ttTyped'),nm)},'Starting. The job pauses when its current round ends, then the clone is made.');});});
-  byId('ttCancel').addEventListener('click',function(){ttPost({action:'cancel'},'Stopping.');});
-  byId('ttTests').addEventListener('click',function(e){var b=e.target.closest('[data-tt-end]');if(!b||b.disabled){return;}var nm=b.getAttribute('data-tt-name'),srv=b.getAttribute('data-tt-server');if(ttBusy){return;}
+  byId('ttStart').addEventListener('click',function(){if(!rpDetail||this.disabled||ttReview){return;}var nm=trimText(byId('ttName').value);cfmAsk({title:'Start the test VM '+nm,text:['The job pauses when its current round ends, then the receiver VM is cloned as '+nm+' with its network disconnected. The receiver VM is not changed.'],button:'Start test'},function(){ttPost({action:'start',agent:rpDetail.agent,job:rpDetail.id,sourceVM:trimText(byId('ttSource').value),name:nm,confirm:cfmVal(byId('ttTyped'),nm)},'Starting. The job pauses when its current round ends, then the clone is made.');});});
+  byId('ttCancel').addEventListener('click',function(){if(ttState&&ttState.running&&ttFor(ttState,rpDetail)){ttPost({action:'cancel',operation:ttState.operation},'Stopping.');}});
+  function ttEnd(x){
+    if(ttBusy||!ttState||ttState.running||!ttActive(x)||!ttMatch(x,ttState)){return;}
+    var nm=x.name,srv=x.server,review=ttReview;
     // Rule 153: the confirmation opens in its own window, never beside the row.
-    openMigrateDialog({title:'End the test of '+nm,paragraphs:['The test VM '+nm+' is turned off and deleted'+(srv?' on '+srv:'')+'. The receiver VM is not changed.'],understand:'I understand '+nm+' is turned off and deleted'+(srv?' on '+srv:''),path:'/api/repl/targettest',field:'confirm',body:{action:'end',id:b.getAttribute('data-tt-end')},expected:nm,label:'Type the test VM\'s name',button:'End test',after:function(){ttSay('Turning the test VM off and deleting it.',false);ttLoad();}});});
+    openMigrateDialog({title:'End the test of '+nm,paragraphs:['The test VM '+nm+' ('+x.vmID+') is turned off and deleted on '+srv+'. The receiver VM '+x.sourceVM+' ('+x.sourceID+') is not changed.'],understand:'I understand '+nm+' is turned off and deleted on '+srv,path:'/api/repl/targettest',field:'confirm',body:{action:'end',id:x.id,reviewed:ttKey(x)},expected:nm,label:"Type the test VM's name",button:'End test',after:function(reply){
+      if(review&&review===ttReview){review.submitted=true;review.operation=reply&&reply.operation;review.waiting=true;syncTt();}
+      ttSay('Turning the test VM off and deleting it.',false);ttLoad();
+    }});
+  }
+  byId('ttCleanupEnd').addEventListener('click',function(){if(ttReview&&!this.disabled){ttEnd(ttReview.test);}});
   cfmBox(byId('ttTyped'),{what:function(n){return 'I understand the receiver VM is cloned as '+(n||'the test VM');}});
   ['ttPlatform','ttServer','ttUser','ttPassword','ttNode','ttSource','ttName','ttTyped'].forEach(function(id){byId(id).addEventListener(id==='ttPlatform'?'change':'input',syncTt);});
   byId('ttTests').addEventListener('input',syncTt);
@@ -26768,6 +26868,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     });
   }
   function vrTests(v,box){
+    v.testDraft=false;
     var list=vmArr(v.data.verification.tests).slice().reverse();
     vrSummary(v,box,'test-failover');
     if(!list.length){
@@ -26793,6 +26894,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       var more=vrPut(panel,'details');vrPut(more,'summary','','Copy details');
       vrNote(more,'Job settings '+(t.revision||'unavailable')+' · Source '+t.sourceID+' · Test VM '+t.vmID);
       if(o&&o.status!=='pass'){vrLinkFinding(v,vrPut(panel,'div','vr-actions'),'test',o,t.name);}
+      if(t.cleanup!=='removed'&&/^(scale|nutanix|proxmox)$/.test(t.platform)&&ttFor(t,v)){
+        vrBtn(vrPut(panel,'div','vr-actions'),'Review cleanup…',function(){ttManage(t,v);}).setAttribute('aria-haspopup','dialog');
+      }
       if(t.startUnconfirmed){vrNote(panel,t.cleanup==='removed'?'Startup was not confirmed. Run a new isolated test.':'Startup was not confirmed. Use End test to finish cleanup.');return;}
       if(o||!current||t.cleanup==='incomplete'){return;}
       var edit=vrPut(panel,'section','vr-entry'),grid=vrPut(edit,'div','vr-fields');
@@ -26802,7 +26906,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       var b=vrBtn(vrPut(edit,'div','vr-actions'),'Record result',function(){
         vrSend(v,{action:'test',id:t.id,owner:who.value,status:result.value,note:note.value,confirmed:check.checked},'Test result recorded.');
       },true);
-      function ready(){b.disabled=!trimText(who.value)||!result.value||trimText(note.value).length<4||!check.checked;}
+      function ready(e){if(e){v.testDraft=true;}b.disabled=!trimText(who.value)||!result.value||trimText(note.value).length<4||!check.checked;}
       edit.addEventListener('input',ready);edit.addEventListener('change',ready);ready();
     });
   }

@@ -212,6 +212,16 @@ func vrTestCheck(in rdyInput, rev string) rdyCheck {
 		return c
 	}
 	for _, t := range in.Tests {
+		if t.StartUnconfirmed {
+			c.Status, c.ObservedAt, c.Detail, c.Fix = rdyWarn, t.Started.UTC(), "Startup was not confirmed for "+t.Name+". Cleanup is still required.", "Open Verification and review cleanup before starting a new test."
+			return c
+		}
+		for _, old := range in.Verification.Tests {
+			if t.ID != "" && old.ID == t.ID && old.Cleanup != "running" {
+				c.Status, c.ObservedAt, c.Detail, c.Fix = rdyWarn, t.Started.UTC(), "Cleanup is unconfirmed for "+t.Name+".", "Check the test VM and its disks. Finish cleanup before relying on this result."
+				return c
+			}
+		}
 		if t.Running {
 			c.Status, c.ObservedAt, c.Detail, c.Fix = rdyWarn, t.Started.UTC(), "A test VM from this copy is running. Cleanup is still required.", "Record the result in Verification and end the test."
 			return c

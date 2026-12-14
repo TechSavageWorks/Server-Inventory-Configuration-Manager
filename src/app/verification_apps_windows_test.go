@@ -171,3 +171,38 @@ func TestVerificationWorkflowAndDisconnectedCloseout(t *testing.T) {
 		}
 	}
 }
+
+func TestVerificationStopOnlyReviewedTestStep(t *testing.T) {
+	a := &application{token: "fixture"}
+	a.update.appDataRoot = t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.repl.ttOperation = "step-2"
+	a.repl.ttJob, a.repl.ttAgent = "job-a", "agent-two"
+	a.repl.ttRunning, a.repl.ttCancel = true, cancel
+	request := func(method, body string, want int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/api/repl/targettest", strings.NewReader(body))
+		req.Header.Set("X-App-Token", a.token)
+		req.Header.Set("Content-Type", "application/json")
+		a.handleReplTargetTest(w, req)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	var state struct{ Agent, Job, Operation string }
+	if err := json.Unmarshal(request("GET", "", 200), &state); err != nil || state.Agent != "agent-two" || state.Job != "job-a" || state.Operation != "step-2" {
+		t.Fatal(state, err)
+	}
+	request("POST", `{"action":"cancel","operation":"step-1"}`, 409)
+	request("POST", `{"action":"cancel"}`, 409)
+	if ctx.Err() != nil {
+		t.Fatal("a stale cancel stopped another test")
+	}
+	request("POST", `{"action":"cancel","operation":"step-2"}`, 200)
+	if ctx.Err() == nil {
+		t.Fatal("the reviewed test step is still running")
+	}
+}

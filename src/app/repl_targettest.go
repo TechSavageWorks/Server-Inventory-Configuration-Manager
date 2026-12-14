@@ -37,6 +37,41 @@ type replTargetTest struct {
 	Started          time.Time `json:"started"`
 }
 
+// End only the clone that was shown in the confirmation window. An edited
+// job may point at a different receiver by the time the operator returns.
+type replTargetTestKey struct {
+	Agent    string `json:"agent"`
+	Job      string `json:"job"`
+	Platform string `json:"platform"`
+	Server   string `json:"server"`
+	SourceID string `json:"sourceID"`
+	VMID     string `json:"vmID"`
+}
+
+func (t replTargetTest) key() replTargetTestKey {
+	return replTargetTestKey{Agent: t.Agent, Job: t.Job, Platform: t.Platform, Server: t.Server, SourceID: t.SourceID, VMID: t.VMID}
+}
+
+func replReviewedTest(list []replTargetTest, id string, reviewed replTargetTestKey) (replTargetTest, error) {
+	var match *replTargetTest
+	for i := range list {
+		if list[i].ID == id {
+			if match != nil || id == "" || list[i].key() != reviewed {
+				return replTargetTest{}, errors.New("the saved test changed or has more than one matching record. Reopen the job and check the test VM")
+			}
+			match = &list[i]
+		}
+	}
+	if match == nil {
+		return replTargetTest{}, errors.New("that test is no longer in the list")
+	}
+	source, clone := strings.TrimSpace(match.SourceID), strings.TrimSpace(match.VMID)
+	if source == "" || clone == "" || strings.EqualFold(source, clone) || strings.TrimSpace(match.Name) == "" {
+		return replTargetTest{}, errors.New("the test VM cannot be distinguished from the receiver. Check the platform before continuing")
+	}
+	return *match, nil
+}
+
 type replTargetTestStore struct{ path string }
 
 func (s replTargetTestStore) Load() ([]replTargetTest, error) {

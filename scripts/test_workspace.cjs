@@ -563,8 +563,8 @@ async function fixture(browser,old=false){
    if(action==='failover'&&req.method==='GET'){send(200,Object.assign({ok:true,hyperV:true,folder:rtgt?'D:\\RemoteCopies':'D:\\Migration\\VMware-Copies\\Received',receiving:true},failover,url.searchParams.get('switches')==='1'?{switches:[{name:'Isolated test',type:'Private'},{name:'LAN',type:'External'}]}:{}));return;}
    if(action==='failover'&&data.action==='start'){failover.failovers=[{id:'f1',mode:data.request.mode,name:data.request.name,vmId:'6f1d4c3a-0000-4000-8000-000000000001',copies:data.request.copies,recoveryPoint:'2026-11-25T14:19:23Z',started:'2026-11-25T14:30:00Z'}];failover.copies.forEach(c=>{if(data.request.copies.includes(c.name))c.held='test failover '+data.request.name;});send(200,{ok:true});return;}
    if(action==='targettest'&&req.method==='GET'){const t=(state.vmware&&state.vmware.target)||{};send(200,Object.assign({ok:true,connected:!!t.connected,platform:t.platform||'',server:t.server||'',user:t.user||'',node:t.node||''},targetTest));return;}
-   if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
-   if(action==='targettest'&&data.action==='end'){targetTest.tests=[];targetTest.log=['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.'];send(200,{ok:true});return;}
+   if(action==='targettest'&&data.action==='start'){Object.assign(targetTest,{agent:data.agent,job:data.job,operation:'start-1',running:true,log:['14:30:00  Pausing APP01 when its current round finishes, so the copy is one whole recovery point.']});send(200,{ok:true});return;}
+   if(action==='targettest'&&data.action==='end'){targetTest.tests=targetTest.tests.filter(t=>t.id!==data.id);Object.assign(targetTest,{agent:data.reviewed.agent,job:data.reviewed.job,operation:'end-1',log:['14:40:00  The test APP01-TEST ended: its VM and disks were deleted. The replica was not touched.']});send(200,{ok:true,operation:'end-1'});return;}
    if(action==='failover'&&data.action==='end'){failover.failovers=[];failover.copies.forEach(c=>{delete c.held;});send(200,{ok:true});return;}
    if(action==='receiverpush'){if(!data.computer){send(400,{error:'Type the target computer\'s name.'});return;}repl.targets=repl.targets||[];const id='tgt-'+(repl.targets.length+1),up=data.computer.toUpperCase(),fo=data.folder||'C:\\Received',th='AA11BB22CC33DD44EE55FF6677889900AABBCCDDEEFF00112233445566778899';repl.targets.push({id,name:up,address:'198.51.100.40:44380',thumbprint:th,folder:fo,pushed:true,live:{reachable:true,info:{ok:true,computer:up,isHyperV:false,folder:fo}}});send(200,{ok:true,targetId:id,computer:up,address:'198.51.100.40',addresses:['198.51.100.40'],port:44380,folder:fo,thumbprint:th,code:'ABCDEFGHJKLMNPQRSTUV'});return;}
    if(action==='aftercut'){if(data.action==='rename'){if(!repl.renameOk){send(400,{ok:false,error:'The domain needs an account that may rename computers. Type one and press Rename again.'});return;}send(200,{ok:true,name:'APP-02',note:'Renamed to APP-02. The moved server restarts in about a minute; check again once it answers.'});return;}send(200,{ok:true,checks:repl.aftercut||[],checkedAt:new Date().toISOString()});return;}
@@ -6004,7 +6004,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-tt-end="t1"]').click();await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);
   await f.page.locator('#migrateConfirmInput').fill('APP01-TEST');await f.page.locator('#migrateConfirmButton').click();
   await f.page.waitForFunction(()=>document.querySelector('#ttLog').textContent.includes('replica was not touched'));
-  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.body.action==='end').map(c=>c.body),[{action:'end',id:'t1',confirm:'APP01-TEST'}]);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.body.action==='end').map(c=>c.body),[{action:'end',id:'t1',reviewed:{agent:'ag1',job:'a1b2c3d4e5f60718',platform:'proxmox',server:'pve1.example.com',sourceID:'150',vmID:'205'},confirm:'APP01-TEST'}]);
   await f.page.waitForFunction(()=>!document.querySelector('#rpRunbook').disabled);await f.page.locator('#rpRunbook').click();await f.page.waitForFunction(()=>!document.querySelector('#rpRunbookDocx').classList.contains('hidden'));
   assert.equal(f.replCalls.filter(c=>c.action==='runbook').length,1);assert(f.opens.includes('replrunbook'));await f.page.locator('#rpRunbookDocx').click();await f.page.waitForFunction(()=>true);
   await f.page.setViewportSize({width:1440,height:1000});await f.page.evaluate(()=>document.activeElement.blur());await f.page.locator('.rp-body').evaluate(e=>e.scrollTop=0);await f.page.screenshot({path:out+'/replication-1440x1000.png'});await f.page.locator('.rp-body').evaluate(e=>{const h=document.querySelector('#rpAgents');e.scrollTop=h.offsetTop-e.offsetTop-8;});await f.page.screenshot({path:out+'/replication-jobs-1440x1000.png'});
@@ -11449,6 +11449,84 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   await p.keyboard.press('Escape');await p.locator('#vrDialog').waitFor({state:'hidden'});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Job verification reconnects to clean up only the reviewed test after remapping a job',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),target='pve.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Moved archive',receiver:{address:'new.lab.example:44380'},disks:[{source:'0',target:'Moved.vhdx'}]},status:{state:'idle',rounds:2,disks:[]}};
+  const agent=id=>({id,name:id.toUpperCase(),address:id+'.lab.example:44390',os:'Windows',live:{reachable:true,computer:id.toUpperCase(),platform:'Windows Server 2022',jobs:[job],alerts:[]}});
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},agents:[agent('ag1'),agent('ag2')],targets:[],
+    summary:{agents:2,unreachable:0,jobs:2,healthy:2,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.state.vmware=f.state.vmware||{};f.state.vmware.target={platform:'scale',server:'unrelated.lab.example',user:'Casey',connected:true};
+  const identity={agent:'ag1',job:'jobA',platform:'proxmox',server:target,sourceID:'110',vmID:'115'};
+  const old={...identity,id:'copyA',revision:'A',name:'Archive-TEST',sourceVM:'Old receiver',started:now,recoveryPoint:now,cleanup:'incomplete',updated:now,startUnconfirmed:true};
+  const another={...old,id:'copyB',agent:'ag2',name:'Never select me'},ambiguous={...old,id:'copyC',agent:'',name:'Legacy copy'};
+  f.targetTest.tests=[another,ambiguous,old];
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    const ended=!f.targetTest.tests.some(t=>t.id===old.id);
+    const journal={sequence:ended?2:1,tests:[{...old,cleanup:ended?'removed':'incomplete'}]};
+    await r.fulfill({json:{ok:true,verification:journal,currentTests:{copyA:false},readiness:{decision:'review',revision:'B',evaluated:now,checks:[{id:'test-failover',title:'Test failover',status:'warn',detail:'Startup was not confirmed.'}]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  const list=p.locator('#ttTests');
+  await list.locator('[data-tt-end="copyA"]').waitFor({state:'attached',timeout:6500});
+  assert.equal(await list.locator('[data-tt-end]').count(),1,'same job on a different agent and an ambiguous legacy record must stay hidden');
+  assert(await p.locator('#ttOpen').evaluate(b=>b.classList.contains('hidden')),'the new disk mapping cannot start a VM');
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),form=p.locator('#ttForm'),manage=box.getByRole('button',{name:'Review cleanup…'});
+  await box.getByText('Historical',{exact:true}).waitFor();
+  assert.equal(await box.getByRole('button',{name:'Record result'}).count(),0);
+  await manage.click();
+  await form.locator('#ttConnectButton').waitFor();
+  assert(await form.locator('#ttCleanupEnd').isDisabled());assert(await form.locator('#ttStart').isHidden());
+  assert(await form.locator('#ttPlatform').isDisabled());assert.equal(await form.locator('#ttPlatform').inputValue(),'proxmox');
+  assert(await form.locator('#ttServer').evaluate(b=>b.readOnly));assert.equal(await form.locator('#ttServer').inputValue(),target);
+  assert.match(await form.innerText(),/Old receiver \(110\)/);
+  assert.match(await form.innerText(),/Archive-TEST \(115\)/);
+  await form.locator('#ttUser').fill('operator@pve!move');await form.locator('#ttPassword').fill('fictional');
+  await form.locator('#ttConnectButton').click();
+  await p.waitForFunction(()=>!document.querySelector('#ttCleanupEnd').disabled);
+  assert.equal(await form.locator('#ttPassword').inputValue(),'');
+  if(process.env.SIMM_VERIFY_PREVIEW){await form.screenshot({path:out+'/cleanup.png'});}
+  await form.locator('#ttCleanupEnd').click();
+  const confirm=p.locator('#migrateDialog');
+  await confirm.waitFor();assert.match(await confirm.innerText(),/Archive-TEST \(115\)/);
+  await p.locator('#migrateConfirmInput').fill('Never select me');assert(await p.locator('#migrateConfirmButton').isDisabled());
+  await p.locator('#migrateDialogCancel').click();assert.equal(f.replCalls.filter(c=>c.action==='targettest'&&c.method==='POST').length,0);
+  await form.locator('#ttFormClose').click();await form.waitFor({state:'hidden'});
+  f.targetTest.tests=[{...old,vmID:'116'}];
+  await manage.click();
+  await form.locator('#ttConnected').getByText(/identity changed/).waitFor();
+  assert(await form.locator('#ttCleanupEnd').isDisabled(),'a changed clone cannot be deleted');
+  await form.locator('#ttFormClose').click();
+  Object.assign(f.targetTest,{tests:[old,another],agent:'ag2',job:'jobA',operation:'unrelated',error:'Error on a different source',log:['Never reveal this log']});
+  let first=true;
+  await p.route('**/api/repl/targettest',async r=>{
+    if(!first||r.request().method()!=='POST'){await r.fallback();return;}
+    const q=r.request().postDataJSON();first=false;
+    assert.deepEqual(q,{action:'end',id:'copyA',reviewed:identity,confirm:'Archive-TEST'});
+    Object.assign(f.targetTest,{running:true,agent:'ag1',operation:'attempt-1',log:['Ending the test…'],error:''});
+    await r.fulfill({json:{ok:true,operation:'attempt-1'}});
+  });
+  await manage.click();await form.locator('#ttCleanupEnd').click();
+  assert.doesNotMatch(await form.innerText(),/Error on a different source/);
+  assert.doesNotMatch(await p.locator('#ttLog').textContent(),/Never reveal this log/);
+  await p.locator('#migrateConfirmInput').fill('Archive-TEST');await p.locator('#migrateConfirmButton').click();
+  await p.waitForFunction(()=>document.querySelector('#ttLog').textContent.includes('Ending the test'));
+  assert(await form.locator('#ttCleanupEnd').isDisabled());
+  Object.assign(f.targetTest,{running:false,error:'Cleanup interrupted. Reconnect to the platform.'});
+  await form.getByText(/Cleanup interrupted/).waitFor({timeout:9000});
+  assert.equal(calls.length,1,'an interrupted cleanup must not appear complete');
+  f.targetTest.error='';
+  await form.locator('#ttCleanupEnd').click();
+  await p.locator('#migrateConfirmInput').fill('Archive-TEST');await p.locator('#migrateConfirmButton').click();
+  await form.waitFor({state:'hidden'});
+  await box.getByText('Startup was not confirmed. Run a new isolated test.',{exact:true}).waitFor();
+  assert.equal(await manage.count(),0);assert.equal(await box.getByRole('button',{name:'Record result'}).count(),0);
+  assert.deepEqual(f.replCalls.filter(c=>c.action==='targettest'&&c.method==='POST').map(c=>c.body),[{action:'end',id:'copyA',reviewed:identity,confirm:'Archive-TEST'}]);
+  assert.deepEqual(f.targetTest.tests,[another]);
+  assert.equal(calls.length,2);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Job verification separates rehearsals from application results and shows retests',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];

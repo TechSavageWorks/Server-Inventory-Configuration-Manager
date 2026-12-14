@@ -148,9 +148,11 @@ type rdyForecast struct {
 
 // rdyTestRun is a test failover of the job's copy that the console knows of.
 type rdyTestRun struct {
-	Running bool
-	Started time.Time
-	Name    string
+	ID               string
+	Running          bool
+	StartUnconfirmed bool
+	Started          time.Time
+	Name             string
 }
 
 // rdyInput is what the console knows of one job.

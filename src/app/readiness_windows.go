@@ -35,7 +35,7 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	if tests, err := a.replTargetTestStore().Load(); err == nil {
 		for _, t := range tests {
 			if t.Job == view.Spec.ID && (t.Agent == "" || t.Agent == agent) {
-				in.Tests = append(in.Tests, rdyTestRun{Running: true, Started: t.Started, Name: t.Name})
+				in.Tests = append(in.Tests, rdyTestRun{ID: t.ID, Running: !t.StartUnconfirmed, StartUnconfirmed: t.StartUnconfirmed, Started: t.Started, Name: t.Name})
 			}
 		}
 	} else {
@@ -44,7 +44,7 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	if files, err := a.replFailoverStore().Load(); err == nil {
 		for _, f := range files {
 			if t := f.Verification; f.Mode == "test" && t != nil && t.Agent == agent && t.Job == view.Spec.ID {
-				in.Tests = append(in.Tests, rdyTestRun{Running: true, Started: t.Started, Name: t.Name})
+				in.Tests = append(in.Tests, rdyTestRun{ID: t.ID, Running: true, Started: t.Started, Name: t.Name})
 			}
 		}
 	} else {
