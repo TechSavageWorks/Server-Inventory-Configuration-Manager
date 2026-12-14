@@ -38,7 +38,7 @@ func TestCloseoutReportsShareOutcomesAndProtectClientCopy(t *testing.T) {
 	step("", "test", "assign")
 	step("F002", "", "exception")
 	step("", "access", "assign")
-	v.Tests = []vrTest{{replTargetTest: replTargetTest{Server: "Private cluster", Name: "Private isolated VM"}, Cleanup: "removed"}}
+	v.Tests = []vrTest{{replTargetTest: replTargetTest{Server: "Private cluster", Name: "Private isolated VM", StartUnconfirmed: true}, Cleanup: "removed"}}
 	v.ServiceRuns = []vrStartupRun{{ID: "Private operation", State: rdyFail, Outcomes: []vrServiceOutcome{{Name: "Private service", Status: rdyFail, Detail: "Private error"}}}}
 	r := coBuild(in)
 	if r.Verification.Review.Accepted || r.Verification.Access.Seconds == nil || *r.Verification.Access.Seconds != 21*60 {
@@ -62,7 +62,7 @@ func TestCloseoutReportsShareOutcomesAndProtectClientCopy(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"Private isolated VM", "Private approver", "Private finding", "Private service", "Private host", "Private observation", "Correction recorded", "Retest passed", "Signed off", "Exception accepted"} {
+	for _, want := range []string{"Startup unconfirmed", "Private isolated VM", "Private approver", "Private finding", "Private service", "Private host", "Private observation", "Correction recorded", "Retest passed", "Signed off", "Exception accepted"} {
 		if !strings.Contains(srDocText(tech), want) {
 			t.Errorf("technical record missing %q", want)
 		}

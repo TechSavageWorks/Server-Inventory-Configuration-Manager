@@ -24,6 +24,8 @@ type vmTargetTester interface {
 	CloneVM(ctx context.Context, id, name, note string) (*vmTargetVM, error)
 	// Isolate disconnects or removes every network adapter of id.
 	Isolate(ctx context.Context, id string) error
+	// ClonePresent checks the ID even after a VM is renamed.
+	ClonePresent(ctx context.Context, id string) (bool, error)
 	// DeleteVM deletes id and its disks. Only test clones are deleted.
 	DeleteVM(ctx context.Context, id string) error
 }
@@ -34,13 +36,16 @@ const vmTestFailoverNote = "Test failover clone made by Server Inventory and Mig
 // it, boots it from disk and starts it. afterClone (optional) runs as soon
 // as the clone exists: the clone has its own disks, so replication into the
 // receiver VM can carry on from then.
-func vmTargetTestStart(ctx context.Context, platform vmTargetPlatform, sourceID, testName string, afterClone func(), log func(string)) (*vmTargetVM, error) {
+func vmTargetTestStart(ctx context.Context, platform vmTargetPlatform, sourceID, testName string, afterClone func(*vmTargetVM) error, log func(string)) (*vmTargetVM, error) {
 	if log == nil {
 		log = func(string) {}
 	}
 	tester, ok := platform.(vmTargetTester)
 	if !ok {
 		return nil, errors.New("this platform has no test failover here")
+	}
+	if strings.TrimSpace(sourceID) == "" {
+		return nil, errors.New("the receiver VM has no platform ID")
 	}
 	if !vmTargetNamePattern.MatchString(testName) {
 		return nil, errors.New("the test VM name must be 1 to 63 letters, digits, dots, dashes or underscores")
@@ -57,8 +62,8 @@ func vmTargetTestStart(ctx context.Context, platform vmTargetPlatform, sourceID,
 	if err != nil {
 		return nil, err
 	}
-	if afterClone != nil {
-		afterClone()
+	if clone == nil || strings.TrimSpace(clone.ID) == "" || strings.EqualFold(strings.TrimSpace(clone.ID), strings.TrimSpace(sourceID)) || !strings.EqualFold(clone.Name, testName) {
+		return nil, fmt.Errorf("the platform did not identify a separate clone named %s. Check it on the platform before trying again", testName)
 	}
 	undo := func(cause error) (*vmTargetVM, error) {
 		log("Removing the unfinished test VM: " + cause.Error())
@@ -66,13 +71,15 @@ func vmTargetTestStart(ctx context.Context, platform vmTargetPlatform, sourceID,
 		// gets its own time.
 		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		if state, err := platform.State(cleanup, clone.ID); err == nil && state != "stopped" {
-			platform.PowerOff(cleanup, clone.ID)
-		}
-		if err := tester.DeleteVM(cleanup, clone.ID); err != nil {
-			return clone, fmt.Errorf("%w; the test VM %s could not be removed (%v), so delete it by hand", cause, testName, err)
+		if err := vmTargetTestEnd(cleanup, platform, clone.ID, testName, log); err != nil {
+			return clone, fmt.Errorf("%w. Cleanup of %s could not be confirmed (%v). Check the platform and use End test to retry", cause, testName, err)
 		}
 		return nil, cause
+	}
+	if afterClone != nil {
+		if err := afterClone(clone); err != nil {
+			return undo(err)
+		}
 	}
 	log("Disconnecting its network.")
 	if err := tester.Isolate(ctx, clone.ID); err != nil {
@@ -100,11 +107,27 @@ func vmTargetTestEnd(ctx context.Context, platform vmTargetPlatform, testID, tes
 	if !ok {
 		return errors.New("this platform has no test failover here")
 	}
+	if strings.TrimSpace(testID) == "" || strings.TrimSpace(testName) == "" {
+		return errors.New("the test VM ID or name is missing")
+	}
+	confirmGone := func() error {
+		present, err := tester.ClonePresent(ctx, testID)
+		if err != nil {
+			return fmt.Errorf("the platform could not confirm removal of %s: %w", testName, err)
+		}
+		if present {
+			return fmt.Errorf("the recorded test VM still exists. Check its name and ID on the platform before retrying cleanup")
+		}
+		return nil
+	}
 	found, err := platform.FindVM(ctx, testName)
 	if err != nil {
 		return err
 	}
 	if found == nil {
+		if err := confirmGone(); err != nil {
+			return err
+		}
 		log(testName + " no longer exists.")
 		return nil
 	}
@@ -136,7 +159,21 @@ func vmTargetTestEnd(ctx context.Context, platform vmTargetPlatform, testID, tes
 		}
 	}
 	log("Deleting " + testName + " and its disks.")
-	return tester.DeleteVM(ctx, testID)
+	// The VM may have been renamed or replaced while it powered off.
+	found, err = platform.FindVM(ctx, testName)
+	if err != nil {
+		return err
+	}
+	if found == nil {
+		return confirmGone()
+	}
+	if !strings.EqualFold(found.ID, testID) {
+		return errors.New("the test VM changed during shutdown. Nothing was deleted")
+	}
+	if err := tester.DeleteVM(ctx, testID); err != nil {
+		return err
+	}
+	return confirmGone()
 }
 
 // vmNewUUID returns a random (version 4) UUID.

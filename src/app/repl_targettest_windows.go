@@ -9,8 +9,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -109,28 +107,19 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 		}
 		for _, test := range list {
 			if strings.EqualFold(test.Name, name) {
-				a.replFail(response, http.StatusConflict, "A test VM named "+test.Name+" is already running; end it first.")
+				a.replFail(response, http.StatusConflict, "A test VM named "+test.Name+" is already recorded. End it first.")
 				return
 			}
 		}
 		run = func(ctx context.Context) error {
-			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Revision: func(v replJobView) string {
+			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Record: func(t replTargetTest, state string) error {
+				return store.record(a.readiness(), t, state)
+			}, Revision: func(v replJobView) string {
 				at := time.Now().UTC()
 				return rdyRevision(a.rdyInputFor(input.Agent, v, true, at, at))
 			}, Agent: input.Agent, Job: input.Job, SourceVM: strings.TrimSpace(input.SourceVM), Name: name, Log: a.replTargetTestLog})
 			if err != nil {
 				return err
-			}
-			idBytes := make([]byte, 8)
-			rand.Read(idBytes)
-			test.ID = hex.EncodeToString(idBytes)
-			a.vrTrackTest(test, "running")
-			current, err := store.Load()
-			if err == nil {
-				err = store.Save(append(current, *test))
-			}
-			if err != nil {
-				a.replTargetTestLog(test.Name + " is running but could not be recorded (" + err.Error() + "); delete it on the platform when the test is done.")
 			}
 			a.replTargetTestLog(test.Name + " is running from the recovery point of " + uiWhenSec(test.RecoveryPoint) + " with its network disconnected. Open its console on the platform to test it.")
 			go console.RefreshOne(context.Background(), input.Agent)
@@ -152,6 +141,10 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			a.replFail(response, http.StatusBadRequest, "Type the test VM's name, "+test.Name+", to confirm.")
 			return
 		}
+		if strings.TrimSpace(test.SourceID) == "" || strings.TrimSpace(test.VMID) == "" || strings.EqualFold(test.SourceID, test.VMID) {
+			a.replFail(response, http.StatusConflict, "The test VM cannot be distinguished from the receiver. Check the platform before continuing.")
+			return
+		}
 		if test.Platform != connection.Platform || !strings.EqualFold(test.Server, connection.Server) {
 			a.replFail(response, http.StatusBadRequest, "Connect to "+test.Server+" to end this test.")
 			return
@@ -161,20 +154,9 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			if err := vmTargetTestEnd(ctx, platform, test.VMID, test.Name, a.replTargetTestLog); err != nil {
 				return err
 			}
-			current, err := store.Load()
-			if err != nil {
+			if err := store.record(a.readiness(), test, "removed"); err != nil {
 				return err
 			}
-			kept := []replTargetTest{}
-			for _, item := range current {
-				if item.ID != test.ID {
-					kept = append(kept, item)
-				}
-			}
-			if err := store.Save(kept); err != nil {
-				return err
-			}
-			a.vrTrackTest(&test, "removed")
 			a.replTargetTestLog("The test " + test.Name + " ended: its VM and disks were deleted. The replica was not touched.")
 			return nil
 		}

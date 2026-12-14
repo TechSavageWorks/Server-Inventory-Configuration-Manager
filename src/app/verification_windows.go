@@ -121,6 +121,11 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	case "test":
 		err = store.vrChange(agent, job, &q.Sequence, func(v *vrRecord) error {
 			v.snapshot(in)
+			for _, t := range v.Tests {
+				if t.ID == q.ID && !vrSameCopy(t, in, q.Revision) {
+					return errors.New("the test belongs to a previous copy or settings. Start a new isolated test")
+				}
+			}
 			return v.recordTest(q.ID, q.Owner, q.Status, q.Note, q.Confirmed, in.Now)
 		})
 	default:

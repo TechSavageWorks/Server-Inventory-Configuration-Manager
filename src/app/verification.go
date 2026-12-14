@@ -133,7 +133,7 @@ func (s *rdyStore) vrTrack(t replTargetTest, cleanup string, now time.Time) erro
 		for i := range v.Tests {
 			if v.Tests[i].ID == t.ID {
 				item = &v.Tests[i]
-				if vrHash(item.replTargetTest) != vrHash(t) {
+				if !item.sameClone(t) || !item.StartUnconfirmed && t.StartUnconfirmed {
 					return errors.New("test identity changed")
 				}
 				break
@@ -146,6 +146,10 @@ func (s *rdyStore) vrTrack(t replTargetTest, cleanup string, now time.Time) erro
 		if cleanup != "running" && cleanup != "incomplete" && cleanup != "removed" || item.Cleanup == "removed" && cleanup != "removed" {
 			return errors.New("unexpected test lifecycle")
 		}
+		if cleanup == "running" && t.StartUnconfirmed {
+			return errors.New("the test VM has not finished starting")
+		}
+		item.StartUnconfirmed = t.StartUnconfirmed
 		item.Cleanup, item.Updated = cleanup, now.UTC()
 		return nil
 	})
@@ -156,6 +160,9 @@ func (v *vrRecord) recordTest(id, owner, status, note string, confirmed bool, no
 		t := &v.Tests[i]
 		if t.ID != id {
 			continue
+		}
+		if t.StartUnconfirmed || t.Cleanup == "incomplete" {
+			return errors.New("startup or cleanup of this test is unconfirmed. Finish cleanup before recording a result")
 		}
 		if t.Result != nil {
 			return errors.New("this test already has a result. Start a new test to record a retest")
@@ -231,6 +238,10 @@ func vrTestCheck(in rdyInput, rev string) rdyCheck {
 	c.ObservedAt = t.Updated
 	if !vrSameCopy(t, in, rev) {
 		c.Status, c.Detail, c.Fix = rdyStale, "The last test is historical. Its settings or copy no longer match.", "Test the current destination and recovery point."
+		return c
+	}
+	if t.StartUnconfirmed {
+		c.Status, c.Detail, c.Fix = rdyWarn, "Startup was not confirmed for "+t.Name+".", "Run a new isolated test."
 		return c
 	}
 	if t.Result == nil {

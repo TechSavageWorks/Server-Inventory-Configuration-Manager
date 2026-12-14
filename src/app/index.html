@@ -26490,7 +26490,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!t.running&&t.error&&!ttBusy){ttSay(t.error,true);}
     var list=byId('ttTests');list.textContent='';
     vmArr(t.tests).filter(function(x){return x.job===j.spec.id;}).forEach(function(x){
-      var item=el('li','warning',x.name+' runs on '+x.server+' from the recovery point of '+rpWhen(x.recoveryPoint)+'. ');
+      var item=el('li','warning',x.name+(x.startUnconfirmed?' needs cleanup on ':' runs on ')+x.server+' from the recovery point of '+rpWhen(x.recoveryPoint)+'. ');
       var end=el('button','secondary-button','End test…');end.type='button';end.setAttribute('data-tt-end',x.id);end.setAttribute('data-tt-name',x.name);end.setAttribute('data-tt-server',x.server||'');end.setAttribute('aria-haspopup','dialog');
       item.appendChild(end);list.appendChild(item);
     });
@@ -26769,14 +26769,15 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     list.forEach(function(t){
       var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line'),o=t.result,current=(v.data.currentTests||{})[t.id];
       vrPut(line,'h3','',t.name+' · '+rpWhen(t.started));
-      vrStatus(line,!current?'stale':t.cleanup!=='removed'?'warn':o?o.status:'unknown',!current?'Historical':t.cleanup!=='removed'?'Cleanup pending':o?'Test '+(o.status==='pass'?'passed':'failed'):'No result');
+      vrStatus(line,!current?'stale':t.cleanup!=='removed'||t.startUnconfirmed?'warn':o?o.status:'unknown',!current?'Historical':t.cleanup!=='removed'?'Cleanup pending':t.startUnconfirmed?'Startup unconfirmed':o?'Test '+(o.status==='pass'?'passed':'failed'):'No result');
       vrPut(panel,'p','',t.platform+' · '+t.server+' · '+t.sourceVM);
       vrNote(panel,'Recovery point '+rpWhen(t.recoveryPoint)+' · '+({running:'Test running',incomplete:'Removal unconfirmed',removed:'Removed '+rpWhen(t.updated)}[t.cleanup]||'Cleanup unknown'));
       if(o){vrPut(panel,'p','',(o.status==='pass'?'Passed':'Failed')+' · '+o.owner+' · '+rpWhen(o.at)+' — '+o.note);}
       var more=vrPut(panel,'details');vrPut(more,'summary','','Copy details');
       vrNote(more,'Job settings '+(t.revision||'unavailable')+' · Source '+t.sourceID+' · Test VM '+t.vmID);
       if(o&&o.status!=='pass'){vrLinkFinding(v,vrPut(panel,'div','vr-actions'),'test',o,t.name);}
-      if(o||!current){return;}
+      if(t.startUnconfirmed){vrNote(panel,t.cleanup==='removed'?'Startup was not confirmed. Run a new isolated test.':'Startup was not confirmed. Use End test to finish cleanup.');return;}
+      if(o||!current||t.cleanup==='incomplete'){return;}
       var edit=vrPut(panel,'section','vr-entry'),grid=vrPut(edit,'div','vr-fields');
       var who=vrField(grid,'Checked by','',null,'Operator name',100),result=vrField(grid,'Result','',[['','Choose a result'],['pass','Passed'],['fail','Failed']]);
       var note=vrField(edit,'What did you observe?','',null,'Leave out credentials and personal data',500);

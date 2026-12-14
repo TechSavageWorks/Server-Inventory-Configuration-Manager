@@ -202,7 +202,9 @@ func (c coVerification) technical() []srSection {
 	tests := coEvidenceTable("isolated-tests", []string{"Test and receiver", "Started", "Tested copy", "Result", "Observation", "Cleanup"}, []int{3, 2, 4, 2, 4, 2})
 	for _, t := range v.Tests {
 		result, detail := "Unrecorded", ""
-		if o := t.Result; o != nil {
+		if t.StartUnconfirmed {
+			result = "Startup unconfirmed"
+		} else if o := t.Result; o != nil {
 			result = o.Status
 			detail = o.Owner + " · " + coWhen(o.At) + " · " + o.Note
 		}

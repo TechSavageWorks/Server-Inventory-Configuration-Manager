@@ -263,3 +263,170 @@ func TestVerificationRefusesUnconfirmedTargetBeforeClone(t *testing.T) {
 		t.Fatal("a job with no disk mapping reached the platform", err)
 	}
 }
+
+type vrTargetFaults struct {
+	*vmMemoryTarget
+	beforeIsolation              func()
+	badID, failIsolation, retain bool
+}
+
+func (m *vrTargetFaults) CloneVM(ctx context.Context, id, name, note string) (*vmTargetVM, error) {
+	if m.badID {
+		return &vmTargetVM{ID: id, Name: name}, nil
+	}
+	return m.vmMemoryTarget.CloneVM(ctx, id, name, note)
+}
+
+func (m *vrTargetFaults) Isolate(ctx context.Context, id string) error {
+	if m.beforeIsolation != nil {
+		m.beforeIsolation()
+	}
+	if m.failIsolation {
+		return context.Canceled
+	}
+	return m.vmMemoryTarget.Isolate(ctx, id)
+}
+
+func (m *vrTargetFaults) DeleteVM(ctx context.Context, id string) error {
+	if m.retain {
+		return nil
+	} // An acknowledged request alone does not prove deletion.
+	return m.vmMemoryTarget.DeleteVM(ctx, id)
+}
+
+func TestVerificationInterruptedCloneStartup(t *testing.T) {
+	for _, phase := range []string{"healthy", "unfinished", "removed", "receiver ID", "record unavailable"} {
+		t.Run(phase, func(t *testing.T) {
+			in := rdyTestInput(time.Now().UTC())
+			in.View.Spec.Disks[0].Target = "disk-1"
+			in.View.Status.State = replStatePaused
+			in.View = vrWithReceipt(in.View)
+			folder := t.TempDir()
+			store := replTargetTestStore{path: filepath.Join(folder, "targettests.json")}
+			history := &rdyStore{path: filepath.Join(folder, "ready.json")}
+			server := &vmMemoryTarget{vms: map[string]*vmTargetVM{"r1": {ID: "r1", Name: "APP01", State: "running"}}}
+			target := &vrTargetFaults{vmMemoryTarget: server, badID: phase == "receiver ID", failIsolation: phase == "unfinished" || phase == "removed", retain: phase == "unfinished"}
+			read := func() ([]replTargetTest, vrRecord) {
+				t.Helper()
+				list, err := (replTargetTestStore{path: store.path}).Load()
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec, err := (&rdyStore{path: history.path}).verification(in.Agent, in.View.Spec.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return list, rec
+			}
+			confirm := func(rec vrRecord) error {
+				return rec.recordTest(rec.Tests[0].ID, "Casey", rdyPass, "Confirmed copy", true, time.Now().UTC())
+			}
+			target.beforeIsolation = func() {
+				list, rec := read()
+				if len(list) != 1 || !list[0].StartUnconfirmed || list[0].VMID != "t1" || len(rec.Tests) != 1 || rec.Tests[0].Cleanup != "incomplete" || confirm(rec) == nil {
+					t.Fatal("identity was missing or a pass was possible before isolation")
+				}
+			}
+			conn := vmTargetConnection{Platform: vmTargetScale, Server: "cluster.example.com"}
+			record := func(run replTargetTest, state string) error {
+				if phase == "record unavailable" && state == "incomplete" {
+					return os.ErrPermission
+				}
+				return store.record(history, run, state)
+			}
+			opt := replTargetTestOptions{Agent: in.Agent, Job: in.View.Spec.ID, SourceVM: "APP01", Name: "APP01-TEST", Record: record, Revision: func(replJobView) string { return rdyRevision(in) }}
+			_, err := replRunTargetTest(context.Background(), vrPausedTestAgent{view: in.View}, target, conn, opt)
+			if (err == nil) != (phase == "healthy") {
+				t.Fatal("unexpected start result", err)
+			}
+			list, rec := read()
+			if phase == "receiver ID" {
+				if len(list) != 0 || len(rec.Tests) != 0 || len(server.changes) > 0 {
+					t.Fatal("receiver treated as a clone")
+				}
+				return
+			}
+			if len(rec.Tests) != 1 {
+				t.Fatal("expected one history entry", rec)
+			}
+			if phase == "healthy" {
+				if len(list) != 1 || list[0].StartUnconfirmed || rec.Tests[0].StartUnconfirmed || rec.Tests[0].Cleanup != "running" || confirm(rec) != nil {
+					t.Fatal("confirmed boot not recorded")
+				}
+			} else if phase == "unfinished" {
+				if len(list) != 1 || !list[0].StartUnconfirmed || rec.Tests[0].Cleanup != "incomplete" || confirm(rec) == nil {
+					t.Fatal("failed startup passed or lost its cleanup entry")
+				}
+				// After restart only the original ID and name together can end the test.
+				target.retain = false
+				test := list[0]
+				target.vms["t1"].Name = "renamed"
+				end := func() error { return vmTargetTestEnd(context.Background(), target, test.VMID, test.Name, nil) }
+				if end() == nil || target.vms["t1"] == nil {
+					t.Fatal("renamed VM reported as removed")
+				}
+				target.vms["new"] = &vmTargetVM{ID: "new", Name: test.Name}
+				if end() == nil || target.vms["new"] == nil {
+					t.Fatal("reused name deleted the wrong VM")
+				}
+				delete(target.vms, "new")
+				target.vms["t1"].Name = test.Name
+				if err = end(); err != nil {
+					t.Fatal(err)
+				}
+				if err = record(test, "removed"); err != nil {
+					t.Fatal(err)
+				}
+				list, rec = read()
+			}
+			if phase != "healthy" {
+				if len(list) != 0 || rec.Tests[0].Cleanup != "removed" || !rec.Tests[0].StartUnconfirmed || confirm(rec) == nil || target.vms["t1"] != nil {
+					t.Fatal("failed startup treated as a test or clone retained")
+				}
+				in.Now = time.Now().UTC()
+				in.Verification = rec
+				if vrTestCheck(in, rdyRevision(in)).Status == rdyPass {
+					t.Fatal("failed test was credited")
+				}
+			}
+			if target.vms["r1"] == nil || target.vms["r1"].State != "running" {
+				t.Fatal("receiver changed")
+			}
+		})
+	}
+}
+
+func TestVerificationCleanupCanFinishWhenHistoryRecovers(t *testing.T) {
+	history, _, run := vrFixture(t)
+	store := replTargetTestStore{path: filepath.Join(filepath.Dir(history.path), "targettests.json")}
+	if err := store.record(history, run, "running"); err != nil {
+		t.Fatal(err)
+	}
+	path := history.vrPath(run.Agent, run.Job)
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.record(history, run, "removed"); err == nil {
+		t.Fatal("reported cleanup before history was saved")
+	}
+	if list, err := store.Load(); err != nil || len(list) != 1 || !list[0].sameClone(run) {
+		t.Fatal("cleanup retry disappeared", err)
+	}
+	if err = os.WriteFile(path, previous, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.record(history, run, "removed"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := store.Load(); err != nil || len(list) != 0 {
+		t.Fatal("active test after cleanup", err)
+	}
+	rec, err := history.verification(run.Agent, run.Job)
+	if err != nil || len(rec.Tests) != 1 || rec.Tests[0].Cleanup != "removed" {
+		t.Fatal("missing cleanup history", err)
+	}
+}
