@@ -27486,7 +27486,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(typeof n!=='number'||!isFinite(n)||n<0){return 'Unknown';}
     var i=0,units=['B','KiB','MiB','GiB','TiB','PiB'];
     while(n>=1024&&i<units.length-1){n/=1024;i++;}
-    return n.toLocaleString(undefined,{maximumFractionDigits:2})+' '+units[i];
+    return growAmount.format(n)+' '+units[i];
   }
   function nrpName(method){return method==='sql'?'SQL Server':method==='exchange'?'Exchange':'Storage Replica';}
   function nrpNote(text,error){
@@ -27708,7 +27708,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var sr=p.method==='storage-replica',sql=p.method==='sql',label={copying:'Synchronizing',healthy:'Healthy',clear:'No copy found',attention:'Check required',partial:'Cleanup incomplete'}[state]||'Check required';
     nrpCallout(box,nrpName(p.method)+' · '+label,data.detail,state==='healthy'?'good':state==='copying'?'':'warn');
     nrpSelection(box,p);
-    function metric(n,bytes){return typeof n==='number'&&n>=0?(bytes?nrpBytes(n):n.toLocaleString()):'Unknown';}
+    function metric(n,bytes){return typeof n==='number'&&n>=0?(bytes?nrpBytes(n):formatCount(n)):'Unknown';}
     if(state==='copying'||state==='healthy'||state==='attention'){
       var total=sr&&typeof e.remaining==='number'&&e.remaining>=0?e.copied+e.remaining:sql?e.seedSize:null;
       var measured=typeof e.copied==='number'&&e.copied>=0&&typeof total==='number'&&total>0&&total>=e.copied;

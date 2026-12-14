@@ -6,9 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,10 +108,40 @@ func TestNativeTargetRequiresIdleDrivePlan(t *testing.T) {
 	}
 }
 
-// Join the actual coordinator, paired source transport, source restart,
-// target request handler, persisted target and interrupted provider. The
-// provider and hardware inventory are fixtures throughout.
+// The service pair uses two real loopback connections and persisted plans.
+// Only the host inventories and provider are fixtures. No host role is used.
 func TestNativePairedMigrationLostReplyRestartAndReturn(t *testing.T) {
+	for _, method := range []string{nativeStorage, nativeSQL, nativeExchange} {
+		t.Run(method, func(t *testing.T) { testNativePairedMigration(t, method) })
+	}
+}
+
+func testNativePairedMigration(t *testing.T, method string) {
+	x := newNativeLab()
+	switch method {
+	case nativeSQL:
+		x.r.Choice = nativeChoice{Method: method, Instance: "MSSQLSERVER", TargetInstance: "MSSQLSERVER", Database: "Accounts", Group: "Current"}
+	case nativeExchange:
+		x.r.Choice = nativeChoice{Method: method, Database: "Accounts"}
+	}
+	if method != nativeStorage {
+		x.identity = nativeIdentity{SourceID: "srv1", TargetID: "srv2", ObjectID: "db1"}
+	}
+	old := rtFactsHandler
+	defer func() { rtFactsHandler = old }()
+	srcFacts, dstFacts := x.s.Source, x.s.Target.Facts
+	rtFactsHandler = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, srcFacts) }
+	console := nativeTestTarget(t.TempDir(), nil)
+	console.serviceMode = false
+	var err error
+	console.repl.console, err = newReplConsole(filepath.Join(console.update.appDataRoot, "sources.json"), replTestSeal, replTestSeal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	console.repl.targets, err = newReplTargetConsole(filepath.Join(console.update.appDataRoot, "receivers.json"), replTestSeal, replTestSeal)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, platform, _, recv, _ := replTestSetup(t)
 	spec := replTestSpec(recv)
 	spec.Disks = nil
@@ -134,42 +164,70 @@ func TestNativePairedMigrationLostReplyRestartAndReturn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client, err = newReplAgentClient("127.0.0.1:"+strconv.Itoa(server.Port()), thumb, key)
+		address := "127.0.0.1:" + strconv.Itoa(server.Port())
+		if err = console.repl.console.UpsertLink(x.r.Agent, "Oak", address, thumb, key); err != nil {
+			t.Fatal(err)
+		}
+		client, err = newReplAgentClient(address, thumb, key)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	connect()
-	defer func() { server.Stop() }()
+	defer func() {
+		if server != nil {
+			server.Stop()
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	x := newNativeLab()
-	x.c.now = func() time.Time { return time.Now().UTC() }
 	x.r.Job = job.Spec.ID
 	x.s.Target.Plan.Job = job.Spec.ID
-	x.s.Target.Pin = vmNormalizeThumbprint(recv.Thumbprint())
 	root := t.TempDir()
-	target := nativeTestTarget(root, x.s.Target.Plan)
-	x.c.read = func(ctx context.Context) (nativeSnapshot, error) {
-		jobs, err := client.Jobs(ctx)
+	row, err := console.repl.targets.Upsert("127.0.0.1:"+strconv.Itoa(recv.Port()), recv.Thumbprint(), recv.Code(), "Birch", root, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.r.Target = row.ID
+	openTarget := func(plan *vsPlan) *application {
+		app := nativeTestTarget(root, plan)
+		app.vmReceive.receiver = recv
+		handler := newTargetServiceHandler(app, nil)
+		recv.SetTargetHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != vmReceiverAPI+"target/native-reservation" {
+				http.Error(w, "unexpected route", 404)
+				return
+			}
+			if r.Method == http.MethodGet {
+				writeJSON(w, http.StatusOK, nativeTargetState{Facts: dstFacts, Pin: vmNormalizeThumbprint(recv.Thumbprint()), Plan: app.vsPlanCopy()})
+				return
+			}
+			handler.ServeHTTP(w, r)
+		}))
+		return app
+	}
+	openConsole := func() {
+		t.Helper()
+		c, err := console.nativeConsoleControl(x.r)
 		if err != nil {
-			return nativeSnapshot{}, err
+			t.Fatal(err)
 		}
-		if len(jobs.Jobs) != 1 {
-			return nativeSnapshot{}, errors.New("lost the paired file job")
+		read := c.read
+		// Give the synthetic provider the latest confirmed reservations.
+		c.read = func(ctx context.Context) (nativeSnapshot, error) {
+			v, err := read(ctx)
+			if err == nil {
+				x.s = v
+			}
+			return v, err
 		}
-		x.s.Job = jobs.Jobs[0]
-		x.s.Target.Plan = target.vsPlanCopy()
-		return x.s, nil
+		c.provider = x.provider
+		c.reviews = &nativeReviews{}
+		x.c = c
 	}
-	x.c.source = func(ctx context.Context, change nativeTransition) error { return client.nativePause(ctx, change) }
-	x.c.target = func(ctx context.Context, change nativeTransition) error {
-		w := nativeTestPost(target, change, true)
-		if w.Code != http.StatusOK {
-			return errors.New(w.Body.String())
-		}
-		return nil
-	}
+	target := openTarget(x.s.Target.Plan)
+	openConsole()
 	if _, err = x.act("review"); err == nil {
 		t.Fatal("reviewed a running job")
 	}
@@ -192,8 +250,8 @@ func TestNativePairedMigrationLostReplyRestartAndReturn(t *testing.T) {
 	}
 	a.Tick()
 	connect()
-	target = nativeTestTarget(root, nil)
-	x.c.reviews = &nativeReviews{}
+	target = openTarget(nil)
+	openConsole()
 	if err = client.Action(ctx, x.r.Job, "resume"); err == nil {
 		t.Fatal("resumed with native hold")
 	}
@@ -206,17 +264,21 @@ func TestNativePairedMigrationLostReplyRestartAndReturn(t *testing.T) {
 	x.providerState = "healthy"
 	x.fail = ""
 	x.must(t, "review-return")
-	if v = x.must(t, "return"); v.Held || v.State != "files" || x.starts != 1 || x.detaches != 1 {
+	wantDetach := 0
+	if method == nativeStorage {
+		wantDetach = 1
+	}
+	if v = x.must(t, "return"); v.Held || v.State != "files" || x.starts != 1 || x.detaches != wantDetach {
 		t.Fatal("handoff", v)
 	}
-	target = nativeTestTarget(root, nil)
+	target = openTarget(nil)
 	after, err := x.c.read(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	saved := after.Target.Plan
-	if after.Job.Status.Native != nil || after.Job.Status.State != replStatePaused || saved == nil || saved.Native != nil || !saved.Paused || !saved.Pairs[1].LastOK.IsZero() || saved.Pairs[1].WatchStatus != nil {
-		t.Fatal("did not leave a paused job needing a full comparison")
+	if after.Job.Status.Native != nil || after.Job.Status.State != replStatePaused || saved == nil || saved.Native != nil || !saved.Paused || method == nativeStorage && (!saved.Pairs[1].LastOK.IsZero() || saved.Pairs[1].WatchStatus != nil) {
+		t.Fatal("incorrect handoff or missing pause")
 	}
 	if err = client.Action(ctx, x.r.Job, "resume"); err != nil {
 		t.Fatal(err)
