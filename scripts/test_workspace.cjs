@@ -12856,8 +12856,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await p.locator('#growLetter').selectOption('X');
    await p.waitForFunction(()=>document.querySelector('#growSize').value==='119');
    const dlg=p.locator('#growDialog');
-   for(const [width,height] of [[1080,800],[784,522],[390,670],[320,560]]){
+   for(const [width,height] of [[1920,1080],[1382,930],[1080,800],[784,522],[390,670],[320,560]]){
     await p.setViewportSize({width,height});
+    const bounds=await dlg.boundingBox();
+    assert(bounds&&bounds.x===0&&bounds.y===0&&bounds.width===width&&bounds.height===height,
+     'standalone window must be edge-to-edge: '+width+'×'+height+' '+JSON.stringify(bounds));
+    const footer=await p.locator('#growDialog .grow-footer').boundingBox();
+    assert(footer&&Math.abs(height-footer.y-footer.height)<=1,'standalone footer meets window edge '+width);
     assert(await dlg.evaluate(d=>[d,...d.querySelectorAll('#growBody,#growLayout,#growEditor,.grow-footer')].every(x=>x.scrollWidth<=x.clientWidth+1)),'standalone width '+width);
     const pos=await p.locator('#growReview').boundingBox();
     assert(pos&&pos.y+pos.height<=height+1,'standalone footer '+width);

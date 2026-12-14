@@ -27,9 +27,10 @@ button{font-weight:600;border:1px solid transparent;border-radius:8px;padding:7p
 .restore-alert{background:#fff4df;color:#783e0a;padding:10px;border-radius:8px}
 .console-only{display:none}
 __DRIVE_STYLES__
-body{display:grid;place-items:center;height:100vh}
-#growDialog{position:static;margin:0;background:var(--panel);color:inherit;width:min(960px,100%);max-width:none;max-height:100%;padding:0;border:none}
-#growBody{flex:auto}
+/* Standalone window: the shared wizard is the entire client area, not a modal card. */
+body{height:100vh;overflow:hidden}
+#growDialog{position:static;margin:0;background:var(--panel);color:inherit;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;border-radius:0;box-shadow:none;--g-pad:clamp(12px,1.25vw,20px)}
+#growBody{flex:1 1 auto}
 #growTitle{font-size:20px}
 #growTitle small{font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted);margin-left:9px}
 #growDialog .grow-mark{background:none;width:40px;height:40px}
@@ -42,9 +43,6 @@ body{display:grid;place-items:center;height:100vh}
 #growContext{font-size:14px}
 #growDialog #growBackupRow{margin-top:8px;gap:6px}
 #growDialog .grow-footer{background:#f7faff}
-@media(min-width:990px) and (min-height:740px){
- #growDialog{border:1px solid #d4e0ef;border-radius:16px;box-shadow:0 10px 32px #15376714;max-height:calc(100vh - 32px)}
-}
 @media(max-height:580px) and (min-width:730px){
  #growDialog{--g-gap:7px}
  #growDialog .grow-mark{height:32px;width:32px}
