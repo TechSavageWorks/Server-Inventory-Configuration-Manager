@@ -17,6 +17,9 @@ type targetServiceAuthKey struct{}
 // key) over pinned TLS from an Admin Console to a Target Service so the target
 // can contact the Source Agent for shadow-copy file/link reads and live cutover.
 type targetSourceLink struct {
+	// A monitor may add missing pairing data but must never silently
+	// replace a paired agent or move an existing drive plan to a new ID.
+	AddOnly    bool   `json:"addOnly,omitempty"`
 	ID         string `json:"id,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Address    string `json:"address"`
