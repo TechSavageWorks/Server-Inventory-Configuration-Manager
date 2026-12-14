@@ -6666,6 +6666,18 @@ html[data-theme="dark"] dialog#vrDialog{--vr-blue:hsl(213,100%,81%);--tr-line:hs
 @media(max-height:560px){#nrpContent{gap:8px}#nrpContent .nrp-stat,#nrpContent .nrp-callout{padding:8px 11px}#nrpBody .nrp-job{margin-block:0 6px}#nativeCopy .shortcuts-head,#nrpFoot{padding-block:8px}.nrp-route{padding-block:8px;margin-bottom:10px}#nrpBody{padding-block:10px}.nrp-choice{min-height:auto}}
 @media(prefers-reduced-motion:reduce){.nrp-choice{transition:none}#nativeCopy[aria-busy="true"] #nrpMessage::before{animation:none}}
 @media(forced-colors:active){.nrp-choice[aria-pressed="true"]{outline:2px solid Highlight}.nrp-choice[aria-pressed="true"]>span::after{content:"✓";width:auto;height:auto}}
+#isoDialog{width:min(730px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:hidden;padding:0}
+#isoDialog[open]{display:flex;flex-direction:column}
+#isoDialog .shortcuts-head{justify-content:space-between;gap:12px;flex:none;padding:14px 18px}
+#isoTitle{overflow-wrap:anywhere;margin:0}
+#isoBody{padding:18px;overflow:auto;min-height:0;overscroll-behavior:contain}
+#isoBody .vm-field{display:grid;white-space:normal;gap:5px}
+#isoBody .vm-field input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#isoBody .rc-check{white-space:normal}
+#isoBody[inert]{opacity:.65}
+#isoMessage{margin:0;padding:10px 18px;overflow:auto;max-height:25vh;overflow-wrap:anywhere}
+#isoMessage:empty{display:none}
+#rpIsolatedJobs{margin-bottom:8px}
 #trialDialog{--nr-good:#06735d;--trial-pad:clamp(14px,2vw,22px);width:min(750px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.5}
 #trialDialog[open]{display:flex;flex-direction:column}
 #trialDialog::backdrop{background:rgba(14,29,53,.47)}
@@ -9188,6 +9200,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             <div class="shortcuts-head"><h2 id="rpAlertDialogTitle">Open alerts</h2><button class="secondary-button" id="rpAlertDialogClose" type="button">Close</button></div><div class="about-body">
             <ul class="rp-alert-cards" id="rpAlertCards"></ul>
           </div></dialog>
+          <button type="button" class="secondary-button hidden" id="rpIsolatedJobs" aria-haspopup="dialog">Isolated jobs…</button>
+          <dialog class="shortcuts-dialog hidden" id="isoDialog" aria-labelledby="isoTitle">
+            <div class="shortcuts-head"><h2 id="isoTitle">Client isolation</h2><button class="secondary-button" type="button" id="isoClose">Close</button></div>
+            <div class="rc-flow" id="isoBody" tabindex="-1"></div>
+            <div class="migrate-inline-status" id="isoMessage" role="status" aria-live="polite"></div>
+          </dialog>
           <div id="rpAgents"></div>
           <dialog class="shortcuts-dialog act-dialog rp-editor-dialog drawer-dialog drawer-wide hidden" id="rpEditor" data-setup-form aria-labelledby="rpEditorTitle">
             <div class="shortcuts-head drawer-head">
@@ -9390,6 +9408,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="migrate-row dp-actions"><button class="secondary-button hidden" id="rpTrialOpen" type="button" data-dp-order="46" aria-haspopup="dialog">Application recovery tests…</button></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button hidden" id="rpIsolation" type="button" data-dp-order="12" aria-haspopup="dialog">Client isolation…</button></div>
             <div class="hidden" id="ttSection">
               <div class="rp-subhead">Test failover on the target platform</div>
               <div class="migrate-row dp-actions"><button class="secondary-button" id="ttOpen" data-dp-order="20" type="button" aria-haspopup="dialog">Test failover…</button><button class="secondary-button hidden" id="ttCancel" type="button">Stop</button></div>
@@ -9537,6 +9556,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
             <label class="vm-field">Type the job name to confirm<input id="rpCutoverTyped" type="text" spellcheck="false" autocomplete="off"></label>
             <div id="rdyCutBox"></div>
             <div class="fv-why" id="rpCutWhy"></div>
+            <p class="migrate-help hidden" id="rpCutIsolation"></p>
             <div class="migrate-inline-status" id="rpCutStatus" role="status" aria-live="polite"></div>
             <div class="about-actions"><button class="primary-button" id="rpCutover" type="button">Cut over now</button><button class="secondary-button" id="rpSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="rpFinishByHand" type="button" title="Use this when you shut the source down and started the new VM yourself: the job stops replicating and shows cut over. Nothing on the server changes.">Finish cutover by hand</button><button class="secondary-button" id="rpCutCancel" type="button">Cancel</button></div>
           </div></dialog>
@@ -25607,6 +25627,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   }
   function renderRp(){rpHereRenderBar();renderRoleChip();bwDrawSoon('rpBwBox');
     var s=rpState||{},rawSum=s.summary||{},sum=Object.assign({},rawSum),agentsList=rpAgents();
+    var isolated=vmArr(s.isolation).length;byId('rpIsolatedJobs').classList.toggle('hidden',!isolated);byId('rpIsolatedJobs').textContent='Isolated jobs ('+isolated+')…';
     if(agentsList.length){
       var jCount=0,bCounts={healthy:0,behind:0,failing:0,paused:0,cutover:0};
       agentsList.forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){jCount++;var bk=rpJobBucket(j);if(bCounts[bk]!==undefined){bCounts[bk]++;}});});
@@ -29235,6 +29256,7 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     byId('rpReceiverLog').disabled=rpBusy;byId('rpReceiverLog').classList.toggle('hidden',!j||!hasBlock||!hasLocalRecv);
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
     nrpActionButtons(j,lvPl,done,busy);
+    isoSync(j,lvPl,busy);
     Array.prototype.forEach.call(document.querySelectorAll('[data-rp-new],[data-rp-refresh],[data-rp-forget],[data-rp-uninstall],[data-rp-open],[data-rp-test],[data-rp-goto-cutover]'),function(b){b.disabled=rpBusy;});
   }
   var rpLogState={open:false,agent:'',id:'',name:'',server:'',lines:[],sig:'',filter:'',timer:null,loading:false};
@@ -30866,6 +30888,144 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
   // boots failback media whose receiver writes only the original's own disks
   // (found by their partition table IDs). Only differences travel. Fail back
   // is the reverse job's own Cut over.
+  // The host holds these rules while either Windows guest is restarting.
+  // Bind the dialog to the chosen job and ignore replies after dismissal.
+  var isoView=null;
+  var isoStates={original:'Original open',replacement:'Replacement open',blocked:'Both blocked','test-original':'Test client only on original','test-replacement':'Test client only on replacement',removed:'Removed'};
+  function isoSummary(a){return a.pending?'Unconfirmed · check both adapters':(isoStates[a.state]||'Unknown');}
+  function isoFor(agent,id){
+    return vmArr(rpState&&rpState.isolation).find(function(r){return r.agent===agent&&(id===r.job||id===r.reverseJob||id===r.forward);});
+  }
+  function isoSync(j,live,busy){
+    var spec=j&&j.spec||{},disks=vmArr(spec.disks),current=rpDetail&&isoFor(rpDetail.agent,rpDetail.id),b=byId('rpIsolation');
+    var eligible=!live&&disks.length===1&&/^disk-\d+$/.test(disks[0].target)&&!spec.filesOnly&&!spec.allowLive&&!spec.returnID&&!vmArr(spec.also).length;
+    b.classList.toggle('hidden',!current&&!eligible);b.disabled=!j||rpBusy||busy&&!current;
+    byId('rpCutIsolation').classList.toggle('hidden',!current);
+    if(!current){return;}
+    ['rpEdit','rpDelete','rpSchedule','rpFinishByHand'].forEach(function(id){byId(id).disabled=true;});
+    var lock=current.pending||current.forward===rpDetail.id||(spec.returnID?current.state!=='blocked':['original','blocked'].indexOf(current.state)<0);
+    byId('rpCutIsolation').textContent=lock?'Review Client isolation before continuing.':'Client isolation is on. The console will check that both VMs block the selected ports before the final copy. Reopen access after testing the new owner.';
+    if(lock){byId('rpCutover').disabled=true;}
+  }
+  function isoClose(){
+    var v=isoView;if(!v){return;}
+    isoView=null;actShow(byId('isoDialog'),false);
+    if(v.changed){rpRefresh();if(v.guide&&rv.open&&v.session===rv.session){rv.guide=null;rvLoad();}}
+  }
+  function isoOpen(ref,guide){
+    var v=isoView={ref:ref,guide:guide,session:rv.session,fields:{},name:guide&&guide.name};
+    actShow(byId('isoDialog'),true,isoClose);isoLoad(v);
+  }
+  function isoLoad(v){
+    isoSend(v,null,function(data){
+      var list=vmArr(data.isolation);
+      if(!v.ref){
+        var box=isoPage('Isolated jobs');
+        if(!list.length){rcAdd(box,'p','migrate-help','No saved isolations.');}
+        list.forEach(function(r){rcButton(box,r.name+' · '+isoSummary(r.access),'choose',function(){v.ref={agent:r.agent,id:r.job};isoStatus(v,r);});});return;
+      }
+      var r=list.find(function(x){return x.agent===v.ref.agent&&(x.job===v.ref.id||x.reverseJob===v.ref.id||x.guided&&x.guided.protected&&x.guided.protected.job===v.ref.id);});
+      if(r){isoStatus(v,r);return;}
+      if(v.record){isoPage('Reopen the current job');return;}
+      isoSetup(v);
+    });
+  }
+  function isoPage(title){
+    var box=byId('isoBody');box.textContent='';box.scrollTop=0;byId('isoTitle').textContent=title;byId('isoMessage').textContent='';return box;
+  }
+  function isoSend(v,body,done){
+    if(v.busy||v!==isoView){return;}
+    v.busy=true;byId('isoBody').inert=true;vmSetStatus('isoMessage',body?'Checking client access…':'Checking saved jobs…',false);
+    request(body?'POST':'GET','/api/repl/reverse',body,function(err,data){
+      if(v!==isoView){return;}
+      v.busy=false;byId('isoBody').inert=false;vmSetStatus('isoMessage',err||'',!!err);
+      if(err){
+        if(body&&body.action!=='access-preview'){
+          var box=isoPage('Check client isolation');rcProblem(box,err);rcAdd(box,'p','migrate-help','Keep clients isolated independently until both adapters are verified. A missing reply gives no proof of access.');
+          rcButton(box,'Reload saved state','reload',function(){isoLoad(v);});
+        }
+        return;
+      }
+      done(data||{});
+    });
+  }
+  function isoSetup(v){
+    var box=isoPage('Client isolation'),f=v.fields;
+    rcAdd(box,'p','migrate-help','Run the console on the Hyper-V host. Use two VMs on the same switch, each with one adapter and one VHDX. Start the standby on paired receiver media.');
+    var grid=rcAdd(box,'div','rc-grid');
+    [['original','Original VM name'],['replacement','Replacement VM name'],['tcp','TCP ports'],['udp','UDP ports'],['testIP','Test client IPv4 address']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
+    rcAdd(box,'p','migrate-help','List every incoming application port, separated by commas. Leave an unused protocol blank. Other ports stay unchanged. Use one dedicated client with a fixed, unshared address.');
+    var bar=rcAdd(box,'div','migrate-row');
+    rcButton(bar,'Review isolation','preview',function(){
+      var g=v.guide;
+      v.plan={agent:v.ref.agent,job:g?g.reverseJob:v.ref.id,id:g?g.id:'',revision:g?g.guided.version:0,access:{original:f.original||'',replacement:f.replacement||'',tcp:f.tcp||'',udp:f.udp||'',testIP:f.testIP||''}};
+      isoSend(v,Object.assign({action:'access-preview'},v.plan),function(p){v.preview=p;isoConfirm(v,'enable',p.serving==='original'?'Block the replacement':'Block the original');});
+    },true);
+  }
+  function isoFacts(box,a){
+    var c=a.choice;
+    box.appendChild(dpFacts([['Hyper-V host',a.host],['Switch',a.network],['Original',c.original],['Replacement',c.replacement],['TCP',c.tcp||'None'],['UDP',c.udp||'None'],['Test client',c.testIP]]));
+  }
+  function isoStatus(v,r,check){
+    v.record=r;
+    var a=r.access,g=r.guided,box=isoPage('Client isolation · '+r.name);
+    rcAdd(box,'h3','',a.pending?isoSummary(a):(check?'Checked now · ':'Last confirmed · ')+isoSummary(a));
+    if(check){rcAdd(box,'p','migrate-help','Original '+check.originalPower+' · Replacement '+check.replacementPower+' · '+fmtWhen(check.checked));}
+    if(a.pending){rcProblem(box,'Check the adapters and block both again. No access will be opened automatically.');}
+    isoFacts(box,a);
+    var bar=rcAdd(box,'div','migrate-row');
+    function option(key,label,primary){rcButton(bar,label,key,function(){isoConfirm(v,key,label);},primary);}
+    rcButton(bar,'Check both adapters','check',function(){
+      isoSend(v,{action:'access-check',id:r.id,accessVersion:a.version},function(p){isoStatus(v,p.record,p);});
+    });
+    if(!a.pending&&a.state==='blocked'&&(!g||g.step==='client')){
+      rcAdd(box,'p','migrate-help',g?'Keep the replacement off. Test the original from the dedicated client, then verify the report in Protect in reverse.':'After the verified final copy, shut down the original and start the replacement. Only the dedicated client may test it.');
+      option('test','Allow test client',true);
+    }else if(!a.pending&&(a.state==='test-replacement'||a.state==='test-original'&&g&&g.step==='protection')){
+      option('open',g?'Open original to clients':'Open replacement to clients',true);
+    }else if(!a.pending&&a.state==='original'&&!g){
+      rcAdd(box,'p','migrate-help','Use Cut over now on this job. The console blocks both servers before requesting the final copy.');
+    }else if(!a.pending&&a.state==='replacement'&&!g){
+      rcAdd(box,'p','migrate-help','Keep the original off. Use Protect in reverse on this job when you are ready to return.');
+    }
+    option('block','Block both');
+    var history=rcAdd(box,'details','rc-detail');rcAdd(history,'summary','','Access history');
+    vmArr(a.events).slice().reverse().forEach(function(e){
+      var label=e.state==='forward-request'?'Cutover requested':(e.state.indexOf('pending-')===0?'Requested · ':'')+(isoStates[e.state.replace(/^pending-/,'')]||e.state);
+      rcAdd(history,'p','migrate-help',fmtWhen(e.at)+' · '+label+(e.reference?' · '+e.reference:''));
+    });
+    if(!g||r.state==='done'||r.state==='cancelled'){option('remove','Remove isolation');}
+  }
+  function isoConfirm(v,action,label){
+    var r=v.record,g=r&&r.guided,p=v.preview,name=r?r.name:p.name,a=r?r.access:p.access,box=isoPage(label),f={};
+    var warning={enable:'The serving VM stays available. The console blocks the listed ports on the standby now and on both VMs at cutover. Use Cut over now for this job.',block:'This interrupts client access to both VMs, including the test client. Recovery may require shutting both down.',test:'Only the dedicated IPv4 client may reach the listed ports. The other server must be off.',open:'Ordinary clients will reach the verified server. The other server must stay off until it starts as a receiver.',remove:'This removes the rules created for this job. Both VMs must be off. Control access independently before starting either VM.'};
+    rcAdd(box,'p','migrate-help',warning[action]);isoFacts(box,a);
+    if(action==='open'&&!g){
+      rcAdd(box,'p','migrate-help','Use the test client to read a known value, then write a new value and read it back. Enter non-sensitive IDs only.');
+      var grid=rcAdd(box,'div','rc-grid');
+      [['expected','Expected ID'],['read','ID read'],['write','New ID written'],['readBack','New ID read back']].forEach(function(item){rcField(grid,f,item[0],item[1]);});
+    }
+    rcField(box,f,'sole',action==='block'?'I authorize interrupting both servers.':action==='remove'?'I verified both VMs are off.':'I verified which server alone owns writes.',true);
+    rcField(box,f,'services',action==='open'?'The application, endpoint and client test passed.':'I checked both VMs, the listed ports and the test client.',true);
+    var fields=rcAdd(box,'div','rc-grid');rcField(fields,f,'reference','Ticket or report reference');rcField(fields,f,'confirm','Type '+name+' to confirm');
+    var bar=rcAdd(box,'div','migrate-row');
+    rcButton(bar,'Back','back',function(){if(r){isoStatus(v,r);}else{isoSetup(v);}});
+    rcButton(bar,label,'apply',function(){
+      if(!f.sole||!f.services||!(f.reference||'').trim()||(f.confirm||'').trim().toLowerCase()!==name.toLowerCase()){vmSetStatus('isoMessage','Check both confirmations, the reference and the job name.',true);return;}
+      var target=r?{id:r.id,accessVersion:a.version,revision:g?g.version:0}:Object.assign({reviewed:p.reviewed},v.plan);
+      v.changed=true;
+      isoSend(v,Object.assign({action:'access-'+action},target,f),function(data){
+        rpRefresh();
+        if(action==='remove'){isoPage('Isolation removed');rcAdd(byId('isoBody'),'p','migrate-help','Both VMs were off. Confirm independent access controls before starting either server.');return;}
+        isoStatus(v,data.record);vmSetStatus('isoMessage','Adapter rules verified.',false);
+      });
+    },true);
+  }
+  byId('rpIsolation').addEventListener('click',function(){if(rpDetail){isoOpen({agent:rpDetail.agent,id:rpDetail.id});}});
+  byId('rpIsolatedJobs').addEventListener('click',function(){isoOpen(null);});
+  byId('isoClose').addEventListener('click',isoClose);
+  byId('isoDialog').addEventListener('cancel',function(e){e.preventDefault();isoClose();});
+
   // Recovery reports are inspected locally. Keep the original JSON until
   // the server has rechecked the exact preview on an explicit confirmation.
   function rcAdd(parent,tag,cls,text){
@@ -31067,6 +31227,11 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
     }
     rcAdd(box,'h3','',rvStageNames[step]||'Check the current return');
     box.appendChild(dpFacts([['Last recorded writer',owners[g.writer]||'Check ownership'],['Shared point',fmtWhen(g.boundary.point)],['Operation',r.id,true],['Fallback',g.initial&&g.initial.rollback]]));
+    if((r.access&&r.access.state!=='removed')||step==='copying'&&!frozen&&!g.hold){
+      var opt=row();
+      if(r.access){rcAdd(opt,'span','migrate-help','Client access · '+isoSummary(r.access)+' (last recorded)');}
+      rcButton(opt,r.access?'Client isolation…':'Set up client isolation…','isolation',function(){isoOpen({agent:r.agent,id:r.job},r);});
+    }
     if(g.hold){rcProblem(box,'On hold · '+g.hold+'. Preserve both copies and document how the issue was resolved.');}
     if(step==='review'){
       help('Boot the original from its failback media and keep client access blocked on it. Verify the original disk identities before continuing.');
@@ -31089,9 +31254,10 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
         help('After the issue is resolved, resume the paused reverse job separately. Verify that only the approved copy is running.');
         button('Record resolution','resolve',true);
       }else if(!frozen){
-        help('Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');
-        reference();confirm(r.server,'Only the replacement was serving clients. The original remains isolated.','I verified writes are frozen and clients cannot reach either server.');
-        button('Record the write freeze','freeze',true);
+        if(r.access){help('Drain active sessions and stop application writes. The console blocks the listed ports on both VMs and verifies the rules before recording the freeze. Cover all other paths separately.');}
+        else{help('Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');}
+        reference();confirm(r.server,'Only the replacement was serving clients. The original remains isolated.',r.access?'I drained writers and will keep other paths blocked.':'I verified writes are frozen and clients cannot reach either server.');
+        button(r.access?'Block both and record the freeze':'Record the write freeze','freeze',true);
       }else{
         rcButton(bar,'Review final cutover…','cutover',function(){openJob(true);});
         help('Use the reverse job’s cutover checks to send the final changes and shut down the replacement. Reopen this return from the forward job when the cutover finishes. The final report template needs that job’s verified completion.');
@@ -31103,12 +31269,14 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       reference();confirm(host,'The replacement is shut down and isolated. Only the original can write.','I verified the original is running from its own disks.');
       button('Record confirmed ownership','reconcile',true);
     }else if(step==='client'){
+      if(r.access&&(r.access.pending||r.access.state!=='test-original')){help('Use Client isolation to allow only the test client on the original. Keep the replacement off.');return;}
       help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
       var checks=rcAdd(box,'div','rc-grid');
       [['expected','Expected ID'],['read','ID read from the original'],['write','New ID written'],['readBack','New ID read back']].forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
       reference();confirm(host,'The original alone accepts writes. The replacement is isolated.','I checked the network name, application services and client endpoint.');
       button('Verify the client report','client',true);
     }else if(step==='protection'){
+      if(r.access&&(r.access.pending||r.access.state!=='original')){help('The client check passed. Use Client isolation to open the original before starting the replacement on receiver media.');return;}
       help('Create a new forward job on the original using the same disks and destination. Run a verified copy after the client check. Keep the fallback while the new job is catching up.');
       var setup=row();
       rcButton(setup,'Set up a new forward job…','new-forward',function(){
@@ -31241,7 +31409,8 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
         }
       }
       box.appendChild(el('p','migrate-help','What is the original server? It boots this media instead of its own Windows while it receives the copy.'));
-      var ch=el('div','gd-choices');rvTargets.forEach(function(t){var b=wzChoice('data-rv-target',t[0],t[1],t[2],rv.target===t[0],rv.busy||rv.building);b.addEventListener('click',function(){rv.target=t[0];rvRender();});ch.appendChild(b);});box.appendChild(ch);
+      var ch=el('div','gd-choices'),pinned=!!(rv.record&&rv.record.access);if(pinned){rv.target='hyperv';}
+      rvTargets.forEach(function(t){if(pinned&&t[0]!=='hyperv'){return;}var b=wzChoice('data-rv-target',t[0],t[1],t[2],rv.target===t[0],rv.busy||rv.building);b.addEventListener('click',function(){rv.target=t[0];rvRender();});ch.appendChild(b);});box.appendChild(ch);
       var f=el('label','vm-field');f.appendChild(el('span','','Driver folders for its Windows PE, separated by ; (optional)'));var inp=el('input','');inp.type='text';inp.id='rvDrivers';inp.value=rv.drivers;inp.addEventListener('input',function(){rv.drivers=inp.value;});f.appendChild(inp);box.appendChild(f);pathBrowse(inp,{append:true});
       if(rv.building){box.appendChild(el('p','migrate-help','Writing the failback media\u2026'));}
       if(r&&r.media){var p=el('p','migrate-help selectable','Media: '+r.media);p.appendChild(copyButton(r.media,'path'));box.appendChild(p);}
@@ -33683,7 +33852,12 @@ if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExerci
       var extra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
       cfmAsk({title:'Cut over '+n,text:['The selected services on '+hosts.source+' will stop before the final copy. '+(down?hosts.source+' will shut down once the copy succeeds. ':'Shut down '+hosts.source+' manually before takeover. ')+hosts.target+' will be prepared to start as '+pl.source+(restart?' and restart automatically.':'. Restart the target when ready.')],button:'Cut over now'},function(){vsPost({action:'options',shutdown:down,restart:restart},function(err){if(!err){rpJobAction('cutover',extra);}},tid);});return;}
     var cutExtra=tid?{typed:rpTyped(),target:tid}:{typed:rpTyped()};
-    cfmAsk({title:'Cut over '+n,text:[svcCutSummary()],button:'Cut over now'},function(){rpJobAction('cutover',cutExtra);});});
+    var selected=rpDetail&&isoFor(rpDetail.agent,rpDetail.id),prompt=[svcCutSummary()],chosen=rpDetail;
+    if(selected){cutExtra.isolation=selected.id;cutExtra.accessVersion=selected.version;prompt.push('Block client access on both VMs before the final copy. Access stays blocked until you verify the new owner.');}
+    cfmAsk({title:'Cut over '+n,text:prompt,button:'Cut over now',force:!!selected},function(){
+      if(!rpDetail||rpDetail.agent!==chosen.agent||rpDetail.id!==chosen.id){return;}
+      rpJobAction('cutover',cutExtra);
+    });});
   byId('rpSchedule').addEventListener('click',function(){var d=new Date(byId('rpCutoverAt').value);if(isNaN(d.getTime())){vmSetStatus('rpCutStatus','Choose the date and time to cut over.',true);return;}var n=rpJobName();cfmAsk({title:'Schedule the cutover of '+n,text:['Scheduled for '+fmtWhen(d)+'. '+svcCutSummary()],button:'Schedule cutover'},function(){rpJobAction('schedule',{at:d.toISOString(),typed:rpTyped()});});});
   byId('rpUnschedule').addEventListener('click',function(){var j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),running=!!(j&&j.status&&j.status.state==='cutting-over');rpCancelRunning=running;rpJobAction('cancel-cutover');});
   byId('rpReceiverLog').addEventListener('click',function(){request('POST','/api/open',{kind:'receiverlog'},function(err){vmSetStatus('rpDetailsStatus',err?('The receiver log could not be opened: '+err+' It is written only on the computer that receives the copies, once its receiver has started.'):'The receiver log opened.',!!err);});});

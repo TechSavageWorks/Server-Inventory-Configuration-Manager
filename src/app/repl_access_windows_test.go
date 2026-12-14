@@ -108,6 +108,17 @@ func TestClientIsolationConsoleForward(t *testing.T) {
 	accessPost(t, a, map[string]any{"action": "cancel", "id": r.ID}, 400)
 	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "bulk-cutover", ""))
 	returnRefuse(t, a.rdyGateCutover(r.Agent, forward, "schedule", ""))
+	if _, ok := s.accessFor(r.Agent, ""); !ok {
+		t.Fatal("active pairing could be forgotten")
+	}
+	if index := s.accessIndex(); len(index) != 1 || index[0]["id"] != r.ID || strings.Contains(returnJSON(index), "case-88") || strings.Contains(returnJSON(index), r.Access.Choice.TestIP) {
+		t.Fatal("unexpected polling index")
+	}
+	alias := forward.Spec
+	alias.ID = "another"
+	returnRefuse(t, s.accessCutover("other agent", alias, "cutover"))
+	alias.Disks = []replDiskMap{{TargetDevice: nativeHash("unrelated disk")}}
+	returnOK(t, s.accessCutover("other agent", alias, "cutover"))
 	q = map[string]any{"id": r.ID, "action": "access-check", "accessVersion": r.Access.Version}
 	if result := accessPost(t, a, q, 200); result["originalPower"] != "Running" {
 		t.Fatal("power missing")
@@ -159,6 +170,7 @@ func TestClientIsolationConsoleForward(t *testing.T) {
 	if !ok || open.ID != r.ID || !open.Access.at(accessReplacement) || open.Return == nil || len(s.List()) != 1 {
 		t.Fatal("isolation lost at takeover")
 	}
+	accessPost(t, a, map[string]any{"action": "media", "id": r.ID, "agent": r.Agent, "job": r.Job, "target": "physical", "revision": open.Return.Version}, 409)
 	q["action"], q["accessVersion"] = "access-remove", open.Access.Version
 	accessPost(t, a, q, 409)
 }

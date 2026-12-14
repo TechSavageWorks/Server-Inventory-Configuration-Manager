@@ -59,6 +59,7 @@ func TestClientIsolationScope(t *testing.T) {
 		t.Fatal("unrecognized verified pair")
 	}
 	for _, set := range []func(*accessChoice){
+		func(c *accessChoice) { c.UDP = "44379" },
 		func(c *accessChoice) { c.Original = "oak*" }, func(c *accessChoice) { c.Replacement = "OAK" }, func(c *accessChoice) { c.Original = "oak\nvm" },
 		func(c *accessChoice) { c.TestIP = "127.0.0.1" }, func(c *accessChoice) { c.TestIP = "::ffff:192.0.2.5" }, func(c *accessChoice) { c.TestIP = "192.0.2.5/24" },
 		func(c *accessChoice) { c.TestIP = "255.255.255.255" }, func(c *accessChoice) { c.TestIP = "0.0.0.0" },

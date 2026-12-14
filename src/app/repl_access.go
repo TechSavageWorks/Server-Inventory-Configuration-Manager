@@ -142,7 +142,7 @@ func (c *accessChoice) normalize(links ...string) error {
 			if e != nil || n < 1 || n > 65535 || strconv.Itoa(n) != s || seen[n] {
 				return errors.New("enter each TCP or UDP port once as a number from 1 to 65535, separated by commas")
 			}
-			if list == &c.TCP && control[n] || list == &c.UDP && (n == 67 || n == 68 || n == 546 || n == 547) {
+			if list == &c.TCP && control[n] || list == &c.UDP && (n == vmDiscoveryPort || n == 67 || n == 68 || n == 546 || n == 547) {
 				return errors.New("keep the replication, receiver and DHCP ports outside the application list")
 			}
 			seen[n] = true

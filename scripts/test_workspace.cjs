@@ -5568,6 +5568,60 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#cvLocal').isDisabled(),'the disk list locks while converting');assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
+ await check('Client isolation reviews the standby, recovers a missing reply and tests before release',async()=>{const f=await fixture(browser);try{
+  const p=f.page,box=p.locator('#isoBody'),field=k=>box.locator('[data-rc-field="'+k+'"]'),action=k=>box.locator('[data-rc-action="'+k+'"]');
+  const ref={agent:'ag1',job:'j1'},when='2026-12-12T10:00:00Z',spec={id:ref.job,name:'Orders',rpoMinutes:15,receiver:{address:'standby.example.com:44380'},disks:[{source:'0',target:'disk-0'}]};
+  const job={spec,rpoSeconds:60,status:{state:'idle',rounds:3,recoveryPoint:when,disks:[]}};
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APPS',address:'apps.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  const fields={original:'Original <one>',replacement:'Standby',tcp:'443, 8443',udp:'5001',testIP:'192.0.2.30'};
+  let record,preview,opened=false,lost=true;
+  const calls=[];
+  await p.route('**/api/repl/reverse',async route=>{
+    const send=json=>route.fulfill({json:{ok:true,...json}});
+    if(route.request().method()==='GET'){return send({isolation:record?[record]:[],records:[]});}
+    const q=route.request().postDataJSON();calls.push(q.action);
+    if(q.action==='access-preview'){
+      assert.deepEqual(q.access,fields);assert.equal(q.agent,ref.agent);assert.equal(q.job,ref.job);
+      preview={choice:{...fields,tcp:'443,8443'},host:'Host',network:'Workload',events:[]};
+      return send({access:preview,reviewed:'plan-key',serving:'original',name:spec.name});
+    }
+    if(q.action==='access-enable'){
+      assert.equal(q.reviewed,'plan-key');assert(q.sole&&q.services);assert.equal(q.confirm,'Orders');
+      record={...ref,id:'rv1',name:spec.name,access:{...preview,state:'original',version:2,events:[{at:when,reference:'case-1',state:'original'}]}};
+    }else{
+      assert.equal(q.id,'rv1');assert.equal(q.accessVersion,record.access.version);
+      if(q.action==='access-check'){return send({record,originalPower:'Running',replacementPower:'Running',checked:when});}
+      record.access.version++;
+      if(q.action==='access-block'&&lost){
+        lost=false;record.access.pending='blocked';return route.fulfill({status:409,json:{ok:false,error:'No reply from host'}});
+      }
+      record.access.pending='';
+      if(q.action==='access-block'){record.access.state='blocked';}
+      else if(q.action==='access-test'){record.access.state='test-replacement';}
+      else if(q.action==='access-open'){assert.equal(q.read,'old');assert.equal(q.readBack,'new');record.access.state='replacement';opened=true;}
+      else{throw new Error('unexpected action '+q.action);}
+    }
+    f.repl.isolation=[{...ref,id:'rv1',version:record.access.version,state:record.access.state,pending:record.access.pending}];
+    return send({record});
+  });
+  const snap=async name=>{if(process.env.SIMM_RETURN_PREVIEW){await p.locator('#isoDialog').screenshot({path:out+'/isolation-'+name+'.png'});}};
+  const confirm=async()=>{await field('sole').check();await field('services').check();await field('reference').fill('case-1');await field('confirm').fill('Orders');await action('apply').click();};
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();await viaTask(f,'#rpIsolation');
+  for(const [k,v] of Object.entries(fields)){await field(k).fill(v);}
+  await snap('setup');await action('preview').click();await action('apply').waitFor();await snap('review');
+  assert.equal(await box.locator('one').count(),0);assert((await box.textContent()).includes('443,8443'));
+  await action('apply').click();assert.deepEqual(calls,['access-preview']);await confirm();
+  await action('check').click();await box.getByText(/Checked now/).waitFor();await snap('active');
+  await action('block').click();await confirm();await action('reload').click();
+  await box.getByText(/Unconfirmed/).waitFor();assert.equal(await action('test').count(),0);assert.equal(await action('open').count(),0);
+  await action('block').click();await confirm();await action('test').click();await confirm();
+  await action('open').click();await p.setViewportSize({width:410,height:720});await field('read').waitFor();await snap('compact');
+  assert(await box.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'client isolation clipped');
+  for(const [k,v] of Object.entries({read:'old',expected:'old',write:'new',readBack:'new'})){await field(k).fill(v);}
+  await confirm();await box.getByText(/Replacement open/).waitFor();assert(opened);assert.deepEqual(f.dialogs,[]);
+  await p.locator('#isoClose').click();
+ }finally{await f.close();}});
+
  await check('Guided return compares both copies, handles missing replies and keeps protection until a fresh point',async()=>{const f=await fixture(browser);try{
   const job=(id,name,state,cut)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:name+'-disk0.vhdx'}]},rpoSeconds:60,failedOverAt:'0001-01-01T00:00:00Z',status:{state,rounds:3,recoveryPoint:'2026-12-09T08:00:00Z',cutoverAt:cut,disks:[]}});
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});

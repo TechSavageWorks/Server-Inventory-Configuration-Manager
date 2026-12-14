@@ -36,14 +36,10 @@ func (r rvRecord) rvCanCutover(agent string, v replJobView, action string) bool 
 		f.Hold == "" && !f.FrozenAt.IsZero() && v.Spec.ID == r.ReverseJob && rvMatchesJob(r, v.Spec) && rvRevision(v.Spec) == f.ReverseRevision
 }
 
-// Re-read under the same operation lock as hold, freeze and restart. The
+// Caller holds the same operation lock as hold, freeze and restart. The
 // normal typed-name and readiness checks have already passed. Do not
 // dispatch this job through live target, DNS or automatic cutover routes.
 func (a *application) rvReviewedCutover(ctx context.Context, client replAgentAPI, agent string, v replJobView) error {
-	if !a.reverse.operation.TryLock() {
-		return errors.New("wait for the current return check to finish")
-	}
-	defer a.reverse.operation.Unlock()
 	r, ok := a.rvStoreGet().Get(v.Spec.ReturnID)
 	if !ok || !r.rvCanCutover(agent, v, "cutover") {
 		return errors.New("reopen this return and verify the write freeze")

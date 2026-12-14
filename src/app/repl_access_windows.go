@@ -15,6 +15,26 @@ type accessInput struct {
 	Version int           `json:"accessVersion"`
 }
 
+// Replication polling only needs a short index. Never contact Hyper-V,
+// start a process, or project the sealed media or operator tickets here.
+func (s *rvStore) accessIndex() []map[string]any {
+	var out []map[string]any
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, r := range s.records {
+		if !r.Access.active() {
+			continue
+		}
+		item := map[string]any{"id": r.ID, "agent": r.Agent, "job": r.Job, "reverseJob": r.ReverseJob, "state": r.Access.State, "pending": r.Access.Pending, "version": r.Access.Version}
+		if r.Return != nil && r.Return.Protected != nil {
+			item["forward"] = r.Return.Protected.Job
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (a *application) accessDriver() accessProvider {
 	if a.reverse.access != nil {
 		return a.reverse.access

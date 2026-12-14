@@ -51,7 +51,7 @@ func hyperVClientAccess(ctx context.Context, q accessRequest) (accessPair, error
 	case "changed":
 		return empty, errAccessDrift
 	case "host":
-		return empty, errors.New("run SIMM on the Hyper-V host with permission to manage both VMs. Check their exact names and the Hyper-V module")
+		return empty, errors.New("run the console on the Hyper-V host with permission to manage both VMs. Check the names and Hyper-V management tools")
 	case "partial":
 		return empty, errAccessUnknown
 	}

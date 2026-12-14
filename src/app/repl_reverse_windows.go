@@ -270,6 +270,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		target := input.Target
+		if managed && input.Action == "media" && target != vmTargetHyperV {
+			a.replFail(response, http.StatusConflict, "Keep the original VM on its reviewed Hyper-V host for this return.")
+			return
+		}
 		if target == "" || target == "vmware" {
 			target = vmTargetPhysical
 		}

@@ -8,12 +8,43 @@ import (
 )
 
 func (s *rvStore) accessFor(agent, job string) (rvRecord, bool) {
-	for _, v := range s.List() {
-		if v.Agent == agent && v.Access.active() && (v.Job == job || job != "" && (v.ReverseJob == job || v.Return != nil && v.Return.Protected != nil && v.Return.Protected.Job == job)) {
-			return s.Get(v.ID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	for _, v := range s.records {
+		if v.Agent == agent && v.Access.active() && (job == "" || v.Job == job || v.ReverseJob == job || v.Return != nil && v.Return.Protected != nil && v.Return.Protected.Job == job) {
+			return rvClone(*v), true
 		}
 	}
 	return rvRecord{}, false
+}
+
+// A different job or a second pairing can still point at the same raw
+// receiver. Only the two jobs in this operation may request its handoff.
+func (s *rvStore) accessCutover(agent string, spec replJobSpec, action string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	if s.problem != nil {
+		return s.problem
+	}
+	for _, r := range s.records {
+		if !r.Access.active() {
+			continue
+		}
+		if agent == r.Agent && spec.ID != "" && (r.Job == spec.ID || r.ReverseJob == spec.ID) {
+			if action != "cutover" {
+				return errors.New("open the isolated job and use Cut over now so both adapters can be checked")
+			}
+			continue
+		}
+		for _, d := range spec.Disks {
+			if d.TargetDevice != "" && (d.TargetDevice == r.Access.OriginalDisk || d.TargetDevice == r.Access.ReplacementDisk) {
+				return errors.New("this disk belongs to another client isolation plan. Review Isolated jobs before cutover")
+			}
+		}
+	}
+	return nil
 }
 
 // An active adapter belongs to one operation even when a different job
@@ -189,14 +220,6 @@ func (s *rvStore) accessChange(ctx context.Context, driver accessProvider, r *rv
 		}
 	}
 	return errAccessUnknown
-}
-
-func (s *rvStore) accessBlock(ctx context.Context, driver accessProvider, r *rvRecord, ref string) error {
-	p, err := driver(ctx, r.Access.request())
-	if err != nil {
-		return err
-	}
-	return s.accessChange(ctx, driver, r, p, accessClosed, ref)
 }
 
 func (r rvRecord) requireAccess(state string) error {
