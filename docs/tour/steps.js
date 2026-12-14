@@ -911,7 +911,7 @@ window.TOUR_STEPS = [
      [
       "#rpAgents .rp-progress-text@@Ready to cut over",
       "A job",
-      "One line per job: SQL01 to HV01 has its initial copy and is ready to cut over, with Test failover and Cut over beside it. Open, or a click on the row, shows the full progress, recovery point and what to do next."
+      "SQL01 to HV01 has a completed first copy. Select the job to see its progress and recovery point. Open Tasks to review the available test and cutover actions."
      ]
     ]
    },
@@ -954,6 +954,153 @@ window.TOUR_STEPS = [
   ],
   "limits": [
    "Local setup and pairing on real Windows and Linux servers, plus striped or mirrored dynamic Windows volumes, still need field validation."
+  ]
+ },
+ {
+  "id": "replication-recovery",
+  "group": "Move servers and data",
+  "title": "Check progress and rehearse recovery",
+  "where": "SQL01 to HV01 details",
+  "runs": "your console and the paired Windows servers",
+  "lede": "In Replicate servers, choose Job details to see how much of the current pass the receiver has saved. On a separate Windows file job, rehearse stopping and restoring source services before a planned move.",
+  "shots": [
+   {
+    "name": "transfer-resume",
+    "label": "Resumed transfer",
+    "screen": "SQL01 to HV01 details",
+    "pins": [
+     [
+      "#rpTransferMeters progress",
+      "Current pass",
+      "The bar tracks the work still needed for this pass. Read-back verification has its own progress."
+     ],
+     [
+      "#rpTransferMeters .rp-meter-grid span@@Network",
+      "Network traffic",
+      "Compare bytes sent with the source read speed. Matching data can be skipped, so these rates often differ."
+     ],
+     [
+      "#rpTransferMeters dt@@Saved by receiver",
+      "Receiver confirmation",
+      "Compare this count with Checked. Only a confirmed, compatible copy can be reused. A new recovery point needs a completed pass."
+     ],
+     [
+      "#rpTransferMeters summary",
+      "Transfer details",
+      "Expand a drive to review its saved position, bytes sent and verification progress. A dash means the current measurement is unavailable."
+     ]
+    ]
+   },
+   {
+    "name": "service-rehearsal",
+    "label": "Service recovery",
+    "screen": "Cut over APP03 to APP03-NEW",
+    "pins": [
+     [
+      "#rpCutLiveText",
+      "Check both servers",
+      "Use the saved file job and verify the source before selecting services. Choose a time when a brief service outage is acceptable."
+     ],
+     [
+      "#rpCutShutdown",
+      "Shutdown setting ignored",
+      "The disabled settings show the usual cutover choices. A rehearsal skips the final copy and leaves both servers running with their original identities."
+     ],
+     [
+      "#rpCutRehearse",
+      "Rehearse recovery only",
+      "Check this option before proceeding. Confirm only when the action says Rehearse recovery. The job stays paused while you verify the result."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "In the transfer example, open SQL01 to HV01 and choose Job details. Expand Transfer details. Compare the saved amount with the amount read, then watch the receiver verify the copy.",
+   "In the rehearsal example, select APP03 to APP03-NEW and choose Tasks → Cut over → Rehearsal options. Check Rehearse service recovery only. Review the services and confirm Rehearse recovery.",
+   "Verify that the services the agent stopped are back. Check the application before choosing Resume on the paused job."
+  ],
+  "guard": [
+   "Use current versions of the console, source agent and Target Service together. A rehearsal interrupts selected source services and running dependents. It does not transfer the server name or issue a shutdown.",
+   "Save any new data on the replacement before a real rollback. Verify the replacement is isolated before allowing the original to serve clients. SIMM cannot merge later writes for you."
+  ],
+  "limits": [
+   "These examples use fictional systems. Check the actual recovery point, application state and destination before resuming real work."
+  ]
+ },
+ {
+  "id": "native-replication",
+  "group": "Move servers and data",
+  "title": "Set up native replication",
+  "where": "Native replication",
+  "runs": "an elevated Windows console using your Windows account",
+  "lede": "In Replicate servers, choose a saved Windows file job and open Tasks → Native replication. Inspect the paired servers, review one storage or application copy and keep its status with the job.",
+  "shots": [
+   {
+    "name": "native-setup",
+    "label": "Choose drives",
+    "screen": "Native replication",
+    "pins": [
+     [
+      "#nrpDrive",
+      "Data drives",
+      "The example pairs D on APP03 with X on APP03-NEW. Verify the actual disks. Starting Storage Replica replaces the contents of the destination data volume."
+     ],
+     [
+      "#nrpSourceLog",
+      "Source log",
+      "Choose a separate log disk on the source. The log holds changes during replication."
+     ],
+     [
+      "#nrpTargetLog",
+      "Destination log",
+      "The receiving server also needs a separate log disk. Check the drive letters on each server."
+     ],
+     [
+      "#nrpNext",
+      "Check setup",
+      "Inspect the proposed setup before committing any change. For application data choose the SQL Server or Exchange method instead."
+     ]
+    ]
+   },
+   {
+    "name": "native-review",
+    "label": "Review setup",
+    "screen": "Native replication",
+    "pins": [
+     [
+      "#nrpContent summary",
+      "Read the checks",
+      "Review the direction, volumes and readiness results. Correct any problem before you ask SIMM to start."
+     ],
+     [
+      "#nrpConfirm",
+      "Confirm the destination",
+      "Match the complete destination server name to the intended receiver. A different name keeps the action locked."
+     ],
+     [
+      "#nrpAccept",
+      "Acknowledge the effect",
+      "Proceed only after checking backup and recovery options. The destination volume can become inaccessible during replication."
+     ],
+     [
+      "#nrpNext",
+      "Start and monitor",
+      "SIMM checks both servers again and pauses the file job. If the answer is lost, refresh status before deciding what to do next."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Open the native example. Choose Pause job, then Storage Replica. Review the data and log drives and select Check setup. The example accepts app03-new.example.com as the destination.",
+   "To explore application copies, reopen the example. Try Reports and Sales for SQL Server or Team Mail for Exchange. Each starts with a read-only review.",
+   "Refresh the job to watch progress. When healthy, review the return to file copies for Storage Replica or finish monitoring the application. The file job stays paused until you resume it."
+  ],
+  "guard": [
+   "If setup stops before changes, the file plan remains available. If ownership is uncertain, keep the job paused and reconcile status on both servers.",
+   "Returning from Storage Replica requires a full comparison before cutover. Finishing application monitoring leaves the database copy in its availability group or DAG."
+  ],
+  "limits": [
+   "You need a suitable Windows pair and an existing SQL Server availability group or Exchange database availability group for the corresponding method. Test with disposable servers before production use."
   ]
  },
  {

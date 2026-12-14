@@ -142,6 +142,38 @@ R['reconnect-windows']={query:'?example=reconnect',go:async p=>{
  await p.locator('#rpReconnect').waitFor();
  await p.locator('#rpReconnect').scrollIntoViewIfNeeded();
 }};
+// Use the visible Tasks buttons on the selected demo job, including collapsed groups.
+async function migrationTask(p,row,action){
+ await p.locator('#rpAgents tr[aria-selected=true][data-rp-row="'+row+'"]').waitFor();
+ const [pane,label]=await p.locator('#'+action).evaluate(el=>[el.closest('.dp-pane')?.id||'tabReplicate',(el.getAttribute('data-label')||el.textContent).trim()]);
+ const tasks=p.locator('#'+pane+' .dp-tasks'),b=tasks.locator('[data-label="'+label+'"]').first();
+ if(!await b.isVisible()){
+  const more=tasks.locator('details.dp-task-more:not([open])>summary');
+  if(await more.count())await more.first().click();
+ }
+ await b.click();
+}
+R['transfer-resume']={query:'?example=transfer',focus:'#rpTransferMeters',go:async p=>{
+ await migrationTask(p,'ag1|j-sql01','rpFactsOpen');
+ await click(p,'#rpTransferMeters summary');
+ await p.locator('#rpTransferMeters').evaluate(e=>e.scrollIntoView({block:'center'}));
+}};
+R['service-rehearsal']={query:'?example=rehearsal',focus:'#rpCutLive',go:async p=>{
+ await migrationTask(p,'ag5|j-app03','rpCutOpen');
+ await click(p,'#rpCutForm .rp-rehearse summary');
+ await p.locator('#rpCutRehearse').check();
+ await p.locator('#rpCutRehearse').evaluate(e=>e.scrollIntoView({block:'center'}));
+}};
+R['native-setup']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
+ await p.locator('#nrpDrive').waitFor();
+ await click(p,'#nrpNext');
+ await p.waitForFunction(()=>document.getElementById('nrpNext').textContent==='Check setup');
+}};
+R['native-review']={query:'?example=native',focus:'#nativeCopy',go:async p=>{
+ await R['native-setup'].go(p);
+ await click(p,'#nrpNext');
+ await p.locator('#nrpConfirm').waitFor();
+}};
 R['rollback']={go:async p=>{await tool(p,'rollback');}};
 R['rollback-dialog']={go:async p=>{await tool(p,'rollback');await p.locator('#rbList button').filter({hasText:'Roll back'}).first().click();await sleep(1500);}};
 R['convert']={go:async p=>{await quiet(p);await tool(p,'convert');await p.fill('#cvSource','D:\\Images\\APP-OLD.vmdk');await click(p,'#cvInspect');await sleep(2500);}};
@@ -150,7 +182,7 @@ R['settings-production']={go:async p=>{await click(p,'#helpMenuButton');await cl
 R['console']={go:async p=>{await tool(p,'plans');const rows=p.locator('#mpRows tr[data-dp-id]');for(let i=0,n=await rows.count();i<n;i++){const b=p.locator('#mpPane .dp-tasks .dp-task[data-label^="New VM console"]');if(await b.count()){await b.first().click();break;}await rows.nth(i).locator('td').nth(1).click();await sleep(300);}await sleep(3000);},settle:400};
 R['about']={go:async p=>{await click(p,'#helpMenuButton');await click(p,'#helpAbout');await sleep(800);}};
 
-module.exports={R,tool,tab,click,openVm,openTree,sleep,api,quiet,scrollTo};
+module.exports={R,serve,migrationTask,tool,tab,click,openVm,openTree,sleep,api,quiet,scrollTo};
 
 async function capture(names,check){
  const steps=readSteps(),old=readRecord();

@@ -448,6 +448,10 @@ function targetById(id){return (REPL.targets||[]).filter(function(t){return t.id
 function driveReview(a,j,tid,store){
  var p=store&&store.plan,st=j.status;
  if(!p||p.agent!==a.id||p.job!==j.spec.id)return null;
+ if(j.spec.id==='j-app03'&&X.migrationExamples&&!st.cutoverDone){
+  var special=X.migrationExamples.readiness()[a.id+'/'+j.spec.id];
+  if(special)return special;
+ }
  // A mixed VHDX/file job has no C: file destination. Check its system
  // disk separately, and require a completed pass on every mapped drive.
  var mapped=p.pairs.filter(function(d){return d.dest;});
@@ -759,6 +763,8 @@ on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return b
  var j=a.live.jobs.filter(function(x){return x.spec.id===id;})[0];
  if(j&&j.status.native&&d.action!=='log')return bad('Open Native copy status and verify the handoff before changing this job.');
  if(j&&(j._rehearsal||j._outage||j._held||j._cut&&d.action!=='cancel-cutover')&&d.action!=='log')return bad('This exercise owns the selected copy. Finish the exercise or reset the demo.');
+ if(j&&j.status.rehearsing&&d.action!=='log'){return bad('Wait for the source services to return.');}
+ if(d.action==='rehearse'&&j&&j.spec.id==='j-app03'){return X.migrationExamples.rehearse(d,j);}
  if(d.action==='save'){var spec=d.spec||{};
   if(id&&!j){return bad('That job no longer exists.');}
   if(j){Object.assign(j.spec,spec);demoFanout(j);REPL.serial++;return ok({job:stripJob(j)});}
@@ -805,6 +811,7 @@ tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.check
   st.message=problem;
  }
  if(st.state==='paused'||st.state==='cut-over'||st.state==='held'){return;}
+ if(j._transferDemo&&X.migrationExamples.advanceTransfer(j)){return;}
  if(j.spec.filesOnly&&st.disks.length===0){
   // File passes are timed by the target. An empty disk round must never
   // count as another recovery point or invalidate an open review.
@@ -1001,13 +1008,14 @@ function demoStartFiles(store,fin,letters){
  activePlan.pairs.forEach(function(p){
   if(!p.dest||(letters&&letters.indexOf(p.letter)<0)||p.state==='running'){return;}
   store.running=true;
-  p.state='running';p.step=fin?'Final copy':'Copying';p.resume=false;
+  p.state='running';p.step=fin?'Final copy':p.compareAgain?'Comparing files':'Copying';p.resume=false;delete p.compareAgain;
   p.destUsed=Math.max(p.destUsed||0,Math.round(p.usedBytes*0.6));
   var timer=setTimeout(function(){
    if(store.plan!==activePlan||store.timers[p.letter]!==timer){return;}
    delete store.timers[p.letter];
    p.state='done';p.step='';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];
    p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;
+   if(!p.system&&p.sourceBytes){p.syncedBytes=p.sourceBytes;p.syncedFiles=p.files;p.note='';}
    if(p.system){
     p.stagePending=false;
     p.destUsed=p.copiedBytes=p.syncedBytes=p.sourceBytes=p.usedBytes-(p.shadowStorageBytes||0);
@@ -1057,7 +1065,7 @@ function demoJobPause(agent,j,paused){
   plan.paused=paused;
   if(!paused){
    if(j.spec.filesOnly)j.status.nextRun=iso(now()+Math.max(1,plan.every||5)*MIN);
-   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
+   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||p.compareAgain||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
    return;
   }
   stopPasses(store,false);
@@ -1065,11 +1073,12 @@ function demoJobPause(agent,j,paused){
  REPL.serial++;
 }
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
+ if(d.action==='realtime'){return X.migrationExamples.checkDrives(tid,store.plan);}
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;o.cutover=store.cutover||null;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
  var current=store.plan,linked=current&&agentById(current.agent);
  if(current&&current.native)return bad('The file plan is held for native replication. Review Native copy status first.');
  var owner=linked&&linked.live.jobs.find(function(j){return j.spec.id===current.job;});
- if(owner&&(owner._cut||owner._rehearsal))return bad('Wait for the current cutover or rehearsal to finish.');
+ if(owner&&(owner._cut||owner.status.rehearsing))return bad('Wait for the current cutover or rehearsal to finish.');
  if(store.running&&['read','forget','system','set','create'].includes(d.action)){
   return bad('Stop the running pass before changing the drive plan.');
  }
@@ -1385,7 +1394,7 @@ function bulkOne(d,row){var a=d.action;if(a!=='wave'&&a!=='createjob'&&row.actio
   if(a==='cancelcutover'){delete v.cutoverAt;return {ok:true,text:'Cutover canceled.'};}
   if(a==='wave'){v.wave=d.wave;var pv=VM.plan.vms.filter(function(x){return x.id===v.id;})[0];if(pv){pv.wave=d.wave;pv.manual=true;}return {ok:true,text:'Wave '+d.wave+'.'};}}
  if(row.kind==='job'){var ag=agentById(row.agent),j=ag&&ag.live.jobs.filter(function(x){return x.spec.id===row.job;})[0];if(!j){return {ok:false,text:'Not found.'};}
-  if(j.status.native||j._rehearsal||j._outage||j._held&&a!=='endtest')return {ok:false,text:'Wait for the active exercise or reset the demo.'};
+  if(j.status.native||j.status.rehearsing||j._outage||j._held&&a!=='endtest')return {ok:false,text:'Wait for the active exercise or reset the demo.'};
   if(a==='sync'){j.status.nextRun=iso();return {ok:true,text:'Round started.'};}if(a==='pause'||a==='resume'){demoJobPause(ag.id,j,a==='pause');return {ok:true,text:a==='pause'?'Paused.':'Resumed.'};}
   if(a==='cutover'){
    if(d.at&&d.at!==X.ZERO){j.spec.cutoverAt=d.at;return {ok:true,text:'Cutover scheduled.'};}
@@ -1543,5 +1552,7 @@ on('/api/history/cutover-estimate',function(q){
   return J(200,{ok:true,estimate:demoMakeCutoverEst(m,opts),now:iso()});
 });
 
+// The examples use the same saved jobs, paired target and copy timers as the rest of the demo.
+X.liveExamples={job:job,find:demoJob,agent:agentById,target:targetById,store:vsStore,pause:demoJobPause,space:demoWindowsSpace};
 seedRepl();seedPlans();
 })();
