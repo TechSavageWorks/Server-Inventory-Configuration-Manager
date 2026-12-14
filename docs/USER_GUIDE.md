@@ -623,11 +623,35 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
    **Or set up an agent on the server itself.** On a Windows server, run the signed release executable as administrator with `--agent-install`; on Linux, run `sudo ./simm-agent-linux-amd64 --agent-install`. Keep the agent key and certificate thumbprint it prints and use **Add an existing agent** in the console. Linux LVM volumes use snapshots and need free space in their volume group; other mounted partitions require the job's explicit live-read choice, except `/boot` and the EFI partition. The Linux agent retains the previous round's LVM snapshot so later rounds can read only changed chunks. Before resizing that volume, pause the job and release its retained snapshot.
 
 2. **Choose where the copies go.** On a Hyper-V host, run this program there and leave **This Hyper-V host** chosen when you create the job: the receiver on this computer starts and pairs by itself, and the only thing asked is the **Destination folder** (it defaults to the host's virtual hard disk folder; choose **Browse** to change it). One folder holds every job's copies on this host. For another computer, choose **Another computer**: start a receiver there (**Receive** in **Receive and send disks** on a Hyper-V host, or the receiver media on a new HyperCore, Nutanix, Proxmox or physical machine) and type or find its address, thumbprint and pairing code.
-3. **Create a job.** Choose **New job** on the server, check the destination, and pick each disk's file name. Include every disk, including the one Windows starts from, so the new machine starts as the old one did. Volumes that span disks (dynamic spanned, striped and mirrored volumes) are read from one shadow copy, so put all of their disks in the same job; RAID-5 volumes are not supported. To create jobs for many servers at once, use **All jobs and servers** below. **Disk files on the receiver** chooses how new disk files are made: **Grow as data is written** (dynamic, the default) uses only the space the data needs, and **Take their full size now** (fixed) reserves each disk's whole size on the receiver at once, which some database servers prefer. The receiver refuses a fixed disk that would not leave room on its drive. Disk files already on the receiver keep their type.
+3. **Create a job.** Choose **New job** on the server. Check the destination and choose where each disk goes. Include every disk, including the one Windows starts from, so the new machine starts as the old one did. For a spanned, striped or mirrored volume, put all its disks in the same job so the agent reads them from one shadow copy. RAID-5 volumes are unsupported. For virtual disks, choose [how much space to reserve](#disk-files-on-the-receiver). To create jobs for many servers at once, use **All jobs and servers** below.
 4. **Let it run.** Watch the first full copy on the job row. When it finishes, select the job and review readiness under **Tasks** before testing or cutting over. If a copy stops, [check its saved position](#resume-an-interrupted-transfer). From then on, later rounds read each volume from a new Volume Shadow Copy and send only the 4 MB chunks that changed. On NTFS volumes free space is sent as empty (the file system never reads it), and between checks a round reads only what the volume's change journal, its cluster map and its metadata show as changed, which can shorten later rounds. Every six hours a round reads everything to verify the copy. If it ever finds a change that tracking missed, that volume is read in full from then on. Data is compressed if you choose, within a bandwidth limit that can be lower during business hours. Jobs keep running on the servers when this window is closed. Each job shows its recovery point (the time of the last finished round), and raises an alert when the recovery point is older than its limit, when three rounds fail in a row, or when a cutover is rolled back. Alerts are also written to the server's Application event log (source **SIMM Replication Agent**, events 1001 to 1004) for monitoring tools, and the initial copy finishing is written there as information event 1005 (on Linux, to the agent's journal).
 5. **Cut over** now or choose a time. The agent checks the selected services, stops active dependents first, takes the final shadow copies and verifies each disk. **Read every used block in the last round** checks all data in use and can extend the outage. Confirm the source is offline or isolated before the replacement uses its name or address.
 
 **Estimate before it starts.** In the job editor, **Estimate time, bandwidth and space…** asks the server for its disks and the data their volumes use, then shows how long the first copy takes, how much a day of changes sends, how long the cutover keeps the services stopped and the room the copies need on the receiver, from the compression, schedule and bandwidth limits you set and what your other jobs measured. It copies nothing, and lists everything it had to assume.
+
+### Disk files on the receiver
+
+In **Replicate servers**, this setting appears when at least one checked disk goes to a virtual disk file (VHDX). It stays hidden if all selected disks copy files or write directly to physical disks. If you select **Choose for me** for the Windows disk, the setting follows the result of the space check.
+
+The choice applies to every new VHDX in the job. Existing virtual disks keep their type.
+
+- **Grow as data is written (dynamic, recommended)** uses space as the receiver writes data. This is the default.
+- **Take their full size now (fixed)** reserves each disk's full capacity when the receiver creates it. The receiver checks that it has enough free space first.
+
+<details>
+<summary>Try switching one disk from files to VHDX</summary>
+
+Open the [APP03 demo job](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) and choose **Tasks → Change**. Under **Disks to replicate**, uncheck **Disk 2** and set its **Goes to** menu to **A copy of the disk (VHDX)**. Only disks 0 and 1 are selected. Both copy files, so the editor goes straight to **Where each drive's files go**.
+
+<img src="images/receiver-files-only.png" width="671" alt="Disks 0 and 1 copy files. Disk 2 has a VHDX destination but its checkbox is clear. The file mappings follow the disk list.">
+
+Now choose **A copy of the disk (VHDX)** for **Disk 1**. **Disk files on the receiver** appears below the list. It applies only to Disk 1 in this example.
+
+<img src="images/receiver-vhdx-mixed.png" width="671" alt="Disk 1 is checked and uses a VHDX. The allocation menu appears below the list with dynamic selected.">
+
+Choose **Take their full size now (fixed)**, then uncheck Disk 1. The setting disappears. Check Disk 1 again to see your choice restored. Choose **Cancel** to leave the demo job unchanged.
+
+</details>
 
 ### Resume an interrupted transfer
 

@@ -1,3 +1,30 @@
+## SIMM 3.5.98 published verification
+
+Windows [v3.5.98](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.98) shipped from [eb8cf05a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eb8cf05a69713bca7003441ab34b9c8c92ea70c3) on December 14, 2026 at 03:55:44 UTC. The public tag points to that commit. The 18 public downloads matched their GitHub digests and all eight checksum files matched the corresponding downloads. The current and legacy feeds returned the same manifest. The in-app download and the latest download matched the signed build byte for byte.
+
+| Download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Server-Inventory-Configuration-Manager.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.98/Server-Inventory-Configuration-Manager.exe) | 47,557,424 | `2f4bab17e7f14aff6bfb9867b7ee0fca254289d051ef74db12859bfc2410f2e9` |
+| [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.98/Extend-Windows-Drive.exe) | 47,557,424 | `2f4bab17e7f14aff6bfb9867b7ee0fca254289d051ef74db12859bfc2410f2e9` |
+| [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.98/Disk-Size-Calculator.exe) | 2,133,768 | `a3650aedd585e08a6cf433930e4e109052269af8b66ed250c21f8bdd78a1cf60` |
+| [simm-agent-linux-amd64](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.98/simm-agent-linux-amd64) | 15,196,160 | `9c0d3f4cd40acbf73f17e1b265131ad815d408c86aab5147446f38214ac11fa3` |
+
+The original files-only case reproduced the unwanted control. All 25 jobs in [source CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49201897968) passed on [969cb8fa](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/969cb8fa93872f4dd6658372e7be25a78712a67d). Edge and Chromium covered selection changes, mixed jobs, physical targets and automatic Windows destinations. [Batch CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205146163), [merged source CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205868601), [publication CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49205939072) and [main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49206962376) passed. The published EXE embeds the exact job editor at [eb8cf05a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/eb8cf05a69713bca7003441ab34b9c8c92ea70c3).
+
+The [signed release](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49206962141) started at 03:40:35 UTC and completed at 03:57:44 UTC. Times below are UTC. The test jobs ran in parallel.
+
+| Stage | Runner wait | Work |
+| --- | ---: | --- |
+| Select runner | 1m 15s | 03:41:50–03:41:55 |
+| Build | 2m 41s | 03:44:37–03:49:41. Sign scripts 03:46:41–03:47:00, compile SIMM 03:47:01–03:47:47, sign and timestamp the EXE 03:47:47–03:47:50. |
+| Signed install and visible launch | 3m 35s | 03:53:16–03:54:21 |
+| Browser previews | 59s | 03:50:40–03:51:41 |
+| Publish | 26s | 03:54:47–03:57:44. Upload and publish 03:55:37–03:55:44, check public downloads 03:55:44–03:57:39. |
+
+The three Windows downloads carried timestamped signatures. SIMM and Extend Windows Drive contained identical bytes. The separate [published upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208755940) (03:56:18–04:08:56 UTC) passed all 46 checks on Windows. Version 3.5.8 detected and installed 3.5.98. The test checked the visible restart, desktop shortcut, saved settings, automatic update timers and restoration of the old executable after a failed start.
+
+The [demo and tour refresh](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49208916862) and [#1009](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1009) cover the released UI. The [APP03 example](USER_GUIDE.md#disk-files-on-the-receiver) confirmed that an unchecked VHDX leaves the setting hidden and selecting a VHDX restores it. The Chromium migration demo passed six examples and the simulator checked controls for all 687 combinations. These used fictional data. No live server, disk or migration was changed.
+
 ## SIMM 3.5.97 published verification
 
 [Windows 3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped December 14, 2026 at 01:37:58 UTC from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e). It includes the service rehearsal and rollback changes in [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.96). The published upgrade test passed all 46 checks for [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49183275789) and again for [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776), including restoring the previous executable and preserving settings after a failed start.
