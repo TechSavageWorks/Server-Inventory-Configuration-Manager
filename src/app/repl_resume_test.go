@@ -94,7 +94,7 @@ func TestAnInterruptedCopyResumesFromWhereTheReceiverSavedIt(t *testing.T) {
 	source := &vmStopAfterReads{vmCopySource: &vmBytesSource{data: data, name: "disk0"}, reads: 25, cancel: cancel}
 	var saved int64
 	sink := open()
-	_, err = vmCopyTo(ctx, source, sink, vmCopyOptions{ChunkSize: 1 << 20, checkpointEvery: time.Nanosecond, Progress: func(p vmCopyProgress) {
+	_, err = vmCopyTo(ctx, source, sink, vmCopyOptions{ChunkSize: 1 << 20, checkpointEachChunk: true, Progress: func(p vmCopyProgress) {
 		if p.SavedBytes > saved {
 			saved = p.SavedBytes
 		}
