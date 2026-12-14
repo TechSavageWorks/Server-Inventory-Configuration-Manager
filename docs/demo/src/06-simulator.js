@@ -71,7 +71,7 @@ function mount(){
   document.body.appendChild(dialog);
   function el(id){return dialog.querySelector('#ps-'+id);}
   el('link').setAttribute('aria-label','Copy scenario link');
-  el('export').setAttribute('aria-label','Copy event log');
+  el('export').setAttribute('aria-label','Copy event log');el('export').title='Copy event log';
   function set(id,text){el(id).textContent=text;}
   function append(parent,tag,txt,cls){
     var n=document.createElement(tag);n.textContent=txt;if(cls)n.className=cls;parent.appendChild(n);return n;
@@ -152,7 +152,7 @@ function mount(){
       h.slice().reverse().forEach(function(e){
         var li=append(events,'li','');li.dataset.kind=e.kind;
         append(li,'time',time(e.at));append(li,'strong',e.title);append(li,'p',e.text);
-        append(li,'small',e.source+' → '+e.target+' · '+e.point);
+        append(li,'small',m.source+' · '+e.source+'   /   '+m.target+' · '+e.target+'   /   '+e.point);
       });events.scrollTop=0;return;
     }
     d.textContent='';d.scrollTop=0;

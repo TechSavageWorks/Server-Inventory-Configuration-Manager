@@ -56,10 +56,10 @@ agent('linux','Linux agent','WEB03','HV02',
   'Start the Linux copy on the new host. Check the boot loader, storage drivers, mounts and network interface names.',{services:'the web and database services'});
 agent('physical','Receiver media · V2P','ERP-VM','ERP-NEW',
   'Boot the physical target from receiver media. Match the serials and capacities of the destination disks before the simulated overwrite.',
-  'Remove the receiver media and boot the physical server with its storage and network drivers.',{channel:'V2P',manual:true});
+  'Remove the receiver media and boot the physical server with its storage and network drivers.',{channel:'V2P',mediaBoot:true,manual:true});
 agent('p2p','Physical to physical','BRANCH01','BRANCH02',
   'Pair both physical machines. Match the receiver media disks by identity and size, then transfer the selected source disks.',
-  'Remove receiver media. Boot the new hardware and load its storage and network drivers.',{channel:'P2P',manual:true});
+  'Remove receiver media. Boot the new hardware and load its storage and network drivers.',{channel:'P2P',mediaBoot:true,manual:true});
 agent('fanout','Multiple receivers','DB01','HV01 + DR01',
   'Send one consistent snapshot to two receivers. Compare both recovery points. Only the primary receiver is selected for takeover.',
   'Start the primary VM on HV01. Keep DR01 isolated and retain its own recovery point.',{channel:'Direct copies',multiple:true});
@@ -103,12 +103,12 @@ virtual('plans','cold','Offline VM cutover','LEGACY01','HV01',
 });
 virtual('movevms','vm-to-physical','VM to physical hardware','WEB04','WEB-NEW',
   'Boot the physical destination from receiver media and check the blank disk identities and sizes before the first transfer.',
-  'Remove the receiver media and boot the physical system. Check storage, networking and driver support.',{channel:'Agentless V2P',manual:true});
+  'Remove the receiver media and boot the physical system. Check storage, networking and driver support.',{channel:'Agentless V2P',mediaBoot:true,manual:true});
 ['Scale HyperCore','Nutanix AHV','Proxmox VE'].forEach(function(platform,i){
   var key=['scale','nutanix','proxmox'][i], host=['HC3-01','AHV-01','PVE-01'][i];
   virtual('movevms',key,platform,'APP01',host,
     'Check the '+platform+' network and disk controller. Prepare the guest drivers and boot the new VM from paired receiver media.',
-    'Detach the receiver media, confirm the boot disk and start the '+platform+' VM. Validate the mapped network.',{channel:'Receiver media'});
+    'Detach the receiver media, confirm the boot disk and start the '+platform+' VM. Validate the mapped network.',{channel:'Receiver media',mediaBoot:true});
   add(dr,'replicate','test','test-'+key,'Test on '+platform,'APP01','APP01-TEST',
     'Wait for a complete round on '+host+'. Pause replication while '+platform+' clones the receiver VM. Production continues on APP01.',
     'Resume replication to the receiver. Start the independent test clone on '+platform+' with its network disconnected.',
@@ -162,6 +162,10 @@ add(jobs,'shares','share','shares','One-time file shares','FS01','FS02',
   'Inventory the selected shares and copy files, permissions and ownership while FS01 is still serving users.',
   'Publish the shares on FS02, check share and NTFS permissions and move the approved alias or DFS path.',
   'Use a client account to read and write through the share name and verify permissions.',{channel:'Share copy',point:'Shares copied'});
+add(jobs,'shares','share','shares-remote','One-time shares from a console','FS01','FS03',
+  'Review the selected folders on an administration computer. FS03 reads files directly from FS01. Check space, share names and NTFS access on the destination.',
+  'Share the copied folders on FS03 and direct clients to the reviewed name. Leave unrelated shares and services in place on FS01.',
+  'Test access from a separate client. Verify inherited and explicit permissions.',{channel:'Remote pull',point:'Shares copied'});
 add(jobs,'files','folder','folders','Continuous folders','FS01','FS02',
   'Compare Projects, Finance and Scans. Preview the final copy, share names, permissions and address change.',
   'Recreate the selected shares on FS02 with their original permissions. Hold the address and name changes until FS01 is isolated.',
@@ -193,8 +197,27 @@ add(jobs,'restorepkg','restore','restore','Configuration restore','APP05','APP05
   'Apply the reviewed settings to the replacement. Resolve credentials and dependencies excluded from the package.',
   'Compare the restored settings with the plan and test each selected role before redirecting users.',{channel:'Package',point:'Backup saved',manual:true});
 add(disks,'sendbyhand','media','manual','Send disks by hand','KIOSK01','HV01',
-  'Send a snapshot to the receiver once. This method has no background replication to catch later writes.',
+  'Send a snapshot to the Hyper-V receiver. There is no background service. Send again by hand to include later changes.',
   'Start a VM from the received disks after the source is confirmed offline.',boot,{channel:'One-time copy',point:'Transfer checked',manual:true});
+// The platform's receiver VM starts from media. It can receive repeated
+// agent rounds, or one copy sent by hand with no background service.
+[
+  ['scale','Scale HyperCore','HC3-01','Check the VM disks and network in HyperCore and confirm the guest storage driver.'],
+  ['nutanix','Nutanix AHV','AHV-01','Check the AHV VM, firmware and attached disk order in Prism.'],
+  ['proxmox','Proxmox VE','PVE-01','Check the bus, boot order and bridge on the Proxmox VM.'],
+  ['physical','physical hardware','BRANCH02','Match each physical disk by its identity, capacity and intended use.']
+].forEach(function(platform){
+  var id=platform[0],dest=platform[1],host=platform[2],setup=platform[3];
+  var start='Eject the receiver media and boot from the transferred disk on '+host+'. Check storage before connecting the production network.';
+  if(id!=='physical'){
+    agent('agent-'+id,'Agent to '+dest,'BRANCH01',host,
+      'Boot a new VM from the receiver media. '+setup+' Pair the source agent with the receiver and verify the last consistent round.',start,
+      {channel:'Agent + media',mediaBoot:true,manual:true});
+  }
+  add(disks,'sendbyhand','media','send-'+id,'Send to '+dest,'KIOSK01',host,
+    'Start the receiver media on '+host+'. '+setup+' Send a snapshot from the Windows application. Send again manually for any later changes.',start,boot,
+    {channel:'Manual send',point:'Disks checked',mediaBoot:true,manual:true});
+});
 [
   ['convert','VMware','ESXI-02','Import a stream-optimized VMDK through vSphere. Check the datastore, controller and port group.'],
   ['image-hyperv','Hyper-V','HV01','Create the VHDX locally. Match the VM generation to the boot layout and choose the virtual switch.'],

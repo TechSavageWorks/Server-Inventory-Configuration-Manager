@@ -194,6 +194,7 @@ function normal(m) {
     'The replacement did not start correctly. Keep client access blocked and the original isolated.',
     'Repair the target configuration and repeat startup, or start rollback.',{target:'Startup failed'}));
   if(m.manualPower)s[s.length-1].gate='Restart target';
+  if(m.mediaBoot)s[s.length-1].gate='Boot from disk';
   if(m.wave)put('wave','Start the application wave','DB02 accepts the dependency check. Start APP02 and confirm its connection string before releasing users.',20,
     {target:'Both waves started'},fault('dependency','First wave fails validation','APP02 stays blocked until DB02 is healthy.','Check database access and retry the dependency check.'));
   put('network',database?'Switch the SQL endpoint':share?'Redirect share clients':'Switch client access',
@@ -293,7 +294,7 @@ function rollback(r) {
       'Verify the original workload, start only what was stopped and confirm the old endpoint is serving again.',16,
       {source:f==='windows'||f==='rehearsal'?'Serving · job paused':'Serving clients',owner:'source'});
   }
-  put('recheck','Verify the return','Check application access from a client, review the last writes and retain the recovery record.',9,{});
+  put('recheck','Verify the return','Check application access from a client, review the last writes and retain the recovery record.',9,{point:'Return verified'});
   return s;
 }
 function find(id){return modes.find(function(m){return m.id===id;});}
