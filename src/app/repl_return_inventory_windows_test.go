@@ -9,7 +9,25 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestGuidedReturnShadowCopyDrive(t *testing.T) {
+	const name = `\Device\HarddiskVolumeShadowCopy12`
+	const ro = windows.FILE_READ_ONLY_VOLUME
+	if !rvShadowCopy(windows.DRIVE_RAMDISK, ro|windows.FILE_PERSISTENT_ACLS, name) {
+		t.Fatal("read-only shadow copy refused")
+	}
+	if rvShadowCopy(windows.DRIVE_RAMDISK, 0, name) || rvShadowCopy(windows.DRIVE_REMOTE, ro, name) {
+		t.Fatal("accepted writable or remote drive")
+	}
+	for _, target := range []string{"", `\Device\Ramdisk`, `\Device\HarddiskVolumeShadowCopy`, name + `\subdir`, name + ".bak", `\??\C:\` + name} {
+		if rvShadowCopy(windows.DRIVE_RAMDISK, ro, target) {
+			t.Errorf("accepted %q", target)
+		}
+	}
+}
 
 func TestGuidedReturnReadOnlyInventory(t *testing.T) {
 	root := t.TempDir()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -316,6 +317,9 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 	if view.Status.State != replStateCutDone || !view.Status.Disks[0].Verified || !view.Status.Disks[1].Verified || view.Spec.CutoverAt != nil {
 		t.Fatalf("cutover: %+v", view.Status)
 	}
+	if !strings.Contains(view.Status.Message, "isolate this source before starting") {
+		t.Fatal(view.Status.Message)
+	}
 	if len(platform.started) != 0 || len(platform.stopped) != 2 {
 		t.Fatal("services were started again after a successful cutover")
 	}
@@ -332,9 +336,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 		t.Fatal("a cut-over job accepted sync or pause")
 	}
 	// A live target's console shuts the server down after its own steps.
-	saved := replShutdownDelay
-	replShutdownDelay = 0
-	defer func() { replShutdownDelay = saved }()
+	agent.shutdownDelay = 0
 	if err := agent.Action(id, "shutdown"); err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +350,86 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("the shutdown action did not shut the server down")
+}
+
+type replShutdownRecorder struct {
+	replFakePlatform
+	requests chan chan error
+}
+
+func (p *replShutdownRecorder) Shutdown(func(string)) error {
+	reply := make(chan error, 1)
+	p.requests <- reply
+	return <-reply
+}
+
+func TestReplicationCutoverShutdownConfirmation(t *testing.T) {
+	p := &replShutdownRecorder{requests: make(chan chan error, 4)}
+	a, err := newReplAgent(t.TempDir(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.shutdownDelay = 0
+	const id = "handoff"
+	j := &replJob{spec: replJobSpec{ID: id}, status: replJobStatus{State: replStateCutDone, CutoverAt: time.Now().UTC(), Message: "Verified."}}
+	a.jobs[id] = j
+	// Refuse to arm a power action when its record could not be saved.
+	block := filepath.Join(a.dir, "jobs.json.tmp")
+	if err := os.Mkdir(block, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if a.Action(id, "shutdown") == nil || j.shutdownRequested || j.status.Message != "Verified." {
+		t.Fatal("a failed save left a pending shutdown")
+	}
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+	request := func() chan error {
+		t.Helper()
+		if err := a.Action(id, "shutdown"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case reply := <-p.requests:
+			return reply
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing shutdown request")
+			return nil
+		}
+	}
+	reply := request()
+	if err := a.Action(id, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(j.status.Message, "Confirm this source is off") {
+		t.Fatal(j.status.Message)
+	}
+	reply <- errors.New("test shutdown refused")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		a.mu.Lock()
+		waiting := j.shutdownRequested
+		a.mu.Unlock()
+		if !waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("failed shutdown was not reported")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	again, err := newReplAgent(a.dir, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := again.jobs[id].status
+	if s.State != replStateCutDone || !strings.Contains(s.Message, "Shutdown failed") || !strings.Contains(s.Message, "offline") {
+		t.Fatalf("lost the copy result or power failure on reopen: %v", s.Message)
+	}
+	if len(p.requests) != 0 {
+		t.Fatal("duplicate shutdown while a request was outstanding")
+	}
+	request() <- nil // a confirmed failure permits an explicit retry
 }
 
 func TestReplicationJobValidation(t *testing.T) {

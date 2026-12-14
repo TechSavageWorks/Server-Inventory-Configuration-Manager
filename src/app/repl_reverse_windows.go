@@ -365,7 +365,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusConflict, err.Error())
 			return
 		}
-		spec := rvReverseSpec(*forward, matched, replReceiverLink{Address: address, Thumbprint: identity.Thumbprint, Code: identity.Code})
+		link := replReceiverLink{Address: address, Thumbprint: identity.Thumbprint, Code: identity.Code}
 		if record.Return != nil {
 			hello, err := client.Hello(ctx)
 			if err != nil {
@@ -378,21 +378,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 				a.replFail(response, http.StatusConflict, "The job or the paired disks changed since the last review.")
 				return
 			}
-			spec.ReturnID = record.ID
-			for i, d := range matched {
-				if !recoveryDigest(d.Device) {
-					a.replFail(response, http.StatusConflict, "A destination disk has no stable hardware identity. Keep both copies.")
-					return
-				}
-				spec.Disks[i].Size, spec.Disks[i].TargetDevice = d.Size, d.Device
-				spec.Disks[i].ReturnIdentity = d.Identity
-			}
-			if err := pfMatchDevices(spec, offered); err != nil {
+			spec, err := record.rvGuidedSpec(*forward, link, offered)
+			if err != nil {
 				a.replFail(response, http.StatusConflict, err.Error())
 				return
-			}
-			if forward.NoStopFor == record.Agent {
-				spec.NoStopFor = record.Agent
 			}
 			err = store.rvSeed(&record, input.rvConfirmation, time.Now().UTC(), func() (replJobView, error) { return client.SaveJob(ctx, spec) })
 			if err == nil {
@@ -401,6 +390,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.rvSaved(response, record, err)
 			return
 		}
+		spec := rvReverseSpec(*forward, matched, link)
 		saved, err := client.SaveJob(ctx, spec)
 		if err != nil {
 			a.replFail(response, http.StatusConflict, "The reverse job was not saved: "+err.Error())

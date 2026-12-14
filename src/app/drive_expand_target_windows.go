@@ -228,7 +228,7 @@ func (a *application) holdGrowth(job string) (func(), error) {
 	a.mu.Unlock()
 	if r != nil {
 		r.mu.Lock()
-		busy := len(r.sessions) > 0 || len(r.names) > 0 || r.expanding
+		busy := len(r.sessions) > 0 || len(r.names) > 0 || r.expanding || r.restarting
 		if !busy {
 			r.expanding = true
 		}

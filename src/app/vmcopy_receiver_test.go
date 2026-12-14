@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +14,47 @@ import (
 	"testing"
 	"time"
 )
+
+type vmOfflineTransfer func(*http.Request) (*http.Response, error)
+
+func (f vmOfflineTransfer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestReceiverTransferErrorOmitsQuery(t *testing.T) {
+	for _, tc := range []struct {
+		method, action, failure string
+		tries                   int
+		wait                    bool
+	}{
+		{http.MethodPut, "chunk", "connection refused", 2, true},
+		{http.MethodGet, "rescan", "the receiver's certificate thumbprint is different", 1, false},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			cause := errors.New(tc.failure)
+			base := &url.URL{Scheme: "https", Host: "receiver.test", Path: vmReceiverAPI}
+			query := url.Values{"session": {"test-transfer"}, "index": {"17"}}
+			calls := 0
+			sink := vmRemoteSink{ctx: context.Background(), base: base, retries: 2}
+			sink.client = &http.Client{Transport: vmOfflineTransfer(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.URL.RawQuery != query.Encode() {
+					t.Fatal("the receiver must still get its transfer parameters on every attempt")
+				}
+				return nil, cause
+			})}
+			err := sink.call(tc.method, tc.action, query, nil, nil)
+			var requestError *url.Error
+			if calls != tc.tries || !errors.Is(err, cause) || !errors.As(err, &requestError) {
+				t.Fatalf("lost the retry policy or transport cause after %d calls", calls)
+			}
+			if requestError.URL != base.String()+tc.action || strings.Contains(err.Error(), "test-transfer") {
+				t.Fatal("the saved error should identify the endpoint without the transfer parameters")
+			}
+			if wait, _ := replReceiverWait(err, base.Host); wait != tc.wait {
+				t.Fatal("the failure no longer gets the right recovery guidance")
+			}
+		})
+	}
+}
 
 func TestReceiverCopiesOverTheNetworkAndResumes(t *testing.T) {
 	folder := t.TempDir()

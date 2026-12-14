@@ -46,6 +46,7 @@ type vmWindowsDiskInfo struct {
 	Blank      bool   `json:"blank"`
 	Protected  string `json:"protected,omitempty"`
 	TableID    string `json:"tableId,omitempty"`
+	naa        string // private device identifier, independent of the copied partition table
 }
 
 func (d vmWindowsDiskInfo) Label() string {
@@ -62,6 +63,9 @@ func (d vmWindowsDiskInfo) Label() string {
 func (d vmWindowsDiskInfo) Identity() string {
 	if d.Serial != "" {
 		return fmt.Sprintf("physical|%s|%s|%s|%d", d.Serial, strings.TrimSpace(d.Vendor), strings.TrimSpace(d.Product), d.Size)
+	}
+	if id := d.deviceID(); id != "" {
+		return "physical|naa|" + id
 	}
 	// Virtual disks often have no serial number; the disk number and size
 	// then name it, which stays stable while the receiver media runs.
@@ -147,6 +151,9 @@ func vmQueryDiskInfo(handle windows.Handle, number int) (vmWindowsDiskInfo, erro
 	}
 	if d, ok := vmStorageDescriptor(handle); ok {
 		info.Vendor, info.Product, info.Serial = d.Vendor, d.Product, d.Serial
+		if info.Serial == "" {
+			info.naa = vmQueryDeviceNAA(handle)
+		}
 	}
 	attributes := make([]byte, 16)
 	if _, err := vmDeviceIoControl(handle, ioctlDiskGetDiskAttributes, nil, attributes); err == nil {
@@ -270,7 +277,7 @@ func vmOpenReviewedDisk(number int, records, want string) (*vmWindowsDisk, error
 		windows.CloseHandle(handle)
 		return nil, err
 	}
-	if want != "" && want != pfDeviceID(info.Serial, info.Vendor, info.Product, info.Size, info.SectorSize) {
+	if want != "" && want != info.deviceID() {
 		windows.CloseHandle(handle)
 		return nil, fmt.Errorf("the hardware at disk %d changed since receiver startup. Review the destination again", number)
 	}
@@ -325,7 +332,7 @@ func vmReceiverPhysicalDisks(numbers []int, overwrite map[int]bool, records stri
 			return nil, fmt.Errorf("disk %d cannot be a copy target because %s", number, info.Protected)
 		}
 		number := number
-		device := pfDeviceID(info.Serial, info.Vendor, info.Product, info.Size, info.SectorSize)
+		device := info.deviceID()
 		disks = append(disks, vmReceiverDisk{
 			Device: device, Name: fmt.Sprintf("disk-%d", number), Label: info.Label(), Size: info.Size, SectorSize: info.SectorSize, Overwrite: overwrite[number], Identity: info.TableID,
 			open: func() (vmBlockDevice, error) { return vmOpenReviewedDisk(number, records, device) },

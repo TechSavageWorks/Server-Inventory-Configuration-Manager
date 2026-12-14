@@ -48,10 +48,6 @@ const (
 	replMaxRecentRounds = 50
 )
 
-// replShutdownDelay is how long a shutdown waits after it is asked for (a
-// variable so tests need not wait).
-var replShutdownDelay = 30 * time.Second
-
 // The stall watchdog: a round that makes no progress for replStallAfter
 // (no chunk read and sent) is stopped and tried again; a read or write that
 // does not return within replStallGrace after that is abandoned, so a hung
@@ -604,8 +600,9 @@ type replJob struct {
 	recovery        *replServiceRecovery
 	// Scoped to one live target request. A restart, shutdown or different
 	// attempt invalidates automatic recovery. Never return this in Jobs.
-	liveAttempt string
-	recovering  bool
+	liveAttempt       string
+	recovering        bool
+	shutdownRequested bool // one request for this cutover, never replayed on agent startup
 	// generation counts rounds, so a round the watchdog abandoned never
 	// writes into a later round's status.
 	generation int
@@ -619,15 +616,17 @@ type replJob struct {
 
 // replAgent runs jobs and keeps their records.
 type replAgent struct {
-	sourcePin string
-	mu        sync.Mutex
-	dir       string
-	platform  replPlatform
-	jobs      map[string]*replJob
-	alerts    []replAlert
-	alertID   int
-	now       func() time.Time
-	newSink   func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	shutdownDelay time.Duration
+	sourcePin     string
+	bootDevice    string // local Windows hardware pin, independent of the copied installation
+	mu            sync.Mutex
+	dir           string
+	platform      replPlatform
+	jobs          map[string]*replJob
+	alerts        []replAlert
+	alertID       int
+	now           func() time.Time
+	newSink       func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -713,15 +712,34 @@ type replSavedJob struct {
 	Status   replJobStatus        `json:"status"`
 }
 
+const replOnDestination = "This job targets the disk running Windows here. Keep the old job paused. Confirm which server owns the workload before setting up protection."
+
+func (a *replAgent) targetsBootDevice(spec replJobSpec) bool {
+	if a.bootDevice == "" {
+		return false
+	}
+	for _, disk := range spec.Disks {
+		if strings.EqualFold(disk.TargetDevice, a.bootDevice) && vmReceiverDiskName.MatchString(strings.TrimSpace(disk.Target)) {
+			return true
+		}
+	}
+	return false
+}
+
 func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		return nil, err
 	}
-	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now}
+	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second}
 	a.newSink = func(ctx context.Context, link replReceiverLink, target string) (replSink, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
 	a.probeReceiver = vmReceiverDescribe
+	if local, ok := platform.(interface{ bootDeviceID() string }); ok {
+		if id := local.bootDeviceID(); recoveryDigest(id) {
+			a.bootDevice = id
+		}
+	}
 	// A Windows shadow copy grows inside the volume it copies, so the
 	// volume's free space decides whether a round may start. A Linux LVM
 	// snapshot takes its space from the volume group, and lvcreate refuses
@@ -766,6 +784,17 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.CutoverAttempt, job.status.Phase, job.status.NextRun = 0, "", time.Time{}
 				job.status.LastError = ""
 				job.status.Message = "Cut over: this computer is the moved server. Replication of the old server has ended."
+				job.recovery = nil
+			}
+			// A raw system image includes jobs.json from inside the final
+			// snapshot. On the actual destination this is not a source crash.
+			// Keep the reviewed mapping for return, but never infer success,
+			// restart source services or retry the inherited job here.
+			if job.status.State != replStateCutDone && a.targetsBootDevice(job.spec) {
+				job.status.State, job.status.Message = replStatePaused, replOnDestination
+				job.status.Consistent, job.status.Rehearsing = false, false
+				job.status.CutoverAttempt, job.status.Phase = 0, ""
+				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
 			}
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
@@ -1155,6 +1184,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if existing = a.jobs[spec.ID]; existing == nil {
 			return replJobView{}, errors.New("there is no such job")
 		}
+		if a.targetsBootDevice(existing.spec) {
+			return replJobView{}, errors.New(replOnDestination)
+		}
 		if existing.spec.ReturnID != "" || spec.ReturnID != "" {
 			return replJobView{}, errors.New("a guided reverse job keeps its approved settings. Use Pause or Resume in the job instead")
 		}
@@ -1198,6 +1230,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	}
 	if err := validateReplSpec(&spec, previous); err != nil {
 		return replJobView{}, err
+	}
+	if a.targetsBootDevice(spec) {
+		return replJobView{}, errors.New(replOnDestination)
 	}
 	if err := rvCheckSource(spec, listed); err != nil {
 		return replJobView{}, err
@@ -1485,6 +1520,9 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	if a.targetsBootDevice(job.spec) && !a.moved[id] && action != "clear" && action != "delete" {
+		return errors.New(replOnDestination)
+	}
 	if approval != nil && (action != "cutover" || attempt != "" || !approval.matches(job.spec, a.now())) ||
 		job.spec.ReturnID != "" && (action == "cutover" && approval == nil || action == "finish-by-hand" || action == "delete" && job.status.State != replStateCutDone) {
 		return errors.New("open Protect in reverse on the forward job and review the current return before switching")
@@ -1629,16 +1667,19 @@ func (a *replAgent) reviewedAction(id, action, attempt string, finished time.Tim
 		if !done {
 			return errors.New("the job is not cut over, so this server is not shut down")
 		}
+		if job.shutdownRequested {
+			return nil
+		}
+		previous, previousAttempt := job.status.Message, job.liveAttempt
 		job.liveAttempt = ""
-		log := a.jobLog(job)
+		job.status.Message = replShutdownNotice(job.spec.ReturnID != "")
+		if err := a.saveLocked(); err != nil {
+			job.status.Message, job.liveAttempt = previous, previousAttempt
+			return err
+		}
 		a.logLocked(job, "The console asked to shut this server down after its cutover.")
-		job.status.Message += " This server shuts down in 30 seconds."
-		go func() {
-			time.Sleep(replShutdownDelay)
-			if err := a.platform.Shutdown(log); err != nil {
-				log("This server could not be shut down: " + err.Error())
-			}
-		}()
+		a.queueShutdownLocked(job)
+		return nil
 	case "leave-moved-server":
 		// Roll back a live target move (rule 259): this agent runs in the
 		// moved server. Set the computer's own Windows to start again and
@@ -1768,6 +1809,9 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	if at != nil && a.targetsBootDevice(job.spec) {
+		return errors.New(replOnDestination)
+	}
 	if at != nil && job.spec.ReturnID != "" {
 		return errors.New("a guided reverse job needs operator approval at the final switch")
 	}
@@ -1811,7 +1855,7 @@ func (a *replAgent) Tick() {
 	changed := false
 	for _, job := range a.jobs {
 		state := job.status.State
-		if state == replStateCutDone {
+		if state == replStateCutDone || a.targetsBootDevice(job.spec) {
 			continue
 		}
 		// Recovery point age.
@@ -1887,6 +1931,9 @@ func replAge(d time.Duration) string {
 
 // Caller holds a.mu.
 func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
+	if a.targetsBootDevice(job.spec) {
+		return errors.New(replOnDestination)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job.running, job.cancel = true, cancel
 	job.status.LastStart = a.now().UTC()
@@ -2778,13 +2825,15 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	job.status.State = replStateCutDone
 	job.status.CutoverAt = a.now().UTC()
 	job.status.NextRun = time.Time{}
-	job.status.Message = "Cut over. Every disk matches the source as of " + job.status.RecoveryPoint.Format("2006-01-02 15:04:05") + " UTC. Start the new server now."
+	job.status.Message = "Every disk matches the source as of " + job.status.RecoveryPoint.UTC().Format("2006-01-02 15:04:05") + " UTC. "
 	a.clearAlertsLocked(job, "rpo")
 	a.clearAlertsLocked(job, "cutover")
 	shutdown := spec.ShutdownAfterCutover
 	if shutdown {
 		job.liveAttempt = ""
-		job.status.Message += " This server shuts down in 30 seconds."
+		job.status.Message += replShutdownNotice(spec.ReturnID != "")
+	} else {
+		job.status.Message += "Shut down or isolate this source before starting the destination."
 	}
 	// Never hand off a source if a restart would still read "cutting over"
 	// from disk and restart its services. Return to the recovery path first.
@@ -2798,15 +2847,50 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	a.logLocked(job, "Cutover finished; every disk was verified.")
 	a.releaseTrackingLocked(job)
-	a.mu.Unlock()
 	if shutdown {
-		go func() {
-			time.Sleep(replShutdownDelay)
-			if err := a.platform.Shutdown(log); err != nil {
-				log("This server could not be shut down: " + err.Error())
-			}
-		}()
+		a.queueShutdownLocked(job)
 	}
+	a.mu.Unlock()
+}
+
+func replShutdownNotice(returning bool) string {
+	next := "Confirm this source is off before starting the destination."
+	if returning {
+		next = "Confirm the replacement is off, then review the final comparison before starting the original."
+	}
+	return "Shutdown requested with a 30-second delay. " + next
+}
+
+// The copy result is durable before the timer starts. A queued shutdown
+// is not proof of isolation. Never transfer the timer to a different job.
+// Caller holds a.mu.
+func (a *replAgent) queueShutdownLocked(job *replJob) {
+	job.shutdownRequested = true
+	id, at := job.spec.ID, job.status.CutoverAt
+	current := func() bool {
+		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at)
+	}
+	time.AfterFunc(a.shutdownDelay, func() {
+		a.mu.Lock()
+		ok := current() && !a.stopping
+		a.mu.Unlock()
+		if !ok {
+			return
+		}
+		if err := a.platform.Shutdown(a.jobLog(job)); err != nil {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if !current() {
+				return
+			}
+			job.shutdownRequested = false
+			job.status.Message = "Shutdown failed after the final copy. Keep the other server offline until you confirm this server is off."
+			a.logLocked(job, "This server could not be shut down: %s", err)
+			if err := a.saveLocked(); err != nil {
+				a.logLocked(job, "Could not save the shutdown failure: %s", err)
+			}
+		}
+	})
 }
 
 // restartInterruptedServices starts the services a cutover stopped when

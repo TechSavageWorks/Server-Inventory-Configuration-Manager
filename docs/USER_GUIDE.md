@@ -909,7 +909,19 @@ While creating a replication job, choose **Cutover settings**. For a saved job, 
 
 **Write runbook** under **Servers and jobs** writes every job with its settings and numbered steps (before cutover, test failover, cutover, verify, roll back or fail back) as HTML with check boxes that remember their ticks, and as a Word document with check boxes.
 
-**Fail back** by installing the agent on the new server and creating a job from it to a receiver on the old machine (or the old host) with **Rescan the receiver** chosen first, so only what changed since the cutover goes back.
+#### Return a Windows system disk to the original server
+
+When a replacement starts accepting writes, switching back to the old disk would leave those changes behind. Keep a separate protected copy, preserve the last shared inventory and record acknowledged writes from a separate client. Only one server may accept writes at a time.
+
+1. In **Replicate servers**, select the cut-over disk job and open **Protect in reverse**. Check the verified recovery point and both machines' identities. Record the takeover. The Windows name and the partition table ID travel with the copy. Check the VM or hardware and its actual boot disk.
+2. Start the isolated original with its failback media. Compare both copies with the shared inventory. Investigate unexpected writes or changes before approving the return. Leave any inherited job that targets the current boot disk paused. If a save reply is missing, use **Find the saved job**.
+3. When the approved return has caught up, drain sessions and stop new writes. Block application traffic independently of both server images. Check the block from a client. A firewall rule on the running server might be absent from the copied system. Keep the management and replication paths available.
+4. Freeze writes in the return workflow and approve the final copy. Confirm the verified result, the replacement's actual shutdown and the final comparison. Start the original once. If the reply is lost, keep clients blocked. Check both machines and reconcile ownership. The application can start before its agent.
+5. Admit only a test client. Verify the endpoint, read the last acknowledgement, then write and read a new value. Keep the fallback until a new forward job to the same destination has passed **Verify copy** and SIMM confirms protection.
+
+See the [guided return checklist](VALIDATION.md#return-to-the-original-server) and [Windows rehearsal](VALIDATION.md#phase-7-full-windows-migration-and-return) before testing. The operator controls network isolation and access.
+
+**Manual failback.** For a separately planned manual return, install the agent on the replacement and create a job to a receiver on the isolated original. Choose **Rescan the receiver** first. Never start a second job to work around an unresolved guided return.
 
 **Rescan the receiver** after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round compares the receiver's disks with the source and sends only what differs.
 

@@ -23,18 +23,46 @@ import (
 
 const rvSkippedAttributes = windows.FILE_ATTRIBUTE_REPARSE_POINT | windows.FILE_ATTRIBUTE_OFFLINE | windows.FILE_ATTRIBUTE_RECALL_ON_OPEN | windows.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
 
+// DiskShadow's EXPOSE can report DRIVE_RAMDISK on Server 2025. Require
+// both the read-only volume flag and the exact local shadow device name.
+func rvShadowCopy(kind, flags uint32, target string) bool {
+	const prefix = `\Device\HarddiskVolumeShadowCopy`
+	if kind != windows.DRIVE_RAMDISK || flags&windows.FILE_READ_ONLY_VOLUME == 0 || !strings.HasPrefix(target, prefix) {
+		return false
+	}
+	id := target[len(prefix):]
+	return id != "" && id[0] != '0' && strings.Trim(id, "0123456789") == ""
+}
+
 func rvSnapshotVolume(path string) error {
 	drive := filepath.VolumeName(path)
 	if !filepath.IsAbs(path) || len(drive) != 2 || len(path) <= 3 || strings.Contains(path[2:], ":") {
 		return errors.New("select a folder inside a local snapshot, not a drive root or network path")
 	}
 	root, err := windows.UTF16PtrFromString(drive + `\`)
-	if err != nil || windows.GetDriveType(root) != windows.DRIVE_FIXED {
-		return errors.New("choose a local fixed drive")
+	if err != nil {
+		return err
+	}
+	kind := windows.GetDriveType(root)
+	if kind != windows.DRIVE_FIXED && kind != windows.DRIVE_RAMDISK {
+		return errors.New("choose a local fixed drive or a read-only Windows shadow copy")
 	}
 	var fs [64]uint16
-	if err = windows.GetVolumeInformation(root, nil, 0, nil, nil, nil, &fs[0], uint32(len(fs))); err != nil || !strings.EqualFold(windows.UTF16ToString(fs[:]), "NTFS") {
+	var flags uint32
+	if err = windows.GetVolumeInformation(root, nil, 0, nil, nil, &flags, &fs[0], uint32(len(fs))); err != nil || !strings.EqualFold(windows.UTF16ToString(fs[:]), "NTFS") {
 		return errors.New("use snapshots of the same NTFS volume for stable file identities")
+	}
+	if kind == windows.DRIVE_RAMDISK {
+		name, err := windows.UTF16PtrFromString(drive)
+		if err != nil {
+			return err
+		}
+		var device [512]uint16
+		// The first NUL-terminated name is the current drive mapping.
+		n, err := windows.QueryDosDevice(name, &device[0], uint32(len(device)))
+		if err != nil || !rvShadowCopy(kind, flags, windows.UTF16ToString(device[:n])) {
+			return errors.New("select a read-only Windows shadow copy, not a RAM drive")
+		}
 	}
 	for p := path; len(p) > 3; p = filepath.Dir(p) {
 		ptr, err := windows.UTF16PtrFromString(p)
