@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -148,10 +149,17 @@ func (m *alManager) StartOAuth(channelID string, sender *alNetSender, open func(
 		}
 		if c.CloudMail {
 			user = "Microsoft 365"
+			if c.Auth == alAuthMicrosoft && c.Tenant == "consumers" {
+				user = "Outlook.com"
+			}
 			if c.Auth == alAuthGoogle {
 				user, err = alGoogleAddress(xctx, sender.HTTP, token.Access)
 				if err != nil {
 					finish("failed", err.Error())
+					return
+				}
+				if c.User != "" && !strings.EqualFold(c.User, user) {
+					finish("failed", "Google signed in a different mailbox. Choose the sender you entered or change the sender address.")
 					return
 				}
 			}
