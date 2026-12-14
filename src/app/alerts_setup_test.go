@@ -1,8 +1,13 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAlertSetupIsolatesTheTestRecipient(t *testing.T) {
@@ -128,5 +133,63 @@ func TestAlertSetupSeparatesWorkAndPersonalMailboxes(t *testing.T) {
 	in.Channels[0].User = "other@example.com"
 	if save().Has["refreshToken"] {
 		t.Fatal("a different mailbox inherited a sign-in")
+	}
+}
+
+func TestAlertSetupGoogleChecksTheSelectedMailbox(t *testing.T) {
+	oldID, oldKey := alGoogleID, alGoogleDesktopKey
+	defer func() { alGoogleID, alGoogleDesktopKey = oldID, oldKey }()
+	alGoogleID, alGoogleDesktopKey = "desktop.apps.googleusercontent.com", "example"
+	for _, address := range []string{"another@example.com", "Sender@example.com"} {
+		t.Run(address, func(t *testing.T) {
+			m, _ := alTestManager(t, &alFakeSender{})
+			ch := alChannel{ID: "google", Kind: alKindSMTP, Name: "Mail", CloudMail: true, Auth: alAuthGoogle,
+				User: "sender@example.com", To: []string{"test@example.com"}}
+			if err := m.Save(alSettingsInput{Channels: []alChannelInput{{alChannel: ch}}}); err != nil {
+				t.Fatal(err)
+			}
+			s := newAlNetSender("PC")
+			s.HTTP = &http.Client{Transport: alCloudTransport(func(r *http.Request) (*http.Response, error) {
+				var body string
+				switch r.URL.Host {
+				case "oauth2.googleapis.com":
+					body = `{"access_token":"example","refresh_token":"sample","expires_in":3600}`
+				case "openidconnect.googleapis.com":
+					body = fmt.Sprintf(`{"email":%q,"email_verified":true}`, address)
+				default:
+					return nil, fmt.Errorf("unexpected provider request to %s", r.URL.Host)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			st, err := m.StartOAuth(ch.ID, s, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.CancelOAuth()
+			u, err := url.Parse(st.URL)
+			if err != nil || u.Query().Get("login_hint") != ch.User {
+				t.Fatal("missing sender hint")
+			}
+			redirect := u.Query().Get("redirect_uri")
+			if !strings.HasPrefix(redirect, "http://127.0.0.1:") {
+				t.Fatal("expected loopback redirect")
+			}
+			res, err := http.Get(redirect + "?code=sample&state=" + url.QueryEscape(u.Query().Get("state")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			for end := time.Now().Add(5 * time.Second); m.OAuthStatus().State == "waiting" && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
+			status, saved := m.OAuthStatus(), m.View().Settings.Channels[0]
+			if strings.EqualFold(ch.User, address) {
+				if status.State != "done" || !saved.Has["refreshToken"] || saved.OAuthUser != address {
+					t.Fatal("expected the selected mailbox to be connected")
+				}
+			} else if status.State != "failed" || !strings.Contains(status.Message, "different mailbox") || saved.Has["refreshToken"] || saved.OAuthUser != "" {
+				t.Fatal("expected a different mailbox to be rejected before saving")
+			}
+		})
 	}
 }

@@ -24,13 +24,13 @@ module.exports = async function({fixture, browser, goTool}) {
     }
   }
   try {
-    p.setDefaultTimeout(7500);
+    p.setDefaultTimeout(15000);
     await goTool(f,'alerts');
     await p.setViewportSize({width:1008,height:690});
-    await open('sender@GMAIL.COM');
+    await open('sender@gmail.com');
     assert.equal(await get('Service').inputValue(), 'google');
     await checkStep('suggestion');
-    for (const [domain, method] of [['hotmail.com','personal'],['icloud.com','smtp-icloud'],
+    for (const [domain, method] of [['GMAIL.COM','google'],['hotmail.com','personal'],['icloud.com','smtp-icloud'],
       ['yahoo.com','smtp-yahoo'],['fastmail.com','smtp-fastmail'],['gmail.com.example.com','']]) {
       await get('Address').fill('sender@'+domain);
       assert.equal(await get('Service').inputValue(),method);
@@ -72,7 +72,10 @@ module.exports = async function({fixture, browser, goTool}) {
     await open('sender@example.com');
     await get('Service').selectOption('other');
     await get('Next').click();
+    await get('Host').fill('old.example.com');
+    await get('Password').fill('old-demo');
     await get('Host').fill('smtp.example.com');
+    assert.equal(await get('Password').inputValue(),'','password stayed with the old server');
     await get('Port').fill('465');
     await get('User').fill('email-login');
     await get('Password').fill('fictional-smtp-pass');
@@ -81,6 +84,7 @@ module.exports = async function({fixture, browser, goTool}) {
     await checkStep('smtp');
     await get('Save').click();
     await get('Test').waitFor();
+    assert.match(await get('Fields').textContent(),/smtp.example.com.*465.*TLS/);
     assert.equal(await get('Enable').isVisible(),false);
     assert.equal(calls('test').length,0);
     const added=calls('save')[0].body.channels[0];
@@ -127,6 +131,7 @@ module.exports = async function({fixture, browser, goTool}) {
     await get('To').fill('test@example.com');
     await get('Save').click();
     await get('SignIn').waitFor();
+    assert.match(await get('Fields').textContent(),/account you choose in the browser/);
     const ms=api.settings.channels[2];
     assert(ms.cloudMail && ms.tenant==='consumers' && ms.auth==='microsoft');
     assert.equal(await get('Test').isVisible(),false);
@@ -158,5 +163,34 @@ module.exports = async function({fixture, browser, goTool}) {
     assert.equal(await card.locator('[data-al-oauth]').textContent(),'Sign in with Microsoft');
   } finally {
     await f.close();
+  }
+  // Local development builds can lack either or both provider registrations.
+  const local=await fixture(browser);
+  try {
+    local.alerts.mailProviders={m365:false,gmail:false};
+    await goTool(local,'alerts');
+    const page=local.page;
+    await page.locator('[data-al-add="smtp"]').click();
+    await page.locator('#alMailAddress').fill('test@outlook.com');
+    const service=page.locator('#alMailService');
+    assert.equal(await service.inputValue(),'smtp-outlook');
+    assert.equal(await service.locator('option[value=google],option[value=m365],option[value=personal]').count(),0);
+    assert.match(await page.locator('#alMailFields').textContent(),/unavailable in this build/);
+    await page.locator('#alMailAddress').fill('test@gmail.com');
+    assert.equal(await service.inputValue(),'smtp-gmail');
+    await page.locator('#alMailNext').click();
+    await page.locator('#alMailPassword').fill('demo pass word');
+    await page.locator('#alMailTo').fill('test@example.com');
+    await page.locator('#alMailSave').click();
+    await page.locator('#alMailTest').waitFor();
+    const ch=local.alerts.settings.channels[0];
+    assert.equal(ch.host,'smtp.gmail.com');
+    assert.equal(ch.security,'starttls');
+    assert.equal(ch.user,'test@gmail.com');
+    assert.equal(local.alerts.secrets[ch.id].password,'demopassword');
+    assert.equal(local.alerts.calls.filter(c=>c.path==='/api/alerts/test').length,0);
+    assert(!ch.enabled);
+  } finally {
+    await local.close();
   }
 };

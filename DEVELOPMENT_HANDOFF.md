@@ -1,8 +1,10 @@
-## Alert email setup · development
+## Guided alert email setup · development · [#998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998)
 
-Build guided sender setup under Alerts. Suggest a service from the sender address, keep a manual choice for custom domains and customer relays, and offer the provider's supported sign-in or encrypted SMTP settings. Show recipients and the selected sender before a test. Keep existing channels, rules, branding and saved sign-ins intact when unrelated settings change. A change of account or destination must never carry the previous connection's credentials to the new one.
+In **Alerts → Add e-mail**, enter the sender and choose a service. A local match suggests common providers. Company domains can select Microsoft 365, Google Workspace, authenticated SMTP, a client relay or an existing Microsoft 365 connector. The wizard saves the channel off. Send one test to a chosen saved recipient, check the inbox and sender, then turn on the channel for the chosen rules. Without any rules, activation creates the initial default rule. **Full settings** still opens the original editor. Its test still reaches the full saved list.
 
-Verify with fictional accounts, the local SMTP and OAuth test servers, and the actual application page with simulated responses. No live mail, tenant changes, provider registration changes or publication are part of this development checkpoint.
+The mail changes in [2e9572f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e9572f39fe6e119391d8114482d010350a225a0) and the page in [8c55d50](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8c55d503bb3168456f28a6d48b510edd2324da67) include tests for one-recipient sends, credential isolation, service selection, failure and retry, and rule selection. Follow-up coverage exercises builds without direct sign-in and a different Google mailbox. Windows Go alert tests, Go vet, all four Alerts page checks in Edge with a simulated API, repository layout and the pinned baseline passed locally. The PR records current build and CI results.
+
+Provider registrations and policies still govern access. Microsoft sends from the account selected in the browser. Personal Microsoft sign-in requires a registration that supports it. Google verifies the selected address. Current tests use local SMTP, loopback sign-in and simulated provider responses. Live approval, inbox delivery and publication remain outside this development check. No version bump.
 
 ## Windows migration and native replication · 3.5.97 published · [#995](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/995)
 

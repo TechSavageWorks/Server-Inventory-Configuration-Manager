@@ -15040,7 +15040,19 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   var alDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   var alDefaultEvents=['jobfailed','rpo','cutoverdone','cutoverfailed','testready','verifyfailed','agentoffline'];
   function alOpen(){alLoad();if(!al.timer){al.timer=setInterval(function(){var p=byId('tabAlerts');if(p&&p.classList.contains('active')){alLoad();}},5000);}}
-  function alLoad(){request('GET','/api/alerts',null,function(err,data){if(err){alShowError(err);return;}alShowError('');al.state=data;if(!al.draft||(!al.dirty&&JSON.stringify(data.alerts.settings||null)!==al.taken)){alTakeDraft(data.alerts.settings);alRender();}alRenderLive();});}
+  function alLoad(){
+    var generation=al.gen;
+    request('GET','/api/alerts',null,function(err,data){
+      // A poll that started before a save must not replace its result.
+      if(al.busy||generation!==al.gen){return;}
+      if(err){alShowError(err);return;}
+      alShowError('');al.state=data;
+      if(!al.draft||(!al.dirty&&JSON.stringify(data.alerts.settings||null)!==al.taken)){
+        alTakeDraft(data.alerts.settings);alRender();
+      }
+      alRenderLive();
+    });
+  }
   function alShowError(t){var e=byId('alError');e.textContent=t||'';e.classList.toggle('hidden',!t);}
   function alTakeDraft(s){al.taken=JSON.stringify(s||null);al.gen=(al.gen||0)+1;al.draft=JSON.parse(JSON.stringify(s||{channels:[],rules:[]}));al.draft.channels=vmArr(al.draft.channels);al.draft.rules=vmArr(al.draft.rules);for(var i=0;i<al.draft.channels.length;i++){var c=al.draft.channels[i];c.secrets={};c.clear=[];c.to=vmArr(c.to);c.quiet=c.quiet||{enabled:false,start:'22:00',end:'07:00',urgent:true};c.quiet.days=vmArr(c.quiet.days);}for(var j=0;j<al.draft.rules.length;j++){var r=al.draft.rules[j];r.events=vmArr(r.events);r.channels=vmArr(r.channels);r.plans=vmArr(r.plans);}al.dirty=false;}
   function alSetDirty(){al.dirty=true;alRenderLive();}
@@ -15374,7 +15386,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         var hint=automatic&&select.value?'Suggested from the address. You can choose another service.':
           'For a company address, choose the service that sends its mail or the client’s approved relay.';
         if(!available.m365||!available.gmail){
-          hint+=' This build lacks '+(!available.m365&&!available.gmail?'Microsoft and Google':(!available.m365?'Microsoft':'Google'))+' direct sign-in.';
+          hint+=' Direct sign-in with '+(!available.m365&&!available.gmail?'Microsoft and Google':(!available.m365?'Microsoft':'Google'))+' is unavailable in this build. You can still use SMTP or an approved relay.';
         }
         help.textContent=hint;
       }
@@ -15430,6 +15442,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(channel.auth==='password'){
         login=field('User',service==='smtp-brevo'?'SMTP login':'Account',channel.user,{half:true,placeholder:'SMTP username'});
         password=field('Password',service==='smtp-brevo'?'SMTP key':(service==='smtp-smtp2go'?'SMTP user password':(p?'App password':'Password or app password')),'',{type:'password',half:true,max:4096});
+        [host,port,security,login].forEach(function(input){
+          if(!input){return;}
+          input.addEventListener('input',function(){
+            if(!password.value){return;}
+            password.value='';channel.secrets={};
+            message('The connection changed. Enter the password or key for this account again.');
+          });
+        });
         note('Saved credentials are protected for this Windows user on this computer.');
       }else if(!cloud&&channel.auth==='microsoft'){
         client=field('Client','Application (client) ID','',{max:200});
@@ -15476,7 +15496,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       lock(true);al.busy=true;message('Saving…');
       request('POST','/api/alerts/save',next,function(err,data){
         al.busy=false;lock(false);
-        if(err){message(err,true);return;}
+        if(err){if(al.setupRefresh){al.setupRefresh(al.state.alerts);}message(err,true);return;}
         al.state.alerts=data.alerts;al.pick='ch:'+id;
         alTakeDraft(data.alerts.settings);alRender();done();
       });
@@ -15485,11 +15505,16 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       begin(3);
       var c=alSaved(id),needsAuth=c.auth==='microsoft'||c.auth==='google';
       var prefix=needsAuth?(c.auth==='google'?'Google':'Microsoft'):'';
-      summary(c.name,label+' · '+(c.cloudMail?'Sign-in address: ':'From: ')+sender);
+      var route=label;
+      if(!c.cloudMail){route+=' · '+c.host+' · '+c.port+' · '+(c.security==='none'?'No encryption':c.security.toUpperCase());}
+      summary(c.name===sender?sender:c.name+' · '+sender,route);
+      if(c.cloudMail&&c.auth==='microsoft'){
+        note('Microsoft sends from the account you choose in the browser. Check the sender on the test email before turning on alerts.');
+      }
       var authLine=needsAuth?note(''):null;
       var recipient=field('TestTo','Send one test to',c.to[0],{choices:c.to.map(function(a){return [a,a];})});
       recipient.addEventListener('change',function(){tested=false;message('');refresh(al.state.alerts);});
-      note('When on, this channel sends a separate email to each recipient: '+c.to.join(', ')+'.');
+      note('When on, this channel sends separate emails to '+c.to.join(', ')+'.');
       var rules=al.draft.rules,selectors=[];
       if(rules.length){
         var ruleBox=el('div','al-wide');
@@ -15501,6 +15526,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
           ruleBox.appendChild(tick);selectors.push(box);
         });
         fields.appendChild(ruleBox);
+        if(!rules.some(function(r){return r.enabled;})){note('All rules are off. Keep this channel off and set up a rule in Alerts.');}
         if(!al.draft.enabled){note('Send alerts is off. Enable it in Alerts when the other channels are ready too.');}
       }else{
         note('Turning on creates the Failures, cutovers and tests rule for this channel and enables alerts.');
@@ -15558,7 +15584,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
             (o&&o.state==='failed'?o.message:'Sign in with the account that should send notifications.'));
         }
         send.hidden=!ready;send.className=tested?'secondary-button':'primary-button';
-        activate.hidden=!tested||!ready;
+        activate.hidden=!tested||!ready||(rules.length>0&&!rules.some(function(r){return r.enabled;}));
         selectors.forEach(function(box,i){box.disabled=!rules[i].enabled;});
       }
       al.setupRefresh=refresh;refresh(al.state.alerts);
