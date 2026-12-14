@@ -1,3 +1,16 @@
+## Phase 7 full Windows migration and return
+
+This rehearsal follows the [guided return procedure](#return-to-the-original-server) for [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847). Use a disposable original (A), a separate destination (B) and an independent client. Keep the client ledger and fallback outside both system disks. Keep the network private. Record the VM IDs, boot disk identities, exact builds and UTC times privately. A cloned computer name or a missed health check cannot establish which machine is serving.
+
+| Stage | Evidence required to advance |
+| --- | --- |
+| Copy A to B | From the client, write and read a unique order on A. Keep a baseline inventory and a protected restore point. Verify the final whole-disk copy, then observe A shut down. |
+| Run on B | Start B from the copied system disk. Confirm its VM ID, Windows identity, service and client endpoint. Read the previous order and commit another. Create, edit, rename and delete test files. Check access and preserve the independent receipts. |
+| Return to A | Confirm A is isolated and compare it with the shared inventory and B. Stop on unexplained divergence. Seed the approved return, commit another order on B, freeze writes and verify the final copy. Confirm B is off before starting A. |
+| Check A and protect again | Confirm A booted its own updated disk. Reconnect from the client. Compare all receipts in order and the final files, permissions and share settings. Write and read a new order. Require a fresh verified forward point from A before closing. |
+
+Repeat with an interrupted copy and a lost acknowledgement. Retain the failed attempts. Check that a retry neither starts a second copy nor repeats an uncertain restart. Stop with clients blocked if ownership cannot be established. Keep the driver experiment, automatic failover, production services and comparative product trials separate.
+
 ## Guided returns and matched recovery trials
 
 [PR #1025](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1025) implements the first Windows disk route and an independent comparison record. These checks belong in an isolated lab. The application does not establish licensing, guarantee physical isolation or run the other product.
