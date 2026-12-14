@@ -8,12 +8,30 @@ These results cover two isolated 224 MiB partitions on a disposable x64 Server C
 
 | Source build | KMDF | RAW and control passes | Paired RAW captures | NTFS cases | SQLite pairs including writer exits | Change records | Paired deliveries to 2025 |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| 2025 26100.32230 | 1.35 | 96 | 3 | 9 | 3 including 0 exits | 1,954 | Pending |
+| 2025 26100.32230 | 1.35 | 96 | 3 | 9 | 3 including 0 exits | 1,954 | 3 of 3 |
 | 2022 20348.587 | 1.33 | 96 | 3 | 9 | 4 including 2 exits | 2,700 | 4 of 4 |
 | 2019 17763.3650 | 1.27 | 96 | 3 | 9 | 4 including 2 exits | 2,510 | 4 of 4 |
 | 2016 14393.693 | 1.19 | 96 | 3 | 9 | 4 including 2 exits | 2,577 | 4 of 4 |
 
 The prototype targets [KMDF 1.19](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/kmdf-version-history), and [PowerShell Direct](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/manage/manage-windows-virtual-machines-with-powershell-direct) manages the isolated lab. The oldest Windows Server version for that combination is 2016. This driver has no qualification on Server 2012 or 2012 R2. SIMM's existing replication methods and Pause behavior keep their current requirements. Do not offer this path on an unqualified system.
+
+### Cold recovery results for the first series
+
+One untagged Windows x64 engine test executable passed all 107 tests and 357 subtests on each clean source with Secure Boot enabled and its peer off. A separate application test executable passed 14 Pause or rollback cases and eight paired-channel cases on each build. Both suite durations include PowerShell Direct overhead. Server 2016 used the [verified SQLite fixture](#server-2016-fixture). The other three sources used the system runtime. The separate receiver used Server 2025 with SQLite 3.51.1.
+
+| Source | SQLite | Engine (s) | App (s) | Histories | Five sessions (s) | Longest interval (s) | Files returned |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2025 | 3.51.1 | 69.072 | 7.843 | 3 | 522.625 | 130.769 | 48 |
+| 2022 | 3.29.0 | 65.218 | 8.044 | 4 | 541.508 | 149.284 | 64 |
+| 2019 | 3.23.2 | 66.664 | 7.388 | 4 | 543.943 | 149.627 | 64 |
+| 2016 | 3.55.0 | 58.867 | 6.535 | 4 | 533.770 | 150.552 | 64 |
+
+The [offline trial](#offline-continuation-of-a-paired-transaction-history) used five boot sessions per source build. Each session handled its entire batch of histories. The longest interval runs from the last verification in one session to the last verification in the next. Both offline measurements include guest shutdown, startup, staging and checks. They exclude the [separate archive transfer](#return-of-the-archived-database-files). Each archived file counts once, even though both roles reopened their journals. These timings apply to a supervised trial on one host and cannot establish a recovery objective.
+
+For the ordinary regression check, compile without either lab tag. Use a new temporary directory and a fresh process for each suite on the isolated guest after driver removal. Compare every top-level test name with the selected branch tests. Reject skips, failures and leftover child processes. These cases use synthetic jobs, temporary files and loopback channels.
+
+- Engine checks cover seven [volume group cases](../internal/continuousrepl/frozen_group_test.go), four [pair cases](../internal/continuousrepl/frozen_pair_test.go) and the other 96 ordinary replication cases.
+- Application checks cover all five [volume sync Pause cases](../src/app/volsync_pause_windows_test.go), two [file replication race tests](../src/app/repl_job_test.go), two [per-VM cases](../src/app/movebatch_pause_test.go), [plan Pause](../src/app/movebatch_test.go), migration history, rollback, test failover and the whole recovery point boundary. Eight [paired-channel cases](../src/app/continuousrepl_test.go) include the four [epoch switch and restart combinations](../src/app/continuousrepl_switch_test.go) as subtests. The shipping app excludes the engine.
 
 ### Server 2016 fixture
 
