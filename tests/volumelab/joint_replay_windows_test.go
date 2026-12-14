@@ -228,6 +228,11 @@ func TestVolumePairLedgerSent(t *testing.T) {
 
 func reconstructJoint(t *testing.T, epoch string) jointOutput {
 	t.Helper()
+	return reconstructJointImages(t, epoch, nil)
+}
+
+func reconstructJointImages(t *testing.T, epoch string, image func(int, PointSeal, []byte)) jointOutput {
+	t.Helper()
 	assertGuest(t, "SIMM909-DST")
 	root := transferRoot(epoch, "target")
 	staged := inputFiles(t, transferRoot(epoch, "joint-seed"))
@@ -247,6 +252,9 @@ func reconstructJoint(t *testing.T, epoch string) jointOutput {
 			t.Fatal("receiver image or transaction mismatch")
 		}
 		files[i] = [2][]byte{before, after}
+		if image != nil {
+			image(i, s, volume[:scratchBytes])
+		}
 	}
 	fail(t, proof.CheckReceipts(root))
 	if !bytes.Equal(raw, staged("joint.proof", JointProofLimit)) {

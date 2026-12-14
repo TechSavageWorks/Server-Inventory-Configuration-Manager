@@ -31,53 +31,9 @@ func TestVolumePairSeedFiles(t *testing.T) {
 	transportID := sha256.Sum256(append([]byte("independent file check"), id...))
 	tx := hex.EncodeToString(transportID[:16])
 	src := role == "SIMM909-SRC"
-	dir := transferRoot(epoch, "joint")
-	if !src {
-		dir += "-seed"
-	}
-	var parts [len(initialFiles)][]byte
-	parts[0] = inputFiles(t, dir)(initialFiles[0], JointProofLimit)
-	proof, err := DecodeJointProof(epoch, parts[0])
-	fail(t, err)
-	if src {
-		// Join only the fixed-size hashes. Do not send database bytes or
-		// rollback journals from outside the two change streams.
-		fail(t, proof.CheckInputs(dir, 0))
-		var log []byte
-		for n := 1; n <= JointFinal; n++ {
-			log = append(log, jointCommit(t, dir, n)...)
-		}
-		fail(t, proof.CheckHistory(log))
-		path := filepath.Join(dir, initialFiles[3])
-		if _, err = os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			saveNew(t, path, log)
-		} else {
-			fail(t, err)
-		}
-	}
-	parts[3] = inputFiles(t, dir)(initialFiles[3], JointHistorySize)
-	fail(t, proof.CheckHistory(parts[3]))
-	for i, name := range []string{"debit", "credit"} {
-		if src {
-			parts[i+1] = inputFiles(t, filepath.Join(dir, name))("frozen.gz", rebuildLimit)
-		} else {
-			parts[i+1] = inputFiles(t, dir)(initialFiles[i+1], rebuildLimit)
-		}
-	}
+	dir, proof, parts := jointSeedInputs(t, role, epoch, true)
 	prepare := func(b [len(initialFiles)][]byte) (*JointTransfer, []byte) {
-		t.Helper()
-		image := bytes.Clone(id)
-		for _, data := range b {
-			hash := sha256.Sum256(data)
-			image = binary.BigEndian.AppendUint32(image, uint32(len(data)))
-			image = append(image, hash[:]...)
-		}
-		p, err := PlanJointTransfer(tx, hex.EncodeToString(image))
-		fail(t, err)
-		for _, data := range b {
-			image = append(image, data...)
-		}
-		return p, image
+		return prepareJointFiles(t, tx, id, b)
 	}
 	plan, image := prepare(parts)
 	if plan.source() != transferRoot(epoch, "joint") || plan.destination() != transferRoot(epoch, "joint-seed") {
@@ -148,4 +104,120 @@ func TestVolumePairSeedFiles(t *testing.T) {
 		t.Fatal("inputs changed during inspection")
 	}
 	t.Logf("four files, %d bytes, %d canonical patches, ten damaged or inconsistent envelopes refused", len(image), tip.Cursor)
+}
+
+func jointSeedInputs(t *testing.T, role, epoch string, prepareHistory bool) (string, JointProof, [len(initialFiles)][]byte) {
+	t.Helper()
+	src := role == "SIMM909-SRC"
+	dir := transferRoot(epoch, "joint")
+	if !src {
+		dir += "-seed"
+	}
+	var parts [len(initialFiles)][]byte
+	parts[0] = inputFiles(t, dir)(initialFiles[0], JointProofLimit)
+	proof, err := DecodeJointProof(epoch, parts[0])
+	fail(t, err)
+	if src && prepareHistory {
+		// Join only the fixed-size hashes. Do not send database bytes or
+		// rollback journals from outside the two change streams.
+		fail(t, proof.CheckInputs(dir, 0))
+		var log []byte
+		for n := 1; n <= JointFinal; n++ {
+			log = append(log, jointCommit(t, dir, n)...)
+		}
+		fail(t, proof.CheckHistory(log))
+		path := filepath.Join(dir, initialFiles[3])
+		if _, err = os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			saveNew(t, path, log)
+		} else {
+			fail(t, err)
+		}
+	}
+	parts[3] = inputFiles(t, dir)(initialFiles[3], JointHistorySize)
+	fail(t, proof.CheckHistory(parts[3]))
+	for i, name := range []string{"debit", "credit"} {
+		if src {
+			parts[i+1] = inputFiles(t, filepath.Join(dir, name))("frozen.gz", rebuildLimit)
+		} else {
+			parts[i+1] = inputFiles(t, dir)(initialFiles[i+1], rebuildLimit)
+		}
+	}
+	return dir, proof, parts
+}
+
+func prepareJointFiles(t *testing.T, tx string, id []byte, b [len(initialFiles)][]byte) (*JointTransfer, []byte) {
+	t.Helper()
+	image := bytes.Clone(id)
+	for _, data := range b {
+		hash := sha256.Sum256(data)
+		image = binary.BigEndian.AppendUint32(image, uint32(len(data)))
+		image = append(image, hash[:]...)
+	}
+	p, err := PlanJointTransfer(tx, hex.EncodeToString(image))
+	fail(t, err)
+	for _, data := range b {
+		image = append(image, data...)
+	}
+	return p, image
+}
+
+// Recompute the header from local artifacts. Open the original transport
+// journals by the separate epoch supplied by the supervisor. The files
+// must agree with an already closed stream, even across a guest restart.
+func checkJointSeedReceipt(t *testing.T, role, epoch string, stage int) JointProof {
+	t.Helper()
+	tx := os.Getenv("SIMM_JOINT_TRANSFER")
+	if stage != 1 && stage != 2 || os.Getenv("SIMM_JOINT_INPUTS") != "" ||
+		os.Getenv("SIMM_JOINT_REFERENCE") != "" || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
+		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" {
+		t.Fatal("unexpected baseline readback scope")
+	}
+	id, err := hex.DecodeString(epoch)
+	fail(t, err)
+	src := role == "SIMM909-SRC"
+	dir, proof, parts := jointSeedInputs(t, role, epoch, false)
+	plan, data := prepareJointFiles(t, tx, id, parts)
+	_, err = plan.validate(data)
+	fail(t, err)
+	tip, err := traceTransfer(plan.Stream(), initialHeader, data, plan.Count(), nil)
+	fail(t, err)
+	if src {
+		fail(t, proof.CheckInputs(dir, stage))
+		q, err := cr.OpenBufferedSource(transferRoot(tx, "source"), plan.Stream())
+		fail(t, err)
+		defer q.Close()
+		fail(t, q.CheckFrozenSource(tip, 3))
+		if q.CheckFrozenSource(tip, 1) == nil {
+			t.Fatal("accepted the early baseline receipt")
+		}
+		fail(t, proof.CheckInputs(dir, stage))
+	} else {
+		fail(t, proof.CheckStage(dir))
+		d, err := cr.OpenTarget(transferRoot(tx, "target"), plan.Stream())
+		fail(t, err)
+		defer d.Close()
+		fail(t, d.CheckFrozenTarget(tip, 3))
+		if d.CheckFrozenTarget(tip, 1) == nil {
+			t.Fatal("accepted the early receiver pause")
+		}
+		fail(t, plan.ConfirmDestination(d))
+		if stage == 2 {
+			fail(t, proof.CheckReceipts(transferRoot(epoch, "target")))
+		}
+	}
+	got, err := plan.read(dir, src)
+	fail(t, err)
+	if !bytes.Equal(data, got) {
+		t.Fatal("baseline changed during readback")
+	}
+	t.Logf("exact baseline receipt at %d, confirmed change streams=%d, seed chain %x", tip.Cursor, stage, tip.Digest)
+	return proof
+}
+
+func TestVolumePairSeedReceipt(t *testing.T) {
+	role := os.Getenv("SIMM_VOLUME_LAB")
+	if role != "SIMM909-SRC" && role != "SIMM909-DST" {
+		t.Skip("requires both paused change streams")
+	}
+	checkJointSeedReceipt(t, role, trial(t, role), 2)
 }

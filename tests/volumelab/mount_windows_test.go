@@ -139,8 +139,11 @@ func fixedDiskFile(t *testing.T, image []byte, want [32]byte) string {
 
 // The only attachment is read-only, without a drive letter and without
 // permanent lifetime. Also close the owning handle if any check fails.
-func inspectDisk(t *testing.T, path string, inspect func(string)) {
+func inspectDisk(t *testing.T, path string, member int, inspect func(string)) {
 	t.Helper()
+	if member < -1 || member > 1 {
+		t.Fatal("unexpected read-only inspection role")
+	}
 	name, err := windows.UTF16PtrFromString(path)
 	fail(t, err)
 	var h windows.Handle
@@ -171,17 +174,33 @@ func inspectDisk(t *testing.T, path string, inspect func(string)) {
 	if err != nil || number < 2 || disk != fmt.Sprintf("\\\\.\\PhysicalDrive%d", number) {
 		t.Fatal("unexpected attached image identity")
 	}
-	inspect(mountedRoot(t, path, number))
+	inspect(mountedRoot(t, path, number, member))
 }
 
 // The number comes from the owned VHD handle. Require Windows to map
 // the same file and number to exactly the intended read-only partition.
-func mountedRoot(t *testing.T, path string, number int) string {
+func mountedRoot(t *testing.T, path string, number, member int) string {
 	t.Helper()
 	const inspect = `$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $number=[int]$env:SIMM_INSPECT_NUMBER
-if ($env:COMPUTERNAME -ne 'SIMM909-DST' -or $number -lt 2 -or (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\SimmVolLab') -or (Get-Disk -Number 1).PartitionStyle -ne 'RAW') {throw 'wrong guest for inspection'}
+if ($env:COMPUTERNAME -ne 'SIMM909-DST' -or $number -lt 2 -or (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\SimmVolLab')) {throw 'wrong guest for inspection'}
+$label='SIMM909DRV'
+if ($env:SIMM_INSPECT_MEMBER -ceq '-1') {
+ if ((Get-Disk -Number 1).PartitionStyle -ne 'RAW') {throw 'unexpected scratch disk'}
+} else {
+ if ($env:SIMM_INSPECT_MEMBER -cnotin '0','1' -or $number -lt 3 -or !(Confirm-SecureBootUEFI) -or
+     (Test-Path "$env:SystemRoot\System32\drivers\SimmVolLab.sys") -or $env:SIMM_SCRATCH_GUID -eq $env:SIMM_SECOND_GUID) {throw 'wrong paired guest'}
+ if ($env:SIMM_INSPECT_MEMBER -ceq '1') {$label='SIMM909PAIR'}
+ foreach ($i in 0,1) {
+  $id=@($env:SIMM_SCRATCH_GUID,$env:SIMM_SECOND_GUID)[$i]
+  $part=Get-Partition -DriveLetter (@('X','Y')[$i])
+  $disk=Get-Disk -Number $part.DiskNumber
+  if (!$id -or $part.Guid -ne $id -or $part.IsBoot -or $part.IsSystem -or $part.Size -ne 224MB -or $part.Offset -ne 24MB -or
+      $disk.Number -ne ($i+1) -or $disk.IsSystem -or $disk.IsBoot -or $disk.Size -ne 256MB -or $disk.PartitionStyle -ne 'GPT' -or
+      (Get-Volume -Partition $part).FileSystem) {throw 'wrong paired scratch layout'}
+ }
+}
 $img=Get-DiskImage -ImagePath $env:SIMM_INSPECT_FILE
 if (!$img.Attached -or $img.ImagePath -ne $env:SIMM_INSPECT_FILE -or $img.Number -ne $number) {throw 'wrong VHD attachment'}
 $d=Get-Disk -Number $number
@@ -189,7 +208,7 @@ if ($d.IsBoot -or $d.IsSystem -or !$d.IsReadOnly -or $d.IsOffline -or $d.Partiti
 $p=@(Get-Partition -DiskNumber $number)
 if ($p.Count -ne 1 -or $p[0].Offset -ne 24MB -or $p[0].Size -ne 224MB -or $p[0].IsSystem -or $p[0].IsBoot -or $p[0].DriveLetter -match '[A-Za-z]') {throw 'unexpected recovered partition'}
 $v=Get-Volume -Partition $p[0]
-if ($v.FileSystem -ne 'NTFS' -or $v.FileSystemLabel -ne 'SIMM909DRV' -or !$v.Path -or $v.DriveLetter -match '[A-Za-z]') {throw 'expected named NTFS volume without a letter'}
+if ($v.FileSystem -ne 'NTFS' -or $v.FileSystemLabel -cne $label -or !$v.Path -or $v.DriveLetter -match '[A-Za-z]') {throw 'expected named NTFS volume without a letter'}
 [Console]::Write($v.Path)`
 	sys, err := windows.GetSystemDirectory()
 	fail(t, err)
@@ -197,7 +216,7 @@ if ($v.FileSystem -ne 'NTFS' -or $v.FileSystemLabel -ne 'SIMM909DRV' -or !$v.Pat
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", inspect)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "SIMM_INSPECT_FILE="+path, "SIMM_INSPECT_NUMBER="+strconv.Itoa(number))
+	cmd.Env = append(os.Environ(), "SIMM_INSPECT_FILE="+path, "SIMM_INSPECT_NUMBER="+strconv.Itoa(number), "SIMM_INSPECT_MEMBER="+strconv.Itoa(member))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("inspect new VHD: %v: %.500s", err, out)
@@ -242,7 +261,7 @@ func verifyMountedLedger(t *testing.T, s PointSeal, image []byte) {
 	exe := verifiedLedgerTool(t, os.Getenv("SIMM_LEDGER_INSPECTOR"), os.Getenv("SIMM_LEDGER_HASH"))
 	path := fixedDiskFile(t, image, s.After)
 	before := diskFileHash(t, path, s.After)
-	inspectDisk(t, path, func(root string) {
+	inspectDisk(t, path, -1, func(root string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=40s", "-test.run=^TestVolumeLedgerReceipt$")
