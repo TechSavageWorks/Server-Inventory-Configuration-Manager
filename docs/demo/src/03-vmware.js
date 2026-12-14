@@ -382,7 +382,41 @@ on('/api/vmware/guest-auto/offline',function(q){var f=V.fixups.filter(function(x
 
 /* ---------- compare before and after ---------- */
 on('/api/vmware/compare/browse',function(q){return ok({selected:true,path:'D:\\Reports\\APP01_'+(q.data.side==='before'?'2026-11-19_2200':'2026-11-21_0730'),computer:'APP01',collectedAt:q.data.side==='before'?'2026-11-19 22:00':'2026-11-21 07:30'});});
+// Only model the two fictional exports. An unknown path has no evidence.
+function compareFolders(paths){
+ var r=VM.compare.result;
+ paths.forEach(function(scope,i){
+  var key='subfolder'+(i+1),label='NTFS · '+scope,folder=scope.toLowerCase();
+  var available=folder==='finance\\invoices'||folder==='finance\\invoices\\pending';
+  var changes=[];
+  function add(item,kind,details){
+   changes.push(Object.assign({dataset:key,label:label,important:true,kind:kind,item:item,fields:[]},details));
+  }
+  if(available){
+   if(folder==='finance\\invoices'){
+    add(scope,'changed',{fields:[{name:'Inheritance',before:'Enabled',after:'Disabled'},
+     {name:'Allow · EXAMPLE\\Billing',before:'Modify',after:'Read'}]});
+    add(scope+'\\Archive','unverified',{unverified:'The saved permission entry is unreadable after the move. Check the export before comparing its contents.'});
+   }
+   add(folder.endsWith('pending')?scope:scope+'\\Pending','incompatible',
+    {incompatible:'The original local group APP01\\Processors is missing from the destination inventory.'});
+  }else{
+   add(scope,'unverified',{unverified:folder.startsWith('archive\\')?'The Archive share has no export after the move.':
+    'The example inventories do not cover this folder. Try Finance\\Invoices.'});
+  }
+  var total=available?(changes.length===3?3:1):0;
+  VM.compare.datasets.push({key:key,label:label,available:available,note:available?'Selected path and its children.':changes[0].unverified,
+   beforeCount:total,afterCount:total,added:0,removed:0,changed:changes.filter(c=>c.kind==='changed'||c.kind==='incompatible').length,
+   unverified:changes.filter(c=>c.unverified).length,expected:0,changes:changes,more:0});
+  r.attention.push(...changes);
+  r.changeCount+=changes.length;r.attentionCount+=changes.length;
+ });
+}
 on('/api/vmware/compare',function(q){if(q.method==='GET'){return J(200,Object.assign({ok:true,serial:V.compareSerial},VM.compare||{result:null}));}
+ if(q.data.action==='permission-shares')return ok({shares:[{name:'Finance',before:true,after:true},{name:'Archive',before:true,after:false}]});
+ var paths=q.data.subfolders||[];
+ if(!Array.isArray(paths)||paths.length>8||paths.some(p=>typeof p!=='string'||p.length>256||!p.includes('\\')||
+  p.split('\\').some(part=>!part||part==='.'||part==='..'||/[<>:"*?/|]/.test(part))))return bad('Choose up to eight relative folders in the example inventories.');
  begin('compare','comparing','Comparing the two inventories.',[{at:2}],function(){var ch=function(ds,label,kind,item,expected,fields){return {dataset:ds,label:label,kind:kind,item:item,fields:fields||[],expected:expected,important:!expected&&ds==='services'};};
   var att=[ch('services','Services','changed','W3SVC (World Wide Web Publishing Service)',false,[{name:'StartType',before:'Automatic',after:'Manual'}])];
   VM.compare={result:{before:{path:q.data.before,computer:'APP01',collectedAt:'2026-11-19 22:00'},after:{path:q.data.after,computer:'APP01',collectedAt:'2026-11-21 07:30'},sameComputer:true,expectedCount:5,changeCount:6,attentionCount:1,reportPath:'D:\\Reports\\Comparison_APP01\\Before-After-Comparison.html',attention:att},
@@ -390,7 +424,9 @@ on('/api/vmware/compare',function(q){if(q.method==='GET'){return J(200,Object.as
     {key:'adapters',label:'Network adapters',available:true,note:'',beforeCount:1,afterCount:1,added:1,removed:1,changed:0,expected:2,changes:[ch('adapters','Network adapters','removed','vmxnet3 Ethernet Adapter',true),ch('adapters','Network adapters','added','Microsoft Hyper-V Network Adapter',true)],more:0},
     {key:'addresses',label:'IP addresses',available:true,note:'',beforeCount:1,afterCount:1,added:0,removed:0,changed:0,expected:0,changes:[],more:0},
     {key:'shares',label:'Shares',available:true,note:'',beforeCount:4,afterCount:4,added:0,removed:0,changed:0,expected:0,changes:[],more:0}]};
-  V.compareSerial++;end('connected','Compared: 6 changes, 5 expected after a move, 1 to review.');});return J(202,{ok:true});});
+  compareFolders(paths);
+  var result=VM.compare.result;
+  V.compareSerial++;end('connected','Compared '+result.changeCount+' differences, '+result.expectedCount+' expected after a move, '+result.attentionCount+' to review.');});return J(202,{ok:true});});
 
 /* ---------- Server roles found inside Windows (read only) ---------- */
 X.demoRoleHits=function(name,roles){var n=String(name||'').toLowerCase(),h=[];roles=roles||[];

@@ -32,6 +32,27 @@ The optional local reader requires the same folder in snapshots of one NTFS disk
 
 Run focused Go tests with `go test ./src/app -count=1 -run '^Test(GuidedReturn|RecoveryBenchmark|Reverse|RecoveryTrial)'`. Run `node scripts/test_workspace.cjs` with Playwright installed and `SIMM_CHECK` set in turn to `Guided return`, `Recovery comparisons`, `Protect in reverse` and `Tasks panel`. These use disposable disks, temporary NTFS files, local HTTPS peers and simulated browser data. They do not verify actual PE boot, service identity takeover, protected storage, 24-hour operation or a licensed competing product.
 
+## SIMM 3.5.101 · migration verification
+
+[Stable release 3.5.101](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.101) was published on December 14, 2026 at 06:39:20 UTC from [8d30f77](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d30f779186fa5d39b6e9045b1f2c68e3e12c62b). [Publication](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49227281120) and a separate download check covered 18 release assets. The eight published checksum files matched their downloads. The stable and tagged update manifests agreed. Windows verified the timestamped signatures of all three executables. The standalone calculator retains its own version, 1.0.0. The downloaded SIMM console and Drive Extender contained the same signed expansion script. Their embedded interfaces matched the released source, as did the console’s practice page and samples.
+
+| Public Windows download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Server-Inventory-Configuration-Manager.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.101/Server-Inventory-Configuration-Manager.exe) | 48,648,488 | `538fd95d2fa8214a8644bf166107716d65fa84c3dc58a465099ad8ebb8b29f44` |
+| [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.101/Extend-Windows-Drive.exe) | 16,142,072 | `c7e6a34187e023e87ce79db88d11c31b225cb02386bd788cb652cbee543a2caf` |
+| [Disk-Size-Calculator.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.101/Disk-Size-Calculator.exe) | 2,133,768 | `71588830f7227c611cb9a225681d8893072812bf63a6dac46d58468afd972ae2` |
+
+| Check | Evidence and limits |
+| --- | --- |
+| Source | [All 26 checks passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49223387639). The Windows Go groups passed 1,707 tests and 295 subtests. The runner read 11 VSS writer states and two drive protection readings. Disposable Windows tests covered service changes, NTFS extension and moving a synthetic recovery partition. Linux covered read-only QEMU exports. |
+| Upgrade | [The published upgrade](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49228868381) passed 46 checks on a disposable Windows runner. The installed 3.5.8 fixture updated to 3.5.101. The console reopened visibly and retained its settings. A simulated startup failure exercised rollback. |
+| Job records and reports | Two local Windows runs passed 78 tests each with race detection. In 20 rounds of concurrent edits, one change was accepted at the reviewed revision. The technical record and client summary agreed across HTML, Word and PDF. Checks for private identifiers and observations in the client copies passed. |
+| Drive selection | In the [646 GB example](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned), the Windows and Scale capacities differ by about 401 KiB. The selected disk and the supported end of C: matched. The review left the virtual disk size alone. A [second example](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=live) required growth and relocation of Windows Recovery. Both left the simulated source unchanged. |
+
+After publication, `node scripts/test_demo_verification.cjs` exercised 18 fictional scenarios with external requests blocked. `node scripts/test_tour_views.cjs` checked 14 linked screens at 1,440 and 390 pixels, including keyboard navigation, dark mode, annotations and enlargement. Both passed in Chromium and in Edge with `--edge`. The test also checked the numbered tips against all 58 screenshots at widths of 320, 390, 768, 1,200 and 1,440 pixels. The full practice run in each browser covered 1,145 paths across 72 examples. The [operator guide](USER_GUIDE.md#verify-a-migration) links to the exercises.
+
+The Windows runner could not create a striped dynamic volume for the single-snapshot test. Lab checks still include a real paired Windows migration, provider disk changes and cutover, booting Windows Recovery and owner confirmation of the restored application. The simulated exercises do not establish those outcomes.
+
 ## SIMM 3.5.100 · guided migration practice
 
 [Stable release 3.5.100](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.100) was published on December 14, 2026 at 05:34:21 UTC from [60b56e0](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/60b56e0f126e78c33a16573a75af590c20f0d36c). The downloaded [Windows x64 application](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.100/Server-Inventory-Configuration-Manager.exe) was 47,970,608 bytes. Windows accepted its timestamped Authenticode signature. The tagged and stable updater manifests agreed at publication. Both download routes returned identical bytes with SHA-256 `991d4a3bdf065e4650206ecc2699513d0c070ccb92a11700cbb9192088f9b5c0`.
@@ -105,7 +126,7 @@ None of these field checks has been claimed as complete. The continuous replicat
 
 ### Recording an application recovery test
 
-Use **Replicate servers → saved job → Application recovery tests** in the development build. Use only an isolated disposable pair with a recovery plan and matching console, Windows agent and Target Service versions. The signed-in administrator pauses the paired file job on both servers. Record the starting state after the native setup and initial synchronization, or use a normal paused file job for an isolated application restore.
+Use **Replicate servers → saved job → Tasks → Application recovery tests** in SIMM 3.5.101 or later. Use only an isolated disposable pair with a recovery plan and matching console, Windows agent and Target Service versions. The signed-in administrator pauses the paired file job on both servers. Record the starting state after the native setup and initial synchronization, or use a normal paused file job for an isolated application restore.
 
 The application owner retains a report naming both servers and the job. Enter its reference and the owner in the console. Keep customer data, credentials, raw mail and live transaction details out of the form. Use synthetic test identifiers only. Record the observations below while the owner carries out the test.
 

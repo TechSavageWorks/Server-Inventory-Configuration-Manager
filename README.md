@@ -37,6 +37,8 @@ Server Inventory and Migration Manager is for administrators who document Window
 
 **Practice a move.** Select a supported job and choose **Tasks → Practice migration** to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
 
+**Verify a move.** Open **Tasks → Verification** on a saved job. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
+
 <table>
   <tr>
     <td width="33%" valign="top"><h3>🔎 Discover</h3>Read this server, other Windows servers, Active Directory, Exchange and Microsoft 365, and vCenter, ESXi or Hyper-V with live utilization, plus Proxmox VE, KVM, Nutanix AHV and Scale HyperCore.</td>
@@ -75,7 +77,7 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Tools around the move
 
 - **[Size a target disk](docs/USER_GUIDE.md#size-a-target-disk)** in SIMM, [open the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or [download the standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). Get the number to enter for Windows, compare five platforms or estimate space for a live migration.
-- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Tools → Extend Windows drive** or **Tasks → Extend target drive** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move.
+- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Tools → Extend Windows drive** or **Tasks → Extend target drive** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move. [Try Read Scale on a live job](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned).
 - **[Download standalone Drive Extender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe)** for projects without SIMM. Run it as administrator on the Windows computer that owns the drive. Use unallocated space or connect to Scale HyperCore to grow the virtual disk. [See the steps](docs/USER_GUIDE.md#without-a-migration-job).
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.

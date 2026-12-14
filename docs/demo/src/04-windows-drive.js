@@ -5,6 +5,11 @@
 var X=window.__DEMO_INTERNAL__, ok=X.ok, bad=X.bad, G=1073741824, M=1048576;
 var cluster='hc3.example.com', guest='tg-app03', vm='APP03-NEW', vmId='76cd9fa2-7958-4cfe-87ce-07b5d1791f93';
 var inline=cluster, review=null, activity=null;
+var query=new URL(location.href).searchParams;
+var example=query.get('example')==='extend-drive';
+var aligned=example&&query.get('view')==='aligned';
+var live=example&&(aligned||query.get('view')==='live');
+var space=example&&query.get('view')==='space';
 function disk(letter,number,size,limit,used,label){
  var system=letter==='C',start=(system?277:1)*M;
  return {letter:letter,number:number,start:start,bytes:size*G,used:Math.round(used*G),label:label,
@@ -16,6 +21,12 @@ var paired=[disk('C',0,500,600,80,''),disk('X',1,600,700,0,'Data')];
 // The data disk illustrates the same VM and disk with two slightly
 // different byte counts. Its supported maximum ends below both limits.
 paired[1].hostBytes=paired[1].capacity-401*1024;
+if(aligned){
+ // The guest keeps a small alignment tail. Submit the supported maximum
+ // exactly, even though Windows displays the rounded size in GiB.
+ paired[0]={letter:'C',number:0,mbr:true,label:'Windows',start:501*M,bytes:564073*M,used:564073*M-88*G,
+  direct:615572*M,limit:615572*M,capacity:616074*M,hostBytes:646000000000};
+}
 function hostSize(d){return d.hostBytes||d.capacity;}
 function drives(t){return t===guest?paired:here;}
 function targets(){
@@ -30,13 +41,14 @@ function options(){
  return ok({targets:targets(),servers:inline||inventories().length?[cluster]:[],inline:inline,activity:activity});
 }
 function facts(t,d){
- var system=d.letter==='C',part=system?3:1;
+ var system=d.letter==='C',recovery=system&&!d.mbr,part=d.mbr?2:system?3:1;
  var parts=system?[{number:1,offset:M,bytes:260*M},{number:2,offset:261*M,bytes:16*M}]:[];
- parts.push({letter:d.letter,number:part,offset:d.start,bytes:d.bytes});
- if(system){parts.push({number:4,kind:'recovery',offset:d.start+d.direct,bytes:G});}
+ if(d.mbr)parts=[{number:1,offset:M,bytes:500*M,kind:'other'}];
+ parts.push({letter:d.letter,number:part,offset:d.start,bytes:d.bytes,kind:'data'});
+ if(recovery){parts.push({number:4,kind:'recovery',offset:d.start+d.direct,bytes:G});}
  return {computer:t===guest?vm:X.COMPUTER,letter:d.letter,letters:drives(t).map(function(v){return v.letter;}),
-  bytes:d.bytes,volumeBytes:d.bytes,freeBytes:d.bytes-d.used,diskBytes:d.capacity,part:part,disk:d.number,style:'GPT',parts:parts,sizeMax:d.direct,
-  system:system,recovery:system?4:0,layout:[t,d.letter,d.bytes,d.capacity,d.direct].join('/')};
+  bytes:d.bytes,volumeBytes:d.bytes,freeBytes:d.bytes-d.used,diskBytes:d.capacity,part:part,disk:d.number,style:d.mbr?'MBR':'GPT',parts:parts,sizeMax:d.direct,
+  system:system,recovery:recovery?4:0,layout:[t,d.letter,d.bytes,d.capacity,d.direct].join('/')};
 }
 X.demoDestinations=function(t){
  return drives(t).map(function(d){return {path:d.letter+':\\',label:d.label,fileSystem:'NTFS',
@@ -60,11 +72,11 @@ function apply(q){
   var steps=activity.steps;
   if(p.scale){steps.push('Verified and retained the simulated Scale snapshot of '+vm+'.');}
   if(p.diskBytes>d.capacity){d.hostBytes=p.diskBytes;steps.push('Expanded the virtual disk and rescanned Windows.');}
-  d.capacity=p.diskBytes;d.limit=d.capacity-d.start-M-(p.facts.system?G:0);
+  d.capacity=p.diskBytes;d.limit=d.capacity-d.start-M-(p.facts.recovery?G:0);
   if(p.recoveryBytes){
    steps.push('Backed up Windows Recovery and verified the replacement before removing the original.');
    d.direct=d.limit;
-  }else if(!p.facts.system){d.direct=d.limit;}
+  }else if(!p.facts.recovery){d.direct=d.limit;}
   d.bytes=p.bytes;
   inventories().forEach(function(i){
    var m=i.vms.find(function(v){return v.id===vmId;});
@@ -95,7 +107,7 @@ X.on('/api/drive-expansion',function(req){
  var d=drives(t).find(function(v){return v.letter===(q.letter||'C');});
  if(!d){return bad('This drive is unavailable on the selected Windows target.');}
  var f=facts(t,d),available=d.limit>d.bytes?d.limit:0;
- var view={facts:f,available:available,recoveryBytes:f.system?G:0};
+ var view={facts:f,available:available,recoveryBytes:f.recovery?G:0};
  if(action==='read'){return ok(view);}
  var scale;
  if(q.server||q.vmId||action==='match'){
@@ -113,7 +125,7 @@ X.on('/api/drive-expansion',function(req){
  if(X.demoCopyActive(t)){return bad('Wait for the file copy to finish before reviewing changes.');}
  var bytes=q.useFree?available:q.bytes;
  if(!Number.isSafeInteger(bytes)||bytes<=d.bytes){return bad('Choose a size larger than the current drive.');}
- var recovery=f.system&&bytes>d.direct?G:0;
+ var recovery=f.recovery&&bytes>d.direct?G:0;
  var need=d.start+bytes+M;
  if(recovery){need=d.start+Math.max(bytes,d.direct+G)+G+M;}
  if(need>d.capacity&&!scale){return bad('Connect to Scale or enlarge the virtual disk first, then rescan.');}
@@ -122,4 +134,55 @@ X.on('/api/drive-expansion',function(req){
  review={id:X.uuid(),until:Date.now()+300000,plan:plan,disk:d,target:t};
  return ok({plan:plan,id:review.id});
 });
+
+if(!example)return;
+// Open the real wizard and select only fixed example values. Reading the
+// cluster, reviewing the plan and confirming any change are separate clicks.
+if(live){
+ X.migrationExamples.seedWindows(true);
+ const plan=X.liveExamples.store(guest).plan;
+ plan.pairs.forEach((p,i)=>{
+  p.destTotal=paired[i].bytes;
+  paired[i].used=Math.max(paired[i].used,p.destUsed||0);
+ });
+}
+window.addEventListener('load',()=>{
+ const control=id=>document.getElementById(id);
+ const change=(id,value)=>{
+  const field=control(id);
+  field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ if(live){
+  control('tabButtonMigration').click();
+  document.querySelector('#migrationNav [data-tool="replicate"]').click();
+ }else control('mbGrow').click();
+ let chosen=false,opened=!live,tries=0;
+ const timer=setInterval(()=>{
+  if(++tries>100){clearInterval(timer);return;}
+  if(!opened){
+   const cell=document.querySelector('#rpAgents tr[data-rp-row="ag5|j-app03"] td:first-child');
+   if(!cell)return;
+   if(!chosen){cell.click();chosen=true;}
+   if(control('rpGrow').disabled)return;
+   opened=true;control('rpGrow').click();return;
+  }
+  const target=control('growTarget'),servers=control('growServer'),layout=control('growLayout');
+  if(!control('growDialog').open||layout.classList.contains('hidden'))return;
+  if(!live&&target.value!==guest){
+   if(!target.disabled&&Array.from(target.options).some(o=>o.value===guest))change('growTarget',guest);
+   return;
+  }
+  if(space&&target.value===guest&&layout.textContent.includes(vm)&&control('growLetter').value!=='X'){
+   if(!control('growLetter').disabled)change('growLetter','X');
+   return;
+  }
+  if(target.value!==guest||!layout.textContent.includes(vm)||servers.disabled||
+    !Array.from(servers.options).some(o=>o.value===cluster))return;
+  clearInterval(timer);
+  if(!aligned&&!space){
+   const size=control('growSize');size.value='750';size.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  change('growServer',cluster);
+ },130);
+},{once:true});
 })();
