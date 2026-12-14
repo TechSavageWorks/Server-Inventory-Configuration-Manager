@@ -2,7 +2,9 @@
 
 The owner approved publication of the signed Test prerelease. The app comes from [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) with [#998](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/998) at 3981ccf. [All 25 jobs passed](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49200560337) for the email changes. The Test branch keeps the old release marker until the versioned source passes. Use the separate Test marker PR and publication workflow for the final build and verification status. Stable stays on its own feed.
 
-See [the testing steps](docs/release-notes/3.6.0-test.1.md). The local end-to-end check used Edge, Windows-protected settings and a loopback SMTP server with STARTTLS. Only the selected test recipient received mail. Both saved recipients, the chosen rule and the protected login survived reloading. No real mailbox or customer endpoint was used.
+See [the testing steps](docs/release-notes/3.6.0-test.1.md). Start with the signed Test download. Existing Stable installations hide the Test channel. The prerelease exposes the opt-in and defaults to Stable for users without a saved choice.
+
+The local end-to-end check used Edge, Windows-protected settings and a loopback SMTP server with STARTTLS. Only the selected test recipient received mail. Both saved recipients, the chosen rule and the protected login survived reloading. No real mailbox or customer endpoint was used.
 
 In **Alerts → Add e-mail**, enter the sender and choose a service. A local match suggests common providers. Company domains can select Microsoft 365, Google Workspace, authenticated SMTP, a client relay or an existing Microsoft 365 connector. The wizard saves the channel off. Send one test to a chosen saved recipient, check the inbox and sender, then turn on the channel for the chosen rules. Without any rules, activation creates the initial default rule. **Full settings** still opens the original editor. Its test still reaches the full saved list.
 

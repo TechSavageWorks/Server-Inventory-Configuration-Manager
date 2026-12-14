@@ -38,6 +38,12 @@ const (
 
 var binaryIdentityMarker = binaryIdentityPrefix + appVersion + "|"
 
+func init() {
+	// Only a downloaded prerelease exposes Test. Checking for Test builds
+	// still requires an explicit choice saved in update-channel.json.
+	testChannelOffered = isTestVersion(appVersion)
+}
+
 var (
 	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
 	procOpenProcess              = kernel32.NewProc("OpenProcess")

@@ -120,18 +120,15 @@ func TestPickTestReleaseChoosesTheNewestPublishedTestPrerelease(t *testing.T) {
 	}
 }
 
-// offerTestChannel turns the Test channel on for one test.
-func offerTestChannel(t *testing.T) {
+func setTestChannelAvailability(t *testing.T, enabled bool) {
 	t.Helper()
 	was := testChannelOffered
-	testChannelOffered = true
+	testChannelOffered = enabled
 	t.Cleanup(func() { testChannelOffered = was })
 }
 
 func TestASavedTestChannelMeansStableWhileNoTestBuildsAreOffered(t *testing.T) {
-	if testChannelOffered {
-		t.Fatal("test builds are offered: the owner's rule is stable only")
-	}
+	setTestChannelAvailability(t, false)
 	dir := t.TempDir()
 	if err := saveUpdateChannel(dir, updateChannelTest); err != nil {
 		t.Fatal(err)
@@ -139,14 +136,14 @@ func TestASavedTestChannelMeansStableWhileNoTestBuildsAreOffered(t *testing.T) {
 	if got := loadUpdateChannel(dir); got != updateChannelStable {
 		t.Fatalf("an installation that had opted in reads %q, want stable", got)
 	}
-	offerTestChannel(t)
+	setTestChannelAvailability(t, true)
 	if got := loadUpdateChannel(dir); got != updateChannelTest {
 		t.Fatalf("the saved choice was lost: %q", got)
 	}
 }
 
 func TestUpdateChannelSettingDefaultsToStable(t *testing.T) {
-	offerTestChannel(t)
+	setTestChannelAvailability(t, true)
 	dir := t.TempDir()
 	if got := loadUpdateChannel(dir); got != updateChannelStable {
 		t.Fatalf("default channel %q", got)

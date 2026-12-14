@@ -331,14 +331,9 @@ func updateChannelPath(settingsDir string) string {
 	return filepath.Join(settingsDir, "update-channel.json")
 }
 
-// testChannelOffered is false while the owner offers no test builds
-// (2026-11-28: stable only until further notice; 2026-11-29: an installation
-// that had opted in still showed the option and an old test build). While
-// false the Test option is hidden, a saved Test choice is read as Stable, so
-// only stable releases are checked and offered, and choosing Test is
-// refused. An installed test build is still offered the newest stable
-// release in its place.
-var testChannelOffered = false
+// The Windows updater enables this option only in a prerelease. Stable
+// builds ignore any saved Test choice without overwriting it.
+var testChannelOffered bool
 
 func validUpdateChannel(channel string) bool {
 	return channel == updateChannelStable || channel == updateChannelTest

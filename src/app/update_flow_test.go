@@ -496,11 +496,15 @@ func TestNativeRollbackRestorationAndTampering(t *testing.T) {
 // choosing Stable again offers the stable build.
 func TestTestChannelOffersTestBuildsOnlyAfterOptIn(t *testing.T) {
 	a := testApp(t)
-	// Stable only until further notice: the opt-in is refused.
+	if state := a.updateSnapshot(); state.TestChannelOffered != isTestVersion(appVersion) || state.Channel != updateChannelStable {
+		t.Fatal("only prereleases should offer the opt-in and all builds should default to Stable")
+	}
+	// A stable installation still refuses Test, including a previous opt-in.
+	setTestChannelAvailability(t, false)
 	if err := a.setUpdateChannel(updateChannelTest); err == nil || a.updateSnapshot().Channel != updateChannelStable || a.updateSnapshot().TestChannelOffered {
 		t.Fatalf("the Test channel could be chosen while no test builds are offered: %v", err)
 	}
-	offerTestChannel(t)
+	setTestChannelAvailability(t, true)
 	stableVersion := feedVersion()
 	stable, _ := json.Marshal(testManifest(stableVersion))
 	// A test build on the Stable channel is offered the stable build even
@@ -610,7 +614,7 @@ func TestUpdateRedirectsAfterTheRepositoryMove(t *testing.T) {
 // redirect to /repositories/<id>. The stable feed and the Test channel
 // offer the update.
 func TestUpdatesKeepWorkingAfterTheRepositoryMove(t *testing.T) {
-	offerTestChannel(t)
+	setTestChannelAvailability(t, true)
 	a := testApp(t)
 	const movedListing = "https://api.github.com/repositories/123456789/releases?per_page=30"
 	if !strings.Contains(updateFeedURL, "/TechSavageWorks/") || !strings.Contains(testReleasesURL, "/TechSavageWorks/") {
