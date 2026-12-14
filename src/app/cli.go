@@ -12,9 +12,8 @@ import (
 	"time"
 )
 
-// Command line (2026-11-30, owner on the comparison with Double-Take and
-// StarWind V2V: "a CLI with exit codes and JSON output for read, plan, sync,
-// test, cutover, status"). `Server-Inventory-Configuration-Manager.exe --cli
+// Command line with exit codes and JSON output for inventory, migration
+// and replication. `Server-Inventory-Configuration-Manager.exe --cli
 // <command>` asks the application already open for this Windows user to do
 // what its buttons do, through the same /api endpoints, so every rule and
 // check of the window applies unchanged: the plan's name is passed with

@@ -23,8 +23,8 @@ import (
 	"time"
 )
 
-// Paired Target Services registry (Double-Take-style Console -> Target
-// management). An Admin Console keeps paired Windows Target Services (and
+// Paired Target Services registry. An Admin Console keeps paired
+// Windows Target Services (and
 // Hyper-V host receivers) in Replication\targets.json, sealing each pairing
 // code with DPAPI so nothing secret is ever written in plain text or exposed
 // to the page.

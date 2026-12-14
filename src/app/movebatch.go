@@ -1,7 +1,6 @@
 package main
 
-// Migration plans: many VMs moved together, Nutanix Move style (feature
-// reference only). A plan seeds every VM from a start time, keeps each one in
+// Migration plans coordinate moving many VMs together. A plan seeds every VM from a start time, keeps each one in
 // sync on an interval with a limit on how many copy at once and a bandwidth
 // schedule, runs test cutovers on differencing disks, and cuts VMs over now or
 // at a scheduled time, in wave order, each VM on its own so one failure never
