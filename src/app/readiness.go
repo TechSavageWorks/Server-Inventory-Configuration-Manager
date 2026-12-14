@@ -146,15 +146,6 @@ type rdyForecast struct {
 	Confidence string `json:"confidence,omitempty"`
 }
 
-// rdyTestRun is a test failover of the job's copy that the console knows of.
-type rdyTestRun struct {
-	ID               string
-	Running          bool
-	StartUnconfirmed bool
-	Started          time.Time
-	Name             string
-}
-
 // rdyInput is what the console knows of one job.
 type rdyInput struct {
 	Agent string
@@ -173,7 +164,7 @@ type rdyInput struct {
 	DNS     *jdSettings
 	NetPlan *cutoverPlan
 	// Tests are test failovers of this job that are running now.
-	Tests             []rdyTestRun
+	Tests             []replTargetTest
 	TestError         bool
 	Verification      vrRecord
 	VerificationError bool

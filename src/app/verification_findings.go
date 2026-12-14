@@ -56,6 +56,7 @@ type vrFindingState struct {
 }
 
 type vrReview struct {
+	CleanupUnknown bool             `json:"cleanupUnknown,omitempty"`
 	Token          string           `json:"token"`
 	Findings       []vrFindingState `json:"findings"`
 	Open           int              `json:"open"`
@@ -191,6 +192,45 @@ func (v *vrRecord) finding(scope vrScope, id, category, title, link string, even
 		break
 	}
 	return errors.New("the finding or its next step has changed. Review the latest history")
+}
+
+// A verification display can include an active test saved before its first
+// journal entry, or left behind after an interrupted retirement. Reconcile
+// on a copy, without writing an observation or changing the saved decision.
+func vrReviewSaved(v vrRecord, scope vrScope, now time.Time, active []replTargetTest, unavailable bool) (vrRecord, vrReview) {
+	if len(active) > 0 {
+		v.Tests = append([]vrTest(nil), v.Tests...)
+		index := make(map[string]int, len(v.Tests))
+		for i, t := range v.Tests {
+			index[t.ID] = i
+		}
+		for _, t := range active {
+			if t.ID == "" || t.VMID == "" || t.Agent != v.Agent || t.Job != v.Job {
+				unavailable = true
+				continue
+			}
+			if i, ok := index[t.ID]; ok {
+				old := &v.Tests[i]
+				if !old.sameClone(t) {
+					unavailable = true
+					continue
+				}
+				if old.Cleanup == "removed" || t.StartUnconfirmed {
+					old.Cleanup = "incomplete"
+					old.StartUnconfirmed = old.StartUnconfirmed || t.StartUnconfirmed
+				}
+				continue
+			}
+			index[t.ID] = len(v.Tests)
+			v.Tests = append(v.Tests, vrTest{replTargetTest: t, Cleanup: "incomplete"})
+		}
+	}
+	review := vrAssess(v, scope, now)
+	if unavailable {
+		review.CleanupUnknown, review.Accepted = true, false
+		review.Pending = "Test cleanup could not be verified. Check the saved test records before relying on business acceptance."
+	}
+	return v, review
 }
 
 // Both reports and the console use this projection. An accepted finding

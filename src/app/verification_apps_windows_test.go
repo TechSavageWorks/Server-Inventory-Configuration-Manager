@@ -155,6 +155,25 @@ func TestVerificationWorkflowAndDisconnectedCloseout(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The active list and journal are independent files. Stop between the
+	// two writes, as if the disk filled up after saving an isolated clone.
+	clone := replTargetTest{ID: "test-active", Agent: agent, Job: job, Platform: "scale", Server: "private.example.com", Name: "Private clone", Started: cut, SourceVM: "Receiver", SourceID: "original", VMID: "temporary", StartUnconfirmed: true}
+	active := a.replTargetTestStore()
+	if err := active.Save([]replTargetTest{clone}); err != nil {
+		t.Fatal(err)
+	}
+	send(get, 200)
+	if last.Review.Accepted || last.Review.Cleanup != 1 || last.Review.Pending == "" || len(last.Verification.Tests) != 1 {
+		t.Error("the console overlooked an active copy missing from verification")
+	}
+	// Do not convert an advisory display into a permanent test result.
+	if v, err := a.readiness().verification(agent, job); err != nil || len(v.Tests) != 0 {
+		t.Fatal(v.Tests, err)
+	}
+	if err := active.Save([]replTargetTest{}); err != nil {
+		t.Fatal(err)
+	}
+
 	// A new console with no agents must export the same approved result.
 	a = newConsole(a.update.appDataRoot)
 	var files struct{ Record, Summary string }
@@ -169,6 +188,29 @@ func TestVerificationWorkflowAndDisconnectedCloseout(t *testing.T) {
 		if err != nil || !strings.Contains(string(b), "Accepted by the business owner") || strings.Contains(string(b), "Private fixture note") != (path == files.Record) {
 			t.Fatal("incorrect decision or a private note in the client report", err, path)
 		}
+	}
+	checkCleanup := func(want string, known bool) {
+		t.Helper()
+		if err := json.Unmarshal(call("closeout", vrRequest{}, 200), &files); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{files.Record, files.Summary} {
+			b, err := os.ReadFile(path)
+			if err != nil || strings.Contains(string(b), "Accepted by the business owner") || !strings.Contains(string(b), want) || strings.Contains(string(b), "Private clone") != (known && path == files.Record) {
+				t.Error("offline report overlooked active or unreadable test records", want, path, err)
+			}
+		}
+	}
+	if err := active.Save([]replTargetTest{clone}); err != nil {
+		t.Fatal(err)
+	}
+	checkCleanup("Test copies awaiting cleanup", true)
+	if err := os.WriteFile(active.path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkCleanup("Test cleanup could not be verified", false)
+	if a.repl.console != nil {
+		t.Fatal("offline cleanup checks contacted an agent")
 	}
 }
 

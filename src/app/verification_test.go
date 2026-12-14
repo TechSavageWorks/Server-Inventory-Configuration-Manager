@@ -75,13 +75,13 @@ func TestVerificationTestSurvivesRestartAndRequiresCleanup(t *testing.T) {
 			t.Fatal(name, c)
 		}
 	}
-	in.Tests = []rdyTestRun{{Running: true, Name: "New test", Started: in.Now}}
+	in.Tests = []replTargetTest{{Name: "New test", Started: in.Now}}
 	check(rdyWarn)
-	in.Tests[0].Running, in.Tests[0].StartUnconfirmed = false, true
+	in.Tests[0].StartUnconfirmed = true
 	if c := rdyFind(t, rdyEvaluate(in), "test-failover"); c.Status != rdyWarn || !strings.Contains(c.Detail, "Startup was not confirmed") || strings.Contains(c.Detail, "running") {
 		t.Fatal("interrupted startup presented as a running test", c)
 	}
-	in.Tests[0] = rdyTestRun{ID: run.ID, Running: true, Name: run.Name, Started: run.Started}
+	in.Tests[0] = run
 	if c := rdyFind(t, rdyEvaluate(in), "test-failover"); c.Status != rdyWarn || !strings.Contains(c.Detail, "Cleanup is unconfirmed") {
 		t.Fatal("active list and saved cleanup disagree", c)
 	}
@@ -474,5 +474,34 @@ func TestVerificationEndUsesReviewedClone(t *testing.T) {
 		item := copy
 		item.VMID = id
 		bad([]replTargetTest{item}, copy.ID, item.key())
+	}
+}
+
+func TestVerificationReconcilesActiveCopiesWithoutChangingHistory(t *testing.T) {
+	_, in, copy := vrFixture(t)
+	scope := vrScopeFor(in)
+	v := vrRecord{Agent: copy.Agent, Job: copy.Job, Tests: []vrTest{{replTargetTest: copy, Cleanup: "removed", Updated: in.Now}}}
+	before := vrHash(v)
+	for _, state := range []string{"running", "incomplete", "removed"} {
+		v.Tests[0].Cleanup = state
+		show, r := vrReviewSaved(v, scope, in.Now, []replTargetTest{copy}, false)
+		if r.Cleanup != 1 || r.Accepted || r.CleanupUnknown || len(show.Tests) != 1 || show.Tests[0].Cleanup == "removed" || v.Tests[0].Cleanup != state {
+			t.Fatal("active test was counted twice, credited or edited", state, r)
+		}
+	}
+	if vrHash(v) != before {
+		t.Fatal("the saved history changed")
+	}
+	_, review := vrReviewSaved(v, scope, in.Now, nil, false)
+	if review.Cleanup != 0 || review.CleanupUnknown {
+		t.Fatal("cleaned copy treated as active", review)
+	}
+	other := copy
+	other.VMID = "other-copy"
+	for _, broken := range []replTargetTest{other, {ID: "missing"}, {ID: "wrong", VMID: "other", Job: copy.Job, Agent: "other"}} {
+		show, r := vrReviewSaved(v, scope, in.Now, []replTargetTest{broken}, false)
+		if !r.CleanupUnknown || r.Accepted || !strings.Contains(r.Pending, "could not be verified") || vrHash(v) != vrHash(show) {
+			t.Fatal("unexpected active record promoted or imported", broken.ID, r)
+		}
 	}
 }

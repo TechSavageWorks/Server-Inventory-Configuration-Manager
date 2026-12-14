@@ -35,7 +35,7 @@ func coReview(in coInput, cut *mhCutoverRun) coVerification {
 		// findings and business approvals into a different move.
 		c.Scope = vrScope{}
 	}
-	c.Review = vrAssess(v, c.Scope, in.Now)
+	c.Record, c.Review = vrReviewSaved(v, c.Scope, in.Now, in.ActiveTests, in.TestError)
 	if c.Review.Accepted && v.Acceptance[len(v.Acceptance)-1].At.Before(cut.FinishedAt) {
 		c.Review.Accepted = false
 		c.Review.Pending = "A new decision is needed after the move finishes."
@@ -45,7 +45,7 @@ func coReview(in coInput, cut *mhCutoverRun) coVerification {
 }
 
 func (c coVerification) business() string {
-	if c.Unavailable {
+	if c.Unavailable || c.Review.CleanupUnknown {
 		return "Unverified"
 	}
 	if c.Review.Accepted {

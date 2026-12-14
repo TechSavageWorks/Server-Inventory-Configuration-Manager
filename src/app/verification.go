@@ -222,10 +222,8 @@ func vrTestCheck(in rdyInput, rev string) rdyCheck {
 				return c
 			}
 		}
-		if t.Running {
-			c.Status, c.ObservedAt, c.Detail, c.Fix = rdyWarn, t.Started.UTC(), "A test VM from this copy is running. Cleanup is still required.", "Record the result in Verification and end the test."
-			return c
-		}
+		c.Status, c.ObservedAt, c.Detail, c.Fix = rdyWarn, t.Started.UTC(), "A test VM from this copy is running. Cleanup is still required.", "Record the result in Verification and end the test."
+		return c
 	}
 	var latest *vrTest
 	for i := range in.Verification.Tests {

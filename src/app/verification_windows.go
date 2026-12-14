@@ -143,10 +143,11 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 		return
 	}
 	res := rdyEvaluate(in)
+	display, assessment := vrReviewSaved(in.Verification, vrScopeFor(in), now, in.Tests, in.TestError)
 	current := map[string]bool{}
 	for _, t := range in.Verification.Tests {
 		current[t.ID] = vrSameCopy(t, in, res.Revision)
 	}
 	review, computer, why := vrServiceReview(r.Context(), client, in)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "serviceReview": review, "computer": computer, "serviceProblem": why, "stops": in.View.Spec.StopServices, "serviceCurrent": in.Verification.ServicePlan != nil && in.Verification.ServicePlan.Scope == vrStartupScope(in.View.Spec), "verification": in.Verification, "review": vrAssess(in.Verification, vrScopeFor(in), now), "links": vrLinks(in.Verification), "currentTests": current, "live": vrLiveJob(in), "phase": vrAppPhase(in), "cutover": in.View.Status.CutoverAt})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "readiness": res, "serviceReview": review, "computer": computer, "serviceProblem": why, "stops": in.View.Spec.StopServices, "serviceCurrent": in.Verification.ServicePlan != nil && in.Verification.ServicePlan.Scope == vrStartupScope(in.View.Spec), "verification": display, "review": assessment, "links": vrLinks(in.Verification), "currentTests": current, "live": vrLiveJob(in), "phase": vrAppPhase(in), "cutover": in.View.Status.CutoverAt})
 }

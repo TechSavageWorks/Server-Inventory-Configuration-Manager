@@ -68,6 +68,8 @@ type coReport struct {
 }
 
 type coInput struct {
+	ActiveTests       []replTargetTest
+	TestError         bool
 	Verification      vrRecord
 	VerificationError bool
 	CurrentScope      *vrScope

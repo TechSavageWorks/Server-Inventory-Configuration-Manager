@@ -18,6 +18,35 @@ func (a *application) readiness() *rdyStore {
 	return a.repl.readiness
 }
 
+// Consult the separate active lists even when the job is offline. A crash
+// between saving a clone and writing the verification journal must never
+// turn missing history into confirmation that cleanup succeeded.
+func (a *application) rdyActiveTests(agent, job string) (runs []replTargetTest, unavailable bool) {
+	if tests, err := a.replTargetTestStore().Load(); err == nil {
+		for _, t := range tests {
+			if t.Job == job && t.Agent == "" {
+				// Older records with no agent cannot safely identify one of
+				// several sources with the same job ID.
+				unavailable = true
+			} else if t.Job == job && t.Agent == agent {
+				runs = append(runs, t)
+			}
+		}
+	} else {
+		unavailable = true
+	}
+	if files, err := a.replFailoverStore().Load(); err == nil {
+		for _, f := range files {
+			if t := f.Verification; f.Mode == "test" && t != nil && t.Agent == agent && t.Job == job {
+				runs = append(runs, *t)
+			}
+		}
+	} else {
+		unavailable = true
+	}
+	return runs, unavailable
+}
+
 // rdyInputFor gathers what this console knows of one job. It reads only
 // saved records and never mutates the live target plan.
 func (a *application) rdyInputFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
@@ -32,24 +61,7 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 			in.NetPlan = &plan
 		}
 	}
-	if tests, err := a.replTargetTestStore().Load(); err == nil {
-		for _, t := range tests {
-			if t.Job == view.Spec.ID && (t.Agent == "" || t.Agent == agent) {
-				in.Tests = append(in.Tests, rdyTestRun{ID: t.ID, Running: !t.StartUnconfirmed, StartUnconfirmed: t.StartUnconfirmed, Started: t.Started, Name: t.Name})
-			}
-		}
-	} else {
-		in.TestError = true
-	}
-	if files, err := a.replFailoverStore().Load(); err == nil {
-		for _, f := range files {
-			if t := f.Verification; f.Mode == "test" && t != nil && t.Agent == agent && t.Job == view.Spec.ID {
-				in.Tests = append(in.Tests, rdyTestRun{ID: t.ID, Running: true, Started: t.Started, Name: t.Name})
-			}
-		}
-	} else {
-		in.TestError = true
-	}
+	in.Tests, in.TestError = a.rdyActiveTests(agent, view.Spec.ID)
 	var vErr error
 	in.Verification, vErr = a.readiness().verification(agent, view.Spec.ID)
 	in.VerificationError = vErr != nil
@@ -122,6 +134,7 @@ func (a *application) replCloseout(agent, job string) (string, string, error) {
 	now := time.Now().UTC()
 	record, recordErr := a.readiness().verification(agent, job)
 	input := coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: now, Verification: record, VerificationError: recordErr != nil}
+	input.ActiveTests, input.TestError = a.rdyActiveTests(agent, job)
 	// Never open a new console or place a network call to export a job.
 	// If a live row exists, changes in the plan invalidate older decisions.
 	a.mu.Lock()
