@@ -114,6 +114,7 @@ func newTargetServiceHost(dataDir string, syncHolds func(), log func(string)) *t
 	app.volsync.mu.Unlock()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	app.repl.service = newRMWindowsService(ctx, app, replDir)
 	go app.volSyncSchedulerCtx(ctx)
 	go func(ctx context.Context, app *application) {
 		app.sampleLocalNetUse(time.Now().UTC())
@@ -178,6 +179,9 @@ func (h *targetServiceHost) AttachReceiver(r *vmReceiver) {
 
 	h.app.bhApplyHold(r)
 	h.app.replApplyFailoverHolds(r)
+	if s := h.app.repl.service; s != nil {
+		s.start()
+	}
 	h.persistHolds()
 	if h.syncHolds != nil {
 		h.syncHolds()
@@ -197,6 +201,9 @@ func (h *targetServiceHost) Stop() {
 	h.app.mu.Lock()
 	h.app.closing = true
 	h.app.mu.Unlock()
+	if s := h.app.repl.service; s != nil {
+		s.stop()
+	}
 
 	h.app.volsync.mu.Lock()
 	for letter, cancelFn := range h.app.volsync.active {
@@ -218,6 +225,12 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 		subPath := strings.TrimLeft(strings.TrimPrefix(req.URL.Path, vmReceiverAPI+"target/"), "/")
 
 		switch subPath {
+		case "monitor":
+			if !app.serviceMode || app.repl.service == nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "The Target Service is not available for monitoring."})
+				return
+			}
+			app.repl.service.handle(w, req)
 		case "info":
 			if req.Method != http.MethodGet {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET is required."})
@@ -273,6 +286,11 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				PermanentRecord: app.bhRefreshPermanentRecord(),
 				FailoverCount:   failoverCount,
 			}
+			if s := app.repl.service; app.serviceMode && s != nil {
+				info.MonitorVersion = rmProtocol
+				info.Capabilities = append(info.Capabilities, "background-alerts")
+				info.Monitors, info.MonitorProblem = s.journal.snapshot()
+			}
 			writeJSON(w, http.StatusOK, info)
 
 		case "source-link":
@@ -296,7 +314,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "The agent store on this target could not be opened."})
 				return
 			}
-			if err := console.UpsertLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key); err != nil {
+			if err := console.saveSourceLink(link.ID, link.Name, link.Address, link.Thumbprint, link.Key, link.AddOnly); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}

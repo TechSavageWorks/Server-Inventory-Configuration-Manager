@@ -262,7 +262,7 @@ func (in *rdyInput) useTarget(row replTargetRow) {
 	switch {
 	case expected == "" || vmNormalizeThumbprint(row.Thumbprint) != expected:
 		in.TargetProblem = "The paired destination no longer matches the receiver saved in the job."
-	case !live.Reachable || live.Info == nil || rdyZero(live.Checked) || in.Now.Sub(live.Checked) > rdyFreshFor || live.Checked.After(in.Now.Add(rdyFreshFor)):
+	case !live.Reachable || live.Info == nil || rdyZero(live.Checked) || in.Now.Sub(live.Checked) > rdyFreshFor || live.Checked.After(in.Now):
 		in.TargetProblem = "A current drive plan from the paired target is unavailable."
 	case live.Info.VolSyncPlan == nil || live.Info.VolSyncPlan.Job != in.View.Spec.ID || live.Info.VolSyncPlan.Agent != in.Agent:
 		in.TargetProblem = "The paired target could not confirm the drive plan for this job."
@@ -316,10 +316,15 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	if rpoLimit <= 0 {
 		rpoLimit = 15 * time.Minute
 	}
-	age := time.Duration(in.View.RPOSecond) * time.Second
-	if rdyZero(st.RecoveryPoint) {
-		age = -1
+	row := replAgentRow{ID: in.Agent, Live: replAgentLive{Reachable: in.Reachable, Checked: observed}}
+	if p := st.Checkpoint; p != nil {
+		row.Thumbprint = p.Source // the paired agent has already checked its own identity
 	}
+	recovery := recoveryForJob(row, in.View, in.Plan, now)
+	if in.View.Recovery != nil {
+		recovery = *in.View.Recovery
+	}
+	age := time.Duration(recovery.AgeSeconds) * time.Second
 	native := st.Native != nil || in.Plan != nil && in.Plan.Native != nil
 	failing := st.Failures > 0 || st.State == replStateError || driveErrors > 0 || rdyDiskErrors(st) > 0
 	switch {
@@ -341,6 +346,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Copy = rdyCopy{"failing", "The latest copy failed; the copy is not current."}
 	case !seeded:
 		out.Copy = rdyCopy{"not-seeded", "The initial copy has not finished."}
+	case age < 0 || !fresh:
+		out.Copy = rdyCopy{"unknown", "The age of the last complete copy cannot be confirmed."}
 	case st.State == replStateSyncing:
 		out.Copy = rdyCopy{"copying", "In sync; a round is copying changes now."}
 	case age >= 0 && age > rpoLimit:
@@ -381,6 +388,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
 	case rdyDiskErrors(st) > 0 || driveErrors > 0:
 		c.Status, c.Detail, c.Fix = rdyFail, rdyCount(rdyDiskErrors(st)+driveErrors, "disk or drive")+" reported an error in the latest copy.", "Open the job's drives, fix the error and copy again."
+	case in.View.RecoveryTracking && !spec.FilesOnly && seeded && !st.Consistent && st.State != replStateSyncing && st.State != replStateCutover && st.State != replStateCutDone:
+		c.Status, c.Detail, c.Fix = rdyUnknown, "The primary disks may contain a partial round.", "Resume or sync the job and wait for a full round before reviewing cutover."
 	case rdyZero(st.LastEnd) && !seeded:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "No round has finished yet.", "Let the first round finish."
 	default:
@@ -391,12 +400,14 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	// 3. Outstanding replication (required): age against the job's limit.
 	c = rdyCheck{ID: "outstanding", Title: "Outstanding replication", Required: true, Source: agentSource, ObservedAt: observed, ExpiresAt: expires}
 	switch {
+	case recovery.ClockError || in.TargetChecked.After(now) || observed.After(now):
+		c.Status, c.Detail, c.Fix = rdyFail, "The copy or observation times disagree with the current time.", "Check the server clocks, then sync and refresh."
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
 	case age > rpoLimit:
-		c.Status, c.Detail, c.Fix = rdyWarn, "The recovery point is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
+		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
 	default:
-		c.Status, c.Detail = rdyPass, "The recovery point is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round; their size is not measured."
+		c.Status, c.Detail = rdyPass, "The last complete copy is "+replAge(age)+" old, within the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. Changes since then are copied in the final round."
 	}
 	add(c)
 
