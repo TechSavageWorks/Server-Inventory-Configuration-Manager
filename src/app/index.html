@@ -29053,7 +29053,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         }
         if(g.hold){reference();}
         confirm(r.server,final?'The replacement is shut down and isolated. The original alone may start.':'The replacement alone accepts writes. The original is isolated on the approved media.');
-        help(final?'This sends one restart request to the original. Keep the replacement isolated until protection is verified.':'This starts a reverse job that writes changes onto the original disks. Keep the protected fallback until the return is complete.');
+        help(final?'Verify the replacement is off and client traffic is blocked outside both servers. This sends one restart request to the original. Keep the replacement isolated.':'This starts a reverse job that writes changes onto the original disks. Keep the protected fallback until the return is complete.');
         button(final?'Start the original once':'Approve and start reverse copy',final?'finish':'connect',true);
       }
     }
@@ -29081,8 +29081,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
         help('After the issue is resolved, resume the paused reverse job separately. Verify that only the approved copy is running.');
         button('Record resolution','resolve',true);
       }else if(!frozen){
-        help('Let the reverse job catch up. Then drain client sessions and stop new writes to the replacement. Keep both servers isolated from writers until the original is ready.');
-        reference();confirm(r.server,'Only the replacement was serving clients. The original remains isolated.','I drained the workload and verified writes are frozen.');
+        help('Let the reverse job catch up. Drain sessions and stop new writes. Block client traffic outside both servers, for example at the load balancer. A local firewall rule may disappear when the server boots from the copy.');
+        reference();confirm(r.server,'Only the replacement was serving clients. The original remains isolated.','I verified writes are frozen and clients cannot reach either server.');
         button('Record the write freeze','freeze',true);
       }else{
         rcButton(bar,'Review final cutover…','cutover',function(){openJob(true);});
@@ -29091,11 +29091,11 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       }
       if(!g.hold){pause();}
     }else if(step==='starting'){
-      rcProblem(box,'The original may have started. Keep client access blocked and inspect both servers. The console will not repeat the restart.');
+      rcProblem(box,'The original may have started. Keep client access blocked. Check power and disk identity on both servers. The application may answer before its agent starts. The console will not repeat the restart.');
       reference();confirm(host,'The replacement is shut down and isolated. Only the original can write.','I verified the original is running from its own disks.');
       button('Record confirmed ownership','reconcile',true);
     }else if(step==='client'){
-      help('From an independent client, confirm the endpoint, read the last acknowledged transaction ID from the final report, then write and read back a new one. For a file-only report, read a known test value. Use short non-sensitive IDs.');
+      help('Verify the replacement is off and the original is serving from its own disks. Allow only the test client. Confirm the endpoint, read the last acknowledged ID, then write and read back a new ID. For files, read a known value. Use short non-sensitive IDs.');
       var checks=rcAdd(box,'div','rc-grid');
       [['expected','Expected ID'],['read','ID read from the original'],['write','New ID written'],['readBack','New ID read back']].forEach(function(pair){rcField(checks,fields,pair[0],pair[1]);});
       reference();confirm(host,'The original alone accepts writes. The replacement is isolated.','I checked the network name, application services and client endpoint.');

@@ -5694,11 +5694,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await box.locator('[data-rc-file]:visible').setInputFiles({name:'report.json',mimeType:'application/json',buffer:Buffer.from('reconciled')});
   await p.waitForFunction(()=>document.querySelector('[data-rc-json]').value==='reconciled');await action('preview').click();await action('connect').waitFor();
   await approve('APP01');await action('connect').click();await stage('seeding');await action('find-seed').click();await stage('copying');
+  assert.match(await box.innerText(),/Block client traffic outside both servers/);await snap('freeze');
   assert.equal(await action('cutover').count(),0);await approve('APP01',true);await action('freeze').click();await action('cutover').waitFor();
-  await raw.fill('reconciled');await action('preview').click();await action('finish').waitFor();await approve('APP01');await action('finish').click();
+  await raw.fill('reconciled');await action('preview').click();await action('finish').waitFor();
+  assert.match(await box.innerText(),/Verify the replacement is off and client traffic is blocked outside both servers/);
+  await approve('APP01');await action('finish').click();
   await stage('starting');assert.equal(await action('finish').count(),0);await snap('uncertain');
+  assert.match(await box.innerText(),/The application may answer before its agent starts/);
   await p.locator('#rvClose').click();await viaTask(f,'#rpReverse');await stage('starting');await approve('OAK',true);await action('reconcile').click();
-  await stage('client');await approve('OAK',true);await snap('client');
+  await stage('client');assert.match(await box.innerText(),/Allow only the test client/);await approve('OAK',true);await snap('client');
   for(const key of ['expected','read','write','readBack']){await field(key).fill(['expected','read'].includes(key)?'TX1':'TX2');}
   await action('client').click();await stage('protection');await approve('OAK');await box.locator('select[data-rc-field="forward"]').selectOption('fresh');
   assert(!(await action('verify-forward').isDisabled()));await action('protect').click();await stage('complete');await snap('complete');
