@@ -161,8 +161,15 @@ function Read-NativeSqlRows {
     if ($Query -match 'dm_hadr_database_replica_states') {
         return [pscustomobject]@{SyncState=$script:sqlSync;Health='HEALTHY';SendKB=51;RedoKB=2}
     }
-    if ($Query -match 'dm_hadr_automatic_seeding') {return [pscustomobject]@{StateName=$script:seeding}}
-    if ($Query -match 'dm_hadr_physical_seeding_stats') {return @{Sent=1GB}}
+    if ($Query -match 'dm_hadr_automatic_seeding') {
+        if ($script:seeding -eq 'code') {return [pscustomobject]@{StateName='0';FailureState=0;CompletionTime=[DateTime]::UtcNow}}
+        return [pscustomobject]@{StateName=$script:seeding}
+    }
+    if ($Query -match 'dm_hadr_physical_seeding_stats') {
+        Assert-NativeTest ($Query.Contains('end_time_utc IS NULL') -and $Query.Contains('transfer_rate_bytes_per_second')) 'current SQL seed only'
+        if ($script:seeding -eq 'missing') {return}
+        return @{Sent=1GB;SeedSize=4GB;SeedRate=20MB}
+    }
     throw 'unexpected query'
 }
 $script:sqlCase=''
@@ -187,7 +194,13 @@ $script:dbid=$prev
 Invoke-NativeSQL $sql 'start' | Out-Null
 Assert-NativeRefusal { Invoke-NativeSQL $sql 'start' } 'already joined'
 $sync=Invoke-NativeSQL $sql 'status'
-Assert-NativeTest ($sync.state -eq 'copying' -and $sync.remaining -eq 51KB -and $sync.redo -eq 2KB -and $sync.copied -eq 1GB) 'SQL send and redo queues'
+Assert-NativeTest ($sync.state -eq 'copying' -and $sync.remaining -eq 51KB -and $sync.redo -eq 2KB -and $sync.copied -eq 1GB -and
+    $sync.seedSize -eq 4GB -and $sync.seedRate -eq 20MB) 'SQL seeding speed, send and redo queues'
+$script:seeding='missing'
+$sync=Invoke-NativeSQL $sql 'status'
+Assert-NativeTest ($sync.state -eq 'copying' -and $null -eq $sync.seedRate -and $null -eq $sync.copied) 'unknown is not zero'
+$script:seeding='code'
+Assert-NativeTest ((Invoke-NativeSQL $sql 'status').state -eq 'attention') 'SQL failure code including internal error zero'
 $script:seeding='FAILED'
 Assert-NativeTest ((Invoke-NativeSQL $sql 'status').state -eq 'attention') 'failed seeding'
 $script:sqlSync='SYNCHRONIZED'

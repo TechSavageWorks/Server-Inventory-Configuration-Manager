@@ -27590,13 +27590,19 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     nrpSelection(box,p);
     function metric(n,bytes){return typeof n==='number'&&n>=0?(bytes?nrpBytes(n):n.toLocaleString()):'Unknown';}
     if(state==='copying'||state==='healthy'||state==='attention'){
-      var measured=sr&&typeof e.copied==='number'&&typeof e.remaining==='number'&&e.copied>=0&&e.remaining>=0&&e.copied+e.remaining>0;
-      var metrics=sr?[['Initial copy'+(measured?' · '+Math.floor(100*e.copied/(e.copied+e.remaining))+'%':''),metric(e.copied,true)],['Remaining',metric(e.remaining,true)]]:
-      sql?[['Seeded',metric(e.copied,true)],['Send queue',metric(e.remaining,true)],['Redo queue',metric(e.redo,true)]]:
-      [['Copy queue',metric(e.queue,false)],['Replay queue',metric(e.replay,false)]];
+      var total=sr&&typeof e.remaining==='number'&&e.remaining>=0?e.copied+e.remaining:sql?e.seedSize:null;
+      var measured=typeof e.copied==='number'&&e.copied>=0&&typeof total==='number'&&total>0&&total>=e.copied;
+      var pct=measured?' · '+Math.floor(100*e.copied/total)+'%':'';
+      var metrics=sr?[['Initial copy'+pct,metric(e.copied,true)],['Remaining',metric(e.remaining,true)]]:
+        sql?[['Send queue',metric(e.remaining,true)],['Redo queue',metric(e.redo,true)]]:
+        [['Copy queue (logs)',metric(e.queue,false)],['Replay queue (logs)',metric(e.replay,false)]];
+      if(sql&&state==='copying'){
+        nrpStats(box,[['Seeded'+pct,metric(e.copied,true)],['Database size',metric(e.seedSize,true)],
+          ['Seeding speed',typeof e.seedRate==='number'&&e.seedRate>=0?nrpBytes(e.seedRate)+'/s':'Unknown']]);
+      }
       nrpStats(box,metrics);
       if(measured){
-        var bar=el('progress','nrp-copy-progress');bar.setAttribute('aria-label','Initial copy');bar.max=e.copied+e.remaining;bar.value=e.copied;box.appendChild(bar);
+        var bar=el('progress','nrp-copy-progress');bar.setAttribute('aria-label',sql?'SQL seeding':'Initial copy');bar.max=total;bar.value=e.copied;box.appendChild(bar);
       }
     }
     var summary=el('details');summary.appendChild(el('summary','','Saved copy details'));

@@ -35,6 +35,8 @@ type nativeObservation struct {
 	Remaining    *int64   `json:"remaining,omitempty"`
 	Redo         *int64   `json:"redo,omitempty"`
 	Copied       *int64   `json:"copied,omitempty"`
+	SeedSize     *int64   `json:"seedSize,omitempty"`
+	SeedRate     *int64   `json:"seedRate,omitempty"`
 	Queue        *int64   `json:"queue,omitempty"`
 	Replay       *int64   `json:"replay,omitempty"`
 	SourceDrives []string `json:"sourceDrives,omitempty"`

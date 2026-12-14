@@ -11250,7 +11250,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
   saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
   const menu={source,target,drives:[{drive:'C',reason:'Windows stays on scheduled copies.'},{drive:'D',destination:'X',sourceLogs:['L'],targetLogs:['K'],size:500*2**30}],sql:['MSSQLSERVER','Sales'],targetSQL:['MSSQLSERVER'],exchange:true,paused:false};
-  let plan,state='options',offline=false,held=false;
+  let plan,state='options',offline=false,held=false,progress;
   await p.route('**/api/repl/job',async r=>{const q=r.request().postDataJSON();assert.deepEqual(q,{agent:'ag1',id:'jobA',action:'pause'});job.status.state='paused';saved.paused=menu.paused=true;await r.fulfill({json:{ok:true}});});
   await p.route('**/api/repl/native',async r=>{
    const q=r.request().postDataJSON();calls.push(q);const action=q.action;
@@ -11261,7 +11261,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const review=action==='review'||action==='review-return';
    await r.fulfill({json:{ok:true,menu,held,plan,token:review?'one-use':'',state:review?'review':state,checked:new Date().toISOString(),
     detail:state==='files'?'Compare all files again before cutover.':'The copy is being checked on both servers.',
-    canReturn:state==='healthy',evidence:{detail:'Windows will replace the full destination volume.',topology:'Storage Replica requirements passed. <img src=x> is text.',copied:120*2**30,remaining:state==='healthy'?0:380*2**30,replay:0}}});
+    canReturn:state==='healthy',evidence:progress||{detail:'Windows will replace the full destination volume.',topology:'Storage Replica requirements passed. <img src=x> is text.',copied:120*2**30,remaining:state==='healthy'?0:380*2**30,replay:0}}});
   });
   await goTool(f,'replicate');
   const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(sel,{timeout:6500});
@@ -11316,6 +11316,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await wait('#vsRealtime');await p.locator('#vsRealtime > summary').click();await click('vsNative');await wait('.nrp-choice');
   assert.equal(calls.at(-1).target,'tg1');assert.equal(calls.at(-1).job,'jobA');
   await click('nrpClose');assert(await $('rpEditor').isVisible());await click('rpJobCancel');
+  menu.exchange=true;
+  for(const method of ['sql','exchange']){
+    state='options';progress=undefined;
+    await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="'+method+'"].nrp-choice').click();
+    if(method==='sql'){await $('nrpGroup').fill('Reports');}
+    await $('nrpDatabase').fill('Accounts');await click('nrpNext');await wait('#nrpConfirm');
+    await $('nrpConfirm').fill(target);await $('nrpAccept').check();
+    progress=method==='sql'?{copied:2**30,seedSize:4*2**30,seedRate:20*2**20,remaining:0,redo:1024}:{queue:2,replay:0};
+    await click('nrpNext');await wait('.nrp-callout:not(.warn)');await fit();
+    if(method==='sql'){
+      await wait('.nrp-copy-progress');const text=await $('nrpContent').textContent();
+      assert.match(text,/Seeded · 25%/);assert.match(text,/20 MiB\/s/);assert.match(text,/Send queue0 B/);assert.match(text,/Redo queue1 KiB/);
+      await snap('sql');
+      progress={remaining:0};await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpContent').textContent.includes('Seeding speedUnknown'));
+      assert.equal(await p.locator('.nrp-copy-progress').count(),0);
+    }else{
+      await p.waitForFunction(()=>document.querySelector('#nrpContent').textContent.includes('Copy queue (logs)2'));
+      assert.match(await $('nrpContent').textContent(),/Replay queue \(logs\)0/);await snap('exchange');
+    }
+    state='healthy';progress={remaining:0,redo:0,queue:0,replay:0};await click('nrpNext');await wait('.nrp-callout.good');
+    assert.equal(await $('nrpNext').textContent(),'Review handoff');await click('nrpNext');await wait('#nrpConfirm');
+    assert.equal(await $('nrpNext').textContent(),'Finish monitoring');
+    await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+    await click('nrpNext');await p.waitForFunction(()=>!document.querySelector('#rpEdit').disabled);
+  }
+  assert.equal(calls.filter(c=>c.action==='apply').length,3);assert.equal(calls.filter(c=>c.action==='return').length,3);
+  assert(calls.every(c=>['options','review','apply','refresh','review-return','return'].includes(c.action)));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback checks writes, isolation, current agent identity and service recovery before resuming',async()=>{const f=await fixture(browser);try{

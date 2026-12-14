@@ -397,18 +397,30 @@ WHERE a.database_name=@db AND g.name=@ag AND d.is_local=0
             }
             if ($e.state -eq 'copying') {
                 $seed = @(Read-NativeSqlRows $source $Plan @'
-SELECT TOP (1) s.current_state AS StateName
+SELECT TOP (1) CONVERT(nvarchar(60),s.current_state) AS StateName, s.failure_state AS FailureState,
+ s.completion_time AS CompletionTime
 FROM sys.dm_hadr_automatic_seeding s
 JOIN sys.availability_databases_cluster a ON a.group_database_id=s.ag_db_id AND a.group_id=s.ag_id
 JOIN sys.availability_groups g ON g.group_id=a.group_id
 WHERE a.database_name=@db AND g.name=@ag ORDER BY s.start_time DESC
 '@)
-                if ($seed.Count -gt 0 -and $seed[0].StateName -eq 'FAILED') {
+                if ($seed.Count -gt 0 -and ($seed[0].StateName -eq 'FAILED' -or
+                    ($null -ne $seed[0].CompletionTime -and $null -ne $seed[0].FailureState -and $seed[0].StateName -ne 'COMPLETED'))) {
                     $e.state = 'attention'
                     $e.detail = 'Automatic seeding failed. Check the SQL error log, free space and the secondary creation permission. Manage the existing membership in SQL Server.'
                 }
-                $bytes = @(Read-NativeSqlRows $source $Plan 'SELECT transferred_size_bytes AS Sent FROM sys.dm_hadr_physical_seeding_stats WHERE local_database_name=@db')
-                if ($bytes.Count -eq 1 -and $null -ne $bytes[0].Sent) { $e.copied = [int64]$bytes[0].Sent }
+                if ($e.state -eq 'copying') {
+                    $bytes = @(Read-NativeSqlRows $source $Plan @'
+SELECT transferred_size_bytes AS Sent, database_size_bytes AS SeedSize, transfer_rate_bytes_per_second AS SeedRate
+FROM sys.dm_hadr_physical_seeding_stats
+WHERE local_database_name=@db AND end_time_utc IS NULL
+'@)
+                    if ($bytes.Count -eq 1) {
+                        if ($null -ne $bytes[0].Sent) { $e.copied = [int64]$bytes[0].Sent }
+                        if ($null -ne $bytes[0].SeedSize) { $e.seedSize = [int64]$bytes[0].SeedSize }
+                        if ($null -ne $bytes[0].SeedRate) { $e.seedRate = [int64]$bytes[0].SeedRate }
+                    }
+                }
             }
             return $e
         }
