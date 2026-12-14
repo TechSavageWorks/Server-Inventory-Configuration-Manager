@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.5.96"
-	collectorVersion   = "3.5.96"
+	appVersion         = "3.5.97"
+	collectorVersion   = "3.5.97"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self'"
 	maximumCollectors  = 49
 
@@ -384,16 +384,17 @@ type application struct {
 	fileJobs fileJobsRuntime
 	// dcmig is Move a domain controller (dcmig_windows.go); its passwords
 	// stay in memory only.
-	dcmig     dcRuntime
-	plans     mbRuntime
-	vmReceive vmReceiverRuntime
-	transfers *vmTransferBoard
-	repl      replRuntime
-	boothere  bhState
-	reverse   rvRuntime
-	volsync   vsState
-	livecut   lcRunner
-	servers   asRuntime
+	dcmig         dcRuntime
+	plans         mbRuntime
+	vmReceive     vmReceiverRuntime
+	transfers     *vmTransferBoard
+	repl          replRuntime
+	boothere      bhState
+	reverse       rvRuntime
+	volsync       vsState
+	nativeReviews nativeReviews
+	livecut       lcRunner
+	servers       asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore
 	support   supportRuntime
@@ -2812,6 +2813,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/repl/boothere", a.handleBootHere)
 	mux.HandleFunc("/api/repl/reverse", a.handleReplReverse)
 	mux.HandleFunc("/api/repl/volsync", a.handleVolSync)
+	mux.HandleFunc("/api/repl/native", a.handleNativeReplication)
 	mux.HandleFunc("/api/repl/vss", a.handleReplVSS)
 	mux.HandleFunc("/api/repl/seed", a.handleReplSeed)
 	mux.HandleFunc("/api/netuse", a.handleNetUse)

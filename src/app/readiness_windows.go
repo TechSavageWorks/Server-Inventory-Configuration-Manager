@@ -28,8 +28,16 @@ func (a *application) readiness() *rdyStore {
 // saved records and never mutates the live target plan.
 func (a *application) rdyInputFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
 	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
-	if plan := a.vsPlanCopy(); plan != nil && plan.Job != "" && plan.Job == view.Spec.ID {
+	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
 		in.Plan = plan
+	}
+	if view.Spec.FilesOnly {
+		if targets := a.replTargets(); targets != nil {
+			rc := view.Spec.Receiver
+			if row, found := targets.FindByReceiver(rc.Address, rc.Thumbprint); found {
+				in.useTarget(row)
+			}
+		}
 	}
 	if entry := a.jobDNS().Get(agent, view.Spec.ID); entry != nil {
 		if entry.Settings.Enabled {

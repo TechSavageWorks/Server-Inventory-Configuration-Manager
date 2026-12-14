@@ -61,7 +61,7 @@ const (
 // with a scoped mirror and open files from a shadow copy, and compares
 // everything when the journal cannot be trusted.
 func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
-	if !vsWatchOn(plan) || plan.Paused || plan.JobUnavailable || p.Dest == "" || p.FinalOK || p.LastFinal ||
+	if !vsWatchOn(plan) || plan.Native != nil || plan.Paused || plan.JobUnavailable || p.Dest == "" || p.FinalOK || p.LastFinal ||
 		vsStillFilling(p, now) || p.Full {
 		return false, ""
 	}
@@ -148,7 +148,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 }
 
 func vsWatchCandidate(plan *vsPlan, p vsPair, now time.Time) bool {
-	if plan == nil || plan.Paused || plan.JobUnavailable || !vsWatchOn(plan) ||
+	if plan == nil || plan.Native != nil || plan.Paused || plan.JobUnavailable || !vsWatchOn(plan) ||
 		p.Dest == "" || p.FinalOK || p.LastFinal || p.State != "done" || p.Resume ||
 		p.Full || p.SnapMissed || p.Failed != 0 || !strings.EqualFold(p.FileSystem, "NTFS") ||
 		!p.LastPass.Equal(p.LastOK) || p.LastOK.IsZero() || vsDue(p, plan.Every, now) {

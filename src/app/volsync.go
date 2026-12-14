@@ -123,6 +123,10 @@ type vsFailedFile struct {
 
 // vsSnapNow is a running shadow copy of a drive's in-use files.
 type vsSnapNow struct {
+	Payload   int64     `json:"payload"`
+	SampledAt time.Time `json:"sampledAt,omitempty"`
+	ResumedAt int64     `json:"resumedAt,omitempty"`
+	Journal   bool      `json:"journal,omitempty"`
 	// Listing belongs to this pass only. It expires with SnapNow and is
 	// never a verification result, a recovery point or a cutover check.
 	Listing   *vsPassListing `json:"listing,omitempty"`
@@ -155,10 +159,11 @@ func vsSample(q *vsPair, used, total int64, now time.Time) {
 
 // vsPlan is the old server and its drives, saved without a password.
 type vsPlan struct {
-	Paused         bool          `json:"paused,omitempty"`         // last confirmed pause of the bound replication job
-	JobUnavailable bool          `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
-	Network        []liveNICPair `json:"network,omitempty"`
-	Watch          bool          `json:"watch,omitempty"` // quick NTFS batches between the regular copies
+	Native         *nativeReservation `json:"native,omitempty"`
+	Paused         bool               `json:"paused,omitempty"`         // last confirmed pause of the bound replication job
+	JobUnavailable bool               `json:"jobUnavailable,omitempty"` // cannot verify the bound job before a new pass
+	Network        []liveNICPair      `json:"network,omitempty"`
+	Watch          bool               `json:"watch,omitempty"` // quick NTFS batches between the regular copies
 	// WatchOff is the person's explicit Off. Without it a bound job with a
 	// schedule follows the journal automatically (vsWatchOn, rule 270).
 	WatchOff bool   `json:"watchOff,omitempty"`
@@ -1261,6 +1266,9 @@ func vsPassOK(code int) bool { return code >= 0 && code < 8 }
 
 // vsReadyForPrepare says why the drives are not ready for the switch, or "".
 func vsReadyForPrepare(plan *vsPlan) string {
+	if plan != nil && plan.Native != nil {
+		return nativeHeld
+	}
 	if plan == nil {
 		return ""
 	}

@@ -155,6 +155,7 @@ func (p replWindowsPlatform) OpenDisks(ctx context.Context, job string, sources 
 	if err := replPlanTrackedRound(ctx, p.TrackDir, job, numbers, set, marks, opened, log); err != nil {
 		log("Change tracking is unavailable this round, so every disk is read in full: " + err.Error())
 		opened.Ranges, opened.Used, opened.Commit = nil, nil, nil
+		opened.Passes, opened.ResumeDisks = nil, nil
 	}
 	return opened, nil
 }

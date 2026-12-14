@@ -219,7 +219,8 @@ func (a *application) holdGrowth(job string) (func(), error) {
 	}
 	a.volsync.mu.Lock()
 	jobErr := a.growCheckJobLocked(job)
-	busy := a.volsync.running || a.volsync.verifying || a.volsync.expanding || len(a.volsync.active) > 0
+	plan := a.vsLoadLocked()
+	busy := a.volsync.running || a.volsync.verifying || a.volsync.expanding || (plan != nil && plan.Native != nil) || len(a.volsync.active) > 0
 	if !busy && jobErr == nil {
 		a.volsync.expanding = true
 	}

@@ -270,16 +270,17 @@ func (a *replAgent) checkSpace(spec replJobSpec, sources []string) error {
 }
 
 type replDiskStatus struct {
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	Size     int64  `json:"size"`
-	Passes   int    `json:"passes"`
-	Verified bool   `json:"verified"`
-	Chunks   int    `json:"chunks"`
-	Done     int    `json:"done"`
-	Read     int64  `json:"read"`
-	Sent     int64  `json:"sent"`
-	Changed  int    `json:"changed"`
+	Transfer *replTransferStats `json:"transfer,omitempty"`
+	Source   string             `json:"source"`
+	Target   string             `json:"target"`
+	Size     int64              `json:"size"`
+	Passes   int                `json:"passes"`
+	Verified bool               `json:"verified"`
+	Chunks   int                `json:"chunks"`
+	Done     int                `json:"done"`
+	Read     int64              `json:"read"`
+	Sent     int64              `json:"sent"`
+	Changed  int                `json:"changed"`
 	// WorkTotal and WorkDone are the round's bytes of data in use and how
 	// many of them are done (vmCopyProgress), for an honest bar and ETA.
 	WorkTotal int64  `json:"workTotal,omitempty"`
@@ -339,12 +340,13 @@ type replRoundRecord struct {
 }
 
 type replJobStatus struct {
-	Rehearsing        bool      `json:"rehearsing,omitempty"`
-	RestoringServices bool      `json:"restoringServices,omitempty"`
-	RehearsedAt       time.Time `json:"rehearsedAt,omitempty"`
-	State             string    `json:"state"`
-	Message           string    `json:"message"`
-	Rounds            int       `json:"rounds"`
+	Native            *nativePlan `json:"native,omitempty"`
+	Rehearsing        bool        `json:"rehearsing,omitempty"`
+	RestoringServices bool        `json:"restoringServices,omitempty"`
+	RehearsedAt       time.Time   `json:"rehearsedAt,omitempty"`
+	State             string      `json:"state"`
+	Message           string      `json:"message"`
+	Rounds            int         `json:"rounds"`
 	// RecoveryPoint is the snapshot time of the last finished round.
 	RecoveryPoint time.Time `json:"recoveryPoint"`
 	// InitialCopyAt is when the first full copy finished: from then on the
@@ -433,14 +435,10 @@ type replOpenedDisks struct {
 	// disk's result, so change tracking can move its marker forward. It
 	// may be nil.
 	Commit func(results map[string]*vmCopyResult) error
-	// Reached, when set, is told how far from the start of a disk the
-	// receiver has saved this round's chunks, so an interrupted full
-	// pass resumes there next round (rule 213).
-	Reached func(disk string, offset int64)
-	// Resumed is where each disk resumed an interrupted full pass, so the
-	// job shows the whole disk's progress rather than starting at 0%.
-	Resumed map[string]int64
-	Close   func()
+	// A checkpoint belongs only to the receiver that confirmed it.
+	Passes      map[string]*replPassWriter
+	ResumeDisks map[string]bool
+	Close       func()
 }
 
 // releaseTrackingLocked lets the platform drop what it keeps between rounds
@@ -1093,6 +1091,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if existing = a.jobs[spec.ID]; existing == nil {
 			return replJobView{}, errors.New("there is no such job")
 		}
+		if existing.status.Native != nil {
+			return replJobView{}, errors.New(nativeHeld)
+		}
 		if existing.recovering || existing.restartServices {
 			return replJobView{}, errors.New("wait for source service recovery to finish")
 		}
@@ -1107,6 +1108,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 			return replJobView{}, fmt.Errorf("an agent runs at most %d jobs", replMaxJobs)
 		}
 		spec.ID = replNewID()
+	}
+	if spec.CutoverAt != nil && a.nativeHeldLocked() {
+		return replJobView{}, errors.New(nativeHeld)
 	}
 	var previous *replJobSpec
 	if existing != nil {
@@ -1368,6 +1372,15 @@ func (a *replAgent) actionForAttempt(id, action, attempt string, finished time.T
 	if job.recovering || job.restartServices {
 		return errors.New("wait for source service recovery to finish")
 	}
+	if job.status.Native != nil {
+		if action == "pause" {
+			return nil
+		}
+		return errors.New(nativeHeld)
+	}
+	if a.nativeHeldLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "finish-by-hand" || action == "leave-moved-server") {
+		return errors.New(nativeHeld)
+	}
 	done := job.status.State == replStateCutDone
 	if a.rehearsingLocked() && (action == "cutover" || action == "shutdown" || action == "rollback" || action == "leave-moved-server" || action == "finish-by-hand") {
 		return errors.New("wait for service rehearsal on this server to finish")
@@ -1619,6 +1632,9 @@ func (a *replAgent) Schedule(id string, at *time.Time) error {
 	if job == nil {
 		return errors.New("there is no such job")
 	}
+	if job.status.Native != nil || at != nil && a.nativeHeldLocked() {
+		return errors.New(nativeHeld)
+	}
 	if job.recovering || job.restartServices || at != nil && a.rehearsingLocked() {
 		return errors.New("wait for service recovery before scheduling a cutover")
 	}
@@ -1668,10 +1684,10 @@ func (a *replAgent) Tick() {
 				changed = true
 			}
 		}
-		if job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
+		if job.status.Native != nil || job.running || job.recovering || job.restartServices || state == replStatePaused || state == replStateCutover {
 			continue
 		}
-		if (job.cutover || job.spec.CutoverAt != nil) && a.rehearsingLocked() {
+		if (job.cutover || job.spec.CutoverAt != nil) && (a.rehearsingLocked() || a.nativeHeldLocked()) {
 			continue
 		}
 		if job.spec.CutoverAt != nil && !now.Before(*job.spec.CutoverAt) && !job.status.RecoveryPoint.IsZero() && replScheduleHeld(job.status) {
@@ -2009,7 +2025,14 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.mu.Unlock()
 				return fmt.Errorf("disk %s: %w", disk.Source, err)
 			}
-			sink.Configure(spec.Compress, job.throttle, rescan)
+			writer := opened.Passes[disk.Source]
+			resuming := opened.ResumeDisks[disk.Source]
+			if writer != nil {
+				writer.identity = replResumeIdentity(spec, disk)
+			}
+			// Check the receiver record on resume. A receiver which can
+			// prove its saved file is unchanged avoids reading it again.
+			sink.Configure(spec.Compress, job.throttle, rescan || resuming)
 			if remote, ok := sink.(*vmRemoteSink); ok {
 				remote.Owner = spec.ID
 				remote.Fixed = spec.FixedDisks
@@ -2025,9 +2048,11 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			}
 			ranges := opened.Ranges[disk.Source]
 			switch {
-			case rescan:
+			case rescan || resuming && writer == nil:
+				writer = nil
 				ranges = nil // compare the whole receiver disk
 			case final && spec.FullReadAtCutover:
+				writer = nil
 				ranges = opened.Used[disk.Source]
 			}
 			round := spec.ID + "@" + opened.Snapshot.UTC().Format(time.RFC3339)
@@ -2037,22 +2062,20 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				d := &job.status.Disks[index]
 				d.StartedAt = diskStart
 				d.ResumedAt, d.DiskSize = 0, source.Size()
-				if !rescan && !final && opened.Resumed != nil {
-					d.ResumedAt = opened.Resumed[disk.Source]
-				}
+				d.Transfer = nil
 			}
 			a.mu.Unlock()
-			options := vmCopyOptions{Verify: final, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
+			var meters replTransferMeter
+			options := vmCopyOptions{resume: writer, keepFinished: len(spec.Disks) > 1 || len(spec.Also) > 0, Verify: final, Ranges: ranges, Round: round, Machine: &machine, PointAt: opened.Snapshot.UTC(), Activity: activity, Progress: func(p vmCopyProgress) {
 				a.mu.Lock()
 				if live() && index < len(job.status.Disks) {
 					d := &job.status.Disks[index]
-					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = p.Chunks, p.Done, p.BytesRead, p.BytesSent, p.Changed
+					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = p.Chunks, p.Done, p.BytesRead+p.ExtraRead, p.BytesSent, p.Changed
 					d.WorkTotal, d.WorkDone = p.WorkTotal, p.WorkDone
+					d.ResumedAt = p.ResumeAt
+					d.Transfer = meters.sample(p, a.now().UTC(), false)
 				}
 				a.mu.Unlock()
-				if opened.Reached != nil && p.SavedBytes > 0 {
-					opened.Reached(disk.Source, p.SavedBytes)
-				}
 			}}
 			if !rescan {
 				options.Work = opened.Used[disk.Source]
@@ -2083,9 +2106,10 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 					d.Error = err.Error()
 				} else {
 					d.Size, d.Passes, d.Verified = result.State.Size, result.State.Passes, result.State.Verified
-					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead, result.Progress.BytesSent, result.Progress.Changed
+					d.Chunks, d.Done, d.Read, d.Sent, d.Changed = result.Progress.Chunks, result.Progress.Done, result.Progress.BytesRead+result.Progress.ExtraRead, result.Progress.BytesSent, result.Progress.Changed
 					d.WorkTotal, d.WorkDone = result.Progress.WorkTotal, result.Progress.WorkDone
 					d.VerifySeconds = result.VerifySeconds
+					d.Transfer = meters.sample(result.Progress, diskEnd, true)
 				}
 			}
 			a.mu.Unlock()
@@ -2093,9 +2117,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				return fmt.Errorf("disk %s: %w", disk.Source, err)
 			}
 			results[disk.Source] = result
-			read += result.Progress.BytesRead
+			read += result.Progress.BytesRead + result.Progress.ExtraRead
 			sent += result.Progress.BytesSent
-			log(fmt.Sprintf("Disk %s to %s: %s read, %s sent, %d chunks changed%s.", disk.Source, disk.Target, vmFormatBytes(result.Progress.BytesRead), vmFormatBytes(result.Progress.BytesSent), result.Progress.Changed, map[bool]string{true: ", verified", false: ""}[result.State.Verified]))
+			log(fmt.Sprintf("Disk %s to %s: %s read, %s sent, %d chunks changed%s.", disk.Source, disk.Target, vmFormatBytes(result.Progress.BytesRead+result.Progress.ExtraRead), vmFormatBytes(result.Progress.BytesSent), result.Progress.Changed, map[bool]string{true: ", verified", false: ""}[result.State.Verified]))
 		}
 		a.mu.Lock()
 		owned := live()
@@ -2104,7 +2128,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			return errReplStalled
 		}
 		if len(spec.Also) > 0 {
-			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.Ranges, opened.Used, opened.Snapshot, rescan, final, live, activity, log); err != nil {
+			if err := a.sendToOtherTargets(roundCtx, job, spec, opened.Sources, opened.otherRanges(), opened.Used, opened.Snapshot, rescan, final, live, activity, log); err != nil {
 				return err
 			}
 		}

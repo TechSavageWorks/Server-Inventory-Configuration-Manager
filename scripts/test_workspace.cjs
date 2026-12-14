@@ -1190,6 +1190,12 @@ const viaTask=async(f,sel)=>{
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
+const changeCutoverSettings=async f=>{
+ await viaTask(f,'#rpEdit');
+ const settings=f.page.getByRole('dialog',{name:/^Change /}).getByRole('button',{name:'Cutover settings…',exact:true});
+ await settings.click();
+ await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&!document.querySelector('#rpcoSave').disabled);
+};
 // Migration plans' plans are in a dropdown (#mpPlanPick opens #mpPlanMenu).
 const planMenu=async f=>{if(await f.page.locator('#mpPlanMenu').isHidden()){await f.page.locator('#mpPlanPick').click();}await f.page.locator('#mpPlanMenu').waitFor({state:'visible'});};
 const planPick=async(f,id)=>{await planMenu(f);await f.page.locator(id==='*'?'#mpAllPlans':'#mpPlanMenu [data-mp-plan="'+id+'"]').click();await f.page.locator('#mpPlanMenu').waitFor({state:'hidden'});};
@@ -5942,8 +5948,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
   // DNS at cutover (rule 222): saved, read from the DNS server, approved by the job's name, made and put back.
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('DNS at cutover'));
-  await viaTask(f,'#rpcoTask');
-  await f.page.waitForFunction(()=>!document.querySelector('#rpcoSave').disabled);
+  await changeCutoverSettings(f);
   assert.equal(await f.page.locator('#rpcoNetwork').inputValue(),'keep');
   assert.equal(await f.page.locator('#rpcoStorage').inputValue(),'skip');
   assert(!(await f.page.locator('#rpcoStatus').textContent()).includes('destination has changed'));
@@ -5960,6 +5965,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#jdUndo').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Old records put back'));
   assert.deepEqual(await inlineActionForms(f.page),[],'DNS options open in their own window');
   await f.page.locator('#jdClose').click();await f.page.locator('#rpcoClose').click();
+  await f.page.locator('#rpEditorClose').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Moves app01'));
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options open in their own window');
   await f.page.waitForFunction(()=>document.querySelector('#rpcoReviewRows').textContent.includes('Final synchronization'));
@@ -6010,7 +6016,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('[data-rpco-check="network"]').isChecked());
   await f.page.locator('#rpcoSave').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
-  await viaTask(f,'#rpcoTask');
+  await viaTask(f,'#rpcoChecklist');
+  assert((await f.page.locator('#rpcoTitle').textContent()).startsWith('Post-cutover checklist'));
   await f.page.waitForFunction(()=>document.querySelector('[data-rpco-check="network"]')?.checked);
   await f.page.locator('#rpcoClose').click();
   assert(f.replCalls.every(c=>c.token==='workspace-test'));assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
@@ -8668,6 +8675,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await layoutAt(f,'Backups and identity');
  }finally{await f.close();}});
 
+ await check('Replicate folders: the default confirmation follows only the current failover preview',async()=>{const f=await fixture(browser);try{
+  const p=f.page;
+  f.state.ui={schema:1,confirmStyle:'tick'};
+  f.filejobs.jobs=[{id:'fj1',name:'FS01 to FS02',source:'FS01.corp.example.com',target:'FS02',state:'insync',minutes:15,items:[{name:'Data',path:'D:\\Data',destPath:'E:\\Shares\\Data',synced:true,status:'done'}]}];
+  await goTool(f,'files');
+  await p.waitForSelector('tr[data-ff-job="fj1"]');
+  await viaTask(f,'#ffPane [data-ff-act="failover"]');
+  const preview=p.locator('#ffFoPreview'),tick=p.locator('#ffFoConfirmTick'),go=p.locator('#ffFoGo');
+  await preview.click();await tick.waitFor();
+  assert(await go.isDisabled());
+  await tick.click();
+  assert(await tick.isChecked()&&await go.isEnabled(),'the checkbox must stay selected');
+  await tick.uncheck();assert(await go.isDisabled(),'unticking disables failover');
+  await tick.check();await p.locator('#ffFoDown').check();
+  assert(await go.isDisabled()&&await tick.isHidden(),'a change requires another preview');
+  await preview.click();await tick.waitFor();
+  assert(!await tick.isChecked()&&await go.isDisabled(),'a new preview needs its own confirmation');
+  await tick.focus();await p.keyboard.press('Space');await go.click();
+  await p.waitForSelector('tr[data-ff-state="failedover"]');
+  const calls=f.filejobs.calls.filter(c=>c.body&&c.body.action==='failover');
+  assert.equal(calls.length,1);assert.equal(calls[0].body.confirm,'FS01');assert.equal(calls[0].body.hash,'h-fo');
+ }finally{await f.close();}});
  await check('Replicate folders: a job is set up in the wizard with nothing ticked, shown on one line, failed over after a preview and undone',async()=>{const f=await fixture(browser);try{
   const p=f.page;
   await goTool(f,'files');
@@ -10139,14 +10168,32 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
   const filesTasks=await labels('#rpPane');
-  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Cutover settings…','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  assert(!filesTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'cutover settings belong in Change, and the checklist follows cutover');
   for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
   // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
   await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Rescan the receiver'));
   const blkTasks=await labels('#rpPane');
+  assert(blkTasks.includes('Change')&&!blkTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'disk jobs also put cutover settings in Change');
   for(const want of ['Rescan the receiver',"Open this computer's receiver log",'Failover monitoring…']){assert(blkTasks.includes(want),'block job includes '+want+' in '+JSON.stringify(blkTasks));}
   for(const ban of ['Fail over now…','Cancel scheduled cutover','Protect in reverse…','Clear alerts','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!blkTasks.includes(ban),'block job excludes '+ban+' in '+JSON.stringify(blkTasks));}
+  // A change of destination must not write its plan to the original job.
+  const size=f.page.viewportSize();
+  await f.page.setViewportSize({width:784,height:522});
+  await viaTask(f,'#rpEdit');
+  await f.page.locator('#rpTargetRemote').check();
+  await f.page.locator('#rpRecvAddress').fill('other.example.com:44380');
+  await f.page.locator('#rpEditor .drawer-body').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await f.page.locator('#rpEditor .drawer-head #rpcoChangeOpen').click();
+  await f.page.waitForSelector('#rpcoDialog[open] #rpcoSave:enabled');
+  assert.equal(await f.page.locator('#rpcoSave').textContent(),'Use these settings');
+  await f.page.locator('#rpcoNetwork').selectOption('keep');
+  await f.page.locator('#rpcoSave').click();
+  assert.equal(await f.page.locator('#rpRecvAddress').inputValue(),'other.example.com:44380');
+  await f.page.locator('#rpJobCancel').click();
+  assert(!f.replCalls.some(c=>c.action==='jobdns'&&c.body.action==='save'));
+  await f.page.setViewportSize(size);
   // 3. Agents view keeps server-level agent actions.
   await f.page.locator('#tabReplication [data-rp-view="agents"]').click();
   await f.page.waitForSelector('#rpAgents tr[data-dp-id="agent:ag1"]');
@@ -10572,6 +10619,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.vmware.receiver=Object.assign({},f.state.vmware.receiver,{agentInstalled:true,running:true,serviceRunning:true});
   await f.page.waitForFunction(()=>document.querySelector('#roleChip').classList.contains('is-both'));
   assert.match(await f.page.locator('#roleChipText').textContent(),/Source & target/);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Live transfer meter separates saved data, work left, network speed and verification',async()=>{const f=await fixture(browser);try{
+  const p=f.page,MiB=1048576,now=new Date().toISOString();
+  const transfer={sampledAt:now,planned:800*MiB,confirmed:300*MiB,remaining:400*MiB,written:230*MiB,readRate:20*MiB,sendRate:7*MiB,rateKnown:true,checkpoint:2048*MiB,trackedResume:true};
+  const status={state:'syncing',phase:'copying',rounds:5,lastStart:now,lastEnd:new Date(Date.now()-120000).toISOString(),recoveryPoint:new Date(Date.now()-140000).toISOString(),lastRead:256*MiB,lastSent:92*MiB,disks:[{source:'0',target:'FILES-disk0.vhdx',diskSize:8*1024*MiB,size:8*1024*MiB,done:650,chunks:2048,resumedAt:1536*MiB,read:400*MiB,sent:133*MiB,transfer}]};
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'FILES',address:'files.example.test:44390',live:{reachable:true,platform:'Windows',jobs:[{spec:{id:'j1',name:'FILES',rpoMinutes:15,receiver:{address:'target.example.test:44380'},disks:[{source:'0',target:'FILES-disk0.vhdx'}]},status}],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  assert.equal(await p.locator('#rpAgents [role="progressbar"]').first().getAttribute('aria-valuenow'),'50');
+  assert.match(await p.locator('#rpAgents .rp-progress-text').first().textContent(),/Resuming changes/);
+  await viaTask(f,'#rpFactsOpen');await p.waitForSelector('#ivDialog[open] #rpTransferMeters progress');
+  const box=p.locator('#rpTransferCard'),meter=p.locator('#rpTransferMeters'),details=meter.locator('details');
+  assert.equal(await meter.locator('progress').getAttribute('value'),'50');
+  assert.match(await meter.textContent(),/Resuming changes/);
+  await meter.locator('summary').focus();await p.keyboard.press('Enter');
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.match(await meter.textContent(),/Saved by receiver/);assert.match(await meter.textContent(),/Sent over network/);
+  assert.equal(await box.evaluate(x=>x.scrollWidth<=x.clientWidth+1),true);
+  if(process.env.SIMM_TRANSFER_PREVIEW){await box.screenshot({path:process.env.SIMM_TRANSFER_PREVIEW});}
+  Object.assign(transfer,{sampledAt:new Date().toISOString(),remaining:0,verifyTotal:800*MiB,verifyBytes:200*MiB});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters progress')?.value===25,null,{timeout:16000});
+  assert.match(await meter.textContent(),/Verifying/);
+  assert.equal(await details.evaluate(d=>d.open),true);
+  assert.equal(await meter.locator('.rp-meter-grid strong').last().textContent(),'—');
+  Object.assign(transfer,{sampledAt:new Date(Date.now()-90000).toISOString(),remaining:200*MiB,verifyTotal:0,verifyBytes:0});f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpTransferMeters').textContent.includes('Last sample'),null,{timeout:16000});
+  assert.equal(await meter.locator('.rp-meter-grid strong').nth(1).textContent(),'—');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Admin console pairs a running Windows Target Service, configures a remote live-target move with cutover, and switches Failover/Boot here to the paired target',async()=>{const f=await fixture(browser);try{
@@ -11185,13 +11259,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-tag'))>=4.5,'dark mode Drive Inspector VSS tag contrast');
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
-  await viaTask(f,'#rpcoTask');
+  await changeCutoverSettings(f);
   await f.page.waitForFunction(()=>document.querySelector('#rpcoDriveRows .rpco-drive'));
   await f.page.locator('#rpcoStorage').selectOption('custom');
   await f.page.locator('#rpcoDialog').screenshot({path:out+'/volume-settings.png'});
   await f.page.locator('#rpcoSave').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
-  await viaTask(f,'#rpcoTask');
+  await f.page.locator('#rpEditor #rpcoChangeOpen').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoSave').disabled);
+  assert.equal(await f.page.locator('#rpcoStorage').inputValue(),'custom');
   await f.page.locator('#rpVssOpen').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   assert((await contrastOf('#rpVssSummary'))>=4.5,'dark mode dialog summary contrast');
@@ -11199,6 +11275,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   await f.page.locator('#rpcoClose').click();
+  await f.page.locator('#rpEditorClose').click();
   await f.page.locator('#statusTheme').click();
   await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
 
@@ -11209,6 +11286,112 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const menu={source,target,drives:[{drive:'C',reason:'Windows stays on scheduled copies.'},{drive:'D',destination:'X',sourceLogs:['L'],targetLogs:['K'],size:500*2**30}],sql:['MSSQLSERVER','Sales'],targetSQL:['MSSQLSERVER'],exchange:true,paused:false};
+  let plan,state='options',offline=false,held=false,progress;
+  await p.route('**/api/repl/job',async r=>{const q=r.request().postDataJSON();assert.deepEqual(q,{agent:'ag1',id:'jobA',action:'pause'});job.status.state='paused';saved.paused=menu.paused=true;await r.fulfill({json:{ok:true}});});
+  await p.route('**/api/repl/native',async r=>{
+   const q=r.request().postDataJSON();calls.push(q);const action=q.action;
+   if(offline){await r.fulfill({status:409,json:{error:'The source could not be reached.'}});return;}
+   if(action==='review'){plan={...q.choice,source,target,destination:'X',size:500*2**30,id:'paired-reference'};}
+   if(action==='apply'){state='copying';held=true;job.status.native=plan;saved.native={plan,phase:'active'};f.repl.serial++;}
+   if(action==='return'){state='files';held=false;delete job.status.native;delete saved.native;f.repl.serial++;}
+   const review=action==='review'||action==='review-return';
+   await r.fulfill({json:{ok:true,menu,held,plan,token:review?'one-use':'',state:review?'review':state,checked:new Date().toISOString(),
+    detail:state==='files'?'Compare all files again before cutover.':'The copy is being checked on both servers.',
+    canReturn:state==='healthy',evidence:progress||{detail:'Windows will replace the full destination volume.',topology:'Storage Replica requirements passed. <img src=x> is text.',copied:120*2**30,remaining:state==='healthy'?0:380*2**30,replay:0}}});
+  });
+  await goTool(f,'replicate');
+  const $=id=>p.locator('#'+id),click=id=>$(id).click(),wait=sel=>p.waitForSelector(sel,{timeout:6500});
+  const snap=async name=>{if(process.env.SIMM_NATIVE_PREVIEW){await $('nativeCopy').screenshot({path:out+'/'+name+'.png'});}};
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpNative');
+  await wait('#nrpDrive');
+  assert.equal(await $('nrpNext').textContent(),'Pause job');assert(!calls.some(c=>c.action==='apply'));
+  await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Check setup');
+  assert.equal(await $('nrpDrive').inputValue(),'D');assert.equal(await $('nrpTargetLog').inputValue(),'K');
+  await snap('setup');
+  await p.locator('[data-method="sql"].nrp-choice').click();assert(await $('nrpNext').isDisabled());
+  await $('nrpGroup').fill('Reports');await $('nrpDatabase').fill('Quarterly');
+  await $('nrpSqlSource').selectOption('Sales');await click('nrpNext');await wait('#nrpConfirm');
+  assert.deepEqual(calls.at(-1).choice,{method:'sql',instance:'Sales',targetInstance:'MSSQLSERVER',group:'Reports',database:'Quarterly'});
+  await click('nrpBack');await wait('#nrpGroup');
+  await p.locator('[data-method="exchange"].nrp-choice').click();await $('nrpDatabase').fill('Team Mail');await click('nrpNext');await wait('#nrpConfirm');
+  assert.deepEqual(calls.at(-1).choice,{method:'exchange',database:'Team Mail'});
+  await click('nrpBack');await wait('#nrpDatabase');
+  await p.locator('[data-method="storage-replica"].nrp-choice').click();await click('nrpNext');await wait('#nrpConfirm');
+  assert.deepEqual(calls.at(-1).choice,{method:'storage-replica',drive:'D',sourceLog:'L',targetLog:'K'});
+  assert.equal(await p.locator('#nrpContent img').count(),0);
+  await snap('review');
+  assert(await $('nrpNext').isDisabled());await $('nrpConfirm').fill(source);await $('nrpAccept').check();assert(await $('nrpNext').isDisabled());
+  await $('nrpConfirm').fill(target);
+  assert(await $('nrpNext').isEnabled());assert(!calls.some(c=>c.action==='apply'));
+  const fit=async()=>{const x=await $('nativeCopy').evaluate(d=>({width:d.scrollWidth-d.clientWidth,inner:d.querySelector('#nrpBody').scrollWidth-d.querySelector('#nrpBody').clientWidth,
+    edge:d.querySelector('#nrpNext').getBoundingClientRect().bottom,screen:innerHeight}));assert(x.width<=1&&x.inner<=1&&x.edge<=x.screen,JSON.stringify(x));};
+  await p.setViewportSize({width:784,height:522});await fit();await snap('small');
+  await $('nrpNext').focus();await p.keyboard.press('Enter');await wait('.nrp-copy-progress');await fit();
+  assert.equal(calls.filter(c=>c.action==='apply').length,1);assert.equal(calls.at(-1).token,'one-use');assert(!calls.at(-1).choice);
+  await p.setViewportSize({width:1080,height:760});await snap('copying');await click('nrpClose');
+  await p.waitForFunction(()=>document.querySelector('#rpNative').textContent==='Native copy status…');
+  for(const action of ['rpPause','rpEdit','rpDelete','rpGrow','rpSync','rpCutOpen']){assert(await $(action).isDisabled(),action+' while reserved');}
+  await viaTask(f,'#rpNative');await wait('.nrp-copy-progress');
+  offline=true;await click('nrpNext');await wait('.nrp-callout.warn');assert.equal(await p.locator('.nrp-copy-progress').count(),0);
+  offline=false;state='healthy';await click('nrpNext');await wait('.nrp-callout.good');
+  assert.match(await $('nrpContent').textContent(),/0 B/);await click('nrpNext');await wait('#nrpConfirm');
+  assert.equal(await $('nrpConfirm').inputValue(),'');assert(await $('nrpNext').isDisabled());
+  await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+  assert.equal(calls.filter(c=>c.action==='return').length,1);assert(calls.every(c=>c.job==='jobA'&&c.target==='tg1'&&c.agent==='ag1'));
+  assert(!JSON.stringify(calls).includes('password'));await click('nrpNext');
+  await p.waitForFunction(()=>!document.querySelector('#rpGrow').disabled&&!document.querySelector('#rpEdit').disabled);
+  assert.equal(await $('rpNative').textContent(),'Native replication…');
+  state='options';menu.exchange=false;menu.drives[1].reason='A log volume is missing.';
+  await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="storage-replica"].nrp-choice').click();
+  assert.match(await $('nrpContent').textContent(),/Keep using file copies/);
+  await p.setViewportSize({width:448,height:590});await fit();await p.keyboard.press('Escape');await p.waitForSelector('#nativeCopy',{state:'hidden'});
+  await p.setViewportSize({width:1180,height:820});await viaTask(f,'#rpEdit');
+  await wait('[data-rp-how="0"]');
+  if(process.env.SIMM_NATIVE_PREVIEW){await p.screenshot({path:out+'/editor.png'});}
+  await wait('#vsRealtime');await p.locator('#vsRealtime > summary').click();await click('vsNative');await wait('.nrp-choice');
+  assert.equal(calls.at(-1).target,'tg1');assert.equal(calls.at(-1).job,'jobA');
+  await click('nrpClose');assert(await $('rpEditor').isVisible());await click('rpJobCancel');
+  menu.exchange=true;
+  for(const method of ['sql','exchange']){
+    state='options';progress=undefined;
+    await viaTask(f,'#rpNative');await wait('.nrp-choice');await p.locator('[data-method="'+method+'"].nrp-choice').click();
+    if(method==='sql'){await $('nrpGroup').fill('Reports');}
+    await $('nrpDatabase').fill('Accounts');await click('nrpNext');await wait('#nrpConfirm');
+    await $('nrpConfirm').fill(target);await $('nrpAccept').check();
+    progress=method==='sql'?{copied:2**30,seedSize:4*2**30,seedRate:20*2**20,remaining:0,redo:1024}:{queue:2,replay:0};
+    await click('nrpNext');await wait('.nrp-callout:not(.warn)');await fit();
+    if(method==='sql'){
+      await wait('.nrp-copy-progress');const text=await $('nrpContent').textContent();
+      assert.match(text,/Seeded · 25%/);assert.match(text,/20 MiB\/s/);assert.match(text,/Send queue0 B/);assert.match(text,/Redo queue1 KiB/);
+      await snap('sql');
+      progress={remaining:0};await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpContent').textContent.includes('Seeding speedUnknown'));
+      assert.equal(await p.locator('.nrp-copy-progress').count(),0);
+    }else{
+      await p.waitForFunction(()=>document.querySelector('#nrpContent').textContent.includes('Copy queue (logs)2'));
+      assert.match(await $('nrpContent').textContent(),/Replay queue \(logs\)0/);await snap('exchange');
+    }
+    state='healthy';progress={remaining:0,redo:0,queue:0,replay:0};await click('nrpNext');await wait('.nrp-callout.good');
+    assert.equal(await $('nrpNext').textContent(),'Review handoff');await click('nrpNext');await wait('#nrpConfirm');
+    assert.equal(await $('nrpNext').textContent(),'Finish monitoring');
+    await $('nrpConfirm').fill(target);await $('nrpAccept').check();await click('nrpNext');await p.waitForFunction(()=>document.querySelector('#nrpNext').textContent==='Done');
+    await click('nrpNext');await p.waitForFunction(()=>!document.querySelector('#rpEdit').disabled);
+  }
+  assert.equal(calls.filter(c=>c.action==='apply').length,3);assert.equal(calls.filter(c=>c.action==='return').length,3);
+  assert(calls.every(c=>['options','review','apply','refresh','review-return','return'].includes(c.action)));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Live rollback checks writes, isolation, current agent identity and service recovery before resuming',async()=>{const f=await fixture(browser);try{
@@ -11261,7 +11444,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
   await goTool(f,'replicate');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
-  await viaTask(f,'#rpcoTask');await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&!document.querySelector('#rpcoSave').disabled);
+  await changeCutoverSettings(f);
   assert(await f.page.locator('#rpcoNameBox').isVisible(),'a live move offers the computer name');
   assert.equal(await f.page.locator('#rpcoName').inputValue(),'source','keeping the old name is the default');
   assert(await f.page.locator('#rpcoNewNameBox').isHidden());
@@ -11273,6 +11456,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   const saved=f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='save').at(-1).body.plan;
   assert.equal(saved.name,'new');assert.equal(saved.newName,'APP-02');
+  assert(await f.page.locator('#rpEditor').isVisible(),'saving cutover settings returns to Change');
+  await f.page.locator('#rpJobCancel').click();
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'),'cutover settings save independently of the copy job');
   // After the move the checks say the name is still the old one and offer Rename.
   f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'name',area:'identity',name:'Computer name',result:'warn',evidence:'OLDSRV still has the old server\'s name. The cutover settings rename it to APP-02; Rename restarts it once.',fix:'rename'}];
   f.repl.agents[0].live.jobs[0].status.state='cut-over';f.repl.serial++;

@@ -349,6 +349,8 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.volsync.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
+		case "native-reservation":
+			app.nativeTargetHandler(w, req)
 		case "drive-expansion":
 			app.handleGrowthTarget(w, req)
 		case "volsync":
