@@ -1190,6 +1190,12 @@ const viaTask=async(f,sel)=>{
  assert(entry&&entry[1],'Missing Tasks pane for '+sel);
  const [l,pane,inSel]=entry;
  const suffix=inSel?'[data-dp-sel]':':not([data-dp-sel])';let t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]'+suffix).first();if(!(await t.count())){t=f.page.locator('#'+pane+' .dp-tasks [data-label="'+l.replace(/"/g,'\\"')+'"]').first();}if(!(await t.isVisible())){const more=f.page.locator('#'+pane+' .dp-tasks details.dp-task-more:not([open])>summary');if(await more.count()){await more.click();}}await t.click();};
+const changeCutoverSettings=async f=>{
+ await viaTask(f,'#rpEdit');
+ const settings=f.page.getByRole('dialog',{name:/^Change /}).getByRole('button',{name:'Cutover settings…',exact:true});
+ await settings.click();
+ await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&!document.querySelector('#rpcoSave').disabled);
+};
 // Migration plans' plans are in a dropdown (#mpPlanPick opens #mpPlanMenu).
 const planMenu=async f=>{if(await f.page.locator('#mpPlanMenu').isHidden()){await f.page.locator('#mpPlanPick').click();}await f.page.locator('#mpPlanMenu').waitFor({state:'visible'});};
 const planPick=async(f,id)=>{await planMenu(f);await f.page.locator(id==='*'?'#mpAllPlans':'#mpPlanMenu [data-mp-plan="'+id+'"]').click();await f.page.locator('#mpPlanMenu').waitFor({state:'hidden'});};
@@ -5942,8 +5948,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#rpPane').textContent()).includes('Up to date'));
   // DNS at cutover (rule 222): saved, read from the DNS server, approved by the job's name, made and put back.
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('DNS at cutover'));
-  await viaTask(f,'#rpcoTask');
-  await f.page.waitForFunction(()=>!document.querySelector('#rpcoSave').disabled);
+  await changeCutoverSettings(f);
   assert.equal(await f.page.locator('#rpcoNetwork').inputValue(),'keep');
   assert.equal(await f.page.locator('#rpcoStorage').inputValue(),'skip');
   assert(!(await f.page.locator('#rpcoStatus').textContent()).includes('destination has changed'));
@@ -5960,6 +5965,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#jdUndo').click();await f.page.waitForFunction(()=>document.querySelector('#jdPreview').textContent.includes('Old records put back'));
   assert.deepEqual(await inlineActionForms(f.page),[],'DNS options open in their own window');
   await f.page.locator('#jdClose').click();await f.page.locator('#rpcoClose').click();
+  await f.page.locator('#rpEditorClose').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpDetailsFacts').textContent.includes('Moves app01'));
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options open in their own window');
   await f.page.waitForFunction(()=>document.querySelector('#rpcoReviewRows').textContent.includes('Final synchronization'));
@@ -6010,7 +6016,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('[data-rpco-check="network"]').isChecked());
   await f.page.locator('#rpcoSave').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
-  await viaTask(f,'#rpcoTask');
+  await viaTask(f,'#rpcoChecklist');
+  assert((await f.page.locator('#rpcoTitle').textContent()).startsWith('Post-cutover checklist'));
   await f.page.waitForFunction(()=>document.querySelector('[data-rpco-check="network"]')?.checked);
   await f.page.locator('#rpcoClose').click();
   assert(f.replCalls.every(c=>c.token==='workspace-test'));assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
@@ -10139,14 +10146,32 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
   const filesTasks=await labels('#rpPane');
-  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Cutover settings…','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Plans','Show log','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  assert(!filesTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'cutover settings belong in Change, and the checklist follows cutover');
   for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
   // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
   await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Rescan the receiver'));
   const blkTasks=await labels('#rpPane');
+  assert(blkTasks.includes('Change')&&!blkTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'disk jobs also put cutover settings in Change');
   for(const want of ['Rescan the receiver',"Open this computer's receiver log",'Failover monitoring…']){assert(blkTasks.includes(want),'block job includes '+want+' in '+JSON.stringify(blkTasks));}
   for(const ban of ['Fail over now…','Cancel scheduled cutover','Protect in reverse…','Clear alerts','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!blkTasks.includes(ban),'block job excludes '+ban+' in '+JSON.stringify(blkTasks));}
+  // A change of destination must not write its plan to the original job.
+  const size=f.page.viewportSize();
+  await f.page.setViewportSize({width:784,height:522});
+  await viaTask(f,'#rpEdit');
+  await f.page.locator('#rpTargetRemote').check();
+  await f.page.locator('#rpRecvAddress').fill('other.example.com:44380');
+  await f.page.locator('#rpEditor .drawer-body').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await f.page.locator('#rpEditor .drawer-head #rpcoChangeOpen').click();
+  await f.page.waitForSelector('#rpcoDialog[open] #rpcoSave:enabled');
+  assert.equal(await f.page.locator('#rpcoSave').textContent(),'Use these settings');
+  await f.page.locator('#rpcoNetwork').selectOption('keep');
+  await f.page.locator('#rpcoSave').click();
+  assert.equal(await f.page.locator('#rpRecvAddress').inputValue(),'other.example.com:44380');
+  await f.page.locator('#rpJobCancel').click();
+  assert(!f.replCalls.some(c=>c.action==='jobdns'&&c.body.action==='save'));
+  await f.page.setViewportSize(size);
   // 3. Agents view keeps server-level agent actions.
   await f.page.locator('#tabReplication [data-rp-view="agents"]').click();
   await f.page.waitForSelector('#rpAgents tr[data-dp-id="agent:ag1"]');
@@ -11185,13 +11210,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await contrastOf('#rpDriveVssBox .drive-insp-vss-tag'))>=4.5,'dark mode Drive Inspector VSS tag contrast');
   await f.page.locator('#rpDriveClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpDriveDrawer[open]'));
-  await viaTask(f,'#rpcoTask');
+  await changeCutoverSettings(f);
   await f.page.waitForFunction(()=>document.querySelector('#rpcoDriveRows .rpco-drive'));
   await f.page.locator('#rpcoStorage').selectOption('custom');
   await f.page.locator('#rpcoDialog').screenshot({path:out+'/volume-settings.png'});
   await f.page.locator('#rpcoSave').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
-  await viaTask(f,'#rpcoTask');
+  await f.page.locator('#rpEditor #rpcoChangeOpen').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rpcoSave').disabled);
+  assert.equal(await f.page.locator('#rpcoStorage').inputValue(),'custom');
   await f.page.locator('#rpVssOpen').click();
   await f.page.waitForFunction(()=>!!document.querySelector('#rpVssDialog[open]')&&!!document.querySelector('#rpVssVolumes [data-vss-vol="D"]'));
   assert((await contrastOf('#rpVssSummary'))>=4.5,'dark mode dialog summary contrast');
@@ -11199,6 +11226,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpVssClose').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   await f.page.locator('#rpcoClose').click();
+  await f.page.locator('#rpEditorClose').click();
   await f.page.locator('#statusTheme').click();
   await f.page.waitForFunction(()=>document.documentElement.getAttribute('data-theme')!=='dark');
 
@@ -11327,7 +11355,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
   await goTool(f,'replicate');
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
-  await viaTask(f,'#rpcoTask');await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&!document.querySelector('#rpcoSave').disabled);
+  await changeCutoverSettings(f);
   assert(await f.page.locator('#rpcoNameBox').isVisible(),'a live move offers the computer name');
   assert.equal(await f.page.locator('#rpcoName').inputValue(),'source','keeping the old name is the default');
   assert(await f.page.locator('#rpcoNewNameBox').isHidden());
@@ -11339,6 +11367,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   const saved=f.replCalls.filter(c=>c.action==='jobdns'&&c.body.action==='save').at(-1).body.plan;
   assert.equal(saved.name,'new');assert.equal(saved.newName,'APP-02');
+  assert(await f.page.locator('#rpEditor').isVisible(),'saving cutover settings returns to Change');
+  await f.page.locator('#rpJobCancel').click();
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'),'cutover settings save independently of the copy job');
   // After the move the checks say the name is still the old one and offer Rename.
   f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'name',area:'identity',name:'Computer name',result:'warn',evidence:'OLDSRV still has the old server\'s name. The cutover settings rename it to APP-02; Rename restarts it once.',fix:'rename'}];
   f.repl.agents[0].live.jobs[0].status.state='cut-over';f.repl.serial++;

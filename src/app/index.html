@@ -6561,6 +6561,7 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 #rpcoDialog .rpco-stack.hidden,#rpcoDialog .hidden,#rpcoReview.hidden,#rpcoReadiness.hidden{display:none!important}
 #rpcoDialog .about-actions{flex-wrap:wrap}
 #rpcoReview .rpco-row,#rpcoReadiness .rpco-row{font-size:13px}
+#rpcoChangeOpen{margin-left:auto;flex-shrink:0}
 #rpcoEditorLine{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0}
 #rpcoEditorLine .vm-note{flex:1 1 200px}
 @media(max-width:580px){#rpcoDialog .set-grid{grid-template-columns:minmax(0,1fr)}}
@@ -8900,6 +8901,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
                 <h2 class="drawer-title" id="rpEditorTitle">New replication job</h2>
                 <div class="drawer-sub" id="rpEditorSub"></div>
               </div>
+              <button class="secondary-button hidden" id="rpcoChangeOpen" type="button" aria-haspopup="dialog" aria-controls="rpcoDialog">Cutover settings…</button>
               <button class="secondary-button" id="rpEditorClose" type="button">Close</button>
             </div>
             <div class="about-body rp-editor drawer-body">
@@ -9033,7 +9035,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <label class="vm-check"><input id="rpRescanFirst" type="checkbox"> The receiver's disks already hold an older copy of this server (a failback): compare them first and send only what differs</label>
               <label class="vm-check"><input id="rpFullRead" type="checkbox"> Read every used block in the last round instead of only what changed (safest, but the services stay stopped longer)</label>
               <label class="vm-check"><input id="rpLive" type="checkbox"> If Volume Shadow Copy is unavailable, copy volumes as they are (the copy may be inconsistent)</label>
-              <div id="rpcoEditorLine"><button type="button" id="rpcoEditor" class="secondary-button">Cutover settings...</button><span id="rpcoEditorNote" class="vm-note">Optional. Review the network and shadow copies now or at cutover.</span></div>
+              <div id="rpcoEditorLine"><button type="button" id="rpcoEditor" class="secondary-button" aria-haspopup="dialog" aria-controls="rpcoDialog">Cutover settings…</button><span id="rpcoEditorNote" class="vm-note">Optional. Review the network and shadow copies now or at cutover.</span></div>
             </div>
             <div class="drawer-foot">
               <div class="migrate-inline-status drawer-foot-status" id="rpJobStatus" role="status" aria-live="polite"></div>
@@ -9099,7 +9101,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
             <div id="rmSection"><div class="rp-subhead">Failover monitoring</div>
             <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div></div>
-            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button" id="rpcoTask" data-dp-order="11" type="button" aria-haspopup="dialog">Cutover settings&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
+            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button hidden" id="rpcoChecklist" data-dp-order="11" type="button" aria-haspopup="dialog">Post-cutover checklist&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
             <div class="migrate-inline-status" id="rpPlanReadStatus" role="status" aria-live="polite"></div>
           </section></div>
@@ -23641,6 +23643,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function openRpEditor(agentId,job){
     rpEndDiskRead();rpSetupClose();rpSysErr='';byId('rpJobDisks').removeAttribute('data-touched');vmSetStatus('rpDestReadStatus','',false);
     var a=rpAgent(agentId);if(!a){return;}
+    // New jobs keep a draft. Existing jobs can save the plan without restarting a copy.
+    byId('rpcoChangeOpen').classList.toggle('hidden',!job);
+    byId('rpcoEditorLine').classList.toggle('hidden',!!job);
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
@@ -24195,7 +24200,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         var saved={agent:agent,id:data.job.spec.id};
         rpcoPersist(saved,draft,function(error,e){
           if(!rpcoSame(saved)){if(error){notice('The job was saved but its cutover settings need review. '+error,true);}return;}
-          if(error){vmSetStatus('rpDetailsStatus','The job was saved but its cutover plan was not. Open Cutover settings to retry. '+error,true);return;}
+          if(error){vmSetStatus('rpDetailsStatus','The job was saved but its cutover plan was not. Choose Change, then Cutover settings to retry. '+error,true);return;}
           renderRpDetails();if(e.settings.enabled&&!e.settings.approved){jdOpen();}
         });
       }
@@ -25838,7 +25843,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=resume?'Finish the cutover…':'Cut over…';byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled){actShow(byId('rpCutForm'),false);}else{byId('rpCutTitle').textContent='Cut over '+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!typed?(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
     byId('rpUnschedule').disabled=rpBusy||!j||(!spec.cutoverAt&&!busy);byId('rpUnschedule').classList.toggle('hidden',!j||(!spec.cutoverAt&&!busy));byId('rpUnschedule').textContent=busy?'Cancel cutover':'Cancel scheduled cutover';
-    byId('rpcoTask').disabled=rpBusy||!j||busy;byId('rpcoTask').classList.toggle('hidden',!j);
+    byId('rpcoChangeOpen').disabled=byId('rpEdit').disabled||!rpEditing||!rpcoSame(rpEditing);
+    var postCutover=cutDone&&!(lvMine&&lvCv.running);
+    byId('rpcoChecklist').disabled=rpBusy||!postCutover;byId('rpcoChecklist').classList.toggle('hidden',!postCutover);
     var rehearsal=byId('rpCutForm').open&&byId('rpCutRehearse').checked;
     byId('rpCutover').textContent=rehearsal?'Rehearse recovery':'Cut over now';
     if(rehearsal){
@@ -25849,7 +25856,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         if(byId('rpCutForm').open){byId('rpCutWhy').textContent=!vmArr(spec.stopServices).length?'Select source services in the job before rehearsing.':'The rehearsal needs an idle live job with a complete copy and no scheduled cutover.';}
       }
     }
-    if(j){rpcoRefreshJob(j,cutDone&&!(lvMine&&lvCv.running));}
+    if(j){rpcoRefreshJob(j,postCutover);}
 
     byId('rpDelete').disabled=rpBusy||!j||busy;byId('rpDelete').classList.toggle('hidden',!j||busy);
     var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReverse').classList.toggle('hidden',!j||!rvDone||!hasBlock);
@@ -28553,10 +28560,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(!err&&data&&data.entry){jdCache[rpcoKey(c)]=data.entry;cb(null,data.entry);}else{cb(err||'Cannot read saved settings.');}
     });
   }
+  function rpcoEditorTarget(){
+    var address=byId('rpRecvAddress').value;
+    return byId('rpTargetLocal').checked||rpIsLocalAddress(address)?'local':vssHostOf(address);
+  }
   function rpcoContext(c){
     var a=rpAgent(c.agent)||{},j=rpJob(c.agent,c.id),pl=rpLivePlanFor(c.agent,c.id);
     c.server=pl&&pl.source||a.live&&a.live.computer||a.name||vssHostOf(a.address);
-    c.target=c.editor?(byId('rpTargetLocal').checked||rpIsLocalAddress(byId('rpRecvAddress').value)?'local':vssHostOf(byId('rpRecvAddress').value)):vssTargetHint(j,pl);
+    c.target=c.editor?rpcoEditorTarget():vssTargetHint(j,pl);
     c.sourceIP=vssHostOf(a.address);
     c.linux=/linux/i.test(String(a.live&&a.live.os||a.os||''));
     // A live move (the running target becomes the server) can rename the
@@ -28890,7 +28901,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     rpcoContext(c);
     var job=rpJob(c.agent,c.id),name=editor?byId('rpJobName').value:job&&job.spec.name;
     byId('rpcoTitle').textContent=(post?'Post-cutover checklist':'Cutover settings')+(name?' - '+name:'');
-    byId('rpcoIntro').textContent=post?'Check the replacement before retiring the old server. Confirmations are saved with this job.':editor?'Optional. Save these choices with the job. No changes are made to either server.':'Save the plan now. Review DNS before cutover and confirm shadow copy changes after startup.';
+    byId('rpcoIntro').textContent=post?'Check the replacement before retiring the old server. Confirmations are saved with this job.':
+      editor?'Optional. Save these choices with the job. No changes are made to either server.':
+      byId('rpEditor').open?'Saving here leaves other changes to the job unsaved.':
+      'Save the plan now. Review DNS before cutover and confirm shadow copy changes after startup.';
     byId('rpcoSave').textContent=editor?'Use these settings':post?'Save checklist':'Save settings';
     byId('rpcoSave').disabled=true;vmSetStatus('rpcoStatus','Loading saved settings...',false);
     ['rpcoNetworkCard','rpcoStorageCard','rpcoChecks','rpcoAdvanced'].forEach(function(id){byId(id).classList.add('hidden');});
@@ -28937,7 +28951,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     }
     var value={plan:p,settings:s};
     if(c.editor){
-      if(rpEditing&&rpcoKey(rpEditing)===rpcoKey(c)){rpEditing.cutover=value;byId('rpcoEditorNote').textContent='Ready to save with this job.'+(s.enabled?' Preview and approve DNS after saving.':'');}rpcoClose();return;
+      if(rpEditing&&rpcoKey(rpEditing)===rpcoKey(c)){
+        rpEditing.cutover=value;
+        var note='Save the job to keep these cutover settings.'+(s.enabled?' Preview and approve DNS after saving.':'');
+        if(c.id){vmSetStatus('rpJobStatus',note,false);}else{byId('rpcoEditorNote').textContent=note;}
+      }
+      rpcoClose();return;
     }
     byId('rpcoSave').disabled=true;
     rpcoPersist(c,value,function(err,e){
@@ -28967,14 +28986,20 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!rpDetail||!j){return;}
     var c={agent:rpDetail.agent,id:rpDetail.id},k=rpcoKey(c),old=rpcoCutState[k];
     rpcoCutState[k]=done;
-    byId('rpcoTask').textContent=done?'Post-cutover checklist…':'Cutover settings…';
     rdyDraw(byId('rdyBox'),rdyFor(c.agent,c.id),{actions:!done});
     rpcoSummary(byId('rpcoReadyRows'),c,j,jdCache[k],done);
     if(!done){delete rpcoPending[k];}
     if(done&&old===false){rpcoPending[k]=true;}
     if(rpcoPending[k]&&!document.querySelector('dialog[open]')){delete rpcoPending[k];rpcoOpen(false,true);}
   }
-  byId('rpcoTask').addEventListener('click',function(){rpcoOpen(false,!!(rpDetail&&rpcoCutState[rpcoKey(rpDetail)]));});
+  byId('rpcoChecklist').addEventListener('click',function(){rpcoOpen(false,true);});
+  byId('rpcoChangeOpen').addEventListener('click',function(){
+    if(!rpEditing||!rpcoSame(rpEditing)){return;}
+    var job=rpJob(rpEditing.agent,rpEditing.id);if(!job){return;}
+    // A new destination is still a draft. Never save its plan against the old target.
+    var draft=!!rpEditing.cutover||rpcoEditorTarget()!==vssTargetHint(job,rpLivePlan());
+    rpcoOpen(draft,false);
+  });
   byId('rpcoEditor').addEventListener('click',function(){rpcoOpen(true,false);});
   byId('rpcoEdit').addEventListener('click',function(){rpcoOpen(false,false);});
   byId('rpcoAdvanced').addEventListener('click',function(){if(rpcoCurrent&&rpcoSame(rpcoCurrent)){jdOpen();}});
