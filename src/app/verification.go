@@ -18,6 +18,9 @@ import (
 )
 
 type vrRecord struct {
+	Findings    []vrFinding    `json:"findings,omitempty"`
+	Acceptance  []vrStep       `json:"acceptance,omitempty"`
+	LastScope   *vrScope       `json:"lastScope,omitempty"`
 	ServicePlan *vrStartupPlan `json:"servicePlan,omitempty"`
 	ServiceRuns []vrStartupRun `json:"serviceRuns,omitempty"`
 	Apps        []vrApp        `json:"apps,omitempty"`

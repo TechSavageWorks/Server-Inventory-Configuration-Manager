@@ -145,7 +145,32 @@ func (a *application) replCloseout(agent, job string) (string, string, error) {
 		return "", "", errors.New("this console has no migration history for that job")
 	}
 	ex, ap := a.readiness().History(agent, job)
-	r := coBuild(coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: time.Now().UTC()})
+	now := time.Now().UTC()
+	record, recordErr := a.readiness().verification(agent, job)
+	input := coInput{Migration: *m, Approvals: ap, Exceptions: ex, Now: now, Verification: record, VerificationError: recordErr != nil}
+	// Never open a new console or place a network call to export a job.
+	// If a live row exists, changes in the plan invalidate older decisions.
+	a.mu.Lock()
+	cached := a.repl.console
+	a.mu.Unlock()
+	if cached != nil {
+		rows, _ := cached.Rows()
+		for _, row := range rows {
+			if row.ID != agent || !row.Live.Reachable {
+				continue
+			}
+			for _, j := range row.Live.Jobs {
+				if j.Spec.ID != job {
+					continue
+				}
+				in := a.rdyInputFor(agent, j, true, row.Live.Checked, now)
+				in.Verification = record
+				scope := vrScopeFor(in)
+				input.CurrentScope = &scope
+			}
+		}
+	}
+	r := coBuild(input)
 	folder := filepath.Join(a.vmwareOutputRoot(), "Closeout-Reports", vmLogFileName(r.Name))
 	return coWrite(folder, r, appVersion)
 }

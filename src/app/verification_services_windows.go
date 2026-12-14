@@ -117,7 +117,7 @@ func (a *application) vrServiceAction(parent context.Context, client replAgentAP
 				return err
 			}
 		}
-		return s.vrChange(in.Agent, spec.ID, &q.Sequence, func(v *vrRecord) error { v.ServicePlan = plan; return nil })
+		return s.vrChange(in.Agent, spec.ID, &q.Sequence, func(v *vrRecord) error { v.ServicePlan = plan; v.snapshot(in); return nil })
 	}
 	p := in.Verification.ServicePlan
 	runner, ok := client.(vrStartClient)
@@ -140,14 +140,14 @@ func (a *application) vrServiceAction(parent context.Context, client replAgentAP
 	if run.Job != spec.ID || run.ID == "" || !run.Cutover.Equal(in.View.Status.CutoverAt) || vrHash(run.Plan) != vrHash(*p) {
 		return errors.New("the returned service record did not match the reviewed move. Check the destination")
 	}
-	return s.vrChange(in.Agent, spec.ID, nil, func(v *vrRecord) error { return vrRememberStartup(v, run) })
+	return s.vrChange(in.Agent, spec.ID, nil, func(v *vrRecord) error { v.snapshot(in); return vrRememberStartup(v, run) })
 }
 
 // Import completed records from the paired agent after a lost response or
 // console restart. Leave an interrupted run visible for the operator.
 func (a *application) vrImportStartup(in *rdyInput) {
 	run := in.View.Status.Startup
-	if run == nil || run.Job != in.View.Spec.ID || run.ID == "" || in.VerificationError || !run.Cutover.Equal(in.View.Status.CutoverAt) || in.View.Status.StopReceipt == nil {
+	if run == nil || run.Job != in.View.Spec.ID || run.ID == "" || in.VerificationError || !run.Cutover.Equal(in.View.Status.CutoverAt) || in.View.Status.StopReceipt == nil || rdyZero(in.View.Status.StopReceipt.Mark) || run.Plan.Scope != vrStartupScope(in.View.Spec) {
 		return
 	}
 	v := &in.Verification
@@ -157,7 +157,7 @@ func (a *application) vrImportStartup(in *rdyInput) {
 		}
 	}
 	s := a.readiness()
-	err := s.vrChange(in.Agent, run.Job, &v.Sequence, func(record *vrRecord) error { return vrRememberStartup(record, *run) })
+	err := s.vrChange(in.Agent, run.Job, &v.Sequence, func(record *vrRecord) error { record.snapshot(*in); return vrRememberStartup(record, *run) })
 	if err != nil {
 		in.VerificationError = true
 		return

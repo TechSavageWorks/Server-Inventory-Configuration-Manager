@@ -181,6 +181,7 @@ func (a *application) vrRunApps(parent context.Context, console *replConsole, cl
 		}
 		return a.readiness().vrChange(in.Agent, j.Spec.ID, &q.Sequence, func(v *vrRecord) error {
 			v.AppResults = append(v.AppResults, rows...)
+			v.snapshot(live)
 			return nil
 		})
 	}

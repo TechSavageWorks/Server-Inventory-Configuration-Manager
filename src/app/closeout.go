@@ -45,31 +45,35 @@ type coOutage struct {
 }
 
 type coReport struct {
-	Name       string
-	Source     string
-	Target     string
-	Method     string
-	Outcome    string // done, failed, running, none
-	OutcomeAt  time.Time
-	Cutover    *mhCutoverRun
-	Outage     coOutage
-	Approval   *rdyApproval
-	Exceptions []rdyExcept // in force when the cutover started
-	Other      []rdyExcept // every other exception recorded for the job
-	Timeline   []coEvent
-	Syncs      int
-	Failed     int
-	Bytes      int64
+	Verification coVerification
+	Name         string
+	Source       string
+	Target       string
+	Method       string
+	Outcome      string // done, failed, running, none
+	OutcomeAt    time.Time
+	Cutover      *mhCutoverRun
+	Outage       coOutage
+	Approval     *rdyApproval
+	Exceptions   []rdyExcept // in force when the cutover started
+	Other        []rdyExcept // every other exception recorded for the job
+	Timeline     []coEvent
+	Syncs        int
+	Failed       int
+	Bytes        int64
 	// Unverified lists what neither report can claim from this record.
 	Unverified []string
 	Generated  time.Time
 }
 
 type coInput struct {
-	Migration  mhMigration
-	Approvals  []rdyApproval
-	Exceptions []rdyExcept
-	Now        time.Time
+	Verification      vrRecord
+	VerificationError bool
+	CurrentScope      *vrScope
+	Migration         mhMigration
+	Approvals         []rdyApproval
+	Exceptions        []rdyExcept
+	Now               time.Time
 }
 
 var coCheckTitles = map[string]string{"initial-copy": "Initial copy", "latest-sync": "Latest sync", "outstanding": "Outstanding replication", "destination": "Destination storage",
@@ -166,6 +170,7 @@ func coBuild(in coInput) coReport {
 	r.Syncs, r.Failed, r.Bytes = m.SyncCount, m.FailedSyncCount, m.TotalBytesTransferred
 	cut := coLastCutover(m)
 	r.Cutover = cut
+	r.Verification = coReview(in, cut)
 	if cut != nil {
 		switch cut.Status {
 		case "done":
@@ -241,7 +246,7 @@ func coBuild(in coInput) coReport {
 		r.Outage.Forecast = r.Approval.Forecast
 	}
 	for _, e := range in.Exceptions {
-		inForce := cut != nil && !e.Created.After(cut.StartedAt) && e.Expires.After(cut.StartedAt) && (rdyZero(e.Withdrawn) || e.Withdrawn.After(cut.StartedAt))
+		inForce := cut != nil && (r.Approval == nil || e.Revision == "" || r.Approval.Revision == e.Revision) && !e.Created.After(cut.StartedAt) && e.Expires.After(cut.StartedAt) && (rdyZero(e.Withdrawn) || e.Withdrawn.After(cut.StartedAt))
 		if inForce {
 			r.Exceptions = append(r.Exceptions, e)
 		} else {
@@ -350,6 +355,7 @@ func coTechnicalDoc(r coReport) srDoc {
 	}
 	sections := []srSection{{ID: "outage", Title: "Outage", Level: 1, Blocks: []srBlock{{Kind: "kv", Pairs: outage}}}}
 
+	sections = append(sections, r.Verification.technical()...)
 	appr := []srBlock{}
 	if r.Approval != nil {
 		a := r.Approval
@@ -413,8 +419,8 @@ func coTechnicalDoc(r coReport) srDoc {
 // without agent names, revisions, paths or error text.
 func coClientDoc(r coReport) srDoc {
 	outcome, tone := coOutcomeText(r)
-	doc := srDoc{Kind: "closeout-client", Title: "Server move summary: " + r.Name, Subtitle: "What happened and when", Generated: r.Generated, Generator: vmReportGeneratorLine}
-	doc.Facts = [][2]string{{"Server", r.Name}, {"Outcome", outcome}, {"Finished", coWhen(r.OutcomeAt)}}
+	doc := srDoc{Kind: "closeout-client", Title: "Server move summary", Subtitle: "What happened and when", Generated: r.Generated, Generator: vmReportGeneratorLine}
+	doc.Facts = [][2]string{{"Move", outcome}, {"Business acceptance", r.Verification.business()}, {"Finished", coWhen(r.OutcomeAt)}}
 	doc.Tiles = []srTile{{Value: outcome, Label: "Outcome", Tone: tone}, {Value: coOutageText(r.Outage), Label: "Time the server was unavailable"}, {Value: coForecastText(r.Outage), Label: "Planned"}}
 	lead := "The server was not moved."
 	switch r.Outcome {
@@ -432,12 +438,27 @@ func coClientDoc(r coReport) srDoc {
 		lead = "The move is still in progress."
 	}
 	sections := []srSection{{ID: "summary", Title: "Summary", Level: 1, Lead: lead, Blocks: []srBlock{}}}
+	sections = append(sections, r.Verification.summary())
 	if len(r.Exceptions) > 0 {
-		t := &srTable{ID: "risks", Columns: []string{"What was accepted", "By", "Why"}, Weights: []int{2, 2, 6}}
+		t := &srTable{ID: "risks", Columns: []string{"Area", "Agreed at the move"}, Weights: []int{2, 6}}
 		for _, e := range r.Exceptions {
-			t.Rows = append(t.Rows, srRow{Cells: []srCell{{Text: coCheckTitle(e.Check), Bold: true}, {Text: e.Owner}, {Text: e.Reason}}})
+			label := rdyOr(coCheckTitles[e.Check], "Other review")
+			note := "An exception was recorded for this check."
+			switch e.Check {
+			case "application":
+				note = "App owner checks from a client require separate confirmation."
+			case "test-failover":
+				note = "An isolated test was accepted as outstanding."
+			case "services":
+				note = "The service review had an agreed exception."
+			case "network":
+				note = "The network review had an agreed exception."
+			case "rollback":
+				note = "The return plan had an agreed exception."
+			}
+			coEvidenceRow(t, label, note)
 		}
-		sections = append(sections, srSection{ID: "risks", Title: "Accepted risks", Level: 1, Lead: "These checks were not fully met and the move went ahead with the agreement below.", Blocks: []srBlock{{Kind: "table", Table: t}}})
+		sections = append(sections, srSection{ID: "risks", Title: "Accepted risks", Level: 1, Lead: "These exceptions applied when the move started. They are separate from the findings above.", Blocks: []srBlock{{Kind: "table", Table: t}}})
 	}
 	tl := &srTable{ID: "timeline", Columns: []string{"When", "What happened"}, Weights: []int{2, 6}, Empty: "Nothing is recorded."}
 	for _, e := range r.Timeline {
@@ -449,13 +470,16 @@ func coClientDoc(r coReport) srDoc {
 			text = "Move approved"
 		}
 		if strings.HasPrefix(text, "Exception recorded: ") {
-			text = "Risk accepted: " + strings.TrimPrefix(text, "Exception recorded: ")
+			text = "Risk accepted for the move"
+		}
+		if strings.HasPrefix(text, "Cutover stopped") {
+			text = "Move stopped"
 		}
 		text = strings.Replace(text, "Cutover", "Move", 1)
 		tl.Rows = append(tl.Rows, srRow{Cells: []srCell{{Text: coWhen(e.At)}, {Text: text, Tone: e.Tone}}})
 	}
 	sections = append(sections, srSection{ID: "timeline", Title: "Timeline", Level: 1, Blocks: []srBlock{{Kind: "table", Table: tl}}},
-		srSection{ID: "note", Title: "About these times", Level: 1, Blocks: []srBlock{{Kind: "note", Text: "Times come from the migration tool's own steps. Your applications may have been reachable a little earlier or later; your engineer confirms that separately."}}})
+		srSection{ID: "note", Title: "About these times", Level: 1, Blocks: []srBlock{{Kind: "note", Text: "These times describe the move. Confirm the last transaction on the old server and the first on the new server with the application owner."}}})
 	doc.Sections = sections
 	return doc
 }
@@ -470,12 +494,16 @@ func coWrite(folder string, r coReport, version string) (string, string, error) 
 	if stamp.IsZero() {
 		stamp = time.Now()
 	}
-	name := vmLogFileName(r.Name) + "-" + stamp.Local().Format("20060102-150405")
+	stampName := stamp.Local().Format("20060102-150405")
 	paths := [2]string{}
 	for i, item := range []struct {
 		prefix string
 		doc    srDoc
 	}{{"Migration-Record-", coTechnicalDoc(r)}, {"Client-Summary-", coClientDoc(r)}} {
+		name := stampName
+		if i == 0 {
+			name = vmLogFileName(r.Name) + "-" + stampName
+		}
 		base := filepath.Join(folder, item.prefix+name)
 		for n := 2; ; n++ {
 			if _, err := os.Stat(base + ".html"); os.IsNotExist(err) {
