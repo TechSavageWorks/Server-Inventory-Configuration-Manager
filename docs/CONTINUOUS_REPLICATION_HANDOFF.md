@@ -2,6 +2,27 @@
 
 ## Volume capture lab
 
+After [a9e9b49](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/a9e9b49676c438500f25116e15cf6bb517b5c226), the [independent NTFS check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-ntfs-and-sqlite-recovery) used only new temporary files inside the driver-free guest.
+
+### Verifying recovery by NTFS name
+
+Follow the [independent recovery procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-ntfs-and-sqlite-recovery) inside SIMM909-DST. After verifying the entire reconstructed partition, build a temporary fixed VHD with a fresh, nonboot MBR and embed only the checked partition. Attach read-only without a drive letter. Require Windows to resolve the NTFS label, trial directory, live.db and any persistent journal through the new volume GUID. This supplies a second check independent of the earlier physical file offsets.
+
+The [SQLite checks](../src/app/continuousrepl_volume_windows_test.go) reject the wrong epoch and neighboring transfer counts. The read-only connection verifies integrity, all amounts and both balances through transfer 64 and excludes 65. A private file copy made only from the mounted database and any cold journal commits transfer 65 locally. Require the exact [primary key conflict](https://www.sqlite.org/rescode.html#constraint_primarykey) on a duplicate. Roll it back, close and reopen. Compare against the source's independently recorded post-thaw SHA256. Verify the mount at 64 again and compare hashes of both the entire temporary disk file and its partition after detaching.
+
+| Final cursor | Ledger | Recovery evidence |
+| ---: | --- | --- |
+| 737 | Split database, fragmented 12,824-byte PERSIST journal | Original at 64, private 65 matched after duplicate rollback |
+| 707 | Split DELETE database | Interrupted prefix at 398, original at 64, private 65 matched |
+| 657 | Contiguous DELETE database | Interrupted prefix at 362, original at 64, private 65 matched |
+| 641 | Contiguous PERSIST database | Lost connection, same durable receipt for records 1–3, original at 64 and private 65 matched |
+
+For 657 the receiver rolled back the interrupted transfer 49 in a 13.68 s round trip before source restart. Both journal owners exited at the expected points. The source confirmed 206 of 213 outstanding records while the writer was reserved, retained seven through verification and reopened paused with no backlog. Of 173 flushes seven were disputed. The lock covered 68 discarded pages. The receiver measured transfer 64 at 34.99 s old. For 641 the first confirmation repeated after reconnecting, and the final group of 20 repeated separately. The receiver saw transfer 64 at 26.84 s old. Neither elapsed value is a service guarantee.
+
+All four cases retained every one of the 48 live committed images at clean flushes and the whole partition matched. No temporary attachment remained and the receiver scratch disk stayed RAW. This tests file recovery and a single deterministic continuation on the guest OS child. It grants no automatic failover, writable disk restore, machine boot or cutover.
+
+Next, account for the two missing intermediate mixed writer values without relaxing the clean-flush requirement. Then repeat the retained trials after independent cold starts.
+
 After [878426a](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/878426a2fb42a1b482e47e4ee2f839bfc736eb76), the [guest-only query tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#read-only-storage-information-query) covered two complete read-only request shapes on the bound disposable volume. Keep the filter out of any product, build runner or host execution. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195803) passed on 878426a. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49202195854/job/151362424188) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
 
 ### Guest storage inquiry under capture

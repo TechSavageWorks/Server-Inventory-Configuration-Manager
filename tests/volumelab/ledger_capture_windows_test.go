@@ -22,11 +22,9 @@ import (
 	cr "serverinventory/internal/continuousrepl"
 )
 
-func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-chan struct{})) {
+func verifiedLedgerTool(t *testing.T, name, hash string) string {
 	t.Helper()
-	name := os.Getenv("SIMM_LEDGER_WRITER")
-	crash := CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
-	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) || (step != "update" && step != "final" && !(step == "recover" && crash)) {
+	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) {
 		t.Fatal("unexpected ledger process")
 	}
 	path := filepath.Join("C:\\SIMM909", name)
@@ -40,9 +38,19 @@ func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-cha
 	sum := sha256.New()
 	_, err = io.Copy(sum, f)
 	fail(t, errors.Join(err, f.Close()))
-	if !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), os.Getenv("SIMM_LEDGER_HASH")) {
-		t.Fatal("ledger writer hash mismatch")
+	if !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), hash) {
+		t.Fatal("ledger tool hash mismatch")
 	}
+	return path
+}
+
+func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-chan struct{})) {
+	t.Helper()
+	crash := CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
+	if step != "update" && step != "final" && !(step == "recover" && crash) {
+		t.Fatal("unexpected ledger process")
+	}
+	path := verifiedLedgerTool(t, os.Getenv("SIMM_LEDGER_WRITER"), os.Getenv("SIMM_LEDGER_HASH"))
 	c, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(c, path, "-test.v", "-test.timeout=4m", "-test.run=^TestVolumeLedgerWriter$")
@@ -53,6 +61,7 @@ func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-cha
 	cmd.Stdout, cmd.Stderr = &log, &log
 	fail(t, cmd.Start())
 	done := make(chan struct{})
+	var err error
 	go func() { err = cmd.Wait(); close(done) }()
 	defer func() { <-done; t.Logf("SQLite %s: %s", step, log.String()) }()
 	if read != nil {
@@ -386,6 +395,9 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	}
 	if !bytes.Equal(inputFiles(t, base+"-target")("recovered.db", LedgerSize), recovered) {
 		t.Fatal("recovered database differs")
+	}
+	if os.Getenv("SIMM_LEDGER_MOUNT") != "" {
+		verifyMountedLedger(t, s, image)
 	}
 	t.Logf("cursor %d, observed %d/%d transaction images at clean flushes, locked transaction %d, %d disputed flushes, partition SHA256=%x", s.Tip.Cursor, matched, LedgerBoundary-LedgerFirst, last, s.Uncertain, s.After)
 }

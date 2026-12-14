@@ -1053,8 +1053,74 @@ func TestVolumePrefixRollback(t *testing.T) {
 	t.Logf("independent SQLite recovery succeeded at %d before receipt of later transactions", p.Crash.Cursor)
 }
 
+// The original restored volume stays read-only. Use only the files
+// obtained by their NTFS names to start a private copy, with no source
+// database after transfer 64 available to this guest.
+func continueMountedLedger(t *testing.T, source, epoch string, image []byte, seal lab.PointSeal, next lab.LedgerEvent) {
+	t.Helper()
+	dir := t.TempDir()
+	if filepath.Dir(filepath.Dir(dir)) != filepath.Clean(os.TempDir()) || next.Sequence != lab.LedgerNext || sha256.Sum256(image) != seal.File {
+		t.Fatal("unexpected private continuation")
+	}
+	for _, folder := range []string{filepath.Dir(dir), dir} {
+		volumeLedgerDir(t, folder, false)
+	}
+	path := filepath.Join(dir, "live.db")
+	create := func(suffix string, data []byte) {
+		f, err := os.OpenFile(path+suffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		trialOK(t, err)
+		_, err = f.Write(data)
+		trialOK(t, errors.Join(err, f.Sync(), f.Close()))
+	}
+	create("", image)
+	persistent := seal.Journal != nil
+	if persistent {
+		cold, err := os.ReadFile(source + "-journal")
+		trialOK(t, err)
+		if len(cold) != seal.Journal.Size || sha256.Sum256(cold) != seal.Journal.Digest || !lab.ColdLedgerJournal(cold) {
+			t.Fatal("changed cold journal")
+		}
+		create("-journal", cold)
+	}
+	if !bytes.Equal(checkedVolumeLedger(t, path, epoch, ledgerFinal, persistent), image) {
+		t.Fatal("initial copy differs from mounted database")
+	}
+	func() {
+		db, err := openTrialLedger(path, 2)
+		trialOK(t, err)
+		defer func() { trialOK(t, db.close()) }()
+		mode := "DELETE"
+		if persistent {
+			mode = "PERSIST"
+		}
+		trialOK(t, db.exec("PRAGMA journal_mode="+mode+"; PRAGMA synchronous=FULL"))
+		trialOK(t, db.check(epoch, ledgerFinal))
+		trialOK(t, db.transfer(lab.LedgerNext))
+		trialOK(t, db.check(epoch, lab.LedgerNext))
+		// A second insertion of the same transfer must fail. Roll back
+		// the tentative balance changes made before SQLite rejected it.
+		extended := ledgerDLL.NewProc("sqlite3_extended_errcode")
+		trialOK(t, extended.Find())
+		duplicate := db.transfer(lab.LedgerNext)
+		code, _, _ := extended.Call(uintptr(db))
+		const constraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
+		if duplicate == nil || code != constraintPrimaryKey {
+			t.Fatalf("duplicate transfer returned %v, extended status %d, want primary key conflict", duplicate, code)
+		}
+		trialOK(t, db.exec("ROLLBACK"))
+		trialOK(t, db.check(epoch, lab.LedgerNext))
+	}()
+	advanced := checkedVolumeLedger(t, path, epoch, lab.LedgerNext, persistent)
+	if sha256.Sum256(advanced) != next.Digest || bytes.Equal(advanced, image) ||
+		!bytes.Equal(checkedVolumeLedger(t, source, epoch, ledgerFinal, persistent), image) {
+		t.Fatal("continued ledger or read-only rollback point changed")
+	}
+	t.Logf("private continuation %d matched the writer after close and reopen, duplicate primary key rolled back, mount preserved at %d, SHA256=%x", next.Sequence, ledgerFinal, next.Digest)
+}
+
 func TestVolumeLedgerReceipt(t *testing.T) {
-	if os.Getenv("SIMM_LEDGER_STEP") != "check" {
+	mounted := os.Getenv("SIMM_LEDGER_STEP") == "mounted"
+	if !mounted && os.Getenv("SIMM_LEDGER_STEP") != "check" {
 		t.Skip("requires a reconstructed guest ledger")
 	}
 	trialOK(t, lab.CheckGuest("SIMM909-DST"))
@@ -1077,12 +1143,29 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	}
 	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)
 	trialOK(t, err)
-	if s.Crash != nil {
+	if s.Crash != nil && !mounted {
 		recoverVolumeCopy(t, base+"-target", epoch, *s.Crash, history[lab.LedgerInterrupted-lab.LedgerFirst].Digest)
 	}
 	until := history[len(history)-2]
 	next := history[len(history)-1]
 	path := filepath.Join(base+"-target", "recovered.db")
+	if mounted {
+		root := os.Getenv("SIMM_MOUNT_GUID")
+		if os.Getenv("SIMM_LEDGER_MOUNT") != "readonly" || !regexp.MustCompile(`(?i)^\\\\\?\\Volume\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\\$`).MatchString(root) {
+			t.Fatal("expected the temporary volume GUID")
+		}
+		var flags uint32
+		var label, fs [128]uint16
+		p, err := windows.UTF16PtrFromString(root)
+		trialOK(t, err)
+		trialOK(t, windows.GetVolumeInformation(p, &label[0], 128, nil, nil, &flags, &fs[0], 128))
+		if windows.UTF16ToString(label[:]) != "SIMM909DRV" || windows.UTF16ToString(fs[:]) != "NTFS" || flags&windows.FILE_READ_ONLY_VOLUME == 0 {
+			t.Fatal("expected read-only replica NTFS")
+		}
+		dir := filepath.Join(root, "SIMM909-"+epoch)
+		volumeLedgerDir(t, dir, false)
+		path = filepath.Join(dir, "live.db")
+	}
 	image := checkedVolumeLedger(t, path, epoch, ledgerFinal, s.Trim == nil)
 	if s.Trim != nil {
 		if _, err := os.Lstat(path + "-journal"); !os.IsNotExist(err) {
@@ -1098,13 +1181,20 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	if sha256.Sum256(image) != s.File || s.File != until.Digest || s.File == next.Digest {
 		t.Fatal("wrong frozen database")
 	}
-	db, err := openTrialLedger(path, 1)
-	trialOK(t, err)
-	defer db.close()
-	if db.check(epoch, ledgerFinal-1) == nil || db.check(epoch, lab.LedgerNext) == nil || db.check("wrong", ledgerFinal) == nil {
-		t.Fatal("unexpected transaction history accepted")
+	func() {
+		db, err := openTrialLedger(path, 1)
+		trialOK(t, err)
+		defer func() { trialOK(t, db.close()) }()
+		if db.check(epoch, ledgerFinal-1) == nil || db.check(epoch, lab.LedgerNext) == nil || db.check("wrong", ledgerFinal) == nil {
+			t.Fatal("unexpected transaction history accepted")
+		}
+		trialOK(t, db.check(epoch, ledgerFinal))
+	}()
+	if mounted {
+		continueMountedLedger(t, path, epoch, image, s, next)
+		t.Logf("SQLite verified by NTFS name, integrity, balances and transfers 1-%d, transfer %d excluded, SHA256=%x", ledgerFinal, lab.LedgerNext, s.File)
+		return
 	}
-	trialOK(t, db.check(epoch, ledgerFinal))
 	t.Logf("SQLite integrity, transfers 1-%d, amounts, balances and epoch verified, transfer %d excluded, witness age %s, database SHA256=%x", ledgerFinal, lab.LedgerNext, time.Since(until.UTC), s.File)
 }
 
