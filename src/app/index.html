@@ -8991,10 +8991,12 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <div class="rp-subhead rp-disks-head"><span>Disks to replicate</span><button class="secondary-button" id="rpDisksRefresh" type="button" title="Read this server's disks again, for a disk plugged in or removed since">Refresh disks</button><span class="vm-note" id="rpDisksRead"></span></div>
               <p class="migrate-help">Replicate every disk, including the one Windows starts from, so the new machine boots and runs as the old one did. USB and other removable disks start unticked.</p>
               <div id="rpJobDisks"></div>
-              <label class="vm-field rp-fixed-field" id="rpFixedBox">Disk files on the receiver
-                <select id="rpFixed" aria-describedby="rpFixedNote"><option value="">Grow as data is written (dynamic, recommended)</option><option value="fixed">Take their full size now (fixed)</option></select>
-              </label>
-              <p class="vm-note" id="rpFixedNote">Dynamic disk files use only the space the data needs. Fixed ones take each disk's whole size on the receiver at once, which some database servers prefer. Disk files already on the receiver keep their type.</p>
+              <div id="rpFixedBox" class="hidden">
+                <label class="vm-field rp-fixed-field">Disk files on the receiver
+                  <select id="rpFixed" aria-describedby="rpFixedNote" disabled><option value="">Grow as data is written (dynamic, recommended)</option><option value="fixed">Take their full size now (fixed)</option></select>
+                </label>
+                <p class="vm-note" id="rpFixedNote">Dynamic disk files use only the space the data needs. Fixed ones take each disk's whole size on the receiver at once, which some database servers prefer. Disk files already on the receiver keep their type.</p>
+              </div>
               <div class="vs-block hidden" id="vsBlock">
                 <div class="migrate-inline-status" id="rpDestReadStatus" role="status" aria-live="polite"></div>
                 <div class="rp-subhead vs-title">Where each drive's files go</div>
@@ -23598,7 +23600,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function rpRemoteVolSyncActive(){var t=rpEditorTargetObj();if(!t){return false;}var info=t.live&&t.live.info;return !!(info?!info.isHyperV:(vs&&vs.remote&&vs.remote[t.id]&&vs.remote[t.id].plan));}
   // rpMethodOptions lists which job settings the copy method uses (migration
   // priority 5, AGENTS rule 269). o.linux: a Linux source agent; o.filesAvailable:
-  // the target can take drives as files; o.files: at least one drive goes as files.
+  // the target can take drives as files. A mixed job can use both files and VHDX.
   function rpMethodOptions(o){
     var lin=!!o.linux,avail=!lin&&!!o.filesAvailable,files=avail&&!!o.files,rows=[];
     function add(name,used,why){rows.push({name:name,used:!!used,why:why||''});}
@@ -23608,14 +23610,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     add('Copy volumes as they are when no snapshot is available',!files,files?'Drives copied as files are not read from disk snapshots.':lin?'Needed for a mounted volume that is not on LVM, other than /boot and /boot/efi.':'Used only when Volume Shadow Copy is unavailable.');
     add('Free space to keep on the server\'s volumes',!lin&&!files,lin?'A Linux snapshot takes its space from the volume group, and LVM refuses a snapshot the group cannot hold.':files?'Drives copied as files take no shadow copies in the job\'s rounds.':'');
     add('Read every used block at cutover',!files,files?'Drives copied as files send no disk blocks.':'');
-    add('Dynamic or fixed disk files',!files,files?'Drives copied as files go into volumes, not disk files.':'Applies when the receiver creates a disk file.');
+    add('Dynamic or fixed disk files',o.vhdx,'Applies when the receiver creates a VHDX file.');
     add('Services to stop at cutover',true,lin?'systemd units.':'Windows services.');
     add('Shut down the source after the final copy',true,'');
     return {method:lin?'Linux disk copy':files?'Windows copy with drives as files':'Windows disk copy',rows:rows};
   }
-  function rpRenderMethodOptions(){
+  function rpRenderMethodOptions(files,vhdx){
     var body=byId('rpMethodRows');if(!body){return;}
-    var r=rpMethodOptions({linux:rpEditorLinux,filesAvailable:rpSupportsFilesMode(),files:rpSupportsFilesMode()&&rpFilesWanted()}),off=0;
+    var r=rpMethodOptions({linux:rpEditorLinux,filesAvailable:rpSupportsFilesMode(),files:files,vhdx:vhdx}),off=0;
     body.textContent='';
     r.rows.forEach(function(x){var tr=document.createElement('tr');[x.name,x.used?'Yes':'Not used',x.why].forEach(function(t){var td=document.createElement('td');td.textContent=t;tr.appendChild(td);});if(!x.used){off++;}body.appendChild(tr);});
     byId('rpMethodSummary').textContent='Settings this copy method uses: '+r.method+(off?' ('+off+' not used)':'');
@@ -23895,25 +23897,33 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(spec&&disk&&disk.system&&check&&!box.hasAttribute('data-touched')&&!box.querySelector('[data-rp-disk-new],[data-rp-disk-changed]')&&!vmArr(spec.disks).some(function(x){return String(x.source)===id;})&&rpFilesDefault(disk,spec,{})){
       check.checked=true;if(pl.systemSet){h.value='sysfiles';}
     }
-    auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}}
+    auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}
+    rpDiskFields();
+  }
   function vsShowBlock(){
     var on=!!rpEditing&&rpSupportsFilesMode()&&rpFilesWanted(),b=byId('vsBlock'),tid=rpEditorTargetId();
     var curPl=rpEditorVsState()&&rpEditorVsState().plan;
     if(on&&(b.classList.contains('hidden')||vs.target!==tid)){var src=byId('vsSource'),a=rpAgent(rpEditing.agent)||{};if(!src.value){src.value=(curPl&&curPl.source)||a.name||'';}vsLoad(tid);}
     b.classList.toggle('hidden',!on);
-    rpScheduleFields(on);
+    rpDiskFields();
   }
-  // One place for how current the copy is kept: a job whose every drive is
-  // copied as files sends no disk blocks, so its disk-round schedule is
-  // hidden and the drive section's Keep the copy current applies.
-  function rpScheduleFields(files){
-    var blocks=0;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rp-disk]:checked'),function(i){
-      var how=byId('rpJobDisks').querySelector('[data-rp-how="'+i.getAttribute('data-rp-disk')+'"]');
-      if(!(files&&how&&(how.value==='files'||rpSysFiles(how.value)))){blocks++;}
+  // Physical disks use the disk schedule too. Only VHDX targets use allocation.
+  function rpDiskFields(){
+    var plan=(rpEditorVsState()||{}).plan,files=false,blocks=false,vhdx=false;
+    byId('rpJobDisks').querySelectorAll('[data-rp-disk]:checked').forEach(function(i){
+      var row=i.closest('.rp-disk-row'),how=row.querySelector('[data-rp-how]'),mode=how&&how.value;
+      if(mode==='auto'){mode=plan&&plan.systemMethod;}
+      if(mode==='files'||mode==='sysfiles'){files=true;return;}
+      blocks=true;
+      // Manual receivers have no method picker. An unresolved automatic choice
+      // still has a default filename, so the filename alone is not enough.
+      if((!how||mode==='vhdx')&&/\.vhdx$/i.test(trimText(row.querySelector('[data-rp-target]').value))){vhdx=true;}
     });
     var only=files&&!blocks,field=byId('rpInterval').closest('label'),note=byId('rpIntervalFiles');
     field.classList.toggle('hidden',only);note.classList.toggle('hidden',!only);
+    byId('rpFixedBox').classList.toggle('hidden',!vhdx);
+    byId('rpFixed').disabled=!vhdx;
+    rpRenderMethodOptions(files,vhdx);
   }
   // One to many and chains (rule 221): more receivers each round goes to,
   // and the receiver a target passes its copies on to. Codes are typed or
@@ -24200,7 +24210,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         throttle:{limitMbps:rpNumber('rpLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:rpNumber('rpBusinessLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:rpNumber('rpBusinessStart',0,24,'Business hours are hours from 0 to 24.'),businessEnd:rpNumber('rpBusinessEnd',0,24,'Business hours are hours from 0 to 24.')},
         stopServices:svcNames(byId('rpServices').value),shutdownAfterCutover:byId('rpShutdown').checked,fullReadAtCutover:byId('rpFullRead').checked,rescanFirst:byId('rpRescanFirst').checked,allowLive:byId('rpLive').checked,
         space:{reservePercent:rpNumber('rpSpacePct',0,50,'Keep 0 to 50% of each volume free.'),reserveGB:rpNumber('rpSpaceGB',0,100000,'Keep 0 to 100000 GB of each volume free.')}};
-      if(byId('rpFixed').value==='fixed'){spec.fixedDisks=true;} // sent only when chosen; dynamic is the default
+      if(!byId('rpFixed').disabled&&byId('rpFixed').value==='fixed'){spec.fixedDisks=true;}
       rpFanSpec(spec);
     }catch(e){vmSetStatus('rpJobStatus',e.message,true);return;}
     var useLocal=byId('rpTargetLocal').checked,tid=!useLocal?rpEditorTargetId():'',body={agent:rpEditing.agent,action:'save',spec:spec};
@@ -25931,7 +25941,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   cfmBox(byId('ttTyped'),{what:function(n){return 'I understand the receiver VM is cloned as '+(n||'the test VM');}});
   ['ttPlatform','ttServer','ttUser','ttPassword','ttNode','ttSource','ttName','ttTyped'].forEach(function(id){byId(id).addEventListener(id==='ttPlatform'?'change':'input',syncTt);});
   byId('ttTests').addEventListener('input',syncTt);
-  function syncRpButtons(){if(rpEditing&&typeof rpRenderMethodOptions==='function'){rpRenderMethodOptions();}
+  function syncRpButtons(){
     var s=rpState||{},admin=!!s.isAdministrator;
     byId('rpPush').disabled=rpBusy||!!s.pushing||!trimText(byId('rpHosts').value);
     ['rpHosts','rpUser','rpPassword','rpPort','rpPlatform','rpSshPort'].forEach(function(id){byId(id).disabled=!!s.pushing;});
@@ -26908,14 +26918,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);});
   byId('rpJobSave').addEventListener('click',saveRpJob);
   byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});
-  byId('rpEditor')&&byId('rpEditor').addEventListener('change',rpRenderMethodOptions);byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
+  byId('rpTargetRemote').addEventListener('change',function(){rpSetTarget('remote');});
   byId('rpLocalBrowse').addEventListener('click',function(){rpBrowseLocal(byId('rpLocalFolder'),'rpJobStatus');});
   byId('rpJobCancel').addEventListener('click',rpEditorDone);byId('rpEditorClose').addEventListener('click',rpEditorDone);
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
   byId('rpDisksRefresh').addEventListener('click',function(){rpReadDisks(true);});
-  byId('rpJobDisks').addEventListener('input',function(){this.setAttribute('data-touched','');});
+  byId('rpJobDisks').addEventListener('input',function(e){this.setAttribute('data-touched','');if(e.target.matches('input[data-rp-target]')){rpDiskFields();}});
   byId('rpJobDisks').addEventListener('change',function(e){this.setAttribute('data-touched','');var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
-  byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});}});
+  byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});rpDiskFields();}});
   ['rpRecvAddress','rpRecvThumbprint','rpRecvCode'].forEach(function(id){byId(id).addEventListener('input',function(){
     if(rpEditing){rpEditing.receiverFailed=false;}
     if(rpReceiver&&id==='rpRecvCode'){rpReceiver.checked=false;}
