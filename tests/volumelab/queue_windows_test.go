@@ -126,6 +126,12 @@ func capturePaused(t *testing.T, grouped bool) {
 	defer q.Close()
 	fail(t, q.SetPaused(id, 1, true))
 	v.do(t, arm, 0)
+	completePaused(t, grouped, dir, v, q, want, image)
+}
+
+func completePaused(t *testing.T, grouped bool, dir string, v *volume, q *cr.BufferedSource, want cr.Position, image []byte) {
+	t.Helper()
+	id := want.Stream
 	start := time.Now()
 	for i := 0; i < Operations; i++ {
 		fail(t, writeBlock(v.h, i))
@@ -158,7 +164,7 @@ func capturePaused(t *testing.T, grouped bool) {
 		t.Fatal("ordered trace differs from independent writer")
 	}
 	t.Logf("grouped=%t, durable commits=%d", grouped, calls)
-	if _, err = q.Drain(context.Background(), func(context.Context, cr.Record) ([]byte, error) {
+	if _, err := q.Drain(context.Background(), func(context.Context, cr.Record) ([]byte, error) {
 		t.Fatal("delivery while paused")
 		return nil, nil
 	}); !errors.Is(err, cr.ErrPaused) {

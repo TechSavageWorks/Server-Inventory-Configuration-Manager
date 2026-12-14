@@ -148,6 +148,55 @@ PeekLocked(LAB_LOG *log, ULONGLONG seq, LAB_REPLY *reply, size_t capacity)
     return STATUS_SUCCESS;
 }
 
+static BOOLEAN
+DirtyReadyLocked(LAB_LOG *log, WDFFILEOBJECT owner)
+{
+    return (BOOLEAN)(log->Mode == LabLost && log->Owner == owner && log->DirtyValid &&
+        (log->Loss == LossFull || log->Loss == LossConcurrent) &&
+        !log->InFlight && log->DirtyWrites != 0);
+}
+
+// The caller holds the log lock and has excluded all unfinished requests.
+// Preserve the device instance and the monotonically increasing epoch.
+static VOID
+ResetLocked(LAB_LOG *log)
+{
+    log->Owner = NULL;
+    log->Mode = LabOff;
+    log->Ack = log->Tail = 0;
+    log->Loss = log->Detail = 0;
+    log->AllowParallelFlushes = FALSE;
+    log->ParallelFlushes = 0;
+    log->PointMode = FALSE;
+    log->RawPoints = FALSE;
+    log->TrimPoints = FALSE;
+    log->TrimStarted = FALSE;
+    RtlZeroMemory(&log->Trim, sizeof(log->Trim));
+    log->UncertainFlushes = 0;
+    log->Point = 0;
+    log->UnsupportedCount = 0;
+    RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
+    log->DsmSeen = FALSE;
+    RtlZeroMemory(&log->Dsm, sizeof(log->Dsm));
+    log->DirtyValid = FALSE;
+    log->DirtyWrites = 0;
+    log->DirtySample = 0;
+    RtlZeroMemory(log->Dirty, sizeof(log->Dirty));
+}
+
+static VOID
+ArmLocked(LAB_LOG *log, WDFFILEOBJECT owner, ULONG action)
+{
+    log->Owner = owner;
+    ++log->Epoch;
+    log->RawPoints = action == LabArmRawPoints;
+    log->TrimPoints = action == LabArmTrimPoints;
+    log->PointMode = (BOOLEAN)(log->RawPoints || log->TrimPoints || action == LabArmPoints);
+    log->AllowParallelFlushes = action != LabArm;
+    log->DirtyValid = TRUE;
+    log->Mode = LabActive;
+}
+
 static NTSTATUS
 ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REPLY *reply, size_t capacity)
 {
@@ -158,7 +207,8 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
     if (!log->Online) return STATUS_DEVICE_NOT_READY;
     if (cmd->Version != LAB_VERSION ||
         (cmd->Action != LabAck && cmd->Action != LabPeekAt &&
-         cmd->Action != LabMarkPoint && cmd->Sequence)) return STATUS_INVALID_PARAMETER;
+         cmd->Action != LabMarkPoint && cmd->Action != LabRearmDirty &&
+         cmd->Sequence)) return STATUS_INVALID_PARAMETER;
 
     if (cmd->Action != LabQuery) {
         if (!IsEqualGUID(&cmd->Instance, &log->Instance) || cmd->Epoch != log->Epoch) {
@@ -189,14 +239,25 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         // Only the same live reader may inspect its own failed window.
         // A non-consuming sample. Require an external volume lock and
         // full readback in the supervised guest before re-seeding.
-        if (log->Mode != LabLost || log->Owner != owner || !log->DirtyValid ||
-            (log->Loss != LossFull && log->Loss != LossConcurrent) ||
-            log->InFlight || !log->DirtyWrites) return STATUS_INVALID_DEVICE_STATE;
+        if (!DirtyReadyLocked(log, owner)) return STATUS_INVALID_DEVICE_STATE;
         reply->Length = (ULONG)(sizeof(log->DirtyWrites) + sizeof(log->Dirty));
         if (capacity < sizeof(*reply) + reply->Length) return STATUS_BUFFER_TOO_SMALL;
         RtlCopyMemory(reply + 1, &log->DirtyWrites, sizeof(log->DirtyWrites));
         RtlCopyMemory((PUCHAR)(reply + 1) + sizeof(log->DirtyWrites),
                       log->Dirty, sizeof(log->Dirty));
+        log->DirtySample = log->DirtyWrites;
+        break;
+    case LabRearmDirty:
+        // A sample alone does not certify the image. The reader must lock
+        // the volume and verify the replacement separately. No write can
+        // enter between comparing the observed count and starting a new,
+        // strict window. Never repair or acknowledge the previous epoch.
+        if (!DirtyReadyLocked(log, owner) || log->Epoch == MAXULONGLONG ||
+            cmd->Sequence != log->DirtySample || cmd->Sequence != log->DirtyWrites) {
+            return STATUS_INVALID_DEVICE_STATE;
+        }
+        ResetLocked(log);
+        ArmLocked(log, owner, LabArm);
         break;
     case LabDsmSummary:
         if (log->Mode != LabLost || log->Loss != LossControl || log->Owner != owner ||
@@ -221,14 +282,7 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         if (log->Mode != LabOff || log->InFlight || log->Epoch == MAXULONGLONG) {
             return STATUS_DEVICE_BUSY;
         }
-        log->Owner = owner;
-        ++log->Epoch;
-        log->RawPoints = cmd->Action == LabArmRawPoints;
-        log->TrimPoints = cmd->Action == LabArmTrimPoints;
-        log->PointMode = (BOOLEAN)(log->RawPoints || log->TrimPoints || cmd->Action == LabArmPoints);
-        log->AllowParallelFlushes = cmd->Action != LabArm;
-        log->DirtyValid = TRUE;
-        log->Mode = LabActive;
+        ArmLocked(log, owner, cmd->Action);
         break;
     case LabPeek:
         if (log->Mode != LabActive && log->Mode != LabSealed) return STATUS_DEVICE_NOT_READY;
@@ -273,26 +327,7 @@ ControlLocked(LAB_LOG *log, WDFFILEOBJECT owner, const LAB_COMMAND *cmd, LAB_REP
         // cannot be dropped behind the consumer's back.
         if (log->InFlight || !(log->Mode == LabLost ||
             (log->Mode == LabSealed && log->Ack == log->Tail))) return STATUS_DEVICE_BUSY;
-        log->Owner = NULL;
-        log->Mode = LabOff;
-        log->Ack = log->Tail = 0;
-        log->Loss = log->Detail = 0;
-        log->AllowParallelFlushes = FALSE;
-        log->ParallelFlushes = 0;
-        log->PointMode = FALSE;
-        log->RawPoints = FALSE;
-        log->TrimPoints = FALSE;
-        log->TrimStarted = FALSE;
-        RtlZeroMemory(&log->Trim, sizeof(log->Trim));
-        log->UncertainFlushes = 0;
-        log->Point = 0;
-        log->UnsupportedCount = 0;
-        RtlZeroMemory(log->Unsupported, sizeof(log->Unsupported));
-        log->DsmSeen = FALSE;
-        RtlZeroMemory(&log->Dsm, sizeof(log->Dsm));
-        log->DirtyValid = FALSE;
-        log->DirtyWrites = 0;
-        RtlZeroMemory(log->Dirty, sizeof(log->Dirty));
+        ResetLocked(log);
         break;
     default:
         return STATUS_INVALID_PARAMETER;

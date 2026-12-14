@@ -402,6 +402,34 @@ func TestSustainedReopen(t *testing.T) {
 	epoch := trial(t, role)
 	want, image, err := SoakReference(epoch)
 	fail(t, err)
+	reopenRawWindow(t, role, epoch, want, image, SoakHistory)
+}
+
+func TestRearmedReopen(t *testing.T) {
+	role := os.Getenv("SIMM_VOLUME_LAB")
+	epoch := trial(t, role)
+	want, image, err := RearmReference(epoch)
+	fail(t, err)
+	base := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch)
+	if role == "SIMM909-SRC" {
+		_, err = SealedSeed(base+"-source", want)
+		fail(t, err)
+		if _, err = os.Lstat(filepath.Join(base+"-lost", "sealed.bin")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("unexpected old seal")
+		}
+		read := inputFiles(t, base+"-lost")
+		first := lostPrefix(t, epoch)
+		head := read("capture.head", 32)
+		if !bytes.Equal(read("seed.bin", WindowSize+8), Baseline()) || !bytes.Equal(head, first.Digest[:]) {
+			t.Fatal("old epoch replaced")
+		}
+		pausedPrefix(t, copyNTFSQueue(t, head, read("capture.crq", 4096+1<<20), read("source.crq", 4096+64<<10)), first)
+	}
+	reopenRawWindow(t, role, epoch, want, image, 1<<20)
+}
+
+func reopenRawWindow(t *testing.T, role, epoch string, want cr.Position, image []byte, history int) {
+	t.Helper()
 	base := filepath.Join("C:\\SIMM909Driver", "simm909-"+epoch)
 	if role == "SIMM909-SRC" {
 		read := inputFiles(t, base+"-source")
@@ -416,12 +444,13 @@ func TestSustainedReopen(t *testing.T) {
 		return
 	}
 	const start = 4096 + WindowSize + 8
-	data := inputFiles(t, base+"-target")("target.crq", start+SoakHistory)
+	data := inputFiles(t, base+"-target")("target.crq", int64(start+history))
+	seed := rawSeed(want.Stream.Volume)
 	decode := func(raw []byte) ([]cr.Record, error) {
-		if len(raw) <= start || !bytes.Equal(raw[4096:start], Baseline()) {
+		if len(raw) <= start || !bytes.Equal(raw[4096:start], seed) {
 			return nil, cr.ErrReconcile
 		}
-		return decodeFrames(want, raw[:4096], raw[start:], SoakHistory, true)
+		return decodeFrames(want, raw[:4096], raw[start:], history, true)
 	}
 	records, err := decode(data)
 	fail(t, err)
@@ -438,10 +467,10 @@ func TestSustainedReopen(t *testing.T) {
 	if _, err = decode(data[:len(data)-1]); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("accepted short history")
 	}
-	if _, err = decodeFramesAt(want, data[:4096], data[start:], SoakHistory, true, 3); !errors.Is(err, cr.ErrReconcile) {
+	if _, err = decodeFramesAt(want, data[:4096], data[start:], history, true, FinalGeneration(want.Stream)-2); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("accepted an earlier Pause")
 	}
-	replay := Baseline()
+	replay := bytes.Clone(seed)
 	writes := 0
 	for _, r := range records {
 		at := int(binary.BigEndian.Uint32(r.Payload))
@@ -459,7 +488,7 @@ func TestSustainedReopen(t *testing.T) {
 		}
 		copy(replay[at:], value)
 	}
-	if writes != SoakWrites || !bytes.Equal(replay, image) {
+	if uint64(writes+writes/4) != want.Cursor || !bytes.Equal(replay, image) {
 		t.Fatal("wrong independently replayed receiver")
 	}
 	t.Logf("receiver reopened at %d sha256=%x chain=%x", want.Cursor, sha256.Sum256(replay[:WindowSize]), want.Digest)

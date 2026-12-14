@@ -36,7 +36,7 @@ import (
 
 func TestContinuousReplicationVolumeLab(t *testing.T) {
 	ntfs := *labStage == "ntfs-volume"
-	if *labStage != "volume" && !ntfs {
+	if *labStage != "volume" && *labStage != "rearm-volume" && !ntfs {
 		t.Skip("requires an explicitly staged disposable volume pair")
 	}
 	guest := "SIMM909-SRC"
@@ -54,8 +54,12 @@ func TestContinuousReplicationVolumeLab(t *testing.T) {
 	if ntfs {
 		want, image = stageNTFSTrial(t, dir)
 	} else {
+		reference := lab.Reference
+		if *labStage == "rearm-volume" {
+			reference = lab.RearmReference
+		}
 		var err error
-		want, image, err = lab.Reference(*labEpoch)
+		want, image, err = reference(*labEpoch)
 		trialOK(t, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

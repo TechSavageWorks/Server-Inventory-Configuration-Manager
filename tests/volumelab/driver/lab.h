@@ -22,7 +22,7 @@ enum LAB_ACTION {
     LabQuery = 1, LabArm, LabPeek, LabAck, LabSeal, LabReset,
     LabPeekAt, LabUnsupported, LabReadDirty, LabArmParallelFlushes,
     LabArmPoints, LabMarkPoint, LabArmRawPoints, LabDsmSummary,
-    LabArmTrimPoints, LabReadTrim, LabBeginTrim
+    LabArmTrimPoints, LabReadTrim, LabBeginTrim, LabRearmDirty
 };
 enum LAB_MODE { LabOff, LabActive, LabSealed, LabLost };
 enum LAB_LOSS {
@@ -139,6 +139,7 @@ struct _LAB_LOG {
     ULONGLONG Point;
     BOOLEAN DirtyValid;
     ULONGLONG DirtyWrites;
+    ULONGLONG DirtySample; // last count copied out with a complete loss map
     UCHAR Dirty[LAB_MAP_BYTES];
     LAB_PENDING Pass;
     LAB_SLOT *Slots;

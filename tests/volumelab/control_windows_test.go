@@ -42,6 +42,7 @@ const (
 	armTrimPoints
 	readTrim
 	beginTrim
+	rearmDirty
 )
 const (
 	off = iota
@@ -177,12 +178,18 @@ func openSourceMode(t *testing.T, async, rawWriter bool) *volume {
 	t.Helper()
 	v := &volume{h: openVolume(t, async, rawWriter), ctrl: windows.InvalidHandle}
 	t.Cleanup(v.close)
+	v.openReader(t)
+	return v
+}
+
+func (v *volume) openReader(t *testing.T) {
+	t.Helper()
+	assertGuest(t, "SIMM909-SRC")
 	var err error
 	v.ctrl, err = windows.CreateFile(windows.StringToUTF16Ptr("\\\\.\\Simm909VolumeLab"), windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 	fail(t, err)
 	r := v.do(t, query, 0)
 	v.key = r.identity
-	return v
 }
 
 func encode(k identity, op uint32, sequence uint64) []byte {
@@ -242,7 +249,7 @@ func (v *volume) request(op uint32, seq uint64) (reply, error) {
 			len(r.payload)%4 != 0 || le.Uint32(r.payload) != r.detail)) {
 		return reply{}, fmt.Errorf("inconsistent reply %s", r)
 	}
-	if op == arm || op == armParallelFlushes || op == armPoints || op == armRawPoints || op == armTrimPoints {
+	if op == arm || op == armParallelFlushes || op == armPoints || op == armRawPoints || op == armTrimPoints || op == rearmDirty {
 		if r.mode != active || r.instance != v.key.instance || r.epoch != v.key.epoch+1 || r.tail != 0 {
 			return reply{}, fmt.Errorf("arm %s", r)
 		}

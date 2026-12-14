@@ -2,6 +2,56 @@
 
 ## Volume capture lab
 
+### Source journal on separate storage
+
+After [3e242c4](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3e242c40c16abd576f5491a6989b6491b38241ea), a third physical disk held a new private OS child for the source. Its Windows writes and journals used the SSD. The observed source partition stayed on its original HDD, the receiver wrote to a separate HDD and the parent OS disks still shared storage. The source retained the same filter under one-boot Driver Verifier, and all 15 source files from the five earlier runs matched after startup. Both guests kept their original CPU and memory allocations. The existing build guest stayed up. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696148) passed on 3e242c4. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49229696107/job/151450535240) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [same timing limits](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) apply to all these runs. Run 8 used immediate admission. The other runs used bounded intake. Both schedules used the same executables and the fixed Pause observation clock. The profiles reused no trial IDs. Both guests reopened each 3,000-record chain independently and all final images matched. Physical counters include other activity. The storage comparison measures these runs together with their OS activity and cache state. It cannot isolate the effect of a single change.
+
+| Run | Confirmed records | Sampled peak backlog | Records admitted while paused | Local and paired Pause | Receipt age p95 and max | Drain | Result |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 6 | 3,000 | 97 | 40 | 1.8 ms and 4.625 s | 0.936 s and 9.745 s | 639 ms | Excluded |
+| 7 | 3,000 | 95 | 40 | 2.6 ms and 4.635 s | 1.294 s and 9.606 s | 1275 ms | Excluded |
+| 8 | 3,000 | 102 | 41 | 1.1 ms and 4.882 s | 5.004 s and 10.218 s | 739 ms | Excluded |
+| 9 | 3,000 | 95 | 40 | 1.7 ms and 4.696 s | 1.259 s and 9.654 s | 705 ms | Pass |
+
+| Run | Intake batches | Delivery groups | Socket bytes sent and received | OS VHDX write bytes, source and receiver | Pending driver slots at busiest sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | 624 | 607 | 18,622,698 and 132,583 | 152,104,144 and 41,080,832 | 6/256 |
+| 7 | 613 | 594 | 18,609,180 and 129,801 | 421,881,904 and 36,513,792 | 6/256 |
+| 8 | 2946 | 663 | 18,678,689 and 144,569 | 1,107,347,456 and 38,860,888 | 6/256 |
+| 9 | 628 | 607 | 18,632,569 and 132,581 | 114,557,488 and 38,326,320 | 6/256 |
+
+| Run | Physical bytes written on source SSD | Source HDD | Receiver HDD | Peak test private MiB, source and receiver | Virtual storage errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | 256,180,224 | 778,682,368 | 69,806,080 | 72.8 and 47.15 | 1 |
+| 7 | 510,871,552 | 176,136,192 | 110,221,312 | 77.4 and 46.88 | 2 |
+| 8 | 1,439,471,616 | 331,763,712 | 177,833,984 | 77.4 and 45.18 | 0 |
+| 9 | 165,065,216 | 989,540,352 | 112,349,184 | 70.14 and 46.87 | 0 |
+
+| Run | Held receipt through | Pause observation | Records over 5 s | First and last late sequences | Slowest sequence | Writer time |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 6 | 101 | 4.015 s | 66 | 97 and 162 | 97 | 304.909 s |
+| 7 | 101 | 4.005 s | 67 | 97 and 163 | 97 | 300.537 s |
+| 8 | 102 | 4.008 s | 151 | 97 and 1311 | 97 | 310.924 s |
+| 9 | 103 | 4.010 s | 64 | 99 and 166 | 99 | 306.668 s |
+
+The guest's Storport event 549 recorded opcode 0x83 on LUN 0 during run 6. During run 7 both LUN 0 and LUN 4 reported opcode 0x4D with sense 5/20/00. The [T10 operation table](https://www.t10.org/lists/op-num.txt) identifies the two codes as third-party copy out and log sense. The [T10 additional sense table](https://www.t10.org/lists/asc-num.txt) identifies 20/00 as an invalid operation code. The events do not identify the caller. Keep both exclusions even though both application chains matched.
+
+The same commands appeared on the driver-free receiver at about five and eleven minutes after startup. The first source boot also showed both patterns. These similar times do not explain their origin. Run 8 missed the five-second p95 limit by 3.924 ms. Run 9 cleared all short-run requirements, including zero new storage errors and no writes to the receiver scratch disk. Only one of the first nine runs met all the limits. The successful run still had 64 records over five seconds and a sampled backlog of 95. The timing result applies to this workload and disk arrangement only.
+
+#### Restarting capture with a verified seed
+
+The [new source driver command](CONTINUOUS_REPLICATION_VOLUME_LAB.md#restart-after-a-locked-raw-replacement) compares the full change-map sample with the current count and starts a fresh strict capture while holding the same lock. It requires the same live reader, device instance, epoch and a usable gap, with no unfinished I/O. It cannot verify the reader's copy or the volume lock. The original history always stays invalid after a gap.
+
+Only the disposable source used this build, on its synthetic partition under Driver Verifier. The nine direct regressions, read-ahead and owner-loss checks passed. Each of 101 trials observed a real conflict between two 128 KiB writes. All 101 matched the exact changed range and two full rereads, rejected the old receipt and captured the next write and flush in a new epoch.
+
+In 160 separate races after ring exhaustion, 72 writes arrived first. Each invalidated the sampled count even though it changed the same marked page. The other 88 restarts won. Each subsequent write matched the first new record. All final flushes and page reads matched. Ten additional controls forced the two orders five times each.
+
+Two independent paired trials kept an unsealed paused prefix at record 1 and forced loss by filling the ring. In each, the source rejected a changed count with the same bitmap, checked all 16 KiB under the volume lock and restarted at a verified new seed after 259 writes. The measured interval from the start of the changed-page check through rearming was 53.8 and 45.9 ms. The interval excludes overflow and subsequent delivery. Each case captured 48 new writes and 12 flushes. After an interrupted acknowledgment the sender needed 61 attempts for 60 records. Both ends independently reopened paused at 60 with the same chain in that trial. The final bytes agreed across the two fresh epochs. The earlier prefix remained unsealed and non-deliverable. Delivery added no errors to the guest storage counters.
+
+Recheck the evidence after separate cold starts. Exercise real input pressure with a smaller journal, followed by an hour of bounded intake and an interruption while a receipt is outstanding. Keep the experiment inactive outside the isolated tests. All existing replication modes, Pause and release gates are unchanged.
+
 ### Bounded intake on two hard disks
 
 After [8b41f5b](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8b41f5bd2969048e5810bbb2c6d8fd99c0c8d8fe), the lab reader tried [bounded admission](CONTINUOUS_REPLICATION_VOLUME_LAB.md#sustained-delivery-with-a-delayed-receiver) on the same two HDDs. Each of three fresh epochs delivered all 3,000 records with an exact retry of the delayed group. Both guests independently reopened at the same final digest and Pause. The receiver scratch disk still saw no writes and there were no new virtual disk errors in these three runs. All three missed the receipt age limit. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687641) passed on 8b41f5b. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49226687621/job/151440743796) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

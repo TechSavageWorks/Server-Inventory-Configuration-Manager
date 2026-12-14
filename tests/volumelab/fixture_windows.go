@@ -90,11 +90,26 @@ func SoakReference(epoch string) (cr.Position, []byte, error) {
 	return rawReference(epoch, "locked-soak", SoakWrites)
 }
 
+// A separate identity and a different seed keep an abandoned window
+// distinct even when the next writer uses the same range and sequence.
+func RearmReference(epoch string) (cr.Position, []byte, error) {
+	return rawReference(epoch, "locked-rearmed", Operations)
+}
+
+func rawSeed(volume string) []byte {
+	seed := Baseline()
+	if volume == "locked-rearmed" {
+		_, last := WriterBlock(1)
+		copy(seed, last)
+	}
+	return seed
+}
+
 func rawReference(epoch, volume string, writes int) (cr.Position, []byte, error) {
 	if _, err := cr.NewCheckpoint(epoch); err != nil {
 		return cr.Position{}, nil, err
 	}
-	image := Baseline()
+	image := rawSeed(volume)
 	seed, err := cr.MeasureSeed(0, bytes.NewReader(image))
 	if err != nil {
 		return cr.Position{}, nil, err
@@ -135,7 +150,7 @@ func SealedSeed(dir string, want cr.Position) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, Baseline()) {
+	if !bytes.Equal(marker, want.Digest[:]) || !bytes.Equal(seed, rawSeed(want.Stream.Volume)) {
 		return nil, cr.ErrReconcile
 	}
 	return seed, nil
