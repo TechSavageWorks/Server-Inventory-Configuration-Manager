@@ -342,11 +342,17 @@ async function exerciseBrowser(){
     });
     await el('#rpPane').filter({hasText:'FILE-SRV02'}).waitFor();
     const before=await job();
+    const history=async()=>{await click('#rpPane .dp-tasks [data-label^="Application recovery tests"]');await el('#trialBegin').waitFor();};
+    await history();await click('#trialBegin');
+    await el('#trialDialog').filter({hasText:'choose Practice migration'}).waitFor();
+    await click('#trialClose');
     await click('#rpPane .dp-tasks [data-label^="Practice migration"]');await room.waitFor();await start();
     assert(await el('#jobPracticeExamples').isHidden());assert(await el('#practiceLinks').isHidden());
     assert.match(await field('original').innerText(),/FILE-SRV02/);
+    await field('desk').locator('[data-action="begin"]').click();
     await click('#jobPracticeClose');
     assert.deepEqual(await job(),before,'practice changed the console job');
+    await history();assert.doesNotMatch(await el('#trialBody').innerText(),/Recent results/);await click('#trialClose');
   }
   async function native({page,el,click,api},method,problem){
     const sr=method==='storage',sql=method==='sql',next=()=>click('#nrpNext');

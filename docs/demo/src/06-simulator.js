@@ -3,6 +3,13 @@
 (function (X) {
 'use strict';
 const model=X.practice, modes=model.modes;
+// Paired Windows jobs can also record actual recovery evidence. A fictional
+// practice session never counts as one of those tests. Let a full console
+// fixture registered before this fallback handle its own history when present.
+X.on('/api/repl/recovery-trial',q=>{
+  if(q.data.action==='history')return X.ok({history:{sequence:0,results:[]}});
+  return X.bad('This demo uses fictional servers. Close this window and choose Practice migration in the job’s Tasks to try a recovery. To record test results, use the Windows app with a disposable server pair.');
+});
 let examples,openPractice,renderPractice;
 X.bindPractice=function(getExamples,open,render){
   examples=getExamples;openPractice=open;renderPractice=render;
