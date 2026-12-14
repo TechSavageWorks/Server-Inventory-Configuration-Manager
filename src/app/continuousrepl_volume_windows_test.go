@@ -1217,6 +1217,11 @@ func advancePrivateLedger(t *testing.T, path, epoch string, next int, persistent
 	if next <= ledgerSeed || next > lab.LedgerNext {
 		t.Fatal("unexpected continuation step")
 	}
+	return applyCheckedTransfer(t, path, epoch, next, persistent)
+}
+
+func applyCheckedTransfer(t *testing.T, path, epoch string, next int, persistent bool) []byte {
+	t.Helper()
 	func() {
 		db, err := openTrialLedger(path, 2)
 		trialOK(t, err)
@@ -1434,6 +1439,189 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 		return
 	}
 	t.Logf("SQLite integrity, transfers 1-%d, amounts, balances and epoch verified, transfer %d excluded, witness age %s, database SHA256=%x", ledgerFinal, lab.LedgerNext, time.Since(until.UTC), s.File)
+}
+
+// TestVolumeLedgerHandoff is a cold, supervised SQLite rehearsal.
+// Power state is enforced by the Hyper-V operator outside both guests.
+// Only the two new, private OS copies can be advanced. No service, live
+// volume, original database or recovered image is opened for writing.
+func TestVolumeLedgerHandoff(t *testing.T) {
+	step := os.Getenv("SIMM_SWITCH_STEP")
+	if step == "" {
+		t.Skip("requires a supervised handoff")
+	}
+	source := step == "source-stop" || step == "source-return" || step == "source-verify"
+	if !source && step != "receiver-continue" && step != "receiver-verify" {
+		t.Fatal("invalid handoff step")
+	}
+	guest, peer := "SIMM909-DST", "SIMM909-SRC"
+	if source {
+		guest, peer = peer, guest
+	}
+	trialOK(t, lab.CheckGuest(guest))
+	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	if os.Getenv("SIMM_LAB_RECOVERY") != "disposable" || filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" ||
+		!regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_SWITCH_OFF") != peer {
+		t.Fatal("expected the other test guest to be offline")
+	}
+	base := filepath.Join(os.TempDir(), "simm909-"+epoch)
+	read := func(dir, name string, limit int64) []byte {
+		t.Helper()
+		volumeLedgerDir(t, dir, false)
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		trialOK(t, err)
+		if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
+			t.Fatal("unexpected handoff file")
+		}
+		b, err := os.ReadFile(path)
+		trialOK(t, err)
+		if int64(len(b)) != info.Size() {
+			t.Fatal("short handoff file")
+		}
+		return b
+	}
+	sealDir, logDir := base+"-ntfs-seed", base+"-ntfs-seed"
+	if source {
+		sealDir, logDir = base+"-ntfs", base+"-ledger"
+	}
+	seal, log := read(sealDir, "point.seal", 4096), read(logDir, "writer.log", 4096)
+	pin := os.Getenv("SIMM_SWITCH_SEAL")
+	point, err := lab.MatchSwitchPoint(epoch, pin, seal, log)
+	trialOK(t, err)
+	// Check the actual boundary before creating a directory or writing a
+	// ledger. A different pin or a damaged writer log cannot be substituted.
+	if _, err = lab.MatchSwitchPoint(epoch, "", seal, log); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted missing seal pin")
+	}
+	if _, err = lab.MatchSwitchPoint(epoch, strings.Repeat("0", 64), seal, log); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted stale seal pin")
+	}
+	if _, err = lab.MatchSwitchPoint(epoch, pin, seal, log[:len(log)-1]); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted partial writer history")
+	}
+	other := bytes.Clone(log)
+	other[len(other)-1] ^= 1
+	if _, err = lab.MatchSwitchPoint(epoch, pin, seal, other); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted edited writer history")
+	}
+	original := func() []byte {
+		t.Helper()
+		dir, name, n, want := base+"-target", "recovered.db", ledgerFinal, point.FrozenDigest()
+		if source {
+			dir, name, n, want = volumeLedgerRoot(t, epoch), "live.db", lab.LedgerNext, point.StoppedDigest()
+		}
+		volumeLedgerDir(t, dir, false)
+		image := checkedVolumeLedger(t, filepath.Join(dir, name), epoch, n, false)
+		if sha256.Sum256(image) != want {
+			t.Fatal("unexpected original ledger")
+		}
+		return image
+	}
+	before := original()
+	defer func() {
+		if !bytes.Equal(original(), before) || !bytes.Equal(read(sealDir, "point.seal", 4096), seal) || !bytes.Equal(read(logDir, "writer.log", 4096), log) {
+			t.Fatal("original evidence changed")
+		}
+	}()
+	if step == "source-stop" {
+		t.Logf("source stopped at %d, frozen %d, seal=%s stopped=%x", lab.LedgerNext, ledgerFinal, pin, point.StoppedDigest())
+		return
+	}
+	dir := base + "-switch"
+	saved := os.Getenv("SIMM_SWITCH_RECEIPT")
+	if step == "receiver-continue" {
+		if saved != "" {
+			t.Fatal("unexpected prior return")
+		}
+		volumeLedgerDir(t, dir, true)
+		path := writeLedgerFile(t, dir, "private.db", before)
+		// The application deliberately committed one known transfer after
+		// the final snapshot. Recreate it first and require the stopped
+		// source's exact bytes. This is not part of the replication stream.
+		if sha256.Sum256(advancePrivateLedger(t, path, epoch, lab.LedgerNext, false)) != point.StoppedDigest() {
+			t.Fatal("post-thaw catch-up failed")
+		}
+		var out []byte
+		for seq := lab.LedgerNext + 1; seq <= lab.SwitchLast; seq++ {
+			image := advanceSwitchLedger(t, path, epoch, seq)
+			out, err = point.Extend(out, seq, image)
+			trialOK(t, err)
+		}
+		writeLedgerFile(t, dir, "return.bin", out)
+		got := read(dir, "return.bin", lab.SwitchBytes)
+		if !bytes.Equal(got, out) {
+			t.Fatal("wrong return evidence")
+		}
+		hash := sha256.Sum256(out)
+		_, err = point.Verify(got, hex.EncodeToString(hash[:]))
+		trialOK(t, err)
+		t.Logf("receiver matched %d then committed through %d, receipt=%x", lab.LedgerNext, lab.SwitchLast, hash)
+		return
+	}
+	from := dir
+	if source {
+		from = base + "-inbox"
+	}
+	data := read(from, "return.bin", lab.SwitchBytes)
+	expected, err := point.Verify(data, saved)
+	trialOK(t, err)
+	if _, err = point.Verify(data, ""); !errors.Is(err, cr.ErrReconcile) {
+		t.Fatal("accepted missing return pin")
+	}
+	// A restart uses yet another expendable copy. Replay every transfer,
+	// including the post-thaw catch-up on the receiver, before comparing
+	// the persisted ledger. Never open the returned database for repair.
+	replay := func(work string) []byte {
+		t.Helper()
+		path := writeLedgerFile(t, work, "private.db", before)
+		if !source && sha256.Sum256(advancePrivateLedger(t, path, epoch, lab.LedgerNext, false)) != point.StoppedDigest() {
+			t.Fatal("different catch-up after restart")
+		}
+		var result []byte
+		for i, digest := range expected {
+			result = advanceSwitchLedger(t, path, epoch, lab.LedgerNext+1+i)
+			if sha256.Sum256(result) != digest {
+				t.Fatalf("changed transfer %d", lab.LedgerNext+1+i)
+			}
+		}
+		if source {
+			result = advanceSwitchLedger(t, path, epoch, lab.SwitchReturn)
+		}
+		return result
+	}
+	var end []byte
+	if step == "source-return" {
+		volumeLedgerDir(t, dir, true)
+		end = replay(dir)
+		// The separate marker is created only after all checks succeeded.
+		sum := sha256.Sum256(end)
+		writeLedgerFile(t, dir, "complete.bin", sum[:])
+	} else {
+		end = replay(t.TempDir())
+	}
+	last := lab.SwitchLast
+	volumeLedgerDir(t, dir, false)
+	if source {
+		last = lab.SwitchReturn
+		sum := sha256.Sum256(end)
+		if !bytes.Equal(read(dir, "complete.bin", 32), sum[:]) {
+			t.Fatal("missing source completion")
+		}
+	}
+	onDisk := checkedVolumeLedger(t, filepath.Join(dir, "private.db"), epoch, last, false)
+	if !bytes.Equal(onDisk, end) || !bytes.Equal(read(from, "return.bin", lab.SwitchBytes), data) {
+		t.Fatal("inconsistent SQLite replay")
+	}
+	t.Logf("%s verified %d transferred commits, final transfer %d, SHA256=%x", step, len(expected), last, sha256.Sum256(onDisk))
+}
+
+func advanceSwitchLedger(t *testing.T, path, epoch string, next int) []byte {
+	t.Helper()
+	if next <= lab.LedgerNext || next > lab.SwitchReturn || filepath.Base(path) != "private.db" {
+		t.Fatal("unexpected synthetic return step")
+	}
+	return applyCheckedTransfer(t, path, epoch, next, false)
 }
 
 func checkVolumeRollback(t *testing.T, db trialLedger, path, epoch string, committed [32]byte) {

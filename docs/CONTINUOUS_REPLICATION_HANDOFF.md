@@ -2,6 +2,41 @@
 
 ## Volume capture lab
 
+### Recovered bytes after three power interruptions
+
+After [67852fd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/67852fd5f396788cc8f643dd7260cc2f308cb7af), the three [interruption cases](CONTINUOUS_REPLICATION_VOLUME_LAB.md#partial-receipts-and-interrupted-admission) all reached verified local recovery within ten minutes. The receiver stayed off. Each restarted source had a fresh, empty driver instance. It refused the previous receipt even with the current sequence and epoch. The first case also refused the previous instance at a matching dirty-write count. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245536733) passed on 67852fd. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49245537064/job/151502504803) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+| Interruption | Withheld driver receipt | Time to verified guest recovery | Original evidence files | Result |
+| --- | ---: | ---: | ---: | --- |
+| One flushed block | 1 | 94.101 s | 1 | Pass |
+| Group committed with two driver receipts | 3 | 92.465 s | 6 | Pass |
+| Third callback of the next group | 6 | 95.678 s | 6 | Pass |
+
+The host verified the temporary disk chain, the process, driver and witness hashes and the withheld command before each interruption. The times include Hyper-V startup, identity checks and verification of the recovered bytes. Both group times include creation of the new paused stream. Each original five-record prefix stayed unsealed. An interrupted second group had a zero publication head and was unusable even though the first five frames remained readable.
+
+A prior attempt stopped before any interruption. PowerShell had serialized a remote boot time with session metadata. The shutdown guard rejected the record. Its process then exited. The guest stayed on the same boot and the checked command was retained. The supervisor now requires the UTC timestamp to round-trip exactly. We rebooted the disposable source under the same targeted Verifier and used a fresh trial. No recovery time or pass is credited to that attempt.
+
+All 54 earlier source files kept their hashes after the first power interruption. The five files of the first paused replacement also kept their hashes across the next interruption. This measures guest power loss on one physical host. It cannot demonstrate physical storage power-loss durability.
+
+#### Fresh delivery from the recovered source
+
+Each [replacement](CONTINUOUS_REPLICATION_VOLUME_LAB.md#replacing-the-interrupted-range) used the actual 16 KiB read under lock before any control write. The same local bytes were independently checked after recreating the withheld slot. The reader reset the flush counter, used a fresh stream and sealed four new writes and a flush in one group. Either stale baseline would have produced a different final image. The missing operation history could not be restored.
+
+| New stream after interruption | Source delivery time | Receiver time | OS VHDX writes in bytes, source and receiver |
+| --- | ---: | ---: | ---: |
+| Partial driver receipts | 0.774 s | 1.157 s | 303,104 and 233,472 |
+| Interrupted input commit | 0.791 s | 0.974 s | 1,933,312 and 286,720 |
+
+After another boot all ten paused files retained their original hashes. In each case the receiver verified a fresh seed over the authenticated connection. The sender lost the first receipt, reopened without advancing and received five confirmations in six attempts. Both sides reopened with final Pause at generation three. The two final images and starting seeds were identical across the runs. The two chains were distinct. The seeds, seals and input heads stayed unchanged through delivery. Neither guest wrote to its scratch disk during transfer and no virtual storage errors were recorded. Delivery time is separate from local recovery.
+
+#### Offline SQLite rehearsal
+
+The paired [handoff test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-sqlite-handoff-rehearsal) and the volume reader compiled for Windows x64 and passed static analysis. Both disposable guests ran the return-record checks. Each rejected 2,108 individual byte edits with recomputed file hashes, all 31 incomplete prefixes, reordered records, a different binding, wrong length and 21 invalid histories even after recomputing both the inner chain and outer digest. The return record carries only sequence numbers and digests. It cannot regenerate unknown transactions.
+
+The rehearsal still needs a fresh, fully verified SQLite point and verification that only one guest can run the rehearsal at a time. Require exact agreement at 65 before advancing a private receiver copy through 96. Then replay only known test transactions in a private source copy and verify 97. Preserve the original 64 and 65 images. A digest comparison alone cannot establish that the other guest is off.
+
+Next, check the NTFS remount, rebuild after a capture gap and verify the SQLite history. Require cold checks on both guests, removal of all temporary driver trust and restoration of the original disk hashes and firmware. Keep the existing replication methods and Pause behavior unchanged.
+
 ### One hour of delayed receipts and repeated pressure
 
 After [111c40e](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/111c40e60b9662cc003974cfad779f918dde3c74), the one-hour workload delivered 36,000 records in the disposable pair. Receipt age was 0.971 s at p95 and 9.641 s at worst. The writer took 3,610.169 s. Final drain took 734 ms. The sampled peaks were 92 unconfirmed records and 6 occupied driver slots. Both [pressure runs](CONTINUOUS_REPLICATION_VOLUME_LAB.md#temporary-pressure-and-an-hour-of-intake) and the hour run met the published lab limits and reopened at final Pause on both guests. This covers 42,000 records including the previously reported run 10. Cold checks remain separate. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015447) passed on 111c40e. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49241015479/job/151487352361) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
