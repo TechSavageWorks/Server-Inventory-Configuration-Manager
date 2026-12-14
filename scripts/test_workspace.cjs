@@ -8526,6 +8526,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await p.locator('#alHistory').textContent(),/Failed/);
   assert.equal(f.alerts.calls.filter(c=>c.method!=='GET').length,1,'viewing status never sends a test or clears history');
  }finally{await f.close();}});
+ await check('Alerts: guided email setup, provider choices and isolated test delivery',()=>require('./test_alert_setup.cjs')({fixture,browser,goTool}));
   await check('Alerts: add an e-mail and a Teams channel, a rule per event and plan, quiet hours that hold without moving anything, secrets never come back, Send test saves first and says what happened, and the OAuth sign-in waits for the browser',async()=>{const f=await fixture(browser);try{
   f.uiPlace.saved={reports:{options:{preparedBy:'Example Services',preparedFor:'Private customer',accent:'purple',logo:'C:\\Brand\\example.png'}}};
   await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
@@ -8533,6 +8534,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#alChannels .empty-state, #alChannels .nw-empty, #alChannels');
   assert.equal(await f.page.locator('#alEnabled').isChecked(),false,'alerts start off');
   await f.page.locator('[data-al-add="smtp"]').click();
+  await f.page.locator('#alMailManual').click();
   // Channels and rules are one line each; the picked one is edited in the pane under the lists.
   const alRow=async(tb,i)=>{await f.page.locator('#'+tb+' tr[data-dp-id]').nth(i).locator('td').first().click();await f.page.waitForFunction(([t,n])=>{const r=document.querySelectorAll('#'+t+' tr[data-dp-id]')[n];return r&&r.classList.contains('dp-selected');},[tb,i]);};
   const mail=f.page.locator('#alPane [data-al-ch]');assert.equal(await f.page.locator('#alChannels tr[data-dp-id]').count(),1);

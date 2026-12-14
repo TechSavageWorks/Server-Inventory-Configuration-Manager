@@ -372,6 +372,28 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
 .bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
 .act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
+#alMailSetup[open]{width:min(650px,calc(100vw - 24px));display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 24px);background:var(--panel)}
+#alMailSetup .shortcuts-head{flex:none;border-color:var(--border)}
+#alMailSetup [hidden]{display:none!important}
+#alMailSetup .about-body{min-height:0;flex:1 1 auto;padding:16px 20px;overflow:auto}
+#alMailSetup .about-body>*{flex:none}
+#alMailSetup .al-steps{display:flex;flex-wrap:wrap;gap:8px 18px;list-style:none;margin:0;padding:10px 20px;border-bottom:1px solid var(--border);color:var(--muted);font-weight:600}
+#alMailSetup .al-steps li{display:flex;align-items:center;gap:7px}
+#alMailSetup .al-steps span{border:1px solid var(--border);display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:50%;font-size:12px}
+#alMailSetup .al-steps [aria-current]{color:var(--accent)}
+#alMailSetup .al-steps [aria-current] span{background:var(--accent-soft);border-color:currentColor}
+#alMailSetup .al-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+#alMailSetup .al-wide{grid-column:1/-1}
+#alMailSetup .vm-field{margin:0;min-width:0}
+#alMailSetup .vm-field :is(input,select){width:100%;min-width:0;max-width:none}
+#alMailSetup .al-summary{border-radius:8px;padding:10px 12px;background:var(--accent-soft);overflow-wrap:anywhere}
+#alMailSetup .al-summary strong{display:block;margin-bottom:4px}
+#alMailSetup .al-note{margin:0;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+#alMailSetup .al-footer{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;border-top:1px solid var(--border);padding:12px 20px}
+#alMailSetup .al-footer [data-left]{margin-right:auto}
+#alMailSetup .al-why{margin:0;overflow-wrap:anywhere}
+#alMailSetup .vm-check{margin:0;overflow-wrap:anywhere}
+@media(max-width:560px){#alMailSetup .al-form{grid-template-columns:minmax(0,1fr)}#alMailSetup .about-body,#alMailSetup .al-footer,#alMailSetup .al-steps{padding:10px 12px;gap:8px}}
 .bh-perm-list{display:flex;flex-direction:column;gap:var(--s2,8px);margin:var(--s1,4px) 0}.bh-perm-row{border:1px solid #dbe3ed;border-radius:8px;padding:var(--s2,8px) var(--s3,10px);background:#fbfcfe;display:flex;flex-direction:column;gap:var(--s1,4px)}.bh-perm-meta{font-size:max(10.5px,calc(12.5*var(--fz)));color:#334156}
     .dock-status{min-height:calc(20*var(--fz));align-items:center}.act-line{display:inline-flex;align-items:center;gap:var(--s2,8px);min-width:0;flex:0 1 auto}.act-line.hidden{display:none}.act-line .as-bar{width:120px;flex:0 0 120px}.act-line-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.act-line-button{flex:0 0 auto}
     .shortcuts-dialog{border:1px solid #d6dde8;border-radius:14px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;color:#172033;box-shadow:0 18px 50px rgba(15,23,42,.28)}.shortcuts-dialog::backdrop{background:rgba(15,23,42,.38)}
@@ -8400,6 +8422,16 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
           <div class="vm-table-wrap"><table class="vm-table al-table"><thead><tr><th>When</th><th>Channel</th><th>Message</th><th>Result</th></tr></thead><tbody id="alHistory"></tbody></table></div>
           <div class="vm-move-actions"><button class="secondary-button" type="button" id="alHistoryClear">Clear the list</button></div>
           <div class="dock-bar al-bar" id="alBar" aria-label="Settings of the selected channel or rule"></div>
+          <dialog class="shortcuts-dialog act-dialog" id="alMailSetup" aria-labelledby="alMailTitle">
+            <div class="shortcuts-head"><h2 id="alMailTitle">Add an email sender</h2><button type="button" class="secondary-button" id="alMailClose">Cancel</button></div>
+            <ol class="al-steps" aria-label="Email setup">
+              <li><span>1</span>Sender</li><li><span>2</span>Settings</li><li><span>3</span>Test and finish</li>
+            </ol>
+            <div class="about-body"><div class="al-form" id="alMailFields"></div>
+              <div class="al-why" id="alMailStatus" role="status" aria-live="polite"></div>
+            </div>
+            <div class="al-footer" id="alMailActions"></div>
+          </dialog>
         </div>
       </div></div>
     </section>
@@ -14970,7 +15002,41 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   // secret typed (blank keeps the saved one). Secrets never come back.
   var al={state:null,draft:null,dirty:false,timer:null,busy:false,testing:{},chMsg:{},bellRevision:0,bellPending:false,watchBell:null};
   var alKindName={smtp:'E-mail',teams:'Microsoft Teams',slack:'Slack',webhook:'Webhook (JSON)',snmp:'SNMP traps'};
-  var alProviders={m365:{host:'smtp.office365.com',port:587,security:'starttls',auth:'microsoft'},gmail:{host:'smtp.gmail.com',port:587,security:'starttls',auth:'password'}};
+  // Local suggestions only. Never derive a server from an unknown domain.
+  var alProviders={
+    gmail:{label:'Gmail with app password',host:'smtp.gmail.com',port:587,auth:'password',domains:['gmail.com','googlemail.com'],help:'Use a Google app password from an account with 2-Step Verification. Google may restrict app passwords.'},
+    yahoo:{label:'Yahoo Mail',host:'smtp.mail.yahoo.com',port:465,auth:'password',domains:['yahoo.com','ymail.com','rocketmail.com'],help:'Generate an app password in Yahoo Account Security.'},
+    icloud:{label:'iCloud Mail',host:'smtp.mail.me.com',port:587,auth:'password',domains:['icloud.com','me.com','mac.com'],help:'Use your full iCloud Mail address and an app-specific password from your Apple Account.'},
+    fastmail:{label:'Fastmail',host:'smtp.fastmail.com',port:465,auth:'password',domains:['fastmail.com','fastmail.fm'],help:'Use your Fastmail username and a Fastmail app password for mail.'},
+    smtp2go:{label:'SMTP2GO',host:'mail.smtp2go.com',port:465,auth:'password',help:'Use an SMTP user from your SMTP2GO account and a verified sender address.'},
+    brevo:{label:'Brevo',host:'smtp-relay.brevo.com',port:465,auth:'password',help:'Use your Brevo SMTP login, SMTP key and a verified sender address.'},
+    m365:{label:'Microsoft 365 SMTP',host:'smtp.office365.com',port:587,auth:'microsoft',help:'This mailbox must allow authenticated SMTP. Your desktop app registration needs delegated SMTP.Send and the redirect address http://localhost.'},
+    outlook:{label:'Outlook.com SMTP',host:'smtp-mail.outlook.com',port:587,auth:'microsoft',domains:['outlook.com','hotmail.com','live.com','msn.com'],help:'Use a desktop registration that supports personal Microsoft accounts, delegated SMTP.Send and the redirect address http://localhost.'}
+  };
+  function alSuggestedService(address,available){
+    var parts=trimText(address).toLowerCase().split('@');
+    if(parts.length!==2||!parts[0]){return '';}
+    var key=Object.keys(alProviders).find(function(k){return (alProviders[k].domains||[]).indexOf(parts[1])>=0;});
+    if(key==='gmail'&&available.gmail){return 'google';}
+    if(key==='outlook'&&available.m365){return 'personal';}
+    return key?'smtp-'+key:'';
+  }
+  function alProviderOf(c){
+    var host=String(c.host||'').toLowerCase();
+    return Object.keys(alProviders).find(function(k){return alProviders[k].host===host;})||'other';
+  }
+  function alMailService(c){return c.cloudMail?(c.auth==='google'?'gmail':(c.tenant==='consumers'?'personal':'m365')):'other';}
+  function alResetLogin(c){
+    c.secrets={};c.clear=['password','clientSecret','refreshToken'];c.oauthUser='';delete c.oauthAt;c.has={};
+    delete al.chMsg[c.id];
+  }
+  function alUsePreset(c,key){
+    var p=alProviders[key];
+    c.host=p?p.host:'';c.port=p?p.port:587;c.security=c.port===465?'tls':'starttls';
+    c.auth=p?p.auth:'none';c.tenant=key==='outlook'?'consumers':(c.auth==='microsoft'?'organizations':'');
+    c.clientId='';c.user=p&&key!=='smtp2go'&&key!=='brevo'?(c.from||''):'';
+    alResetLogin(c);
+  }
   var alDayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   var alDefaultEvents=['jobfailed','rpo','cutoverdone','cutoverfailed','testready','verifyfailed','agentoffline'];
   function alOpen(){alLoad();if(!al.timer){al.timer=setInterval(function(){var p=byId('tabAlerts');if(p&&p.classList.contains('active')){alLoad();}},5000);}}
@@ -14979,7 +15045,6 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function alTakeDraft(s){al.taken=JSON.stringify(s||null);al.gen=(al.gen||0)+1;al.draft=JSON.parse(JSON.stringify(s||{channels:[],rules:[]}));al.draft.channels=vmArr(al.draft.channels);al.draft.rules=vmArr(al.draft.rules);for(var i=0;i<al.draft.channels.length;i++){var c=al.draft.channels[i];c.secrets={};c.clear=[];c.to=vmArr(c.to);c.quiet=c.quiet||{enabled:false,start:'22:00',end:'07:00',urgent:true};c.quiet.days=vmArr(c.quiet.days);}for(var j=0;j<al.draft.rules.length;j++){var r=al.draft.rules[j];r.events=vmArr(r.events);r.channels=vmArr(r.channels);r.plans=vmArr(r.plans);}al.dirty=false;}
   function alSetDirty(){al.dirty=true;alRenderLive();}
   function alNewId(){var s='';for(var i=0;i<16;i++){s+='0123456789abcdef'.charAt(Math.floor(Math.random()*16));}return s;}
-  function alProviderOf(c){var h=String(c.host||'').toLowerCase();if(h==='smtp.office365.com'){return 'm365';}if(h==='smtp.gmail.com'){return 'gmail';}return 'other';}
   function alHas(c,name){var v=null;var cs=al.state&&al.state.alerts?vmArr(al.state.alerts.settings.channels):[];for(var i=0;i<cs.length;i++){if(cs[i].id===c.id){v=cs[i];}}return !!(v&&v.has&&v.has[name])&&c.clear.indexOf(name)<0;}
   function alSaved(id){var cs=al.state&&al.state.alerts?vmArr(al.state.alerts.settings.channels):[];for(var i=0;i<cs.length;i++){if(cs[i].id===id){return cs[i];}}return null;}
   function alField(label,input,cls){var l=el('label','vm-field hb-field'+(cls?' '+cls:''));l.appendChild(el('span','',label));l.appendChild(input);return l;}
@@ -15081,33 +15146,43 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var g=el('div','hb-grid field-row');g.appendChild(alField('Name',alInput('text',c.name,function(v){c.name=v;if(dpPanes.al){dpPanes.al.title.textContent=v||alKindName[c.kind]||c.kind;}},{max:80,placeholder:'Ops team'})));card.appendChild(g);
     if(c.kind==='smtp'){
       var g1=el('div','hb-grid field-row');
-      var providers=al.state.alerts.mailProviders||{}, service=c.cloudMail?(c.auth==='google'?'gmail':'m365'):'other';
+      var providers=al.state.alerts.mailProviders||{},service=alMailService(c);
+      function resetMailFields(){
+        alResetLogin(c);
+        card.querySelectorAll('[data-al-secret]').forEach(function(input){input.value='';input.placeholder='';});
+      }
       var choices=[['other','Custom SMTP']];
       if(providers.m365||service==='m365'){choices.push(['m365','Microsoft 365']);}
+      if(providers.m365||service==='personal'){choices.push(['personal','Outlook.com or Hotmail']);}
       if(providers.gmail||service==='gmail'){choices.push(['gmail','Google Workspace or Gmail']);}
       g1.appendChild(alField('Mail service',alSelect(choices,service,function(v){
         c.cloudMail=v!=='other';c.auth=c.cloudMail?(v==='gmail'?'google':'microsoft'):'none';
-        c.host='';c.port=587;c.security='starttls';c.user='';c.from='';c.clientId='';c.tenant='';c.has={};c.secrets={};c.clear=['password','clientSecret','refreshToken'];alRender();
+        c.host='';c.port=587;c.security='starttls';c.user='';c.from='';c.clientId='';c.tenant=v==='personal'?'consumers':'';
+        alResetLogin(c);alRender();
       })));
       if(!providers.m365||!providers.gmail){g1.appendChild(el('div','vm-note',(!providers.m365&&!providers.gmail?'Microsoft and Google':(!providers.m365?'Microsoft':'Google'))+' direct sign-in is unavailable in this build. You can use an SMTP relay.'));}
       if(!c.cloudMail){
-      g1.appendChild(alField('SMTP preset',alSelect([['other','Custom server'],['gmail','Gmail with app password'],['m365','Microsoft 365 SMTP']],alProviderOf(c),function(v){var p=alProviders[v];c.host=p?p.host:'';c.port=587;c.security='starttls';c.auth=p?'password':'none';alRender();})));
-      g1.appendChild(alField('Mail server',alInput('text',c.host,function(v){c.host=trimText(v);},{max:253,placeholder:'smtp.example.com'})));
-      g1.appendChild(alField('Port',alInput('number',c.port||587,function(v){c.port=parseInt(v,10)||0;},{min:1,maxNum:65535})));
-      g1.appendChild(alField('Encryption',alSelect([['starttls','STARTTLS (usually 587)'],['tls','TLS (usually 465)'],['none','None (an internal relay, usually 25)']],c.security||'starttls',function(v){c.security=v;if(v==='none'&&c.auth!=='none'){c.auth='none';}alRender();})));
+      var presets=[['other','Custom server']].concat(Object.keys(alProviders).map(function(k){return [k,alProviders[k].label];}));
+      g1.appendChild(alField('SMTP preset',alSelect(presets,alProviderOf(c),function(v){alUsePreset(c,v);alRender();})));
+      g1.appendChild(alField('Mail server',alInput('text',c.host,function(v){c.host=trimText(v);resetMailFields();},{max:253,placeholder:'smtp.example.com'})));
+      g1.appendChild(alField('Port',alInput('number',c.port||587,function(v){c.port=parseInt(v,10)||0;resetMailFields();},{min:1,maxNum:65535})));
+      g1.appendChild(alField('Encryption',alSelect([['starttls','STARTTLS (usually 587)'],['tls','TLS (usually 465)'],['none','None (an internal relay, usually 25)']],c.security||'starttls',function(v){c.security=v;alResetLogin(c);if(v==='none'&&c.auth!=='none'){c.auth='none';}alRender();})));
       card.appendChild(g1);
       var g2=el('div','hb-grid field-row');
-      g2.appendChild(alField('Sign in with',alSelect([['none','Nothing (the relay accepts this computer)'],['password','A password or app password'],['microsoft','Microsoft 365 sign-in (OAuth)'],['google','Google sign-in (OAuth)']],c.auth||'none',function(v){c.auth=v;alRender();})));
-      if(c.auth==='password'){g2.appendChild(alField('Account',alInput('text',c.user,function(v){c.user=trimText(v);},{max:256,placeholder:'alerts@example.com'})));g2.appendChild(alSecret(c,'password','Password or app password'));}
+      g2.appendChild(alField('Sign in with',alSelect([['none','Nothing (the relay accepts this computer)'],['password','A password or app password'],['microsoft','Microsoft 365 sign-in (OAuth)'],['google','Google sign-in (OAuth)']],c.auth||'none',function(v){c.auth=v;alResetLogin(c);alRender();})));
+      if(c.auth==='password'){g2.appendChild(alField('Account',alInput('text',c.user,function(v){c.user=trimText(v);resetMailFields();},{max:256,placeholder:'alerts@example.com'})));g2.appendChild(alSecret(c,'password','Password or app password'));}
       if(c.auth==='microsoft'||c.auth==='google'){
-        g2.appendChild(alField('Mailbox',alInput('text',c.user,function(v){c.user=trimText(v);},{max:256,placeholder:'alerts@example.com'})));
-        g2.appendChild(alField('Application (client) ID',alInput('text',c.clientId,function(v){c.clientId=trimText(v);},{max:200,id:'alClient-'+c.id,placeholder:'Required for sign-in'})));
-        if(c.auth==='microsoft'){g2.appendChild(alField('Tenant',alInput('text',c.tenant||'organizations',function(v){c.tenant=trimText(v);},{max:253,placeholder:'organizations'})));}
+        g2.appendChild(alField('Mailbox',alInput('text',c.user,function(v){c.user=trimText(v);resetMailFields();},{max:256,placeholder:'alerts@example.com'})));
+        g2.appendChild(alField('Application (client) ID',alInput('text',c.clientId,function(v){c.clientId=trimText(v);resetMailFields();},{max:200,id:'alClient-'+c.id,placeholder:'Required for sign-in'})));
+        if(c.auth==='microsoft'){g2.appendChild(alField('Tenant',alInput('text',c.tenant||'organizations',function(v){c.tenant=trimText(v);resetMailFields();},{max:253,placeholder:'organizations'})));}
         else{g2.appendChild(alSecret(c,'clientSecret','Client secret (desktop app)'));}
       }
       card.appendChild(g2);
-      }else{card.appendChild(g1);}
-      if((c.auth==='microsoft'||c.auth==='google')&&(!c.cloudMail||providers[service])){
+      }else{
+        g1.appendChild(alField('Sender email (optional sign-in hint)',alInput('text',c.user||'',function(v){c.user=trimText(v);alResetLogin(c);},{max:254,placeholder:'alerts@example.com'})));
+        card.appendChild(g1);
+      }
+      if((c.auth==='microsoft'||c.auth==='google')&&(!c.cloudMail||providers[service==='personal'?'m365':service])){
         if(!c.cloudMail){
         var redirect=al.state&&al.state.redirect?al.state.redirect[c.auth]:'';
         var rd=el('div','al-redirect');rd.appendChild(el('span','vm-note','Register this redirect address in the app registration ('+(c.auth==='microsoft'?'Mobile and desktop applications, with the SMTP.Send permission':'a Desktop app client')+'):'));rd.appendChild(el('code','selectable',redirect));var cp=el('button','secondary-button','Copy');cp.type='button';cp.addEventListener('click',function(){copyText(redirect,function(ok){cp.textContent=ok?'Copied':'Copy failed';});});rd.appendChild(cp);card.appendChild(rd);
@@ -15198,11 +15273,17 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var problems=0;
     for(var i=0;i<saved.length;i++){var c=saved[i];var line=document.querySelector('[data-al-ch-status="'+c.id+'"]');if(c.enabled&&c.problem){problems++;}
       if(line&&al.testing[c.id]){line.className='al-why';line.textContent='Sending a test…';}else if(line){var msg=al.chMsg[c.id];line.className='al-why'+(msg?(msg.error?' error':' good'):(c.problem?' error':''));line.textContent=msg?msg.text:(c.problem||(c.quietNow?'In quiet hours'+(c.held?': '+c.held+' held.':'.'):(c.held?c.held+' held.':'')));}
-      var os=document.querySelector('[data-al-oauth-status="'+c.id+'"]');if(os){var o=v.oauth&&v.oauth.channel===c.id?v.oauth:null;os.className='al-why'+(o&&o.state==='failed'?' error':(c.has&&c.has.refreshToken?' good':''));
-        os.textContent=o&&o.state==='waiting'?'Waiting for the sign-in in your browser. '+(o.message||''):(o&&o.state==='failed'?o.message:(c.has&&c.has.refreshToken?'Signed in as '+(c.oauthUser||'the mailbox')+(c.oauthAt?' on '+fmtWhen(c.oauthAt):'')+'.':'Not signed in.'));
-        var ob=document.querySelector('[data-al-oauth="'+c.id+'"]');if(ob){ob.textContent=o&&o.state==='waiting'?'Stop the sign-in':(c.auth==='microsoft'?'Sign in with Microsoft':'Sign in with Google');ob.setAttribute('data-al-waiting',o&&o.state==='waiting'?'1':'');}
+      var os=document.querySelector('[data-al-oauth-status="'+c.id+'"]');if(os){
+        var draft=vmArr(al.draft&&al.draft.channels).find(function(item){return item.id===c.id;})||c;
+        var changed=draft.auth!==c.auth||alMailService(draft)!==alMailService(c)||(draft.clear||[]).indexOf('refreshToken')>=0;
+        var o=!changed&&v.oauth&&v.oauth.channel===c.id?v.oauth:null;
+        var signed=!changed&&c.has&&c.has.refreshToken;
+        os.className='al-why'+(o&&o.state==='failed'?' error':(signed?' good':''));
+        os.textContent=o&&o.state==='waiting'?'Waiting for the sign-in in your browser. '+(o.message||''):(o&&o.state==='failed'?o.message:(signed?'Signed in as '+(c.oauthUser||'the mailbox')+(c.oauthAt?' on '+fmtWhen(c.oauthAt):'')+'.':'Not signed in.'));
+        var ob=document.querySelector('[data-al-oauth="'+c.id+'"]');if(ob){ob.textContent=o&&o.state==='waiting'?'Stop the sign-in':(draft.auth==='microsoft'?'Sign in with Microsoft':'Sign in with Google');ob.setAttribute('data-al-waiting',o&&o.state==='waiting'?'1':'');}
         if(o&&o.state==='waiting'&&o.url){var cp=os.querySelector('button');if(!cp){var a=el('button','secondary-button','Copy the sign-in address');a.type='button';a.addEventListener('click',function(u){return function(){copyText(u,function(){});};}(o.url));os.appendChild(document.createTextNode(' '));os.appendChild(a);}}}
     }
+    if(al.setupRefresh){al.setupRefresh(v);}
     setToolBadge('alertsBadge',v.settings.enabled?(problems?'Check':'On'):'');alRowStatus();syncAlertsBell(v);
     var tb=byId('alHistory');tb.innerHTML='';var h=vmArr(v.history);
     if(!h.length){var tr=el('tr');var td=el('td','vm-note','Nothing sent yet.');td.colSpan=4;tr.appendChild(td);tb.appendChild(tr);}
@@ -15218,6 +15299,292 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       // A change made while the save was on its way stays in the form, still unsaved.
       if(JSON.stringify(alBody())!==sent){alRenderLive();}else{alTakeDraft(data.alerts.settings);alRender();}if(then){then();}});
   }
+  // New email channels stay isolated from live rules until the operator
+  // sends a test and chooses where to route real alerts.
+  function alStartMailSetup(){
+    var dialog=byId('alMailSetup'),fields=byId('alMailFields'),actions=byId('alMailActions');
+    if(al.busy||dialog.open){return;}
+    var close=byId('alMailClose'),status=byId('alMailStatus'),body=fields.parentNode;
+    var available=al.state.alerts.mailProviders||{},id=alNewId(),sender='',service='',automatic=true;
+    var name='',destinations='',busy=false,ready=false,tested=false;
+    var providers=[['','Choose a service']];
+    if(available.m365){providers.push(['m365','Microsoft 365 (work or school)'],['personal','Outlook.com or Hotmail (personal)']);}
+    if(available.gmail){providers.push(['google','Google Workspace or Gmail']);}
+    Object.keys(alProviders).forEach(function(key){providers.push(['smtp-'+key,alProviders[key].label]);});
+    providers.push(['other','Other SMTP service'],['relay','Client relay (approved computer)'],['connector','Microsoft 365 relay connector']);
+    function message(text,error){
+      status.textContent=text||'';status.className='al-why'+(error?' error':'');
+      if(error){status.scrollIntoView({block:'nearest'});}
+    }
+    function flag(control,text){
+      control.focus();message(text,true);
+    }
+    function note(text){
+      var line=el('p','al-note al-wide',text);fields.appendChild(line);return line;
+    }
+    function summary(title,detail){
+      var line=el('div','al-wide al-summary');
+      line.appendChild(el('strong','',title));line.appendChild(el('div','',detail));fields.appendChild(line);return line;
+    }
+    function field(key,label,initial,options){
+      options=options||{};
+      var control;
+      if(options.choices){
+        control=document.createElement('select');
+        options.choices.forEach(function(pair){control.add(new Option(pair[1],pair[0]));});
+      }else{
+        control=document.createElement('input');control.type=options.type||'text';
+        control.autocomplete=control.type==='password'?'new-password':'off';control.spellcheck=false;
+        control.placeholder=options.placeholder||'';control.maxLength=options.max||254;
+      }
+      control.id='alMail'+key;control.value=initial||'';
+      fields.appendChild(alField(label,control,options.half?'':'al-wide'));
+      return control;
+    }
+    function button(key,label,run,main,left){
+      var b=el('button',main?'primary-button':'secondary-button',label);b.type='button';b.id='alMail'+key;
+      if(left){b.setAttribute('data-left','');}
+      b.addEventListener('click',function(){if(!busy){run();}});actions.appendChild(b);return b;
+    }
+    function begin(n){
+      fields.textContent='';actions.textContent='';message('');body.scrollTop=0;
+      dialog.querySelectorAll('.al-steps li').forEach(function(li,i){
+        if(n===i+1){li.setAttribute('aria-current','step');}else{li.removeAttribute('aria-current');}
+      });
+    }
+    function lock(on){
+      busy=on;close.disabled=on;
+      dialog.querySelectorAll('#alMailActions button,#alMailFields input,#alMailFields select').forEach(function(e){e.disabled=on;});
+    }
+    function dismiss(){
+      if(busy){return;}
+      al.setupRefresh=null;dialog.close();fields.textContent='';actions.textContent='';message('');
+      dialog.oncancel=close.onclick=null;
+    }
+    close.textContent='Cancel';close.disabled=false;close.onclick=dismiss;
+    dialog.oncancel=function(e){e.preventDefault();dismiss();};
+    function senderStep(){
+      begin(1);
+      var address=field('Address','Sender email',sender,{type:'email',placeholder:'alerts@example.com'});
+      var select=field('Service','Mail service',service,{choices:providers});
+      var help=note('');
+      var channel=field('Name','Channel name (optional)',name,{max:80,placeholder:'Use the sender address'});
+      function suggest(){
+        if(automatic){select.value=alSuggestedService(address.value,available);}
+        var hint=automatic&&select.value?'Suggested from the address. You can choose another service.':
+          'For a company address, choose the service that sends its mail or the client’s approved relay.';
+        if(!available.m365||!available.gmail){
+          hint+=' This build lacks '+(!available.m365&&!available.gmail?'Microsoft and Google':(!available.m365?'Microsoft':'Google'))+' direct sign-in.';
+        }
+        help.textContent=hint;
+      }
+      address.addEventListener('input',suggest);
+      select.addEventListener('change',function(){automatic=!select.value;suggest();});
+      suggest();
+      button('Manual','Full settings',function(){dismiss();alAddChannel('smtp');},false,true);
+      button('Next','Next',function(){
+        sender=trimText(address.value);name=trimText(channel.value);service=select.value;
+        if(!sender||!address.checkValidity()){flag(address,'Enter the full email address used to send alerts.');return;}
+        if(!service){flag(select,'Choose a mail service. The address alone does not identify one.');return;}
+        settingsStep();
+      },true);
+      address.focus();
+    }
+    function settingsStep(){
+      begin(2);
+      var cloud=service==='m365'||service==='personal'||service==='google';
+      var relay=service==='relay'||service==='connector';
+      var preset=service.indexOf('smtp-')===0?service.slice(5):'',p=alProviders[preset];
+      var label=providers.find(function(pair){return pair[0]===service;})[1];
+      var channel={id:id,name:name||sender.slice(0,80),kind:'smtp',enabled:false,cloudMail:cloud,
+        auth:cloud?(service==='google'?'google':'microsoft'):(relay?'none':'password'),
+        from:cloud?'':sender,user:relay?'':sender,tenant:service==='personal'?'consumers':'',
+        quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true},secrets:{},clear:[]};
+      if(p){alUsePreset(channel,preset);}
+      summary(sender,label+(p?' · '+p.host+' · '+p.port+' · '+(p.port===465?'TLS':'STARTTLS'):''));
+      var host,port,security,login,password,client,tenant;
+      if(cloud){
+        note(service==='google'?'Sign in with this Google account after saving. If Google limits access, use Gmail with an app password when available.':
+          (service==='personal'?'Sign in with the personal Microsoft account that will send the alerts. The application registration must support personal accounts.':
+          'Use the sending mailbox when you sign in. If your organization requires admin approval, ask for consent or use its approved relay.'));
+      }else if(p){
+        note(p.help);
+      }else{
+        if(service==='connector'){
+          note('Use the Microsoft 365 MX endpoint for an existing connector that accepts this site’s fixed public IP. Direct Send alone reaches internal recipients only.');
+        }else if(relay){
+          note('The relay must allow this computer to send without a password. Use Other SMTP service if it requires an account.');
+        }else{
+          note('Use the outgoing mail server and the sign-in supplied by your provider. For Microsoft or Google browser sign-in, go back and choose that service.');
+        }
+        host=field('Host',service==='connector'?'Microsoft 365 MX endpoint':'Mail server','',{placeholder:service==='connector'?'example-com.mail.protection.outlook.com':'smtp.example.com'});
+        channel.port=relay?25:587;channel.security='starttls';
+        if(service!=='connector'){
+          port=field('Port','Port',channel.port,{half:true,type:'number'});port.min='1';port.max='65535';
+          var choices=[['starttls','STARTTLS'],['tls','TLS']];
+          if(relay){choices.push(['none','None (internal relay only)']);}
+          security=field('Security','Encryption','starttls',{half:true,choices:choices});
+          port.addEventListener('change',function(){if(port.value==='465'){security.value='tls';}else if(port.value==='587'){security.value='starttls';}});
+        }else{note('Port 25 · STARTTLS · No mailbox sign-in');}
+      }
+      if(channel.auth==='password'){
+        login=field('User',service==='smtp-brevo'?'SMTP login':'Account',channel.user,{half:true,placeholder:'SMTP username'});
+        password=field('Password',service==='smtp-brevo'?'SMTP key':(service==='smtp-smtp2go'?'SMTP user password':(p?'App password':'Password or app password')),'',{type:'password',half:true,max:4096});
+        note('Saved credentials are protected for this Windows user on this computer.');
+      }else if(!cloud&&channel.auth==='microsoft'){
+        client=field('Client','Application (client) ID','',{max:200});
+        if(preset==='m365'){tenant=field('Tenant','Tenant ID or domain','organizations');}
+      }
+      var to=field('To','Recipients (separate addresses with commas)',destinations,{max:2000,placeholder:'ops@example.com'});
+      note('The channel stays off until you turn it on. No email is sent when you save.'+(al.dirty?' Saving also saves your other alert changes.':''));
+      button('Back','Back',function(){destinations=to.value;senderStep();},false,true);
+      button('Save','Save and continue',function(){
+        if(host){
+          channel.host=trimText(host.value);
+          if(!channel.host){flag(host,'Enter the outgoing mail server name.');return;}
+          if(port){
+            if(!port.value||!port.checkValidity()){flag(port,'Enter a port from 1 to 65535.');return;}
+            channel.port=Number(port.value);channel.security=security.value;
+          }
+        }
+        if(login){
+          channel.user=trimText(login.value);
+          if(!channel.user){flag(login,'Enter the account your provider uses for sending mail.');return;}
+          var value=password.value;
+          if(preset==='gmail'){value=value.replace(/\s/g,'');}
+          if(!value){flag(password,'Enter the password or key supplied for this service.');return;}
+          channel.secrets.password=value;
+        }
+        if(client){
+          channel.clientId=trimText(client.value);
+          if(!channel.clientId){flag(client,'Enter the desktop application ID or choose direct sign-in on the first step.');return;}
+          if(tenant){channel.tenant=trimText(tenant.value)||'organizations';}
+        }
+        channel.to=to.value.split(/[,;]/).map(trimText).filter(Boolean);
+        if(!channel.to.length||channel.to.length>20||channel.to.some(function(addr){return !/^[^@\s<>]+@[^@\s<>]+$/.test(addr);})){
+          flag(to,'Enter 1 to 20 email addresses separated by commas.');return;
+        }
+        var next=alBody();next.channels.push(channel);
+        save(next,function(){
+          channel.secrets={};close.textContent='Keep off';testStep(label);
+        });
+      },true);
+      fields.querySelector('input,select').focus();
+    }
+    function save(next,done){
+      if(al.busy){message('Wait for the other save to finish.',true);return;}
+      lock(true);al.busy=true;message('Saving…');
+      request('POST','/api/alerts/save',next,function(err,data){
+        al.busy=false;lock(false);
+        if(err){message(err,true);return;}
+        al.state.alerts=data.alerts;al.pick='ch:'+id;
+        alTakeDraft(data.alerts.settings);alRender();done();
+      });
+    }
+    function testStep(label){
+      begin(3);
+      var c=alSaved(id),needsAuth=c.auth==='microsoft'||c.auth==='google';
+      var prefix=needsAuth?(c.auth==='google'?'Google':'Microsoft'):'';
+      summary(c.name,label+' · '+(c.cloudMail?'Sign-in address: ':'From: ')+sender);
+      var authLine=needsAuth?note(''):null;
+      var recipient=field('TestTo','Send one test to',c.to[0],{choices:c.to.map(function(a){return [a,a];})});
+      recipient.addEventListener('change',function(){tested=false;message('');refresh(al.state.alerts);});
+      note('When on, this channel sends a separate email to each recipient: '+c.to.join(', ')+'.');
+      var rules=al.draft.rules,selectors=[];
+      if(rules.length){
+        var ruleBox=el('div','al-wide');
+        ruleBox.appendChild(el('div','al-sub','Rules for this channel'));
+        rules.forEach(function(rule){
+          var tick=el('label','vm-check'),box=document.createElement('input');
+          box.type='checkbox';box.value=rule.id;box.disabled=!rule.enabled;
+          tick.appendChild(box);tick.appendChild(document.createTextNode(' '+rule.name+(rule.enabled?'':' (off)')));
+          ruleBox.appendChild(tick);selectors.push(box);
+        });
+        fields.appendChild(ruleBox);
+        if(!al.draft.enabled){note('Send alerts is off. Enable it in Alerts when the other channels are ready too.');}
+      }else{
+        note('Turning on creates the Failures, cutovers and tests rule for this channel and enables alerts.');
+      }
+      var edit=button('Edit','Edit channel',dismiss,false,true);
+      var copy=button('Copy','Copy sign-in address',function(){
+        var o=al.state.alerts.oauth;
+        if(o&&o.channel===id&&o.state==='waiting'&&o.url){copyText(o.url,function(ok){message(ok?'Sign-in address copied.':'Could not copy the address.',!ok);});}
+      });
+      var signin=button('SignIn','Sign in with '+prefix,function(){
+        var o=al.state.alerts.oauth,waiting=o&&o.state==='waiting';
+        if(waiting&&o.channel!==id){message('Finish the sign-in for the other channel first.',true);return;}
+        lock(true);message(waiting?'Stopping sign-in…':'Opening sign-in…');
+        request('POST',waiting?'/api/alerts/oauth/cancel':'/api/alerts/oauth',waiting?{}:{channel:id},function(err,data){
+          lock(false);message(err||'',!!err);
+          if(!err&&data&&data.oauth){al.state.alerts.oauth=data.oauth;}
+          refresh(al.state.alerts);alLoad();
+        });
+      },true);
+      var send=button('Test','Send test',function(){
+        if(!ready||!recipient.value){return;}
+        tested=false;lock(true);message('Sending one test to '+recipient.value+'…');
+        request('POST','/api/alerts/test',{channel:id,recipient:recipient.value},function(err,data){
+          if(data&&data.alerts){al.state.alerts=data.alerts;}
+          tested=!err;lock(false);
+          message(err||'The mail service accepted the test. Check the inbox before turning on alerts.',!!err);
+          alRenderLive();refresh(al.state.alerts);
+        });
+      },true);
+      var activate=button('Enable','Turn on',function(){
+        var selected=selectors.filter(function(s){return s.checked&&!s.disabled;}).map(function(s){return s.value;});
+        if(rules.length&&!selected.length){message('Select an active rule for this channel or keep the channel off.',true);return;}
+        var next=alBody(),channel=next.channels.find(function(ch){return ch.id===id;});
+        if(!channel||!tested||!ready){return;}
+        channel.enabled=true;
+        next.rules=next.rules.map(function(r){
+          return selected.indexOf(r.id)<0?r:Object.assign({},r,{channels:r.channels.concat(id)});
+        });
+        if(!next.rules.length){
+          next.rules.push(alFirstRule(id));next.enabled=true;
+        }
+        save(next,dismiss);
+      },true);
+      function refresh(v){
+        if(busy||!dialog.open){return;}
+        var savedChannel=vmArr(v.settings.channels).find(function(ch){return ch.id===id;});
+        var o=v.oauth&&v.oauth.channel===id?v.oauth:null,waiting=o&&o.state==='waiting';
+        ready=!!savedChannel&&!savedChannel.problem&&(!needsAuth||!!(savedChannel.has&&savedChannel.has.refreshToken));
+        edit.disabled=!!waiting;copy.hidden=!(waiting&&o.url);
+        signin.hidden=!needsAuth||ready;
+        signin.textContent=waiting?'Stop sign-in':'Sign in with '+prefix;
+        if(authLine){
+          authLine.textContent=ready?'Signed in with '+(savedChannel.oauthUser||prefix)+'.':
+            (waiting?'Finish signing in with the sender account in your browser. '+(o.message||''):
+            (o&&o.state==='failed'?o.message:'Sign in with the account that should send notifications.'));
+        }
+        send.hidden=!ready;send.className=tested?'secondary-button':'primary-button';
+        activate.hidden=!tested||!ready;
+        selectors.forEach(function(box,i){box.disabled=!rules[i].enabled;});
+      }
+      al.setupRefresh=refresh;refresh(al.state.alerts);
+      if(needsAuth){signin.focus();}else{recipient.focus();}
+    }
+    dialog.showModal();senderStep();
+  }
+  function alFirstRule(id){
+    return {id:alNewId(),name:'Failures, cutovers and tests',enabled:true,events:alDefaultEvents.slice(),channels:[id],plans:[],match:''};
+  }
+  function alAddChannel(kind){
+    var d=al.draft;
+    var c={id:alNewId(),name:'',kind:kind,enabled:true,secrets:{},clear:[],to:[],quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true}};
+    if(kind==='smtp'){
+      var available=al.state.alerts.mailProviders||{};
+      c.cloudMail=!!(available.m365||available.gmail);
+      c.auth=available.m365?'microsoft':(available.gmail?'google':'none');
+      c.security='starttls';c.port=587;c.enabled=!d.rules.length;
+    }
+    if(kind==='snmp'){c.port=162;c.snmpVersion='v2c';c.snmpAuth='sha256';c.snmpPriv='aes';c.enterprise='1.3.6.1.4.1.32473.1';}
+    c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook',snmp:'SNMP'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');
+    d.channels.push(c);al.pick='ch:'+c.id;
+    if(!d.rules.length){d.rules.push(alFirstRule(c.id));d.enabled=true;}
+    else if(kind!=='smtp'&&d.rules.length===1){d.rules[0].channels.push(c.id);}
+    al.dirty=true;alRender();
+  }
   byId('alSave').addEventListener('click',function(){alSave();});
   byId('alEnabled').addEventListener('change',function(){al.draft.enabled=this.checked;alSetDirty();});
   byId('alRepeat').addEventListener('input',function(){al.draft.repeatMinutes=parseInt(this.value,10)||0;alSetDirty();});
@@ -15225,13 +15592,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   byId('tabAlerts').addEventListener('click',function(e){
     var t=e.target.closest?e.target.closest('button'):null;if(!t||!al.draft){return;}var d=al.draft;
     var kind=t.getAttribute('data-al-add');
-    if(kind){var c={id:alNewId(),name:'',kind:kind,enabled:true,secrets:{},clear:[],to:[],quiet:{enabled:false,start:'22:00',end:'07:00',days:[],urgent:true}};
-      if(kind==='smtp'){var available=al.state.alerts.mailProviders||{};c.cloudMail=!!(available.m365||available.gmail);c.auth=available.m365?'microsoft':(available.gmail?'google':'none');c.security='starttls';c.port=587;}
-      if(kind==='snmp'){c.port=162;c.snmpVersion='v2c';c.snmpAuth='sha256';c.snmpPriv='aes';c.enterprise='1.3.6.1.4.1.32473.1';}
-      c.name={smtp:'E-mail',teams:'Teams',slack:'Slack',webhook:'Webhook',snmp:'SNMP'}[kind]+(d.channels.length?' '+(d.channels.length+1):'');d.channels.push(c);al.pick='ch:'+c.id;
-      if(!d.rules.length){d.rules.push({id:alNewId(),name:'Failures, cutovers and tests',enabled:true,events:alDefaultEvents.slice(),channels:[c.id],plans:[],match:''});if(!d.enabled){d.enabled=true;}}
-      else if(d.rules.length===1&&d.rules[0].channels.indexOf(c.id)<0){d.rules[0].channels.push(c.id);}
-      al.dirty=true;alRender();return;}
+    if(kind){if(kind==='smtp'){alStartMailSetup();}else{alAddChannel(kind);}return;}
     if(t.hasAttribute('data-al-mib')){var mst=document.querySelector('[data-al-mib-status]');if(mst){mst.textContent='Choose where to save it…';}
       request('POST','/api/alerts/mib',{},function(err,r){if(!mst){return;}if(err){mst.textContent=String(err);return;}mst.textContent=r&&r.cancelled?'':('Saved to '+(r&&r.path||''));});return;}
     var rmc=t.getAttribute('data-al-remove-ch');
