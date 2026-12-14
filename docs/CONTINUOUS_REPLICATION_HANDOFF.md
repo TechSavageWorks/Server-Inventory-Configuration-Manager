@@ -2,6 +2,30 @@
 
 ## Volume capture lab
 
+After [3f59274](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/3f5927414be2217f5a561e25888b1320eb53c340), the private two-guest run and rollback are complete. Start here for the current result. Earlier entries record individual experiments in reverse order. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003556) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003459) passed on 3f59274. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49210003556/job/151387323896) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### What is active
+
+SIMM's existing scheduled, file, journal and disk methods and their Pause behavior are unchanged. No normal job loads the filter or starts this engine. The durable stream, the seed and acknowledgment checks, receiver replay and SQLite inspection run in user mode. This prototype depends on the source kernel filter to observe volume writes and flushes. The receiving machine needs no SIMM kernel driver for the tested path. A missing or invalidated capture cannot silently fall back to a local copy and claim continuous coverage.
+
+The lab reader assumed a contiguous file and stopped before capture on two [fragmented SQLite seeds](#recovery-with-fragmented-sqlite-files). Reading the allocated pages in logical order matched the frozen digest of each file. The two later restart-test assumptions concerned a sender still awaiting seed confirmation and a provisional receiver one record ahead. The checks now distinguish these cases and still reject incomplete delivery.
+
+### Verified laboratory result
+
+- The [separate restarts](#delivery-and-refusal-after-separate-restarts) reproduced 39 complete partition images from 21,545 records. The record stream was delivered live in 29 cases. Ten were offline replays. Five other streams had no final point and stayed unusable. All 900 original evidence files retained their recorded hashes.
+- The [application checks](#opening-earlier-committed-images-with-sqlite) covered 25 ledgers, including six fragmented databases and 13 interrupted transactions. Each of 1,225 standalone copies reproduced the writer's next commit. The receiver repeated these checks after another boot. Only final locked images were opened as NTFS volumes.
+- The mixed workload had [1,507 of 1,512 states at clean flushes](#file-states-outside-clean-flushes). The remaining five appeared only at overlapping flushes. Exclude those boundaries. The [live measurements](#live-timings-for-the-reopened-sqlite-trials) give no service guarantee.
+- Both disposable guests are off with their original disk identities, hashes, private adapters and Secure Boot restored. The filter, signing trust and four temporary disks from this run are gone. Follow the [lab preparation and rollback instructions](CONTINUOUS_REPLICATION_VOLUME_LAB.md) on a new trial.
+
+On DESKTOP, WinDbg 1.2612.1001.0 reported Ok. The three Microsoft SDK and WDK 10.0.26100.6584 packages passed [NuGet signature verification](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify) with the .NET 8.0.428 SDK. For each package the archive SHA512 matched its sidecar and the installed NuGet content hash matched packages.lock.json. The matching kits and debugger remain available. No lab driver service or driver file was present on the workstation.
+
+### Remaining qualification
+
+- Keep this work in [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) under [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909). Continue with fresh synthetic media only inside the two authorized disposable guests. Do not reuse an interrupted trial or install the filter on DESKTOP, a runner or an existing workload.
+- Before integration, define acceptable backlog, data loss and recovery times. Measure sustained traffic, physical I/O, transport bytes, memory pressure and Pause latency with a slow receiver. Exercise overlapping and mapped writes, loss detection, reconciliation with a fresh seed and repeatable recovery under interruption. Keep any disputed flush outside a certified recovery boundary.
+- These machines share a host. They cannot establish physical power-loss behavior or independent storage fault tolerance. Broader Windows and application coverage, multi-volume coordination, driver signing and release qualification, and a separately authorized cutover remain open.
+- Keep the existing product and release gates in place. Build, validate, sign as required, publish and verify Windows and the updater before related README, tour, screenshot or demonstration work.
+
 After [f2f1bc6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f2f1bc6770af283520f64c9595221efd3517b8a7), the [per-transfer SQLite checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-checks-at-every-application-transfer) exercised each earlier image independently. This change shares a branch push with the sender restart checks.
 
 ### Opening earlier committed images with SQLite
