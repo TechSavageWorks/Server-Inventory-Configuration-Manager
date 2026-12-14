@@ -286,6 +286,7 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 		t.Fatal("last flush escaped before verification")
 	}
 	before := l.last
+	generation := FinalGeneration(l.id)
 	lostProof := errors.New("withheld final proof")
 	var missing []byte
 	var withheld uint64
@@ -318,7 +319,7 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 	p, err := q.Progress()
 	fail(t, err)
 	if p.AppliedCursor+withheld != s.Tip.Cursor || p.AppliedCursor != l.last.Cursor || p.Paused ||
-		q.CheckFrozenSource(s.Tip, 3) == nil {
+		q.CheckFrozenSource(s.Tip, generation) == nil {
 		t.Fatal("unconfirmed source advanced")
 	}
 	n, err = l.drain(ctx, q, func(c context.Context, records []cr.Record) ([]byte, error) {
@@ -342,14 +343,14 @@ func (in *ntfsInput) deliverPoint(t *testing.T, ctx context.Context, l *pointLin
 		t.Logf("group exchanges %d, largest %d, repeated final group %d", l.groups, l.largest, withheld)
 	}
 	start := time.Now()
-	fail(t, q.SetPaused(l.id, 3, true))
+	fail(t, q.SetPaused(l.id, generation, true))
 	l.control(t, "finish")
 	wait := time.Since(start)
-	fail(t, q.CheckFrozenSource(s.Tip, 3))
+	fail(t, q.CheckFrozenSource(s.Tip, generation))
 	fail(t, q.Close())
 	reopen, err := cr.OpenBufferedSource(in.dir, l.id)
 	fail(t, err)
-	fail(t, reopen.CheckFrozenSource(s.Tip, 3))
+	fail(t, reopen.CheckFrozenSource(s.Tip, generation))
 	fail(t, reopen.Close())
 	// This is the last operation. An interrupted prefix cannot leave an
 	// ordinary seal or a point the independent receiver can accept.
@@ -533,7 +534,13 @@ func TestDeliveredPoint(t *testing.T) {
 	q, err := cr.OpenBufferedSource(tmp, s.Tip.Stream)
 	fail(t, err)
 	defer q.Close()
-	fail(t, q.CheckFrozenSource(s.Tip, 3))
+	fail(t, q.CheckFrozenSource(s.Tip, FinalGeneration(s.Tip.Stream)))
+	if s.Seed.Stream.Volume == "ntfs-hold" {
+		checkPriorRecovery(t, dir, s)
+		if q.CheckFrozenSource(s.Tip, 3) == nil {
+			t.Fatal("early generation accepted as final Pause")
+		}
+	}
 	if n, err := q.Drain(context.Background(), func(context.Context, cr.Record) ([]byte, error) {
 		t.Fatal("reopened sender contacted peer")
 		return nil, nil

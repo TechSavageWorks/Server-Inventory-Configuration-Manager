@@ -23,7 +23,7 @@ func checkPointFrames(s PointSeal, records []cr.Record) error {
 		return cr.ErrReconcile
 	}
 	terminal := s.Tip.Cursor
-	if (s.Crash != nil) != (s.Seed.Stream.Volume == "ntfs-crash") ||
+	if (s.Crash != nil) != s.Seed.interrupted() ||
 		(s.Crash != nil && (!s.Crash.valid(s) || s.Crash.Cursor >= s.Tip.Cursor || records[s.Crash.Cursor-1].Digest != s.Crash.Chain)) {
 		return cr.ErrReconcile
 	}

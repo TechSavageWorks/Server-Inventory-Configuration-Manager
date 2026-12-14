@@ -246,6 +246,11 @@ func TestReceivedNTFS(t *testing.T) {
 
 func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io.Reader) {
 	t.Helper()
+	return receivedFramesAt(t, base, tip, FinalGeneration(tip.Stream))
+}
+
+func receivedFramesAt(t *testing.T, base string, tip cr.Position, generation uint64) ([]cr.Record, io.Reader) {
+	t.Helper()
 	path := filepath.Join(base+"-target", "target.crq")
 	info, err := os.Lstat(path)
 	fail(t, err)
@@ -269,7 +274,7 @@ func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io
 	_, err = f.ReadAt(body, start)
 	fail(t, err)
 	decode := func(b []byte) ([]cr.Record, error) {
-		return decodeFrames(tip, page, b, NTFSHistory, true)
+		return decodeFramesAt(tip, page, b, NTFSHistory, true, generation)
 	}
 	records, err := decode(body)
 	fail(t, err)
@@ -284,7 +289,12 @@ func receivedFrames(t *testing.T, base string, tip cr.Position) ([]cr.Record, io
 	if _, err := decode(body[:len(body)-1]); !errors.Is(err, cr.ErrReconcile) {
 		t.Fatal("accepted truncated receiver journal")
 	}
-	t.Logf("target reopened paused at generation 3, rejected four journal changes, chain=%x", tip.Digest)
+	if generation == 5 {
+		if _, err := decodeFramesAt(tip, page, body, NTFSHistory, true, 3); !errors.Is(err, cr.ErrReconcile) {
+			t.Fatal("early generation accepted as final Pause")
+		}
+	}
+	t.Logf("target reopened paused at generation %d, rejected four journal changes, chain=%x", generation, tip.Digest)
 	return records, io.NewSectionReader(f, 4096, scratchBytes)
 }
 

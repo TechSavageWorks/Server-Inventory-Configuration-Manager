@@ -41,6 +41,10 @@ func decodeInput(want cr.Position, head, ring []byte, capacity int) ([]cr.Record
 // journals use a fixed ring. Check the role-specific state before
 // verifying their common chain of frames.
 func decodeFrames(want cr.Position, page, body []byte, capacity int, target bool) ([]cr.Record, error) {
+	return decodeFramesAt(want, page, body, capacity, target, FinalGeneration(want.Stream))
+}
+
+func decodeFramesAt(want cr.Position, page, body []byte, capacity int, target bool, generation uint64) ([]cr.Record, error) {
 	if len(page) != 4096 || want.Cursor == 0 || want.Cursor > maxMixedRecords ||
 		want.Stream.Seed.Cursor != 0 || len(body) > capacity {
 		return nil, cr.ErrReconcile
@@ -68,7 +72,7 @@ func decodeFrames(want cr.Position, page, body []byte, capacity int, target bool
 		return nil, cr.ErrReconcile
 	}
 	if target {
-		if h.Role != "target" || !h.Paused || h.PauseGeneration != 3 || h.Applied != h.Captured || h.Used != len(body) {
+		if (generation != 3 && (generation != 5 || want.Stream.Volume != "ntfs-hold")) || h.Role != "target" || !h.Paused || h.PauseGeneration != generation || h.Applied != h.Captured || h.Used != len(body) {
 			return nil, cr.ErrReconcile
 		}
 	} else if h.Role != "capture" || h.Applied != 0 || h.Paused || h.PauseGeneration != 0 || len(body) != capacity {

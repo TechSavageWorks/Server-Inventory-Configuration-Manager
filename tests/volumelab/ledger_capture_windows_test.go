@@ -25,7 +25,7 @@ import (
 func ledgerActor(t *testing.T, ctx context.Context, step string, read func(<-chan struct{})) {
 	t.Helper()
 	name := os.Getenv("SIMM_LEDGER_WRITER")
-	crash := os.Getenv("SIMM_POINT_WIRE") == "live-crash"
+	crash := CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
 	if !regexp.MustCompile("^simm-volume-[0-9]{3,5}[.]test[.]exe$").MatchString(name) || (step != "update" && step != "final" && !(step == "recover" && crash)) {
 		t.Fatal("unexpected ledger process")
 	}
@@ -97,8 +97,11 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	mode, action := "ledger", uint32(armPoints)
 	if remove {
 		mode, action = "delete", armTrimPoints
-		if os.Getenv("SIMM_POINT_WIRE") == "live-crash" {
+		switch os.Getenv("SIMM_POINT_WIRE") {
+		case "live-crash":
 			mode = "crash"
+		case "live-hold":
+			mode = "hold"
 		}
 	}
 	v, b := monitoredFixture(t, v, path, seed, action)
@@ -108,10 +111,13 @@ func runLedgerPoint(t *testing.T, ctx context.Context, epoch string, remove bool
 	stream := func(done <-chan struct{}) { in.concurrentPoint(t, ctx, v, link, done, false, LedgerSize) }
 	ledgerActor(t, ctx, "update", stream)
 	var crash *LedgerCrash
-	if mode == "crash" {
+	if in.pointSeed().interrupted() {
 		partial, err := DecodeLedgerLog(epoch, read("writer.log", 4096), LedgerInterrupted)
 		fail(t, err)
 		crash = in.interruption(t, v, path, partial[len(partial)-1].Digest)
+		if mode == "hold" {
+			in.holdWriter(t, ctx, v, link, *crash)
+		}
 		previous, confirmed, fragments := in.Tip.Cursor, link.confirmed, link.fileFrames
 		ledgerActor(t, ctx, "recover", stream)
 		if in.Tip.Cursor <= previous || link.confirmed <= confirmed || link.fileFrames <= fragments {
@@ -297,6 +303,13 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	if s.Crash != nil {
 		if !s.Crash.Matches(hot, rollback) {
 			t.Fatal("missing interrupted files")
+		}
+		if s.Seed.Stream.Volume == "ntfs-hold" {
+			checkPriorRecovery(t, base+"-ntfs-seed", s)
+			dst := inputFiles(t, base+"-target")
+			if !s.Crash.Matches(dst("hot.db", LedgerSize), dst("hot.db-journal", 128<<10)) {
+				t.Fatal("receiver did not preserve its early recovery")
+			}
 		}
 		preserveInterrupted(t, base+"-target", hot, rollback)
 		t.Logf("reconstructed interrupted transfer from prefix %d, %d-byte hot journal, prior SHA256=%x", s.Crash.Cursor, len(rollback), s.Crash.Committed)

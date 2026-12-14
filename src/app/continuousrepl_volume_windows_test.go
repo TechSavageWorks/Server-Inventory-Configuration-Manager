@@ -330,7 +330,9 @@ func liveSeed(t *testing.T, ctx context.Context, dir, name string) (lab.PointSee
 	s, err := lab.DecodePointSeed(*labEpoch, b)
 	trialOK(t, err)
 	want := "ntfs-points"
-	if *labStage == "live-crash" {
+	if *labStage == "live-hold" {
+		want = "ntfs-hold"
+	} else if *labStage == "live-crash" {
 		want = "ntfs-crash"
 	} else if lab.DeleteTrial(*labStage) {
 		want = "ntfs-delete"
@@ -385,7 +387,11 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 	repeated := false
 	gap := *labStage == "live-gap"
 	grouped := lab.GroupedTrial(*labStage)
+	handler := &streamTestHandler{id: id, target: q, grouped: grouped}
 	retry := *labStage == "live-retry" || *labStage == "live-groupretry"
+	hold := *labStage == "live-hold"
+	var held uint64
+	generation := uint64(2)
 	var interrupted []byte
 	reconnected := false
 	after := func(p cr.Progress, receipt []byte) (bool, error) {
@@ -399,12 +405,26 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 			if p.Applied != 0 || p.Paused != (requests == 1) || p.PauseGeneration != generation || (len(receipt) != 0) != (requests == 3) {
 				return false, cr.ErrPhase
 			}
+		case hold && p.Paused && p.PauseGeneration == 3:
+			if generation != 2 || last == 0 || p.Applied != last || p.Pending || repeated || len(receipt) != 0 {
+				return false, cr.ErrSequence
+			}
+			if err := releasePausedLedger(handler, dir, staged, p, seed); err != nil {
+				return false, err
+			}
+			held, generation = last, 3
+		case hold && generation == 3:
+			if p.Paused || p.PauseGeneration != 4 || p.Applied != held || p.Pending || len(receipt) != 0 {
+				return false, cr.ErrPhase
+			}
+			generation = 4
 		case p.Paused:
-			if p.PauseGeneration != 3 || p.Applied != last || last == 0 || repeated == gap || len(receipt) != 0 || retry != reconnected {
+			if p.PauseGeneration != lab.FinalGeneration(id) || p.Applied != last || last == 0 || repeated == gap || len(receipt) != 0 || retry != reconnected ||
+				(hold && (generation != 4 || held == 0 || held >= last)) {
 				return false, cr.ErrSequence
 			}
 			return true, nil
-		case p.PauseGeneration != 2 || repeated || len(receipt) == 0:
+		case p.PauseGeneration != generation || repeated || len(receipt) == 0:
 			return false, cr.ErrPhase
 		case p.Applied == last+1 || (grouped && p.Applied > last && p.Applied-last <= cr.MaxDeliveryGroup):
 			// Apply has already committed. Abort the actual HTTP exchange
@@ -431,22 +451,105 @@ func liveVolumeTarget(t *testing.T, ctx context.Context, src, dst netip.Addr, di
 		}
 		return false, nil
 	}
-	trialOK(t, serveTrial(ctx, ln, src, identity, &streamTestHandler{id: id, target: q, grouped: grouped}, after))
-	trialOK(t, q.Close())
+	trialOK(t, serveTrial(ctx, ln, src, identity, handler, after))
+	if handler.target == nil || handler.reopenPaused != nil {
+		t.Fatal("receiver never reopened")
+	}
+	trialOK(t, handler.target.Close())
 	reopened, err := cr.OpenTarget(dir, id)
 	trialOK(t, err)
 	defer reopened.Close()
 	p, err := reopened.Progress()
 	trialOK(t, err)
-	if !p.Paused || p.PauseGeneration != 3 || p.AppliedCursor != last || p.CapturedCursor != last || p.Pending || p.Phase != cr.Streaming {
+	if !p.Paused || p.PauseGeneration != lab.FinalGeneration(id) || p.AppliedCursor != last || p.CapturedCursor != last || p.Pending || p.Phase != cr.Streaming {
 		t.Fatal("unexpected live receiver state")
 	}
 	t.Logf("provisional live receiver paused at %d, repeated final receipt %t, no acceptance marker", last, repeated)
+	if hold {
+		t.Logf("receiver Pause 3 and Resume 4 at %d before final Pause 5 at %d", held, last)
+	}
 	if retry && grouped {
 		t.Log("receiver reproduced the committed group proof after connection loss")
 	} else if retry {
 		t.Log("receiver reproduced committed proof 6 after connection loss")
 	}
+}
+
+// serveTrial serializes the pause hook and all subsequent requests. Drop
+// the exclusive handle only after its durable Pause, then accept exactly
+// the matching Resume against the unchanged original journal.
+func releasePausedLedger(h *streamTestHandler, dir, staged string, before cr.Progress, seed lab.PointSeed) error {
+	if !h.grouped || h.target == nil || h.reopenPaused != nil || seed.Stream != h.id || h.id.Volume != "ntfs-hold" ||
+		!before.Paused || before.PauseGeneration != 3 || before.Pending || before.CapturedCursor != before.AppliedCursor {
+		return cr.ErrPhase
+	}
+	if err := h.target.Close(); err != nil {
+		return err
+	}
+	h.target = nil
+	hash := func() ([32]byte, error) {
+		var digest [32]byte
+		path := filepath.Join(dir, "target.crq")
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() != 4096+h.id.Seed.Bytes+before.StoredBytes {
+			return digest, cr.ErrReconcile
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return digest, err
+		}
+		sum := sha256.New()
+		n, err := io.Copy(sum, io.LimitReader(f, info.Size()+1))
+		if err = errors.Join(err, f.Close()); err != nil || n != info.Size() {
+			return digest, cr.ErrReconcile
+		}
+		copy(digest[:], sum.Sum(nil))
+		return digest, nil
+	}
+	original, err := hash()
+	if err != nil {
+		return err
+	}
+	h.reopenPaused = func(generation uint64) (*cr.Target, error) {
+		if generation != 4 {
+			return nil, cr.ErrPaused
+		}
+		read := func(name string) ([]byte, error) {
+			path := filepath.Join(staged, name)
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 4096 {
+				return nil, cr.ErrReconcile
+			}
+			return os.ReadFile(path)
+		}
+		meta, err := read("prefix.meta")
+		if err != nil {
+			return nil, err
+		}
+		p, err := lab.DecodeLedgerPrefix(h.id.Epoch, meta)
+		if err != nil || p.Seed != seed || p.Crash.Cursor != before.AppliedCursor {
+			return nil, cr.ErrReconcile
+		}
+		want, err := p.Confirmation()
+		if err != nil {
+			return nil, err
+		}
+		if proof, err := read("prefix.ok"); err != nil || !bytes.Equal(proof, want[:]) {
+			return nil, cr.ErrReconcile
+		}
+		if now, err := hash(); err != nil || now != original {
+			return nil, cr.ErrReconcile
+		}
+		dst, err := cr.OpenTarget(dir, h.id)
+		if err != nil {
+			return nil, err
+		}
+		if after, err := dst.Progress(); err != nil || after != before {
+			return nil, errors.Join(cr.ErrReconcile, dst.Close())
+		}
+		return dst, nil
+	}
+	return nil
 }
 
 func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClient, dir string) {
@@ -496,6 +599,13 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 	var id cr.Stream
 	var last uint64
 	finished := false
+	hold := *labStage == "live-hold"
+	var held uint64
+	resumed := false
+	limit := uint64(2054)
+	if hold {
+		limit += 2
+	}
 	for i := uint64(1); ; i++ {
 		var req lab.PointRequest
 		err := lab.ReadPointPacket(pipe, &req)
@@ -503,7 +613,7 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			break
 		}
 		trialOK(t, err)
-		if finished || req.Number != i || i > 2054 {
+		if finished || req.Number != i || i > limit {
 			t.Fatal("invalid capture request sequence")
 		}
 		var post streamTestRequest
@@ -523,7 +633,13 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			post.Action, post.Generation = "resume", 2
 		case i == 3 && req.Action == "confirm":
 			post.Action = "confirm"
-		case i > 3 && grouped && req.Action == "group":
+		case i > 4 && hold && held == 0 && last != 0 && req.Action == "hold":
+			held = last
+			post.Action, post.Generation = "pause", 3
+		case i > 5 && hold && held != 0 && !resumed && last == held && req.Action == "continue":
+			resumed = true
+			post.Action, post.Generation = "resume", 4
+		case i > 3 && grouped && req.Action == "group" && (held == 0 || resumed):
 			if len(req.Group) == 0 || len(req.Group) > cr.MaxDeliveryGroup {
 				t.Fatal("unexpected group size")
 			}
@@ -551,8 +667,8 @@ func liveVolumeSource(t *testing.T, ctx context.Context, client *replTargetClien
 			}
 			last = req.Record.Sequence
 			post.Action, post.Record = "deliver", *req.Record
-		case i > 4 && req.Action == "finish":
-			post.Action, post.Generation = "pause", 3
+		case i > 4 && req.Action == "finish" && (!hold || (resumed && last > held)):
+			post.Action, post.Generation = "pause", lab.FinalGeneration(id)
 			finished = true
 		default:
 			t.Fatal("unexpected capture action")
@@ -739,7 +855,7 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	}
 	trialOK(t, lab.CheckGuest("SIMM909-SRC"))
 	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
-	crash := os.Getenv("SIMM_POINT_WIRE") == "live-crash"
+	crash := lab.CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
 	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
 		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || (step != "seed" && step != "update" && step != "final" && !(crash && step == "recover")) ||
 		ledgerBytes != lab.LedgerSize || ledgerSeed != lab.LedgerFirst || ledgerFinal != lab.LedgerBoundary {
@@ -775,7 +891,7 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	switch os.Getenv("SIMM_POINT_WIRE") {
 	case "live-ledger", "live-group", "live-groupretry":
 		trialOK(t, db.exec("PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL"))
-	case "live-delete", "live-groupdelete", "live-crash":
+	case "live-delete", "live-groupdelete", "live-crash", "live-hold":
 		trialOK(t, db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL"))
 	default:
 		t.Fatal("unknown journal policy")
@@ -821,6 +937,67 @@ func TestVolumeLedgerWriter(t *testing.T) {
 	t.Logf("thawed writer committed transfer %d, shadow retained exactly %d", lab.LedgerNext, ledgerFinal)
 }
 
+// This separate receiver process must finish before the supervisor
+// returns the prefix confirmation and the source reopens its database.
+func TestVolumePrefixRollback(t *testing.T) {
+	if os.Getenv("SIMM_LEDGER_STEP") != "prefix" {
+		t.Skip("requires an interrupted and paused paired writer")
+	}
+	trialOK(t, lab.CheckGuest("SIMM909-DST"))
+	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" || filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" {
+		t.Fatal("unexpected early receiver environment")
+	}
+	base := filepath.Join(os.TempDir(), "simm909-"+epoch)
+	dir := base + "-ntfs-seed"
+	volumeLedgerDir(t, dir, false)
+	volumeLedgerDir(t, base+"-target", false)
+	before := func() {
+		t.Helper()
+		for _, name := range []string{"writer.log", "point.seal", "point.seal.pending", "prefix.ok"} {
+			if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+				t.Fatal("unexpected future or repeated proof")
+			}
+		}
+	}
+	before()
+	read := func(name string) []byte {
+		file := filepath.Join(dir, name)
+		info, err := os.Lstat(file)
+		trialOK(t, err)
+		if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 4096 {
+			t.Fatal("unexpected prefix file")
+		}
+		raw, err := os.ReadFile(file)
+		trialOK(t, err)
+		return raw
+	}
+	p, err := lab.DecodeLedgerPrefix(epoch, read("prefix.meta"))
+	trialOK(t, err)
+	seed, err := lab.DecodePointSeed(epoch, read("point.seed"))
+	trialOK(t, err)
+	if p.Seed != seed {
+		t.Fatal("different prefix identity")
+	}
+	recoverVolumeCopy(t, base+"-target", epoch, p.Crash, p.Crash.Committed)
+	again, err := lab.DecodeLedgerPrefix(epoch, read("prefix.meta"))
+	trialOK(t, err)
+	if again != p {
+		t.Fatal("prefix changed during rollback")
+	}
+	token, err := p.Confirmation()
+	trialOK(t, err)
+	before()
+	f, err := os.OpenFile(filepath.Join(dir, "prefix.ok"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	trialOK(t, err)
+	_, err = f.Write(token[:])
+	trialOK(t, errors.Join(err, f.Sync(), f.Close()))
+	if !bytes.Equal(read("prefix.ok"), token[:]) {
+		t.Fatal("wrong prefix confirmation")
+	}
+	t.Logf("independent SQLite recovery succeeded at %d before receipt of later transactions", p.Crash.Cursor)
+}
+
 func TestVolumeLedgerReceipt(t *testing.T) {
 	if os.Getenv("SIMM_LEDGER_STEP") != "check" {
 		t.Skip("requires a reconstructed guest ledger")
@@ -840,7 +1017,7 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(base+"-ntfs-seed", "writer.log"))
 	trialOK(t, err)
 	digest := sha256.Sum256(log)
-	if s.LedgerLog != hex.EncodeToString(digest[:]) || (s.Seed.Stream.Volume != "ntfs-ledger" && s.Seed.Stream.Volume != "ntfs-delete" && s.Seed.Stream.Volume != "ntfs-crash") {
+	if s.LedgerLog != hex.EncodeToString(digest[:]) || (s.Seed.Stream.Volume != "ntfs-ledger" && s.Seed.Stream.Volume != "ntfs-delete" && s.Crash == nil) {
 		t.Fatal("wrong ledger evidence")
 	}
 	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)

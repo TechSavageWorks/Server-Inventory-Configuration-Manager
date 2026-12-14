@@ -2,6 +2,32 @@
 
 ## Volume capture lab
 
+After [8d515f8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d515f88a670aa31d047fca81a7af7e9366e90a0), the [held-writer test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-rollback-before-source-restart) verifies independent recovery before allowing the source to restart. The two related application exit commits share one branch push and its combined CI run.
+
+### Recovery while the source writer stays down
+
+The [held-writer procedure](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-rollback-before-source-restart) checks what the driver-free guest can recover before the source application restarts. No later records, final seal, source application files or writer log are available. The supervisor supplies an epoch, extents, an exact record position and hashes. One receiver process reconstructs the dirty database and hot journal from its installed seed and its own paused journal. Another process checks that the dirty file alone fails and rolls back a private copy with SQLite. The source waits for confirmation while retaining the original driver window.
+
+The first inspection hit the target's exclusive handle. The writer stayed down with only 48 committed, the 9,728-byte hot journal remained and neither peer issued a seal. The unconfirmed receiver test rejected the 361-record paused prefix. A later source check reported lost capture at 361 acknowledged and 368 observed with detail 0x560048. This observation came after the failed inspection. It does not explain the sharing failure. The owner refused further reads, marking, sealing and acknowledgment before reset. A new epoch and baseline were required.
+
+The revised paired test closes the target only after durable Pause 3. It hashes the closed journal, permits only Resume 4 for the same stream, then checks the confirmation, whole file hash and persisted state on exclusive reopen. The existing grouped protocol and paired loopback passed again. The protocol test also rejected out-of-order controls while the handle was closed.
+
+| Observation | First checked handoff | Fresh repeat |
+| --- | ---: | ---: |
+| Admitted / confirmed before the crash | 340 / 218 | 334 / 300 |
+| Identical Pause 3 and Resume 4 cursor | 363 | 360 |
+| Early Pause response | 360 ms | 424 ms |
+| Drain, pause, independent recovery and resume | 3.63 s | 5.10 s |
+| Admitted / confirmed by second exit | 532 / 453 | 530 / 436 |
+| Driver tail / TRIM pages reread | 586 / 88 | 582 / 120 |
+| Backlog at lock / final cursor | 212 / 675 | 257 / 703 |
+| Last snapshot reservation / final Pause | 12.51 s / 82 ms | 11.78 s / 18 ms |
+| Transfer 64 age at sender / receiver | 20.17 / 29.69 s | 16.49 / 25.23 s |
+
+Both guests rolled back the interrupted debit to the exact committed bytes and balances at 48. After Resume, the receiver confirmed additional database writes. Both full replays matched the saved early files, all 48 committed images after the seed, transaction 64, the entire locked partition and the absence of 65. A final duplicate of 16 or eight records was required. Each side reopened at Pause 5 with the same chain and zero backlog. The final generation remains 3 in all older trials. The early check is diagnostic and cannot authorize a restore or promotion.
+
+Next, isolate the volume-type query in the disposable source, keep unknown controls on the loss path and independently recheck retained results after cold boots.
+
 After [d79bda9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/d79bda9987582842a1b7fbbae88c41b925e6db11), the [application crash tests](CONTINUOUS_REPLICATION_VOLUME_LAB.md#recovery-after-writer-termination) kept the driver armed while an independent SQLite writer exited mid-transaction and restarted. This is a controlled two-guest lab, with no production integration. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346267) passed on d79bda9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49195346307/job/151339926626) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
 
 ### Application rollback on both guests

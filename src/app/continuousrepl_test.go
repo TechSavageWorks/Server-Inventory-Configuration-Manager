@@ -37,6 +37,9 @@ type streamTestHandler struct {
 	target  *cr.Target
 	drop    atomic.Bool
 	grouped bool
+	// Optional single-owner test hook. Only a paired, serialized trial
+	// may release its target for independent inspection during Pause.
+	reopenPaused func(uint64) (*cr.Target, error)
 }
 
 func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +66,18 @@ func (h *streamTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+	}
+	if h.target == nil {
+		if !h.grouped || req.Action != "resume" || h.reopenPaused == nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		target, err := h.reopenPaused(req.Generation)
+		if err != nil || target == nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		h.target, h.reopenPaused = target, nil
 	}
 	var reply []byte
 	switch req.Action {
@@ -184,6 +199,32 @@ func TestContinuousReplicationGroupProtocol(t *testing.T) {
 	check(err)
 	if n != cr.MaxDeliveryGroup || p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 {
 		t.Fatal("cumulative response did not retire the group")
+	}
+	request(encode(streamTestRequest{Action: "pause", Stream: id, Generation: 3}), http.StatusOK)
+	check(dst.Close())
+	h.target = nil
+	resume := encode(streamTestRequest{Action: "resume", Stream: id, Generation: 4})
+	request(resume, http.StatusConflict)
+	calls := 0
+	h.reopenPaused = func(generation uint64) (*cr.Target, error) {
+		calls++
+		if generation != 4 {
+			return nil, cr.ErrPaused
+		}
+		return cr.OpenTarget(dir, id)
+	}
+	request(encode(streamTestRequest{Action: "confirm", Stream: id}), http.StatusConflict)
+	request(encode(streamTestRequest{Action: "pause", Stream: id, Generation: 5}), http.StatusConflict)
+	request(encode(streamTestRequest{Action: "resume", Stream: id, Generation: 2}), http.StatusConflict)
+	if calls != 1 || h.target != nil {
+		t.Fatal("changed inspected receiver before valid Resume")
+	}
+	request(resume, http.StatusOK)
+	defer h.target.Close()
+	state, err := h.target.Progress()
+	check(err)
+	if calls != 2 || h.reopenPaused != nil || state.Paused || state.PauseGeneration != 4 || state.AppliedCursor != tip.Cursor {
+		t.Fatal("wrong reopened receiver")
 	}
 }
 

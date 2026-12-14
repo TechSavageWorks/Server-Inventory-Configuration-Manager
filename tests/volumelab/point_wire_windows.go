@@ -32,11 +32,23 @@ type PointResponse struct {
 const PointPacketLimit = 192 << 10
 
 func GroupedTrial(stage string) bool {
-	return stage == "live-group" || stage == "live-groupretry" || stage == "live-groupdelete" || stage == "live-crash"
+	return stage == "live-group" || stage == "live-groupretry" || stage == "live-groupdelete" || CrashTrial(stage)
 }
 
 func DeleteTrial(stage string) bool {
-	return stage == "live-delete" || stage == "live-groupdelete" || stage == "live-crash"
+	return stage == "live-delete" || stage == "live-groupdelete" || CrashTrial(stage)
+}
+
+func CrashTrial(stage string) bool {
+	return stage == "live-crash" || stage == "live-hold"
+}
+
+// Only this stream has a second Pause and Resume before the final check.
+func FinalGeneration(id cr.Stream) uint64 {
+	if id.Volume == "ntfs-hold" {
+		return 5
+	}
+	return 3
 }
 
 func ReadPointPacket(reader *bufio.Reader, v any) error {

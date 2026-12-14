@@ -117,9 +117,43 @@ type LedgerCrash struct {
 }
 
 func (w LedgerCrash) valid(s PointSeal) bool {
-	return s.Trim != nil && w.Cursor != 0 && w.Cursor < s.Trim.DriverTail && w.Chain != ([32]byte{}) &&
+	return s.Trim != nil && w.Cursor < s.Trim.DriverTail && w.validAt(s.Seed.Offset) &&
+		w.Database != s.File && w.Committed != s.File
+}
+
+func (w LedgerCrash) validAt(offset int) bool {
+	return w.Cursor != 0 && w.Cursor < maxMixedRecords && w.Chain != ([32]byte{}) &&
 		w.Database != ([32]byte{}) && w.Committed != ([32]byte{}) && w.Database != w.Committed &&
-		w.Database != s.File && w.Committed != s.File && w.Journal.validExtent(s.Seed.Offset, 4096)
+		w.Journal.validExtent(offset, 4096)
+}
+
+// LedgerPrefix identifies only what can be inspected before restarting
+// the writer. It deliberately has no terminal point or future log.
+type LedgerPrefix struct {
+	Seed  PointSeed
+	Crash LedgerCrash
+}
+
+func DecodeLedgerPrefix(epoch string, raw []byte) (LedgerPrefix, error) {
+	var p LedgerPrefix
+	if readPointBlob(raw, &p) != nil || p.Seed.check(epoch) != nil || p.Seed.Stream.Volume != "ntfs-hold" ||
+		!p.Crash.validAt(p.Seed.Offset) {
+		return LedgerPrefix{}, cr.ErrReconcile
+	}
+	return p, nil
+}
+
+// A lab synchronization token on a separate supervisor channel. It is
+// neither a transport receipt nor permission to expose the image.
+func (p LedgerPrefix) Confirmation() ([32]byte, error) {
+	data, err := pointBlob(p)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if _, err := DecodeLedgerPrefix(p.Seed.Stream.Epoch, data); err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(append([]byte("SIMM909 recovered before source restart\x00"), data...)), nil
 }
 
 // A recognizable rollback header is necessary, not sufficient. SQLite

@@ -18,7 +18,7 @@ import (
 // opening SQLite. Neither the driver nor the stream is restarted here.
 func (in *ntfsInput) interruption(t *testing.T, v *volume, path string, committed [32]byte) *LedgerCrash {
 	t.Helper()
-	if in.Mode != "crash" || in.Tip.Stream.Volume != "ntfs-crash" || filepath.Base(path) != "live.db" {
+	if !in.pointSeed().interrupted() || in.Tip.Stream.Volume != "ntfs-"+in.Mode || filepath.Base(path) != "live.db" {
 		t.Fatal("unexpected interrupted workload")
 	}
 	read := inputFiles(t, filepath.Dir(path))

@@ -77,7 +77,11 @@ func (p PointSeed) ledger() bool {
 }
 
 func (p PointSeed) deleted() bool {
-	return p.Stream.Volume == "ntfs-delete" || p.Stream.Volume == "ntfs-crash"
+	return p.Stream.Volume == "ntfs-delete" || p.interrupted()
+}
+
+func (p PointSeed) interrupted() bool {
+	return p.Stream.Volume == "ntfs-crash" || p.Stream.Volume == "ntfs-hold"
 }
 
 func (p PointSeed) size() int {
@@ -114,7 +118,7 @@ func DecodePointSeal(epoch string, raw []byte) (PointSeal, error) {
 		s.Uncertain >= s.Flushes || uint64(s.Flushes) >= s.Tip.Cursor {
 		return PointSeal{}, cr.ErrReconcile
 	}
-	if (s.Crash != nil) != (s.Seed.Stream.Volume == "ntfs-crash") || (s.Crash != nil && !s.Crash.valid(s)) {
+	if (s.Crash != nil) != s.Seed.interrupted() || (s.Crash != nil && !s.Crash.valid(s)) {
 		return PointSeal{}, cr.ErrReconcile
 	}
 	if s.Seed.ledger() {
