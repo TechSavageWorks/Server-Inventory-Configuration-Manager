@@ -135,6 +135,7 @@ func (a *application) replConsoleLocked() *replConsole {
 
 // replPoll refreshes every agent while the application runs.
 func (a *application) replPoll() {
+	observed := map[string]trendSample{}
 	for {
 		a.mu.Lock()
 		console, closing := a.repl.console, a.closing
@@ -153,6 +154,7 @@ func (a *application) replPoll() {
 		a.replKeepLocalReceiver(console)
 		a.replAutoUpdateAgents(console)
 		a.rmTick(console)
+		observed = a.trendPoll(console, observed)
 		a.mu.Lock()
 		a.repl.refreshed = time.Now()
 		a.mu.Unlock()

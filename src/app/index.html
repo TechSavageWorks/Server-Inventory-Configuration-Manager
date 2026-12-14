@@ -6465,6 +6465,35 @@ button.rpco-row{width:100%;cursor:pointer}
 button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .rpco-badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;overflow-wrap:anywhere;background:#e8edf4;color:#34465c}
 .rpco-badge.ok{background:#dcf5e9;color:#126143}.rpco-badge.check{background:#fff0cb;color:#805000}.rpco-badge.auto{background:#e3efff;color:#164b99}.rpco-badge.stop{background:#ffe5e5;color:#972529}
+#vrBody .tr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#vrBody .tr-choice{border:1px solid var(--border);border-radius:11px;display:grid;gap:4px;min-width:0;align-content:start;text-align:left;white-space:normal;font:inherit;cursor:pointer;color:var(--text);background:var(--panel);padding:12px}
+#vrBody .tr-choice:is([aria-pressed=true],:hover){border-color:var(--accent);background:var(--accent-soft)}
+#vrBody .tr-choice[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
+.tr-choice>span{font-size:.94em;font-weight:560}
+.tr-choice>strong{font-size:clamp(16px,2.1vw,22px);letter-spacing:-.025em;font-weight:650;font-variant-numeric:tabular-nums}
+.tr-choice small,.tr-read small,.tr-measure{font-size:.9em;line-height:1.38;color:var(--muted)}
+.tr-canvas{position:relative;min-width:0;margin-top:6px;background:linear-gradient(var(--panel),var(--accent-soft));border-radius:7px}
+.tr-canvas svg{width:100%;height:162px;display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}
+.tr-legend{display:flex;gap:9px 16px;align-items:center;flex-wrap:wrap;font-size:.92em}
+.tr-legend>span:before{display:inline-block;content:"";border-bottom:3px solid var(--series);width:14px;vertical-align:middle;margin-right:6px}
+.tr-legend>span.dashed:before{border-bottom-style:dashed}
+#vrBody .tr-range{width:100%;height:17px;padding:0;margin:0;accent-color:var(--accent);background:transparent;cursor:pointer}
+.tr-end,.tr-scrub{display:flex;flex-wrap:wrap;gap:5px;justify-content:space-between;align-items:center}
+.tr-scrub{padding:5px 0}
+.tr-scrub button{min-width:34px;padding:3px 11px}
+.tr-read{display:flex;flex-wrap:wrap;align-items:start;gap:8px 18px;padding:10px 12px;background:var(--accent-soft);border-radius:9px}
+.tr-read>div{display:grid;gap:3px;flex:auto}
+.tr-read strong,.tr-scrub strong,.tr-table td{font-variant-numeric:tabular-nums}
+.tr-meter{display:flex;height:8px;border-radius:9px;overflow:hidden;background:var(--border);gap:1px}
+.tr-meter>span{display:block}
+.tr-table{max-height:260px;overflow:auto;margin-top:8px;max-width:100%;border-radius:6px;overscroll-behavior:contain}
+.tr-table table{width:100%;font-size:.92em;border-collapse:collapse;text-align:left;white-space:nowrap}
+.tr-table :is(th,td){padding:6px;border-bottom:1px solid var(--border)}
+.tr-table th{position:sticky;top:0;background:var(--panel)}
+.tr-panel details{min-width:0}
+#vrBody .tr-panel p{margin:0}
+@media(max-width:570px){#vrBody .tr-grid{gap:5px}#vrBody .tr-choice{padding:9px 7px;font-size:.93em}.tr-choice>strong{font-size:15px}.tr-choice small{font-size:.88em}.tr-scrub strong{font-size:.92em}.tr-canvas svg{height:130px}}
+@media(prefers-reduced-motion:no-preference){#vrBody .tr-choice{transition:background .14s,border-color .14s}}
 #vrDialog{--vr-pad:clamp(13px,2vw,21px);width:min(800px,calc(100vw - 22px));max-width:calc(100vw - 22px);max-height:calc(100vh - 22px);padding:0;overflow:hidden;color:var(--text);font-size:max(13px,calc(14 * var(--fz)));line-height:1.46}
 #vrDialog[open]{display:flex;flex-direction:column}
 #vrDialog::backdrop{background:rgba(14,29,53,.47)}
@@ -9183,7 +9212,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               </div>
               <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="vrReadiness" aria-haspopup="dialog">Open verification…</button><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
-            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpVerify" aria-haspopup="dialog" type="button" data-dp-order="42">Verification…</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
+            <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpVerify" aria-haspopup="dialog" type="button" data-dp-order="42">Verification…</button><button class="secondary-button" id="rpTrends" aria-haspopup="dialog" type="button" data-dp-order="43">Recovery trends…</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Plans</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
             <dl class="vm-kv hidden" id="rpDetailsFacts"></dl>
             <div class="hidden" id="ttSection">
@@ -26611,6 +26640,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(hasAuto){vrBtn(bar,'Run checks',function(){vrSend(v,{action:'run',index:-1,phase:phase},'Results saved. Review each check below.');},true);}
       vrNote(box,manual?'Record observations from the isolated console. No request goes to the application.':actual==='source'?'Use the paired source for a 24-hour baseline. A workflow needs the owner’s observation.':'The paired agent must confirm it is the moved server for this job.');
     }
+    if(v.editor==null){trendOwnerGoal(v,box);}
     apps.forEach(function(c,i){
       var panel=vrPut(box,'section','vr-panel'),line=vrPut(panel,'div','vr-line');
       vrPut(line,'h3','',vrAppName(c));
@@ -26709,12 +26739,205 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       v.timer=setTimeout(function(){if(vrView===v&&v.tab==='services'&&!v.busy){vrSend(v,{action:'get'});}},3000);
     }
   }
+  function trendDuration(seconds){
+    if(seconds==null){return 'Unknown';}
+    var n=Math.max(0,Math.round(seconds)),h=Math.floor(n/3600),m=Math.floor(n/60)%60,s=n%60;
+    return [h?h+'h':'',m?m+'m':'',!h&&s?s+'s':''].filter(Boolean).join(' ')||'0s';
+  }
+  function trendSize(bytes){return bytes==null?'Unknown':bytes===0?'0 B':formatBytesShort(bytes);}
+  function trendDelta(n){return n==null?'Unknown':(n<0?'−':n>0?'+':'')+trendSize(Math.abs(n));}
+  function trendTime(p){
+    var d=typeof p.at==='number'?new Date(p.at*1000):new Date(p.at);
+    return d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+  }
+  function trendLabel(p){
+    var marks={failed:'Failed',error:'Failed',unconfirmed:'Unconfirmed target',offline:'No contact',held:'On hold',idle:'Waiting',paused:'Paused',syncing:'Copying',new:'Waiting for first copy',ok:'Complete',canceled:'Cancelled',warning:'Incomplete'};
+    return (p.drive?p.drive+': · ':p.seq?'Pass '+p.seq+' · ':'')+(marks[p.status||p.state]||'Not measured')+(p.bytes&&p.bytes.partial?' · Partial totals':'');
+  }
+  function trendOwnerGoal(v,box){
+    var record=v.data.verification,goal=record.rto||0;
+    var panel=vrPut(box,'details','vr-panel');
+    vrPut(panel,'summary','',goal?'Access goal (RTO) · '+trendDuration(goal*60):'Set a recovery time goal (RTO)');
+    vrNote(panel,'Trends measures when the application owner confirms all selected workflows on the moved server. A successful boot alone cannot confirm access.');
+    if(v.data.phase==='moved'){vrNote(panel,'The original goal stays with the completed move.');return;}
+    var fields=vrPut(panel,'div','vr-line'),input=vrField(fields,'Access goal in minutes',goal?String(goal):'',null,'Optional',5);
+    input.inputMode='numeric';
+    vrBtn(fields,'Save goal',function(){
+      var s=trimText(input.value);
+      if(s&&(!/^\d{1,5}$/.test(s)||Number(s)<1||Number(s)>10080)){vrMessage('Enter 1 to 10,080 minutes or leave the goal blank.',true);input.focus();return;}
+      vrSend(v,{action:'plan',apps:vmArr(record.apps),rto:Number(s)||0},'Access goal saved. Review the checks for this revision.');
+    });
+    vrNote(panel,'Changing the goal starts a new review. Previous checks remain in the history.');
+  }
+  function trendSeries(mode){
+    var blue='var(--accent)',teal='#0b9d8e',amber='#db8b24',violet='#9271db';
+    if(mode==='age'){return [['Age',blue,function(p){return p.age;}],['RPO goal',amber,function(p){return p.goal;},true]];}
+    if(mode==='pending'){return [['Pending files',teal,function(p){return p.kind==='files'?p.pending:null;}],['Disk work left',blue,function(p){return p.kind==='disk'?p.pending:null;}]];}
+    return [['Read',blue,function(p){return p.bytes&&p.bytes.read;}],['Transmitted',teal,function(p){return p.bytes&&p.bytes.sent;}],['Written',violet,function(p){return p.bytes&&p.bytes.written;}],['Files copied',amber,function(p){return p.copied;}]];
+  }
+  function trendTable(box,rows,mode,series,format){
+    var fold=vrPut(box,'details');vrPut(fold,'summary','','Readings table · '+rows.length);
+    fold.addEventListener('toggle',function(){
+      if(!fold.open||fold.dataset.built){return;}fold.dataset.built='1';
+      var wrap=vrPut(fold,'div','tr-table'),table=vrPut(wrap,'table'),head=vrPut(vrPut(table,'thead'),'tr'),body=vrPut(table,'tbody');
+      wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Recovery readings, newest first');
+      var names=['Observed','State'].concat(series.map(function(s){return s[0];}));
+      if(mode==='pending'){names.push('Change');}
+      names.forEach(function(h){vrPut(head,'th','',h).scope='col';});
+      rows.slice().reverse().forEach(function(p){
+        var tr=vrPut(body,'tr');
+        vrPut(tr,'td','',trendTime(p));vrPut(tr,'td','',trendLabel(p));
+        series.forEach(function(s){vrPut(tr,'td','',format(s[2](p)));});if(mode==='pending'){vrPut(tr,'td','',trendDelta(p.delta));}
+      });
+    });
+  }
+  function trendPlot(panel,rows,mode){
+    var series=trendSeries(mode),passes=mode==='passes',format=mode==='age'?trendDuration:trendSize;
+    var legend=vrPut(panel,'div','tr-legend'),top=0,known=false;
+    series.forEach(function(s){
+      vrPut(legend,'span',s[3]?'dashed':'',s[0]).style.setProperty('--series',s[1]);
+      rows.forEach(function(p){var n=s[2](p);if(n!=null){top=Math.max(n,top);if(!s[3]){known=true;}}});
+    });
+    if(!rows.length){vrNote(panel,'No readings yet. Leave the console open while the job runs.');return;}
+    var w=640,h=162,pad=14,right=w-pad,bottom=h-pad,scale=top||1,n=rows.length,first=rows[0].at,last=rows[n-1].at;
+    function x(i){return passes||n===1?pad+(i+.5)*(right-pad)/n:pad+(rows[i].at-first)*(right-pad)/Math.max(1,last-first);}
+    function y(val){return bottom-(bottom-pad)*val/scale;}
+    function shape(parent,tag,attrs){
+      var e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      Object.keys(attrs).forEach(function(a){e.setAttribute(a,String(attrs[a]));});
+      parent.appendChild(e);return e;
+    }
+    var svg,guide,cursors=[];
+    if(known){
+      var band=vrPut(panel,'div','tr-end tr-measure');
+      vrPut(band,'span','','0 – '+format(top));vrPut(band,'span','',passes?'One group per pass':'Time of observation');
+      var canvas=vrPut(panel,'div','tr-canvas');
+      svg=shape(canvas,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none',role:'img','aria-label':passes?'Transferred bytes for each pass':mode==='age'?'Recovery point age and goal over time':'Outstanding work over time'});
+      for(var k=0;k<=4;k++){
+        var base=pad+(bottom-pad)*k/4;
+        shape(svg,'line',{x1:pad,x2:right,y1:base,y2:base,stroke:'var(--muted)',opacity:.2,'stroke-dasharray':k===4?'':'4 5'});
+      }
+      series.forEach(function(s,j){
+        var path='',open=false;
+        rows.forEach(function(row,i){
+          var val=s[2](row);
+          if(val==null){open=false;return;}
+          if(passes){
+            var b=Math.min(15,(right-pad)/n/5);
+            shape(svg,'rect',{x:x(i)+(j-2)*b,y:y(val)-.6,width:Math.max(.8,b*.84),height:Math.max(1.3,bottom-y(val)+.6),rx:Math.min(2,b/3),fill:s[1],opacity:row.bytes&&row.bytes.partial ? .5 : .9});
+          }else{
+            var split=!open||row.gap||mode==='pending'&&row.delta==null;
+            path+=(split?'M':' L')+x(i).toFixed(2)+' '+y(val).toFixed(2);
+            if(!s[3]&&(n<75||split&&(i+1===n||s[2](rows[i+1])==null||rows[i+1].gap||mode==='pending'&&rows[i+1].delta==null))){
+              shape(svg,'circle',{cx:x(i),cy:y(val),r:2.9,fill:s[1]});
+            }
+            open=true;
+          }
+        });
+        if(path){shape(svg,'path',{d:path,fill:'none',stroke:s[1],'stroke-width':s[3]?1.8:2.5,'stroke-dasharray':s[3]?'7 5':'none','vector-effect':'non-scaling-stroke'});}
+      });
+      guide=shape(svg,'line',{y1:3,y2:h-3,stroke:'var(--text)','stroke-dasharray':'3 3',opacity:.65});
+      if(!passes){cursors=series.map(function(s){return shape(svg,'circle',{r:5,fill:s[1],stroke:'var(--panel)','stroke-width':2});});}
+      var ends=vrPut(panel,'div','tr-end tr-measure');
+      vrPut(ends,'span','',trendTime(rows[0]));if(n>1){vrPut(ends,'span','',trendTime(rows[n-1]));}
+    }else{
+      vrNote(panel,mode==='pending'?'No measured backlog in these readings. File copies need a current journal count. Disk work is measured while a pass runs.':'No confirmed measurements in this period. A missing value stays unknown.');
+    }
+    var range=vrPut(panel,'input','tr-range');range.type='range';range.min='0';range.max=String(n-1);range.step='1';range.disabled=n<2;
+    range.setAttribute('aria-label',passes?'Inspect a copy pass':'Inspect a recovery reading');
+    var scrub=vrPut(panel,'div','tr-scrub'),prev=vrBtn(scrub,'‹',function(){choose(Number(range.value)-1);}),stamp=vrPut(scrub,'strong'),next=vrBtn(scrub,'›',function(){choose(Number(range.value)+1);});
+    prev.setAttribute('aria-label','Previous reading');next.setAttribute('aria-label','Next reading');
+    var values=vrPut(panel,'div','tr-read');values.setAttribute('aria-live','polite');values.setAttribute('aria-atomic','true');
+    function entry(label,text){var cell=vrPut(values,'div');vrPut(cell,'small','',label);vrPut(cell,'strong','',text);}
+    function choose(index){
+      index=Math.max(0,Math.min(index,n-1));
+      if(range.dataset.selected===String(index)){return;}
+      range.dataset.selected=range.value=String(index);
+      var p=rows[index];prev.disabled=index===0;next.disabled=index===n-1;
+      stamp.textContent=trendTime(p)+'  ·  '+(index+1)+' / '+n;
+      if(guide){guide.setAttribute('x1',x(index));guide.setAttribute('x2',x(index));}
+      values.textContent='';entry('Status',trendLabel(p));
+      series.forEach(function(s,i){
+        var val=s[2](p),c=cursors[i];
+        if(c){c.setAttribute('cx',x(index));c.setAttribute('cy',y(val||0));c.setAttribute('opacity',val==null?0:1);}
+        if(mode!=='pending'||i===(p.kind==='disk'?1:0)){entry(s[0],format(val));}
+      });
+      if(mode==='pending'){entry('Since last reading',trendDelta(p.delta));}
+      if(mode==='age'){entry('Above goal',p.age==null?'Unknown':trendDuration(Math.max(0,p.age-p.goal)));}
+      range.setAttribute('aria-valuetext',stamp.textContent+' · '+Array.from(values.children).map(function(el){return el.firstChild.textContent+' '+el.lastChild.textContent;}).join(', '));
+    }
+    range.addEventListener('input',function(){choose(Number(range.value));});
+    function point(e){
+      var rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)*w/rect.width,closest=0;
+      for(var i=1;i<n;i++){if(Math.abs(pos-x(i))<Math.abs(pos-x(closest))){closest=i;}}
+      choose(closest);
+    }
+    if(svg){
+      svg.addEventListener('pointerdown',point);
+      svg.addEventListener('pointermove',function(e){if(e.buttons){point(e);}});
+    }
+    choose(n-1);
+    trendTable(panel,rows,mode,series,format);
+  }
+  function trendDashboard(v,box,data){
+    var samples=vmArr(data.samples),passes=vmArr(data.passes),last=samples[samples.length-1]||{},access=data.access||{};
+    box.textContent='';
+    if(data.problem){vrHero(box,'History unavailable',data.problem,'warn');}
+    var mode=v.trendMode||'age',grid=vrPut(box,'div','tr-grid');
+    function choice(key,label,value,detail){
+      var b=vrBtn(grid,'',function(){
+        v.trendMode=key;trendDashboard(v,box,data);box.querySelector('.tr-choice[aria-pressed=true]').focus({preventScroll:true});
+      });
+      b.className='tr-choice';b.setAttribute('aria-pressed',String(key===mode));b.setAttribute('aria-controls','trSeries');
+      vrPut(b,'span','',label);vrPut(b,'strong','',value);vrPut(b,'small','',detail);
+    }
+    choice('age','Recovery age',trendDuration(last.age),last.goal?'RPO goal '+trendDuration(last.goal):'No goal recorded');
+    choice('pending','Backlog',trendSize(last.pending),last.delta==null?'Awaiting comparable readings':trendDelta(last.delta)+' since last reading');
+    choice('passes','Transfers',String(passes.length),passes.length===1?'Recorded pass':'Recorded passes');
+    var chart=vrPut(box,'section','vr-panel tr-panel');chart.id='trSeries';
+    var line=vrPut(chart,'div','vr-line');
+    vrPut(line,'h3','',{age:'Recovery point age',pending:'Backlog and growth',passes:'Primary destination · Bytes per pass'}[mode]);
+    if(mode==='age'){
+      var over=data.over||0,observed=data.observed||0,unknown=data.unknown||0,span=observed+unknown;
+      vrStatus(line,last.age==null?'unknown':last.age>last.goal?'warn':'pass',last.age==null?'No current reading':last.age>last.goal?'Above goal':'Within goal');
+      if(span){
+        var meter=vrPut(chart,'div','tr-meter');
+        [[observed-over,'#119678'],[over,'#db8b24'],[unknown,'var(--border)']].forEach(function(item){
+          if(item[0]>0){var part=vrPut(meter,'span');part.style.width=(item[0]/span*100)+'%';part.style.background=item[1];}
+        });
+        vrPut(chart,'div','tr-measure',(observed?trendDuration(over):'Unknown')+' above goal  ·  '+trendDuration(observed)+' observed  ·  '+trendDuration(unknown)+' unknown');
+      }
+    }
+    trendPlot(chart,mode==='passes'?passes:samples,mode);
+    vrNote(chart,{
+     age:'The oldest confirmed disk or mapped file copy sets the age. Only consecutive readings up to 90 seconds apart with the same point and goal count toward time above goal. Missing periods stay unknown.',
+     pending:'For file drives, the journal estimates pending file sizes. For disks, this shows selected work awaiting confirmation during the same pass. A journal reset or a gap starts a new comparison.',
+     passes:'Transmitted shows the data sent over the network after compression. Written shows bytes written to the destination disk. File copies report the size of copied files separately. Partial totals are the last measured amounts. Missing values are unknown.'
+    }[mode]);
+    var status=access.seconds==null||!access.goal?'unknown':access.seconds<=access.goal*60?'pass':'warn';
+    var note=access.detail||'Access needs a successful production workflow observation by its owner.';
+    var goal=access.goal?'Access goal '+trendDuration(access.goal*60):'No access goal set';
+    var card=vrHero(box,'User access · '+(access.seconds==null?'Time unknown':trendDuration(access.seconds)),goal+'. '+note,status,
+      status==='unknown'?'Awaiting evidence':status==='pass'?'Confirmed within goal':'Confirmed after goal');
+    if(rpTime(access.confirmed)){vrNote(card,'Owner confirmation · '+rpWhen(access.confirmed));}
+    if(!access.goal){vrNote(card,'Set the recovery time goal under Applications before the move.');}
+    vrNote(box,'Stored on this console · Up to 1,440 readings and 100 passes. The console collects readings while it is open. Select a chart or use the arrow keys on its slider.');
+  }
+  function vrTrends(v,box){
+    var token={};v.trendToken=token;
+    vrNote(box,'Reading this console’s recovery history…');
+    request('POST','/api/repl/readiness',{agent:v.agent,id:v.id,action:'trends'},function(err,data){
+      if(v!==vrView||v.tab!=='trends'||token!==v.trendToken){return;}
+      if(err||!data||!data.trends){box.textContent='';vrHero(box,'Recovery readings unavailable',err||'Refresh and check the saved job again.','warn');return;}
+      trendDashboard(v,box,data.trends);vrMessage('Opened history · '+rpWhen(new Date().toISOString()));
+    });
+  }
   function vrDraw(v){
     clearTimeout(v.timer);
-    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices]];
+    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices],['trends','Trends',vrTrends]];
     box.textContent='';nav.textContent='';
     tabs.forEach(function(t){
-      var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.tab=t[0];vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
+      var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.tab=t[0];if(!v.data&&v.tab!=='trends'){vrSend(v,{action:'get'});return;}vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
       b.setAttribute('aria-pressed',String(v.tab===t[0]));b.setAttribute('aria-controls','vrBody');
       if(v.tab===t[0]){t[2](v,box);}
     });
@@ -26725,10 +26948,13 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     var v=vrView={agent:sel.agent,id:sel.id,tab:tab||'tests',trigger:trigger},d=byId('vrDialog'),j=rpJob(v.agent,v.id);
     byId('vrBody').textContent='';byId('vrNav').textContent='';byId('vrJob').textContent=j&&j.spec?j.spec.name:'Saved migration';
     actShow(d,true,function(){if(!d.open&&v===vrView){clearTimeout(v.timer);vrView=null;if(v.trigger&&v.trigger.isConnected){v.trigger.focus();}}});
+    byId('vrDialog').setAttribute('aria-busy','false');byId('vrBody').inert=false;byId('vrRefresh').disabled=false;byId('vrNav').inert=false;
+    if(v.tab==='trends'){vrDraw(v);return;}
     vrSend(v,{action:'get'});
   }
   byId('vrClose').addEventListener('click',function(){actShow(byId('vrDialog'),false);});
-  byId('vrRefresh').addEventListener('click',function(){if(vrView){vrSend(vrView,{action:'get'});}});
+  byId('vrRefresh').addEventListener('click',function(){if(vrView){if(vrView.tab==='trends'){vrDraw(vrView);}else{vrSend(vrView,{action:'get'});}}});
+  byId('rpTrends').addEventListener('click',function(){vrOpen(rpDetail,'trends',this);});
   byId('rpVerify').addEventListener('click',function(){vrOpen(rpDetail,'tests',this);});
   byId('vrReadiness').addEventListener('click',function(){vrOpen(rpDetail,'tests',this);});
 

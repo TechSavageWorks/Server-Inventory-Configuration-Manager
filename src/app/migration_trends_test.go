@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func trendFixture(now time.Time) rdyInput {
+	last := now.Add(-50 * time.Second)
+	count := int64(840)
+	p := vsPair{Letter: "C", Dest: "X", State: "done", LastPass: last, LastOK: last, PassBytes: &count, Bytes: 18000, Journal: vsCursor{ID: "original", Next: 100}, WatchStatus: &vsWatchStatus{Mode: "pending", Pending: 3, PendingBytes: 900, BytesKnown: true, CheckedAt: now}}
+	return rdyInput{Now: now, Checked: now, Reachable: true, Agent: "A", View: replJobView{Spec: replJobSpec{ID: "J", RPOMinutes: 1, FilesOnly: true}, Status: replJobStatus{State: replStateIdle, RecoveryPoint: now}},
+		Plan: &vsPlan{Agent: "A", Job: "J", Pairs: []vsPair{p}}}
+}
+
+func TestMigrationTrendOutagePauseAndJournalReset(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	in := trendFixture(now)
+	store := &rdyStore{path: filepath.Join(t.TempDir(), "ready.json")}
+	save := func(seconds int) {
+		t.Helper()
+		in.Now = now.Add(time.Duration(seconds) * time.Second)
+		in.Checked = in.Now
+		in.Plan.Pairs[0].WatchStatus.CheckedAt = in.Now
+		s, f := trendObservation(in)
+		if err := store.trendWrite(in, s, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(0)
+	in.Plan.Pairs[0].WatchStatus.PendingBytes = 1200
+	save(30)
+	in.Reachable = false
+	save(60)
+	in.Reachable = true
+	save(90)
+	in.Plan.Paused = true
+	save(120)
+	in.Plan.Paused = false
+	save(150)
+	in.Plan.Pairs[0].Journal.ID = "replaced"
+	save(180)
+	in.Plan.Pairs[0].WatchStatus.Mode = "deferred"
+	save(210)
+	in.Plan.Pairs[0].WatchStatus.Mode = "idle"
+	in.Plan.Pairs[0].WatchStatus.PendingBytes = 0
+	in.Plan.Pairs[0].WatchStatus.Pending = 0
+	save(240)
+	save(1200)
+	restart := &rdyStore{path: store.path}
+	got := restart.trendRead(in)
+	if len(got.Samples) != 10 || len(got.Passes) != 1 || got.Passes[0].Copied == nil || *got.Passes[0].Copied != 840 {
+		t.Fatalf("series: %+v", got)
+	}
+	if got.Observed != 120 || got.Over != 110 || got.Unknown != 1080 {
+		t.Fatalf("durations %d %d %d", got.Observed, got.Over, got.Unknown)
+	}
+	if *got.Samples[1].Age != 80 || *got.Samples[1].Delta != 300 {
+		t.Fatal("missed backlog growth or used the agent heartbeat as the file recovery point")
+	}
+	for _, i := range []int{2, 4} {
+		if got.Samples[i].Age != nil || got.Samples[i].Pending != nil {
+			t.Fatal("fabricated an outage or paused measurement")
+		}
+	}
+	for _, i := range []int{3, 5, 6, 7, 8, 9} {
+		if got.Samples[i].Delta != nil {
+			t.Fatal("connected a backlog across a gap", i)
+		}
+	}
+	if got.Samples[7].Pending != nil || got.Samples[8].Pending == nil || *got.Samples[8].Pending != 0 || !got.Samples[9].Gap {
+		t.Fatal("unknown backlog and a measured zero must remain distinct")
+	}
+	// A corrupt file is never overwritten by a fresh poll.
+	path := store.trendPath("A", "J")
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, f := trendObservation(in)
+	if err := store.trendWrite(in, s, f); err == nil || store.trendRead(in).Problem == "" {
+		t.Fatal("damaged trend record was replaced")
+	}
+}
+
+func TestMigrationTrendHybridOldestPointAndUnknowns(t *testing.T) {
+	now := time.Now().UTC()
+	in := trendFixture(now)
+	in.View.Spec.FilesOnly = false
+	in.View.Status.RecoveryPoint = now.Add(-8 * time.Minute)
+	s, _ := trendObservation(in)
+	if s.Point != in.View.Status.RecoveryPoint.Unix() {
+		t.Fatal("newer file pass hid stale system disk")
+	}
+	in.Plan.Pairs[0].LastOK = time.Time{}
+	s, _ = trendObservation(in)
+	if s.Point != 0 || s.Pending != nil {
+		t.Fatal("missing drive evidence became a pass")
+	}
+	in = trendFixture(now)
+	in.Plan.Pairs[0].WatchStatus.CheckedAt = now.Add(-10 * time.Minute)
+	s, _ = trendObservation(in)
+	if s.Pending != nil {
+		t.Fatal("stale file counters reported")
+	}
+	in.TargetProblem = "cannot confirm"
+	s, _ = trendObservation(in)
+	if s.Point != 0 || s.State != "unconfirmed" {
+		t.Fatal("substituted an agent heartbeat for target information")
+	}
+	in = trendFixture(now)
+	in.Plan = nil
+	in.View.Spec.FilesOnly = false
+	in.View.Status.State = replStateSyncing
+	in.View.Spec.Disks = []replDiskMap{{Source: "0"}}
+	in.View.Status.Disks = []replDiskStatus{{Transfer: &replTransferStats{SampledAt: now, Planned: 100, Confirmed: 60}}}
+	s, _ = trendObservation(in)
+	if s.Pending == nil || *s.Pending != 40 || s.Kind != "disk" {
+		t.Fatal("no confirmed disk work")
+	}
+	in.View.Status.State = replStateIdle
+	s, _ = trendObservation(in)
+	if s.Pending != nil {
+		t.Fatal("idle interpreted as no more writes")
+	}
+}
+
+func TestMigrationTrendCancelledAndPartialDoNotAdvance(t *testing.T) {
+	a, p, clock, r, _ := replTestSetup(t)
+	v, err := a.SaveJob(replTestSpec(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := a.jobs[v.Spec.ID]
+	run := func() { a.Tick(); v = replWaitIdle(t, a, v.Spec.ID) }
+	run()
+	first := v.Status.RecoveryPoint
+	old := v.Status.RecentRounds[0]
+	if first.IsZero() || old.Bytes == nil || old.Bytes.Written == nil || *old.Bytes.Written <= 0 || old.Bytes.Partial || old.Bytes.Sent != old.Sent || old.Bytes.Read != old.Read {
+		t.Fatalf("first transfer %+v", old.Bytes)
+	}
+	clock.Add(10 * time.Minute)
+	delete(p.disks, "1")
+	run()
+	recent := v.Status.RecentRounds[len(v.Status.RecentRounds)-1]
+	if !v.Status.RecoveryPoint.Equal(first) || recent.Status != "warning" || recent.Bytes == nil || !recent.Bytes.Partial || !recent.RecoveryPoint.Equal(first) {
+		t.Fatalf("partial advanced point: %+v", recent)
+	}
+	clock.Add(10 * time.Minute)
+	p.disks["1"] = vmTestDiskBytes(36 << 20)
+	cancelled, stop := context.WithCancel(context.Background())
+	stop()
+	if a.runRound(cancelled, job, job.spec, false, false) || !job.status.RecoveryPoint.Equal(first) {
+		t.Fatal("cancelled pass changed the point")
+	}
+	if job.status.Disks[0].Transfer != nil {
+		t.Fatal("a new round inherited a completed meter")
+	}
+	prev := trendPasses(replJobStatus{RecentRounds: []replRoundRecord{{FinishedAt: first, Status: "ok", Disks: []replRoundDiskRecord{{}}, Read: 7, Sent: 3}, {FinishedAt: first, Status: "failed", Read: 9, Sent: 9}}})
+	if prev[0].Bytes.Written != nil || prev[1].Bytes != nil {
+		t.Fatal("invented historical measurements")
+	}
+}
+
+func TestMigrationTrendRTORequiresMovedOwnerWorkflows(t *testing.T) {
+	start := time.Now().UTC().Truncate(time.Second)
+	cut := start.Add(time.Minute)
+	now := cut.Add(30 * time.Minute)
+	r := &mhCutoverRun{StartedAt: start, FinishedAt: cut, Status: "done", Phases: []mhCutoverPhase{{ID: mhPhaseTurnOffSource, Status: "done", StartedAt: start}, {ID: mhPhaseRebootDest, Status: "done", FinishedAt: cut}}}
+	a, b := vrApp{Kind: "workflow", Target: "Billing"}, vrApp{Kind: "workflow", Target: "Reporting"}
+	v := vrRecord{RTO: 10, Apps: []vrApp{a, b}}
+	add := func(app vrApp, rev, phase, status string, n int) {
+		v.AppResults = append(v.AppResults, vrAppResult{Check: app, Revision: rev, Phase: phase, Cutover: cut, vrObservation: vrObservation{Owner: "Tester", At: cut.Add(time.Duration(n) * time.Minute), Status: status}})
+	}
+	check := func() *int64 { return trendAccessResult(v, "r", cut, now, r).Seconds }
+	add(a, "r", "rehearsal", rdyPass, 1)
+	add(a, "previous", "moved", rdyPass, 2)
+	add(vrApp{Kind: "service", Target: "Index"}, "r", "moved", rdyPass, 3)
+	add(b, "r", "moved", rdyPass, 4)
+	add(a, "r", "moved", rdyFail, 5)
+	if check() != nil {
+		t.Fatal("server boot or a single workflow proved all client access")
+	}
+	add(a, "r", "moved", rdyPass, 7)
+	add(a, "r", "moved", rdyPass, 18)
+	if got := check(); got == nil || *got != 480 {
+		t.Fatal("wrong time to first complete confirmation", got)
+	}
+	r.Phases = nil
+	if check() != nil {
+		t.Fatal("cutover start alone proved the interruption time")
+	}
+}

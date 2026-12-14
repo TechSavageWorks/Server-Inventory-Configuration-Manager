@@ -24,9 +24,9 @@ func (a *application) readiness() *rdyStore {
 	return rdyStoreAll
 }
 
-// rdyInputFor gathers what this console knows of one job. It reads only
-// saved records and never mutates the live target plan.
-func (a *application) rdyInputFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
+// Lightweight copy inputs for the console poll. No additional network
+// requests, verification store loads or readiness decisions are needed.
+func (a *application) rdyCopyFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
 	in := rdyInput{Agent: agent, View: view, Reachable: reachable, Checked: checked, Now: now}
 	if plan := a.vsPlanCopy(); volSyncPlanMatchesJob(plan, agent, view.Spec.ID) {
 		in.Plan = plan
@@ -41,6 +41,13 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 			}
 		}
 	}
+	return in
+}
+
+// rdyInputFor gathers what this console knows of one job. It reads only
+// saved records and never mutates the live target plan.
+func (a *application) rdyInputFor(agent string, view replJobView, reachable bool, checked, now time.Time) rdyInput {
+	in := a.rdyCopyFor(agent, view, reachable, checked, now)
 	if entry := a.jobDNS().Get(agent, view.Spec.ID); entry != nil {
 		if entry.Settings.Enabled {
 			settings := entry.Settings
@@ -176,6 +183,33 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 	if console == nil {
 		return
 	}
+	if input.Action == "trends" {
+		rows, _ := console.Rows()
+		for _, row := range rows {
+			if row.ID != input.Agent {
+				continue
+			}
+			for _, j := range row.Live.Jobs {
+				if j.Spec.ID != input.ID {
+					continue
+				}
+				in := a.rdyInputFor(row.ID, j, row.Live.Reachable, row.Live.Checked, time.Now().UTC())
+				result := a.readiness().trendRead(in)
+				var cut *mhCutoverRun
+				if m, ok := mhStoreForDir(a.historyDataRoot()).Find("", row.ID, j.Spec.ID, "", "", ""); ok {
+					cut = coLastCutover(*m)
+				}
+				result.Access = trendAccessResult(in.Verification, rdyRevision(in), j.Status.CutoverAt, in.Now, cut)
+				if in.VerificationError {
+					result.Access = trendAccess{Detail: "The application verification record could not be read."}
+				}
+				writeJSON(response, http.StatusOK, map[string]any{"ok": true, "trends": result})
+				return
+			}
+		}
+		a.replFail(response, http.StatusBadRequest, "No saved readings were found for that job.")
+		return
+	}
 	client, err := console.Client(input.Agent)
 	if err != nil {
 		a.replFail(response, http.StatusBadRequest, err.Error())
@@ -225,4 +259,32 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"ok": true, "readiness": res})
+}
+
+// Only the normal console poll writes readings. Opening a chart is read-only.
+func (a *application) trendPoll(console *replConsole, previous map[string]trendSample) map[string]trendSample {
+	current := map[string]trendSample{}
+	rows, _ := console.Rows()
+	now := time.Now().UTC()
+	for _, r := range rows {
+		for _, j := range r.Live.Jobs {
+			key := r.ID + "|" + j.Spec.ID
+			in := a.rdyCopyFor(r.ID, j, r.Live.Reachable, r.Live.Checked, now)
+			sample, files := trendObservation(in)
+			last := previous[key]
+			if !trendDue(last, sample) {
+				current[key] = last
+				continue
+			}
+			if err := a.readiness().trendWrite(in, sample, files); err != nil {
+				// Avoid repeatedly logging the same storage problem for every poll.
+				if last.State != "recording unavailable" {
+					a.replLog("Recovery readings could not be saved for " + j.Spec.Name + ". Check the console's data folder.")
+				}
+				sample.State = "recording unavailable"
+			}
+			current[key] = sample
+		}
+	}
+	return current
 }

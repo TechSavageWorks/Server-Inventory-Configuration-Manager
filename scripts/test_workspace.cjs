@@ -11489,6 +11489,58 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/ready.png'});}
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification charts distinguish missing readings and recorded transfers',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const at=Math.floor(Date.now()/1000)-3600,Mi=1024*1024;
+  const samples=Array.from({length:60},(_,i)=>({at:at+60*i,age:300+(i%16)*60,state:'idle',pending:(i%14+2)*Mi,delta:Mi,kind:'files',goal:900}));
+  samples[18]={at:at+1080,state:'offline',goal:900};delete samples[19].delta;
+  const passes=Array.from({length:10},(_,i)=>({at:new Date((at+i*300)*1000).toISOString(),seq:i+1,status:'ok',bytes:{read:Mi*(i+10),sent:Mi*(i+2),written:Mi*(i+5)}}));
+  passes[9].status='failed';passes[9].bytes={read:Mi*4,sent:Mi,partial:true};
+  let goal=12;
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    if(q.action==='trends'){await r.fulfill({json:{ok:true,trends:{samples,passes,over:560,observed:3300,unknown:240,access:{goal,seconds:480,detail:'Owner confirmed the production workflow.'}}}});return;}
+    if(q.verification.action==='plan'){goal=q.verification.rto;}
+    await r.fulfill({json:{ok:true,phase:'source',verification:{apps:[{kind:'workflow',target:'Billing'}],rto:goal,sequence:8},readiness:{revision:'D',evaluated:new Date().toISOString(),decision:'review',checks:[]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpTrends');
+  const d=p.locator('#vrDialog'),body=p.locator('#vrBody'),series=p.locator('#trSeries');
+  await series.getByText('Recovery point age',{exact:true}).waitFor();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'trends');
+  assert((await body.innerText()).includes('4m unknown'));
+  const slider=body.getByRole('slider');
+  await slider.focus();await slider.press('Home');assert.equal(await slider.inputValue(),'0');
+  await slider.press('ArrowRight');assert.equal(await slider.inputValue(),'1');
+  await series.locator('svg').click({position:{x:90,y:32}});assert(Number(await slider.inputValue())>1);
+  await slider.press('End');
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/trend.png'});}
+  await body.getByRole('button',{name:/Backlog/}).click();
+  await series.locator('summary').click();await series.locator('tbody tr').first().waitFor();assert.equal(await series.locator('tbody tr').count(),60);
+  assert.match(await series.locator('tbody tr').filter({hasText:'No contact'}).innerText(),/Unknown/);
+  await body.getByRole('button',{name:/Transfers/}).click();
+  assert.match(await body.locator('.tr-read').innerText(),/Partial totals/);assert.match(await body.locator('.tr-read').innerText(),/Written\s*Unknown/);
+  assert((await body.innerText()).includes('Confirmed within goal'));
+  await p.setViewportSize({width:410,height:740});
+  assert(await body.evaluate(b=>b.scrollWidth<=b.clientWidth+1));
+  if(process.env.SIMM_VERIFY_PREVIEW){await d.screenshot({path:out+'/passes.png'});}
+  await p.locator('#vrNav').getByText('Applications',{exact:true}).click();
+  await body.locator('summary').filter({hasText:'Access goal'}).click();
+  await body.getByLabel('Access goal in minutes').fill('20');
+  await body.getByRole('button',{name:'Save goal'}).click();
+  await body.locator('summary').filter({hasText:'20m'}).waitFor();
+  assert.equal(goal,20);assert.equal(calls.at(-1).verification.apps[0].target,'Billing');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

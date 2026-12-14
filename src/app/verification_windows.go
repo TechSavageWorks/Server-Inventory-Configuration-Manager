@@ -72,6 +72,10 @@ func (a *application) vrHandle(w http.ResponseWriter, r *http.Request, console *
 	case "service-plan", "run-services":
 		err = a.vrServiceAction(r.Context(), client, in, q)
 	case "plan":
+		if q.RTO != in.Verification.RTO && (in.View.Status.State == replStateCutover || in.View.Status.State == replStateCutDone) {
+			err = errors.New("the access goal cannot be changed after cutover starts")
+			break
+		}
 		err = store.vrChange(agent, job, &q.Sequence, func(v *vrRecord) error { return v.saveApps(q.Apps, q.RTO) })
 	case "run", "observe":
 		err = a.vrRunApps(r.Context(), console, client, in, q)
