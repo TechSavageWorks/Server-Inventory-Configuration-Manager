@@ -1193,6 +1193,137 @@ window.TOUR_SHOTS = {
      58.5
     ]
    ]
+  },
+  "transfer-resume": {
+   "screen": "SQL01 to HV01 details",
+   "sha256": "0cc43c4eec57f5c7c0882d319be9b9c917890834ba60cde2cd4c02b6e4118e36",
+   "selectors": [
+    "#rpTransferMeters progress",
+    "#rpTransferMeters .rp-meter-grid span@@Network",
+    "#rpTransferMeters dt@@Saved by receiver",
+    "#rpTransferMeters summary"
+   ],
+   "pins": [
+    [
+     12.3,
+     20.1
+    ],
+    [
+     57,
+     26.6
+    ],
+    [
+     12.3,
+     56
+    ],
+    [
+     12.3,
+     43.5
+    ]
+   ],
+   "clip": {
+    "x": 808,
+    "y": 279,
+    "width": 625,
+    "height": 346
+   }
+  },
+  "service-rehearsal": {
+   "screen": "Cut over APP03 to APP03-NEW",
+   "sha256": "202dd61fc4060d4ea0aedba02cff9304355cfb54ba16d09bc0a5eb91c82ba16d",
+   "selectors": [
+    "#rpCutLiveText",
+    "#rpCutShutdown",
+    "#rpCutRehearse"
+   ],
+   "pins": [
+    [
+     11.6,
+     17.8
+    ],
+    [
+     5.6,
+     31.1
+    ],
+    [
+     5.6,
+     66.6
+    ]
+   ],
+   "clip": {
+    "x": 451,
+    "y": 325,
+    "width": 538,
+    "height": 188
+   }
+  },
+  "native-setup": {
+   "screen": "Native replication",
+   "sha256": "5bb599d5f9c6f21292f220535a77f598f4467b36bddacf0645bfad14c8fb93e0",
+   "selectors": [
+    "#nrpDrive",
+    "#nrpSourceLog",
+    "#nrpTargetLog",
+    "#nrpNext"
+   ],
+   "pins": [
+    [
+     10.6,
+     54.6
+    ],
+    [
+     10.6,
+     66
+    ],
+    [
+     55.7,
+     66
+    ],
+    [
+     87.7,
+     91.8
+    ]
+   ],
+   "clip": {
+    "x": 318,
+    "y": 135,
+    "width": 804,
+    "height": 630
+   }
+  },
+  "native-review": {
+   "screen": "Native replication",
+   "sha256": "a31d9384dadb697d739108459f3b98bf9d4bde4a2909a69aaa26db663588b82b",
+   "selectors": [
+    "#nrpContent summary",
+    "#nrpConfirm",
+    "#nrpAccept",
+    "#nrpNext"
+   ],
+   "pins": [
+    [
+     10.6,
+     61.6
+    ],
+    [
+     10.6,
+     72.1
+    ],
+    [
+     6.6,
+     79
+    ],
+    [
+     84.9,
+     91.5
+    ]
+   ],
+   "clip": {
+    "x": 318,
+    "y": 147,
+    "width": 804,
+    "height": 606
+   }
   }
  }
 };

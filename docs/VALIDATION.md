@@ -1,3 +1,36 @@
+## SIMM 3.5.97 published verification
+
+[Windows 3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.97) shipped December 14, 2026 at 01:37:58 UTC from [761e7927](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/761e7927052b89481360ba2e98020e6dabfe4f1e). It includes the service rehearsal and rollback changes in [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.96). The published upgrade test passed all 46 checks for [3.5.96](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49183275789) and again for [3.5.97](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193042776), including restoring the previous executable and preserving settings after a failed start.
+
+| Download | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [SIMM](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.97/Server-Inventory-Configuration-Manager.exe) | 47,556,904 | `bbb297c923e70d8dc73584cca9901b54672881988db3aa04439fc3e44fb903b8` |
+| [Extend Windows drive](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.97/Extend-Windows-Drive.exe) | 47,556,904 | `bbb297c923e70d8dc73584cca9901b54672881988db3aa04439fc3e44fb903b8` |
+| [Standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v3.5.97/Disk-Size-Calculator.exe) | 2,133,768 | `59085c9e6d4bd1dcef01d477dd1af4b2acfa06932acd6d89c48d776c3660a191` |
+
+- Verified the [release workflow](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49192114318), 18 assets, eight checksum files, the current and legacy updater links and timestamped signatures on the three programs and both embedded PowerShell scripts. The drive utility and SIMM use the same executable bytes.
+- [Combined source CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49188912107) passed on [67d3fcd](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/67d3fcda96c139d806282f8cf98f63a092d8b0da). The Windows logs contained 1,636 distinct passing top-level Go tests, nine skips and 148 focused passes. The local race run covered 147 of the focused tests. The separate browser termination test passed in the standard suite. [Main CI](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49192114403) also passed.
+- The temporary disk exercise compared the final bytes on 64 images after 128 interruptions and 16 replaced destinations. The two-service loopback exercise used simulated inventory and Windows provider commands. For each method it tested a setup refusal, one accepted start, a lost response, service restarts and changed identity. Only the Storage Replica case detached. The application tests retained membership. These runs did not operate on a real provider.
+- To repeat those cases, use Windows and run `go test -count=1 -v -run 'Test(InterruptedCopyRestartMatrix|NativePairedMigrationLostReplyRestartAndReturn|RehearseServicesThroughPairedAgent|InterruptedRehearsalRestartsOnlyRecordedServices|LiveRollbackRequiresObservedIdentityIsolationAndWrites)$' .` from `src/app`. Use the full test mode to run all 64 images.
+
+### Post-release examples
+
+The [documentation refresh](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49193216176) ran after Windows publication. The examples in [#995](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/995) passed with Chromium and Edge using the generated page and fictional data only. From the repository root, with Playwright installed, use `python scripts/build_demo.py --check`, `node scripts/test_migration_demo.cjs` and `node scripts/test_migration_demo.cjs --edge`. The six scenarios cover three provider handoffs, a changing receiver checkpoint, rehearsal cancellation and recovery, and folder confirmation after a changed preview. They block requests outside the local demo. Check the tour separately with `python scripts/check_tour.py` and `node scripts/capture_tour.cjs --check`.
+
+### Remaining Windows provider qualification
+
+Use isolated, disposable domain members with restorable backups, no production network access and the same console, agent and Target Service versions. Record the job, provider IDs, roles, version, UTC timestamps and actual result for each case. Stop if an identity, drive, copy direction or recovery point differs from the reviewed plan.
+
+| Exercise | Evidence needed before use |
+| --- | --- |
+| [Transfer recovery](USER_GUIDE.md#resume-an-interrupted-transfer) | Interrupt a disposable copy, change blocks on both sides of the saved position, reconnect and compare the final content independently. Repeat with a replaced receiver file, a rolled journal and an older agent. A stale checkpoint must lead to reconciliation. An incomplete pass must keep the previous recovery point. |
+| [Rehearsal](USER_GUIDE.md#rehearse-service-recovery) and [rollback](USER_GUIDE.md#roll-back-a-live-move) | Use test services with a running dependent and an already stopped service. Cancel once and interrupt a later rehearsal. Confirm only the services stopped by the agent restart, the destination stays unchanged and the job stays paused. For rollback, verify refusal with an unknown identity or missing isolation and save later writes before restoration. |
+| [Storage Replica](USER_GUIDE.md#native-replication) | Check the actual Windows topology report. Verify refusal with nonempty data or log disks. With empty scratch drives confirm one partnership, correct direction, synchronization, safe return and remount. Verify a changed owner blocks return and a full comparison precedes cutover. |
+| SQL Server and Exchange | Use a dedicated two-member test availability group and a separate test DAG. Verify automatic seeding and queues on the two SQL instances, then a passive mailbox copy and its copy and replay queues. Confirm that finishing monitoring neither activates nor removes either copy. |
+| Lost response | Disconnect the console around each provider change and restart both services. Compare the recovered job with independent provider status. Only a confirmed pre-change refusal should return directly to the paused file plan. No duplicate start, silent resume or unverified detach is acceptable. |
+
+None of these field checks has been claimed as complete. The continuous replication driver is outside this release work.
+
 ## SIMM 3.5.95 published verification
 
 [Windows 3.5.95](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.5.95) shipped on December 13, 2026 at 21:50:42 UTC from [1b5af9a3392e4388aa1b89a757e51303e96da2db](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b5af9a3392e4388aa1b89a757e51303e96da2db). The [calculator guide](USER_GUIDE.md#size-a-target-disk) covers the three sizing modes.

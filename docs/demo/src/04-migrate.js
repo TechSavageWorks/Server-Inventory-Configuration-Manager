@@ -375,7 +375,9 @@ function seedRepl(){var t=now();
 }
 function replSummary(){var s={agents:REPL.agents.length,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0};REPL.agents.forEach(function(a){if(!a.live.reachable){s.unreachable++;}a.live.jobs.forEach(function(j){s.jobs++;var st=j.status.state;if(st==='paused'){s.paused++;}else if(st==='error'){s.failing++;}else if(st==='cut-over'){s.cutOver++;}else if(j.rpoSeconds>j.spec.rpoMinutes*60){s.behind++;}else{s.healthy++;}});s.alerts+=a.live.alerts.filter(function(x){return !x.cleared;}).length;});return s;}
 function stripJob(j){var o={};for(var k in j){if(k[0]!=='_'){o[k]=j[k];}}return o;}
-function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.targets=clone(REPL.targets||[]);v.summary=replSummary();v.monitors=rmDemoViews();return v;}
+function replView(){var v={};for(var k in REPL){v[k]=REPL[k];}v.agents=REPL.agents.map(function(a){var o=clone({id:a.id,name:a.name,address:a.address,thumbprint:a.thumbprint,os:a.os,pushed:a.pushed});o.live=Object.assign({},a.live,{jobs:a.live.jobs.map(stripJob)});return o;});v.targets=clone(REPL.targets||[]);v.summary=replSummary();v.monitors=rmDemoViews();
+ if(X.migrationExamples){v.readiness=X.migrationExamples.readiness();}
+ return v;}
 function agentById(id){return REPL.agents.filter(function(a){return a.id===id;})[0];}
 function targetById(id){return (REPL.targets||[]).filter(function(t){return t.id===id;})[0];}
 var RMSET={};
@@ -464,6 +466,9 @@ function demoFanout(j){var sp=j.spec,hide=function(r){if(!r||!r.address){return 
 on('/api/repl/job',function(q){var d=q.data,a=agentById(d.agent);if(!a){return bad('That agent is not in the console.');}
  var id=d.action==='save'&&d.spec?d.spec.id:d.id;
  var j=a.live.jobs.filter(function(x){return x.spec.id===id;})[0];
+ if(j&&j.status.rehearsing&&d.action!=='log'){return bad('Wait for the source services to return.');}
+ if(j&&j.status.native&&d.action!=='log'){return bad('Open Native copy status and finish the reviewed handoff first.');}
+ if(d.action==='rehearse'){return X.migrationExamples.rehearse(d,j);}
  if(d.action==='save'){var spec=d.spec||{};
   if(id&&!j){return bad('That job no longer exists.');}
   if(j){Object.assign(j.spec,spec);demoFanout(j);REPL.serial++;return ok({job:stripJob(j)});}
@@ -487,6 +492,7 @@ tickers.push(function(){var t=now();REPL.agents.forEach(function(a){a.live.check
  if(st.recoveryPoint&&st.recoveryPoint!==X.ZERO){j.rpoSeconds=Math.round((t-Date.parse(st.recoveryPoint))/1000);}
  if(j._cut){j._cut.t++;if(j._cut.t===3){st.phase='final round';}if(j._cut.t>=9){st.state='cut-over';st.cutoverDone=true;st.phase='';st.recoveryPoint=iso();st.message='The final round finished. '+(j.spec.shutdownAfterCutover?'The server was shut down.':'');delete j._cut;X.recordCutover({name:a.name,hyperVId:'',host:'HV01',method:'copies'});}return;}
  if(st.state==='paused'||st.state==='cut-over'||st.state==='held'){return;}
+ if(j._transferDemo&&X.migrationExamples.advanceTransfer(j)){return;}
  if(st.state==='idle'&&Date.parse(st.nextRun)<=t){st.state='syncing';st.lastStart=iso();st.disks.forEach(function(d){d.done=0;d.read=0;d.sent=0;});j._round={need:j._seedLeft?null:GB(rnd(0.3,2))};}
  if(st.state==='syncing'){var seed=!!j._seedLeft,allDone=true;st.disks.forEach(function(d,i){var used=j._used[i];var step=seed?Math.max(GB(3),used/30):d.size/6;d.done=Math.min(d.chunks,d.done+Math.ceil(step/4194304));d.read=Math.round(Math.min(seed?used:d.size,d.done*4194304));d.sent=seed?Math.round(d.read*0.55):Math.round((j._round&&j._round.need||GB(1))*d.done/d.chunks/st.disks.length);if(d.done<d.chunks){allDone=false;}});
   if(allDone){st.rounds++;st.lastEnd=iso();st.lastDurationSeconds=Math.round((t-Date.parse(st.lastStart))/1000);st.recoveryPoint=iso(Date.parse(st.lastStart));st.lastSent=st.disks.reduce(function(s,d){return s+d.sent;},0);st.totalSent+=st.lastSent;st.state='idle';st.nextRun=iso(t+45000);st.consistent=true;st.disks.forEach(function(d){d.passes++;});
@@ -570,7 +576,7 @@ function demoWindowsSpace(plan){
   (staged?gb(staged)+' already staged. ':'')+'The remaining files and reserve need '+gb(need)+' of the '+gb(free)+' free on the Windows drive.';
 }
 function demoDriveStores(t){return t==='tg-app03'?[vsStore(t)]:[VS,vsStore('tg-hv01')];}
-X.demoCopyActive=function(t){return demoDriveStores(t).some(function(s){return s.running;});};
+X.demoCopyActive=function(t){return demoDriveStores(t).some(function(s){return s.running||!!(s.plan&&s.plan.native);});};
 X.demoDriveUpdated=function(t,letter,bytes){
  demoDriveStores(t).forEach(function(s){
   if(!s.plan){return;}
@@ -587,13 +593,14 @@ function demoStartFiles(store,fin,letters){
  activePlan.pairs.forEach(function(p){
   if(!p.dest||(letters&&letters.indexOf(p.letter)<0)||p.state==='running'){return;}
   store.running=true;
-  p.state='running';p.step=fin?'Final copy':'Copying';p.resume=false;
+  p.state='running';p.step=fin?'Final copy':p.compareAgain?'Comparing files':'Copying';p.resume=false;delete p.compareAgain;
   p.destUsed=Math.max(p.destUsed||0,Math.round(p.usedBytes*0.6));
   var timer=setTimeout(function(){
    if(store.plan!==activePlan||store.timers[p.letter]!==timer){return;}
    delete store.timers[p.letter];
    p.state='done';p.step='';p.error='';p.snapError='';p.failed=0;p.failedFiles=[];p.failedDetails=[];
    p.destUsed=p.usedBytes;p.copiedBytes=p.usedBytes;p.lastPass=p.lastOk=iso();p.lastFinal=fin;
+   if(!p.system&&p.sourceBytes){p.syncedBytes=p.sourceBytes;p.syncedFiles=p.files;p.note='';}
    if(p.system){
     p.stagePending=false;
     p.destUsed=p.copiedBytes=p.syncedBytes=p.sourceBytes=p.usedBytes-(p.shadowStorageBytes||0);
@@ -618,7 +625,7 @@ function demoJobPause(agent,j,paused){
   if(!plan||plan.job!==j.spec.id||plan.agent!==agent){return;}
   plan.paused=paused;
   if(!paused){
-   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
+   demoStartFiles(store,false,plan.pairs.filter(function(p){return p.resume||p.compareAgain||(plan.watch&&p.stagePending);}).map(function(p){return p.letter;}));
    return;
   }
   plan.pairs.forEach(function(p){
@@ -631,6 +638,8 @@ function demoJobPause(agent,j,paused){
  REPL.serial++;
 }
 on('/api/repl/volsync',function(q){var d=q.data||{},tid=q.query.get('target')||'',store=vsStore(tid);
+ if(d.action==='realtime'){return X.migrationExamples.checkDrives(tid,store.plan);}
+ if(q.method!=='GET'&&store.plan&&store.plan.native){return bad('Finish the native copy handoff before changing the file plan.');}
  if(q.method==='GET'){var o={ok:true,running:store.running,error:store.error,hasPassword:false};if(store.plan){o.plan=store.plan;}if(q.query.get('dests')==='1'){o.dests=X.demoDestinations(tid);o.blankDisks=[{number:3,size:1024*G,vendor:'Virtual',product:'Disk',blank:true}];}return J(200,o);}
  if(d.action==='read'){
   var source=String(d.source||'FS01').toUpperCase(),old=store.plan;
@@ -1064,5 +1073,7 @@ on('/api/history/cutover-estimate',function(q){
   return J(200,{ok:true,estimate:demoMakeCutoverEst(m,opts),now:iso()});
 });
 
+// The examples use the same saved jobs, paired target and copy timers as the rest of the demo.
+X.liveExamples={job:job,find:demoJob,agent:agentById,target:targetById,store:vsStore,pause:demoJobPause,space:demoWindowsSpace};
 seedRepl();seedPlans();
 })();

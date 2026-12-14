@@ -62,7 +62,8 @@ Server Inventory and Migration Manager is for administrators who document Window
 - **Migration history** includes a report with per-drive times, sync dates, errors and the four phases of cutover. Export all migrations or one job to HTML, PDF, Word and Excel.
 - **Direct disk mapping** suggests a separate target for each source disk by capacity. Review which disks will be overwritten before you accept the matches. For live Windows jobs, compare the current and proposed IPv4 settings before cutover.
 - **Migration plans:** many VMware or Hyper-V VMs seeded from a start time and kept in sync with changed-block tracking (VDDK, Hyper-V RCT or the NTFS change journal).
-- **Live file replication:** Paired Windows agents use the NTFS change journal between full comparisons. The first pass, daily verification and final cutover compare the whole tree. Older agents and unavailable journals automatically use the existing mirror. Eligible large file updates transfer only changed 4 MiB chunks. Turn on **Copy NTFS changes between scheduled copies** to send small updates sooner. Job details show outstanding work separately from completed copies.
+- Choose **Keep the copy current → Live, full check daily** for quick NTFS updates between comparisons. Older agents or missing journal data fall back to file comparisons. Eligible large-file updates send changed 4 MiB chunks. [Check progress after a disconnect](docs/USER_GUIDE.md#resume-an-interrupted-transfer) and compare the amount read, sent and confirmed by the receiver.
+- For a saved Windows file job, open **Tasks → [Native replication](docs/USER_GUIDE.md#native-replication)**. Check the servers before starting Windows Storage Replica, adding a SQL Server database to an existing availability group or creating a passive Exchange database copy. An uncertain result keeps file copies paused until you resolve it.
 - In **Replicate servers**, keep Windows or Linux disks in sync until cutover. [Choose services on each source](docs/USER_GUIDE.md#choose-source-services-and-shutdown), review dependent services and confirm which server will shut down. New migration's review lists the services for every source, or that none need to stop.
 - **All jobs and servers:** every server and job in one list, whatever moves it, with one state each and actions on many at once.
 - **Roll back:** the new VM is turned off and disconnected first, then the original starts with its own addresses and network.
@@ -102,6 +103,21 @@ In **Replicate servers**, choose **Pause** and wait for the target to confirm **
 If the Windows drive already shows the original folder, keep that mapping. If it says **Pick destination** after a file copy, pause the existing job and look for [**Reconnect Windows files**](docs/USER_GUIDE.md#reuse-a-staged-windows-drive) below the drives. The shortcut works even when the disk list times out. It checks the original folder and leaves the job paused for review.
 
 <img src="docs/images/replication.png" width="900" alt="Quick NTFS copies on a 15-minute schedule with separate production and backup adapter mappings">
+
+</details>
+
+<details>
+<summary>Resume a transfer, rehearse recovery or set up native replication</summary>
+
+[Watch a resumed transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) under **Job details → Transfer details**. Compare the amount the receiver saved with the data checked on the source. Wait for verification and a new recovery point before relying on the copy.
+
+<img src="docs/images/transfer-resume.png" width="582" alt="Resumed transfer with separate read speed, network speed, time remaining and receiver confirmation">
+
+[Try a service rehearsal](https://migrationmanager.techsavage3d.com/demo/?example=rehearsal) with the fictional **APP03** job. Choose **Tasks → Cut over → Rehearsal options**. [Read the recovery steps](docs/USER_GUIDE.md#rehearse-service-recovery) before interrupting services on a real server.
+
+[Explore native replication](https://migrationmanager.techsavage3d.com/demo/?example=native) or [follow the annotated tour](https://migrationmanager.techsavage3d.com/tour/#native-replication). Select **Pause job** to inspect the sample drives. The real Storage Replica operation replaces the contents of the destination data volume. Review [the prerequisites and handoff](docs/USER_GUIDE.md#native-replication) first.
+
+<img src="docs/images/native-replication.png" width="760" alt="Native replication setup with Storage Replica, SQL Server and Exchange on a paired Windows job">
 
 </details>
 
