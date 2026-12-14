@@ -224,6 +224,89 @@ func TestFrozenGroupMissingConfirmation(t *testing.T) {
 	}
 }
 
+// The third volume is a read-only reference for both accounts. Its seed
+// is its entire history. Neither its cursor nor its bytes can reveal an
+// unconfirmed seed or a missed Pause when the writer is quiet.
+func TestFrozenGroupIdleVolume(t *testing.T) {
+	f := makeFrozenAccounts(t, 2, -1)
+	const idle = 2
+	seed := []byte{2, 200} // account count and expected total
+	id := measured(t, 0, seed)
+	id.Volume = "ledger-terms"
+	dir := t.TempDir()
+	s := newBuffered(t, dir, id, 4096, 4096)
+	d, err := CreateTarget(dir, id, 4096)
+	requireOK(t, err)
+	keep(t, d)
+	_, err = d.InstallSeed(id, bytes.NewReader(seed)) // lose the reply
+	requireOK(t, err)
+	requireOK(t, s.SetPaused(id, 1, true))
+	requireOK(t, d.SetPaused(id, 1, true))
+	f.refs = append(f.refs, FrozenFixture{id.Boundary(), 1, sha256.Sum256(seed)})
+	f.sources = append(f.sources, s)
+	f.targets = append(f.targets, d)
+	f.dirs = append(f.dirs, dir)
+
+	check := func(images [][]byte) error {
+		if len(images) != 3 || len(images[idle]) != 2 || inspectAccounts(images[:idle]) != nil {
+			return errUnbalanced
+		}
+		terms := images[idle]
+		if int(terms[0]) != idle || int(terms[1]) != int(images[0][2])+int(images[1][2]) {
+			return errUnbalanced
+		}
+		return nil
+	}
+	unexpected := func([][]byte) error {
+		t.Fatal("incomplete group reached application validation")
+		return nil
+	}
+	first, err := NewFrozenGroup(f.refs)
+	requireOK(t, err)
+	f.reopen(t)
+	requireOK(t, first.InspectTargets(f.targets, check))
+	requireError(t, first.Inspect(f.sources, f.targets, unexpected), ErrPhase)
+
+	// Resume the receiver first. Read back its seed instead of installing
+	// it again. The source cannot apply the receipt until it also resumes.
+	for i, m := range f.refs {
+		requireOK(t, f.targets[i].SetPaused(m.Tip.Stream, 2, false))
+	}
+	f.reopen(t)
+	receipt, err := f.targets[idle].SeedReceipt()
+	requireOK(t, err)
+	requireError(t, f.sources[idle].ConfirmSeed(receipt), ErrPaused)
+	for i, m := range f.refs {
+		requireOK(t, f.sources[i].SetPaused(m.Tip.Stream, 2, false))
+		f.refs[i].PauseGeneration = 3
+	}
+	requireOK(t, f.sources[idle].ConfirmSeed(receipt))
+	next, err := NewFrozenGroup(f.refs)
+	requireOK(t, err)
+
+	// No new writes. Stop before the last source and then before the
+	// last receiver. Only the complete new generation can pass.
+	for i, m := range f.refs[:idle] {
+		requireOK(t, f.sources[i].SetPaused(m.Tip.Stream, 3, true))
+		requireOK(t, f.targets[i].SetPaused(m.Tip.Stream, 3, true))
+	}
+	f.reopen(t)
+	requireError(t, next.CheckSources(f.sources), ErrPaused)
+	requireError(t, next.Inspect(f.sources, f.targets, unexpected), ErrPaused)
+	requireOK(t, f.sources[idle].SetPaused(id, 3, true))
+	f.reopen(t)
+	requireOK(t, next.CheckSources(f.sources))
+	requireError(t, next.CheckTargets(f.targets), ErrPaused)
+	requireError(t, next.Inspect(f.sources, f.targets, unexpected), ErrPaused)
+	requireOK(t, f.targets[idle].SetPaused(id, 3, true))
+	f.reopen(t)
+	requireOK(t, f.targets[idle].SetPaused(id, 3, true))
+	requireError(t, f.targets[idle].SetPaused(id, 2, false), ErrSequence)
+	requireError(t, f.sources[idle].SetPaused(id, 2, false), ErrSequence)
+	requireError(t, first.Inspect(f.sources, f.targets, unexpected), ErrPaused)
+	requireOK(t, next.Inspect(f.sources, f.targets, check))
+}
+
 func TestFrozenGroupMembership(t *testing.T) {
 	f := makeFrozenAccounts(t, 4, -1)
 	g, err := NewFrozenGroup(f.refs)

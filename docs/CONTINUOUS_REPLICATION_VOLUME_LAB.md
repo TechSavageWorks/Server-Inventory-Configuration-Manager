@@ -12,8 +12,23 @@ These results cover two isolated 224 MiB partitions on a disposable x64 Server C
 | 2022 20348.587 | 1.33 | 96 | 3 | 9 | 4 including 2 exits | 2,700 | 4 of 4 |
 | 2019 17763.3650 | 1.27 | 96 | 3 | 9 | 4 including 2 exits | 2,510 | 4 of 4 |
 | 2016 14393.693 | 1.19 | 96 | 3 | 9 | 4 including 2 exits | 2,577 | 4 of 4 |
+| 2025 26100.32230 (follow-up) | 1.35 | 96 | 3 | 9 | 2 including 2 exits | 1,363 | 2 of 2 |
 
 The prototype targets [KMDF 1.19](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/kmdf-version-history), and [PowerShell Direct](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/manage/manage-windows-virtual-machines-with-powershell-direct) manages the isolated lab. The oldest Windows Server version for that combination is 2016. This driver has no qualification on Server 2012 or 2012 R2. SIMM's existing replication methods and Pause behavior keep their current requirements. Do not offer this path on an unqualified system.
+
+### What the two-volume capture required
+
+The [writer](../src/app/continuousrepl_volume_pair_windows_test.go) measured each hold from just before requesting its reservation until rollback released it. Both competing connections had to report busy. The interval includes application checks and the coordinated shadow set. It measures the synthetic writer's wait, separate from SIMM's Pause command. Each two-volume trial had two holds, at transfers 8 and 24. The backlog is the highest observed sample on either member. Brief higher levels between samples are possible.
+
+| Source | Holds | Shortest (s) | Longest (s) | Driver records | Pages reread | Peak sampled records |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2025 | 6 | 12.515 | 19.918 | 1,550 | 398 | 49 |
+| 2022 | 8 | 17.527 | 19.021 | 2,144 | 548 | 36 |
+| 2019 | 8 | 16.809 | 18.713 | 1,938 | 564 | 24 |
+| 2016 | 8 | 15.806 | 16.218 | 2,005 | 564 | 24 |
+| 2025 follow-up | 4 | 13.108 | 13.504 | 1,079 | 280 | 42 |
+
+Each of the 34 partition replays had at least one difference between the write-only reconstruction and the [locked reread of trimmed pages](#deleted-extents-in-the-sqlite-trial). Always reread the entire indicated set. Keep the lock, recheck the map and compare the whole partition. Guessing the contents of deleted extents would invalidate the comparison. Across both series the 8,716 driver records, 2,354 page rereads and 34 terminal marks accounted for all 11,104 change records.
 
 ### Cold recovery results for the first series
 
@@ -33,6 +48,21 @@ For the ordinary regression check, compile without either lab tag. Use a new tem
 - Engine checks cover seven [volume group cases](../internal/continuousrepl/frozen_group_test.go), four [pair cases](../internal/continuousrepl/frozen_pair_test.go) and the other 96 ordinary replication cases.
 - Application checks cover all five [volume sync Pause cases](../src/app/volsync_pause_windows_test.go), two [file replication race tests](../src/app/repl_job_test.go), two [per-VM cases](../src/app/movebatch_pause_test.go), [plan Pause](../src/app/movebatch_test.go), migration history, rollback, test failover and the whole recovery point boundary. Eight [paired-channel cases](../src/app/continuousrepl_test.go) include the four [epoch switch and restart combinations](../src/app/continuousrepl_switch_test.go) as subtests. The shipping app excludes the engine.
 
+### Interrupted writers on fresh Server 2025 disks
+
+The follow-up used new OS children and new data disks on both guests. It added two interrupted database histories and three paired RAW transfers. Each of the four source builds now has two trials in which the writer exited during transfer 17. Each source recovered commit 16 and continued through 24. The clean 2025 receiver independently rolled back both new histories in both orders and reproduced the final files byte for byte. The additional five [offline sessions](#offline-continuation-of-a-paired-transaction-history) took 472.082 seconds with a longest interval of 121.031 seconds between completed batches. The subsequent return delivered 32 archived files. On the clean 2025 source, the expanded ordinary suite passed 108 tests and 357 subtests in 70.134 seconds, including the [idle third volume](#checking-larger-groups-of-journals). The earlier four-build results above use the original 107 tests.
+
+Across the 17 application histories the receiver accepted all 289 matching transaction positions and rejected 4,624 mixed positions, 289 swapped pairs and 17 altered histories that still balanced. All 34 journal rebuilds matched. The first 15 application receipts and the last two were rechecked in separate receiver boots with the source off. The archive returns delivered 272 files in 289 attempts. Both peers reopened their own journals separately. No live ownership changed.
+
+| Forward stage across 17 histories | Confirmations | Attempts | Bytes sent by source | Bytes read by source |
+| --- | ---: | ---: | ---: | ---: |
+| Seeds and proof | 1,706 | 1,723 | 39,485,523 | 406,093 |
+| Debit changes | 6,244 | 6,261 | 47,423,765 | 1,377,195 |
+| Credit changes | 4,860 | 4,877 | 39,103,622 | 1,081,040 |
+| Total | 12,810 | 12,861 | 126,012,910 | 2,864,328 |
+
+These are socket counts, including connection overhead and one exact retry per stage per history. They exclude RAW traffic and the separate archive returns. The [process measurements](#accounting-for-a-paired-transfer) include verification work. For the 13 histories with complete process totals, the receiver read 28,180,052,795 bytes and wrote 6,298,181,640. Server 2019 ran before these counters were added.
+
 ### Server 2016 fixture
 
 On 14393.693 the Storage module reserved 32 MiB automatically and the 24 MiB data offset was unavailable. Stop at that error. Only on a new, empty 256 MiB lab disk with the expected virtual disk ID and slot, verify that the sole partition is the automatic Microsoft reserved partition. Use the [16 MiB MSR layout](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-uefigpt-based-hard-drive-partitions?view=windows-11#microsoft-reserved-partition-msr) at offset 1 MiB before creating the usual 224 MiB partition at offset 24 MiB. Recheck every identifier. Never repurpose an existing data disk.
@@ -47,7 +77,11 @@ The original single-volume procedure below still uses X alone. For the paired te
 
 On DESKTOP the [build script](../tests/volumelab/driver/build.ps1) accepts the original X parameters and an optional pair of `-SecondInstanceId` and `-SecondPartitionId` for Y. Supply both or neither. Compile into a new external folder for each identity. The [KMDF version table](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/kmdf-version-history) and [down-level allocation guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/updating-deprecated-exallocatepool-calls) guided the target of KMDF 1.19 and the zero-initialized nonpaged NX allocation wrapper. The filter initializes the runtime before allocating either buffer. The Windows build choice limits the trial and does not establish OS support.
 
+Before the paired NTFS cases, compile the [separate writer](#ntfs-file-and-mapped-writes) on DESKTOP using `writer2.exe` as the output name. Stage it only on the disposable source at `C:\SIMM909Driver\writer2.exe`. Check that its SHA-256 matches the build, then set `SIMM_WRITER` and `SIMM_WRITER_HASH` in the guest. The Go test binaries do not include this executable. If it is missing or differs, stop before starting a writer trial.
+
 Inside SIMM909-SRC only, add `SecondDiskId`, `SecondPartitionId` and `SecondInstanceId` to the original guest parameter set. Set `ExpectedBuild` to exactly the observed server build. The allowed values are 26100, 20348, 17763 and 14393, with 26100 the default. Match the Hyper-V identities, PnP instance, device object, GPT partition, LUN, offset and size before changing either binding. The pre-signing check matches each complete compiled binding including its role. The two registered device instances must use the same signed binary. A failed second registration must undo the first and leave any still-referenced service intact.
+
+Restoring the same Server 2025 parent reused both PnP instance names in the same slots. Across the five source runs, ten distinct disk IDs and ten distinct GPT partition IDs produced eight distinct PnP names. Compare the full identity of each role. Reject repeated disk or partition IDs across fresh runs, or a mismatch between the Hyper-V disk, slot, guest partition, PnP instance and generated build target. A familiar PnP name cannot establish identity. The [guest setup](../tests/volumelab/driver/guest.ps1) checks both compiled bindings before signing. On power-up the [filter](../tests/volumelab/driver/filter.c) checks the actual partition ID, offset and length before enabling observation.
 
 Use the one-boot standard Driver Verifier settings for this driver only. Restart the disposable source, then verify the receipt, signature, running service, both PnP nodes and the exact Verifier scope. Run `guest.ps1 -Action Verify` with the same complete identities and unsigned build hash used at installation. Also try a wrong hash and require a refusal. `Inspect` reports the registration. `Verify` checks the active PnP stack independently on every present volume using `DEVPKEY_Device_Stack`, checks the signed image and receipt, and requires the temporary signing certificate to have left the personal store. On the two scratch volumes require the filter exactly once between volsnap and volume above volmgr. Reject any membership elsewhere or an unreadable stack. Use a separate Verifier query to confirm that only the test module is under verification. Set `SIMM_VOLUME_LAB=SIMM909-SRC`, `SIMM_SCRATCH_GUID` and `SIMM_SECOND_GUID` for the guest test process. Set `SIMM_VOLUME_TRIAL` to a fresh lowercase 32-digit hexadecimal epoch for each capture. Never reuse an interrupted input.
 
@@ -72,6 +106,8 @@ The [ordinary engine](../internal/continuousrepl/frozen_group.go) can inspect an
 Run [the ordinary membership tests](../internal/continuousrepl/frozen_group_test.go) without either lab tag. Exercise two, three, four and eight independent journals. Close and reopen before repeating the inspection. Drop the last acknowledgment of each member in a four-volume run in turn. Require exact retry and a fresh common generation. Check that overlapping inspectors all reject an intervening source write or receiver Resume. These tests use temporary ordinary files. They do not load a filter, start a network listener or grant a recovery point.
 
 In `TestFrozenGroupRestart/mixed_histories`, build two four-member histories with different earlier transactions. Both end with the same stream identities, cursors, generation, balances and image bytes. Reopen all the journals. Select each of the four sources and four targets independently from either history. For each writer witness, require exactly one of the 256 combinations to reach application validation. This includes rejecting a complete alternate history even when its source and target agree with each other.
+
+In `TestFrozenGroupIdleVolume`, supply two changing accounts and a third volume that still holds only its seed. The third member supplies the account count and expected total. Lose its seed reply. The receiver can verify the three images, but the combined check must stop before application validation. Resume the receiver first and reissue the seed receipt after reopening. Require the sender to stay paused until its own Resume. With no new writes, reopen the group before the last source Pause and again before the last receiver Pause. Reject both partial states, a delayed Resume and the old witness. Accept the complete new generation after another restart.
 
 ## Two databases in one shadow set
 
