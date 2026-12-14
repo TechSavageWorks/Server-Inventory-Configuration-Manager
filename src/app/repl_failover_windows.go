@@ -245,6 +245,9 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 	idBytes := make([]byte, 8)
 	rand.Read(idBytes)
 	record := replFailover{ID: hex.EncodeToString(idBytes), Mode: r.Mode, Name: plan.Name, Copies: r.Copies, Children: children, Folder: folder, Switch: strings.Join(replTestSwitches(r), ", "), RecoveryPoint: chosen[0].RecoveryPoint, Started: time.Now().UTC()}
+	if r.Mode == "test" && receiver != nil {
+		record.Verification = a.vrHyperV(record, chosen[0].Job, receiver.Thumbprint())
+	}
 	// Hold first, so no round writes into a copy while the VM is made.
 	if receiver != nil {
 		if err := receiver.Hold(r.Copies, replHoldReason(record)); err != nil {
@@ -273,6 +276,10 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 		return replFailover{}, http.StatusInternalServerError, errors.New("Hyper-V did not return the new VM's ID: " + out)
 	}
 	record.VMID = id
+	if t := record.Verification; t != nil {
+		t.VMID = id
+		a.vrTrackTest(t, "running")
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if line = strings.TrimSpace(line); strings.HasPrefix(line, vmClusterRoleAdded) || strings.HasPrefix(line, vmClusterRoleFailed) {
 			record.ClusterResult = line
@@ -296,6 +303,7 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 func (a *application) replEndFailoverLocked(list []replFailover, index int, store replFailoverStore, receiver *vmReceiver) (int, error) {
 	f := list[index]
 	if f.Mode == "test" {
+		a.vrTrackTest(f.Verification, "incomplete")
 		if _, err := vmRunPowerShell(replFailoverEndScript(f, f.Folder)); err != nil {
 			return http.StatusBadRequest, errors.New("The test could not be ended: " + err.Error())
 		}
@@ -318,6 +326,9 @@ func (a *application) replEndFailoverLocked(list []replFailover, index int, stor
 	list = append(list[:index:index], list[index+1:]...)
 	if err := store.Save(list); err != nil {
 		return http.StatusInternalServerError, err
+	}
+	if f.Mode == "test" {
+		a.vrTrackTest(f.Verification, "removed")
 	}
 	return http.StatusOK, nil
 }

@@ -11288,6 +11288,49 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>!document.querySelector('#rpVssDialog[open]'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification records the isolated test and retains its failed result',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now=new Date().toISOString(),copy={id:'copyA',revision:'A',name:'Test VM',server:target,platform:'HyperCore',sourceVM:'Receiver',vmID:'vm1',sourceID:'vm0',started:now,recoveryPoint:now,cleanup:'removed',updated:now};
+  const journal={sequence:1,tests:[copy]},checks=[{id:'test-failover',title:'Test failover',status:'unknown',detail:'A test result is due.'}];
+  await p.route('**/api/repl/readiness',async r=>{
+    const q=r.request().postDataJSON();calls.push(q);
+    assert.equal(q.action,'verification');assert.equal(q.agent,'ag1');assert.equal(q.id,'jobA');
+    if(q.verification.action==='test'){
+      assert.equal(q.verification.sequence,1);assert.equal(q.verification.revision,'A');
+      assert.equal(q.verification.id,copy.id);assert(q.verification.confirmed);
+      copy.result={...q.verification,at:now};journal.sequence++;
+      checks[0].status=copy.result.status;checks[0].detail='Test failed. Review the finding.';
+    }
+    await r.fulfill({json:{ok:true,verification:journal,currentTests:{copyA:true},readiness:{decision:'review',revision:'A',evaluated:now,checks}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),button=box.getByRole('button',{name:'Record result'});
+  await button.waitFor({timeout:6000});assert(await button.isDisabled());
+  await box.getByLabel('Checked by').fill('Casey');
+  await box.getByLabel('Result',{exact:true}).selectOption('fail');
+  await box.getByLabel('What did you observe?').fill('Wrong page <img src=x>');
+  assert(await button.isDisabled());await box.getByRole('checkbox').check();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/test.png'});}
+  await button.click();await box.getByText('Test failed',{exact:true}).waitFor();
+  assert.equal(await box.locator('img').count(),0);assert.equal(await button.count(),0);
+  await p.locator('#vrClose').click();await viaTask(f,'#rpVerify');
+  await box.getByText('Test failed',{exact:true}).waitFor();
+  assert.match(await box.textContent(),/Casey/);assert.equal(calls.length,3);
+  await p.setViewportSize({width:400,height:610});
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await p.keyboard.press('Escape');await p.locator('#vrDialog').waitFor({state:'hidden'});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

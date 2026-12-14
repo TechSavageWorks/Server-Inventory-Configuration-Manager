@@ -20,6 +20,8 @@ import (
 
 // replTargetTest is one running test VM. It holds no password or token.
 type replTargetTest struct {
+	Revision      string    `json:"revision,omitempty"`
+	Seeded        time.Time `json:"seeded,omitempty"`
 	ID            string    `json:"id"`
 	Platform      string    `json:"platform"`
 	Server        string    `json:"server"`
@@ -87,6 +89,7 @@ func replTargetTestJob(jobs replAgentJobs, id string) (*replJobView, error) {
 }
 
 type replTargetTestOptions struct {
+	Revision func(replJobView) string
 	Agent    string
 	Job      string
 	SourceVM string
@@ -151,7 +154,8 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 			return nil, err
 		}
 	}
-	var point time.Time
+	var point, seed time.Time
+	var revision string
 	for {
 		jobs, err := client.Jobs(ctx)
 		if err == nil {
@@ -161,6 +165,13 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 			}
 			if current.Status.State == replStatePaused && current.Status.Consistent {
 				point = current.Status.RecoveryPoint
+				seed = current.Status.InitialCopyAt
+				if o.Revision != nil {
+					if rdyRevision(rdyInput{View: *job}) != rdyRevision(rdyInput{View: *current}) {
+						return nil, errors.New("the receiver or disk map changed while waiting for the copy")
+					}
+					revision = o.Revision(*current)
+				}
 				break
 			}
 			if current.Status.State == replStatePaused && !current.Status.PauseAfterRound {
@@ -179,7 +190,7 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 		return nil, err
 	}
 	return &replTargetTest{
-		Platform: connection.Platform, Server: connection.Server, Agent: o.Agent, Job: o.Job, JobName: job.Spec.Name,
+		Revision: revision, Seeded: seed, Platform: connection.Platform, Server: connection.Server, Agent: o.Agent, Job: o.Job, JobName: job.Spec.Name,
 		SourceVM: source.Name, SourceID: source.ID, Name: clone.Name, VMID: clone.ID, RecoveryPoint: point, Started: time.Now().UTC(),
 	}, nil
 }

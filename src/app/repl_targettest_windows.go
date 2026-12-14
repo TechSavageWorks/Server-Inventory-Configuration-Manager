@@ -114,13 +114,17 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			}
 		}
 		run = func(ctx context.Context) error {
-			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Agent: input.Agent, Job: input.Job, SourceVM: strings.TrimSpace(input.SourceVM), Name: name, Log: a.replTargetTestLog})
+			test, err := replRunTargetTest(ctx, client, platform, connection, replTargetTestOptions{Revision: func(v replJobView) string {
+				at := time.Now().UTC()
+				return rdyRevision(a.rdyInputFor(input.Agent, v, true, at, at))
+			}, Agent: input.Agent, Job: input.Job, SourceVM: strings.TrimSpace(input.SourceVM), Name: name, Log: a.replTargetTestLog})
 			if err != nil {
 				return err
 			}
 			idBytes := make([]byte, 8)
 			rand.Read(idBytes)
 			test.ID = hex.EncodeToString(idBytes)
+			a.vrTrackTest(test, "running")
 			current, err := store.Load()
 			if err == nil {
 				err = store.Save(append(current, *test))
@@ -153,6 +157,7 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			return
 		}
 		run = func(ctx context.Context) error {
+			a.vrTrackTest(&test, "incomplete")
 			if err := vmTargetTestEnd(ctx, platform, test.VMID, test.Name, a.replTargetTestLog); err != nil {
 				return err
 			}
@@ -169,6 +174,7 @@ func (a *application) handleReplTargetTest(response http.ResponseWriter, request
 			if err := store.Save(kept); err != nil {
 				return err
 			}
+			a.vrTrackTest(&test, "removed")
 			a.replTargetTestLog("The test " + test.Name + " ended: its VM and disks were deleted. The replica was not touched.")
 			return nil
 		}

@@ -55,7 +55,21 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 				in.Tests = append(in.Tests, rdyTestRun{Running: true, Started: t.Started, Name: t.Name})
 			}
 		}
+	} else {
+		in.TestError = true
 	}
+	if files, err := a.replFailoverStore().Load(); err == nil {
+		for _, f := range files {
+			if t := f.Verification; f.Mode == "test" && t != nil && t.Agent == agent && t.Job == view.Spec.ID {
+				in.Tests = append(in.Tests, rdyTestRun{Running: true, Started: t.Started, Name: t.Name})
+			}
+		}
+	} else {
+		in.TestError = true
+	}
+	var vErr error
+	in.Verification, vErr = a.readiness().verification(agent, view.Spec.ID)
+	in.VerificationError = vErr != nil
 	in.Exceptions, in.Approval = a.readiness().For(agent, view.Spec.ID, now)
 	return in
 }
@@ -130,13 +144,14 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	var input struct {
-		Agent  string `json:"agent"`
-		ID     string `json:"id"`
-		Action string `json:"action"` // get, except, unexcept, closeout
-		Check  string `json:"check"`
-		Owner  string `json:"owner"`
-		Reason string `json:"reason"`
-		Days   int    `json:"days"`
+		Agent        string    `json:"agent"`
+		ID           string    `json:"id"`
+		Action       string    `json:"action"` // get, except, unexcept, closeout
+		Check        string    `json:"check"`
+		Owner        string    `json:"owner"`
+		Reason       string    `json:"reason"`
+		Days         int       `json:"days"`
+		Verification vrRequest `json:"verification"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -178,7 +193,12 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 		return
 	}
 	now := time.Now().UTC()
-	res := rdyEvaluate(a.rdyInputFor(input.Agent, *view, true, now, now))
+	in := a.rdyInputFor(input.Agent, *view, true, now, now)
+	res := rdyEvaluate(in)
+	if input.Action == "verification" {
+		a.vrHandle(response, request, console, client, in, input.Verification)
+		return
+	}
 	switch strings.TrimSpace(input.Action) {
 	case "", "get":
 	case "except":
