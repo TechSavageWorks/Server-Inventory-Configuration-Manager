@@ -592,6 +592,7 @@ func (a *application) handleReplState(response http.ResponseWriter, request *htt
 		state["rememberedAccounts"] = remembered
 	}
 	state["agents"], state["summary"], state["now"] = rows, summary, time.Now().UTC()
+	state["consoleVersion"] = appVersion
 	state["monitors"] = a.rmViews(rows)
 	state["readiness"] = a.rdyForRows(rows)
 	if targets := a.replTargets(); targets != nil {
@@ -1208,7 +1209,8 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 		Folder string `json:"folder"`
 		// Target sends the job to a paired Target Service; its pairing code
 		// stays server-side.
-		Target string `json:"target"`
+		Target     string `json:"target"`
+		DriveFiles bool   `json:"driveFiles"`
 		// Reviewed is the readiness revision the page showed when the
 		// operator confirmed a cutover (AGENTS rule 260).
 		Reviewed string `json:"reviewed"`
@@ -1242,6 +1244,10 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			a.replFail(response, http.StatusBadRequest, err.Error())
 			return
 		}
+		if err := mcBeforeSave(ctx, client, *input.Spec); err != nil {
+			a.replFail(response, http.StatusBadRequest, "The job was not saved. "+err.Error()+".")
+			return
+		}
 		if input.Local {
 			record, _ := console.Record(input.Agent)
 			link, err := a.replLocalReceiver(record.Address, input.Folder)
@@ -1264,6 +1270,10 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			}
 			if rec.code == "" {
 				a.replFail(response, http.StatusBadRequest, "The target pairing code could not be read; add or install the target service again.")
+				return
+			}
+			if err := mcBeforeTargetSave(ctx, targets, targetID, *input.Spec, input.DriveFiles); err != nil {
+				a.replFail(response, http.StatusBadRequest, "The job was not saved. "+err.Error()+".")
 				return
 			}
 			addrText := strings.TrimSpace(input.Spec.Receiver.Address)

@@ -231,7 +231,7 @@ func newTargetServiceHandler(app *application, syncHolds func()) http.Handler {
 			app.mu.Unlock()
 
 			isHyperV := vmHyperVHere()
-			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion"}
+			caps := []string{"volsync", "boothere", "livecut", "permanent", "netuse", "drive-expansion", "fixed-disks", "cascade", "disk-identity"}
 			if isHyperV {
 				caps = append(caps, "failover")
 			}

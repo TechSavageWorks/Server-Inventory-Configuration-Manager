@@ -6750,6 +6750,26 @@ dialog.drawer-dialog.mh-drawer-dialog .drawer-close { font-size: max(16px, calc(
 .ce-phase-basis, .ce-phase-drives { font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; overflow-wrap: anywhere; }
 .ce-assumptions { margin: 4px 0 0; padding-left: 18px; font-size: max(10.5px, calc(11.5 * var(--fz))); color: #52647c; }
 .theme-switching, .theme-switching * { transition: none !important; }
+#mcHealth{border-radius:11px;border:1px solid var(--border);background:var(--panel);margin:0 0 var(--s2);overflow-wrap:anywhere}
+#mcPeers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr));gap:1px;background:var(--border);border-radius:inherit;overflow:hidden}
+.mc-peer{display:grid;gap:3px;align-content:start;padding:10px 12px;background:linear-gradient(155deg,var(--panel),var(--accent-soft));min-width:0}
+.mc-peer>span{color:var(--muted);font-size:.92em}
+.mc-peer strong{font-weight:630;font-size:1.02em;font-variant-numeric:tabular-nums}
+.mc-peer strong:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:8px;background:var(--muted)}
+.mc-peer[data-state=pass] strong:before{background:#159264}
+.mc-peer[data-state=warn] strong:before{background:#d89021}
+.mc-peer[data-state=error] strong:before{background:#dd5350}
+#mcActions{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px}
+#mcFeatures{min-width:0;flex:1 1 238px}
+#mcFeatures summary{cursor:pointer;font-weight:600;line-height:1.65;color:var(--accent)}
+#mcHealth[data-blocked] #mcSummary{color:var(--danger,#b42318)}
+#mcMessage:not(:empty){padding:0 12px 9px;line-height:1.45}
+#mcMessage[data-tone=error]{font-weight:580}
+.mc-line{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;border-top:1px solid var(--border);padding:7px 0}
+.mc-line span:first-of-type{flex:1 1 140px}
+.mc-line small{flex:1 0 100%;color:var(--muted);font-size:.92em}
+#mcList{margin-top:7px}
+#mcList p{margin:5px 0;line-height:1.48}
 #pfCard{display:grid;gap:9px;margin:9px 0;padding:12px;border:1px solid var(--border);border-radius:11px;background:linear-gradient(125deg,var(--accent-soft),var(--panel));overflow-wrap:anywhere}
 #pfCard>.vr-line,#pfResults .vr-line{justify-content:space-between}
 #pfCard strong{font-weight:620}
@@ -8789,6 +8809,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
               <label><input type="checkbox" id="asJobFullRead"> Read every used block in the last round (safest, longer)</label>
               <label><input type="checkbox" id="asJobLive"> Copy volumes as they are if Volume Shadow Copy is unavailable</label>
             </div>
+            <div id="mcBulk" class="vm-options hidden" role="status"></div>
             <div class="migrate-row"><button class="primary-button" id="asJobRun" type="button">Create jobs and start</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog hidden" id="asFormPlan" aria-labelledby="asPlanTitle">
@@ -8979,6 +9000,14 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
             </div>
             <div class="about-body rp-editor drawer-body">
               <p class="migrate-help" id="rpEditorHelp"></p>
+              <section id="mcHealth" aria-label="Connection and version checks">
+                <div id="mcPeers"></div>
+                <div id="mcActions"><details id="mcFeatures">
+                  <summary id="mcSummary">Check selected features</summary>
+                  <div id="mcList"></div>
+                </details><button type="button" class="link-button" id="mcRefresh">Check versions</button></div>
+                <div role="status" id="mcMessage" aria-live="polite"></div>
+              </section>
               <details class="vm-options rp-checks" id="rpChecks">
                 <summary>Job checks <span id="rpCheckTotals" role="status" aria-live="polite"></span></summary>
                 <div class="rp-check-head">
@@ -23543,7 +23572,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(none.disabled){delete decisions[key];}
       none.checked=!none.disabled&&!!decisions[key];
     }
-    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpRenderChecks();}};}
+    if(none){none.onchange=function(){if(source){decisions[svcSourceID(source)]=none.checked;}if(id==='rpServices'){rpRenderChecks();}else if(id==='asJobServices'){asFormSync();}};}
     function showSource(){
       var name=source?svcSourceName(source):'source server';
       label.textContent='Services to stop on '+name+' at cutover';
@@ -23756,6 +23785,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     byId('rpcoEditorNote').textContent='Optional. Review the network and shadow copies now or at cutover.';
     rpEditing={agent:agentId,id:job?job.spec.id:'',spec:job?job.spec:null};rpDisks=null;rpDisksSeen=null;rpDisksAt=0;rpReceiver=null;
     byId('vsNative').classList.toggle('hidden',!(job&&job.spec.filesOnly&&!vmArr(job.spec.disks).length));
+    byId('mcFeatures').open=false;
     byId('rpChecks').open=false;byId('rpIssuesOnly').checked=false;
     actShow(byId('rpEditor'),true,rpEditorClosed);
     byId('rpEditorTitle').textContent=job?'Change '+job.spec.name:'New replication job on '+(a.name||a.address);
@@ -24266,6 +24296,131 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       });
     }
   }
+  // Feature names and legacy version boundaries come from the same Go
+  // table used by the final check. Never infer live support while offline.
+  function mcGroup(rows,decisions,level,physical,devices,alternates){
+    var results=[];
+    rows.forEach(function(row){
+      var p=row.sourceSupport;if(!p){return;}
+      var required={rounds:true,'no-stop':!!(decisions&&decisions[row.agent]),'compression-level':!!level,space:!!physical,'disk-identity':!!devices,alternates:!!alternates};
+      var needs=vmArr(p.features).filter(function(f){return required[f.key];});
+      var title=row.name+' · Agent '+(p.version||'version unknown')+(rpTime(p.lastContact)?' · Last contact '+rpWhen(p.lastContact):'');
+      var missing=needs.filter(function(f){return f.support==='no';}).map(function(f){return f.name;});
+      if(!p.reachable){results.push({s:'warn',t:title+'. No answer. Check the connection.'});}
+      else if(missing.length){results.push({s:'block',t:title+'. Update this agent before saving '+missing.join(', ')+'.'});}
+      else if(!needs.length||needs.some(function(f){return f.support==='unknown';})){results.push({s:'unknown',t:title+'. Support for all selections could not be confirmed.'});}
+      else{results.push({s:'ok',t:title+'. Supports '+needs.map(function(f){return f.name;}).join(', ')+'.'});}
+    });
+    return results;
+  }
+  function mcBulk(){
+    var box=byId('mcBulk'),list=mcGroup(asApplies('createjob'),asNoStops,byId('asJobCompress').checked&&byId('asJobCompressLevel').value);
+    var bad=list.filter(function(entry){return entry.s==='block';}),key=JSON.stringify(list);
+    if(box.dataset.seen!==key){
+      box.dataset.seen=key;box.textContent='';box.classList.toggle('hidden',!list.length);
+      if(list.length){
+        var fold=el('details',''),label=bad.length?vmPlural(bad.length,'agent')+' need an update':'Source versions and supported settings';
+        if(bad.length===1){label='1 agent needs an update';}
+        fold.appendChild(el('summary','',label));fold.open=!!bad.length;
+        list.forEach(function(entry){var item=el('div','mc-line');item.appendChild(el('span','',entry.t));item.appendChild(el('span','rp-chip '+(entry.s==='block'?'danger':entry.s==='ok'?'good':'warning'),entry.s==='block'?'Update':entry.s==='ok'?'Supported':'Check'));fold.appendChild(item);});
+        box.appendChild(fold);
+      }
+    }
+    return !!bad.length;
+  }
+  function mcReview(edit,rows,files,add){
+    var local=byId('rpTargetLocal').checked,a=rpAgent(edit.agent)||{},target=local?null:rpEditorTargetObj(),live=a.live||{},tl=(target||{}).live||{},info=tl.info||{};
+    var active=rows.filter(function(r){return r.selected;});
+    var block=active.filter(function(r){return !files||(r.mode!=='files'&&!rpSysFiles(r.mode));});
+    var forward=!!(rpFan.then&&rpFan.then.get()),fixed=byId('rpFixed').value==='fixed';
+    var pinned=block.some(function(d){
+      if(!/^disk-\d+$/i.test(d.target)){return false;}
+      var ref=pfDiskRef(d.id,d.target);return !!(ref.previous||ref.current);
+    });
+    var needs={rounds:true,space:true,'compression-level':!!byId('rpCompressLevel').value,
+      'no-stop':byId('rpServicesNone').checked&&!trimText(byId('rpServices').value),
+      'files-only':files&&active.length>0&&!block.length,'fixed-disks':fixed,'disk-identity':pinned,
+      'fan-out':!!rpFan.also.length||forward,alternates:!local&&vmArr(vmAlternatesOf(byId('rpRecvAddress'))).length>0};
+    var version=(rpState&&rpState.consoleVersion)||(latestState&&latestState.appVersion)||'',checks=[],messages=[],peers=[],now=rpTime(live.lastContact),fatal=false;
+    function peer(title,v,detail,state){
+      peers.push({title:title,version:v,detail:detail,state:state});
+    }
+    function assess(role,row,link,required,v,last){
+      var online=link.reachable===true,missing=[],unknown=[],selected=vmArr(row.features).filter(function(f){return required[f.key];});
+      selected.forEach(function(f){
+        var s=online?f.support:'unknown';
+        checks.push({role:role,name:f.name,support:s,minimum:f.minimum});
+        if(s==='no'){missing.push(f.name+(f.minimum?' (needs '+f.minimum+' or later)':''));}
+        if(s==='unknown'){unknown.push(f.name);}
+      });
+      var state=missing.length?'error':!online?'warn':unknown.length||!v?'unknown':'pass';
+      var lastText=last?'Last contact '+rpWhen(last):'No recorded contact';
+      peer(role,v,(online?'':link.reachable===false?'Not answering · ':'Not checked · ')+lastText,state);
+      if(!online){
+        messages.push(role+' '+(link.reachable===false?'is not answering.':'has not been checked.')+' Check the connection before saving.');
+        add('warn',role+' connection',messages[messages.length-1],'mcRefresh','Check');
+      }else if(missing.length){
+        fatal=true;
+        var text=role+(v?' '+v:'')+' does not support '+missing.join(', ')+'.';
+        messages.push(text);
+        add('error',role+' compatibility',text,'mcRefresh','Review');
+      }else if(unknown.length||!selected.length&&Object.keys(required).some(function(k){return required[k];})){
+        add('unknown',role+' compatibility',unknown.length?'Support unconfirmed for '+unknown.join(', ')+'.':'Feature information unavailable. Check versions before saving.','mcRefresh','Check');
+      }else if(selected.length){
+        add('pass',role+' compatibility','Supports '+selected.map(function(f){return f.name;}).join(', ')+'.','mcRefresh','Review');
+      }
+    }
+    peer('Console',version,'This computer',version?'pass':'unknown');
+    assess('Source agent',a,live,needs,live.version,now);
+    if(local){peer('Local receiver',version,'Part of this console','pass');}
+    else if(target){assess('Target Service',target,tl,{volsync:files,livecut:files,cascade:forward,'fixed-disks':fixed,'disk-identity':pinned},info.version,rpTime(tl.lastContact));}
+    else{peer('Receiver','','No paired Target Service','unknown');}
+    return {peers:peers,checks:checks,messages:messages,fatal:fatal};
+  }
+  function mcRender(edit){
+    var data=edit.compat;if(!data){return;}
+    var key=JSON.stringify([data,edit.mcBusy,edit.mcError]);
+    if(edit.mcKey===key){return;}edit.mcKey=key;
+    var box=byId('mcPeers'),list=byId('mcList'),msg=byId('mcMessage');
+    box.textContent='';list.textContent='';
+    data.peers.forEach(function(p){
+      var node=el('div','mc-peer');node.dataset.state=p.state;
+      node.appendChild(el('span','',p.title));node.appendChild(el('strong','',p.version||'Version unknown'));
+      node.appendChild(el('span','',p.detail));box.appendChild(node);
+    });
+    var missing=data.checks.filter(function(f){return f.support==='no';}).length;
+    var known=data.checks.filter(function(f){return f.support==='yes';}).length;
+    byId('mcSummary').textContent=missing?missing+' unsupported '+(missing===1?'choice':'choices'):data.checks.length?known+' of '+data.checks.length+' selected features confirmed':'Selected features';
+    byId('mcHealth').toggleAttribute('data-blocked',data.fatal);
+    data.checks.forEach(function(f){
+      var line=el('div','mc-line'),state=f.support==='yes'?['good','Supported']:f.support==='no'?['danger','Unsupported']:['','Unconfirmed'];
+      line.appendChild(el('span','',f.name));line.appendChild(el('span','rp-chip '+state[0],state[1]));
+      line.appendChild(el('small','',f.role+(f.minimum?' · '+f.minimum+' or later':f.support==='yes'?' · Reported by service':' · Service confirmation required')));list.appendChild(line);
+    });
+    list.appendChild(el('p','vr-note','Saving checks the service again and compares the settings it returns. To update, open the server or target in Replicate servers.'));
+    msg.dataset.tone=data.fatal?'error':'';
+    msg.textContent=[edit.mcError,data.messages.join(' '),data.fatal?'Update the affected service or change your selections.':''].filter(Boolean).join(' ');
+    byId('mcRefresh').disabled=!!edit.mcBusy;byId('mcRefresh').textContent=edit.mcBusy?'Checking…':'Check versions';
+  }
+  function mcRefresh(){
+    var edit=rpEditing;if(!edit||edit.mcBusy){return;}
+    var target=rpEditorTargetObj(),id=target&&target.id,pending=id?2:1,failed=false;
+    edit.mcBusy=true;edit.mcError='';mcRender(edit);
+    function done(err){
+      failed=failed||!!err;if(--pending||rpEditing!==edit){return;}
+      request('GET','/api/repl/state',null,function(error,data){
+        if(rpEditing!==edit){return;}
+        edit.mcBusy=false;
+        edit.mcError=failed||error||!data?'Version check was incomplete. The last known readings are shown.':'';
+        if(data&&!error){
+          rpState.agents=data.agents||rpState.agents;rpState.targets=data.targets||rpState.targets;
+        }
+        rpRenderChecks();
+      });
+    }
+    request('POST','/api/repl/agent',{action:'refresh',id:edit.agent},done);
+    if(id){request('POST','/api/repl/targets',{action:'refresh',id:id},done);}
+  }
   function rpJobChecks(){
     var edit=rpEditing,a=rpAgent(edit.agent)||{},live=a.live||{},local=byId('rpTargetLocal').checked;
     var address=trimText(byId('rpRecvAddress').value),thumb=vmThumbHex(byId('rpRecvThumbprint').value),target=rpEditorTargetObj();
@@ -24296,6 +24451,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     rpAgents().forEach(function(other){vmArr(other.live&&other.live.jobs).forEach(function(j){if(j.spec){jobs.push({agent:other.id,job:j});}});});
     var pl=files?s.plan:null;
     pfAnalyze(edit,disks,pl,add);
+    edit.compat=mcReview(edit,disks,files,add);
     rpCheckMappings({editor:edit,source:a.name||a.address,local:local,port:(rpLocalInfo()||{}).port||44380,address:address,thumb:local?'':thumb,receiver:edit.receiverFailed?null:rpReceiver,
                      plan:pl,matched:!!rpEditPlan(),bound:pl&&pl.agent&&pl.job&&rpJob(pl.agent,pl.job),volumes:vmArr(s.dests),
                      jobs:jobs,disks:disks,read:!!rpDisks,first:disks.length?'pick:0':'rpDisksRefresh'},add);
@@ -24336,6 +24492,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     rpReviewBind();
     var checks=rpJobChecks(),hide=byId('rpIssuesOnly').checked,box=byId('rpCheckList'),totals=byId('rpCheckTotals');
     byId('rpRecheck').disabled=rpBusy||rpEditing.readingDisks||rpEditing.checkingSystem;
+    mcRender(rpEditing);
     var signature=JSON.stringify([checks,hide,rpDisksAt]);
     var dest=rpEditorTargetObj(),local=rpLocalInfo()||{};
     var target=byId('rpTargetLocal').checked?local.computer:dest?(((dest.live||{}).info||{}).computer||dest.name||dest.address):'';
@@ -24410,6 +24567,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     if(!spec.disks.length&&!sysAsFiles){vmSetStatus('rpJobStatus',files?'Choose how the disk Windows starts from comes over: its files, or a copy of the disk.':'Choose at least one disk to replicate.',true);return;}
     if(files&&!vplan){vmSetStatus('rpJobStatus','Read the old server\'s drives below and pick where each one\'s files go, then save.',true);byId('vsRead').focus();return;}
     if(files&&!vmArr(vplan.pairs).some(function(p){return p.dest;})){vmSetStatus('rpJobStatus','Pick a volume of '+rpActiveTargetName()+', or an empty disk to format, for each drive whose files you want.',true);return;}
+    if(files&&tid){body.driveFiles=true;}
     if(rpPreflightStopsSave()){return;}
     // A delayed save may finish after the operator closes or replaces this editor.
     var submitted=rpEditing,agent=submitted.agent,draft=submitted.cutover,watchDraft=vsWatchChoice(vplan,tid,submitted);
@@ -27380,6 +27538,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     });
   });
   byId('pfRead').addEventListener('click',pfRead);
+  byId('mcRefresh').addEventListener('click',mcRefresh);
   byId('rpRecheck').addEventListener('click',function(){rpReadDisks(true);if(rpEditing&&(rpEditing.pfTime||rpEditing.pfError)){pfRead();}});
   byId('rpJobSave').addEventListener('click',saveRpJob);
   byId('rpTargetLocal').addEventListener('change',function(){rpSetTarget('local');});
@@ -31585,7 +31744,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
     if(asForm==='install'){byId('asInstRun').disabled=busy||!trimText(byId('asInstHosts').value)||(asState&&asState.isAdministrator===false&&byId('asInstPlatform').value==='windows'&&!trimText(byId('asInstUser').value)&&false);}
-    if(asForm==='createjob'){byId('asJobRun').disabled=busy||(byId('asJobTargetLocal').checked?!trimText(byId('asJobFolder').value):(!trimText(byId('asJobAddress').value)||!trimText(byId('asJobThumb').value)||!trimText(byId('asJobCode').value)));}
+    if(asForm==='createjob'){byId('asJobRun').disabled=mcBulk()||busy||(byId('asJobTargetLocal').checked?!trimText(byId('asJobFolder').value):(!trimText(byId('asJobAddress').value)||!trimText(byId('asJobThumb').value)||!trimText(byId('asJobCode').value)));}
     if(asForm==='wave'){byId('asWaveRun').disabled=busy||!/^[0-9]{1,2}$/.test(trimText(byId('asWaveNumber').value));}
     if(asForm==='cutover'){
       var t=asCutTimes(),n=t.list.length,at=byId('asCutWhen').value==='at';byId('asCutAtField').classList.toggle('hidden',!at);
@@ -32453,7 +32612,10 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
     request('POST','/api/repl/push',body,function(err){asBusy=false;byId('asInstPassword').value='';if(err){vmSetStatus('asStatus',err,true);syncAs();return;}
       asPushWatch=true;asShowForm('');vmSetStatus('asStatus','Installing the agent. Each server takes about a minute; its row changes to Agent installed when it answers.',false);rpRefresh();});
   });
+  ['asJobServices','asJobCompress','asJobCompressLevel'].forEach(function(id){byId(id).addEventListener('change',asFormSync);});
+  byId('asJobServices').addEventListener('input',function(){if(asForm==='createjob'){setTimeout(asFormSync,0);}});
   byId('asJobRun').addEventListener('click',function(){
+    if(mcBulk()){return;}
     var tmpl;
     try{tmpl={receiver:{address:trimText(byId('asJobAddress').value),thumbprint:trimText(byId('asJobThumb').value).replace(/[\s:]/g,''),code:trimText(byId('asJobCode').value)},intervalMinutes:Number(byId('asJobInterval').value)||0,rpoMinutes:asNumber('asJobRpo',1,10080,'Type the RPO alert as a number of minutes from 1 to 10080.'),compress:byId('asJobCompress').checked,compressLevel:byId('asJobCompressLevel').value,
       throttle:{limitMbps:asNumber('asJobLimit',0,100000,'Type the bandwidth limit in Mbps, or 0 for no limit.'),businessMbps:asNumber('asJobBizLimit',0,100000,'Type the business-hours limit in Mbps, or 0 for no limit.'),businessStart:Number(byId('asJobBizStart').value),businessEnd:Number(byId('asJobBizEnd').value)},
@@ -34855,7 +35017,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   // match. Array positions can change between reads. A different disk or a
   // different receiver must be reviewed in Where, never silently assigned.
   function nwDiskKey(d){
-    return JSON.stringify([d.id,d.name,d.size,d.identity,d.model,d.serial,d.label,d.sectorSize,d.system,
+    return JSON.stringify([d.id,d.name,d.size,d.identity,d.device,d.model,d.serial,d.label,d.sectorSize,d.system,
       vmArr(d.volumes).map(function(v){return [v.name,v.length,v.fileSystem,v.kind,vmArr(v.mounts).slice().sort()];}).sort()]);
   }
   function nwDiskChoices(s){
@@ -35005,7 +35167,9 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       sources.push(String(d.id));used.push(name);
       if(!error){error=why;}
       issues.push(why);
-      rows.push({source:d.id,target:name});
+      var pair={source:d.id,target:name};
+      if(target&&target.device){pair.targetDevice=target.device;}
+      rows.push(pair);
     });
     return {rows:rows,error:error,issues:issues};
   }
@@ -35156,6 +35320,8 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
   }
   function nwSrvChecks(){
     var list=[],add=function(s,t,fix){list.push({s:s,t:t,fix:fix||''});},l=nwSrvLocal(),picked=nwSrvPicked(),s=nw.srv;
+    var physical=nw.target!=='here'&&s.recvOk&&!s.recvFolderMode,devices=physical&&vmArr(s.recvDisks).some(function(d){return d.device&&vmArr(s.diskTargets).includes(d.name);});
+    mcGroup(picked,s.noStops,s.compress&&s.level,physical,devices,physical&&vmArr(s.recvAlt).length).forEach(function(entry){add(entry.s,entry.t,'how');});
     if(trimText(s.hosts)){add('block','Install or clear the typed source servers ('+trimText(s.hosts)+') in What or Where before starting.','what');}
     if(nw.target==='here'){
       add(nwSrvHere()?'ok':'block',nwSrvHere()?'This computer ('+(l.computer||vmComputer())+') is a Hyper-V host: it receives the copies and later runs the new VMs.':'This computer is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.');

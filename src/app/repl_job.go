@@ -798,6 +798,12 @@ func (a *replAgent) logPath(id string) string {
 func (a *replAgent) saveLocked() error {
 	saved := replSaved{Version: replDataVersion, AlertID: a.alertID, Alerts: a.alerts}
 	for _, job := range a.jobs {
+		// The editor acknowledges a pending edit before the cancelled pass
+		// returns. Persist the accepted settings on every intervening write,
+		// including a stop or crash before applyPendingLocked.
+		if job.pending != nil && job.status.State != replStateCutDone {
+			job = replStagedJob(job, *job.pending)
+		}
 		saved.Jobs = append(saved.Jobs, replSavedJob{Spec: job.spec, Status: job.status, Recovery: job.recovery})
 	}
 	sort.Slice(saved.Jobs, func(i, j int) bool { return saved.Jobs[i].Spec.Name < saved.Jobs[j].Spec.Name })
@@ -1157,6 +1163,9 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 	var previous *replJobSpec
 	if existing != nil {
 		previous = &existing.spec
+		if existing.pending != nil {
+			previous = existing.pending
+		}
 	}
 	if err := validateReplSpec(&spec, previous); err != nil {
 		return replJobView{}, err
@@ -1170,44 +1179,60 @@ func (a *replAgent) SaveJob(spec replJobSpec) (replJobView, error) {
 		if id == spec.ID || other.status.State == replStateCutDone {
 			continue
 		}
-		for _, mine := range spec.Disks {
-			for _, theirs := range other.spec.Disks {
-				if strings.EqualFold(other.spec.Receiver.Address, spec.Receiver.Address) && strings.EqualFold(mine.Target, theirs.Target) {
-					return replJobView{}, fmt.Errorf("the job %s already sends to %s on that receiver", other.spec.Name, mine.Target)
+		for _, occupied := range []*replJobSpec{&other.spec, other.pending} {
+			if occupied == nil || !strings.EqualFold(occupied.Receiver.Address, spec.Receiver.Address) {
+				continue
+			}
+			for _, mine := range spec.Disks {
+				for _, theirs := range occupied.Disks {
+					if strings.EqualFold(mine.Target, theirs.Target) {
+						return replJobView{}, fmt.Errorf("the job %s already sends to %s on that receiver", occupied.Name, mine.Target)
+					}
 				}
 			}
 		}
 	}
-	if existing != nil && existing.running && !replSpecChangesCopy(existing.spec, spec) {
+	if existing != nil && existing.running && existing.pending == nil && !replSpecChangesCopy(existing.spec, spec) {
 		// Nothing the running round copies changed (schedule, alerts,
 		// cutover settings): keep the round and apply the rest now. The disks
 		// keep their saved order, because the running round writes each
 		// disk's progress by its place in that list; a save that only lists
 		// the same disks in another order must not swap their results.
 		spec.Disks = append([]replDiskMap(nil), existing.spec.Disks...)
-		a.applySpecLocked(existing, spec)
-		if err := a.saveLocked(); err != nil {
-			return replJobView{}, err
-		}
-		return a.viewLocked(existing, a.now()), nil
-	}
-	if existing != nil && existing.running {
+	} else if existing != nil && existing.running {
+		before := existing.pending
 		pending := spec
 		existing.pending = &pending
+		if err := a.saveLocked(); err != nil {
+			existing.pending = before
+			return replJobView{}, err
+		}
 		if existing.cancel != nil {
 			existing.cancel()
 		}
 		existing.status.Message = "Stopping the current round to apply your change. A new round starts with the new settings; it resumes where this one stopped."
 		a.logLocked(existing, "A change was saved during a round; the round is being stopped so the change can be applied.")
-		view := a.viewLocked(existing, a.now())
-		view.Spec = pending
-		replHideCodes(&view.Spec)
-		view.HasCode = pending.Receiver.Code != ""
-		return view, nil
+		return a.viewLocked(existing, a.now()), nil
 	}
-	a.applySpecLocked(existing, spec)
+	// Stage the edit under the agent lock. A rejected write must leave
+	// the running pass, scheduler, job list and change log untouched.
+	candidate := replStagedJob(existing, spec)
+	a.jobs[spec.ID] = candidate
 	if err := a.saveLocked(); err != nil {
+		if existing == nil {
+			delete(a.jobs, spec.ID)
+		} else {
+			a.jobs[spec.ID] = existing
+		}
 		return replJobView{}, err
+	}
+	if existing != nil {
+		// A running round holds the original job pointer.
+		*existing = *candidate
+		a.jobs[spec.ID] = existing
+		a.logLocked(existing, "Job changed: %s.", replDescribeSpec(spec))
+	} else {
+		a.logLocked(candidate, "Job created: %s.", replDescribeSpec(spec))
 	}
 	return a.viewLocked(a.jobs[spec.ID], a.now()), nil
 }
@@ -1219,6 +1244,7 @@ func replSpecChangesCopy(old, next replJobSpec) bool {
 	if !replSameDisks(old.Disks, next.Disks) || !replSameReceiver(old.Receiver, next.Receiver) ||
 		!replSameExtraTargets(old.Also, next.Also) ||
 		old.Compress != next.Compress || old.CompressLevel != next.CompressLevel ||
+		old.FixedDisks != next.FixedDisks || old.FilesOnly != next.FilesOnly ||
 		old.AllowLive != next.AllowLive || old.RescanFirst != next.RescanFirst ||
 		!reflect.DeepEqual(old.Throttle, next.Throttle) {
 		return true
@@ -1320,29 +1346,27 @@ func replSameExtraTargets(a, b []replExtraTarget) bool {
 	return true
 }
 
-// applySpecLocked stores spec as the job's settings, creating the job when
-// job is nil. Caller holds a.mu.
-func (a *replAgent) applySpecLocked(existing *replJob, spec replJobSpec) {
+// replStagedJob makes the settings and derived status to persist, without
+// mutating the current pass or writing a success message before commit.
+// replDiskStatuses and replTargetStatuses each allocate a new slice.
+func replStagedJob(existing *replJob, spec replJobSpec) *replJob {
+	var job replJob
 	if existing == nil {
-		existing = &replJob{status: replJobStatus{State: replStateNeverRun, Message: "Waiting for its first round.", RescanNext: spec.RescanFirst}}
-		a.jobs[spec.ID] = existing
-		existing.spec = spec
-		a.logLocked(existing, "Job created: %s.", replDescribeSpec(spec))
+		job.status = replJobStatus{State: replStateNeverRun, Message: "Waiting for its first round.", RescanNext: spec.RescanFirst}
 	} else {
-		// Unticking "compare first" on a job that never finished a round
-		// also drops the rescan it asked for; ticking it asks for one.
-		if existing.status.Rounds == 0 && existing.spec.RescanFirst != spec.RescanFirst {
-			existing.status.RescanNext = spec.RescanFirst
+		job = *existing
+		if job.status.Rounds == 0 && job.spec.RescanFirst != spec.RescanFirst {
+			job.status.RescanNext = spec.RescanFirst
 		}
-		existing.spec = spec
-		a.logLocked(existing, "Job changed: %s.", replDescribeSpec(spec))
 	}
-	existing.throttle = newVMThrottle(spec.Throttle)
-	existing.status.Disks = replDiskStatuses(spec, existing.status.Disks)
-	existing.status.Also = replTargetStatuses(spec, existing.status.Also)
-	if existing.status.State == replStateError {
-		existing.status.NextRun = time.Time{} // try the new settings now
+	job.spec, job.pending = spec, nil
+	job.throttle = newVMThrottle(spec.Throttle)
+	job.status.Disks = replDiskStatuses(spec, job.status.Disks)
+	job.status.Also = replTargetStatuses(spec, job.status.Also)
+	if job.status.State == replStateError {
+		job.status.NextRun = time.Time{}
 	}
+	return &job
 }
 
 // applyPendingLocked applies a change saved during the round that just
@@ -1357,7 +1381,8 @@ func (a *replAgent) applyPendingLocked(job *replJob) {
 	if job.status.State == replStateCutDone {
 		return
 	}
-	a.applySpecLocked(job, spec)
+	*job = *replStagedJob(job, spec)
+	a.logLocked(job, "Job changed: %s.", replDescribeSpec(spec))
 	if job.status.State != replStatePaused {
 		job.status.State, job.status.NextRun = replStateIdle, time.Time{}
 		job.status.Message = "Changed. A new round starts with the new settings."

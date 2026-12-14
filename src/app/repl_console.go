@@ -39,8 +39,10 @@ type replAgentRecord struct {
 }
 
 type replAgentLive struct {
-	Reachable bool   `json:"reachable"`
-	Error     string `json:"error,omitempty"`
+	LastContact  time.Time `json:"lastContact,omitempty"`
+	Capabilities []string  `json:"capabilities,omitempty"`
+	Reachable    bool      `json:"reachable"`
+	Error        string    `json:"error,omitempty"`
 	// Hint explains Error in plain words (see replAgentErrorHint).
 	Hint string `json:"hint,omitempty"`
 	// LastStop is the agent's own account of an unclean end of its
@@ -58,6 +60,7 @@ type replAgentLive struct {
 
 // replAgentRow is one agent as the console page sees it (no key).
 type replAgentRow struct {
+	Features     []mcFeature   `json:"features,omitempty"`
 	ID           string        `json:"id"`
 	Name         string        `json:"name"`
 	Address      string        `json:"address"`
@@ -147,6 +150,7 @@ func (c *replConsole) loadLiveCache() {
 		}
 		if existing := c.live[record.ID]; existing != nil {
 			existing.Jobs, existing.Alerts, existing.Version, existing.Computer, existing.Platform, existing.DirectUpdate = cached.Jobs, cached.Alerts, cached.Version, cached.Computer, cached.Platform, cached.DirectUpdate
+			existing.LastContact, existing.Capabilities = cached.LastContact, cached.Capabilities
 			continue
 		}
 		cached.Reachable = false
@@ -163,7 +167,7 @@ func (c *replConsole) saveLiveCacheLocked(force bool) {
 	}
 	keep := map[string]*replAgentLive{}
 	for _, record := range c.agents {
-		if live := c.live[record.ID]; live != nil && len(live.Jobs) > 0 {
+		if live := c.live[record.ID]; live != nil && (len(live.Jobs) > 0 || !live.LastContact.IsZero()) {
 			keep[record.ID] = live
 		}
 	}
@@ -362,12 +366,12 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 		if strings.EqualFold(existing.Address, address) || existing.Thumbprint == thumbprint || same[existing.ID] {
 			record.ID = existing.ID
 			c.agents[i] = record
-			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
+			c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Capabilities: hello.Capabilities, Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
 			return record, c.saveLocked()
 		}
 	}
 	c.agents = append(c.agents, record)
-	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
+	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Capabilities: hello.Capabilities, Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
 	return record, c.saveLocked()
 }
 
@@ -591,11 +595,13 @@ func (c *replConsole) Refresh(ctx context.Context) {
 // RefreshOne polls one agent.
 func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 	live := &replAgentLive{Checked: time.Now().UTC()}
+	var hello replAgentHello
 	client, err := c.Client(id)
 	if err == nil {
 		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		var hello replAgentHello
+
 		if hello, err = client.Hello(callCtx); err == nil {
+			live.LastContact, live.Capabilities = time.Now().UTC(), hello.Capabilities
 			var jobs replAgentJobs
 			if jobs, err = client.Jobs(callCtx); err == nil {
 				live.Reachable, live.Version, live.Computer, live.Platform, live.DirectUpdate = true, hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
@@ -612,6 +618,11 @@ func (c *replConsole) RefreshOne(ctx context.Context, id string) {
 		if previous := c.live[id]; previous != nil {
 			// Keep the last known jobs so the page still shows them.
 			live.Jobs, live.Alerts, live.Version, live.Computer, live.Platform, live.DirectUpdate = previous.Jobs, previous.Alerts, previous.Version, previous.Computer, previous.Platform, previous.DirectUpdate
+			if live.LastContact.IsZero() {
+				live.LastContact, live.Capabilities = previous.LastContact, previous.Capabilities
+			} else {
+				live.Version, live.Computer, live.Platform, live.DirectUpdate = hello.Version, hello.Computer, hello.Platform, hello.DirectUpdate
+			}
 		}
 		c.mu.Unlock()
 	}
@@ -651,6 +662,7 @@ func (c *replConsole) Rows() ([]replAgentRow, replSummary) {
 		if live := c.live[record.ID]; live != nil {
 			row.Live = *live
 		}
+		row.Features = mcFeatureList(row.Live.Version, row.Live.Capabilities, false)
 		row.DirectUpdate = replAgentSupportsDirectUpdate(row)
 		if row.DirectUpdate {
 			row.Live.DirectUpdate = true

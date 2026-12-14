@@ -99,11 +99,12 @@ var asMethodText = map[string]string{
 }
 
 type asRow struct {
-	Key    string `json:"key"`
-	Kind   string `json:"kind"`
-	Method string `json:"method"`
-	Name   string `json:"name"`
-	Detail string `json:"detail,omitempty"`
+	SourceSupport *mcSourceSupport `json:"sourceSupport,omitempty"`
+	Key           string           `json:"key"`
+	Kind          string           `json:"kind"`
+	Method        string           `json:"method"`
+	Name          string           `json:"name"`
+	Detail        string           `json:"detail,omitempty"`
 	// Roles are the server's SQL Server and domain controller roles
 	// (rcRolesFor: set by hand, found by the SQL Server and DC check, else
 	// its name), shown beside its name; RoleWhy says how they were found.
@@ -1050,6 +1051,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		if len(agent.Live.Jobs) == 0 {
 			row := asRow{Key: asKey(asKindAgent, agent.ID), Kind: asKindAgent, Name: name, Detail: agent.Address, Agent: agent.ID, Host: asHostOf(agent.Address), OS: agent.Live.Platform, Percent: -1, LagSeconds: -1, Actions: []string{}}
+			row.SourceSupport = &mcSourceSupport{Version: agent.Live.Version, LastContact: agent.Live.LastContact, Reachable: agent.Live.Reachable, Features: agent.Features}
 			if agent.Live.Reachable {
 				row.State, row.Reason, row.Actions = asAgent, "The agent answers. Create a replication job to start copying.", []string{asActCreateJob}
 			} else {
@@ -1660,7 +1662,14 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					if err = checkCutoverServices(tmpl.StopServices); err != nil {
 						break
 					}
-					if spec, err = asJobSpec(row.Name, disks, tmpl); err == nil && req.Template.Local {
+					spec, err = asJobSpec(row.Name, disks, tmpl)
+					if err == nil {
+						if tmpl.NoStopsByAgent[row.Agent] && len(spec.StopServices) == 0 {
+							spec.NoStopFor = row.Agent
+						}
+						err = mcBeforeSave(callCtx, c, spec)
+					}
+					if err == nil && req.Template.Local {
 						if r.localReceiver == nil {
 							err = errors.New("this computer cannot receive the copies")
 						} else {
@@ -1668,13 +1677,11 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 						}
 					}
 					if err == nil {
-						if tmpl.NoStopsByAgent[row.Agent] && len(spec.StopServices) == 0 {
-							spec.NoStopFor = row.Agent
-						}
+
 						var kept replJobView
 						if kept, err = c.SaveJob(callCtx, spec); err == nil {
-							if spec.NoStopFor != "" && kept.Spec.NoStopFor != spec.NoStopFor {
-								text = replNotKeptText([]string{"the decision that no services need to stop"}, "")
+							if dropped := replSettingsNotKept(spec, kept.Spec); len(dropped) > 0 {
+								text = replNotKeptText(dropped, "")
 								break
 							}
 							text = fmt.Sprintf("Job saved: %s to the receiver. The first round starts within a few seconds.", vmPlural(len(spec.Disks), "disk", "disks"))

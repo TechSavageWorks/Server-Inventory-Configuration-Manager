@@ -11460,6 +11460,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(saves()[0].body.spec.disks[0].targetDevice,'b'.repeat(64));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job checks identify incompatible settings and preserve edits while reconnecting',async()=>{const f=await fixture(browser);try{
+  const p=f.page,now=new Date().toISOString(),size=107374182400,pin='A'.repeat(64);
+  const spec={id:'one',name:'LAB',fixedDisks:true,receiver:{address:'birch.lab.example:44380',thumbprint:pin},disks:[{source:'0',target:'os.vhdx',serial:'original',size}]};
+  const fixed={key:'fixed-disks',name:'fixed-size disks',support:'no',minimum:'3.5.90'};
+  const source={id:'ag1',name:'LAB',address:'oak.lab.example:44390',features:[{key:'rounds',name:'schedule and cutover',support:'yes'},{key:'space',name:'free-space reserve',support:'yes'},fixed],
+    live:{version:'3.5.71',lastContact:now,reachable:true,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}};
+  const target={id:'dst',name:'BIRCH',address:spec.receiver.address,thumbprint:pin,features:[{...fixed}],live:{version:'',reachable:true,lastContact:now,info:{version:'3.5.87',computer:'BIRCH',isHyperV:true}}};
+  Object.assign(f.repl,{serial:1,consoleVersion:'3.5.98',diskList:[{id:'0',system:true,serial:'original',size}],agents:[source],targets:[target],summary:{agents:1,jobs:1,healthy:1}});
+  await goTool(f,'replicate');await p.locator('#rpAgents tr[data-rp-row="ag1|one"] td:first-child').click();
+  await viaTask(f,'#rpEdit');await p.waitForSelector('[data-rp-disk="0"]');
+  const card=p.locator('#mcHealth'),text=()=>card.innerText();
+  await p.locator('#mcSummary').press('Enter');
+  for(const label of ['Source agent','Target Service','Console','3.5.98','Last contact','3.5.71','3.5.87','2 unsupported choices','fixed-size disks','3.5.90 or later']) {assert((await text()).includes(label),label+' missing from '+await text());}
+  await p.locator('#rpJobName').fill('Keep this edit');
+  await p.locator('#rpJobSave').click();
+  assert(!f.replCalls.some(c=>c.action==='job'&&c.body.action==='save'),'an incompatible selection reached Save');
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/mixed.png'});}
+  source.live.reachable=false;target.features[0].support='yes';target.live.info.version='3.5.91';
+  await p.locator('#mcRefresh').click();await p.locator('#mcMessage').getByText(/not answering/).waitFor();
+  assert(!(await text()).includes('does not support'),'a failed connection was reported as missing support');
+  assert.equal(await p.locator('#rpJobName').inputValue(),'Keep this edit');
+  source.live.reachable=true;source.live.version='3.5.97';fixed.support='yes';
+  await p.locator('#mcRefresh').click();await p.locator('#mcSummary').getByText(/4 of 4/).waitFor();
+  assert.equal(await p.locator('#rpFixed').inputValue(),'fixed');
+  assert.equal(await p.locator('#rpJobName').inputValue(),'Keep this edit');
+  assert.equal(await p.locator('#rpCheckList [data-rp-check="error"]').count(),0);
+  if(process.env.SIMM_VERIFY_PREVIEW){await card.screenshot({path:out+'/ready.png'});}
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
