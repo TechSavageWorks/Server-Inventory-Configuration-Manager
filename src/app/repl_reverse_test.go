@@ -442,9 +442,9 @@ func TestFailedMediaBuildRemovesOrTracksItsFile(t *testing.T) {
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
 		t.Fatal("the partial ISO was left behind")
 	}
-	record = rvRecord{ID: id}
+	record = rvRecord{ID: id, Sealed: []byte("test-pairing")}
 	rvMediaFailed(&record, output, errors.New("disk full"), func(string) error { return errors.New("in use") })
-	if record.Media != output || !strings.Contains(record.Message, "delete the failback media") {
+	if record.Media != output || !record.PartialMedia || len(record.Sealed) != 0 || !strings.Contains(record.Message, "delete the failback media") {
 		t.Fatalf("a file Windows keeps must stay tracked for the retry: %+v", record)
 	}
 	record = rvRecord{ID: id}

@@ -5627,7 +5627,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','APP01','cut-over','2026-12-09T09:00:00Z'),job('jr','APP01 back to original','idle','0001-01-01T00:00:00Z')],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:2,healthy:1,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
   const p=f.page,now='2026-12-12T10:00:00Z',calls=[],g={version:1,step:'review',writer:'unconfirmed',boundary:{point:now,host:'OAK'},events:[]};
   f.repl.agents[0].live.jobs.push(job('fresh','New forward protection','idle','0001-01-01T00:00:00Z'));
-  let record;
+  let record,firstMedia=true;
   await p.route('**/api/repl/reverse',async route=>{
     const send=json=>route.fulfill({json:{ok:true,...json}});
     if(route.request().method()==='GET'){return send({records:record?[record]:[]});}
@@ -5639,7 +5639,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
       g.takeover=q.takeover;g.writer='replacement';g.version++;record={id:'rv1',agent:'ag1',job:'j1',name:'Orders',server:'APP01',state:'media',media:'',guided:g};return send({record});
     }
     if(q.action==='media'){
-      assert(q.guided);assert.equal(q.id,'rv1');assert.equal(q.revision,g.version);record.media='return.iso';return send({record});
+      assert(q.guided);assert.equal(q.id,'rv1');assert.equal(q.revision,g.version);
+      record.media=firstMedia?'partial.iso':'return.iso';record.partialMedia=firstMedia;firstMedia=false;return send({record});
+    }
+    if(q.action==='deletemedia'){
+      assert.equal(q.revision,g.version);assert(record.partialMedia);record.media='';record.partialMedia=false;return send({record});
     }
     assert.equal(q.revision,g.version);assert.equal(q.id,'rv1');
     if(q.action==='template'){return send({template:{stage:g.step,operation:record.id}});}
@@ -5671,6 +5675,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await box.getByText('Or build an inventory from a local NTFS snapshot').click();await action('scan').click();
   await box.getByText(/items read/).waitFor();await field('protected').check();await approve('APP01');
   await p.locator('#rvNext').click();await box.getByText(/Takeover saved/).waitFor();await p.locator('#rvNext').click();
+  await action('remove-partial').waitFor();assert(await p.locator('#rvNext').isDisabled());assert.equal(await action('connect').count(),0);
+  await action('remove-partial').click();await box.getByText(/Takeover saved/).waitFor();await p.locator('#rvNext').click();
   await box.getByText(/return.iso/).waitFor();await p.locator('#rvNext').click();await stage('review');
   await action('template').click();await box.getByText('Owner report template').waitFor();
   await box.getByText('Prepare the report here').click();await field('owner').fill('operator');await field('report').fill('ticket-1');

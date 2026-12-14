@@ -111,7 +111,7 @@ type rvPreview struct {
 }
 
 func (v *rvInventory) normalize() error {
-	if len(v.Objects) == 0 || len(v.Objects) > 20000 || v.Writes == nil {
+	if len(v.Objects) == 0 || len(v.Objects) > 20000 || v.Writes == nil || len(v.Writes) > recoveryMaxWrites {
 		return errors.New("include a complete file and share inventory and the list of committed writes for each copy")
 	}
 	paths, ids := map[string]bool{}, map[string]bool{}
@@ -123,7 +123,14 @@ func (v *rvInventory) normalize() error {
 		}
 		d.Content, d.Access = strings.ToLower(d.Content), strings.ToLower(d.Access)
 		d.Name = strings.ReplaceAll(d.Name, "\\", "/")
-		name := d.Kind + "|" + strings.ToLower(d.Name)
+		// A share can have the same display name as its folder. Two file
+		// system objects cannot occupy one path in the same inventory.
+		name := strings.ToLower(d.Name)
+		if d.Kind == "share" {
+			name = "share|" + name
+		} else {
+			name = "path|" + name
+		}
 		key := d.Kind + "|" + d.ID
 		if paths[name] || ids[key] {
 			return errors.New("two files or shares use the same name or stable ID")
@@ -187,6 +194,45 @@ func (p *rvPreview) compare(from, to rvInventory) {
 			}
 			p.note("Deleted " + d.Kind + " · " + d.Name)
 		}
+	}
+}
+
+// Inventory rows may be unordered. The observer, however, must put every
+// common write before any new write. Keep individual IDs in the read-only
+// preview only, never in the persisted summary.
+func (p *rvPreview) transactions(e rvEvidence) {
+	common := make(map[string]bool, len(e.Common.Writes))
+	for _, w := range e.Common.Writes {
+		common[w.ID] = true
+	}
+	observed := make(map[string]string, len(e.Replacement.Writes))
+	for _, w := range e.Replacement.Writes {
+		if observed[w.ID] != "" {
+			p.note("Repeated transaction · " + w.ID)
+		}
+		observed[w.ID] = w.SHA
+	}
+	early := false
+	for i, w := range e.Acknowledged {
+		if !common[w.ID] {
+			early = early || i < len(common)
+			p.note("New acknowledgement · " + w.ID)
+		}
+		if got := observed[w.ID]; got == "" {
+			p.note("Missing on replacement · " + w.ID)
+		} else if got != w.SHA {
+			p.note("Changed transaction · " + w.ID)
+		}
+		delete(observed, w.ID)
+	}
+	for _, w := range e.Replacement.Writes {
+		if _, ok := observed[w.ID]; ok {
+			p.note("Unexpected transaction · " + w.ID)
+			delete(observed, w.ID)
+		}
+	}
+	if early {
+		p.Problems = append(p.Problems, "The observer places a new transaction before the shared history ends. Reconcile the commit order before continuing.")
 	}
 }
 
@@ -265,6 +311,7 @@ func rvCompare(r rvRecord, raw string) (rvPreview, error) {
 		return p, err
 	}
 	p.Changes.Writes = base.Unexpected
+	p.transactions(e)
 	if !p.Loss.clean() {
 		problem(fmt.Sprintf("Replacement transactions need review. %d missing, %d altered, %d repeated and %d unexpected.", p.Loss.Missing, p.Loss.Altered, p.Loss.Duplicate, p.Loss.Unexpected))
 	}

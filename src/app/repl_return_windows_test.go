@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +134,28 @@ func TestGuidedReturnConsole(t *testing.T) {
 		t.Fatal("wrong comparison")
 	}
 	store := a.rvStoreGet()
+	// A partially written ISO must never advance the wizard. Only its
+	// recorded file may be removed while the operation is still open.
+	partial := rvClone(saved)
+	partial.Media = filepath.Join(t.TempDir(), rvMediaName(saved.ID))
+	returnOK(t, os.WriteFile(partial.Media, []byte("incomplete"), 0600))
+	returnOK(t, store.Put(partial))
+	cleanup := map[string]any{"action": "deletemedia", "id": saved.ID, "revision": saved.Return.Version}
+	post(cleanup, 400)
+	partial.PartialMedia = true
+	returnOK(t, store.Put(partial))
+	post(map[string]any{"action": "connect", "id": saved.ID, "revision": saved.Return.Version}, 400)
+	cleanup["revision"] = saved.Return.Version - 1
+	post(cleanup, 400)
+	if _, err := os.Stat(partial.Media); err != nil {
+		t.Fatal("unapproved clean-up", err)
+	}
+	cleanup["revision"] = saved.Return.Version
+	clean := post(cleanup, 200).Record
+	if _, err := os.Stat(partial.Media); !os.IsNotExist(err) || clean.Media != "" || clean.PartialMedia || clean.Return.Version != saved.Return.Version || clean.Return.Takeover == nil {
+		t.Fatal("incomplete media persisted or lost takeover")
+	}
+	post(cleanup, 400)
 	saved.Disks, saved.Thumbprint, saved.Receiver = r.Disks, r.Thumbprint, r.Receiver
 	reverse := rvReverseSpec(spec, saved.Disks, replReceiverLink{Address: r.Receiver, Thumbprint: r.Thumbprint})
 	reverse.ID, reverse.ReturnID = "reverse", saved.ID

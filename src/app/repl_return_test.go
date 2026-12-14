@@ -127,6 +127,9 @@ func TestGuidedReturnComparison(t *testing.T) {
 	if len(p.Problems) != 0 || p.Changes != (rvChanges{New: 1, Deleted: 1, Renamed: 1, Changed: 1, Permissions: 2, Shares: 1, Writes: 1}) || p.Loss.Contiguous != 2 || returnJSON(r) != before {
 		t.Fatalf("non-writing preview %+v", p)
 	}
+	if !strings.Contains(strings.Join(p.Details, " "), "order-2") || strings.Contains(returnJSON(p.rvReviewResult), "order-2") {
+		t.Fatal("transaction ID missing from preview or retained in the summary")
+	}
 	q := returnReview(t, r, e)
 	for name, edit := range map[string]func(*rvEvidence){
 		"original-write":       func(e *rvEvidence) { e.Original.Writes = append(e.Original.Writes, returnWrite("original-only")) },
@@ -139,10 +142,15 @@ func TestGuidedReturnComparison(t *testing.T) {
 		"duplicate":            func(e *rvEvidence) { e.Replacement.Writes = append(e.Replacement.Writes, e.Replacement.Writes[0]) },
 		"original-ACL":         func(e *rvEvidence) { e.Original.Objects[0].Access = nativeHash("different") },
 		"omitted-common-write": func(e *rvEvidence) { e.Acknowledged = e.Acknowledged[1:]; e.Replacement.Writes = e.Acknowledged },
-		"alias":                func(e *rvEvidence) { e.Replacement.Objects[0].Name = "Orders/C.TXT" },
-		"no-backup":            func(e *rvEvidence) { e.Protected = false },
-		"wrong-job":            func(e *rvEvidence) { e.Operation = "other" },
-		"wrong-point":          func(e *rvEvidence) { e.Boundary = "other" },
+		"new-before-shared":    func(e *rvEvidence) { e.Acknowledged[0], e.Acknowledged[1] = e.Acknowledged[1], e.Acknowledged[0] },
+		"folder-file-alias": func(e *rvEvidence) {
+			e.Replacement.Objects[0].Kind = "folder"
+			e.Replacement.Objects[0].Name = "ORDERS\\C.txt"
+		},
+		"alias":       func(e *rvEvidence) { e.Replacement.Objects[0].Name = "Orders/C.TXT" },
+		"no-backup":   func(e *rvEvidence) { e.Protected = false },
+		"wrong-job":   func(e *rvEvidence) { e.Operation = "other" },
+		"wrong-point": func(e *rvEvidence) { e.Boundary = "other" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var copy rvEvidence
@@ -323,6 +331,16 @@ func TestGuidedReturnLostRepliesAndSingleSwitch(t *testing.T) {
 			reopen()
 			if r.State != rvStateDone || r.Return.Step != rvComplete || r.Return.Protected.Job != forward.ID {
 				t.Fatal("missing completed stages")
+			}
+			// Holding a record from Get must not permit changes to durable
+			// receipts through a pointer while a save is pending or rejected.
+			edit, _ := s.Get(r.ID)
+			edit.Return.Takeover.Owner, edit.Return.Initial.Report, edit.Return.Final.Report = "", "", ""
+			edit.Return.Reverse.Job, edit.Return.Protected.Job = "", ""
+			still, _ := s.Get(r.ID)
+			if still.Return.Takeover.Owner == "" || still.Return.Initial.Report == "" || still.Return.Final.Report == "" ||
+				still.Return.Reverse.Job == "" || still.Return.Protected.Job == "" {
+				t.Fatal("uncommitted edits changed the retained proof")
 			}
 			raw, err := os.ReadFile(s.path)
 			returnOK(t, err)

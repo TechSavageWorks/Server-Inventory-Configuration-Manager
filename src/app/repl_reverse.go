@@ -60,11 +60,12 @@ type rvRecord struct {
 	// Identity is the receiver identity file as the media holds it; Sealed
 	// is the same file sealed for this Windows user, so the code reaches
 	// neither the page nor the store in plain text.
-	Sealed     []byte `json:"sealed,omitempty"`
-	Media      string `json:"media,omitempty"`
-	Receiver   string `json:"receiver,omitempty"`
-	ReverseJob string `json:"reverseJob,omitempty"`
-	Message    string `json:"message,omitempty"`
+	Sealed       []byte `json:"sealed,omitempty"`
+	Media        string `json:"media,omitempty"`
+	PartialMedia bool   `json:"partialMedia,omitempty"`
+	Receiver     string `json:"receiver,omitempty"`
+	ReverseJob   string `json:"reverseJob,omitempty"`
+	Message      string `json:"message,omitempty"`
 	// ReceiverGone is set when Finish could not reach the failback media's
 	// receiver: the page then offers Finish with the operator's confirmation
 	// that the original already started from its own disks.
@@ -129,11 +130,24 @@ func (s *rvStore) health() error {
 	return s.problem
 }
 
+// The pointed-to receipts contain only values. Keep readers and uncommitted
+// edits from changing the evidence held in the store.
+func rvCopyReceipt[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 func rvClone(r rvRecord) rvRecord {
 	r.Disks = append([]rvDisk(nil), r.Disks...)
 	r.Sealed = append([]byte(nil), r.Sealed...)
 	if r.Return != nil {
 		f := *r.Return
+		f.Takeover = rvCopyReceipt(f.Takeover)
+		f.Initial, f.Final = rvCopyReceipt(f.Initial), rvCopyReceipt(f.Final)
+		f.Reverse, f.Protected = rvCopyReceipt(f.Reverse), rvCopyReceipt(f.Protected)
 		f.Events = append([]rvEvent(nil), f.Events...)
 		r.Return = &f
 	}
@@ -413,13 +427,13 @@ func rvResolveAgain(recorded []rvDisk, now []replDiskInfo) ([]rvDisk, error) {
 // protection only, so whatever the build left is removed; when Windows keeps
 // it, its path stays on the record so Delete the failback media can retry.
 func rvMediaFailed(record *rvRecord, output string, err error, remove func(string) error) {
-	record.Media = ""
+	record.Media, record.Sealed, record.PartialMedia = "", nil, false
 	record.Message = "The failback media was not written: " + err.Error()
 	if output == "" || !rvIsOurMedia(output, record.ID) {
 		return
 	}
 	if rmErr := remove(output); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		record.Media = output
+		record.Media, record.PartialMedia = output, true
 		record.Message += " Its partly written file " + output + " could not be deleted (" + rmErr.Error() + "); delete the failback media to try again."
 	}
 }

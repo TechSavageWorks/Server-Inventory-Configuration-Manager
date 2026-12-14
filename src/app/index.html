@@ -28798,6 +28798,15 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     byId('rvDialogTitle').textContent='Protect in reverse'+(rv.plan?': '+rv.plan.job:'');
     wzStepper(byId('rvStepper'),{names:rvSteps,current:rv.step,done:function(i){return i<rv.step;},disabled:function(i){return rv.busy||rv.building||i>rv.step;},pick:function(i){rv.step=i;rvRender();}});
     if(rv.error){box.appendChild(msgLine(rv.error));}
+    if(r&&r.state==='media'&&r.partialMedia){
+      rcProblem(box,r.message||'The failback media is incomplete.');
+      rcAdd(box,'p','migrate-help selectable','Do not boot from this file. Eject it, delete the incomplete media and write a new copy. '+r.media);
+      var cleanup=rcButton(box,'Delete incomplete media','remove-partial',function(){
+        rvPost({action:'deletemedia',id:r.id,revision:r.guided&&r.guided.version||0},function(){rv.step=1;});
+      });
+      cleanup.disabled=rv.busy||rv.building;
+      wzWhy(byId('rvWhy'),'');byId('rvBack').disabled=true;byId('rvNext').disabled=true;byId('rvNext').textContent='Next';return;
+    }
     if(r&&r.guided&&(rv.step>=2||r.state==='protecting'||r.state==='done'||r.state==='cancelled'||r.guided.step!=='review')){rvGuideRender(box,r);return;}
     if(r&&(r.state==='done'||r.state==='cancelled')&&r.media){
       // The media could not be deleted when this protection ended; it holds the receiver's key.
@@ -29655,7 +29664,8 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     ['protectionDelayMs','Protection after return (ms)'],['liveAgeMs','Verified point age (ms)'],['dataAgeMs','Recovered data age (ms)'],
     ['bytesTransferred','Bytes transferred'],['sourceCPUPercent','Source CPU (%)'],['targetCPUPercent','Target CPU (%)'],['diskIOPS','Disk activity (IOPS)'],
     ['backlogGrowthBytes','Backlog growth (bytes)'],['reconnectMs','Reconnection (ms)'],['clientLatencyMs','Client latency (ms)'],['operatorActions','Operator actions']];
-  function benchNumber(n){return typeof n==='number'?n.toLocaleString():'—';}
+  var benchCountFormat=new Intl.NumberFormat();
+  function benchNumber(n){return typeof n==='number'?benchCountFormat.format(n):'—';}
   function benchTable(box,peer,title,rows){
     var t=rcAdd(box,'table');t.setAttribute('aria-label',title);
     var row=rcAdd(rcAdd(t,'thead'),'tr');[title,'Migration Manager',peer].forEach(function(h){rcAdd(row,'th','',h).scope='col';});

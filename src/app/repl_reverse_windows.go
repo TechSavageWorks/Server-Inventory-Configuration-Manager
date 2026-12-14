@@ -251,6 +251,10 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			return
 		}
 		record := open
+		if hasOpen && record.PartialMedia {
+			a.replFail(response, http.StatusConflict, "Delete the incomplete failback media before writing a replacement.")
+			return
+		}
 		if !hasOpen {
 			record = rvRecord{ID: rvNewID(), Agent: input.Agent, Job: input.Job, CreatedAt: time.Now()}
 		}
@@ -288,7 +292,7 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		a.rvStartMedia(record, target, input.Drivers, response)
 	case "connect":
 		record, ok := store.Get(input.ID)
-		if !ok || record.State != rvStateMedia || record.ReverseJob != "" {
+		if !ok || record.State != rvStateMedia || record.ReverseJob != "" || record.PartialMedia {
 			a.replFail(response, http.StatusBadRequest, "That reverse protection is not open.")
 			return
 		}
@@ -506,10 +510,12 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 		store.Put(record)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view(), "warning": warning})
 	case "deletemedia":
-		// A finished or stopped protection whose media could not be deleted
-		// (still attached to a VM) keeps its path until this succeeds.
+		// An incomplete, unusable file may also need cleanup before retry.
+		// A working copy of the pairing media must stay until closeout.
 		record, ok := store.Get(input.ID)
-		if !ok || (record.State != rvStateDone && record.State != rvStateCancelled) {
+		incomplete := record.State == rvStateMedia && record.PartialMedia && record.ReverseJob == "" && len(record.Sealed) == 0 &&
+			rvIsOurMedia(record.Media, record.ID) && (record.Return == nil || record.Return.Step == rvReview && !record.Return.Retried && record.rvCurrent(input.rvConfirmation) == nil)
+		if !ok || (!incomplete && record.State != rvStateDone && record.State != rvStateCancelled) {
 			a.replFail(response, http.StatusBadRequest, "That reverse protection was not found.")
 			return
 		}
@@ -518,8 +524,8 @@ func (a *application) handleReplReverse(response http.ResponseWriter, request *h
 			a.replFail(response, http.StatusConflict, why)
 			return
 		}
-		store.Put(record)
-		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "record": record.view()})
+		record.PartialMedia, record.Message = false, ""
+		a.rvSaved(response, record, store.Put(record))
 	default:
 		a.replFail(response, http.StatusBadRequest, "Unknown action.")
 	}
