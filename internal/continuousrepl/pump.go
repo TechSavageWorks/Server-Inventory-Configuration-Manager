@@ -13,8 +13,8 @@ type Sender func(context.Context, Record) ([]byte, error)
 
 // Drain delivers through the head observed on entry. One owner calls Drain or
 // manually delivers records, never both at once. Concurrent capture is allowed.
-// No journal lock is held across network I/O. Pause during a send can therefore
-// withhold the local acknowledgment until the same record is retried.
+// No journal lock is held across network I/O. A Pause invalidates this drain
+// even if Resume arrives before the reply. A fresh drain retries that record.
 func (b *BufferedSource) Drain(ctx context.Context, send Sender) (uint64, error) {
 	if send == nil {
 		return 0, ErrStream
@@ -38,12 +38,12 @@ func (b *BufferedSource) Drain(ctx context.Context, send Sender) (uint64, error)
 		if err := ctx.Err(); err != nil {
 			return count, err
 		}
-		r, err := b.Next()
+		r, err := b.nextForDrain(p.PauseGeneration)
 		if errors.Is(err, io.EOF) {
 			if err = b.CatchUp(); err != nil && !errors.Is(err, ErrFull) {
 				return count, err
 			}
-			r, err = b.Next()
+			r, err = b.nextForDrain(p.PauseGeneration)
 		}
 		if err != nil {
 			return count, err
@@ -62,12 +62,32 @@ func (b *BufferedSource) Drain(ctx context.Context, send Sender) (uint64, error)
 		if err != nil {
 			return count, err
 		}
-		if err = b.Acknowledge(proof); err != nil {
+		if err = b.confirmRecord(proof, p.PauseGeneration); err != nil {
 			return count, err
 		}
 		count++
 	}
 	return count, nil
+}
+
+// Check the generation under the same lock as the read or durable
+// acknowledgment. A separate Progress call would race with SetPaused.
+func (b *BufferedSource) nextForDrain(generation uint64) (Record, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.state.PauseGeneration != generation {
+		return Record{}, ErrPaused
+	}
+	return b.nextLocked()
+}
+
+func (b *BufferedSource) confirmRecord(a Receipt, generation uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.state.PauseGeneration != generation {
+		return ErrPaused
+	}
+	return b.acknowledgeLocked(a)
 }
 
 // FixtureImage independently checks and reconstructs the synthetic target.

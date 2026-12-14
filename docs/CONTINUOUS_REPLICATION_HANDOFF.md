@@ -2,6 +2,85 @@
 
 ## Volume capture lab
 
+### Receipts that arrive after Pause and Resume
+
+The [single-record sender](../internal/continuousrepl/pump.go) could accept an old reply when a complete Pause and Resume occurred during the exchange. By the time it checked the current state, the source was running again. Both regular and rate-limited delivery reported success. The grouped sender already checked the Pause generation.
+
+The single-record sender now compares the generation it started with under the journal lock when selecting each record and again when committing the receipt. A changed generation returns `ErrPaused`. The source retains the unconfirmed record for a new delivery attempt. The receiver can confirm a duplicate without appending it. The sender holds no journal lock during the exchange. The driver, stored data, wire format, manual queue API, scheduled jobs and existing product Pause behavior are unchanged.
+
+#### Reproducing the late reply
+
+- The [ordinary and rate-limited regression](../internal/continuousrepl/pump_test.go) failed on both old paths. The target committed one record. Both endpoints paused, another record arrived during Pause and both resumed before the reply reached the sender. After the fix the rate-limited sender charged five attempted bytes, confirmed none and kept both records outstanding. Both endpoints reopened at generation two. Retrying the duplicate and the captured write reproduced the expected image.
+- The [paired loopback test](../src/app/continuousrepl_test.go) held a real reply from the authenticated test receiver. A local Go overlay using the prior sender and queue files from 2e119e9 reproduced the erroneous one-record confirmation. The new sender reported zero confirmations. Reopening left the source at 95, the receiver at 96 and captured input through 97. The retry returned the same receipt without changing the receiver. After sending the next record and reopening again, both ended at 97 with no remaining backlog.
+
+#### Verification on DESKTOP
+
+Windows Go 1.20.14 with race detection passed 96 ordinary core tests, eight pairing and protocol tests and 11 existing Pause or rollback tests in each of two shuffled orders (909 and 911). None skipped. The two focused tests also passed ten times each with race detection, five runs at each of one and two logical processors. The untagged Windows core covered 89.7% of statements, including every statement in the new generation checks. Go vet passed for both Windows amd64 and Linux amd64.
+
+The guest tests used a separate Windows user-mode test executable. No driver or tagged volume test ran on DESKTOP. The earlier volume-driver measurements below predate the sender change.
+
+#### Two-guest receipt checks
+
+Each of the four trials used [the paired process test](../src/app/continuousrepl_process_test.go) with [independent receiver verification](../src/app/continuousrepl_lab_test.go). The source sent 64 overlapping 256-byte changes to a 4 KiB synthetic image, starting at cursor 500. The first sender exited after the receiver committed record 16. The receiver reopened and dropped the first duplicate reply. The next attempt recovered it.
+
+The restarted source sent a batch of eight. It confirmed 17, held the receipt for 18 and paused the source and then the receiver. It resumed the receiver first. The old delivery attempt returned `ErrPaused` with one confirmation. A rate-limited retry required the identical receipt for 18 and confirmed the seven outstanding records. Both endpoints reopened at generation two, with the source caught up to the last receipt. A separate reconstruction used each sequence number as the byte value and wrote it at 61 times the sequence modulo 3,841. All eight reports matched its SHA-256 and cursor 564.
+
+| Trial | Start | Source process | Receiver process | Paired trial |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Fresh disks | 24.182 s | 24.939 s | 27.254 s |
+| 2 | Same boot | 10.032 s | 10.715 s | 11.502 s |
+| 3 | After both guests shut down and restarted | 28.294 s | 28.499 s | 31.102 s |
+| 4 | Same second boot | 38.270 s | 38.905 s | 39.721 s |
+
+Paired time runs from setup of the temporary guest firewall rule through both result checks. It excludes guest startup, cleanup and disk hashing. These times describe the fixture only. Every trial used new journals and fresh pairing. The second boot reran the experiment with fresh inputs. During each trial the restart checks independently reopened the existing journals.
+
+PowerShell initially returned the two original disk records as a nested array. The preflight stopped while both machines were off. Reading the original array directly preserved the exact slot and identity checks. An early PowerShell Direct connection to the destination failed during startup. It succeeded on retry without an access or network change.
+
+Both disposable guests kept Secure Boot on, one private adapter and no driver. Each test wrote its journals to a disposable OS disk. The separate data disks remained RAW. After checking that the temporary receiver was closed and its rule removed, both machines shut down cleanly. All four original disk identities, slots and hashes matched. The two temporary OS children and two empty disks were removed after detachment. Keep the engine inactive. This trial covers the sender and receiver. It does not extend the filter measurements to a new workload.
+
+### Offline SQLite replay and guest restoration
+
+After [2e119e9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/2e119e9f597165ec70933ee5bf05f1a84d95bee3), the [offline SQLite handoff](CONTINUOUS_REPLICATION_VOLUME_LAB.md#offline-sqlite-handoff-rehearsal) passed on both database layouts. Both disposable guests are now restored and off. Production SIMM continues to use the existing scheduled, file, journal and disk methods and their original Pause behavior. Only the disposable source ran the experimental volume filter. The paired transfer, durable queues and replay run in user mode. The receiver needs no filter for this exercise. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472142) passed on 2e119e9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679125) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+The [first Chromium run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679280) and [second attempt](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151578072195) read empty SQL details in the practice migration test. That case passed in [Edge](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151569296297) and on the [third Chromium run](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151586924806) at the identical merge revision. The test, application HTML and practice files matched the base branch. The focused case passed 11 times on Windows Chrome. Two attempts to reproduce the problem locally stopped before the practice case. First the display used Eastern time for a fixed UTC expectation. Then the browser used UTC while Node read the scheduled hour in Eastern time. With UTC confined to both test processes, all 96 checks in group 3 passed on Windows using Node 22, Playwright 1.58.2 and Chromium 145. No UI sources or browser assertions changed. The cause of the empty SQL details remains unconfirmed.
+
+Before the late-reply fix, the Windows Go 1.20.14 race detector on DESKTOP passed all 95 ordinary stream tests, eight paired or protocol tests and 11 Pause and rollback tests. Both packages ran in two shuffled orders with seeds 909 and 911, no lab tags and no skips.
+
+| Layout | Source stop to verified 96 | Receiver restart check | Receiver stop to verified 97 | Source restart check |
+| --- | ---: | ---: | ---: | ---: |
+| Contiguous | 142.700 s | 13.935 s | 87.579 s | 6.778 s |
+| Fragmented | 159.763 s | 11.089 s | 100.336 s | 5.829 s |
+
+The application committed transfer 65 after the frozen point at 64. Every continuation used a private database on the guest OS disk. Each guest ran alone with no driver, test signing, active Verifier or listener. No service or boot target was switched.
+
+The directional times include the previous shutdown request, guest startup and verification. Each direction had a 600-second limit. Both layouts used the same shutdown clock and ran sequentially. The separate restart check columns measure the verification operation on a freshly booted guest, excluding that startup.
+
+#### Boundary and failure checks
+
+- The first receiver preflight stopped because PowerShell Direct carried a digest as a value with remoting metadata. The original record was preserved. The supervisor required the source guest identity and compared the returned value with the recorded stop log, retained seal and both guests’ inventories. Subsequent steps used the locally measured seal digest. The receiver had not opened a writable copy. The original stop clock continued through the correction.
+- With the source off, the receiver recreated 65 from 64 and required exact stopped-source bytes before committing 66 through 96. After a separate cold boot it replayed all 31 transfers and matched the saved database.
+- Only a 2,108-byte sequence of numbers and digests per layout came back. Independent comparisons verified the binding to the original seal, each sequence number, every cumulative hash and the final database digest at 96. It contained no database pages or SQL.
+- With the receiver off, the source started from an untouched 65. It matched every intermediate digest on its copy before committing 97. Following another shutdown and boot it reconstructed the complete private state and matched 97. All 35 source and 22 receiver application files kept their original hashes after continuation and after independent restart verification.
+
+The fixed application knew how to repeat the transactions. Transfer 65 required explicit application replay. The test cannot recover unknown writes from digest records. Neither zero loss nor a production recovery time has been established.
+
+#### Scope of the qualification
+
+The Windows app groups skipped two sample writers, four QEMU cases, a Chromium print case, LocalDB migration and one [striped dynamic volume test](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151569296102). The Windows runner declined conversion of a virtual disk to dynamic. [LocalDB migration](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49264472062/job/151566679295) passed in its own job. No claim about striped dynamic volumes follows from the marked NTFS partition.
+
+| Check | Observed result | Limit |
+| --- | --- | --- |
+| [One hour with a delayed receiver](#one-hour-of-delayed-receipts-and-repeated-pressure) | 28,800 writes and 7,200 flushes. Receipt age was 0.971 s at p95 and 9.641 s at worst. Local Pause took 1.6 ms, paired Pause 4.665 s and drain 734 ms. | The fixed rate and disk placement matter. Earlier trials that missed limits or logged storage errors remain excluded. |
+| [Source guest power interruptions](#recovered-bytes-after-three-power-interruptions) | Three fresh starts rejected the stale receipts. Verified local recovery took 92.465 to 95.678 s. | The lost operation history still required a new baseline. The host and physical storage stayed powered. |
+| [Cold verification](#recovery-file-publication-and-separate-cold-starts) | Both sides matched 399 distinct retained files. All 11 NTFS replacements stayed paused at zero. | Earlier exclusions and disputed flushes still stand. Correct final bytes cannot validate an unknown intermediate write. |
+| [Application recovery](#direct-transfer-after-a-gap-and-sqlite-recovery) | Contiguous and fragmented SQLite files each matched the initial and frozen snapshots. The receiver independently checked 49 states and next commits per layout. | One cooperative application, one marked source partition and a supervised single-writer handoff. |
+
+#### Restored state on DESKTOP
+
+On December 14 the operator rechecked the three installation records and all six source volume stacks. The source still had no filter, test signing or Verifier on the last boot. All 38 source writer files matched again after the return. Both guests shut down cleanly. The extra source OS layer was detached only after verifying its parent. All four original disk identities, controller positions and SHA-256 values matched the pre-test inventory. Both guests have Secure Boot on, one private adapter, automatic startup disabled, no attached media and no checkpoints. Only the five detached test disks were discarded after verification. BUILDVM01 stayed up. No driver service or installed driver file was present on DESKTOP.
+
+Keep [#911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) in draft and the engine inactive. Use fresh media in the disposable guests for future driver work. Before integration, agree on production backlog and recovery objectives. Test independent storage failure, additional supported Windows versions and multi-volume applications, and qualify distribution and signing for the provider. A real cutover needs separate authorization. Keep the Windows build, validation, signing, publication and updater verification ahead of any related README, tour, screenshots or demo.
+
 ### Recovery file publication and separate cold starts
 
 After [92852f5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/92852f5ba6092709c4c295742c9e3419cf6ae149), the [receiver publication test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-exit-during-recovery-file-publication) closed a gap in staging. The old code created the final directory before writing the first of four files. An interruption could leave an incomplete set at the intended destination and block a retry. The receiver now writes a unique sibling, syncs and closes the files, checks the exact inventory and bytes, then renames the directory once. The [Windows move](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) uses write-through without replacement or cross-volume copying. The [first UI group](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954604) failed the existing Follow log assertion in scripts/test_workspace.cjs. That test, the application HTML and the CI workflow were unchanged from the preceding green revision. The equivalent [Windows Edge check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151549043349) passed. The [retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151558036864) passed the same navigation and clipboard case on the same PR merge revision. There was no UI or test change. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684798) passed on 92852f5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954404) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
@@ -364,7 +443,7 @@ On DESKTOP, WinDbg 1.2612.1001.0 reported Ok. The three Microsoft SDK and WDK 10
 ### Remaining qualification
 
 - Keep this work in [draft #911](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/911) under [#909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/909). Continue with fresh synthetic media only inside the two authorized disposable guests. Do not reuse an interrupted trial or install the filter on DESKTOP, a runner or an existing workload.
-- Before integration, define acceptable backlog, data loss and recovery times. Measure sustained traffic, physical I/O, transport bytes, memory pressure and Pause latency with a slow receiver. Exercise overlapping and mapped writes, loss detection, reconciliation with a fresh seed and repeatable recovery under interruption. Keep any disputed flush outside a certified recovery boundary.
+- The [latest campaign](#offline-sqlite-replay-and-guest-restoration) measured backlog, physical I/O, transport, memory use and Pause with a delayed receiver. It exercised loss detection, fresh seeds, interrupted publication and offline recovery. These thresholds apply to the synthetic fixtures. Define production recovery time, recovery point and backlog objectives before integration. Keep every disputed flush outside a certified recovery boundary.
 - These machines share a host. They cannot establish physical power-loss behavior or independent storage fault tolerance. Broader Windows and application coverage, multi-volume coordination, driver signing and release qualification, and a separately authorized cutover remain open.
 - Keep the existing product and release gates in place. Build, validate, sign as required, publish and verify Windows and the updater before related README, tour, screenshot or demonstration work.
 
@@ -1211,7 +1290,7 @@ The [checkpoint 6 handoff](https://github.com/TechSavageWorks/Server-Inventory-C
 
 ## What is implemented
 
-Only the application test binary imports this package. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. There is no driver, production transport, automatic promotion or release.
+The Go stream core runs in user mode. Only test code imports it. It works with synthetic input without a driver. The separate [Windows lab](#volume-capture-lab) uses a source volume filter to capture real writes and flushes in the disposable VM. No production listener, scheduled pass, file or journal copy, block replication, Pause, Resume, cutover, pairing or service changed. SIMM ships no capture driver or automatic promotion for this engine.
 
 - MeasureSeed hashes a frozen synthetic snapshot. Its length, SHA-256 and last included absolute cursor are part of Stream along with job, volume and unique epoch. The first subsequent change maps to sequence 1. The fixture supplies the snapshot and cursor together. This package does not acquire a Windows snapshot.
 - CreateSource and CreateTarget take an existing private test directory and a Stream. Creation refuses existing files. OpenSource and OpenTarget never initialize missing state. Each journal permits one writer. The current format is version 4. Previous test formats lack one or more of the seed, pause or history limits. Readers refuse other versions. Use a fresh directory and a new epoch to reconcile.
@@ -1534,6 +1613,6 @@ Require PASS from both roles, cursor 564 and image SHA-256 cbc6070ac771996dc8a4c
 
 1. The isolated DESKTOP checks for checkpoints 13–16 passed. Keep the engine inactive. Before any integration decision, qualify a Windows capture provider against an independent writer trace for overlapping, mapped and cached writes, flush ordering and a precise frozen seed boundary. A writer that cannot wait for admission needs a proven loss signal and full reconciliation. Establish acceptable backlog, Pause latency, recovery time and recovery point targets before treating any storage result as adequate. Driver installation and tests are limited to the disposable lab above. Never target real workloads.
 2. This producer is synchronous and serializes reads with queue operations. A stalled callback delays Pause. The whole outstanding suffix is scanned during CatchUp. The separate head detects an inconsistent single-file rollback. Rolling multiple valid files back together before another component records their new position can go undetected. A torn checkpoint requires reconciliation. Automatic rollover is restricted to the isolated synthetic owner.
-3. The disposable guests shared one physical disk and one Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
+3. The original trials used a single physical disk. The later trials separated OS disk traffic across available devices on the same Hyper-V host. Guest power cuts cannot qualify physical device power loss. The workload used a cooperative single-volume SQLite writer. Production storage, multi-volume applications, arbitrary intermediate write capture, a qualified provider, recovery objectives and real cutover remain outside this evidence. No production listener, driver or automatic promotion is authorized.
 
 Follow AGENTS.md and DEVELOPMENT_HANDOFF.md. Keep the package inactive and the PR in draft. Do not change release/VERSION or enter the release queue for this checkpoint. For a future release, build, sign, check, publish and verify Windows and the updater before any related README, tour, screenshot or demo work. Record each source commit, actual checks, limits and next step in both handoffs, #909 and #911.

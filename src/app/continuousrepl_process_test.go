@@ -104,7 +104,7 @@ func TestContinuousReplicationPairedProcesses(t *testing.T) {
 	defer q.Close()
 	p, err := q.Progress()
 	check(err)
-	if p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 || p.Pending || p.DeferredThrough != 0 {
+	if p.AppliedCursor != tip.Cursor || p.StoredBytes != 0 || p.Pending || p.DeferredThrough != 0 || p.PauseGeneration != 2 || p.Paused {
 		t.Fatalf("unconfirmed delivery: %+v", p)
 	}
 }
@@ -220,6 +220,12 @@ func runProcessSource(ctx context.Context, host string, peer testPeer, id cr.Str
 		if err != nil {
 			return err
 		}
+		if i == 3*processBatch {
+			if err := processPauseRetry(ctx, q, id, send, post); err != nil {
+				return err
+			}
+			continue
+		}
 		if i%processBatch == 0 {
 			n, err := q.Drain(ctx, send)
 			if err != nil {
@@ -231,4 +237,53 @@ func runProcessSource(ctx context.Context, host string, peer testPeer, id cr.Str
 		}
 	}
 	return q.Close()
+}
+
+// In the first new batch after the sender restart, confirm one record
+// normally. Hold the next reply until both peers have paused and resumed.
+// Only a fresh exchange may release that record or the rest of the batch.
+func processPauseRetry(ctx context.Context, q *cr.BufferedSource, id cr.Stream, send cr.Sender,
+	post func(context.Context, streamTestRequest) ([]byte, error)) error {
+	const held = 2*processBatch + 2
+	var reply []byte
+	n, err := q.Drain(ctx, func(ctx context.Context, r cr.Record) ([]byte, error) {
+		raw, err := send(ctx, r)
+		if err != nil || r.Sequence != held {
+			return raw, err
+		}
+		if err = q.SetPaused(id, 1, true); err != nil {
+			return nil, err
+		}
+		if _, err = post(ctx, streamTestRequest{Stream: id, Action: "pause", Generation: 1}); err != nil {
+			return nil, err
+		}
+		if _, err = post(ctx, streamTestRequest{Stream: id, Action: "resume", Generation: 2}); err != nil {
+			return nil, err
+		}
+		if err = q.SetPaused(id, 2, false); err != nil {
+			return nil, err
+		}
+		reply = raw
+		return raw, nil
+	})
+	if n != 1 || !errors.Is(err, cr.ErrPaused) || len(reply) == 0 {
+		return fmt.Errorf("expected one confirmation before Pause, got %d: %v", n, err)
+	}
+	stats, err := q.DrainPaced(ctx, 1<<20, func(ctx context.Context, r cr.Record) ([]byte, error) {
+		raw, err := send(ctx, r)
+		if err == nil && reply != nil {
+			if r.Sequence != held || !bytes.Equal(raw, reply) {
+				return nil, errors.New("first retry changed the paused receipt")
+			}
+			reply = nil
+		}
+		return raw, err
+	})
+	if err != nil {
+		return err
+	}
+	if reply != nil || stats.InitialBacklog != processBatch-1 || stats.ConfirmedRecords != processBatch-1 || stats.FinalBacklog != 0 {
+		return errors.New("incomplete batch after Resume")
+	}
+	return nil
 }
