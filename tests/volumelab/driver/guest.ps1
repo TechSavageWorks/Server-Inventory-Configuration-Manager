@@ -2,7 +2,7 @@
 # its operator has selected a scratch VHDX and a disposable OS overlay.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Inspect','Install','Detach','Clean')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Inspect','Install','Verify','Detach','Clean')][string]$Action,
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{32}$')][string]$DiskId,
     [Parameter(Mandatory)][guid]$PartitionId,
     [Parameter(Mandatory)][string]$InstanceId,
@@ -212,6 +212,51 @@ foreach ($target in $targets) {
     })
     if ($matchesTarget.Count -ne 1) { throw 'Installed scratch identity mismatch' }
 }
+if ($Action -eq 'Verify') {
+    # A device filter registration can be pending a restart. Check the live
+    # stack on every volume, including the OS and hidden partitions.
+    if ($bound.Count -ne $targets.Count -or (Get-Service -Name $name).Status -ne 'Running' -or
+        (Get-AuthenticodeSignature -FilePath $image).Status -ne 'Valid' -or
+        (Get-FileHash -LiteralPath $stage).Hash -ne $r.Signed -or
+        (Test-Path -LiteralPath "Cert:\LocalMachine\My\$($r.Thumbprint)")) {
+        throw 'Expected a running, signed guest filter with no retained signing key'
+    }
+    # DEVPKEY_Device_Stack from devpkey.h. Use the numeric key on older guests.
+    $key = '{540b947e-8b40-45bc-a8a2-6a0b894cbda2} 14'
+    $present = @(Get-PnpDevice -Class Volume -PresentOnly)
+    $seen = @()
+    foreach ($node in $present) {
+        $want = $targets.Instance -contains $node.InstanceId
+        $upper = Get-PnpDeviceProperty -InstanceId $node.InstanceId -KeyName DEVPKEY_Device_UpperFilters
+        $stack = Get-PnpDeviceProperty -InstanceId $node.InstanceId -KeyName $key
+        # Empty properties have no Data member under PowerShell strict mode.
+        if ($upper.Type -notin 'Empty','StringList') { throw 'Unreadable filter registration' }
+        $registered = $upper.Type -eq 'StringList' -and @($upper.Data) -contains $name
+        if ($stack.Type -ne 'StringList' -or -not @($stack.Data).Count -or
+            $registered -ne $want -or
+            @($stack.Data | Where-Object { $_ -eq "\Driver\$name" }).Count -ne [int]$want) {
+            throw 'Unexpected filter membership in a live volume stack'
+        }
+        if ($want) {
+            if ($node.Status -ne 'OK' -or @($upper.Data).Count -ne 1 -or
+                $seen -contains $node.InstanceId -or
+                ($stack.Data -join '|') -notlike "*\Driver\volsnap|\Driver\$name|\Driver\volume|\Driver\volmgr*") {
+                throw 'Unexpected scratch volume stack order or status'
+            }
+            $seen += $node.InstanceId
+        }
+    }
+    if ($seen.Count -ne $targets.Count -or $present.Count -le $seen.Count) {
+        throw 'Incomplete volume inventory'
+    }
+    [pscustomobject]@{
+        Guest = $env:COMPUTERNAME
+        Build = $os.BuildNumber
+        Inspected = $present.Count
+        Active = $seen.Count
+    }
+    return
+}
 if ($Action -eq 'Detach') {
     if (-not $bound.Count) { throw 'No binding to remove' }
     foreach ($target in $bound) {
@@ -222,7 +267,9 @@ if ($Action -eq 'Detach') {
     Write-Output 'Removed the device binding. Restart the scratch device or the guest before cleanup.'
     return
 }
-if ($bound.Count -or (Get-Service -Name $name).Status -ne 'Stopped') { throw 'Driver still in use' }
+if ($Action -ne 'Clean' -or $bound.Count -or (Get-Service -Name $name).Status -ne 'Stopped') {
+    throw 'Expected cleanup of a stopped, unbound driver'
+}
 $ca = Get-Item -LiteralPath "Cert:\LocalMachine\Root\$($r.Thumbprint)"
 if ($ca.Subject -ne "CN=SIMM909 disposable $($BuildHash.Substring(0,20))") { throw 'Unexpected trust entry' }
 & sc.exe delete $name

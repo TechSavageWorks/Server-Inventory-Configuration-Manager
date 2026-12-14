@@ -208,6 +208,25 @@ func (f jointFiles) hold(t *testing.T, db trialLedger, epoch, dir, stage string,
 	t.Logf("%s verified both images at commit %d with both competing writers refused during %s", stage, n, time.Since(start))
 }
 
+func recoverJointMember(t *testing.T, path, epoch string, leg int, committed [32]byte) {
+	t.Helper()
+	info, err := os.Lstat(path + "-journal")
+	trialOK(t, err)
+	if !info.Mode().IsRegular() || info.Size() < 4096 || info.Size() > 128<<10 {
+		t.Fatal("missing or unexpected rollback journal")
+	}
+	// No SQL is issued until the independent reader has recorded both
+	// dirty files. Let SQLite perform its own hot-journal recovery.
+	db, err := openTrialLedger(path, 2)
+	trialOK(t, err)
+	trialOK(t, errors.Join(db.jointScalar("PRAGMA integrity_check", "ok"), db.close()))
+	digest, err := checkJointMember(path, epoch, leg, lab.JointLastCommit)
+	trialOK(t, err)
+	if digest != committed {
+		t.Fatal("rollback did not reproduce the last committed bytes")
+	}
+}
+
 func TestVolumePairWriter(t *testing.T) {
 	step := os.Getenv("SIMM_JOINT_STEP")
 	if step == "" {
@@ -215,9 +234,12 @@ func TestVolumePairWriter(t *testing.T) {
 	}
 	trialOK(t, lab.CheckGuest("SIMM909-SRC"))
 	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	fault := os.Getenv("SIMM_JOINT_FAULT")
+	interrupted := step == "interrupt" || step == "recover"
 	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(epoch) || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
 		filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || *labStage != "" || *labRole != "" || *labEpoch != "" ||
-		(step != "seed" && step != "update" && step != "final" && step != "inspect") {
+		(interrupted && fault != "rollback") || (!interrupted && fault != "") ||
+		(step != "seed" && step != "update" && step != "final" && step != "inspect" && !interrupted) {
 		t.Fatal("unexpected joint writer scope")
 	}
 	dir := filepath.Join(os.TempDir(), "simm909-"+epoch+"-joint")
@@ -238,6 +260,39 @@ func TestVolumePairWriter(t *testing.T) {
 		f.confirm(t, epoch, dir, lab.JointSeed)
 		db := f.open(t)
 		f.transfer(t, db, epoch, dir, lab.JointSeed+1, lab.JointFinal)
+	case "interrupt":
+		f.confirm(t, epoch, dir, lab.JointSeed)
+		db := f.open(t)
+		f.transfer(t, db, epoch, dir, lab.JointSeed+1, lab.JointLastCommit)
+		flush := ledgerDLL.NewProc("sqlite3_db_cacheflush")
+		trialOK(t, flush.Find())
+		// Even these uncommitted changes conserve the total. A balance
+		// check alone would accept a transfer that never committed.
+		trialOK(t, db.exec("BEGIN IMMEDIATE; UPDATE main.account SET balance=balance-4096; INSERT INTO main.transfers VALUES(17,4096); UPDATE peer.account SET balance=balance+4096; INSERT INTO peer.transfers VALUES(17,4096);"))
+		rc, _, _ := flush.Call(uintptr(db))
+		trialOK(t, ledgerResult(rc))
+		_, err := os.Stdout.WriteString("both uncommitted accounts flushed before transfer 17\n")
+		trialOK(t, err)
+		os.Exit(79)
+	case "recover":
+		b, err := os.ReadFile(filepath.Join(dir, "commit-16.bin"))
+		trialOK(t, err)
+		if len(b) != 64 {
+			t.Fatal("missing last joint commit")
+		}
+		for i, path := range f {
+			var expected [32]byte
+			copy(expected[:], b[i*32:(i+1)*32])
+			recoverJointMember(t, path, epoch, i, expected)
+			if i == 0 {
+				if _, err := f.check(epoch, lab.JointLastCommit); err == nil {
+					t.Fatal("one-sided rollback accepted")
+				}
+			}
+		}
+		f.confirm(t, epoch, dir, lab.JointLastCommit)
+		t.Log("both interrupted members recovered to commit 16 before replaying transfer 17")
+		f.transfer(t, f.open(t), epoch, dir, lab.JointLastCommit+1, lab.JointFinal)
 	case "final":
 		f.confirm(t, epoch, dir, lab.JointFinal)
 		f.hold(t, f.open(t), epoch, dir, "final", lab.JointFinal)

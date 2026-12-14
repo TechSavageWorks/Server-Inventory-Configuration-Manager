@@ -61,7 +61,7 @@ func jointReference(t *testing.T, epoch string, receiver bool) (string, lab.Join
 			}
 		}
 	}
-	proof, err := lab.DecodeJointProof(epoch, jointArtifact(t, root, "joint.proof", 4096))
+	proof, err := lab.DecodeJointProof(epoch, jointArtifact(t, root, "joint.proof", lab.JointProofLimit))
 	trialOK(t, err)
 	return root, proof
 }
@@ -88,13 +88,14 @@ func TestVolumePairLedgerTransport(t *testing.T) {
 		trialOK(t, proof.CheckInputs(root, leg))
 		client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 		trialOK(t, err)
-		defer client.client.CloseIdleConnections()
+		defer countSoakTraffic(t, client)()
+		start := time.Now()
 		deliverVolumeTrial(t, ctx, filepath.Join(root, name), s.Tip, client, true)
 		trialOK(t, proof.CheckInputs(root, leg+1))
 		if leg == 0 && proof.CheckInputs(root, 2) == nil {
 			t.Fatal("joint delivery was only half confirmed")
 		}
-		t.Logf("joint source %s confirmed at %d", name, s.Tip.Cursor)
+		t.Logf("joint source %s confirmed at %d in %s", name, s.Tip.Cursor, time.Since(start))
 		return
 	}
 	output := trialDir(t, leg == 0)
@@ -102,7 +103,13 @@ func TestVolumePairLedgerTransport(t *testing.T) {
 	trialOK(t, os.Mkdir(dir, 0700))
 	seed := jointArtifact(t, root, name+".gz", 32<<20)
 	receiveVolumeTrial(t, ctx, dir, s.Tip, seed, src, dst, code, true)
-	err := proof.CheckReceipts(output)
+	info, err := os.Lstat(filepath.Join(dir, "target.crq"))
+	trialOK(t, err)
+	if !info.Mode().IsRegular() || info.Size() <= int64(s.Tip.Stream.Seed.Bytes) {
+		t.Fatal("unexpected receiver journal")
+	}
+	t.Logf("joint target %s compressed seed=%d journal length=%d", name, len(seed), info.Size())
+	err = proof.CheckReceipts(output)
 	if leg == 0 {
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("unexpected credit data")
@@ -128,7 +135,7 @@ func TestVolumePairLedgerReceipt(t *testing.T) {
 	root := filepath.Join(os.TempDir(), "simm909-"+epoch+"-target")
 	trialOK(t, proof.CheckReceipts(root))
 	dir := filepath.Join(root, "verified")
-	if !bytes.Equal(jointArtifact(t, dir, "joint.proof", 4096), jointArtifact(t, staged, "joint.proof", 4096)) {
+	if !bytes.Equal(jointArtifact(t, dir, "joint.proof", lab.JointProofLimit), jointArtifact(t, staged, "joint.proof", lab.JointProofLimit)) {
 		t.Fatal("receiver has a different transfer witness")
 	}
 	seed, final := snapshotJoint(dir, "seed"), snapshotJoint(dir, "final")
@@ -143,4 +150,75 @@ func TestVolumePairLedgerReceipt(t *testing.T) {
 	}
 	trialOK(t, proof.CheckReceipts(root))
 	t.Log("joint receiver verified both balances, commit histories and SQLite integrity")
+}
+
+// A cut is diagnostic only. Recover independent copies in both orders.
+// Even after one side rolls back successfully, no pair may be accepted
+// while the other side still contains an uncommitted transfer.
+func TestVolumePairLedgerRecovery(t *testing.T) {
+	epoch := os.Getenv("SIMM_VOLUME_TRIAL")
+	if epoch == "" {
+		t.Skip("requires both interrupted prefixes")
+	}
+	if *labRole != "" || *labStage != "" || *labEpoch != "" {
+		t.Fatal("unexpected network role")
+	}
+	receiver := os.Getenv("SIMM_VOLUME_LAB") == "SIMM909-DST"
+	root, proof := jointReference(t, epoch, receiver)
+	if receiver {
+		root = filepath.Join(os.TempDir(), "simm909-"+epoch+"-target")
+		trialOK(t, proof.CheckReceipts(root))
+	}
+	var dirty, journals [2][]byte
+	var committed jointWitness
+	for i, s := range proof.Members {
+		if s.Crash == nil {
+			t.Fatal("expected both diagnostic prefixes")
+		}
+		dir := filepath.Join(root, [2]string{"cut-debit", "cut-credit"}[i])
+		dirty[i] = jointArtifact(t, dir, "hot.db", ledgerBytes)
+		journals[i] = jointArtifact(t, dir, "hot.db-journal", 128<<10)
+		if !s.Crash.Matches(dirty[i], journals[i]) {
+			t.Fatal("wrong interrupted inputs")
+		}
+		committed[i] = s.Crash.Committed
+	}
+	for _, first := range []int{0, 1} {
+		dir := t.TempDir()
+		var copies jointFiles
+		for i, name := range [2]string{"debit.db", "credit.db"} {
+			copies[i] = writeLedgerFile(t, dir, name, dirty[i])
+			for _, n := range []int{lab.JointLastCommit, lab.JointLastCommit + 1} {
+				if _, err := checkJointMember(copies[i], epoch, i, n); !errors.Is(err, errJointMismatch) {
+					t.Fatalf("unexpected dirty database result at %d: %v", n, err)
+				}
+			}
+			writeLedgerFile(t, dir, name+"-journal", journals[i])
+		}
+		recoverJointMember(t, copies[first], epoch, first, committed[first])
+		if _, err := copies.check(epoch, lab.JointLastCommit); err == nil {
+			t.Fatal("accepted mixed rollback")
+		}
+		other := 1 - first
+		recoverJointMember(t, copies[other], epoch, other, committed[other])
+		if copies.require(t, epoch, lab.JointLastCommit) != committed {
+			t.Fatal("wrong recovered pair")
+		}
+		// Advance the private pair again. Every subsequent commit must
+		// reproduce the exact final bytes from both VSS members.
+		copies.transfer(t, copies.open(t), epoch, dir, lab.JointLastCommit+1, lab.JointFinal)
+		if copies.require(t, epoch, lab.JointFinal) != (jointWitness{proof.Members[0].File, proof.Members[1].File}) {
+			t.Fatal("resumed pair diverged from the final snapshot")
+		}
+	}
+	for i, s := range proof.Members {
+		dir := filepath.Join(root, [2]string{"cut-debit", "cut-credit"}[i])
+		if !s.Crash.Matches(jointArtifact(t, dir, "hot.db", ledgerBytes), jointArtifact(t, dir, "hot.db-journal", 128<<10)) {
+			t.Fatal("diagnostic evidence changed")
+		}
+	}
+	if receiver {
+		trialOK(t, proof.CheckReceipts(root))
+	}
+	t.Log("both rollback orders recovered commit 16 and reproduced the final database pair at 24")
 }

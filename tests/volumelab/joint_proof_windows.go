@@ -29,7 +29,8 @@ func (p JointProof) Pair() cr.FrozenPair {
 
 func DecodeJointProof(epoch string, raw []byte) (JointProof, error) {
 	var p JointProof
-	if readPointBlob(raw, &p) != nil || p.Members[0].LedgerLog != p.Members[1].LedgerLog ||
+	if readBoundedBlob(raw, &p, JointProofLimit) != nil || p.Members[0].LedgerLog != p.Members[1].LedgerLog ||
+		p.Members[0].Seed.jointCut() != p.Members[1].Seed.jointCut() ||
 		p.Members[0].File == p.Members[1].File || p.Initial[0] == p.Initial[1] || p.Images[0] == p.Images[1] {
 		return JointProof{}, cr.ErrReconcile
 	}
@@ -38,12 +39,20 @@ func DecodeJointProof(epoch string, raw []byte) (JointProof, error) {
 		if err != nil {
 			return JointProof{}, err
 		}
-		if _, err = decodePointFor(epoch, b, true); err != nil || s.Tip.Stream.Volume != [2]string{"ntfs-debit", "ntfs-credit"}[i] ||
+		if _, err = decodePointFor(epoch, b, true); err != nil || s.Tip.Stream.Volume != jointVolume(i, s.Seed.jointCut()) ||
 			p.Initial[i] == ([32]byte{}) || p.Initial[i] == s.File || p.Images[i] == ([32]byte{}) {
 			return JointProof{}, cr.ErrReconcile
 		}
 	}
 	return p, nil
+}
+
+func jointVolume(i int, interrupted bool) string {
+	prefix := "ntfs-"
+	if interrupted {
+		prefix += "cut-"
+	}
+	return prefix + [2]string{"debit", "credit"}[i]
 }
 
 func (p JointProof) CheckInputs(root string, leg int) error {

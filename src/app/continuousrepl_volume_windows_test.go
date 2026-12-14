@@ -67,13 +67,14 @@ func TestVolumePairTransport(t *testing.T) {
 		trialOK(t, lab.CheckTransferInput(root, *labEpoch, leg))
 		client, err := newReplTargetClient(net.JoinHostPort(dst.String(), strconv.Itoa(labPort)), *labPin, code)
 		trialOK(t, err)
-		defer client.client.CloseIdleConnections()
+		defer countSoakTraffic(t, client)()
+		start := time.Now()
 		deliverVolumeTrial(t, ctx, dir, tip, client, false)
 		trialOK(t, lab.CheckTransferInput(root, *labEpoch, leg+1))
 		if leg == 0 && lab.CheckTransferInput(root, *labEpoch, 2) == nil {
 			t.Fatal("partial delivery passed the source gate")
 		}
-		t.Logf("paired source %s confirmed at %d", tip.Stream.Volume, tip.Cursor)
+		t.Logf("paired source %s confirmed at %d in %s", tip.Stream.Volume, tip.Cursor, time.Since(start))
 		return
 	}
 	trialOK(t, os.Mkdir(dir, 0700))
@@ -317,7 +318,8 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 		if err != nil {
 			return nil, err
 		}
-		if *labStage == "rebuild-input" {
+		switch *labStage {
+		case "rebuild-input", "pair-debit", "pair-credit", "joint-debit", "joint-credit":
 			if _, err = r.VerifyReply(proof); err != nil {
 				return nil, err
 			}

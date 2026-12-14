@@ -58,7 +58,7 @@ func runLedgerActor(t *testing.T, ctx context.Context, step string, joint bool, 
 	name, variable := "TestVolumeLedgerWriter", "SIMM_LEDGER_STEP"
 	crash := CrashTrial(os.Getenv("SIMM_POINT_WIRE"))
 	if joint {
-		if step != "update" || read == nil || os.Getenv("SIMM_POINT_WIRE") != "" {
+		if (step != "update" && step != "interrupt" && step != "recover") || read == nil || os.Getenv("SIMM_POINT_WIRE") != "" {
 			t.Fatal("unexpected joint process")
 		}
 		name, variable = "TestVolumePairWriter", "SIMM_JOINT_STEP"
@@ -70,6 +70,9 @@ func runLedgerActor(t *testing.T, ctx context.Context, step string, joint bool, 
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = append(os.Environ(), variable+"="+step)
+	if joint && (step == "interrupt" || step == "recover") {
+		cmd.Env = append(cmd.Env, "SIMM_JOINT_FAULT=rollback")
+	}
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	fail(t, cmd.Start())
@@ -81,6 +84,14 @@ func runLedgerActor(t *testing.T, ctx context.Context, step string, joint bool, 
 		read(done)
 	}
 	<-done
+	if joint && step == "interrupt" {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 79 || c.Err() != nil ||
+			!strings.Contains(log.String(), "both uncommitted accounts flushed before transfer 17") {
+			t.Fatalf("unexpected joint interruption: %v", err)
+		}
+		return
+	}
 	if crash && step == "update" {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 78 || !strings.Contains(log.String(), "interrupted transfer 49 with dirty pages flushed") || c.Err() != nil {

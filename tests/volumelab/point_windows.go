@@ -62,7 +62,11 @@ func pointBlob(v any) ([]byte, error) {
 }
 
 func readPointBlob(raw []byte, v any) error {
-	if len(raw) <= sha256.Size || len(raw) > 4096 || json.Unmarshal(raw[sha256.Size:], v) != nil {
+	return readBoundedBlob(raw, v, 4096)
+}
+
+func readBoundedBlob(raw []byte, v any, limit int) error {
+	if len(raw) <= sha256.Size || len(raw) > limit || json.Unmarshal(raw[sha256.Size:], v) != nil {
 		return cr.ErrReconcile
 	}
 	b, err := pointBlob(v)
@@ -81,11 +85,15 @@ func (p PointSeed) deleted() bool {
 }
 
 func (p PointSeed) joint() bool {
-	return p.Stream.Volume == "ntfs-debit" || p.Stream.Volume == "ntfs-credit"
+	return p.Stream.Volume == "ntfs-debit" || p.Stream.Volume == "ntfs-credit" || p.jointCut()
+}
+
+func (p PointSeed) jointCut() bool {
+	return p.Stream.Volume == "ntfs-cut-debit" || p.Stream.Volume == "ntfs-cut-credit"
 }
 
 func (p PointSeed) interrupted() bool {
-	return p.Stream.Volume == "ntfs-crash" || p.Stream.Volume == "ntfs-hold"
+	return p.Stream.Volume == "ntfs-crash" || p.Stream.Volume == "ntfs-hold" || p.jointCut()
 }
 
 func (p PointSeed) size() int {

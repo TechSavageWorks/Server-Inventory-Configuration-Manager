@@ -21,6 +21,7 @@ type jointMember struct {
 	in      *ntfsInput
 	current []byte
 	seal    PointSeal
+	cut     *LedgerCrash
 }
 
 func jointName(i int) string   { return [2]string{"debit", "credit"}[i] }
@@ -90,9 +91,17 @@ func intakeJoint(t *testing.T, p *[2]jointMember, done <-chan struct{}) {
 }
 
 func TestVolumePairLedgerCapture(t *testing.T) {
+	captureJoint(t, false)
+}
+
+func TestVolumePairLedgerCrash(t *testing.T) {
+	captureJoint(t, true)
+}
+
+func captureJoint(t *testing.T, interrupt bool) {
 	epoch := trial(t, "SIMM909-SRC")
 	if filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
-		os.Getenv("SIMM_JOINT_STEP") != "" || os.Getenv("SIMM_POINT_WIRE") != "" {
+		os.Getenv("SIMM_JOINT_STEP") != "" || os.Getenv("SIMM_POINT_WIRE") != "" || os.Getenv("SIMM_JOINT_FAULT") != "" {
 		t.Fatal("wrong paired capture context")
 	}
 	dir := transferRoot(epoch, "joint")
@@ -119,14 +128,34 @@ func TestVolumePairLedgerCapture(t *testing.T) {
 		path := filepath.Join(root, "live.db")
 		noRollbackJournal(t, path)
 		m.v, m.b = monitoredFixture(t, m.v, path, initial, armTrimPoints)
-		m.in = beginNTFSAt(t, filepath.Join(dir, jointName(i)), epoch, jointName(i), m.b.at, m.b.data, m.b.digest)
+		m.in = beginNTFSAt(t, filepath.Join(dir, jointName(i)), epoch, jointVolume(i, interrupt)[len("ntfs-"):], m.b.at, m.b.data, m.b.digest)
 		m.in.continuation = m.b.layout.Continuation
 		fail(t, m.in.pointSeed().checkScope(epoch, true))
 	}
 	for _, m := range pair {
 		m.v.require(t, active)
 	}
-	runLedgerActor(t, context.Background(), "update", true, func(done <-chan struct{}) { intakeJoint(t, &pair, done) })
+	run := func(stage string) {
+		runLedgerActor(t, context.Background(), stage, true, func(done <-chan struct{}) { intakeJoint(t, &pair, done) })
+	}
+	if interrupt {
+		run("interrupt")
+		// The independent writer has exited. Record both dirty prefixes
+		// before either database may be reopened by SQLite.
+		committed := jointCommit(t, dir, JointLastCommit)
+		for i := range pair {
+			m := &pair[i]
+			var digest [32]byte
+			copy(digest[:], committed[32*i:32*(i+1)])
+			m.cut = m.in.interruption(t, m.v, m.b.path, digest)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "commit-17.bin")); !os.IsNotExist(err) {
+			t.Fatal("unexpected witness for an unfinished transfer")
+		}
+		run("recover")
+	} else {
+		run("update")
+	}
 	// NTFS can delay deallocation of short-lived rollback journals
 	// beyond process exit. Keep both consumers running. The elapsed time
 	// grants no permission to seal. Still require each actual TRIM map,
@@ -156,6 +185,7 @@ func TestVolumePairLedgerCapture(t *testing.T) {
 		m.seal = checkPointTrace(t, m.in, m.b.data, end, [][]byte{m.current})
 		m.in.finishTrim(t, m.v, end, m.b.data, &m.seal)
 		m.seal.LedgerLog = history
+		m.seal.Crash = m.cut
 		t.Logf("%s locked, %d driver records, %d journal records, peak sampled backlog %d", jointName(i), end.tail, m.in.Tip.Cursor, m.in.peak)
 	}
 	for _, m := range pair {

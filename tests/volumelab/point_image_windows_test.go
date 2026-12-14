@@ -42,16 +42,21 @@ func (in *ntfsInput) pointSeed() PointSeed {
 
 func writePoint(t *testing.T, dir, name string, value any) []byte {
 	t.Helper()
+	return writePointLimit(t, dir, name, value, 4096)
+}
+
+func writePointLimit(t *testing.T, dir, name string, value any, limit int64) []byte {
+	t.Helper()
 	b, err := pointBlob(value)
 	fail(t, err)
 	tmp := name + ".pending"
 	saveNew(t, filepath.Join(dir, tmp), b)
-	if !bytes.Equal(b, inputFiles(t, dir)(tmp, 4096)) {
+	if !bytes.Equal(b, inputFiles(t, dir)(tmp, limit)) {
 		t.Fatal("changed point before publication")
 	}
 	fail(t, windows.MoveFileEx(windows.StringToUTF16Ptr(filepath.Join(dir, tmp)),
 		windows.StringToUTF16Ptr(filepath.Join(dir, name)), windows.MOVEFILE_WRITE_THROUGH))
-	return inputFiles(t, dir)(name, 4096)
+	return inputFiles(t, dir)(name, limit)
 }
 
 // NTFS can submit metadata writes while taking the lock, even after

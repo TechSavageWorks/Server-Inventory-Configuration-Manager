@@ -13,15 +13,17 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	cr "serverinventory/internal/continuousrepl"
 )
 
 // Reconstruct one 224 MiB partition at a time, plus its logical trailer.
 // The ordinary small fixture reader retains its 8 MiB safety limit.
-func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader, volume []byte) ([]byte, []byte, [32]byte) {
+func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader, volume []byte, diagnostic string) ([]byte, []byte, [32]byte) {
 	t.Helper()
 	fail(t, checkPointFrames(s, records))
+	start := time.Now()
 	if len(volume) != scratchBytes+8 {
 		t.Fatal("wrong replay buffer")
 	}
@@ -40,6 +42,7 @@ func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader,
 	fail(t, err)
 	initial := bytes.Clone(view.image(image))
 	tip := s.Seed.Stream.Boundary()
+	var payload int
 	for _, r := range records {
 		tip, err = tip.Advance(r.Payload)
 		fail(t, err)
@@ -48,13 +51,35 @@ func replayJoint(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader,
 		}
 		at := binary.BigEndian.Uint32(r.Payload)
 		copy(volume[at:], r.Payload[4:])
+		if at != scratchBytes {
+			payload += len(r.Payload) - 4
+		}
+		if w := s.Crash; w != nil && tip.Cursor == w.Cursor {
+			offsets, err := w.Journal.view(w.Journal.Size)
+			fail(t, err)
+			dirty, rollback := view.image(image), offsets.image(image)
+			if !w.Matches(dirty, rollback) {
+				t.Fatal("independent interrupted replay disagrees with the observed files")
+			}
+			if err := os.Mkdir(diagnostic, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				t.Fatal(err)
+			}
+			info, err := os.Lstat(diagnostic)
+			fail(t, err)
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				t.Fatal("unexpected diagnostic path")
+			}
+			preserveInterrupted(t, diagnostic, dirty, rollback)
+		}
 	}
 	final := view.image(image)
 	if tip != s.Tip || binary.BigEndian.Uint64(volume[scratchBytes:]) != tip.Cursor ||
 		sha256.Sum256(image) != s.After || sha256.Sum256(final) != s.File {
 		t.Fatal("locked image or final ledger differs")
 	}
-	return initial, bytes.Clone(final), sha256.Sum256(volume)
+	digest := sha256.Sum256(volume)
+	t.Logf("replayed %s seed bytes=%d page bytes=%d elapsed=%s", s.Tip.Stream.Volume, len(image), payload, time.Since(start))
+	return initial, bytes.Clone(final), digest
 }
 
 func checkJointProof(t *testing.T, epoch string, p JointProof) {
@@ -86,6 +111,19 @@ func checkJointProof(t *testing.T, epoch string, p JointProof) {
 	bad = p
 	bad.Members[1].Trim = nil
 	reject(bad)
+	if w := p.Members[1].Crash; w != nil {
+		bad = p
+		bad.Members[1].Crash = nil
+		reject(bad)
+		bad.Members[1].Seed.Stream.Volume = jointVolume(1, false)
+		bad.Members[1].Tip.Stream = bad.Members[1].Seed.Stream
+		reject(bad)
+		bad = p
+		cut := *w
+		cut.Cursor = bad.Members[1].Trim.DriverTail
+		bad.Members[1].Crash = &cut
+		reject(bad)
+	}
 }
 
 func TestVolumePairLedgerReopen(t *testing.T) {
@@ -105,18 +143,30 @@ func TestVolumePairLedgerReopen(t *testing.T) {
 		marker = append(marker, sum[:]...)
 		s, err := decodePointFor(epoch, raw, true)
 		fail(t, err)
-		if s.LedgerLog != history || s.Tip.Stream.Volume != "ntfs-"+jointName(i) {
+		if s.LedgerLog != history || s.Tip.Stream.Volume != jointVolume(i, s.Seed.jointCut()) {
 			t.Fatal("wrong transfer history")
 		}
 		head, ring := local("capture.head", 32), local("capture.crq", 4096+NTFSHistory)
 		records, err := decodeInput(s.Tip, head, ring, NTFSHistory)
 		fail(t, err)
+		if s.Crash != nil {
+			cut := *s.Crash
+			cut.Chain[0] ^= 1
+			bad := s
+			bad.Crash = &cut
+			if !errors.Is(checkPointFrames(bad, records), cr.ErrReconcile) {
+				t.Fatal("changed interrupted chain accepted")
+			}
+		}
 		pausedPrefix(t, dir, s.Tip)
 		compressed := bytes.NewReader(local("frozen.gz", 32<<20))
 		z, err := gzip.NewReader(compressed)
 		fail(t, err)
 		z.Multistream(false)
-		initial, final, digest := replayJoint(t, s, records, z, volume)
+		initial, final, digest := replayJoint(t, s, records, z, volume, filepath.Join(root, "cut-"+jointName(i)))
+		if s.Crash != nil && !bytes.Equal(s.Crash.Committed[:], jointCommit(t, root, JointLastCommit)[i*32:(i+1)*32]) {
+			t.Fatal("dirty prefix has the wrong committed witness")
+		}
 		fail(t, z.Close())
 		if compressed.Len() != 0 || !bytes.Equal(initial, read("seed-"+jointLetter(i)+".db", LedgerSize)) ||
 			!bytes.Equal(final, read("final-"+jointLetter(i)+".db", LedgerSize)) {
@@ -147,11 +197,11 @@ func TestVolumePairLedgerReopen(t *testing.T) {
 		t.Fatal("truncated proof accepted")
 	}
 	if _, err = os.Lstat(filepath.Join(root, "joint.proof")); errors.Is(err, os.ErrNotExist) {
-		writePoint(t, root, "joint.proof", proof)
+		writePointLimit(t, root, "joint.proof", proof, JointProofLimit)
 	} else {
 		fail(t, err)
 	}
-	if !bytes.Equal(read("joint.proof", 4096), encoded) {
+	if !bytes.Equal(read("joint.proof", JointProofLimit), encoded) {
 		t.Fatal("reopen differs from previously published pair")
 	}
 	fail(t, proof.CheckInputs(root, 0))
@@ -163,7 +213,7 @@ func TestVolumePairLedgerReopen(t *testing.T) {
 func TestVolumePairLedgerSent(t *testing.T) {
 	epoch := trial(t, "SIMM909-SRC")
 	root := transferRoot(epoch, "joint")
-	proof, err := DecodeJointProof(epoch, inputFiles(t, root)("joint.proof", 4096))
+	proof, err := DecodeJointProof(epoch, inputFiles(t, root)("joint.proof", JointProofLimit))
 	fail(t, err)
 	fail(t, proof.CheckInputs(root, 2))
 	for _, stage := range []int{0, 1} {
@@ -173,11 +223,12 @@ func TestVolumePairLedgerSent(t *testing.T) {
 	}
 }
 
-func TestVolumePairLedgerReceived(t *testing.T) {
-	epoch := trial(t, "SIMM909-DST")
+func reconstructJoint(t *testing.T, epoch string) jointOutput {
+	t.Helper()
+	assertGuest(t, "SIMM909-DST")
 	root := transferRoot(epoch, "target")
 	staged := inputFiles(t, transferRoot(epoch, "joint-seed"))
-	raw := staged("joint.proof", 4096)
+	raw := staged("joint.proof", JointProofLimit)
 	proof, err := DecodeJointProof(epoch, raw)
 	fail(t, err)
 	fail(t, proof.CheckReceipts(root))
@@ -186,43 +237,21 @@ func TestVolumePairLedgerReceived(t *testing.T) {
 	var files [2][2][]byte
 	for i, s := range proof.Members {
 		records, seed := receivedFramesAt(t, filepath.Join(root, jointName(i)), s.Tip, 3)
-		before, after, digest := replayJoint(t, s, records, seed, volume)
+		before, after, digest := replayJoint(t, s, records, seed, volume, filepath.Join(root, "cut-"+jointName(i)))
 		if proof.Images[i] != digest || sha256.Sum256(before) != proof.Initial[i] || sha256.Sum256(after) != s.File {
 			t.Fatal("receiver image or transaction mismatch")
 		}
 		files[i] = [2][]byte{before, after}
 	}
 	fail(t, proof.CheckReceipts(root))
-	if !bytes.Equal(raw, staged("joint.proof", 4096)) {
+	if !bytes.Equal(raw, staged("joint.proof", JointProofLimit)) {
 		t.Fatal("reference changed during replay")
 	}
-	dir := filepath.Join(root, "verified")
-	err = os.Mkdir(dir, 0700)
-	existing := errors.Is(err, os.ErrExist)
-	if !existing {
-		fail(t, err)
-	}
-	info, err := os.Lstat(dir)
-	fail(t, err)
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		t.Fatal("unexpected private output directory")
-	}
-	for i, images := range files {
-		for j, data := range images {
-			name := [2]string{"seed-", "final-"}[j] + jointLetter(i) + ".db"
-			if !existing {
-				saveNew(t, filepath.Join(dir, name), data)
-			}
-			if !bytes.Equal(inputFiles(t, dir)(name, LedgerSize), data) {
-				t.Fatal("receiver database changed")
-			}
-		}
-	}
-	fail(t, proof.CheckReceipts(root))
-	if !existing {
-		writePoint(t, dir, "joint.proof", proof)
-	}
-	if !bytes.Equal(inputFiles(t, dir)("joint.proof", 4096), raw) {
-		t.Fatal("wrong or missing receiver proof")
-	}
+	return jointOutput{root, proof, [5][]byte{files[0][0], files[1][0], files[0][1], files[1][1], raw}}
+}
+
+func TestVolumePairLedgerReceived(t *testing.T) {
+	epoch := trial(t, "SIMM909-DST")
+	data := reconstructJoint(t, epoch)
+	fail(t, data.publish(t, data.root, nil))
 }
