@@ -26,6 +26,7 @@ def asset(name):
 def build():
     h = (APP / 'index.html').read_text(encoding='utf-8')
     version = re.search(r'appVersion\s*=\s*"([^"]+)"', (APP / 'main.go').read_text(encoding='utf-8')).group(1)
+    h = h.replace('<html ', '<html data-demo-version="%s" ' % version, 1)
     h = h.replace('__TOKEN__', 'demo').replace('__APP_VERSION__', version).replace('__COLLECTOR_VERSION__', version)
     h = re.sub(r'href="/favicon\.ico\?v=\d+"', 'href="favicon.ico"', h)
     h = re.sub(r'(href|src)="/app-icon\.png\?v=\d+"', r'\1="app-icon.png"', h)
