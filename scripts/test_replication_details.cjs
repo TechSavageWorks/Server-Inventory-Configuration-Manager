@@ -115,6 +115,21 @@ assert.match(JSON.stringify(snap().rows),/Sync now/);
 assert.doesNotMatch(JSON.stringify(snap().rows),/Last disk round/);
 assert.equal(state.rpTransferSnapshot(disk,drives).at,first.lastOk,'Use the oldest completed drive for hybrid moves');
 assert.equal(state.rpTransferSnapshot(disk,null).at,disk.status.recoveryPoint);
+{
+ const point=new Date(Date.now()+120000).toISOString();
+ const unknown={...disk,status:{...disk.status,recoveryPoint:point},recovery:{ageSeconds:-1,verifiedAgeSeconds:-1,copyAt:point,clockError:true}};
+ const view=state.rpTransferSnapshot(unknown,null);
+ assert.equal(view.age,null);
+ assert.equal(view.at,'');
+ assert.match(JSON.stringify(view.rows),/Unknown/);
+ assert.equal(state.rpTransferSnapshot({...unknown,recovery:null},null).age,null);
+ const good={...disk,recovery:{ageSeconds:60,verifiedAgeSeconds:120,copyAt:disk.status.recoveryPoint,verifiedAt:first.lastOk,stale:true,observedAt:first.lastOk}};
+ const older=state.rpTransferSnapshot(good,null);
+ assert.equal(older.age,60);
+ assert.match(JSON.stringify(older.rows),/120 s old/);
+ assert.match(JSON.stringify(older.rows),/last known/);
+ assert.equal(state.rpTransferSnapshot({...files,recovery:unknown.recovery},drives).live,undefined);
+}
 assert.match(JSON.stringify(state.rpTransferSnapshot(disk,null).rows),/64 B sent/);
 first.watchStatus={mode:'unavailable',pending:-1,checkedAt:ago(1)};
 assert.equal(snap().waiting,'At least 4 paths pending');
@@ -152,7 +167,7 @@ console.log('PASS: automatic quick copies, job details, observed pending paths, 
   const ctx={};vm.createContext(ctx);
   vm.runInContext(section('  function rpMethodOptions(','  function rpRenderMethodOptions('),ctx);
   const used=(o)=>Object.fromEntries(ctx.rpMethodOptions(o).rows.map(r=>[r.name,r.used]));
-  const win=ctx.rpMethodOptions({linux:false,filesAvailable:false,files:false});
+  const win=ctx.rpMethodOptions({linux:false,filesAvailable:false,files:false,vhdx:true});
   assert.equal(win.method,'Windows disk copy');
   assert.equal(win.rows.filter(r=>!r.used).length,1,'only drives as files is off without a files target');
   const lin=used({linux:true,filesAvailable:true,files:true});
@@ -165,7 +180,8 @@ console.log('PASS: automatic quick copies, job details, observed pending paths, 
   assert.equal(files["Free space to keep on the server's volumes"],false);
   assert.equal(files['Services to stop at cutover'],true);
   assert.equal(files['Dynamic or fixed disk files'],false,'drives as files make no disk files');
-  assert.equal(used({linux:false,filesAvailable:false,files:false})['Dynamic or fixed disk files'],true);
+  assert.equal(used({filesAvailable:true,files:true,vhdx:true})['Dynamic or fixed disk files'],true,'a mixed copy still creates a disk file');
+  assert.equal(used({files:false,vhdx:false})['Dynamic or fixed disk files'],false,'physical disks need no allocation');
   for(const r of ctx.rpMethodOptions({linux:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
   for(const r of ctx.rpMethodOptions({linux:false,filesAvailable:true,files:true}).rows){assert(r.used||r.why,'a setting not used says why: '+r.name);}
 }

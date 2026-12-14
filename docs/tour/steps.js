@@ -1028,6 +1028,264 @@ window.TOUR_STEPS = [
   ]
  },
  {
+  "id": "job-checks",
+  "group": "Move servers and data",
+  "title": "Check Windows before the first copy",
+  "where": "Change SQL01 to HV01 → Job checks",
+  "runs": "the console, source agent and Target Service",
+  "lede": "SQL01 has two disks and a writer that timed out. Read the Windows checks again, then try a second job with an older Target Service.",
+  "shots": [
+   {
+    "name": "verify-checks",
+    "label": "Windows checks",
+    "view": "checks",
+    "screen": "Change SQL01 to HV01",
+    "pins": [
+     [
+      "#pfSummary",
+      "Check the selected disks",
+      "Confirm the firmware, disk layout and destination. A file copy and a whole-disk copy can have different snapshot requirements."
+     ],
+     [
+      "#pfResults span@@D:",
+      "Read each volume",
+      "An encrypted drive with protection off still needs review. An unavailable reading leaves the condition unknown."
+     ],
+     [
+      "#pfResults summary",
+      "Find the writer",
+      "Expand the list to see which writer timed out. On the actual source, investigate the application before repeating the check."
+     ],
+     [
+      "#pfRead",
+      "Refresh Windows",
+      "The example now reports three stable writers. This reading describes the source at this moment. Confirm the result of the next copy too."
+     ]
+    ]
+   },
+   {
+    "name": "verify-versions",
+    "label": "Versions",
+    "view": "versions",
+    "screen": "Change SQL01 to HV01",
+    "pins": [
+     [
+      "#mcPeers .mc-peer:last-child",
+      "Locate the older component",
+      "The example target runs 3.5.79. The console and agent are already current."
+     ],
+     [
+      "#mcSummary",
+      "Inspect the selected features",
+      "Fixed-size virtual disks need support on both sides. Expand the list to find which side lacks it."
+     ],
+     [
+      "#mcRefresh",
+      "Check again",
+      "After updating the affected service, check versions again. In this example choose dynamic allocation to see the incompatible choice clear."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Choose a job in Replicate servers and open Change. Expand Job checks, then choose Read Windows.",
+   "Select Versions above. Open the example, review the warning and try saving with the older target."
+  ],
+  "guard": [
+   "A change to a disk identity requires another review. Resolve any mismatch on the destination before continuing."
+  ],
+  "limits": [
+   "The demo simulates both Windows readings. It leaves the example Target Service on its older version."
+  ]
+ },
+ {
+  "id": "verification",
+  "group": "Move servers and data",
+  "title": "Test the copy and the application",
+  "where": "Verification → Test failover",
+  "runs": "the selected job and its paired servers",
+  "lede": "Start with an isolated SQL01 copy on Scale. Then follow a Windows file job from the first application check to a service check on its replacement.",
+  "shots": [
+   {
+    "name": "verify-tests",
+    "label": "Test copy",
+    "view": "tests",
+    "screen": "Verification → Test failover",
+    "pins": [
+     [
+      "#vrBody h3@@SQL01-TEST",
+      "Identify the test copy",
+      "SQL01-TEST is the disposable VM. Check its platform, recovery point and copy details against the receiver."
+     ],
+     [
+      "#vrBody [aria-label=\"Result\"]",
+      "Record the observation",
+      "Choose Passed or Failed, name the operator and describe what worked. Leave sensitive details out."
+     ],
+     [
+      "#vrBody button@@Review cleanup",
+      "Remove the right VM",
+      "Review the VM to remove and the receiver to keep. SIMM tracks cleanup separately from the test outcome."
+     ]
+    ]
+   },
+   {
+    "name": "verify-apps",
+    "label": "Applications",
+    "view": "apps",
+    "screen": "Verification → Applications",
+    "pins": [
+     [
+      "#vrBody [aria-label=\"Checking\"]",
+      "Choose a role",
+      "Keep source results separate from an isolated rehearsal. After a move, repeat the checks on the active replacement."
+     ],
+     [
+      "#vrBody button@@Run checks",
+      "Run the saved checks",
+      "The example checks the local health page and W3SVC. Only the application owner can confirm that an order reached the queue."
+     ],
+     [
+      "#vrBody button@@Retest",
+      "Try the page again",
+      "The example page was down for maintenance. Retest it and expand Application history to see both outcomes."
+     ]
+    ]
+   },
+   {
+    "name": "verify-services",
+    "label": "Plan startup",
+    "view": "services",
+    "screen": "Verification → Services",
+    "pins": [
+     [
+      "#vrBody [aria-label=\"After the move\"]",
+      "Choose what to do",
+      "Verify only reads service status. Choose Start and verify when the approved plan calls for starting stopped services."
+     ],
+     [
+      "#vrBody [type=\"number\"]",
+      "Set a time limit",
+      "Give each service between 5 and 180 seconds. Review long startup times before cutover."
+     ],
+     [
+      "#vrBody button@@Read dependencies",
+      "Save the order",
+      "Review the selected source services and their running dependents. Saving this plan leaves the services in their current state."
+     ]
+    ]
+   },
+   {
+    "name": "verify-moved",
+    "label": "After the move",
+    "view": "moved",
+    "screen": "Verification → Services",
+    "pins": [
+     [
+      "#vrBody .vr-guide",
+      "Check the saved order",
+      "Compare the saved plan with the services actually stopped during this cutover."
+     ],
+     [
+      "#vrBody .vr-check",
+      "Confirm the active replacement",
+      "Keep the original isolated and verify that the moved server is the one answering."
+     ],
+     [
+      "#vrBody button@@Verify services",
+      "Read the recorded outcome",
+      "Type APP03 in the example and verify W3SVC. Review the result before asking the owner to test the application."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "In the Test copy example, record an outcome and finish cleanup. Review the test again after a disk or destination change.",
+   "In Applications, choose Run checks. Use Record outcome on Submit an order to record what the owner saw.",
+   "Open Plan startup to review the source selection. The separate After the move example has already completed its fictional cutover."
+  ],
+  "guard": [
+   "Only an authorized owner should confirm the production role. A rehearsal cannot confirm the moved server."
+  ],
+  "limits": [
+   "Each example opens a separate fictional job. Refreshing clears your changes."
+  ]
+ },
+ {
+  "id": "recovery-evidence",
+  "group": "Move servers and data",
+  "title": "Measure recovery and review a restore",
+  "where": "Verification → Trends",
+  "runs": "the console and a disposable Windows pair",
+  "lede": "Read an hour of recovery points, find an interruption and compare a restore report with the drives and transaction it covers.",
+  "shots": [
+   {
+    "name": "verify-trends",
+    "label": "Recovery trends",
+    "view": "trends",
+    "screen": "Verification → Trends",
+    "pins": [
+     [
+      "#vrBody .tr-choice:nth-child(2)",
+      "Switch to backlog",
+      "See whether outstanding work grew between comparable readings. Choose Transfers to compare bytes read, transmitted and written."
+     ],
+     [
+      "#trSeries button@@1 hour",
+      "Narrow the time range",
+      "The meter separates time above the recovery point goal from intervals with no reliable readings."
+     ],
+     [
+      "#trSeries [type=\"range\"]",
+      "Inspect one reading",
+      "Select a point or use the arrow keys. Open the readings table to find the loss of contact."
+     ],
+     [
+      "#trSeries summary",
+      "Read the values",
+      "Unknown observations stay visible. The access clock requires a successful owner workflow after the move."
+     ]
+    ]
+   },
+   {
+    "name": "verify-recovery",
+    "label": "Restore report",
+    "view": "recovery",
+    "screen": "Application recovery tests",
+    "pins": [
+     [
+      "#trial_owner",
+      "Use a disposable pair",
+      "Choose Record starting state. Confirm the two machines against the report and enter a fictional owner."
+     ],
+     [
+      "#trial_reference",
+      "Keep a short reference",
+      "Keep the original test report with the application owner. Use its ticket ID in SIMM."
+     ],
+     [
+      "#trialNext",
+      "Compare the evidence",
+      "Check writer or clean-stop evidence, mapped drives, the restore log and a committed transaction. Try leaving D out of a restore that requires C and D."
+     ],
+     [
+      "#trialEnd",
+      "Keep incomplete attempts",
+      "If you cannot finish, record the incomplete result. You can also close this window and reopen the pending test."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Choose Recovery trends on the job. Compare the age of the oldest complete copy with its goal, then check what was actually transmitted.",
+   "Open Application recovery tests on the paused pair. Choose VSS or clean-stop restore and record the starting state.",
+   "Correct any omissions or save the gaps for review. SIMM checks the pair again before saving a completed report."
+  ],
+  "guard": [
+   "An owner report records a past test. A matched report cannot authorize a cutover or establish that the current application is healthy."
+  ]
+ },
+ {
   "id": "native-replication",
   "group": "Move servers and data",
   "title": "Set up native replication",
@@ -1101,6 +1359,129 @@ window.TOUR_STEPS = [
   ],
   "limits": [
    "You need a suitable Windows pair and an existing SQL Server availability group or Exchange database availability group for the corresponding method. Test with disposable servers before production use."
+  ]
+ },
+ {
+  "id": "simulator",
+  "group": "Move servers and data",
+  "title": "Can you roll back without losing an order?",
+  "where": "Practice migration → A customer just placed order #102",
+  "runs": "your computer, in the browser or the Windows console",
+  "lede": "A customer placed order #102 after the switch. Return to the original server and prove the customer can still find the order. You can try the wrong choice first.",
+  "shots": [
+   {
+    "name": "simulator",
+    "label": "See which copy is current",
+    "screen": "Practice migration → A customer just placed order #102",
+    "pins": [
+     [
+      "practice >> [data-action=\"read-original\"]",
+      "Check the original",
+      "FILE-SRV02 has order #101. The server is isolated, so it cannot take new orders."
+     ],
+     [
+      "practice >> [data-action=\"read-copy\"]",
+      "Compare the replacement",
+      "FILE-NEW has #101 and #102. Only this server has the new order."
+     ],
+     [
+      "practice >> [data-action=\"try-client\"]",
+      "Look it up as a customer",
+      "Choose Try client. Confirm that #102 is visible on FILE-NEW, then close the result."
+     ],
+     [
+      "practice >> [data-action=\"return\"]",
+      "Start a rollback",
+      "Choose Roll back the move and then What if I skip this? The preview lets you see the effect of leaving a write behind."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-missing",
+    "label": "See the risk",
+    "screen": "Practice migration → Client preview · Early rollback",
+    "pins": [
+     [
+      "practice >> #detail .line:first-child b",
+      "Check the endpoint",
+      "Try return previews a request to FILE-SRV02. The original still has only the earlier order."
+     ],
+     [
+      "practice >> #query",
+      "Look up order #102",
+      "Switch between #101 and #102 to see why a successful connection alone is insufficient."
+     ],
+     [
+      "practice >> #queryResult strong",
+      "Find the missing change",
+      "The customer would lose sight of the order. The replacement still holds it."
+     ],
+     [
+      "practice >> #dismiss",
+      "Make a different choice",
+      "Close the preview. Go back and protect the order. Save the change, isolate FILE-NEW, restore FILE-SRV02 and apply the saved write."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-restored",
+    "label": "Verify the return",
+    "screen": "Practice migration → Order desk · Client request",
+    "pins": [
+     [
+      "practice >> #detail .line:first-child b",
+      "Confirm the original serves clients",
+      "After restoring the order, connect the client to FILE-SRV02 and run Try client again."
+     ],
+     [
+      "practice >> #queryResult strong",
+      "Verify the saved order",
+      "The customer can find #102 on FILE-SRV02. This checks both the route and the data."
+     ],
+     [
+      "#practiceFind",
+      "Try another situation",
+      "Close the client view, then choose Find example. Try moving a physical server to Hyper-V or recovering a failed final copy."
+     ]
+    ]
+   },
+   {
+    "name": "simulator-recovery",
+    "label": "Recover a failed final copy",
+    "screen": "Practice migration → Final copy fails",
+    "pins": [
+     [
+      "practice >> #desk .note.red",
+      "Check what failed",
+      "The final copy failed before the switch. FILE-SRV02 is still responsible for clients."
+     ],
+     [
+      "practice >> #replacement",
+      "Check the saved copy",
+      "The replacement holds the last good copy. It has not taken over."
+     ],
+     [
+      "practice >> [data-action=\"recover\"]",
+      "Stay on the original",
+      "Verify that the original services recovered. The exercise leaves the job paused."
+     ],
+     [
+      "practice >> [data-action=\"correct\"]",
+      "Repair and retry",
+      "Resume and compare the staged files before approving another attempt."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "Use Try client at each decision to see which server answers and which orders it holds.",
+   "Find example also offers replication, failover, physical-to-virtual migration and failback."
+  ],
+  "guard": [
+   "The browser uses fictional machines. In Windows, Practice migration reads a copy of selected job settings. Live jobs keep running."
+  ],
+  "limits": [
+   "Practice cannot verify that a real guest will boot, measure downtime or qualify a server for cutover."
   ]
  },
  {
@@ -1234,7 +1615,8 @@ window.TOUR_STEPS = [
       "Read Scale",
       "Select a connected cluster and read the VM and disk. Connect to Scale also works here without leaving the job."
      ]
-    ]
+    ],
+    "drive": "tools"
    },
    {
     "name": "extend-drive-review",
@@ -1256,7 +1638,8 @@ window.TOUR_STEPS = [
       "Independent backup",
       "Moving recovery requires a current, restorable backup. The final button stays disabled until you confirm it."
      ]
-    ]
+    ],
+    "drive": "live"
    },
    {
     "name": "extend-drive-existing",
@@ -1283,6 +1666,35 @@ window.TOUR_STEPS = [
       "Disk details",
       "Windows reports 401 KiB more in this example. Check the byte counts and disk ID. The difference is below 1 MiB and this extension fits within both limits."
      ]
+    ],
+    "drive": "space"
+   },
+   {
+    "name": "extend-drive-aligned",
+    "label": "646 GB example",
+    "screen": "Extend Windows drive",
+    "drive": "aligned",
+    "pins": [
+     [
+      "#growLayout .grow-partitions",
+      "Read the MBR layout",
+      "C: is followed by unallocated space. This layout has no recovery partition to move."
+     ],
+     [
+      "#growScaleNote summary",
+      "Compare the exact sizes",
+      "The virtual disk serial number matches. Windows reports 401 KiB more than Scale. The supported partition fits within the smaller capacity."
+     ],
+     [
+      "#growFree",
+      "Keep the precise limit",
+      "Use available space submits the supported maximum. The display rounds it to 601.145 GiB."
+     ],
+     [
+      "#growReview",
+      "Review the destination",
+      "With Scale selected, expect a snapshot and an NTFS extension. The 646 GB virtual disk stays the same size."
+     ]
     ]
    }
   ],
@@ -1290,7 +1702,8 @@ window.TOUR_STEPS = [
    "In the demo, open Tools → Extend Windows drive and choose APP03-NEW. Select hc3.example.com, choose Read Scale and enter 750 GiB. Review the plan.",
    "Go back and select X. Choose Rescan and open Disk details. Try +50 GiB, then Use available space. Review shows a snapshot and no Scale capacity change.",
    "Choose Windows only for existing space without a Scale snapshot. The wizard still verifies the Windows result.",
-   "In a live Windows file job, choose Tasks → Extend target drive to start with its destination already selected."
+   "In a live Windows file job, choose Tasks → Extend target drive to start with its destination already selected.",
+   "Open the 646 GB example, choose Read Scale and then Rescan. Verify the disk match and use the available space. Review the size before confirming."
   ],
   "guard": [
    "Reading or reviewing leaves both disks unchanged. Wait for any copy pass or cutover to finish before applying.",
@@ -1578,6 +1991,73 @@ window.TOUR_STEPS = [
   "guard": [
    "Cutover, test and end test confirm the number of servers.",
    "Bulk actions use each method's own API; there is no second path that changes a job."
+  ]
+ },
+ {
+  "id": "closeout",
+  "group": "Watch and recover",
+  "title": "Resolve findings and sign off",
+  "where": "Verification → Findings",
+  "runs": "the console, using the selected job or two saved inventories",
+  "lede": "An order went missing after a move. Follow the owner’s correction and retest, then compare the technical record with the client summary. For access issues, check permissions on a specific folder.",
+  "shots": [
+   {
+    "name": "verify-findings",
+    "label": "Findings",
+    "view": "findings",
+    "screen": "Verification → Findings",
+    "pins": [
+     [
+      "#vrBody .vr-finding h3",
+      "Follow the failed order",
+      "The finding points to the owner’s failed check. Expand History to see who is responsible and what changed."
+     ],
+     [
+      "#vrBody button@@Next step",
+      "Correct and retest",
+      "Record the correction, retest it and sign off the fix. Approving an exception keeps the original result."
+     ],
+     [
+      "#vrBody button@@Write both reports",
+      "Preview both audiences",
+      "The technical record includes checks and notes. The client summary keeps counts and next steps. The demo previews both in this tab."
+     ]
+    ]
+   },
+   {
+    "name": "verify-folders",
+    "label": "Folder access",
+    "view": "folders",
+    "screen": "Reports",
+    "pins": [
+     [
+      "#vmCompareFactAttention",
+      "Review unexpected differences",
+      "Four items need review, including the changed service. Expected driver and adapter changes appear separately."
+     ],
+     [
+      "#vmCompareAttention li@@Inheritance",
+      "Read the rules and account names",
+      "Finance\\Invoices loses inheritance. Billing drops from Modify to Read. The new inventory also lacks the Processors group."
+     ],
+     [
+      "#vmCompareBody [data-compare=\"subfolder1\"]",
+      "Inspect the selected folder",
+      "Open the row for this path and its children. The archive entry is unreadable. Collect the missing evidence before judging access."
+     ]
+    ]
+   }
+  ],
+  "say": [
+   "In Findings, record the correction and retest for F001. Sign off the fix, then repeat Submit an order in Applications.",
+   "Return to Findings for the distinct business acceptance decision. Use Write both reports to review the two audiences.",
+   "For Folder access, use Reports → Compare before & after. Select the two inventories, include Finance\\Invoices and choose Compare."
+  ],
+  "guard": [
+   "The client summary omits internal notes and identities. Review all exports before sharing."
+  ],
+  "limits": [
+   "Windows writes HTML, Word and PDF reports. The browser example writes no files."
   ]
  },
  {

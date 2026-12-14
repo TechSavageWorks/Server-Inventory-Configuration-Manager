@@ -286,7 +286,7 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 	switch action {
 	case "hello":
 		host, _ := os.Hostname()
-		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS}
+		answer := map[string]interface{}{"app": replAgentApp, "version": s.version, "computer": host, "platform": s.agent.platform.Name(), "os": runtime.GOOS, "capabilities": mcAgentCapabilities()}
 		if replSelfUpdateSupportedFn() {
 			answer["directUpdate"] = true
 		}
@@ -355,6 +355,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, view)
+	case "monitor-owner":
+		var change rmOwnerChange
+		if !decode(&change) {
+			return
+		}
+		if err := s.agent.setMonitorOwner(change); err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, change.Owner)
 	case "native-pause":
 		var body nativeTransition
 		if !decode(&body) {
@@ -365,6 +375,24 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 			return
 		}
 		vmReceiverJSON(w, map[string]string{"id": body.Plan.ID})
+	case "migration-evidence":
+		provider, ok := s.agent.platform.(pfWindowsSource)
+		if request.Method != http.MethodGet || !ok {
+			vmReceiverError(w, http.StatusNotImplemented, "a Windows agent with migration inventory is required")
+			return
+		}
+		vmReceiverJSON(w, provider.migrationEvidence(request.Context()))
+	case "verify-moved-services":
+		var body vrStartRequest
+		if !decode(&body) {
+			return
+		}
+		run, err := s.agent.runDestination(body)
+		if err != nil {
+			vmReceiverError(w, http.StatusConflict, err.Error())
+			return
+		}
+		vmReceiverJSON(w, run)
 	case "rehearse-services":
 		var body replRehearsal
 		if !decode(&body) {
@@ -377,15 +405,16 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverJSON(w, map[string]bool{"ok": true})
 	case "action":
 		var body struct {
-			ID          string    `json:"id"`
-			Action      string    `json:"action"`
-			LiveAttempt string    `json:"liveAttempt"`
-			Finished    time.Time `json:"finished"`
+			ID             string             `json:"id"`
+			Action         string             `json:"action"`
+			LiveAttempt    string             `json:"liveAttempt"`
+			ReturnApproval *rvCutoverApproval `json:"returnApproval"`
+			Finished       time.Time          `json:"finished"`
 		}
 		if !decode(&body) {
 			return
 		}
-		if err := s.agent.actionForAttempt(body.ID, body.Action, body.LiveAttempt, body.Finished); err != nil {
+		if err := s.agent.reviewedAction(body.ID, body.Action, body.LiveAttempt, body.Finished, body.ReturnApproval); err != nil {
 			vmReceiverError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -629,12 +658,13 @@ func (c *replAgentClient) callWith(ctx context.Context, httpClient *http.Client,
 }
 
 type replAgentHello struct {
-	App          string `json:"app"`
-	Version      string `json:"version"`
-	Computer     string `json:"computer"`
-	Platform     string `json:"platform"`
-	OS           string `json:"os"`
-	DirectUpdate bool   `json:"directUpdate,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	App          string   `json:"app"`
+	Version      string   `json:"version"`
+	Computer     string   `json:"computer"`
+	Platform     string   `json:"platform"`
+	OS           string   `json:"os"`
+	DirectUpdate bool     `json:"directUpdate,omitempty"`
 	// LastStop says how the previous run ended when it did not stop
 	// cleanly (a crash, or ended from outside); empty otherwise.
 	LastStop   string    `json:"lastStop,omitempty"`
@@ -694,8 +724,23 @@ func (c *replAgentClient) SaveJob(ctx context.Context, spec replJobSpec) (replJo
 	return view, err
 }
 
+func (c *replAgentClient) changeMonitorOwner(ctx context.Context, change rmOwnerChange) error {
+	var ack rmOwner
+	if err := c.call(ctx, http.MethodPost, "monitor-owner", nil, change, &ack); err != nil {
+		return err
+	}
+	if ack != change.Owner {
+		return errors.New("the agent did not confirm this monitor change")
+	}
+	return nil
+}
+
 func (c *replAgentClient) Action(ctx context.Context, id, action string) error {
 	return c.call(ctx, http.MethodPost, "action", nil, map[string]string{"id": id, "action": action}, nil)
+}
+
+func (c *replAgentClient) returnCutover(ctx context.Context, id string, approval rvCutoverApproval) error {
+	return c.call(ctx, http.MethodPost, "action", nil, map[string]any{"id": id, "action": "cutover", "returnApproval": approval}, nil)
 }
 
 // Older agents accept the ordinary cutover request but do not echo the
@@ -808,6 +853,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		return err
 	}
 	agent.notify = notify
+	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
 	if reason, _ := replCheckPreviousStop(dir); reason != "" {
 		log("The previous run of the agent did not stop cleanly. " + reason)
 		agent.noteUncleanStop(reason)

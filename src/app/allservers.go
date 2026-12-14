@@ -99,11 +99,12 @@ var asMethodText = map[string]string{
 }
 
 type asRow struct {
-	Key    string `json:"key"`
-	Kind   string `json:"kind"`
-	Method string `json:"method"`
-	Name   string `json:"name"`
-	Detail string `json:"detail,omitempty"`
+	SourceSupport *mcSourceSupport `json:"sourceSupport,omitempty"`
+	Key           string           `json:"key"`
+	Kind          string           `json:"kind"`
+	Method        string           `json:"method"`
+	Name          string           `json:"name"`
+	Detail        string           `json:"detail,omitempty"`
 	// Roles are the server's SQL Server and domain controller roles
 	// (rcRolesFor: set by hand, found by the SQL Server and DC check, else
 	// its name), shown beside its name; RoleWhy says how they were found.
@@ -166,12 +167,13 @@ type asRow struct {
 	// method, what change tracking reported, and why it read more).
 	LastRound *asLastRound `json:"lastRound,omitempty"`
 	// LagSeconds is the age of the newest whole copy (-1 when none).
-	LagSeconds int64        `json:"lagSeconds"`
-	LimitMins  int          `json:"limitMinutes,omitempty"`
-	Overdue    bool         `json:"overdue,omitempty"` // the last whole copy is older than its limit
-	Wave       int          `json:"wave"`
-	CutoverAt  time.Time    `json:"cutoverAt,omitempty"`
-	Readiness  *asReadiness `json:"readiness,omitempty"`
+	LagSeconds int64         `json:"lagSeconds"`
+	Recovery   *replRecovery `json:"recovery,omitempty"`
+	LimitMins  int           `json:"limitMinutes,omitempty"`
+	Overdue    bool          `json:"overdue,omitempty"` // the last whole copy is older than its limit
+	Wave       int           `json:"wave"`
+	CutoverAt  time.Time     `json:"cutoverAt,omitempty"`
+	Readiness  *asReadiness  `json:"readiness,omitempty"`
 	// CutOver is when a plan VM was cut over (zero until then), shown in
 	// the Cutover column as Migration plans shows it.
 	CutOver time.Time `json:"cutOver,omitempty"`
@@ -615,30 +617,24 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	vsPlan := asVolSyncForJobList(in.VolSync, in.VolSyncs, agent, job, in.Agents)
 	vs := asVolSyncSummary(vsPlan, in.Now)
 	hasDrives := filesOnly || vs.count > 0
+	recovery := recoveryForJob(agent, job, vsPlan, in.Now)
+	if job.Recovery != nil {
+		recovery = *job.Recovery // already resolved against the paired target
+	}
 
 	row := asRow{Key: asKey(asKindJob, agent.ID, job.Spec.ID), Kind: asKindJob, Name: name, Detail: "Job " + job.Spec.Name + " on " + agent.Address,
 		Agent: agent.ID, Job: job.Spec.ID, Host: asHostOf(agent.Address), OS: agent.Live.Platform, Percent: -1, LagSeconds: -1,
-		LimitMins: job.Spec.RPOMinutes, Wave: in.JobWaves[agent.ID+"|"+job.Spec.ID], NextSync: st.NextRun, LastSync: st.RecoveryPoint,
-		UsableAt: st.RecoveryPoint}
+		LimitMins: recovery.LimitMinutes, Wave: in.JobWaves[agent.ID+"|"+job.Spec.ID], NextSync: st.NextRun,
+		Recovery: &recovery, LastSync: recovery.CopyAt, UsableAt: recovery.CopyAt}
+	row.LagSeconds, row.Overdue = recovery.AgeSeconds, recovery.Overdue
 	if job.Spec.CutoverAt != nil {
 		row.CutoverAt = *job.Spec.CutoverAt
 	}
 	seeded := asSeeded(st)
 	if filesOnly {
 		seeded = vs.seeded
-		row.LastSync, row.LagSeconds, row.UsableAt = time.Time{}, -1, time.Time{}
-		if vs.seeded && !vs.oldestPass.IsZero() {
-			row.LastSync = vs.oldestPass
-			lag := int64(in.Now.Sub(vs.oldestPass).Seconds())
-			if lag < 0 {
-				lag = 0
-			}
-			row.LagSeconds = lag
-			if st.State != replStateCutDone && vs.issueCount == 0 {
-				row.UsableAt = vs.oldestPass
-			}
-		} else if !vs.latestPass.IsZero() {
-			row.LastSync = vs.latestPass
+		if !vs.seeded || vs.issueCount > 0 || st.State == replStateCutDone {
+			row.UsableAt = time.Time{}
 		}
 		if vs.runningCount > 0 {
 			row.Percent = vs.pct
@@ -649,9 +645,6 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	} else {
 		if st.State == replStateCutDone {
 			row.UsableAt = time.Time{}
-		}
-		if !st.RecoveryPoint.IsZero() {
-			row.LagSeconds = job.RPOSecond
 		}
 		if st.State == replStateSyncing || st.State == replStateCutover {
 			chunks, done := 0, 0
@@ -669,10 +662,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	status := st
 	row.JobStatus, row.JobIdle = &status, job.IdleSeconds
-	limit := job.Spec.RPOMinutes
-	if limit <= 0 {
-		limit = 15
-	}
+	limit := recovery.LimitMinutes
 	switch {
 	case st.State == replStateCutDone:
 		row.State, row.Reason = asCutOver, "The final round finished. The new machine can take over; nothing more runs for this job."
@@ -716,22 +706,22 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	case filesOnly && row.LagSeconds > int64(limit)*60:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit), true
 	case filesOnly:
-		row.State, row.Reason = asInSync, "Every drive finished copying cleanly and stays current. Cut over when ready."
+		row.State, row.Reason = asInSync, "Every mapped drive finished a clean file pass."
 	case !seeded:
 		row.State, row.Reason = asSeeding, "The first full copy is running. It cannot be tested or cut over until it finishes."
 		if st.State == replStateNeverRun || (st.State == replStateIdle && st.Rounds == 0) {
 			row.Reason = "Waiting for the first round to start."
 		}
 	case st.State == replStateSyncing:
-		row.State, row.Reason = asSyncing, "A round is copying the changes since the last recovery point. A whole copy exists, so it can be tested or cut over."
-		if job.RPOSecond > int64(limit)*60 {
+		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."
+		if row.LagSeconds > int64(limit)*60 {
 			row.Overdue = true
 			row.Reason += fmt.Sprintf(" The recovery point is older than the %d-minute RPO; this round brings it up to date.", limit)
 		}
-	case job.RPOSecond > int64(limit)*60:
+	case row.LagSeconds > int64(limit)*60:
 		row.State, row.Reason, row.Overdue = asBehind, fmt.Sprintf("The newest copy is older than the %d-minute RPO. Rounds may be too slow for the changes: raise the bandwidth limit or Sync now.", limit), true
 	default:
-		row.State, row.Reason = asInSync, "A whole copy exists and stays current. Test it, then cut over."
+		row.State, row.Reason = asInSync, "The last complete copy is within the configured age limit."
 	}
 	if !filesOnly && hasDrives {
 		switch row.State {
@@ -754,20 +744,17 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 						row.Percent, row.BytesRead, row.BytesTotal, row.BytesPerSecond = vs.pct, vs.copied, vs.used, vs.rate
 					}
 				}
-			case !vs.oldestPass.IsZero():
-				if !row.UsableAt.IsZero() && vs.oldestPass.Before(row.UsableAt) {
-					row.UsableAt = vs.oldestPass
-				}
-				vsLag := int64(in.Now.Sub(vs.oldestPass).Seconds())
-				if vsLag > row.LagSeconds {
-					row.LagSeconds = vsLag
-				}
-				if row.State == asInSync && row.LagSeconds > int64(limit)*60 {
-					row.State, row.Overdue = asBehind, true
-					row.Reason = fmt.Sprintf("The oldest copied drive is older than the %d-minute RPO. Sync now to bring it up to date.", limit)
-				}
 			}
 		}
+	}
+	if recovery.ClockError || recovery.AgeSeconds < 0 || recovery.Stale && !recovery.ObservedAt.IsZero() {
+		row.UsableAt = time.Time{}
+		if row.State == asInSync || row.State == asBehind {
+			row.State, row.Reason = asFailed, recovery.Hold
+		}
+	}
+	if job.RecoveryTracking && !st.Consistent && !filesOnly {
+		row.UsableAt = time.Time{}
 	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
@@ -786,7 +773,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		} else if row.State != asTesting {
 			acts = append(acts, asActPause)
 		}
-		if seeded && row.State != asTesting {
+		if seeded && row.State != asTesting && !recovery.ClockError {
 			if !filesOnly {
 				acts = append(acts, asActTest)
 			}
@@ -1050,6 +1037,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		if len(agent.Live.Jobs) == 0 {
 			row := asRow{Key: asKey(asKindAgent, agent.ID), Kind: asKindAgent, Name: name, Detail: agent.Address, Agent: agent.ID, Host: asHostOf(agent.Address), OS: agent.Live.Platform, Percent: -1, LagSeconds: -1, Actions: []string{}}
+			row.SourceSupport = &mcSourceSupport{Version: agent.Live.Version, LastContact: agent.Live.LastContact, Reachable: agent.Live.Reachable, Features: agent.Features}
 			if agent.Live.Reachable {
 				row.State, row.Reason, row.Actions = asAgent, "The agent answers. Create a replication job to start copying.", []string{asActCreateJob}
 			} else {
@@ -1286,6 +1274,7 @@ type asJobTemplate struct {
 	CompressLevel        string              `json:"compressLevel,omitempty"`
 	AllowLive            bool                `json:"allowLive"`
 	StopServices         []string            `json:"stopServices"`
+	NoStopsByAgent       map[string]bool     `json:"noStopsByAgent,omitempty"`
 	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
 	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
 	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
@@ -1659,7 +1648,14 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					if err = checkCutoverServices(tmpl.StopServices); err != nil {
 						break
 					}
-					if spec, err = asJobSpec(row.Name, disks, tmpl); err == nil && req.Template.Local {
+					spec, err = asJobSpec(row.Name, disks, tmpl)
+					if err == nil {
+						if tmpl.NoStopsByAgent[row.Agent] && len(spec.StopServices) == 0 {
+							spec.NoStopFor = row.Agent
+						}
+						err = mcBeforeSave(callCtx, c, spec)
+					}
+					if err == nil && req.Template.Local {
 						if r.localReceiver == nil {
 							err = errors.New("this computer cannot receive the copies")
 						} else {
@@ -1667,7 +1663,13 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 						}
 					}
 					if err == nil {
-						if _, err = c.SaveJob(callCtx, spec); err == nil {
+
+						var kept replJobView
+						if kept, err = c.SaveJob(callCtx, spec); err == nil {
+							if dropped := replSettingsNotKept(spec, kept.Spec); len(dropped) > 0 {
+								text = replNotKeptText(dropped, "")
+								break
+							}
 							text = fmt.Sprintf("Job saved: %s to the receiver. The first round starts within a few seconds.", vmPlural(len(spec.Disks), "disk", "disks"))
 						}
 					}

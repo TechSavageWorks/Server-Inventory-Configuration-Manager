@@ -11,7 +11,7 @@ var target=R.target(tid),store=R.store(tid);
 
 function seedWindows(clean){
  var a=R.agent(agent),j=R.job(id,'APP03 to APP03-NEW',[]),t=now(),at=iso(t-90000);
- a.live.version=target.live.info.version='3.5.97';
+ a.live.version=target.live.info.version=X.S.appVersion;
  Object.assign(j.spec,{filesOnly:true,receiver:{address:target.address,thumbprint:target.thumbprint},
   stopServices:['W3SVC'],intervalMinutes:15});
  Object.assign(j.status,{rounds:clean?3:0,initialCopyAt:clean?iso(t-3600000):X.ZERO,
@@ -196,7 +196,7 @@ X.on('/api/repl/native',function(q){
 
 function seedTransfer(){
  var a=R.agent('ag1'),j=R.find(a.id,'j-sql01');
- a.live.version=R.target('tg-hv01').live.info.version='3.5.97';
+ a.live.version=R.target('tg-hv01').live.info.version=X.S.appVersion;
  j._transferDemo={done:4*G};
  Object.assign(j.status,{state:'syncing',phase:'copying',lastStart:iso(now()-32000),lastRead:2*G,
   message:'Resuming the changes the receiver still needs.'});
@@ -227,7 +227,7 @@ function advanceTransfer(j){
  }
  S.serial++;return true;
 }
-X.migrationExamples={readiness:readiness,rehearse:rehearse,checkDrives:checkDrives,advanceTransfer:advanceTransfer};
+X.migrationExamples={seedWindows:seedWindows,healthyNative:function(){return hold&&observe().state==='healthy'?hold.plan:null;},readiness:readiness,rehearse:rehearse,checkDrives:checkDrives,advanceTransfer:advanceTransfer};
 
 if(!['native','rehearsal','transfer'].includes(example)){return;}
 if(example==='transfer'){seedTransfer();}else{seedWindows(example==='rehearsal');}

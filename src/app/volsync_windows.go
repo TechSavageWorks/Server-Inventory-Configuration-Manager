@@ -465,7 +465,17 @@ func (a *application) vsSetPair(letter string, change func(p *vsPair)) {
 	}
 	for i := range plan.Pairs {
 		if strings.EqualFold(plan.Pairs[i].Letter, letter) {
-			change(&plan.Pairs[i])
+			q := &plan.Pairs[i]
+			prior, okAt := q.Receipt, q.LastOK
+			change(q)
+			if q.Receipt != nil && q.Receipt != prior {
+				if err := a.vsSavePlanLocked(); err != nil {
+					q.Receipt, q.LastOK = prior, okAt
+					q.State, q.Error, q.FinalOK = "failed", "The target could not save the pass history. Check its data folder and compare this drive again.", false
+					q.Journal = vsCursor{}
+				}
+				return
+			}
 		}
 	}
 	a.vsSaveLocked()
@@ -813,6 +823,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	a.vmwareLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
 	passStarted := time.Now().UTC()
+	passScope := vsPassScope(a.vsPlanCopy(), p)
 	passStartMono := time.Now()
 	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
 	if errors.Is(context.Cause(ctx), errVSJobPaused) {
@@ -902,10 +913,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	text := output.String()
 	judged := text // the pass whose result counts: the retry when one ran
 	var firstAttemptCopiedBytes, firstAttemptCopiedFiles int64
+	firstKnown := true
 	if !vsPassOK(code) && ctx.Err() == nil && vsHasTransient(text) {
 		if firstSummary := vsParseSummary(text); firstSummary.Found {
 			firstAttemptCopiedBytes = firstSummary.Bytes[1]
 			firstAttemptCopiedFiles = firstSummary.Files[1]
+		} else {
+			firstKnown = false
 		}
 		// Windows ran short of resources for some files: copy again, slower
 		// and unbuffered, which sends only what is still missing.
@@ -1107,6 +1121,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			return
 		}
 		q.LastPass, q.LastFinal = passEnded, final
+		q.PassBytes = nil
+		if firstKnown && (summary.Found || incremental) {
+			count := firstAttemptCopiedBytes + summary.Bytes[1] + snap.Bytes
+			if count >= 0 {
+				q.PassBytes = &count
+			}
+		}
 		q.LastDurationSeconds = totalDur
 		q.TotalDurationSeconds += totalDur
 		q.PassCount++
@@ -1144,6 +1165,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		if q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full {
 			q.LastOK = passEnded
 			q.StagePending = false
+			// Only a complete, accepted pass can change this receipt. Small
+			// watch batches, resume offsets and measurements leave it alone.
+			if passScope != "" {
+				q.Receipt = vsNewPassReceipt(passScope, *q, passStarted, passEnded, incremental, mark)
+			}
 			q.WatchStatus = vsWatchAfterPass(q.WatchStatus, passEnded, final)
 			if ctx.Err() == nil && q.Dest == p.Dest && (vsPassOK(code) || (snapTried && vsSnapCovered(inUse, snap) && vsOnlyResolvedOrVanished(judged, source, snap))) {
 				q.Journal = mark

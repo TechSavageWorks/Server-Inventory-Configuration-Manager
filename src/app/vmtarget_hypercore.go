@@ -503,6 +503,19 @@ func (c *vmHyperCore) Isolate(ctx context.Context, id string) error {
 	return nil
 }
 
+func (c *vmHyperCore) ClonePresent(ctx context.Context, id string) (bool, error) {
+	domains, err := c.domains(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, vm := range domains {
+		if strings.EqualFold(vm.UUID, id) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c *vmHyperCore) DeleteVM(ctx context.Context, id string) error {
 	var answer vmHyperCoreCreated
 	if err := c.http.do(ctx, http.MethodDelete, "/VirDomain/"+id, nil, nil, "", 0, &answer); err != nil {

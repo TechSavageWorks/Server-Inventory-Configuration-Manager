@@ -409,6 +409,12 @@ func (m *vmMemoryTarget) Isolate(ctx context.Context, id string) error {
 	m.change("isolate " + id)
 	return nil
 }
+func (m *vmMemoryTarget) ClonePresent(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.vms[id] != nil, nil
+}
+
 func (m *vmMemoryTarget) DeleteVM(ctx context.Context, id string) error {
 	m.change("delete " + id)
 	m.mu.Lock()

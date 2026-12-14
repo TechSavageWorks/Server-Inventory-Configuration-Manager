@@ -18,6 +18,7 @@ This guide holds the full detail behind the short overview in the [README](../RE
 - [Replicate whole servers](#replicate-whole-servers-1)
 - [All jobs and servers](#all-jobs-and-servers)
 - [Migration history and cutover time estimates](#migration-history-and-cutover-time-estimates)
+- [Practice a cutover, failover or rollback](#practice-cutover-failover-and-rollback-in-the-browser)
 - [Roll back a cutover](#roll-back-a-cutover)
 - [Alerts by e-mail, Teams, Slack or webhook](#alerts-by-e-mail-teams-slack-or-webhook)
 - [Backups and identity after a cutover](#backups-and-identity-after-a-cutover)
@@ -60,7 +61,7 @@ Version 3.3 brings all of that together in **Migration and replication**: **New 
 
 ## Screenshots
 
-Try it in a browser, no install: the **[live demo](https://migrationmanager.techsavage3d.com/demo/)** runs the real interface on fictional data, so every tool can be clicked and its jobs progress live; nothing touches a real server. The **[feature tour](https://migrationmanager.techsavage3d.com/tour/)** walks through each part with annotated screenshots.
+Open the [browser demo](https://migrationmanager.techsavage3d.com/demo/) to try the console with fictional data. Use the [cutover and failover simulator](https://migrationmanager.techsavage3d.com/demo/?example=cutover) to practice a failure or a rollback. Neither connects to a real server. The [feature tour](https://migrationmanager.techsavage3d.com/tour/) walks through each tool with annotated screenshots.
 
 ### Capture
 
@@ -629,6 +630,105 @@ Before the first round, add the agent's exclusions to the servers' endpoint prot
 
 **Estimate before it starts.** In the job editor, **Estimate time, bandwidth and space…** asks the server for its disks and the data their volumes use, then shows how long the first copy takes, how much a day of changes sends, how long the cutover keeps the services stopped and the room the copies need on the receiver, from the compression, schedule and bandwidth limits you set and what your other jobs measured. It copies nothing, and lists everything it had to assume.
 
+### Verify a migration
+
+In **Migration and replication → Manual & specialized tools → Replicate servers**, select a saved job. Open **Tasks → Verification** on the console and Windows profile that manage the move. The record belongs to this job. Keep using the same console for the final review and reports.
+
+| What you need to know | Where to look | Try it with fictional servers |
+| --- | --- | --- |
+| Are the disks, writers and versions ready? | **Change → Job checks** | [Timed-out writer](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=checks) · [Older Target Service](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=versions) |
+| Which copy did we test? | **Verification → Test failover** | [Inspect a Scale test VM](https://migrationmanager.techsavage3d.com/demo/?example=verification) |
+| Can someone use the application? | **Verification → Applications** | [Retest an order page](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=apps) |
+| Which services should run on the replacement? | **Verification → Services** | [Plan startup](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=services) · [Verify the moved server](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=moved) |
+| How far behind was the copy? When did access return? | **Recovery trends** | [Explore an interruption](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=trends) |
+| What did the owner recover in the lab? | **Application recovery tests** | [Review a restore](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=recovery) |
+| Which folders changed? | **Reports → Compare before & after** | [Compare invoice permissions](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=folders) |
+| Who accepted the result? | **Verification → Findings** | [Follow a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) |
+
+Each demo link opens a fresh example. Use fictional names, notes and IDs. Reloading clears the browser record. In the [annotated tour](https://migrationmanager.techsavage3d.com/tour/#verification), select a screen, choose a numbered tip or use **Enlarge** to see the screenshot without pins.
+
+#### Read the Windows checks
+
+1. Open **Change → Job checks → Read Windows**. Check the source drive letters, firmware, partition styles and selected destinations. If a disk was replaced, identify it again even if the disk number stayed the same.
+2. Check each BitLocker reading. Protection can be suspended while the volume remains encrypted. Review the snapshot requirement for the selected method, expand **VSS writers** and investigate any writer failure on the source. Choose **Refresh Windows** after the problem is addressed. A missing reading leaves that check unknown.
+3. Compare the console, agent and Target Service versions. Expand the feature count to see which side lacks a selected setting. Update the affected service or choose a supported setting, then choose **Check versions**. Confirm the disk mappings again before saving.
+
+![Windows preflight showing an unconfirmed destination disk, suspended protection and a SQL writer timeout](images/windows-job-preflight.png)
+
+#### Record an isolated test
+
+Start a test from the appropriate receiver or host. Confirm that its network is isolated. Open **Verification → Test failover** and expand **Copy details**. Compare the original receiver, clone identity and recovery point with the platform.
+
+1. Check the boot and a representative workflow. Record the operator, outcome and a brief observation. A failed check remains in history.
+2. Finish cleanup on the original platform. On Scale, Nutanix or Proxmox, **Review cleanup** identifies the VM to remove and the receiver to keep. Confirm the clone’s identity before **End test**. Reconnect to the original platform if the job moved.
+3. Refresh Verification and check the cleanup record. An unfinished or unconfirmed cleanup still needs attention. An old result can become historical after a change to the copy, disk mapping, destination or network settings.
+
+For a live Windows file move, use the application and service checks below. Keep the original isolated during any production-role confirmation.
+
+#### Check applications before and after cutover
+
+Choose **Applications → Add check**. Select a check that reflects how the application is used. Save a separate **Owner workflow** for an action such as submitting an order and seeing it in the queue.
+
+| Check | What to enter and verify |
+| --- | --- |
+| HTTPS or HTTP page | Use a path such as `/health` on the paired machine and expected text. SIMM expects HTTP 200 and the text. Redirects are refused. Prefer HTTPS. |
+| Share and file | Use a known file such as `Documents\Welcome.txt`. SIMM uses the signed-in Windows account. The optional text check reads up to 65,536 characters. |
+| Windows service | Give its service name, such as `W3SVC`. This checks the running state without starting it. |
+| SQL Server | Give the database and optional instance. SIMM checks whether the database is online using your Windows sign-in. |
+| Owner workflow | Give the expected outcome. The owner performs the work and records the result, name and observation. |
+
+Before cutover, open **Set a recovery time goal (RTO)** and enter the **Access goal in minutes**. Choose **Save goal** and run the checks against **Source before move**. A passing source baseline is current for 24 hours. Use **Isolated rehearsal** only for observations made in the isolated environment. After cutover, repeat the checks on the moved server and have the owner record each workflow again.
+
+![A successful HTTPS retest with earlier application history available](images/job-application-checks.png)
+
+#### Plan destination service startup
+
+First [choose the source services](#choose-source-services-and-shutdown). In a saved Windows file job with services selected, open **Verification → Services**. Choose **Verify only** to read status or **Start and verify** to start eligible stopped services. Specify 5 to 180 seconds per service, then choose **Read dependencies and save**. Review the order and exclusions. Saving leaves services alone.
+
+After cutover, confirm that the original is isolated and the moved installation is active. Review the service list against what actually stopped. Type the computer name shown and run the approved plan. If the stop record, moved installation or dependencies cannot be confirmed, investigate before retrying. Verify the application separately.
+
+#### Interpret recovery trends
+
+Open **Tasks → Recovery trends** or **Verification → Trends**. Select a time range. Point to a reading to preview it, use the slider or arrow keys to select it, or expand the readings table.
+
+- **Recovery age** compares the oldest complete copy with the recovery point objective (RPO). The chart separates time above goal from intervals without comparable readings. Gaps over 90 seconds stay unknown.
+- **Backlog** shows outstanding work and the change since a comparable reading. **Transfers** separates bytes read, transmitted and written. Partial totals and unavailable measurements are labeled.
+- **User access** compares the recovery time objective (RTO) with the time from the start of source shutdown to the first confirmation of all saved owner workflows on the replacement. Missing timing evidence leaves the duration unknown. Access may have returned earlier.
+
+The console collects readings while open. It keeps up to 1,440 readings and 100 passes.
+
+![A recovery age of 16 minutes against a goal of 15 minutes with a gap where the server could not be reached](images/job-recovery-trends.png)
+
+#### Record a recovery exercise
+
+Use a disposable Windows pair with matching versions and a paused file job. In **Tasks → Application recovery tests**, select Storage Replica, SQL Server, Exchange or a VSS or clean-stop restore. Choose **Record starting state**. The owner directs the test and keeps the original report.
+
+![Application recovery tests with the SQL Server availability group selected](images/job-recovery-test.png)
+
+Enter only the owner, short report references and synthetic test IDs. Choose **Compare report**. Correct omissions or save them for review. The console checks the pair again before saving a completed report. If the test cannot finish, choose **End incomplete**. An open report can be reopened. Re-enter any unsaved fields.
+
+A matched report records the result of that exercise. Business acceptance and production readiness still require their own checks. See [what to record for each method](VALIDATION.md#recording-an-application-recovery-test).
+
+#### Compare selected folder permissions
+
+Use **Reports → Compare before & after** and choose the two saved inventories. Both need recursive permission exports for the intended shares.
+
+1. Select **Compare permissions below share roots → List exported shares**. Check which exports exist on each side.
+2. Add up to eight paths such as `Finance\Invoices`. Each includes its descendants. Skip overlapping paths and use share-relative names without a server or drive prefix.
+3. Choose **Compare** and expand the NTFS row. Review access rules, inheritance, ownership when recorded and any missing local identities. An unreadable or missing export leaves the affected path unverified. The comparison reads stored evidence without changing permissions.
+
+#### Resolve findings and produce closeout reports
+
+In **Verification → Findings**, add a finding from a failed result or create one manually. Assign an owner and note the next action. Record the correction, retest and sign-off separately. If the owner accepts an exception, record the reason. The failed check and the decision both remain visible.
+
+![A signed-off correction with business acceptance pending until the application workflow is repeated](images/job-acceptance.png)
+
+For the [missing-order example](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings), open **Next step** on F001. Record a correction, a passed retest and sign-off. Return to **Applications → Submit an order → Record outcome** and confirm the new order appeared. Return to **Findings → Review acceptance** for the business owner’s decision.
+
+Check outstanding findings, test cleanup, the saved service plan and the latest application results before acceptance. The owner can withdraw acceptance. If the evidence changes, review the decision again.
+
+Choose **Write both reports**. Windows saves HTML, Word and PDF copies of the technical record and the client summary from the same evidence. The technical record includes names, linked results, observations and recovery report references. The client summary gives counts and next steps without those internal details. Review the files before sharing. The browser example shows previews only.
+
 ### Resume an interrupted transfer
 
 [Watch a resumed disk transfer](https://migrationmanager.techsavage3d.com/demo/?example=transfer) with fictional machines. Under **Replicate servers**, select **SQL01 to HV01** and open **Job details → Transfer details**. The example starts partway through a pass. Reload to try it again.
@@ -678,6 +778,8 @@ The [guided tour](https://migrationmanager.techsavage3d.com/tour/#native-replica
 
 ### Extend a Windows drive
 
+For a local drive on a computer without SIMM, [use standalone Drive Extender](#without-a-migration-job). For a paired destination or a computer managed by the SIMM Target Service, use SIMM so it can check for active transfers and reserve the destination.
+
 For a physical-to-virtual (P2V) live file migration, open **Migration and replication → Manual & specialized tools → Replicate servers**. Select the saved job and choose **Tasks → Extend target drive**. When configuring a job, you can also choose **Extend** beside the mapped drive or from a low-space warning. For example, if the source `D:` maps to `X:`, SIMM opens `X:` on the Windows destination. The source stays unchanged.
 
 ![Live file job with destination X on SCALE-VM01 selected after reading Scale, ready to review a final size of 500 GiB.](images/extend-live-drive.png)
@@ -700,6 +802,10 @@ Before applying a change, have a current, restorable backup. Wait for file copie
 
 Open **Disk details** to compare byte counts. A difference under 1 MiB in either direction can be accepted when the VM and disk match and the partitions fit within both capacities. This tolerance applies only to the initial comparison. SIMM still verifies the actual result.
 
+In the [646 GB example](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned), Scale reports 646,000,000,000 bytes. Windows reports 646,000,410,624 bytes, about 401 KiB more. The disk identity matches and all the partitions fit. Choose **Read Scale → Use available space → Review changes**. The preview shows C: growing from 550.853 GiB to 601.145 GiB. The unallocated space is already next to C:, so there is no recovery move or increase to the Scale disk. With Scale selected, the review still includes a snapshot.
+
+![The review shows C: using the space already on a 646 GB MBR disk and the Scale disk staying the same size](images/extend-existing-mbr.png)
+
 - **Scale reports more space.** If the difference is 1 MiB or more, check that the Scale resize task completed and Windows sees the new capacity. Check the guest storage drivers and plan a guest restart if necessary. SIMM does not restart the guest.
 - **Windows reports more space.** If the difference is 1 MiB or more, or any partition extends beyond the Scale disk, verify the cluster, VM and disk ID. Resolve the mismatch before extending. Do not switch to Windows only to bypass a mismatch.
 - **The paired service rejects a small difference.** Update the Windows Target Service to match the console, then reopen the job and rescan.
@@ -710,11 +816,30 @@ SIMM can move a single registered Windows Recovery (WinRE) partition immediately
 
 The wizard supports healthy, writable basic NTFS volumes on GPT and MBR disks. It stops for encryption, unsupported layouts, other blocking data partitions or insufficient room to stage a replacement. It never moves a data partition to make room.
 
-Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive), or practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo/). Open **Tools → Extend Windows drive**. Choose **APP03-NEW**, select **hc3.example.com** and choose **Read Scale**. Enter 750 GiB and review the recovery move. For a direct extension, choose **Back**, select drive **X**, then **Rescan** and open **Disk details**. The sample readings are 401 KiB apart. Try **+50 GiB** followed by **Use available space**. The target size becomes 700 GiB without increasing the Scale disk. Choose **Windows only** to compare the steps without a Scale snapshot. Use fictional credentials only. All simulated changes reset when you reload.
+#### Practice before changing a disk
+
+Follow the [drive extension walkthrough](https://migrationmanager.techsavage3d.com/tour/#extend-drive) or open an example below. Each example selects a fictional Windows target and a cluster. Choose **Read Scale** to match the virtual disk. The demo keeps changes in the browser until you reload.
+
+| Example | What to look for |
+| --- | --- |
+| [Live job with room for C:](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned) | Open **Disk details**, then choose **Use available space**. Check the final size in Windows. |
+| [Live job that needs a larger Scale disk](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=live) | Review 750 GiB. Find the new virtual disk size and the replacement recovery partition in **After**. |
+| [Extend a system drive from Tools](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=tools) | Check the Windows target and the backup confirmation before extending C: outside a job. |
+| [Use the space after X:](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=space) | Try **+50 GiB**, then **Use available space** to reach 700 GiB. Choose **Windows only** to compare the steps without a snapshot. |
 
 #### Without a migration job
 
-Open the application menu and choose **Tools → Extend Windows drive**, or run [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) as administrator in the guest. From an admin computer, select a paired target. The standalone download is signed SIMM under a name that opens this wizard. Keep its file name or launch SIMM with `--extend-drive`. You can also start from **Discovery → Virtualization Platforms** by selecting a Scale VM and choosing **Extend Windows drive**. Select its matching Windows target.
+**Standalone Drive Extender** runs on the Windows x64 computer that owns the volume. For a VM, run it inside the Windows guest. It needs no SIMM installation, agent, pairing or migration job.
+
+1. Make a restorable backup. Download [Extend-Windows-Drive.exe](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe), check the digital signature and [SHA-256 checksum](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe.sha256.txt), then run it as administrator.
+2. Select the local **Drive**. Choose **Windows only** and **Use available space** to use existing unallocated space, or enter a final size in GiB. For a Scale VM that needs a larger disk, choose **Connect to Scale** and verify the VM and disk match. This sign-in lasts only for the current session.
+3. Select **Review changes** and compare the partition layouts. Check the backup before confirming a Windows Recovery move. Choose **Extend** only when ready to make a permanent change. Check **Drive results** when verification finishes.
+
+![Drive Extender previews adding 23 GiB to the local X drive using Windows only.](images/drive-extender.png)
+
+You can rename the executable. Drive Extender saves window settings in `%LOCALAPPDATA%\Drive Extender\Settings` and operation logs in `%LOCALAPPDATA%\Drive Extender\Drive-Expansion`. To update it, close the app and replace the executable. If your copy opens the full SIMM console, replace it with version 3.5.99 or later.
+
+**In SIMM**, choose **Tools → Extend Windows drive** or launch SIMM with `--extend-drive`. You can select a paired target from the admin computer. From **Discovery → Virtualization Platforms**, select a Scale VM, choose **Extend Windows drive** and confirm the matching Windows target.
 
 ### Choose source services and shutdown
 
@@ -725,7 +850,7 @@ Update the console, source agent and Windows target service before using automat
 3. **Review dependencies.** The dialog lists other services that would also stop. Protected services are unavailable. Choose **Use selected services** and save the job. If the list is unavailable, enter confirmed service names separated by commas. Older agents may need an update to accept named instances such as MSSQL$REPORTS.
 4. **Review both computers.** Confirm which source will shut down after verification and whether the target will restart. If you choose manual shutdown, isolate or shut down the source before the replacement takes over.
 
-**In New migration.** Pick each server in the **Source** list beside the services field (**Services to stop on *server* at cutover**) to give it its own list, or use **Select services...**. If a server needs no stops, tick **No services need to stop on this source**; that choice lasts only for this wizard. **Review** and **Job checks** list every source with its services, **no stops required**, or **no services selected**. A source with nothing selected and no tick shows **Not checked** until you decide, and **Save checklist** exports the same per-source list. Starting a new migration clears earlier choices; saved jobs keep their own service lists.
+**In New migration**, pick each server in the **Source** list beside **Services to stop on *server* at cutover**. Enter a list or use **Select services...**. If you have verified that a source needs no stops, tick **No services need to stop on this source**. Saving the job keeps that decision for that source. Leave the box clear and the list empty if you still need to check. **Review**, **Job checks** and **Save checklist** show the decisions by source. An undecided source stays **Not checked**. A new migration starts with fresh choices.
 
 <img src="images/cutover-services.png" width="790" alt="Choosing the REPORTS SQL instance on SQL01 and reviewing the dependent SQL Server Agent service before cutover">
 
@@ -836,6 +961,49 @@ Every **Cut over…** dialog, dry run, **Replicate servers** **Cutover** summary
 Select **Export report…** in the **Migration history** toolbar to report on every migration. To report on one migration, select **Export report…** at the bottom of its **History…** drawer. The app writes the **Migration history and cutover timing** report as a web page, PDF, Word document and Excel workbook. It saves them to `Status-Reports` in the output folder and opens the web page. The report is also in **Reports**, and you can choose it in the **Reports** generator under **Operations and audit** with your own title, logo, colour and date range.
 
 The report shows the total time copying, the time spent on all drives, the number of syncs, errors, the amount of data copied and the estimated cutover window. For each migration it has a four-phase cutover chart with the best guess, likely range and confidence for each phase. It also has a per-drive timing chart and table, a timeline of every sync with its local date and time, each drive in each sync, and errors grouped with how often they happened and what they mean.
+
+## Practice cutover, failover and rollback in the browser
+
+[Start with order #102](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=back). The customer placed an order on FILE-NEW after the switch. FILE-SRV02 still holds the previous copy. You need to return to FILE-SRV02 without losing the order.
+
+1. Choose **Try client**. Check which server answers and confirm that order #102 is present. Close the result.
+2. Choose **Roll back the move → What if I skip this? → Try return**. The preview shows that a customer would see #101 and miss #102. The replacement still has both orders.
+3. Close the preview. Choose **Go back and protect the order → Save sample order separately**. Select **I saved the new data separately** and switch the replacement back.
+4. Check that FILE-NEW is isolated before turning on FILE-SRV02. Choose **Restore sample order #102** before restoring services. Select the original server and verify the return.
+5. Use **Try client** again. This time FILE-SRV02 should answer and find #102. **Practice history** shows the choices you made.
+
+### Use a saved job in Windows
+
+Open a supported job in **Replicate servers**, **Move VMs**, **Migration plans**, folder replication, SQL migration or domain controller migration. Choose **Practice migration** in the job’s actions. The exercise takes a local copy of selected settings visible at that moment. **Saved settings** shows what it used. A partial job snapshot identifies missing details. Reopen practice to see changes to the saved job.
+
+The practice controls affect only the exercise. Existing schedules and live transfers keep running. Closing the window discards the exercise and its history. Real readiness, recovery points and test records stay unchanged. Use a separate isolated recovery test to check whether your actual server boots and its applications work.
+
+### Try a different move
+
+Open **New migration → Practice with an example** in Windows or [choose an example in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover). Select a sample job, choose an exercise and use **What should happen?** to add a failure. Choose **Start practice**. The blue button suggests an action. **Undo last action** lets you try a different choice.
+
+| Exercise | Try this |
+| --- | --- |
+| [Physical server to Hyper-V](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=p2v) | Choose a replication method and destination disks. Copy a change and follow a client through the switch. |
+| [Live files and locked files](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-journal&exercise=sync) | Place order #102 in the locked database. Try a quick copy and inspect the replacement. Run a scheduled pass and compare again. |
+| [Failed final Windows copy](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-files&scenario=final) | Check which server can serve clients. Choose **Resolve the copy error** to compare the existing copy again or **Verify restored source** to stay on the original. |
+| [Stop and restart services](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=service-recovery) | Rehearse recovery after a failed final copy. Check the original services and the paused file job. |
+| [An outage and a lost witness](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=automatic&scenario=witness) | Restore the witness connection. Check which recovery point is complete. Verify isolation and approve the takeover even with a saved automatic preference. |
+| [Background alerts](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=background-alerts) | Check how the Target Service records the incident while the replacement stays idle. |
+| [Return from disaster recovery](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=failback) | Reverse the copy direction, preserve newer writes and check that the original has the last order after failback. |
+| [A rollback stalls](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=vmware&scenario=rollback) | A failed isolation check keeps the original offline. Resolve the conflict before retrying. |
+| [A test VM cannot be removed](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=test-hyperv&scenario=cleanup) | Choose **End test** and resolve the cleanup problem. Check that the production guest stayed online. |
+| [Storage Replica handoff](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-storage&scenario=remount) | Review the original mount before releasing the paired job. |
+| [Lost SQL Server setup reply](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-sql&scenario=reply) | Check the existing operation before taking another action. |
+| [Exchange status unavailable](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=native-exchange&scenario=validation) | Check who holds the copy while the file job is paused. |
+
+In the browser, **Find example** searches the fictional jobs. **Copy link** shares the starting example without your progress. **Demo tool** opens the related tool in a separate fictional console. The write-level example is a concept illustration only.
+
+Try [Make it permanent in the demo console](https://migrationmanager.techsavage3d.com/demo/?example=permanent&scenario=offlineCopy). Choose disk 2 on WEB01 and prepare the move. The first simulated restart fails. Undo the preparation, then try again with disk 3. After the physical boot you can review the old copies before deciding whether to remove them.
+
+To try a lost reply in the [SQL Server demo console](https://migrationmanager.techsavage3d.com/demo/?example=native-replication&mode=native-sql&scenario=reply), choose **Native replication**, pause the fictional job, select SQL Server, and enter **FinanceAG** and **Finance**. After setup, choose **Check again** to find the operation, then **Refresh**. Review the handoff before ending monitoring. Clients keep using DB01 throughout.
+
+To practice using the console controls directly, open the [Windows cutover](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover), [folder failover](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover), [test VM](https://migrationmanager.techsavage3d.com/demo/?example=test-copy) or [one-click outage](https://migrationmanager.techsavage3d.com/demo/?example=outage&mode=one-click) example. Each opens a fresh fictional job. Try a [failed final drive pass](https://migrationmanager.techsavage3d.com/demo/?example=windows-cutover&scenario=final) or [folder address conflict](https://migrationmanager.techsavage3d.com/demo/?example=folder-failover&scenario=network) to see the recovery messages in the console. [See the annotated walkthrough](https://migrationmanager.techsavage3d.com/tour/#simulator).
 
 ## Roll back a cutover
 

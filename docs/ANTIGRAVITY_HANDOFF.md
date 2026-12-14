@@ -6,8 +6,8 @@ Read AGENTS.md (rules 57, 183, 198, 208, 209, 213, 215, 226) and DEVELOPMENT_HAN
 - 3.5.46 is merged to `main` (PRs 765 and 766). Publish PR 767 sets release/VERSION to 3.5.46. **Done in 3.5.46:**
   - Pair again opens its own window (`#rpPairDialog`). It fills the drive copies' held domain account (`driveAccount` in `/api/repl/state`, `vsDriveAccount`). Its Remember tick sends `remember`. It pairs at once when a password is already held. It uses Mode Pair only.
   - D: drops the stale "agent key is wrong" reason. It copies its in-use files again as soon as the agent answers (`vsSnapRetryDue`, `SnapMissed`/`SnapMissDown` in `volsync.go`, scheduler in `volsync_windows.go`).
-- Field case: physical PCRODBROCNEW → running Windows Server 2025 VM **PCRODBROCNEW-TA** on Scale HyperCore. The app runs ON the target.
-  - C: is 396 GB used on a 2.2 TB disk. Its VHDX copy (`C:\Received\PCRODBROCNEW-disk0.vhdx`) is already 467 GB.
+- Field case (sample computer names): physical APP03 → running Windows Server 2025 VM **APP03-TA** on Scale HyperCore. The app runs ON the target.
+  - C: is 396 GB used on a 2.2 TB disk. Its VHDX copy (`C:\Received\APP03-disk0.vhdx`) is already 467 GB.
   - The target's C: is 511 GB in Windows and **cannot grow further**.
   - D: and E: copy as files and must keep running. Do not restart them.
 
@@ -27,9 +27,9 @@ In-use files come from the agent's shadow copy (rule 208, `repl_snapfiles.go`, `
 - Use an idle timeout (no bytes for N minutes) instead of a total timeout.
 - Acceptance: a test that stops mid-file and resumes without re-reading the earlier chunks.
 
-## Restart C: on PCRODBROCNEW-TA (after Task 1 ships)
-1. **Target PCRODBROCNEW-TA:** update the app (update bar, Install and restart).
+## Restart C: on APP03-TA (after Task 1 ships)
+1. **Target APP03-TA:** update the app (update bar, Install and restart).
 2. **Target:** in Replicate servers, open the job and choose Change. On the system disk, pick the new method (files, or VHDX with 4 MB blocks). Leave D: and E: as they are. Save.
-3. **Target:** if the old copy is kept, delete it. Saving a files-only job removes the job's own idle `C:\Received\PCRODBROCNEW-disk0.vhdx` and its `.copy.json` (rule 226, `vsReclaimSystemCopy`). Otherwise remove both files by hand once the job no longer uses them.
+3. **Target:** if the old copy is kept, delete it. Saving a files-only job removes the job's own idle `C:\Received\APP03-disk0.vhdx` and its `.copy.json` (rule 226, `vsReclaimSystemCopy`). Otherwise remove both files by hand once the job no longer uses them.
 4. **Target:** choose Sync now. C: starts a new first copy; D: and E: carry on.
 5. Check the C: card: the data it holds should stay close to used, and the target C: keeps at least 20 GB free.

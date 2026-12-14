@@ -18,20 +18,58 @@ import (
 	"time"
 )
 
-// replTargetTest is one running test VM. It holds no password or token.
+// replTargetTest is a test VM, including one awaiting cleanup. It holds no password or token.
 type replTargetTest struct {
-	ID            string    `json:"id"`
-	Platform      string    `json:"platform"`
-	Server        string    `json:"server"`
-	Agent         string    `json:"agent"`
-	Job           string    `json:"job"`
-	JobName       string    `json:"jobName"`
-	SourceVM      string    `json:"sourceVM"`
-	SourceID      string    `json:"sourceID"`
-	Name          string    `json:"name"`
-	VMID          string    `json:"vmID"`
-	RecoveryPoint time.Time `json:"recoveryPoint"`
-	Started       time.Time `json:"started"`
+	StartUnconfirmed bool      `json:"startUnconfirmed,omitempty"`
+	Revision         string    `json:"revision,omitempty"`
+	Seeded           time.Time `json:"seeded,omitempty"`
+	ID               string    `json:"id"`
+	Platform         string    `json:"platform"`
+	Server           string    `json:"server"`
+	Agent            string    `json:"agent"`
+	Job              string    `json:"job"`
+	JobName          string    `json:"jobName"`
+	SourceVM         string    `json:"sourceVM"`
+	SourceID         string    `json:"sourceID"`
+	Name             string    `json:"name"`
+	VMID             string    `json:"vmID"`
+	RecoveryPoint    time.Time `json:"recoveryPoint"`
+	Started          time.Time `json:"started"`
+}
+
+// End only the clone that was shown in the confirmation window. An edited
+// job may point at a different receiver by the time the operator returns.
+type replTargetTestKey struct {
+	Agent    string `json:"agent"`
+	Job      string `json:"job"`
+	Platform string `json:"platform"`
+	Server   string `json:"server"`
+	SourceID string `json:"sourceID"`
+	VMID     string `json:"vmID"`
+}
+
+func (t replTargetTest) key() replTargetTestKey {
+	return replTargetTestKey{Agent: t.Agent, Job: t.Job, Platform: t.Platform, Server: t.Server, SourceID: t.SourceID, VMID: t.VMID}
+}
+
+func replReviewedTest(list []replTargetTest, id string, reviewed replTargetTestKey) (replTargetTest, error) {
+	var match *replTargetTest
+	for i := range list {
+		if list[i].ID == id {
+			if match != nil || id == "" || list[i].key() != reviewed {
+				return replTargetTest{}, errors.New("the saved test changed or has more than one matching record. Reopen the job and check the test VM")
+			}
+			match = &list[i]
+		}
+	}
+	if match == nil {
+		return replTargetTest{}, errors.New("that test is no longer in the list")
+	}
+	source, clone := strings.TrimSpace(match.SourceID), strings.TrimSpace(match.VMID)
+	if source == "" || clone == "" || strings.EqualFold(source, clone) || strings.TrimSpace(match.Name) == "" {
+		return replTargetTest{}, errors.New("the test VM cannot be distinguished from the receiver. Check the platform before continuing")
+	}
+	return *match, nil
 }
 
 type replTargetTestStore struct{ path string }
@@ -62,6 +100,62 @@ func (s replTargetTestStore) Save(list []replTargetTest) error {
 	return replWriteFileAtomic(s.path, raw)
 }
 
+// Only a startup receipt can promote an unfinished test. All other
+// identity fields, including the platform and both VM IDs, are immutable.
+func (t replTargetTest) sameClone(other replTargetTest) bool {
+	t.StartUnconfirmed, other.StartUnconfirmed = false, false
+	return vrHash(t) == vrHash(other)
+}
+
+// Keep the active list independently recoverable across restarts. A test
+// still being created must remain discoverable by End test even if its
+// application checks can never be confirmed.
+func (s replTargetTestStore) update(t replTargetTest, remove bool) error {
+	list, err := s.Load()
+	if err != nil {
+		return err
+	}
+	for i, old := range list {
+		if old.ID != t.ID {
+			continue
+		}
+		if !old.sameClone(t) || !old.StartUnconfirmed && t.StartUnconfirmed {
+			return errors.New("the stored test VM changed")
+		}
+		if remove {
+			list = append(list[:i], list[i+1:]...)
+		} else {
+			list[i] = t
+		}
+		return s.Save(list)
+	}
+	if remove {
+		return nil
+	}
+	return s.Save(append(list, t))
+}
+
+// Keep End test available if a crash or an unavailable history interrupts
+// cleanup. Save the identity before startup and retire it only after the
+// final evidence was committed. The platform operation precedes retirement.
+func (s replTargetTestStore) record(history *rdyStore, t replTargetTest, state string) error {
+	if state != "removed" {
+		if err := s.update(t, false); err != nil {
+			return err
+		}
+	}
+	if err := history.vrTrack(t, state, time.Now().UTC()); err != nil {
+		if state == "removed" {
+			return fmt.Errorf("the clone was removed but the record could not be saved. Check the replication folder and retry End test: %w", err)
+		}
+		return err
+	}
+	if state == "removed" {
+		return s.update(t, true)
+	}
+	return nil
+}
+
 // replTargetTestPlatforms are the platforms whose VMs run receiver media.
 var replTargetTestPlatforms = map[string]bool{vmTargetScale: true, vmTargetNutanix: true, vmTargetProxmox: true}
 
@@ -76,6 +170,9 @@ func replTargetTestJob(jobs replAgentJobs, id string) (*replJobView, error) {
 		if job.Status.State == replStateCutDone {
 			return nil, errors.New("the job has been cut over")
 		}
+		if job.Spec.FilesOnly || len(job.Spec.Disks) == 0 {
+			return nil, errors.New("this test needs a job that copies disks to the receiver VM")
+		}
 		for _, disk := range job.Spec.Disks {
 			if !strings.HasPrefix(strings.ToLower(disk.Target), "disk-") {
 				return nil, fmt.Errorf("the job sends %s, a VHDX file, so test it from Start VMs from copies on the Hyper-V host instead", disk.Target)
@@ -87,6 +184,8 @@ func replTargetTestJob(jobs replAgentJobs, id string) (*replJobView, error) {
 }
 
 type replTargetTestOptions struct {
+	Record   func(replTargetTest, string) error
+	Revision func(replJobView) string
 	Agent    string
 	Job      string
 	SourceVM string
@@ -151,7 +250,8 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 			return nil, err
 		}
 	}
-	var point time.Time
+	var point, seed time.Time
+	var revision string
 	for {
 		jobs, err := client.Jobs(ctx)
 		if err == nil {
@@ -160,7 +260,17 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 				return nil, err
 			}
 			if current.Status.State == replStatePaused && current.Status.Consistent {
-				point = current.Status.RecoveryPoint
+				point = vrWholeCopy(*current)
+				if rdyZero(point) {
+					return nil, errors.New("the agent could not confirm a complete copy for these disks. Finish a full round before testing again")
+				}
+				seed = current.Status.InitialCopyAt
+				if o.Revision != nil {
+					if rdyRevision(rdyInput{View: *job}) != rdyRevision(rdyInput{View: *current}) {
+						return nil, errors.New("the receiver or disk map changed while waiting for the copy")
+					}
+					revision = o.Revision(*current)
+				}
 				break
 			}
 			if current.Status.State == replStatePaused && !current.Status.PauseAfterRound {
@@ -174,12 +284,43 @@ func replRunTargetTest(ctx context.Context, client replAgentAPI, platform vmTarg
 		}
 	}
 	log(fmt.Sprintf("Paused at the recovery point of %s.", uiWhenSec(point)))
-	clone, err := vmTargetTestStart(ctx, platform, source.ID, o.Name, resume, log)
+	id, err := vmNewUUID()
 	if err != nil {
 		return nil, err
 	}
-	return &replTargetTest{
-		Platform: connection.Platform, Server: connection.Server, Agent: o.Agent, Job: o.Job, JobName: job.Spec.Name,
-		SourceVM: source.Name, SourceID: source.ID, Name: clone.Name, VMID: clone.ID, RecoveryPoint: point, Started: time.Now().UTC(),
-	}, nil
+	test := replTargetTest{
+		ID: id, Revision: revision, Seeded: seed, Platform: connection.Platform, Server: connection.Server, Agent: o.Agent, Job: o.Job, JobName: job.Spec.Name,
+		SourceVM: source.Name, SourceID: source.ID, Name: o.Name, RecoveryPoint: point, Started: time.Now().UTC(), StartUnconfirmed: true,
+	}
+	save := func(state string) error {
+		if o.Record == nil {
+			return nil
+		}
+		return o.Record(test, state)
+	}
+	clone, err := vmTargetTestStart(ctx, platform, source.ID, o.Name, func(c *vmTargetVM) error {
+		test.VMID = c.ID
+		if err := save("incomplete"); err != nil {
+			return fmt.Errorf("could not save the test before startup: %w", err)
+		}
+		resume()
+		return nil
+	}, log)
+	if err != nil {
+		if test.VMID != "" {
+			state := "incomplete"
+			if clone == nil {
+				state = "removed"
+			}
+			if saveErr := save(state); saveErr != nil {
+				return nil, fmt.Errorf("%w. The cleanup record could not be updated: %v", err, saveErr)
+			}
+		}
+		return nil, err
+	}
+	test.StartUnconfirmed = false
+	if err = save("running"); err != nil {
+		return nil, fmt.Errorf("%s started but its startup could not be confirmed. Use End test to clean up: %w", o.Name, err)
+	}
+	return &test, nil
 }

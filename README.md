@@ -19,6 +19,7 @@
   &nbsp;
   <a href="https://migrationmanager.techsavage3d.com/tour/"><img src="https://img.shields.io/badge/Take%20the%20feature%20tour-every%20tool%2C%20step%20by%20step-0f766e?style=for-the-badge" alt="Take the feature tour" height="40"></a>
   <br>
+  <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=windows-journal&amp;exercise=back"><b>Try a rollback without losing order #102</b></a> · <a href="https://migrationmanager.techsavage3d.com/demo/?example=cutover&amp;mode=p2v">Move a physical server to a VM</a> · <a href="https://migrationmanager.techsavage3d.com/tour/#simulator">See the walkthrough</a><br>
   <sub>No install needed. The demo runs the real interface on fictional data, and nothing touches a real server.</sub>
 </p>
 
@@ -33,6 +34,10 @@
 ## Features
 
 Server Inventory and Migration Manager is for administrators who document Windows servers and move them, or whole VMware and Hyper-V estates, to new hardware or a new platform. Every feature, screenshot and tool walkthrough is in the **[user guide](docs/USER_GUIDE.md)**.
+
+**Practice a move.** Select a supported job and choose **Tasks → Practice migration** to rehearse on a copy of its displayed settings. Use **Try client** to see which server answers and whether the latest order made it across. Your real job keeps running. You can also choose **New migration → Practice with an example** or [explore 72 fictional jobs in the browser](https://migrationmanager.techsavage3d.com/demo/?example=cutover).
+
+**Verify a move.** Open **Tasks → Verification** on a saved job. [Check applications and service startup, review recovery times and write reports](docs/USER_GUIDE.md#verify-a-migration). [Try resolving a missing order](https://migrationmanager.techsavage3d.com/demo/?example=verification&view=findings) before the owner signs off.
 
 <table>
   <tr>
@@ -72,7 +77,8 @@ Server Inventory and Migration Manager is for administrators who document Window
 ### Tools around the move
 
 - **[Size a target disk](docs/USER_GUIDE.md#size-a-target-disk)** in SIMM, [open the calculator in your browser](https://migrationmanager.techsavage3d.com/demo/?example=disk-calculator) or [download the standalone calculator](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Disk-Size-Calculator.exe). Get the number to enter for Windows, compare five platforms or estimate space for a live migration.
-- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** from a live file migration with **Tasks → Extend target drive** or from **Tools → Extend Windows drive**. Rescan Windows and Scale together. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) as you adjust the size and see whether you need more virtual disk space or a Windows Recovery move. The [standalone wizard](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) works without a migration job.
+- **[Extend a Windows drive](docs/USER_GUIDE.md#extend-a-windows-drive)** in SIMM with **Tools → Extend Windows drive** or **Tasks → Extend target drive** on a live file migration. [Preview the partitions](https://migrationmanager.techsavage3d.com/tour/#extend-drive) and check whether Windows Recovery needs to move. [Try Read Scale on a live job](https://migrationmanager.techsavage3d.com/demo/?example=extend-drive&view=aligned).
+- **[Download standalone Drive Extender](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe)** for projects without SIMM. Run it as administrator on the Windows computer that owns the drive. Use unallocated space or connect to Scale HyperCore to grow the virtual disk. [See the steps](docs/USER_GUIDE.md#without-a-migration-job).
 - **Convert disks:** VMDK, VHD, VHDX, qcow2, VDI and raw, snapshot chains merged, drivers added, and sent straight to a host as a new VM; P2V of this computer too.
 - **Build Hyper-V hosts:** a standalone host, a new failover cluster or a node joining one, checked with built-in read-only checks.
 - **VM consoles:** open any source, test or migrated VM in the app, with Ctrl+Alt+Del, paste as typing and file copy.
@@ -129,6 +135,13 @@ If the Windows drive already shows the original folder, keep that mapping. If it
 </details>
 
 <details>
+<summary>Standalone Drive Extender on a computer without SIMM</summary>
+
+<img src="docs/images/drive-extender.png" width="900" alt="Drive Extender previews increasing drive X from 96 to 119 GiB using 23 GiB of unallocated space on the same disk">
+
+</details>
+
+<details>
 <summary>Explore collection health and jump to issues in the HTML report</summary>
 
 <img src="docs/images/report-executive-summary.png" width="900" alt="Offline server report with linked inventory counts, collection health and issues to review">
@@ -153,6 +166,7 @@ More than forty more screenshots, one for each tool, are in the [user guide's sc
 | File | What it is |
 | --- | --- |
 | `Server-Inventory-Configuration-Manager.exe` | The application: one portable, code-signed EXE for Windows x64. Nothing to install. |
+| [`Extend-Windows-Drive.exe`](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe) | Signed Drive Extender for a local Windows x64 NTFS volume. Works without SIMM, an agent or pairing. [SHA-256](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/latest/download/Extend-Windows-Drive.exe.sha256.txt) |
 | `simm-agent-linux-amd64` | The replication agent for Linux source servers (see [Replicate whole servers](docs/USER_GUIDE.md#replicate-whole-servers-1) and [plan cutover](docs/USER_GUIDE.md#cutover-settings)). |
 | `update-manifest.json` | The update feed the application reads. You don't need to download it. |
 | `Server-Inventory-Configuration-Manager.svg` | The application icon as a safe runtime SVG. |
@@ -244,6 +258,8 @@ Protect production, confirmations, times, the update channel, faster VMware copi
 Read [AGENTS.md](AGENTS.md) and [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) first. [docs/VALIDATION.md](docs/VALIDATION.md) records provenance, hosted test evidence, and field-testing limits. The maintained application preserves the original executable's collectors and behavior; `legacy` is historical material, not the build source.
 
 The browser demo in `docs/demo` is the real `src/app/index.html` with a simulated backend in `docs/demo/src` (fictional data only). After interface changes, run `python scripts/build_demo.py` to refresh it; `--check` fails when it is out of date. The feature tour is `docs/tour/index.html` with its own screenshots in `docs/tour/shots`.
+
+Run `node scripts/test_demo_simulator.cjs` to check all simulated transitions, or add `--browser --all` with Playwright to run every scenario through the controls and test the demo console. The browser tests serve local demo files and fail on unexpected requests.
 
 Requires Go 1.20.14, Python 3, Node.js 22 for build-only icon rendering, and Windows PowerShell for validation.
 

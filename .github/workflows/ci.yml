@@ -139,6 +139,7 @@ jobs:
           key: playwright-1.58.2-chromium-${{ runner.os }}
       - name: Install browser test tools
         run: |
+          bash scripts/ci_ubuntu_sources.sh
           npm install --prefix build/ui-tools playwright@1.58.2 --no-audit --no-fund
           npx --prefix build/ui-tools playwright install --with-deps chromium
       - name: Workspace checks in Chromium, part ${{ matrix.shard }} of 3
@@ -197,6 +198,15 @@ jobs:
       - name: Compile active icon and Windows metadata resources
         shell: powershell
         run: python .\scripts\build_resources.py --version '${{ steps.version.outputs.version }}'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build standalone Windows Drive Extender and its native tests
+        shell: powershell
+        run: |
+          npm ci --prefix .\scripts\icon-tools --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          python .\scripts\build_drive_extender.py --tests
       - name: Build portable Windows executable and the Go test binary
         shell: powershell
         run: |
@@ -211,6 +221,8 @@ jobs:
           path: |
             build/Server-Inventory-Configuration-Manager.exe
             build/app.test.exe
+            build/Extend-Windows-Drive.exe
+            build/drive.test.exe
             build/report-validation/
           retention-days: 3
   windows-tests:
@@ -408,7 +420,9 @@ jobs:
           go-version: '1.20.14'
           cache-dependency-path: go.sum
       - name: Install qemu-img
-        run: sudo apt-get update && sudo apt-get install -y qemu-utils
+        run: |
+          bash scripts/ci_ubuntu_sources.sh
+          sudo apt-get update && sudo apt-get install -y qemu-utils
       - name: Disk format and converter tests against QEMU
         run: |
           go mod download
@@ -430,7 +444,9 @@ jobs:
           go-version: '1.20.14'
           cache-dependency-path: go.sum
       - name: Install LVM and file system tools
-        run: sudo apt-get update && sudo apt-get install -y lvm2 e2fsprogs fdisk
+        run: |
+          bash scripts/ci_ubuntu_sources.sh
+          sudo apt-get update && sudo apt-get install -y lvm2 e2fsprogs fdisk
       - name: Build the Linux agent and its tests
         run: |
           go mod download
