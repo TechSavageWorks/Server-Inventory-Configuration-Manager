@@ -1,5 +1,17 @@
 # Continuous replication development handoff
 
+## Staging a historical file point
+
+Use `go test ./internal/continuousrepl -run '^TestFilePoint' -count=1 -v` with ordinary temporary files. To include the SQLite test, first set `$env:SIMM_FILE_POINT_PYTHON = (python -I -c 'import sys; print(sys.executable)')` in PowerShell with Python 3 and sqlite3 available. No guest, elevated shell, driver or production data is needed.
+
+1. The synthetic writer retains a `FilePoint` per committed boundary outside the target. It identifies the job, volume, epoch, baseline, absolute cursor, history digest, full image digest, allocation and exact file digests. Discards must be ruled out.
+2. `Target.StageFilePoint` accepts a published prefix ending in an undisputed flush. Page zero holds the fixture directory. A receiver decoder checks the seed and every directory edit. Physical pages may run backwards. The fixed allocation can be renamed or removed. Aliases, movement, out-of-bounds pages, reused identities and partial reads fail. The client ledger checks bytes read back from separate files before the directory becomes visible as a point.
+3. Keep the writer witness separate. After a lost reply or restart use `CheckFilePoint` and the independent ledger again, even if the journal has gone away. A leftover `.staging-*` directory is never eligible. No automatic selection or overwrite occurs. A conflicting stream still needs a new seed.
+
+On Windows the synthetic run reopened 32 committed boundaries and refused a later unfinished transaction even though the writer and receiver hashes matched. Separate tests cover source ring wrap, duplicate delivery, a short write with a full disk, interrupted publication, an intervening remap, rename and deletion. The SQLite test abandons an open transaction and interleaves the database and hot rollback journal in reversed pages. An isolated copy passed integrity checks twice with all 40 committed IDs, no ID 8191 and a client write that survived reopening. The database and journal are fixed before the synthetic replay starts.
+
+This is a bounded fixture format with at most 8 MiB including the marker, 64 flat files and 64 directory updates. There is no NTFS decoder, live capture, raw destination, permission or share restoration, application launch, automatic promotion or power-loss guarantee here. Those checks remain separate. Preserve the earlier guest evidence and the current release boundaries.
+
 ## Volume capture lab
 
 After [f2f1bc6](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/f2f1bc6770af283520f64c9595221efd3517b8a7), the [per-transfer SQLite checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#independent-checks-at-every-application-transfer) exercised each earlier image independently. This change shares a branch push with the sender restart checks.
