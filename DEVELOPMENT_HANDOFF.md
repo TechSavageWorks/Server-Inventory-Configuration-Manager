@@ -1,10 +1,10 @@
-## Drive Extender for projects without SIMM
+## Drive Extender for projects without SIMM · 3.5.99 candidate
 
 Work on [#1004](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1004), `feat/standalone-drive-extender`, starts at `f7c2270` on `release/next` after SIMM 3.5.97. The owner confirmed the duplicate console download can go. Replace it at the existing `Extend-Windows-Drive.exe` URL with a portable Drive Extender for a local administrator. Keep the integrated Tools, Discovery, paired job and command-line paths. Share the Windows engine, Scale checks and review flow.
 
 The separate Windows entry point, local-only server, shared wizard, resource builder and independent signature and checksum checks are in this branch. Build with `npm ci --prefix scripts/icon-tools` and `python scripts/build_drive_extender.py --tests`. Use `SIMM_CHECK="Standalone Drive Extender"` with `scripts/test_workspace.cjs`. The standalone user folder is `%LOCALAPPDATA%\Drive Extender`. Run the Windows app as administrator on the computer that owns the volume. For a managed SIMM copy or paired target, use the integrated wizard.
 
-Local Go 1.20.14 Windows x64 cross-builds succeeded. Chromium passed the local app and six integrated drive scenarios using synthetic inputs, including Scale, recovery confirmation and blocked disks. Layout, original baseline and icon checks passed. Next verify the renamed executable in the Windows native job and the independent signatures on the release. No release marker change here. Follow the ongoing 3.5.98 batch in #1001 before assigning the next version.
+On the 3.5.97 baseline, local Go 1.20.14 Windows x64 cross-builds and vet succeeded. Chromium passed the local app and six integrated drive scenarios using synthetic inputs, including Scale, recovery confirmation and blocked disks. Layout, original baseline and icon checks passed. Next verify the renamed executable in the Windows native job and the independent signatures on the release. No release marker change here. Merged the 3.5.98 source at 1b1fbee. Keep its release batch #1005 separate and verify its publication before releasing 3.5.99.
 
 ## Receiver disk file visibility
 
