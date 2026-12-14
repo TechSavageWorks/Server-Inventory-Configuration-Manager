@@ -29,17 +29,22 @@ func jointWriterVersion(data []byte) uint32 {
 }
 
 func jointContinuedCommit(data []byte, source, local uint32, digest [32]byte) bool {
+	got, ok := jointContinuedDigest(data, source, local)
+	return ok && got == digest
+}
+
+func jointContinuedDigest(data []byte, source, local uint32) ([32]byte, bool) {
 	if source < 3000000 || source >= 4000000 || local == 0 || jointWriterVersion(data) != local {
-		return false
+		return [32]byte{}, false
 	}
 	if source == local {
-		return sha256.Sum256(data) == digest
+		return sha256.Sum256(data), true
 	}
 	// Only this in-memory comparison uses the independent source value.
 	// Never patch a file or use the comparison to authorize publication.
 	projected := bytes.Clone(data)
 	binary.BigEndian.PutUint32(projected[96:100], source)
-	return sha256.Sum256(projected) == digest
+	return sha256.Sum256(projected), true
 }
 
 // Repeat every post-snapshot transfer on both machines. A different

@@ -325,7 +325,7 @@ func deliverVolumeTrial(t *testing.T, ctx context.Context, dir string, want cr.P
 			return nil, err
 		}
 		switch *labStage {
-		case "rebuild-input", "pair-debit", "pair-credit", "joint-debit", "joint-credit", "joint-seeds":
+		case "rebuild-input", "pair-debit", "pair-credit", "joint-debit", "joint-credit", "joint-seeds", "joint-return":
 			if _, err = r.VerifyReply(proof); err != nil {
 				return nil, err
 			}

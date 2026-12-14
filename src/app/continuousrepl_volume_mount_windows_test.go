@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -76,6 +77,11 @@ func openJoinedRead(t *testing.T, files jointFiles) trialLedger {
 
 func verifyJoinedRead(t *testing.T, files jointFiles) {
 	t.Helper()
+	verifyJoinedCount(t, files, lab.JointFinal)
+}
+
+func verifyJoinedCount(t *testing.T, files jointFiles, n int) {
+	t.Helper()
 	db := openJoinedRead(t, files)
 	defer func() { trialOK(t, db.close()) }()
 	trialOK(t, db.exec("BEGIN"))
@@ -85,7 +91,7 @@ func verifyJoinedRead(t *testing.T, files jointFiles) {
 		(SELECT count(*) FROM main.account a JOIN peer.account b ON a.epoch=b.epoch
 		   WHERE a.role=0 AND b.role=1 AND a.balance+b.balance=200000)=1
 		AND (SELECT count(*) FROM main.transfers a JOIN peer.transfers b
-		   ON a.seq=b.seq AND a.amount=b.amount)=24`, "1"))
+		   ON a.seq=b.seq AND a.amount=b.amount)=`+strconv.Itoa(n), "1"))
 	trialOK(t, db.exec("ROLLBACK"))
 }
 
