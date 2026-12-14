@@ -122,7 +122,8 @@ type replConsole struct {
 	liveSaved time.Time
 	// seen keeps each job's copied disk identities and cutover time as this
 	// console saw them (rule 224), by agent and job ID.
-	seen map[string]*replSeenJob
+	seen      map[string]*replSeenJob
+	seenDirty bool
 	// onHistory, when set, is called after RefreshOne updates a reachable
 	// agent (outside c.mu) so completed rounds and cutovers are recorded.
 	onHistory func(agent replAgentRecord, prev, cur *replAgentLive)
@@ -238,8 +239,7 @@ func (c *replConsole) loadSeen() {
 	if err != nil {
 		return
 	}
-	_ = json.Unmarshal(raw, &c.seen)
-	if c.seen == nil {
+	if json.Unmarshal(raw, &c.seen) != nil || c.seen == nil {
 		c.seen = map[string]*replSeenJob{}
 	}
 }
@@ -250,6 +250,13 @@ func (c *replConsole) Seen(agent, job string) replSeenJob {
 	defer c.mu.Unlock()
 	if record := c.seen[agent+"|"+job]; record != nil {
 		copy := *record
+		if c.seenDirty {
+			copy.Boundary = nil
+			copy.PendingSave = true
+		} else if record.Boundary != nil {
+			b := *record.Boundary
+			copy.Boundary = &b
+		}
 		copy.Identities = map[string]string{}
 		for k, v := range record.Identities {
 			copy.Identities[k] = v
@@ -264,12 +271,16 @@ func (c *replConsole) noteSeenLocked(agent string, jobs []replJobView) {
 	if c.seen == nil {
 		c.seen = map[string]*replSeenJob{}
 	}
-	if !replNoteSeen(c.seen, agent, jobs) {
+	host := ""
+	if live := c.live[agent]; live != nil && live.Reachable {
+		host = live.Computer
+	}
+	if !replNoteSeenHost(c.seen, agent, host, jobs) && !c.seenDirty {
 		return
 	}
-	if raw, err := json.Marshal(c.seen); err == nil {
-		_ = vmReplaceRecord(replSeenPath(c.path), raw)
-	}
+	// Never authorize a return from a cutover this console cannot recover.
+	// A later poll retries the write even if the next observation is identical.
+	c.seenDirty = recoverySave(replSeenPath(c.path), c.seen) != nil
 }
 
 // Caller holds c.mu.

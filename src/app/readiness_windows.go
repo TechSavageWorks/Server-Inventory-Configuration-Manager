@@ -91,6 +91,12 @@ func (a *application) rdyForRows(rows []replAgentRow) map[string]rdyResult {
 // settings that changed since they were reviewed. A cutover that already
 // started (a resume) is not gated again.
 func (a *application) rdyGateCutover(agent string, job replJobView, action, reviewed string) error {
+	if job.Spec.ReturnID != "" {
+		r, ok := a.rvStoreGet().Get(job.Spec.ReturnID)
+		if !ok || !r.rvCanCutover(agent, job, action) {
+			return errors.New("open Protect in reverse on the forward job. Confirm isolation and drain writes before cutting over this approved reverse job")
+		}
+	}
 	if job.Status.State == replStateCutover {
 		return nil
 	}
