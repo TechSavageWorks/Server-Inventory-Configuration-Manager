@@ -1,3 +1,13 @@
+## Practice migration in the Windows console · 3.5.100
+
+Choose **New migration → Practice with an example** for 72 fictional jobs, or use **Practice migration** in a supported job's Tasks. The exercise uses a static selection of the settings already displayed in the console. A partial selection explains what is unavailable. Reopen the exercise to pick up later changes. Practice never changes readiness, test evidence, a schedule or the job.
+
+The isolated frame in `src/app/job_practice.html` is embedded in the application with `job_practice_samples.js`. Keep the frame limited to scripts, with no same-origin access, requests, forms or persistence. Keep the explicit field projection in `index.html`. Only the close signal from that frame may reach the console. Never send full job objects, secrets, user scripts or commands across this boundary. Real jobs and console polling continue outside practice.
+
+Try looking up the newest order before and after a file copy, an interrupted transfer or a return to the original. Disk failback can copy writes in reverse. A Windows file rollback requires a separate save and restore. A responding witness is insufficient to promote a server. Even a saved automatic preference needs an independent isolation check and operator confirmation. Background alerts only record an incident.
+
+Run the workspace checks containing `Practice migration:` and `Recovery evidence and background alerts`. They cover the production page, saved settings, client behavior, approval and a matrix of simulated failures. `TestApplicationPageEmbedsOnlyInertPracticeTemplate` also checks the actual page handler. These tests use fictional records and do not validate a live cutover, application consistency or physical infrastructure. Publish and verify the signed Windows release before updating public examples and screenshots.
+
 ## Drive Extender for projects without SIMM · 3.5.99 candidate
 
 Work on [#1004](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/pull/1004), `feat/standalone-drive-extender`, starts at `f7c2270` on `release/next` after SIMM 3.5.97. The owner confirmed the duplicate console download can go. Replace it at the existing `Extend-Windows-Drive.exe` URL with a portable Drive Extender for a local administrator. Keep the integrated Tools, Discovery, paired job and command-line paths. Share the Windows engine, Scale checks and review flow.
