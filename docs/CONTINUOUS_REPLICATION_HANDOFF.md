@@ -2,6 +2,20 @@
 
 ## Volume capture lab
 
+After [1b67a6f](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/1b67a6f78004087e280a307286e2504a54957337), the [volume-type checks](CONTINUOUS_REPLICATION_VOLUME_LAB.md#basic-volume-query-during-capture) narrow the source failure on a read-only control. Only the disposable Windows source has the module. The application and the receiver remain driver-free. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899770) passed on 1b67a6f. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49197899690/job/151348268533) ran all 94 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,644 top-level passes including 8 paired cases and 16 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+### Read-only volume-type query
+
+The SDK's ntddvol.h defines IOCTL_VOLUME_IS_DYNAMIC (0x560048) as taking no input and returning one BOOLEAN. The original lab module stopped on a one-byte request and on a four-byte request. Windows answered both with exactly one byte indicating a basic volume. The incident trace identified only the control number. It did not identify the caller or the buffer length.
+
+The [new check](CONTINUOUS_REPLICATION_VOLUME_LAB.md#basic-volume-query-during-capture) exempts only the documented request shape. Internal, widened and unclassified requests still lose capture. On the source, build 023 had SHA256 17C938280908DBAF44F34355D84C58CD4072A0C2F182252A8554E6229CAB3D4B before signing and 3C3E8954CC76CE2EDFED5E48386C848D9C01377B862F87C235B05F89B1D7DC87 after guest signing. The previous trust entry and driver were removed before this installation. Driver Verifier was active with flags 0x001209bb. The module was in only the selected disposable stack.
+
+- TestNTFSVolumeTypeSize passed three times by detecting loss, refusing reads and sealing and leaving the driver disarmed after explicit abandonment.
+- TestNTFSVolumeTypePoint returned the documented result and kept the same active epoch twice. The first locked image contained 213 write fragments and 122 flushes. The receiver matched 108/108 ordered file states and the 224 MiB partition at 335. The repeat had 215 write fragments and 122 flushes, two uncertain. The receiver matched 107/108 intermediate states and the final locked partition at 337. The missing intermediate state remains unqualified.
+- The ordinary deletion test stopped on two TRIM ranges totaling 655,360 bytes without a seal. The independent opt-in test matched the 80 expected deleted pages, reread each under lock and verified the entire partition at 53.
+
+Two further SQLite attempts stopped before capture. The second reported the single-extent requirement. NTFS returned two extents for each database. Their logical run lengths were one then two clusters, and two then one. The first pair ran in decreasing physical order. Both files were unchanged from their frozen transfer-16 seeds and neither had an input journal. Preserve the failed evidence. Next, support disjoint physical runs for the controlled SQLite files and check all later extents against the captured bytes and TRIM maps. Recheck the live workload with fresh epochs.
+
 After [8d515f8](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8d515f88a670aa31d047fca81a7af7e9366e90a0), the [held-writer test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-rollback-before-source-restart) verifies independent recovery before allowing the source to restart. The two related application exit commits share one branch push and its combined CI run.
 
 ### Recovery while the source writer stays down

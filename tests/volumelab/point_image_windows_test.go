@@ -185,6 +185,11 @@ func TestNTFSPointImage(t *testing.T) {
 	}
 	v, b := prepareNTFSMode(t, epoch, armPoints)
 	in := beginNTFS(t, epoch, "points", b.at, b.data, b.digest)
+	finishMixedPoint(t, epoch, v, b, in)
+}
+
+func finishMixedPoint(t *testing.T, epoch string, v *volume, b ntfsBaseline, in *ntfsInput) {
+	t.Helper()
 	result := mixedPoint(t, epoch, v, b, in, func(done <-chan struct{}) { in.live(t, v, done) })
 	fail(t, in.q.Close())
 	read := inputFiles(t, in.dir)

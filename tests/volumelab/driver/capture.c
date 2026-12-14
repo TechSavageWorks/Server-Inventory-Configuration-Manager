@@ -61,6 +61,12 @@ static BOOLEAN
 LeavesDataUnchanged(PIO_STACK_LOCATION stack)
 {
     switch (stack->Parameters.DeviceIoControl.IoControlCode) {
+    case IOCTL_VOLUME_IS_DYNAMIC:
+        // ntddvol.h specifies no input and a BOOLEAN result. Leave
+        // other buffer shapes on the ordinary loss path. The query
+        // still goes to the stack below us, with no output inspection.
+        return stack->Parameters.DeviceIoControl.InputBufferLength == 0 &&
+               stack->Parameters.DeviceIoControl.OutputBufferLength == sizeof(BOOLEAN);
     case IOCTL_DISK_MEDIA_REMOVAL:
         // NTFS changes the media ejection lock when the exclusive lock
         // is released. This control carries no write payload. Continue

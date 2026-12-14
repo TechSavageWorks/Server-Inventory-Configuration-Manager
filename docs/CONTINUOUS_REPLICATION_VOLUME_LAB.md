@@ -256,6 +256,14 @@ Use a fresh `live-hold` trial and the `ntfs-hold` stream. Follow the interrupted
 
 The live target owns an exclusive journal handle. Close it only after durable Pause generation 3. Hash the closed journal before returning the Pause response. During inspection the test endpoint rejects data, confirmation and other control requests. Permit only the exact Resume from generation 3 to 4. Require the matching confirmation, identical whole-journal hash and the same persisted progress after exclusive reopen. No directory or target selection comes from the request. If inspection stops before confirmation, leave the prefix provisional. Use TestUnconfirmedPrefix only on a failed held trial to verify the paused journal, missing confirmation and absence of a seal or final database. Never use an abandoned stream for the next run.
 
+## Basic volume query during capture
+
+The 10.0.26100.0 SDK header `shared/ntddvol.h` defines IOCTL_VOLUME_IS_DYNAMIC (0x560048) with no input and a single BOOLEAN output. The filter forwards the request unchanged. Only the documented shape on the ordinary device-control path is exempt from capture loss. Internal requests, widened buffers, other unknown controls and storage operations retain their existing rules.
+
+On the guarded basic scratch partition, run TestNTFSVolumeTypeSize. Windows returns a one-byte false result even for a four-byte output buffer. Require capture loss with the exact control number, refusal of seal, reads and change-map access, and explicit abandonment. A successful lower-stack result alone cannot qualify the control.
+
+In separate fresh mixed trials, run TestNTFSVolumeTypePoint with the documented one-byte request while the point window is armed. Require the correct false value, the same active epoch, independent cached, mapped and overlapping writes, a complete locked comparison and a new point. Transfer the closed synthetic evidence for TestStoredPoint on the driver-free guest. Ordinary requests should never depend on a particular disk inventory tool or on the state of other volumes.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.
