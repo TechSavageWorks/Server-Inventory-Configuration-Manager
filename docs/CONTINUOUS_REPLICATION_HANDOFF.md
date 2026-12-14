@@ -2,6 +2,41 @@
 
 ## Volume capture lab
 
+### Recovery file publication and separate cold starts
+
+After [92852f5](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/92852f5ba6092709c4c295742c9e3419cf6ae149), the [receiver publication test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#receiver-exit-during-recovery-file-publication) closed a gap in staging. The old code created the final directory before writing the first of four files. An interruption could leave an incomplete set at the intended destination and block a retry. The receiver now writes a unique sibling, syncs and closes the files, checks the exact inventory and bytes, then renames the directory once. The [Windows move](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) uses write-through without replacement or cross-volume copying. The [first UI group](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954604) failed the existing Follow log assertion in scripts/test_workspace.cjs. That test, the application HTML and the CI workflow were unchanged from the preceding green revision. The equivalent [Windows Edge check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151549043349) passed. The [retry](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151558036864) passed the same navigation and clipboard case on the same PR merge revision. There was no UI or test change. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684798) passed on 92852f5. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49258684886/job/151546954404) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.
+
+#### Process exits during publication
+
+Only the driver-free receiver ran this test. The source was off. Each run began with a copy of one of the four closed transport journals and the independent pin. No files from the previous reconstruction or replacement were needed. The paired executable compiled and passed static checks. The updated publication path ran against the saved received histories, without retransmitting them.
+
+| Paused records | Exit after each file | Exit after rename | Conflicts refused | Test time |
+| ---: | ---: | ---: | ---: | ---: |
+| 206 | 4 | 1 | 3 | 6.41 s |
+| 213 | 4 | 1 | 3 | 4.23 s |
+| 214 | 4 | 1 | 3 | 4.13 s |
+| 218 | 4 | 1 | 3 | 4.81 s |
+
+Every exit before rename left the final path absent. Retrying from the journal recovered all four inputs without touching the abandoned subset. A completed directory survived a process exit and refused replacement. Changed descriptor bytes, extra files and competing paths all stopped publication. The competing file survived. No test produced a new seed receipt. All 28 original files, 981,331,327 bytes, retained their hashes. Physical storage power loss remains untested.
+
+#### Independent reopens
+
+The source filter and temporary trust were removed. All three installation records and six volume stacks were checked. Both guests shut down cleanly. The receiver started first with Secure Boot on and its data disk still RAW. The source then started with no test signing, Verifier or filter. Each ran alone. There was no active listener or shadow storage association on either boot.
+
+| Guest | Distinct retained files | Bytes | Result before and after replay |
+| --- | ---: | ---: | --- |
+| Receiver | 108 | 3,413,167,288 | All matched |
+| Source | 291 | 244,260,601 | All matched |
+
+The 402 inventory entries covered 399 distinct files. Three rejected source writer files also appeared in the independent file check. All three repeated entries agreed. The comparisons used path, length and SHA-256 before shutdown, on the new boot and after inspection.
+
+- The 14 ordered trials reopened through 69,120 records with the original chain per stream. This includes the rearm, pressure, one-hour and excluded timing trials. All earlier timing and storage errors still count against qualification.
+- All three interrupted power cases kept their 13 evidence files. The two interrupted batches reopened on copies. Their two replacement streams retained final Pause and distinct identities. There was no use of an old receipt to resume a failed capture.
+- All seven original NTFS replacements and all four paired recoveries reopened at zero. Source receipt checks rejected the old identities. All four file transport journals remained paused at their separate final cursors. All 38 original marked files matched the expected byte patterns. Two excluded mixed writers retained 51 and 302 unsealed records. The conflicting cached writer still had no journal or seal.
+- In each SQLite layout the receiver opened 49 independent database states at transfers 16 through 64 and checked each next commit through 65. Both read-only NTFS images detached with unchanged hashes. Reopening the recovered databases reproduced 48 after rollback of the interrupted transfer 49. Both frozen copies ended at 64 and both original writers at 65. Both sides retained Pause generation five at their respective final cursors. Three disputed flushes remain excluded.
+
+Next rehearse a supervised offline continuation and return on separate database copies, verify each direction after another boot and restore the original guest configurations and disk hashes. Keep the draft inactive. Neither these tests nor the fixture thresholds qualify independent hardware, physical power loss, general application consistency, production recovery objectives or cutover.
+
 ### Direct transfer after a gap and SQLite recovery
 
 After [28b68c9](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/28b68c9607f7ddd087b66548a00c5e249c8c83bb), four new NTFS replacements reached the isolated receiver through the [paired Windows test](CONTINUOUS_REPLICATION_VOLUME_LAB.md#direct-transfer-of-ntfs-recovery-files). Only the disposable source ran build 027 under targeted Verifier. The driver stayed off the receiver, DESKTOP and CI. All four capture gaps were deliberate. Each old journal remained unsealed and unusable. All 25 [CI jobs](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322) and the [handoff check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291252) passed on 28b68c9. The [Windows source check](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/49254291322/job/151532003983) ran all 95 ordinary replication cases without skips and verified the source archive. The four Windows app groups on the PR merge revision reported 1,715 top-level passes including 8 paired cases and 17 Pause or rollback checks. Nine other cases skipped. The tagged volume tests stayed out of CI.

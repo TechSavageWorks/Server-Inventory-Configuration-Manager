@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/windows"
+
 	cr "serverinventory/internal/continuousrepl"
 )
 
@@ -238,18 +240,26 @@ func (p *RebuildTransfer) match(image []byte, tip cr.Position) error {
 	return nil
 }
 
-// Save a complete verified set once, with its descriptor last. The
-// independent reconstruction must still run before issuing a receipt.
+// The public name is never a work directory. A process exit can leave
+// an unreferenced sibling on the disposable disk. Retry from the paused
+// journal in a new directory without trusting or deleting the sibling.
 func (p *RebuildTransfer) Extract(t *cr.Target) (cr.Position, error) {
+	return p.extract(t, p.destination(), nil)
+}
+
+func (p *RebuildTransfer) extract(t *cr.Target, final string, afterFile func(int)) (cr.Position, error) {
 	if err := CheckGuest("SIMM909-DST"); err != nil {
 		return cr.Position{}, err
+	}
+	if _, err := os.Lstat(final); !errors.Is(err, os.ErrNotExist) {
+		return cr.Position{}, cr.ErrReconcile
 	}
 	image, tip, err := p.checkTarget(t)
 	if err != nil {
 		return cr.Position{}, err
 	}
-	dir := p.destination()
-	if err = os.Mkdir(dir, 0700); err != nil {
+	dir, err := os.MkdirTemp(filepath.Dir(final), ".rebuild-")
+	if err != nil {
 		return cr.Position{}, err
 	}
 	at := len(image)
@@ -271,10 +281,30 @@ func (p *RebuildTransfer) Extract(t *cr.Target) (cr.Position, error) {
 			return cr.Position{}, closeErr
 		}
 		at -= n
+		if afterFile != nil {
+			afterFile(len(rebuildFiles) - i)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(rebuildFiles) {
+		return cr.Position{}, cr.ErrReconcile
 	}
 	saved, err := p.read(dir)
 	if err != nil || !bytes.Equal(saved, image) {
 		return cr.Position{}, cr.ErrReconcile
+	}
+	from, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return cr.Position{}, err
+	}
+	to, err := windows.UTF16PtrFromString(final)
+	if err != nil {
+		return cr.Position{}, err
+	}
+	// Same parent, no copy fallback or replacement of a competing
+	// result. Independent reconstruction must still verify every input.
+	if err = windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return cr.Position{}, err
 	}
 	return tip, nil
 }
