@@ -1053,6 +1053,105 @@ func TestVolumePrefixRollback(t *testing.T) {
 	t.Logf("independent SQLite recovery succeeded at %d before receipt of later transactions", p.Crash.Cursor)
 }
 
+func advancePrivateLedger(t *testing.T, path, epoch string, next int, persistent bool) []byte {
+	t.Helper()
+	if next <= ledgerSeed || next > lab.LedgerNext {
+		t.Fatal("unexpected continuation step")
+	}
+	func() {
+		db, err := openTrialLedger(path, 2)
+		trialOK(t, err)
+		defer func() { trialOK(t, db.close()) }()
+		mode := "DELETE"
+		if persistent {
+			mode = "PERSIST"
+		}
+		trialOK(t, db.exec("PRAGMA journal_mode="+mode+"; PRAGMA synchronous=FULL"))
+		trialOK(t, db.check(epoch, next-1))
+		trialOK(t, db.transfer(next))
+		trialOK(t, db.check(epoch, next))
+		// A second insertion of the same transfer must fail. Roll back
+		// the tentative balance changes made before SQLite rejected it.
+		extended := ledgerDLL.NewProc("sqlite3_extended_errcode")
+		trialOK(t, extended.Find())
+		duplicate := db.transfer(next)
+		code, _, _ := extended.Call(uintptr(db))
+		const constraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
+		if duplicate == nil || code != constraintPrimaryKey {
+			t.Fatalf("duplicate transfer returned %v, extended status %d, want primary key conflict", duplicate, code)
+		}
+		trialOK(t, db.exec("ROLLBACK"))
+		trialOK(t, db.check(epoch, next))
+	}()
+	return checkedVolumeLedger(t, path, epoch, next, persistent)
+}
+
+// Validate the complete, bounded transcript before opening a single
+// database. The next, post-thaw image may never enter the transcript.
+func ledgerImagesMatch(images []byte, history []lab.LedgerEvent) bool {
+	const steps = ledgerFinal - ledgerSeed + 1
+	if len(images) != steps*ledgerBytes || len(history) != steps+1 {
+		return false
+	}
+	for i := 0; i < steps; i++ {
+		if history[i].Sequence != ledgerSeed+i || sha256.Sum256(images[i*ledgerBytes:(i+1)*ledgerBytes]) != history[i].Digest {
+			return false
+		}
+	}
+	return history[steps].Sequence == lab.LedgerNext
+}
+
+// Each candidate comes from a separate observation in the receiver's
+// journal. Do not use the prior iteration's output as the next input.
+// No filesystem metadata or rollback journal is inferred for these
+// standalone committed database files.
+func checkVolumeHistory(t *testing.T, epoch string, s lab.PointSeal, history []lab.LedgerEvent) {
+	t.Helper()
+	const steps = ledgerFinal - ledgerSeed + 1
+	if os.Getenv("SIMM_LEDGER_HISTORY") != "verify" || s.File != history[len(history)-2].Digest {
+		t.Fatal("missing application history evidence")
+	}
+	images, err := io.ReadAll(io.LimitReader(os.Stdin, steps*ledgerBytes+1))
+	trialOK(t, err)
+	if !ledgerImagesMatch(images, history) || ledgerImagesMatch(images[:len(images)-1], history) ||
+		ledgerImagesMatch(append(bytes.Clone(images), 0), history) || ledgerImagesMatch(images, history[:len(history)-1]) {
+		t.Fatal("unexpected database history length or digest")
+	}
+	for i := 0; i < steps; i++ {
+		at := i*ledgerBytes + i
+		images[at] ^= 1
+		accepted := ledgerImagesMatch(images, history)
+		images[at] ^= 1
+		if accepted {
+			t.Fatalf("changed database at %d accepted", ledgerSeed+i)
+		}
+	}
+	repeated := bytes.Clone(images)
+	copy(repeated[ledgerBytes:2*ledgerBytes], images[:ledgerBytes])
+	if ledgerImagesMatch(repeated, history) {
+		t.Fatal("duplicate database accepted")
+	}
+	dir := t.TempDir()
+	if filepath.Dir(filepath.Dir(dir)) != filepath.Clean(os.TempDir()) {
+		t.Fatal("unexpected history folder")
+	}
+	volumeLedgerDir(t, filepath.Dir(dir), false)
+	volumeLedgerDir(t, dir, false)
+	for i := 0; i < steps; i++ {
+		n := ledgerSeed + i
+		image := images[i*ledgerBytes : (i+1)*ledgerBytes]
+		path := writeLedgerFile(t, dir, "step-"+strconv.Itoa(n)+".db", image)
+		if !bytes.Equal(checkedVolumeLedger(t, path, epoch, n, false), image) {
+			t.Fatalf("changed observation at %d", n)
+		}
+		next := advancePrivateLedger(t, path, epoch, n+1, s.Journal != nil)
+		if sha256.Sum256(next) != history[i+1].Digest || (i+1 < steps && !bytes.Equal(next, images[(i+1)*ledgerBytes:(i+2)*ledgerBytes])) {
+			t.Fatalf("private continuation from %d differs from writer", n)
+		}
+	}
+	t.Logf("SQLite opened %d independent images at %d-%d and verified %d next commits through %d, duplicate keys rolled back, altered images rejected", steps, ledgerSeed, ledgerFinal, steps, lab.LedgerNext)
+}
+
 // The original restored volume stays read-only. Use only the files
 // obtained by their NTFS names to start a private copy, with no source
 // database after transfer 64 available to this guest.
@@ -1085,32 +1184,7 @@ func continueMountedLedger(t *testing.T, source, epoch string, image []byte, sea
 	if !bytes.Equal(checkedVolumeLedger(t, path, epoch, ledgerFinal, persistent), image) {
 		t.Fatal("initial copy differs from mounted database")
 	}
-	func() {
-		db, err := openTrialLedger(path, 2)
-		trialOK(t, err)
-		defer func() { trialOK(t, db.close()) }()
-		mode := "DELETE"
-		if persistent {
-			mode = "PERSIST"
-		}
-		trialOK(t, db.exec("PRAGMA journal_mode="+mode+"; PRAGMA synchronous=FULL"))
-		trialOK(t, db.check(epoch, ledgerFinal))
-		trialOK(t, db.transfer(lab.LedgerNext))
-		trialOK(t, db.check(epoch, lab.LedgerNext))
-		// A second insertion of the same transfer must fail. Roll back
-		// the tentative balance changes made before SQLite rejected it.
-		extended := ledgerDLL.NewProc("sqlite3_extended_errcode")
-		trialOK(t, extended.Find())
-		duplicate := db.transfer(lab.LedgerNext)
-		code, _, _ := extended.Call(uintptr(db))
-		const constraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
-		if duplicate == nil || code != constraintPrimaryKey {
-			t.Fatalf("duplicate transfer returned %v, extended status %d, want primary key conflict", duplicate, code)
-		}
-		trialOK(t, db.exec("ROLLBACK"))
-		trialOK(t, db.check(epoch, lab.LedgerNext))
-	}()
-	advanced := checkedVolumeLedger(t, path, epoch, lab.LedgerNext, persistent)
+	advanced := advancePrivateLedger(t, path, epoch, lab.LedgerNext, persistent)
 	if sha256.Sum256(advanced) != next.Digest || bytes.Equal(advanced, image) ||
 		!bytes.Equal(checkedVolumeLedger(t, source, epoch, ledgerFinal, persistent), image) {
 		t.Fatal("continued ledger or read-only rollback point changed")
@@ -1119,8 +1193,9 @@ func continueMountedLedger(t *testing.T, source, epoch string, image []byte, sea
 }
 
 func TestVolumeLedgerReceipt(t *testing.T) {
-	mounted := os.Getenv("SIMM_LEDGER_STEP") == "mounted"
-	if !mounted && os.Getenv("SIMM_LEDGER_STEP") != "check" {
+	step := os.Getenv("SIMM_LEDGER_STEP")
+	mounted := step == "mounted"
+	if !mounted && step != "check" && step != "history" {
 		t.Skip("requires a reconstructed guest ledger")
 	}
 	trialOK(t, lab.CheckGuest("SIMM909-DST"))
@@ -1143,6 +1218,10 @@ func TestVolumeLedgerReceipt(t *testing.T) {
 	}
 	history, err := lab.DecodeLedgerLog(epoch, log, lab.LedgerNext)
 	trialOK(t, err)
+	if step == "history" {
+		checkVolumeHistory(t, epoch, s, history)
+		return
+	}
 	if s.Crash != nil && !mounted {
 		recoverVolumeCopy(t, base+"-target", epoch, *s.Crash, history[lab.LedgerInterrupted-lab.LedgerFirst].Digest)
 	}

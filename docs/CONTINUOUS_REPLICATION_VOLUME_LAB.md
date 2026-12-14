@@ -347,6 +347,17 @@ For any provisional ledger, compare the reports for the same epoch and seed. Tes
 
 Verify the offline sender in seeding phase with zero applied and queued records. Its deferred cursor and digest must match the entire sealed input. The seed has no peer confirmation. A drain must report Pause and final delivery validation must report the wrong phase.
 
+## Independent checks at every application transfer
+
+This optional check exercises the complete transaction history of the bounded SQLite fixture on the disposable driver-free receiver. The ordinary image and recovery checks remain mandatory. Use a stopped source, an idle receiver with the two expected disks, no listener or active writers, unchanged evidence and independently verified guest tool hashes.
+
+1. Use the same receiver environment, test application basename and SHA256 as [read-only inspection](#independent-ntfs-and-sqlite-recovery). Set `SIMM_LEDGER_HISTORY=verify` and clear `SIMM_LEDGER_STEP`. Run TestLedgerEvidence and TestReceivedPoint. If read-only inspection is also requested, require it to detach the disk before the history check.
+2. Keep the seed at 16 and the first complete database matching each successive writer digest through 64 at an uncontested driver flush. Ignore repeated observations. Refuse to bridge any missing step, count a contested flush, substitute a page from a locked reread after the driver tail or include transfer 65. Finish the original partition, journal, interruption and extracted-file comparisons first.
+3. Pass exactly 49 database images of 12,288 bytes each to a second, local TestVolumeLedgerReceipt process over a private pipe. It reads its own sealed writer log on the receiver. Reject a short or long transcript, a missing post-thaw entry, a duplicated database and a one-byte change to each of the 49 images.
+4. Start every step from that step's original observed bytes in a new private file with no sidecars. Check integrity, both balances, all transfers and the epoch. Apply only the next transfer with the writer's journal policy. Require a duplicate primary key failure, rollback, close and reopen. Compare the result with the independent next digest and, for 17–64, the next observed image byte for byte. Never reuse locally calculated output as input for a later step. Require the last result to match the independent source digest at 65. Recheck all original hashes.
+
+These are standalone committed database copies. Intermediate NTFS metadata and sidecars are outside this check. A matching file does not establish a safe intermediate volume boundary, an arbitrary application recovery point, or ordering below the volume filter.
+
 ## Capture contract
 
 The [filter](../tests/volumelab/driver/filter.c) uses KMDF to scope attachment and manage device lifetime. A [separate control device](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/using-control-device-objects) receives cleanup directly. The caller must have an administrative or system handle with read and write access and the volume management privilege enabled. No control supplies a kernel address, disk selector, arbitrary file or write operation. A conflicting second consumer cannot steal a window.

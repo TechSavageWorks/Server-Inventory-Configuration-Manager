@@ -244,6 +244,34 @@ func noRollbackJournal(t *testing.T, database string) {
 	}
 }
 
+// Send only the receiver's own ordered database images over an anonymous
+// local pipe. The independent application process reads its own copy of
+// the writer log. It receives no paths or SQL from the replay process.
+func inspectLedgerHistory(t *testing.T, s PointSeal, images []byte) {
+	t.Helper()
+	assertGuest(t, "SIMM909-DST")
+	if os.Getenv("SIMM_LEDGER_HISTORY") != "verify" || os.Getenv("SIMM_LAB_RECOVERY") != "disposable" ||
+		os.Getenv("SIMM_LEDGER_STEP") != "" || filepath.Clean(os.TempDir()) != "C:\\SIMM909Driver" ||
+		os.Getenv("SIMM_VOLUME_TRIAL") != s.Seed.Stream.Epoch || !s.Seed.ledger() ||
+		len(images) != (LedgerBoundary-LedgerFirst+1)*LedgerSize {
+		t.Fatal("incomplete or unexpected database history")
+	}
+	exe := verifiedLedgerTool(t, os.Getenv("SIMM_LEDGER_INSPECTOR"), os.Getenv("SIMM_LEDGER_HASH"))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.v", "-test.timeout=110s", "-test.run=^TestVolumeLedgerReceipt$")
+	cmd.Env = append(os.Environ(), "SIMM_LEDGER_STEP=history")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Stdin = bytes.NewReader(images)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !bytes.Contains(out, []byte("--- PASS: TestVolumeLedgerReceipt ")) ||
+		!bytes.Contains(out, []byte("SQLite opened 49 independent images")) ||
+		!bytes.Contains(out, []byte("verified 49 next commits")) || bytes.Contains(out, []byte("--- SKIP:")) {
+		t.Fatalf("application history failed: %v: %.1200s", err, out)
+	}
+	t.Logf("independent application history: %s", out)
+}
+
 // Verify the receiver's own history against hashes supplied separately
 // after both peers paused. Neither snapshot database goes to the receiver.
 func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader) {
@@ -287,8 +315,13 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	view, err := s.Seed.view(LedgerSize)
 	fail(t, err)
 	t.Logf("receiver ledger pages in file order (byte offsets) %v", view.starts)
-	if order[sha256.Sum256(view.image(image))] != LedgerFirst {
+	frozen := view.image(image)
+	if order[sha256.Sum256(frozen)] != LedgerFirst {
 		t.Fatal("wrong seed transaction")
+	}
+	var images []byte
+	if os.Getenv("SIMM_LEDGER_HISTORY") != "" {
+		images = append(make([]byte, 0, (LedgerBoundary-LedgerFirst+1)*LedgerSize), frozen...)
 	}
 	var matched int
 	last := LedgerFirst
@@ -315,7 +348,8 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 		if (s.Trim != nil && r.Sequence > s.Trim.DriverTail) || binary.BigEndian.Uint64(data)&untrustedFlush != 0 {
 			continue
 		}
-		n := order[sha256.Sum256(view.image(image))]
+		observed := view.image(image)
+		n := order[sha256.Sum256(observed)]
 		if n == 0 {
 			continue
 		}
@@ -323,6 +357,12 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 			t.Fatal("inverted or post-thaw transaction in recovery")
 		}
 		if n > last {
+			if images != nil {
+				if n != last+1 {
+					t.Fatalf("missing clean database image for transfer %d", last+1)
+				}
+				images = append(images, observed...)
+			}
 			matched++
 			last = n
 		}
@@ -398,6 +438,9 @@ func replayLedger(t *testing.T, s PointSeal, records []cr.Record, seed io.Reader
 	}
 	if os.Getenv("SIMM_LEDGER_MOUNT") != "" {
 		verifyMountedLedger(t, s, image)
+	}
+	if images != nil {
+		inspectLedgerHistory(t, s, images)
 	}
 	t.Logf("cursor %d, observed %d/%d transaction images at clean flushes, locked transaction %d, %d disputed flushes, partition SHA256=%x", s.Tip.Cursor, matched, LedgerBoundary-LedgerFirst, last, s.Uncertain, s.After)
 }
