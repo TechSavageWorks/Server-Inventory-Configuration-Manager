@@ -10,6 +10,12 @@ The older rehearsal option could progress to a real takeover when its injected f
 
 The [initial checkpoint](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/commit/8fc4580913e7f8d4039b181406328239b236207b) covers D: mapped to X:. Windows passed 55 focused checks, additional history, live move simulations and a loopback VHDX recovery test including a failed save. Edge and Chromium exercised the paired editor and the rollback dialog. The latter now opens outside either tool pane. No production server or database was changed. Complete CI and the signed release before any tour refresh. Continue [the six approved items](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121) separately from the driver.
 
+## Replicate servers · Cutover settings in Change
+
+For a saved job, open **Tasks → Change → Cutover settings**. Keep the action in the drawer header so it stays visible when the disk list scrolls. The current destination uses the independent plan save, with DNS review and shadow copy controls. A new job or a changed destination keeps its plan in the editor until the job is saved. The separate checklist in Tasks uses the same completion state as the automatic post-cutover review.
+
+The previous interface failed the new Tasks assertion. The corrected interface passed the four `scripts/test_workspace.cjs` scenarios selected by `Tasks panel: limits`, `Replication tab: Alt+8`, `Automated source VSS/SVI` and `Live move: the cutover settings` on Edge and Chromium with synthetic jobs. No live migration was run. Verify Windows publication before updating the guide and demo.
+
 ## Windows migration reliability · [#847](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/issues/847#issuecomment-7682313121)
 
 Branch `feat/live-migration-reliability` starts at 7a38096. The first checkpoint fixes the standalone mapping test and runs it with the browser checks. A drive warning for source D: mapped to X: opened X: on the selected paired destination. Folder paths still require review. The preflight test, two Edge editor scenarios and the 57 focused Windows tests on the starting application passed using synthetic inputs.
