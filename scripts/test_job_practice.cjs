@@ -18,6 +18,7 @@ async function checkPracticePaths(browser){
     volumes:[{from:'0',to:'Orders.vhdx',size:'25 GB'}],confirmation:'typed'};
   const fixtures=[
     files,{...files,services:[],quick:false,network:'later',shutdown:false,restart:false,sample:true,setup:'Select a target.'},
+    {...files,paused:false,initiallyReady:true,point:'2026-05-02 10:30 AM'},
     {...files,method:'vhdx',volumes:[{from:'0',to:'Original.vhdx'},files.volumes[1]],policy:'auto',hasDisks:true,monitorRestart:true,dark:true,done:true},
     block,{...block,policy:'alert'},{kind:'folder',network:'alias',volumes:[{from:'Data',to:'DataCopy'}]},
     {kind:'vm',method:'online',sample:true,setup:'Select a host.'},{kind:'vm',offline:true},
@@ -25,6 +26,10 @@ async function checkPracticePaths(browser){
     {kind:'sql',database:'Orders',method:'dag'},{kind:'dc'},{kind:'native',native:'storage-replica'},
     {kind:'native',native:'exchange'},{kind:'native',native:'sql'}
   ];
+  const examples=require('vm').runInNewContext(fs.readFileSync('src/app/job_practice_samples.js','utf8')+'\npracticeExamples()');
+  assert.equal(examples.length,71);
+  assert.equal(new Set(examples.map(x=>x.example)).size,examples.length);
+  fixtures.push(...examples);
   let total=0;
   try{
     // Give the parent a regular origin, as in the console. All requests are
@@ -41,7 +46,7 @@ async function checkPracticePaths(browser){
       const count=await frame.evaluate(job=>{
         const $=id=>document.getElementById(id),desk=$('desk'),control=id=>document.querySelector('[data-action="'+id+'"]');
         const view=()=>desk.dataset.view;
-        const expect=(ok,msg)=>{if(!ok)throw Error([job.kind,job.method,job.policy,exercise,fault,view(),msg,desk.innerText.slice(0,330)].join(' / '));};
+        const expect=(ok,msg)=>{if(!ok)throw Error([job.example,job.kind,job.method,job.policy,exercise,fault,view(),msg,desk.innerText.slice(0,330)].join(' / '));};
         const click=id=>{const b=control(id);expect(b&&!b.disabled,'Missing '+id);b.click();};
         const tick=id=>{if($(id)&&!$(id).checked)$(id).click();};
         const pick=(id,v)=>{const b=$(id);expect(b,'Missing '+id);b.value=v;b.dispatchEvent(new Event('change'));};
@@ -57,35 +62,67 @@ async function checkPracticePaths(browser){
             let failures=0;
             for(let n=0;n<65&&view()!=='summary';n++){
               switch(view()){
+                case 'design':
+                  tick('rehearse');tick('lab-ready');tick('lab-extra');
+                  if($('lab-pick'))pick('lab-pick',['permanent','send','capture'].includes(job.task)?'second':'first');
+                  click('run-lab');break;
+                case 'restoreServices':click('duplicate');expect(view()==='restoreServices','second writer');click('recover-services');break;
+                case 'ack':
+                  if(control('acknowledge')){click('promote');expect(view()==='ack','unacknowledged write');click('acknowledge');}
+                  else click('promote');break;
+                case 'activateLab':
+                  pick('handoff-pick','second');click('activate-lab');expect(view()==='activateLab','unsafe switch');
+                  pick('handoff-pick','first');click('activate-lab');break;
+                case 'verifyLab':click('verify-lab');break;
+                case 'labUsed':click('lab-return');break;
+                case 'labBack':pick('back-pick','first');click('run-return');break;
+                case 'production':pick('set-pick','first');click('use-set');break;
+                case 'reverse':pick('reverse-from','first');click('reverse-copy');break;
                 case 'newMove':click('route-'+({windows:'live',folder:'folders',vm:'vms',sql:'sqldbs',disk:'servers',dc:'dcs'})[job.kind]);break;
                 case 'setup':pick('source','old');pick('target','new');click('create');break;
-                case 'method':pick('method',({vm:'plans',disk:'replicate',sql:'sqlmove',dc:'dcmove'})[job.kind]);click('choose-method');break;
+                case 'method':pick('method',({vm:job.direct?'move':'plans',disk:'replicate',sql:'sqlmove',dc:'dcmove'})[job.kind]);click('choose-method');break;
                 case 'reviewNew':if($('intent'))pick('intent','copy');click('start-job');break;
                 case 'jobs':click(exercise==='test'?'open-test':'change');break;
                 case 'mapping':
                   rows().forEach(row=>pick(row.id,'saved'));
+                  for(const id of ['receiver-disk','seed-choice','primary-end','wave-first'])if($(id))pick(id,'first');
+                  if($('sq-how'))pick('sq-how',job.method);
                   if($('system-method'))pick('system-method',job.method==='vhdx'?'vhdx':'files');
                   click('save-map');break;
                 case 'replicate':
+                  if(control('outage-now')&&fault==='normal'){
+                    const record=$('original').innerText;
+                    click('outage-now');click('lose');
+                    expect(!document.querySelector('#route .node.active'),'client still served after outage');
+                    click('rewind-outage');
+                    expect(view()==='replicate'&&record===$('original').innerText,'rewind changed data');
+                  }
                   if(control('resume'))click('resume');
                   else if(control('quick'))click('quick');
                   else click('sync');
                   break;
                 case 'edit':click('edit');break;
                 case 'review':
+                  if(control('test-before')&&fault==='normal'){
+                    click('test-before');pick('test-network','isolated');tick('db-test');click('test-start');
+                    expect($('original').classList.contains('active'),'test moved the client');
+                    click('read-test');click('end-test');expect(view()==='review','did not return from test');
+                  }
                   if(exercise==='sync'){pick('check-item','Replacement parts');click('verify-sync');}
+                  else if(control('open-change'))click('open-change');
                   else click('settings-open');
                   break;
+                case 'change':click('settings-open');break;
                 case 'settings':tick('ackServices');click('settings-save');break;
                 case 'launch':click('open-cut');break;
                 case 'confirm':
                   if(control('preview'))click('preview');
-                  else{if($('typed'))$('typed').value='Sample';tick('confirm');if($('shutdown')&&!$('shutdown').checked)tick('isolate');click('cut');}
+                  else{if($('typed'))$('typed').value=job.name;tick('confirm');if($('shutdown')&&!$('shutdown').checked)tick('isolate');click('cut');}
                   break;
                 case 'final':click('check-final');break;
                 case 'manual':click('shutdown-source');break;
                 case 'isolate':click('verify-source');break;
-                case 'boot':tick('production');click('start-target');break;
+                case 'boot':tick('production');if($('boot-device'))pick('boot-device','first');click('start-target');break;
                 case 'connect':pick('routeTo','new');click('connect');break;
                 case 'validate':click('open-app');break;
                 case 'inUse':
@@ -107,13 +144,13 @@ async function checkPracticePaths(browser){
                 case 'point':
                   pick('point','new');tick('accept-loss');click('promote');expect(view()==='point','incomplete copy promoted');
                   pick('point','good');click('promote');break;
-                case 'test':pick('test-network','isolated');click('test-start');break;
+                case 'test':pick('test-network','isolated');tick('db-test');click('test-start');break;
                 case 'testVerify':click('read-test');if(view()==='testVerify')click('end-test');break;
                 case 'dcBuild':click('dc-check');if(view()==='dcBuild')click('dc-build');break;
                 case 'dcRoles':pick('role-owner','new');click('dc-roles');break;
                 case 'dcVerify':click('dc-test');if(view()==='dcVerify')click('return');break;
                 case 'dcBack':tick('dc-ready');click('dc-back');break;
-                case 'native':click('provider');break;
+                case 'native':pick('provider-primary','first');click('provider');break;
                 case 'nativeBack':tick('provider-ready');click('provider-back');break;
                 case 'failure':failures++;click('correct');break;
                 default:expect(false,'Unexpected view');
@@ -122,7 +159,7 @@ async function checkPracticePaths(browser){
             }
             expect(view()==='summary','Could not finish');
             expect(failures===(fault==='normal'?0:1),'unexpected failure count '+failures);
-            if(exercise==='move'||exercise==='back')expect(desk.innerText.includes('Original restored'),'original not restored');
+            if(exercise==='move'||exercise==='back'||exercise==='handoff')expect(desk.innerText.includes('Original restored'),'original not restored');
             if(exercise==='test')expect(desk.innerText.includes('Test ended'),'test not ended');
             expect(desk.innerText.includes('Unchanged'),'summary missing boundary');
             click('again');runs++;
@@ -133,7 +170,7 @@ async function checkPracticePaths(browser){
       total+=count;
     }
     assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);
-    assert(total>140,'too few exercises');
+    assert(total>700,'too few exercises');
     console.log('Practice exercises completed: '+total);
   }finally{await page.close();}
 }

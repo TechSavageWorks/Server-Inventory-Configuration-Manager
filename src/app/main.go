@@ -76,6 +76,9 @@ var embeddedPayloads embed.FS
 //go:embed job_practice.html
 var jobPracticePage string
 
+//go:embed job_practice_samples.js
+var jobPracticeSamples string
+
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
 	shell32                  = syscall.NewLazyDLL("shell32.dll")
@@ -1598,6 +1601,7 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 	html = strings.ReplaceAll(html, "__APP_VERSION__", appVersion)
 	html = strings.ReplaceAll(html, "__COLLECTOR_VERSION__", collectorVersion)
 	html = strings.Replace(html, "<!--job-practice-page-->", jobPracticePage, 1)
+	html = strings.Replace(html, "/*job-practice-examples*/", jobPracticeSamples, 1)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")

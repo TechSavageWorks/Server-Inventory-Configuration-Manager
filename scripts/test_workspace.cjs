@@ -171,7 +171,8 @@ async function fixture(browser,old=false){
  const netuse={calls:[],targetsView:null,byTarget:{},local:null};
  const repl={ok:true,pushing:false,pushLog:[],pushResults:null,serial:0,isAdministrator:true,defaultPort:44390,agents:[],targets:[],summary:{agents:0,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}};
  const html=fs.readFileSync(old?'tests/fixtures/index-v3.2.9.html':'src/app/index.html','utf8').replaceAll('__TOKEN__','workspace-test').replaceAll('__APP_VERSION__','3.2.10').replaceAll('__COLLECTOR_VERSION__','3.2.10')
-   .replace('<!--job-practice-page-->',()=>fs.readFileSync('src/app/job_practice.html','utf8'));
+   .replace('<!--job-practice-page-->',()=>fs.readFileSync('src/app/job_practice.html','utf8'))
+   .replace('/*job-practice-examples*/',()=>fs.readFileSync('src/app/job_practice_samples.js','utf8'));
  const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':policy});res.end(html);return;}
@@ -10182,6 +10183,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Practice migration: New migration can teach P2V and recovery without a real job',async()=>{const f=await fixture(browser);try{
+  const page=f.page,events=[];
+  await goTool(f,'wizard');
+  await page.locator('#practiceSample').waitFor();
+  page.on('request',req=>{
+    if(req.frame()!==page.mainFrame()||req.method()==='POST'&&/\/api\/(repl|volsync|filejobs|move|dc|sql|rollback)/.test(req.url()))events.push(req.method()+' '+req.url());
+  });
+  await page.locator('#practiceSample').click();
+  const frame=page.frameLocator('#jobPracticeSlot iframe'),act=id=>frame.locator('[data-action="'+id+'"]').click();
+  await frame.locator('#desk[data-view="start"]').waitFor({timeout:7000});
+  assert.equal(await page.locator('#jobPracticeChoice option').count(),71);
+  assert.match(await frame.locator('#origin').textContent(),/locked files/);
+  await page.locator('#jobPracticeChoice').selectOption('p2v');
+  await frame.locator('#origin').filter({hasText:'P2V'}).waitFor({timeout:7000});
+  await act('begin');await act('route-live');assert.equal(await frame.locator('#desk').getAttribute('data-view'),'newMove');
+  await act('route-servers');
+  await frame.locator('#source').selectOption('old');await frame.locator('#target').selectOption('new');
+  await act('create');await frame.locator('#method').selectOption('replicate');await act('choose-method');
+  assert.match(await frame.locator('#desk').innerText(),/SQL01-system\.vhdx/);
+  if(process.env.SIMM_PRACTICE_SHOTS)await page.screenshot({path:out+'/sample.png'});
+  await page.locator('#jobPracticeChoice').selectOption('service-recovery');
+  await frame.locator('#origin').filter({hasText:'Service recovery'}).waitFor({timeout:7000});
+  await act('begin');await frame.locator('#rehearse').check();await act('run-lab');
+  assert.match(await frame.locator('#route').textContent(),/Clients waiting/);await act('recover-services');
+  assert.match(await frame.locator('#route').textContent(),/Services restored/);
+  await page.locator('#jobPracticeClose').click();
+  assert.equal(await page.locator('#jobPracticeSlot iframe').count(),0);assert(await page.locator('#practiceSample').isVisible());
+  assert.deepEqual(events,[]);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Practice migration: every offered failure has a recovery path',()=>require('./test_job_practice.cjs').checkPracticePaths(browser));
  await check('Practice migration: each tool reads its own selected job and limits the data carried into practice',async()=>{const f=await fixture(browser);try{
   const p=f.page,now=new Date().toISOString();
@@ -10247,22 +10277,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const text=await frame.locator('#detail').innerText();
   for(const part of ['OrderSvc','OLDSRV','NEWSRV','2 locked','shadow storage excluded','Moved server','D: Data','Every 5 min'])assert(text.includes(part),part+' absent in '+text);
   await frame.locator('#dismiss').click();
-  await act('begin');await act('change');await shot('map');
+  await act('exercise-handoff');await act('begin');await frame.locator('#desk[data-view="review"]').waitFor();
+  await act('restart');await act('exercise-move');await act('begin');await act('change');await shot('map');
   await frame.locator('#dest0').selectOption('skip');await act('save-map');
   assert.match(await frame.locator('#feedback').innerText(),/left out/);
   await frame.locator('#dest0').selectOption('saved');await act('save-map');await act('sync');await act('edit');
   assert.match(await frame.locator('#original').innerText(),/102/);
   assert(!/102/.test(await frame.locator('#replacement').innerText()));
-  await shot('lag');await act('premature');await act('sync');await act('settings-open');
+  await act('try-client');assert.match(await frame.locator('#queryResult').textContent(),/#102 found/);
+  await frame.locator('#dismiss').click();
+  await shot('lag');await act('premature');await act('sync');await act('open-change');await act('settings-open');
   await frame.locator('#network').selectOption('change');await frame.locator('#address').fill('192.0.2.77');
+  await frame.locator('#identity').selectOption('new');await frame.locator('#newName').fill('ORDERS-NEW');
+  await frame.locator('#shadow-plan').selectOption('skip');await shot('practice-settings');
   await frame.locator('#ackServices').check();await act('settings-save');await act('open-cut');await shot('handoff');
-  await frame.locator('#confirm').check();await act('cut');await act('check-final');await act('verify-source');await act('start-target');
+  await frame.locator('#confirm').check();await act('cut');await act('try-client');
+  assert.match(await frame.locator('#detail').innerText(),/Request interrupted/);await frame.locator('#dismiss').click();
+  await act('check-final');await act('verify-source');await act('start-target');
+  assert.match(await frame.locator('#routeTo').innerText(),/ORDERS-NEW on NEWSRV.*192\.0\.2\.77/);
+  assert.match(await frame.locator('#desk').innerText(),/Leave unchanged/);
   await frame.locator('#routeTo').selectOption('new');await act('connect');await act('open-app');await act('write');await shot('target');
-  await act('return');await act('preserve');await frame.locator('#writes').selectOption('saved');await act('switch-back');
+  await act('return');await act('what-if');await act('try-client');assert.match(await frame.locator('#queryResult').textContent(),/#103 missing/);
+  await frame.locator('#dismiss').click();await act('undo');assert.equal(await frame.locator('#desk').getAttribute('data-view'),'return');
+  await act('preserve');await frame.locator('#writes').selectOption('saved');await act('switch-back');
   await act('check-back');await frame.locator('#isolated').check();await act('power-old');await act('reconcile');await act('restore');
   await frame.locator('#backTo').selectOption('old');await act('verify-rollback');await shot('returned');
   assert.match(await frame.locator('#desk').innerText(),/Original restored/);
   assert.match(await frame.locator('#original').innerText(),/103/);
+  await act('try-client');assert.match(await frame.locator('#queryResult').textContent(),/#103 found/);await frame.locator('#dismiss').click();
+  await act('settings');assert.doesNotMatch(await frame.locator('#detail').innerText(),/ORDERS-NEW|192\.0\.2\.77/);await frame.locator('#dismiss').click();
   assert.equal(JSON.stringify([job,f.volsync.plan]),f0);
   await page.locator('#jobPracticeClose').click();assert.equal(await page.locator('#jobPracticeSlot iframe').count(),0);
   await entry.click();await frame.locator('#desk[data-view="start"]').waitFor();

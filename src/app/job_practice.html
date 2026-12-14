@@ -67,6 +67,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}
 .client svg{color:var(--dim);width:27px;height:27px}
 .client b{font-size:13px}
 .client small{line-height:1.3}
+.client button{font-size:12px;line-height:1.2;padding:4px 8px;min-height:26px;color:var(--blue);background:var(--sky);border:0}
 .flow{position:absolute;top:48%;width:16%;height:2px;border-top:2px dashed var(--line);z-index:0}
 .bridge{position:relative;display:flex;flex-direction:column;justify-content:center}
 .flow.left{left:0}
@@ -90,7 +91,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}
 .guide .effect{background:var(--paper);border-radius:8px;padding:11px 13px;margin:15px 0 0;font-size:13px}
 .effect strong{display:block;color:var(--green);margin-bottom:4px}
 .guide>.row{margin-top:8px}
-.panel{overflow:hidden}
+.panel{overflow:hidden;overflow:clip}
 .bar{padding:11px 19px;background:var(--low);border-bottom:1px solid var(--line);font-size:13px;font-weight:600;gap:9px}
 .bar .pill{margin-left:auto}
 .bar svg{color:var(--blue);width:17px;height:17px}
@@ -99,6 +100,21 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}
 .desk>p,.desk>div,.desk>section{margin:0}
 .actions{padding-top:15px;border-top:1px solid var(--line);gap:10px}
 .actions button{min-height:39px}
+@media(min-width:761px) and (min-height:490px){
+  .desk>.actions:last-child{position:sticky;bottom:0;padding:12px 4px;background:var(--paper);z-index:2}
+  .desk button,.desk input,.desk select{scroll-margin-block:65px 98px}
+  .guide{position:sticky;top:10px}
+}
+@media(min-width:761px) and (max-height:850px){
+  .head{margin:9px 0}.head h1{font-size:19px}
+  .node{padding:10px 14px;gap:6px}.node .sample{padding-top:5px}.device{width:34px;height:34px}
+  .client{padding:6px;gap:2px}.client svg{width:21px;height:21px}
+  .map{margin-bottom:11px}.bar{padding:8px 15px}.desk{padding:14px 17px;gap:10px}
+  .desk .tile{padding:11px 13px;gap:5px}.desk .note{padding:8px 10px}
+  .desk .group{padding:10px}.desk .group>.settings{margin-block:8px}
+  .desk .line{padding-block:7px}
+  .guide{padding:15px}
+}
 .note{border-radius:8px;padding:11px 14px;font-size:13px}
 .note:not(.amber,.red,.green){background:var(--low);color:var(--dim)}
 .note strong{display:block;margin-bottom:4px}
@@ -144,6 +160,7 @@ dialog::backdrop{background:#08192d91}
 @media(max-width:970px){.shell{grid-template-columns:minmax(190px,26%) minmax(0,1fr);gap:10px}.guide{padding:14px}.client{margin:0 12%}.device{width:34px;height:34px}.node{padding:12px}.head .row{gap:4px}.head button{padding:6px 8px}.node .sample{font-size:12px}.choices{grid-template-columns:1fr}.tile{gap:5px;padding:11px 14px}}
 @media(max-width:760px){.shell{display:flex;flex-direction:column}.shell>*{width:100%}.guide h2{font-size:18px;margin:5px 0}.guide .why,.guide .effect{margin-top:8px;padding-top:7px}.guide .effect{padding:9px}.guide .why b,.effect strong{display:inline;margin-right:6px}.why p{display:inline}.map{grid-template-columns:minmax(0,1fr) minmax(95px,.72fr) minmax(0,1fr);margin-bottom:10px}.client{padding:8px;margin:0 8%;font-size:12px}.client small{font-size:11px}.node{padding:9px;gap:6px}.node-title .device{display:none}.head{gap:10px}.line{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1fr)}.head button{font-size:12px;min-height:32px}.head .row{flex-wrap:nowrap}.node .sample svg{display:none}.node .sample{gap:2px}.node .sample .value{margin-left:0}.client svg{height:20px}.tag{font-size:10px}.pill{font-size:11px;padding:3px 7px}.sides{grid-template-columns:1fr}.tasks{border:0;padding:0;flex-direction:row;flex-wrap:wrap;align-items:center}.tasks b{width:100%}.bar{padding:10px 14px}}
 @media(max-width:500px){main{padding:0 9px 12px}.head{margin:9px 0}.head>div:first-child{flex-basis:100%}.head button svg{display:none}.node .pill:before{display:none}.node .sample{flex-direction:column;align-items:start}.client b{font-size:12px}.node h3{font-size:13px}.client{border:0;background:none;box-shadow:none;margin:0 6%}.flow{width:9%}.map{grid-template-columns:minmax(0,1fr) 82px minmax(0,1fr)}.actions button{width:100%}.cols{grid-template-columns:1fr}.bar .pill{display:none}.line{font-size:12px;padding:8px 7px;gap:5px}.line select{padding:4px}.line .pill{font-size:11px}.desk{padding:12px;gap:12px}.guide{padding:12px}.terminal{font-size:12px}}
+@media(max-width:760px){.client{min-width:0;padding:4px;margin:0 5%}.client b{font-size:11px}.client button{font-size:11px;padding:4px}.client small{max-width:100%}.map{grid-template-columns:minmax(0,1fr) 90px minmax(0,1fr)}.head .row{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.flow.live:before,.stream.running:before{animation:none}}
 </style>
 <main>
@@ -251,7 +268,8 @@ document.documentElement.classList.toggle('dark',!!input.dark);
 const job=Object.freeze(input), source=job.source||'Original server', target=job.target||'Replacement';
 const kind=job.kind,win=kind==='windows',disk=kind==='disk',vm=kind==='vm',folder=kind==='folder',
       sql=kind==='sql',dc=kind==='dc',native=kind==='native',server=win||disk;
-const brand=job.tool||({windows:'Replicate servers',disk:'Replicate servers',vm:'Migration plans',folder:'Replicate folders',
+const task=job.task||'',special=kind==='special'||task==='rehearsal';
+const brand=job.tool||(vm&&job.direct?'Move VMs':'')||({windows:'Replicate servers',disk:'Replicate servers',vm:'Migration plans',folder:'Replicate folders',
   sql:'Move SQL databases',dc:'Move a domain controller',native:'Native replication'})[kind]||'Migration and replication';
 const policyNames={auto:'Automatic',oneclick:'One click',off:'Off',alert:'Alert only'};
 const title=job.name||source+' to '+target;
@@ -259,17 +277,23 @@ const services=(job.services||[]).join(', ');
 const rows=job.volumes||[], gaps=job.issues||[];
 const policy=win&&!job.hasDisks?'off':job.policy||'off';
 const cold=job.offline||sql&&job.method==='backup';
-const orderDesk=!(dc||native);
-const nameAfter=job.identity==='target'?target:job.identity==='new'?(job.newName||'New name to review'):source;
+const orderDesk=!(dc||native||special);
+const guest=(vm||disk)&&!['Physical hardware','Receiver media'].includes(job.media)&&!job.testOnly&&task!=='reverse';
+const clientTarget=guest?(job.vmName||job.newName||source)+' on '+target:target;
+const canStartAtCopy=orderDesk&&!cold&&!job.done&&!job.sample&&!job.paused&&!job.blocked&&!job.partial&&job.initiallyReady;
+const targetService=(job.startServices||[]).join(', ');
+const nameAfter=()=>s.draft.identity==='target'?target:s.draft.identity==='new'?(s.draft.newName||'New name to review'):source;
+const shadowPlans=[['review','Review recommendations'],['match','Match safe limits and existing schedules'],['custom','Customize by drive'],['skip','Leave unchanged']];
 const activationLabel=folder?'Fail over…':dc?'Move the roles':'Cut over…';
-const clientRecord=dc?'Role owner':native?'Copy state':'Sample orders';
+const clientRecord=dc?'Role owner':native?'Copy state':task==='sequence'?'Last sequence':special?'Workload':'Sample orders';
 const how=job.modeLabel||(win?(job.method==='vhdx'?'Windows VHDX startup':'Windows file migration'):disk?'Disk replication':vm?'VM migration':folder?'Folder replication':
   sql?({logship:'Log shipping',backup:'Backup and restore',dag:'Distributed availability group'})[job.method]:
   dc?'Domain controller migration':job.native||brand);
 const backLabel=win?'Roll back the move…':folder?'Undo failover…':dc?'Return roles':vm||sql?'Roll back…':'Plan a return';
 const cadence=cold?'At cutover':job.interval?'Every '+job.interval+' min':server&&!job.partial?'Continuous':'';
-let s;
+let s,previous,undo;
 function start(){
+  undo=[];previous=null;
   s={view:'start',draft:{...job},track:'',fault:job.scenario||'normal',owner:'old',from:'Serving clients',to:'Standby',
      old:1,next:job.done||job.initiallyReady?1:0,logs:[],sourceIsolated:false,targetIsolated:false,
      copy:'',move:false,changed:false,stopped:false,verified:false,saved:0,reconciled:false,
@@ -282,6 +306,11 @@ function appendEvent(text){
   s.logs.push({text,old:s.old,next:s.next,owner:s.owner});
 }
 function go(view,result){
+  if(previous){
+    if(previous.view==='start'){previous.track=s.track;previous.fault=s.fault;}
+    undo.push(previous);
+    if(undo.length>60)undo.shift();
+  }
   s.why=result||'';
   if(result)appendEvent(result);
   s.view=view;render();
@@ -294,10 +323,10 @@ function fail(id,returnTo){
   }
   if(id==='boot')s.to='Boot failed';
   if(id==='network')s.to='Running · disconnected';
-  if(id==='validation')s.to='Application failed';
+  if(id==='validation'&&!special)s.to='Application failed';
   go('failure',problems[id][1]);return true;
 }
-const ownerText=()=>({old:source,new:target,none:'No access',unknown:'Unknown',test:'Isolated test'})[s.owner];
+const ownerText=()=>({old:source,new:clientTarget,none:'No access',unknown:'Unknown',test:'Isolated test',temp:'HV-TEMP'})[s.owner];
 function setOwner(side,old,next){
   s.owner=side;s.from=old;s.to=next;
 }
@@ -318,6 +347,8 @@ function stopForRecovery(){
 function versions(n,destination){
   if(dc)return n?'Owns roles':'No roles';
   if(native)return n?'Available':'Pending';
+  if(task==='sequence')return n?'#'+(400+n):'No record';
+  if(special)return n?'Present':'Absent';
   if(!n)return 'No copy';
   if(destination&&s.loss&&n===3)return '#101, #103';
   return '#101'+(n>1?' – #'+(100+n):'');
@@ -343,7 +374,7 @@ function endpoint(isOld){
   const head=block(node,'node-title');
   block(head,'device').append(icon(isOld?'server':vm||disk?'vm':'server'));
   const label=block(head);
-  block(label,'tag',isOld?'Original':'Replacement');add(label,'h3','',isOld?source:target);
+  block(label,'tag',isOld?(task==='reverse'?'Current DR server':'Original'):(task==='reverse'?'Return destination':'Replacement'));add(label,'h3','',isOld?source:target);
   add(node,'span','pill '+(active?'green':/stopped|offline|held|failed|unreachable|paused|suspended|unknown/i.test(value)?'amber':''),value);
   const data=block(node,'sample');data.append(icon('file'));add(data,'span','',clientRecord);
   const record=versions(isOld?s.old:s.next,!isOld);
@@ -353,6 +384,37 @@ function endpoint(isOld){
     b.setAttribute('aria-label',b.title+' · '+record);
   }else add(data,'span','value',record);
 }
+function testClient(){
+  const preview=s.view==='difference',isOld=preview||s.owner==='old';
+  const count=isOld?s.old:s.next;
+  const destination=isOld?source:clientTarget;
+  const failApp=s.failed==='validation'&&s.view==='failure'&&s.retry==='validate';
+  modal(preview?'Client preview · Early rollback':'Order desk · Client request',p=>{
+    if(!preview&&(!['old','new'].includes(s.owner)||failApp)){
+      note(p,failApp?'The replacement answers but the application failed. Repair it or go back before allowing writes.':
+        s.owner==='unknown'?'The original stopped responding. The client cannot confirm where to send a request.':
+        'No server is accepting client requests during this handoff. Verify the active copy and reconnect the client.',
+        'red',failApp?'Application unavailable':'Request interrupted');
+      return;
+    }
+    if(preview)note(p,'This is what the client would see on the original if you switched back now.','amber');
+    const newest=Math.max(s.old,s.next);
+    const entries=[['101','Printer supplies'],['102',s.order],['103','Shipping labels']];
+    table(p,[['Client endpoint',destination],['Last visible order',versions(count,!isOld)]]);
+    const id=choose(p,'query','Find a sample order',entries.slice(0,newest).map(r=>[r[0],'#'+r[0]+' · '+r[1]]),String(100+newest));
+    const result=block(p);result.id='queryResult';result.setAttribute('role','status');
+    function search(){
+      result.replaceChildren();
+      const n=Number(id.value)-100,found=n<=count&&(isOld||!s.loss||n!==2);
+      note(result,found?entries[n-1][1]+' · Read from '+destination+'.':
+        n===2&&!isOld&&s.loss?'Order #102 never reached the selected recovery point.':
+        isOld?'This change exists only on the replacement. Save it before returning to the original.':
+        'The latest change has not been copied to this server.',
+        found?'green':'red',found?'Order #'+id.value+' found':'Order #'+id.value+' missing');
+    }
+    id.addEventListener('change',search);search();
+  });
+}
 function networkMap(){
   $('route').replaceChildren();endpoint(true);
   const mid=block($('route'),'bridge');
@@ -361,6 +423,7 @@ function networkMap(){
   const clients=block(mid,'client');
   clients.append(icon('client'));add(clients,'b','',s.owner==='none'?'Clients waiting':s.owner==='unknown'?'Access unknown':'Client connected');
   add(clients,'small','',ownerText());
+  if(orderDesk)btn(clients,'try-client',s.view==='difference'?'Try return':'Try client',testClient);
   endpoint(false);
   if(s.copy){
     const rail=block($('route'),'transfer',s.copy);rail.style.gridColumn='1/-1';
@@ -399,7 +462,8 @@ function showJob(){
       ['Schedule',cadence],['Recovery point limit',job.rpo?job.rpo+' min':''],['Source platform',job.os],
       ['Wave',job.wave?String(job.wave):''],['Source host',job.host],['Copy folder',job.folder],['Test switch',job.switchName],
       ['Paused',job.paused?'Yes':''],['Database',job.database],['Provider phase',job.phase],
-      ['Other targets',job.extras?String(job.extras):''],['Chain',job.forward?'Receiver forwards copies':'']
+      ['Other targets',job.secondary||(job.extras?String(job.extras):'')],['Chain',job.forward?'Receiver forwards copies':''],
+      ['Target platform',job.media||job.platform],['Existing disks',job.seed],['Depends on',job.depends]
     ];
     if(server&&!job.partial)detail.push(['Services to stop',services||'None selected'],['Source power',job.shutdown?'Shut down after verification':'Isolate manually'],
       ['Final copy',job.full?'Read every used block':'Compare changes'],['Monitoring',win&&!job.hasDisks?'Unavailable for a file-only job':policyNames[policy]||'Unknown'],
@@ -410,7 +474,9 @@ function showJob(){
       ['DNS records',job.dns],['Shadow copies',job.storage||'Unknown']);
     if(folder)detail.push(['Name change',job.network||'None'],['Take address',job.address],['Shutdown',job.shutdown?'Yes':'No']);
     if(vm)detail.push(['Startup',job.restart?'Automatic':'Manual'],['Copy',job.offline?'While shut down':'While running'],
-      ['Cluster',job.cluster?'Yes':'No'],['MAC address',job.keepMac?'Keep':'New'],['Disconnect original',job.disconnect?'Yes':'Review manually']);
+      ['Cluster',job.cluster?'Yes':'No'],['MAC address',job.keepMac?'Keep':'New'],['Disconnect original',job.disconnect?'Yes':'Review manually'],
+      ['Target services',targetService],['Guest address',job.address],['New name',job.newName],['DNS records',job.dns],
+      ['Custom commands',job.customActions?'Present · not loaded or run':'']);
     table(p,detail);if(rows.length)driveTable(p);
     if(gaps.length)note(p,gaps.join(' '),'amber','Items to review in the real job');
     note(p,'Only the settings available on this console are shown. Practice uses sample data. No test result or approval is recorded.');
@@ -458,17 +524,28 @@ function render(){
   $('origin').textContent=(job.sample?'Fictional job':job.partial?'Partial job snapshot':'Job snapshot')+' · '+how;
   $('tools').replaceChildren();
   btn($('tools'),'settings',job.sample?'Job settings':'Saved settings',showJob,'','job');
+  if(s.preOutage)btn($('tools'),'rewind-outage','Rewind outage',()=>{
+    const at=undo.indexOf(s.preOutage);
+    if(at>=0)undo.length=at;else undo=[];
+    s=s.preOutage;render();
+  },'ghost','back');
+  else if(undo.length)btn($('tools'),'undo','Undo last action',()=>{s=undo.pop();render();},'ghost','back');
   if(s.view!=='start')btn($('tools'),'restart','Start over',start,'ghost','sync');
   $('guide').replaceChildren();$('bar').replaceChildren();$('desk').replaceChildren();$('events').replaceChildren();
   $('desk').dataset.view=s.view;
   btn($('events'),'history','Practice history ('+s.logs.length+')',showHistory,'link');
   networkMap();views[s.view]();
-  const h=$('guide').querySelector('h2');if(h&&s.view!=='start')h.focus({preventScroll:true});
+  // Save the last rendered step, before handlers change the model. Replaying
+  // a decision also restores the associated orders, fault and local history.
+  previous={...s,draft:{...s.draft},logs:s.logs.slice()};
+  const h=$('guide').querySelector('h2');
+  if(h&&s.view!=='start'&&(!navigator.userActivation||navigator.userActivation.hasBeenActive))h.focus({preventScroll:true});
   window.scrollTo(0,0);
 }
 
 
 const problems={
+  restoreService:['Service restart fails','The original is still waiting for the database service.','Restore the dependency','Bring up the database before reopening the application.','Start database service'],
   preflight:['Readiness check fails','The target does not have enough free space for the remaining copy.','Review the destination','Compare free space with the remaining data and reserve.','Use a larger simulated volume'],
   transfer:['Transfer interrupted','A connection dropped during the last pass. The old complete point has not moved.','Inspect the incomplete copy','A partial copy is unsafe to start. Keep the staged files.','Reconnect and compare'],
   vss:['Locked file cannot be copied','The scheduled pass could not read an open database. The quick copy alone is insufficient.','Keep users on the original','Retry the shadow copy before scheduling the switch.','Retry shadow copy'],
@@ -489,29 +566,41 @@ const problems={
 const views={};
 const desk=$('desk');
 function exerciseChoices(){
+  if(special)return [['workshop',workshop.title,workshop.goal,'job']];
+  if(job.testOnly)return [['test',sql?'Practice a test restore':'Practice a test failover','Run the copy in isolation. Verify it, then remove only the test.','test']];
+  if(task==='production')return [['production','Start a production VM','Choose the right disk set, check isolation and start a VM from copies.','vm']];
+  if(task==='reverse')return [['reverse','Return from disaster recovery','Preserve writes on the active server before failing back.','back']];
   if(native)return [['native','Review native replication','Identify the provider, check ownership and practice the handoff.','sync']];
   if(dc)return [['move','Move the roles','Build a second controller, move the roles and test a sign-in.','move'],
                  ['back','Roll back a role transfer','Return the roles while both domain controllers still exist.','back']];
   const list=[['move',folder?'Replicate and fail over':sql?'Migrate a database':vm?'Move a VM':'Replicate and cut over',
     cold?'Stop the workload, finish the copy, reconnect and try rolling back.':'Send a change, switch users to the copy and try returning to the original.','move']];
+  if(canStartAtCopy)list.unshift(['handoff',folder?'Fail over from this copy':'Start at cutover',
+    'Use the last reported copy. Review the handoff, switch clients and try rolling back.','server']);
   if(!cold)list.push(['sync','Practice replication',win&&job.quick?'Compare a quick NTFS pass with a locked file that needs a shadow copy.':
     'Save a new order on the original and check when it reaches the second copy.','sync']);
-  if(server||folder)list.push(['outage',folder?'Old server unavailable':'The source goes offline',
+  if(server&&!job.media||folder)list.push(['outage',folder?'Old server unavailable':'The source goes offline',
     folder?'Work from the last complete folder copy.':(policy==='off'?'See what happens without monitoring.':'See how the saved monitoring policy responds to an outage.'),'outage']);
-  if(disk||vm||sql)list.push(['test','Test a copy','Start a separate test, check it and remove it. Users stay on the original.','test']);
+  if(job.media!=='Physical hardware'&&(disk||vm&&!job.offline||sql))list.push(['test','Test a copy','Start a separate test, check it and remove it. Users stay on the original.','test']);
   list.push(['back','Practice rollback','Start just after a switch. A new order exists only on the replacement.','back']);
   return list;
 }
 function faults(track){
+  if(track==='workshop'){
+    if(task==='rehearsal')return ['restoreService'];
+    if(task==='sequence')return ['transfer'];
+    return ['preflight','transfer','isolation'].concat(imageLab||task==='permanent'?['boot']:[],['validation','rollback']);
+  }
+  if(track==='production')return ['point','isolation','boot','network','validation','rollback'];
   if(track==='native')return ['reply','validation'].concat(job.native==='storage-replica'?['remount']:[]);
   if(track==='back')return dc?['validation']:['rollback'];
   if(track==='test')return ['preflight',sql?'transfer':'boot','validation','cleanup'];
   if(dc)return ['preflight','validation'];
-  if(track==='outage'&&!folder&&policy==='off')return ['agent'];
+  if(track==='outage'&&!folder&&(policy==='off'||job.monitorBlocked))return ['agent'];
   if(track==='outage'&&!folder&&policy==='alert')return ['agent','witness'];
-  const list=track==='outage'?(folder?['point']:['agent','witness','point']):cold?['preflight']:['preflight','transfer'];
+  const list=track==='outage'?(folder?['point']:['agent','witness','point']):track==='handoff'?[]:cold?['preflight']:['preflight','transfer'];
   if(track!=='outage'){
-    if(win||folder)list.push('vss');
+    if((win||folder)&&track!=='handoff')list.push('vss');
     if(track==='sync')return list;
     if(server&&services)list.push('services');
     list.push('final');
@@ -534,6 +623,13 @@ function selectExercise(track){
   setOwner('old','Serving clients',s.next?'Copy available':'Waiting for copy');
   s.copy='';
   if(native){go('native');return;}
+  if(special){go('design');return;}
+  if(track==='production'){s.next=1;s.to='Copy available';go('production');return;}
+  if(track==='reverse'){s.to='Former primary · isolated';go('reverse');return;}
+  if(track==='handoff'){
+    s.old=2;s.next=2;s.to='Copy available';s.copied=true;s.verified=true;s.copy='Practicing from the last complete copy';
+    go('review','Practice assumes the files match at the recorded point'+(job.point?' ('+job.point+')':'')+'. No new sync or verification was run.');return;
+  }
   if(track==='outage'){
     s.old=2;
     go('policy','Order #102 was accepted just after the last complete copy. Compare both servers.');return;
@@ -543,20 +639,22 @@ function selectExercise(track){
 views.start=()=>{
   lesson('Hands-on practice','What would you do?',
     'Pick a situation. You’ll use practice versions of the controls in '+brand+'. The diagram shows where clients connect.',
-    dc?'Watch who owns the directory roles.':native?'A provider may still own the copy after a timeout.':
-    'Click the order numbers on either server to inspect the sample data. You’ll see exactly which changes a switch could leave behind.','Choose an exercise','Practice');
+    special?workshop.goal:dc?'Watch who owns the directory roles.':native?'A provider may still own the copy after a timeout.':
+    'Click the order numbers to compare the servers. Use Try client at any point to see which orders a user can actually open.','Choose an exercise','Practice');
   heading('Choose an exercise',job.sample?'New to SIMM? Start with the first exercise. The blue button shows the suggested action.':
     'A local copy of the settings shown in your console. Any edits disappear when you exit.');
-  if(gaps.length)note(desk,gaps[0]+(gaps.length>1?' See Saved settings for '+(gaps.length-1)+' more.':''),'amber','From the job snapshot');
+  if(job.scheduled)note(desk,'Cutover scheduled for '+job.scheduled+'. Practice will not cancel or delay it.','amber','Scheduled job');
+  if(gaps.length||job.blocked||job.partial)note(desk,(gaps[0]||'Some job details could not be verified.')+(gaps.length>1?' See Saved settings for '+(gaps.length-1)+' more.':'')+
+    (job.blocked||job.partial?' You can still try the steps with assumed data.':''),'amber',job.blocked?'Review the real job first':'From the job snapshot');
   const list=exerciseChoices(),choices=block(desk,'choices');
-  if(!s.track)s.track=list.some(r=>r[0]===job.track)?job.track:job.done?'back':list[0][0];
+  if(!s.track)s.track=list.some(r=>r[0]===job.track)?job.track:job.done?'back':job.sourceDown?'outage':list[0][0];
   if(!list.some(r=>r[0]===s.track))s.track=list[0][0];
   function select(){
     for(const b of choices.children){
       const on=b.dataset.action==='exercise-'+s.track;
       b.setAttribute('aria-pressed',String(on));b.classList.toggle('selected',on);
     }
-    const options=[['normal','Let everything work']].concat(faults(s.track).map(id=>[id,problems[id][0]]));
+    const options=[['normal',task==='rehearsal'?'Restore services after the failed copy':'No extra failures']].concat(faults(s.track).map(id=>[id,problems[id][0]]));
     if(!options.some(x=>x[0]===s.fault))s.fault='normal';
     faultBox.replaceChildren();
     choose(faultBox,'problem','What should happen?',options,s.fault,v=>{s.fault=v;});
@@ -608,17 +706,19 @@ views.newMove=()=>{
   }
 };
 views.setup=()=>{
-  const route=trainerPath(),isHost=vm||disk;
+  const route=trainerPath(),isHost=(vm||disk)&&job.media!=='Physical hardware';
+  const destination=job.media?'Receiver media · '+job.media:job.cluster?'Hyper-V cluster':job.remote?'Another Hyper-V host':'This Hyper-V host';
   lesson('New migration','Choose the two machines',
     'Pick '+source+' as the source. '+(isHost?'Choose the host '+target+' to receive the VM.':'Choose '+target+' as the destination.'),
     win?'A dedicated replacement will restart into the copied version of Windows. Do not target a server used by another application.':
+    job.media?'The receiver operates on dedicated disks. Keep its boot media and the copied startup disk separate.':
     isHost?'The host stores the VM. The application runs inside the guest.':job.setup,route[1],'New migration');
   heading(route[1],job.setup);
   const box=block(desk,'cols');
   const from=choose(box,'source',sql?'Source SQL Server':vm?'Virtual machine':'Source server',
-    [['','Choose…'],['old',source],['new',target]],s.picked?'old':'');
+    [['','Choose…'],['old',source+(vm&&job.host?' on '+job.host:'')],['new',target]],s.picked?'old':'');
   const pick=choose(box,'target',win?'Target server':sql?'A new SQL Server':dc?'A new domain controller':isHost?'Where':'Destination',
-    [['','Choose…'],['self',source],['new',isHost?'This Hyper-V host · '+target:target]],s.picked?'new':'');
+    [['','Choose…'],['self',source],['new',isHost||job.media?destination+' · '+target:target]],s.picked?'new':'');
   const b=actions();
   btn(b,'back-new','Back',()=>go('newMove'));
   primary('create',win?'Configure job':'Next',()=>{
@@ -629,22 +729,24 @@ views.setup=()=>{
   },b);
 };
 views.method=()=>{
-  const expected=vm?'plans':disk?'replicate':sql?'sqlmove':'dcmove';
+  const expected=vm?(job.direct?'move':'plans'):disk?'replicate':sql?'sqlmove':'dcmove';
   const methods=vm?[['plans','Migration plans'],['move','Move VMs'],['agent','Replicate servers']]:
     disk?[['replicate','Replicate servers'],['manual','Send disks by hand']]:
     sql?[['sqlmove','Move SQL databases']]:[['dcmove','Move a domain controller']];
+  const selected=methods.find(item=>item[0]===expected)[1];
   lesson('New migration · How','Choose a method',
-    'Select '+methods[0][1]+'. '+(disk?'Keep the copy up to date until you are ready to switch.':vm?'Group this VM with the scheduled wave.':'Review what this method transfers.'),
+    'Select '+selected+'. '+(disk?'Keep the copy up to date until you are ready to switch.':vm?(job.direct?'Move the selected VM directly.':'Group this VM with the scheduled wave.'):'Review what this method transfers.'),
     disk?'Sending disks by hand creates a one-time copy. Replication tracks later changes.':job.setup,'How','New migration');
   heading('How should the move run?',source+' → '+target);
   const choice=choose(desk,'method','Method',[['','Choose…']].concat(methods),'');
-  if(disk)note(desk,'The paired agent sends disk copies to '+target+'. You will still need to start a VM from the VHDX files.');
-  if(vm)note(desk,'Use a migration plan for a scheduled wave. A single VM can also move separately.');
+  if(job.media)note(desk,'The receiver will write directly to disks prepared for '+job.media+'. Start the copied system only after the original is isolated.');
+  else if(disk)note(desk,'The paired agent sends disk copies to '+target+'. You will still need to start a VM from the VHDX files.');
+  else if(vm)note(desk,'Use a migration plan for a scheduled wave. A single VM can also move separately.');
   if(sql)table(desk,[['Database',job.database],['Method for this database',how]]);
   const b=actions();btn(b,'back-setup','Back',()=>go('setup'));
   primary('choose-method','Next',()=>{
-    if(choice.value!==expected){feedback('This exercise uses '+methods[0][1]+'. '+(vm?'A plan keeps this VM in its wave.':disk?'Sending disks by hand would leave later changes behind.':'Select the method first.'));return;}
-    go('mapping','The practice plan now uses '+methods[0][1]+'.');
+    if(choice.value!==expected){feedback('This exercise uses '+selected+'. '+(vm?(job.direct?'Move the single guest directly.':'A plan keeps this VM in its wave.'):disk?'Sending disks by hand would leave later changes behind.':'Select the method first.'));return;}
+    go('mapping','The practice plan now uses '+selected+'.');
   },b);
 };
 views.jobs=()=>{
@@ -675,6 +777,7 @@ views.mapping=()=>{
     edit?'Check each destination. Try leaving one out to see why it matters.':
     sql?'Check the migration method and database name. Confirm this is the intended SQL instance.':'Check the target, storage and startup settings. Confirm the destination before copying.',
     stage?'A staged Windows drive is swapped at restart. Existing shadow storage stays on the source.':
+    job.media?'A receiver writes directly to the dedicated destination disks. They must be large enough and safe to overwrite.':
     disk?'The job sends disks to a receiver. Making a copy and starting a VM are separate operations.':
     'Copying data does not redirect clients.',fresh?'New job':'Change');
   heading(brand+' · '+title,'From '+source+' to '+target);
@@ -686,6 +789,19 @@ views.mapping=()=>{
   if(rows.length)driveTable(desk,edit);
   else if(dc)table(desk,[['Old controller',source],['New controller',target]]);
   else note(desk,'The console did not supply individual mappings. This exercise uses the sample data only.','amber');
+  if(job.media){
+    note(desk,'Receiver media · '+job.media+'. Identify the dedicated disks on the receiver before sending any data.','amber');
+    deviceChoice(desk,'receiver-disk','Receiver disk assignment','Dedicated disks · empty and large enough','Existing operating system disk · in use');
+  }
+  if(job.seed)deviceChoice(desk,'seed-choice',job.seed+' · first pass','Compare the existing disks and send differences','Treat them as current without checking');
+  if(job.secondary)deviceChoice(desk,'primary-end',job.forward?'Which receiver forwards a copy to '+job.secondary+'?':'Which receiver should take over?',target+' · main',job.secondary+' · extra copy');
+  if(job.depends)deviceChoice(desk,'wave-first','Which wave runs first?',job.depends+' · database',source+' · application');
+  if(sql&&fresh){
+    const hint={backup:'This database uses simple recovery and can be stopped for a full copy.',dag:'This database is in an existing availability group. Use its replicas.',
+      logship:'This database uses full recovery. Keep applying log backups until the switch.'}[job.method];
+    note(desk,hint);
+    choose(desk,'sq-how','How should '+job.database+' move?',[['','Choose a method'],['logship','Log shipping'],['backup','Backup and restore at cutover'],['dag','Distributed availability group']],'');
+  }
   if(win)note(desk,job.method==='vhdx'?'Windows starts from the VHDX. Mapped data drives keep their separate locations.':
     'The staged Windows files replace the running installation only at the selected restart. Other mappings keep their own destinations.');
   if(folder)note(desk,'The failover will share the selected folders on '+target+'. Check names and paths for your clients.');
@@ -697,6 +813,11 @@ views.mapping=()=>{
   if(fresh)btn(bar,'previous','Back',()=>go(win||folder?'setup':'method'));
   primary('save-map',fresh?'Review':'Save practice copy',()=>{
     if(confirm.value!=='new'){feedback('That would point the copy at the original. Choose '+target+'.');return;}
+    if(job.media&&$('receiver-disk').value!=='first'){feedback('That choice could overwrite the wrong system. Select only the empty, dedicated receiver disks.');return;}
+    if(job.seed&&$('seed-choice').value!=='first'){feedback('A seed can be stale. Compare it to the original and send the differences.');return;}
+    if(job.secondary&&$('primary-end').value!=='first'){feedback('The extra copy is a standby. Only '+target+' is the main receiver for this job.');return;}
+    if(job.depends&&$('wave-first').value!=='first'){feedback(source+' cannot start without the database on '+job.depends+'. Move that first.');return;}
+    if(sql&&fresh&&$('sq-how').value!==job.method){feedback('Review the recovery model and availability group. For this example select '+how+'.');return;}
     if(win&&$('system-method')&&$('system-method').value!==(stage?'files':'vhdx')){
       feedback(stage?'Use the file swap for this exercise. Choosing VHDX would create a separate virtual disk instead of reusing the staged folder.':
         'This exercise starts Windows from a VHDX. Choose the virtual disk.');return;
@@ -724,6 +845,7 @@ views.reviewNew=()=>{
   btn(b,'revise','Back',()=>go('mapping'));
   primary('start-job',win||folder?'Save':'Start',()=>{
     if($('intent')&&$('intent').value!=='copy'){feedback('Start with a copy. Clients still need the original.');return;}
+    if(job.seed){s.to='Seed · comparison required';s.next=0;s.copy=job.seed+' · contents unverified';}
     go(dc?'dcBuild':cold?'settings':'replicate',dc?'Now check the directory.':cold?'The copy will run during the outage.':'The job exists in practice. Run the first copy or comparison.');
   },b);
 };
@@ -759,12 +881,21 @@ views.replicate=()=>{
     if(fail('transfer','replicate'))return;
     if(!first&&(win||folder)&&fail('vss','replicate'))return;
     s.move=true;s.next=s.old;s.verified=true;s.to='In sync';
-    s.copy=first?'Initial comparison complete':win&&s.locked?'In sync · locked file copied from a shadow copy':'Changes copied';
+    s.copy=first?(job.seed?'Seed compared · differences applied':job.secondary?(job.forward?target+' forwarded to '+job.secondary:'Both receivers have a copy'):'Initial comparison complete'):
+      win&&s.locked?'In sync · locked file copied from a shadow copy':sql&&job.method==='logship'?'Log backup restored':sql&&job.method==='dag'?'Database replica caught up':'Changes copied';
     if(first){s.copied=true;go('edit','The copy includes order #101. Clients still use '+source+'.');}
     else go('review','Order #102 reached the replacement. Users have not switched yet.');
   },quick&&!s.checked?'':'main');
   btn(tools,'premature',activationLabel,()=>feedback(s.old>s.next?'The copy is missing order #'+(100+s.old)+'. Use '+action+' before continuing.':
     'Compare the existing copy before the handoff. Use '+action+'.'));
+  if(!first&&s.old>s.next&&s.next>0&&((server&&!job.media)||folder)&&task!=='reverse'){
+    note(main,'Try losing the source before you sync. You can rewind the outage and copy order #102.');
+    btn(tools,'outage-now','What if the source fails now?',()=>{
+      s.preOutage=previous;
+      s.track='outage';s.fault='normal';s.scenarioHit=false;
+      go('policy','The last complete copy still lacks your order for '+s.order+'. You can undo this choice to try a sync instead.');
+    });
+  }
 };
 views.edit=()=>{
   lesson('Replication','Make a change as a user','Save the next sample order. Watch which copy changes.',
@@ -796,18 +927,41 @@ views.review=()=>{
     },b);
     btn(b,'inspect-copy','Open the copy',()=>readOrders(false));return;
   }
-  lesson('Before the switch','Verify both copies',server?'Open Cutover settings. Review the computer name, network and services.':
+  lesson('Before the switch','Verify both copies',server?'Choose Change under Tasks. Open Cutover settings in the job editor to review the network and services.':
     'Review the copy and the handoff settings before you switch clients.',
     'The currently serving machine must give up the workload before the replacement takes its identity.','Jobs');
   heading(title,'Orders on both servers now match. The original still accepts changes.');
+  if(s.track==='handoff'&&gaps.length)note(desk,gaps.join(' '),'amber','Review these items before a real cutover');
+  if(server){
+    const [main,tools]=taskPanel(desk);
+    if(rows.length)driveTable(main,false,true);
+    else table(main,[['Original',versions(s.old)],['Replacement',versions(s.next,true)]]);
+    btn(tools,'review-cut','Cut over…',()=>feedback('This starts the handoff. First choose Change to review the settings before you interrupt clients.'));
+    btn(tools,'review-sync','Sync now',()=>feedback('A sync would compare the data again. It would leave the client on the original.'));
+    primary('open-change','Change',()=>go('change','The job editor is open. The original is still serving clients.'),tools);
+    if(disk&&job.media!=='Physical hardware')testBeforeSwitch(tools);
+    btn(tools,'job-info','Job details',showJob);return;
+  }
   if(rows.length)driveTable(desk,false,true);
   else table(desk,[['Original',versions(s.old)],['Replacement',versions(s.next,true)]]);
   const bar=actions();
-  primary('settings-open',server?'Cutover settings…':folder?'Fail over…':sql?'Cut over…':'Cutover actions…',()=>{s.move=false;go('settings');},bar);
+  primary('settings-open',folder?'Fail over…':sql?'Cut over…':'Cutover actions…',()=>{s.move=false;go('settings');},bar);
+  if((vm&&!job.offline||sql)&&job.media!=='Physical hardware')testBeforeSwitch(bar);
   btn(bar,'job-info','Review snapshot',showJob);
 };
 
 
+views.change=()=>{
+  lesson('Job editor','Find Cutover settings','Open Cutover settings at the top of the Change window. Your current disk choices can stay in place.',
+    'You can review the handoff without starting a new copy. Closing this practice window leaves the saved job alone.','Change');
+  const head=block(desk,'row');
+  add(head,'h3','','Change '+title).style.marginRight='auto';
+  primary('settings-open','Cutover settings…',()=>{s.move=false;go('settings');},head);
+  btn(head,'close-change','Close',()=>go('review'));
+  table(desk,[['Where the copy goes',target],['Schedule',cadence],['Services to stop at cutover',services||'None selected'],
+    ['After the final copy',s.draft.shutdown?'Shut down the source':'Keep running until isolated manually']]);
+  if(rows.length)driveTable(desk,false,true);
+};
 views.settings=()=>{
   const net=win&&s.draft.network||'later';
   lesson('Before the switch',win?'Decide how clients reconnect':'Review the handoff',
@@ -823,18 +977,30 @@ views.settings=()=>{
     const address=add(add(cols,'label','field','Replacement address'),'input');
     address.type='text';address.id='address';address.placeholder='192.0.2.24';address.value=s.draft.address||'';
     address.parentElement.hidden=net!=='change';address.maxLength=80;address.autocomplete='off';
-    table(desk,[['Computer name',nameAfter],
-      ['DNS records',job.dns||'Review before use'],['Shadow copies',({match:'Match after startup',custom:'Custom limits',skip:'Leave unchanged'})[job.storage]||'Review after startup']]);
+    choose(cols,'identity','Computer name',[['source','Keep the old server’s name'],['target','Keep the new server’s name'],['new','Give it a new name']],
+      s.draft.identity||'source',v=>{renamed.parentElement.hidden=v!=='new';});
+    const renamed=add(add(cols,'label','field','New computer name'),'input');
+    renamed.type='text';renamed.id='newName';renamed.maxLength=15;renamed.value=s.draft.newName||'';
+    renamed.placeholder='APP02';renamed.autocomplete='off';renamed.parentElement.hidden=s.draft.identity!=='new';
+    choose(cols,'shadow-plan','Shadow copies after startup',shadowPlans,s.draft.storage||'review');
+    table(group,[['DNS records',job.dns||'Review before use']]);
+    note(group,'Shadow storage stays behind. These choices concern future snapshots on the replacement. Practice does not change any limits or schedules.');
   }else if(folder){
     table(group,[['Share on',target],['Publish',job.network==='alias'?'Answer to the original name':job.network==='dns'?'Update DNS':'Use the new share path'],
       ['Take address',job.address||'No'],['Original',job.shutdown?'Shut down':'Isolate manually']]);
   }else if(sql){
     table(group,[['Database',job.database],['Destination',target],['Method',how]]);
+    note(group,job.method==='dag'?'Wait until both groups are synchronized. Switch the primary role before redirecting clients.':
+      job.method==='backup'?'The full backup and restore happen while writes are stopped. Allow enough downtime for both operations.':
+      'Stop writes and apply the final log backup before opening the destination database.');
   }else if(vm){
     table(group,[['Destination',target],['Original VM',job.disconnect?'Disconnect after cutover':'Verify isolation by hand'],
-      ['New VM',job.restart?'Start automatically':'Start by hand'],['MAC address',job.keepMac?'Keep original':'New address']]);
+      ['New VM',job.restart?'Start automatically':'Start by hand'],['MAC address',job.keepMac?'Keep original':'New address'],
+      ['Guest address',job.address],['New name',job.newName],['DNS records',job.dns],['Services to start',targetService]]);
+    if(job.customActions)note(group,'The plan includes custom automation. Practice skips it and never loads the commands.','amber');
   }else{
-    note(group,'The source agent finishes the disks. A receiver holds the copies. Start the production VM from a complete set only after checking source power.');
+    note(group,job.media?'Verify the receiver has the complete disk set. Remove the receiver media after the last pass.':
+      'The source agent finishes the disks. A receiver holds the copies. Start the production VM from a complete set only after checking source power.');
   }
   if(server){
     if(services)tick(group,'services','Stop selected services · '+services,true);
@@ -851,7 +1017,12 @@ views.settings=()=>{
       if(s.draft.network==='change'&&!$('address').value.trim()){
         feedback('Enter a sample replacement address, such as 192.0.2.24, or keep the current address.');return;
       }
+      const proposed=$('newName').value.trim();
+      if($('identity').value==='new'&&!/^[a-z0-9][a-z0-9-]{0,13}[a-z0-9]$|^[a-z]$/i.test(proposed)){
+        feedback('Choose a sample computer name such as APP02. Use up to 15 letters, numbers or interior hyphens.');return;
+      }
       s.draft.address=$('address').value.trim();
+      s.draft.identity=$('identity').value;s.draft.newName=proposed;s.draft.storage=$('shadow-plan').value;
     }
     go('launch',win&&s.draft.network==='later'?'You deferred the network decision. You will need to resolve it before your client connects.':
       'Your practice settings are ready. No setting was saved to the job.');
@@ -929,11 +1100,12 @@ views.final=()=>{
   const t=block(desk,'terminal');line(t,source+'   →   '+target);
   line(t,(sql?'Database':folder?'Folder':vm?'VM':'Drive')+' copy · '+(rows.length||1)+' item(s) · '+versions(s.old));
   if(win)line(t,'VSS · compare locked files with the previous stage');
+  if(sql)line(t,job.method==='backup'?'Full backup → restore database':job.method==='dag'?'Verify synchronization → change primary role':'Last log backup → apply log → recover database');
   const a=actions();
   primary('check-final','Inspect final copy',()=>{
     if(fail('final','final'))return;
     s.next=s.old;s.verified=true;s.copy='Final copy verified';s.to='Verified copy';
-    if(sql){s.sourceIsolated=true;s.from='Database held';go('connect','Target database restored. The original is still held for a possible return.');return;}
+    if(sql){s.sourceIsolated=true;s.from='Database held';go('connect',(job.method==='dag'?'The new primary is ready.':'Target database restored.')+' The original is still held for a possible return.');return;}
     if(!s.draft.shutdown&&!vm){go('manual','The source can still answer. This job requires manual isolation.');return;}
     s.from='Shutdown requested';go('isolate','The last verified order on both sides is #'+(100+s.old)+'. Check the original power state.');
   },a);
@@ -962,6 +1134,21 @@ views.isolate=()=>{
   btn(b,'abort','Return to original',stopForRecovery);
 };
 views.boot=()=>{
+  if(job.media){
+    lesson('Start the receiver','Boot the copied system',
+      'Remove the receiver media, then choose the startup disk that came from '+source+'.',
+      'Starting from receiver media again would leave the destination waiting for a copy.','Boot device','Target console');
+    heading(target+' · '+job.media,'The original has been isolated. The receiver has a complete copy.');
+    deviceChoice(desk,'boot-device','Next boot','Copied system disk · receiver media disconnected','Receiver ISO · waiting for disks');
+    const bar=actions();
+    primary('start-target','Start from disk',()=>{
+      if(!s.sourceIsolated){feedback('Check that the original is offline first.');return;}
+      if($('boot-device').value!=='first'){feedback('The receiver is waiting for disks. Disconnect its boot media and start from the copied system.');return;}
+      if(fail('boot','boot'))return;
+      s.to='Running · isolated';go('connect','The copied system started from its own disk. Now check client access.');
+    },bar);
+    btn(bar,'boot-abort','Return to original',stopForRecovery);return;
+  }
   const auto=!!s.draft.restart,prod=disk&&s.track!=='outage';
   lesson('Start replacement',prod?'Start from the disk copies':auto?'Inspect the restart':'Start the target manually',
     prod?'Select the complete production set, keep the original disconnected and start the VM.':
@@ -989,9 +1176,13 @@ views.connect=()=>{
     'Choose the endpoint that now owns the data. Use the original connection only if its name or address was moved.',
     'A VM can start successfully while clients still use the wrong address. This check is separate from booting.',folder?'Share path':sql?'Connection string':'Network','Client');
   heading('Where should clients go?',deferred?'Network changes were deferred. Choose the replacement explicitly.':'The original workload is held offline.');
-  const client=choose(desk,'routeTo','Client endpoint',[['','Choose an endpoint'],['old',source+' · original'],['new',target+(addr?' · '+addr:'')+' · replacement']],'');
-  if(win)table(desk,[['Planned computer name',nameAfter],['Network',deferred?'Decide at cutover':addr||'Keep address'],
-    ['DNS',job.dns||'Review mapping'],['Shadow copies',job.storage||'Review after startup']]);
+  const route=win&&target!==nameAfter()?nameAfter()+' on '+target:clientTarget;
+  const client=choose(desk,'routeTo','Client endpoint',[['','Choose an endpoint'],['old',source+' · original machine'],['new',route+(addr?' · '+addr:'')+' · replacement']],'');
+  if(win){
+    table(desk,[['Planned computer name',nameAfter()],['Network',deferred?'Decide at cutover':addr||'Keep address'],
+      ['DNS',job.dns||'Review mapping'],['Shadow copies',new Map(shadowPlans).get(s.draft.storage)||'Review after startup']]);
+    if(addr||nameAfter()!==source||deferred)note(desk,'Check the new address or name from a client. This exercise simulates a direct connection and leaves DNS alone.','amber');
+  }
   if(folder||sql)driveTable(desk,false,true);
   const b=actions();
   primary('connect','Connect client',()=>{
@@ -1000,7 +1191,7 @@ views.connect=()=>{
     if(fail('network','connect'))return;
     s.network=true;
     setOwner('new',sql?'Database held':'Isolated','Serving clients');
-    go('validate','The client now reaches '+target+'. You still need to open the application.');
+    go('validate','The client now reaches '+route+'. You still need to open the application.');
   },b);btn(b,'connect-abort','Return to original',stopForRecovery);
 };
 views.validate=()=>{
@@ -1016,12 +1207,15 @@ views.validate=()=>{
   btn(bar,'abort','Return to original',stopForRecovery);
 };
 views.inUse=()=>{
-  lesson(s.changed?'After takeover':'Client check',s.changed?'Your copies now differ':'Try writing to the replacement',
+  const recent=s.track==='back'&&s.changed;
+  lesson(s.changed?'After takeover':'Client check',recent?'A customer just placed order #102':s.changed?'Your copies now differ':'Try writing to the replacement',
+    recent?'Use Try client to see the order on '+target+'. Then choose '+backLabel.replace('…','')+' to see what would happen if you returned to '+source+'.':
     s.changed?'Choose '+backLabel.replace('…','')+' to practice returning without losing the new order.':
       'Save a new order on the replacement. Compare the two copies, then try a rollback.',
+    recent?'The order arrived after the switch. Only the replacement knows about it. You need to get back to the original server without dropping that order.':
     'After a switch, changes made on the replacement do not automatically travel back.','Job details');
   const [main,tools]=taskPanel(desk);
-  add(main,'h3','',target+' is serving clients');line(main,'Order desk · '+target,'muted');
+  add(main,'h3','',clientTarget+' is serving clients');line(main,'Order desk · '+clientTarget,'muted');
   table(main,[['Original',versions(s.old)],['Replacement',versions(s.next,true)],['Current client',ownerText()]]);
   if(s.loss)note(main,'Order #102 was on the failed original only. The recovery point cannot recreate it.','amber','One missing order');
   if(s.changed){
@@ -1158,7 +1352,7 @@ views.failure=()=>{
     s.returned=true;s.targetIsolated=true;s.to='Standby';s.copy='Previous copy kept';
     go('summary','Original services are back. The practice job stays paused. No takeover occurred.');
   });
-  else if(!original&&s.track!=='test'&&!dc&&!native&&id!=='rollback'&&s.owner!=='unknown'&&s.retry!=='point')
+  else if(!original&&s.track!=='test'&&!dc&&!native&&!special&&id!=='rollback'&&s.owner!=='unknown'&&s.retry!=='point')
     btn(bar,'recover','Return to original',stopForRecovery);
   else if(original&&id!=='rollback')btn(bar,'stay','Keep original active',()=>{
     s.paused=true;s.kept=true;go('summary','The original is still serving clients. No handoff occurred.');
@@ -1167,8 +1361,8 @@ views.failure=()=>{
 };
 views.summary=()=>{
   const returned=s.returned,changed=s.changed&&!s.reconciled&&s.owner==='new';
-  const result=returned?'Original restored':s.kept?'Original still active':s.synced?'Change verified on both servers':s.testEnded?'Test ended':native?'Provider handoff reviewed':
-    s.observed?'Monitoring reviewed':s.owner==='new'?'Replacement active':'Exercise complete';
+  const result=s.outcome||(returned?'Original restored':s.kept?'Original still active':s.synced?'Change verified on both servers':s.testEnded?'Test ended':native?'Provider handoff reviewed':
+    s.observed?'Monitoring reviewed':s.owner==='new'?'Replacement active':'Exercise complete');
   lesson('Practice result',result,
     returned?'You verified which machine serves the client after returning.':changed?'You can still practice returning with a new order.':
     'Compare the practice result with the settings you would review on the real job.',
@@ -1182,9 +1376,9 @@ views.summary=()=>{
   if(gaps.length)note(desk,gaps.join(' '),'amber','Still to review on the real plan');
   const bar=actions();
   if(s.synced)primary('continue-move','Continue to the handoff',()=>{s.track='move';go('review','The original still serves clients. Plan how access will move.');},bar);
-  if(s.owner==='new'&&!dc)primary('return',backLabel,stopForRecovery,bar);
+  if(s.owner==='new'&&!dc&&!special)primary('return',backLabel,stopForRecovery,bar);
   if(s.owner==='new'&&dc)primary('return','Roll back…',()=>go('dcBack'),bar);
-  btn(bar,'again','Choose another exercise',start,s.owner==='new'||s.synced?'':'main','sync');btn(bar,'recap','View practice history',showHistory);
+  btn(bar,'again','Choose another exercise',start,s.owner==='new'&&!special||s.synced?'':'main','sync');btn(bar,'recap','View practice history',showHistory);
 };
 
 
@@ -1208,13 +1402,13 @@ views.policy=()=>{
   });
 };
 views.outage=()=>{
-  const off=policy==='off',alert=policy==='alert',auto=policy==='auto';
-  lesson('Unplanned outage',off?'No monitor is watching':alert?'An alert needs an operator':'Verify the outage',
+  const off=policy==='off'||job.monitorBlocked,alert=policy==='alert',auto=policy==='auto';
+  lesson('Unplanned outage',job.monitorBlocked?'Monitor not ready':off?'No monitor is watching':alert?'An alert needs an operator':'Verify the outage',
     off?'Check the simulated client. Observe what this policy leaves to the operator.':
     'Compare the witness with the source. Check whether the receiver lost its own network.',
     'If only the agent or the network stopped answering, an automatic switch could create two active servers.',
     'Failover monitoring');
-  heading('Source not answering',off?'Monitoring is off. No failover was requested.':
+  heading('Source not answering',job.monitorBlocked?'The monitor reported a problem. Do not assume it can start a replacement.':off?'Monitoring is off. No failover was requested.':
     'Practice advanced by '+((job.missed||10)*(job.beat||30))+' seconds. No real timer or scheduled job changed.');
   const term=block(desk,'terminal');line(term,source+' · no reply');
   if(!off)line(term,'Witness · '+(job.witness||'Another server')+' · '+(s.fault==='witness'&&!s.scenarioHit?'unreachable':'responding'));
@@ -1222,7 +1416,7 @@ views.outage=()=>{
   primary('witness',off?'Check client access':alert?'Review alert':auto?'Inspect automatic decision':'Check witness',()=>{
     if(!off&&fail('witness','outage'))return;
     if(off||alert){
-      s.observed=true;go('summary',off?'Clients report an outage. Monitoring is off, so the receiver stays idle.':
+      s.observed=true;go('summary',job.monitorBlocked?'Monitoring needs review. No replacement was started.':off?'Clients report an outage. Monitoring is off, so the receiver stays idle.':
         'The monitor notified the operator. Alert only leaves the standby idle.');return;
     }
     go('point',auto?'In practice the automatic policy found a real outage. Inspect the point it would choose.':
@@ -1247,13 +1441,23 @@ views.point=()=>{
     go(folder?'confirm':'isolate','The simulated recovery point ends at #101. Verify the old server is isolated before reuse.');
   });
 };
+function testBeforeSwitch(box){
+  btn(box,'test-before',sql?'Test restore…':'Test failover…',()=>{
+    s.testReturn={track:s.track,fault:s.fault,hit:s.scenarioHit,to:s.to};
+    s.track='test';s.fault='normal';s.testChecked=false;s.move=false;
+    go('test','Use a separate copy to check your work before the switch. The client still uses the original.');
+  });
+}
 views.test=()=>{
   lesson('Isolated test','Protect production','Choose a separate destination for the test. Users must stay on the original.',
     sql?'A restore over the active database could overwrite real data.':'Connecting a duplicate machine to the production network can conflict with its live identity.',
     sql?'Test restore':'Test failover');
-  heading(sql?'Restore a disposable database':'Start an isolated test VM',source+' stays online throughout.');
+  heading(sql?'Restore a disposable database':'Start an isolated test VM'+(job.platform||job.media?' · '+(job.platform||job.media):''),source+' stays online throughout.');
+  if(job.media||job.platform)note(desk,'Use a separate guest with disposable disks. Check the test boot before resuming the normal copy.');
+  if(job.depends)tick(desk,'db-test','The isolated database copy on '+job.depends+' is available for this test',false);
   const sel=choose(desk,'test-network',sql?'Restore as':'Virtual switch',[['','Choose'],['live',sql?job.database:'Production'],['isolated',sql?(job.database||'Orders')+'_TEST':'Disconnected · test only']],'');
   primary('test-start',sql?'Start test restore':'Start test',()=>{
+    if(job.depends&&!$('db-test').checked){feedback('Start the isolated database copy first. A test must not write to the production database.');return;}
     if(sel.value!=='isolated'){feedback('Use a disposable '+(sql?'database name':'disconnected switch')+'. Clients must not reach the second copy.');return;}
     if(fail('preflight','test')||fail(sql?'transfer':'boot','test'))return;
     s.to=sql?'Test restore online':'Test VM · isolated';go('testVerify','The test copy started away from clients. No real test was created.');
@@ -1266,11 +1470,16 @@ views.testVerify=()=>{
   const a=actions();
   primary('read-test','Open test console',()=>{
     if(fail('validation','testVerify'))return;
-    s.testChecked=true;feedback('The test copy contains order #101. Clients still use the original. End the test to release the copy.',true);
+    s.testChecked=true;feedback('The test copy contains '+versions(s.next,true)+'. Clients still use the original. End the test to release the copy.',true);
   },a);
   btn(a,'end-test',sql?'Remove test restore':'End test',()=>{
     if(!s.testChecked){feedback('Read the test copy first.');return;}
     if(fail('cleanup','testVerify'))return;
+    if(s.testReturn){
+      const r=s.testReturn;
+      s.to=r.to;s.track=r.track;s.fault=r.fault;s.scenarioHit=r.hit;s.testReturn=null;s.testChecked=false;
+      go('review','Test copy removed. The original is still serving clients. You can continue with the handoff.');return;
+    }
     s.testEnded=true;s.to='Test removed';go('summary','Only the simulated test was removed. No pass was saved in the real job.');
   });
 };
@@ -1322,14 +1531,24 @@ views.dcBack=()=>{
   });
 };
 views.native=()=>{
+  const storage=job.native==='storage-replica',mail=job.native==='exchange';
+  const names={sql:'SQL Server Always On',exchange:'Exchange passive copy','storage-replica':'Storage Replica'};
+  const example=storage?'D: on '+source+' → X: on '+target:mail?'Staff mailbox database · passive copy on '+target:'FinanceAG · secondary on '+target;
   lesson('Provider handoff','Confirm who owns the copy','Review the saved provider before making a change. Check the simulated operation on both sides.',
     'A provider can still hold a volume or database after a lost reply. A retry must not create a second operation.','Native replication');
-  heading(job.native||'Native replication',source+' → '+target);
+  heading(names[job.native]||job.native||'Native replication',source+' → '+target);
+  if(job.sample)table(desk,[['Workload',example],['Check',storage?'Dedicated destination and separate log drives':
+     mail?'Active database and copy and replay queues':'Primary replica and send and redo queues']]);
+  if(job.phase)note(desk,'Last reported provider phase · '+job.phase);
   note(desk,'Keep the file job paused. Provider health and ownership must be established before handoff.','amber');
+  deviceChoice(desk,'provider-primary',storage?'Source volume belongs to':mail?'Active mailbox database':'Primary replica',
+    source+' · current owner',target+' · receiving side');
   const b=actions();
   primary('provider','Check status',()=>{
+    if($('provider-primary').value!=='first'){feedback('The receiving side is a passive copy. Verify the operation started from '+source+'.');return;}
     if(fail('reply','native')||fail('validation','native'))return;
-    s.next=1;s.to='Provider verified';go('nativeBack','Both simulated identities match. The original continues serving clients.');
+    s.next=1;s.to='Provider verified';s.copy=storage?'Volume protected · destination hidden':mail?'Copy and replay queues empty':'Send and redo queues empty';
+    go('nativeBack','Both simulated identities match. The original continues serving clients.');
   },b);
   btn(b,'native-resume','Resume file copies',()=>feedback('This job has a provider reservation. Do not start a competing file copy.'));
 };
@@ -1339,6 +1558,8 @@ views.nativeBack=()=>{
     storage?'Verify both original mounts before returning to file comparison.':'Confirm that the secondary or passive copy stays with the provider.',
     'This workflow does not promote a database or change which server clients use.','Native replication');
   heading(storage?'Review both original volumes':'Keep the provider copy',source+' → '+target);
+  if(!storage)note(desk,job.native==='exchange'?'Ending monitoring leaves the passive copy in Exchange. An Exchange administrator controls activation.':
+    'The availability group keeps its secondary. Ending monitoring does not promote it.');
   const check=tick(desk,'provider-ready',storage?'I checked the original volume identities':'Leave the secondary copy in the provider',false);
   primary('provider-back',storage?'Return to files':'Finish monitoring',()=>{
     if(!check.checked){feedback('Review the provider identities first.');return;}
@@ -1347,6 +1568,271 @@ views.nativeBack=()=>{
     go('summary',storage?'Both original mounts returned. The next file pass must compare the data again.':'The passive copy remains with the provider.');
   });
 };
+
+// Small, task-specific labs for workflows without a persistent job.
+// These exercises model the operator's choices, including manual recovery.
+const workshops={
+  shares:{title:'Move the team share',goal:'Move the contents, share name and NTFS permissions together.',
+    test:'Open \\\\'+target+'\\Team as a team member',result:'The team can open the report and other users are denied.',
+    undo:'Restore the original share path',hold:'Share held offline'},
+  roles:{title:'Move the Orders site',goal:'Choose an IIS site, preserve its binding and check its certificate on the new server.',
+    test:'Open the Orders site',result:'The client reached the new IIS binding with the expected certificate.',
+    undo:'Restore the original IIS binding',hold:'Site stopped'},
+  restore:{title:'Restore configuration',goal:'Inspect the package, protect the existing settings and apply only the intended role.',
+    test:'Test the restored site',result:'The site can reach the sample database. Its service account was supplied separately.',
+    undo:'Restore the pre-change settings',hold:'Restored site held'},
+  permanent:{title:'Switch from VHDX to disk',goal:'Prepare a permanent move and find out exactly when Undo preparation stops being available.',
+    test:'Inspect Windows startup',result:'Windows is running from the physical volume. The original boot VHDX is retained.',
+    undo:'Review recovery from backup',hold:'Physical boot on hold'},
+  rehearsal:{title:'Rehearse service recovery',goal:'Simulate a failed final copy and see how the source recovers without starting the replacement.'},
+  rolling:{title:'Evacuate a host',goal:'Move both guests to temporary capacity before converting the empty host.',
+    test:'Check both guest consoles',result:'The database and web VM are online in the new cluster and client checks passed.',
+    undo:'Review the host recovery plan',hold:'Guests on temporary host'},
+  image:{title:'Import a disk image',goal:'Match the disk format to the destination and validate an isolated boot before directing clients.',
+    test:'Read the guest boot volume',result:'The client reached the imported guest. Its disks match the exported set.',
+    undo:'Disconnect imported VM',hold:'Imported VM disconnected'},
+  send:{title:'Send a one-time disk copy',goal:'Match the source and receiver disks, then decide what to do about changes made after the send.',
+    test:'Check disk identity and start the app',result:'The client sees the final file on disk 1.',
+    undo:'Disconnect the receiver',hold:'Receiver isolated'},
+  capture:{title:'Capture a physical server',goal:'Capture the boot and Windows volumes together, then create a matching virtual machine.',
+    test:'Open a test print queue',result:'The queue and sample print job are visible in the guest.',
+    undo:'Stop the new guest',hold:'Captured guest isolated'},
+  sequence:{title:'Explore write acknowledgements',goal:'Concept only. Compare the last local write with the last acknowledged write. No installed driver or live replication mode is implied.'}
+};
+const workshop=workshops[task];
+const imageLab=['image','send','capture'].includes(task);
+const completeExercise=(title,why)=>{s.outcome=title;go('summary',why);};
+function deviceChoice(box,id,title,a,b){
+  return choose(box,id,title,[['','Choose…'],['first',a],['second',b]],'');
+}
+views.design=()=>{
+  lesson('Set up the exercise',workshop.title,workshop.goal,
+    task==='rehearsal'?'The live rehearsal can interrupt services. This exercise sends no commands.':
+    task==='sequence'?'Seeing a write on the active machine does not prove that its replica committed it.':
+    'The original is still available. Keep it that way until you verify the destination.','Setup');
+  const group=block(desk,'group');
+  if(task==='rehearsal'){
+    heading('Cut over · '+source,'Rehearsal options');
+    tick(group,'rehearse','Rehearse service recovery only',false);
+    table(group,[['Services',services],['Target',target+' stays unchanged']]);
+    primary('run-lab','Rehearse recovery',()=>{
+      if(!$('rehearse').checked){feedback('Enable Rehearse service recovery only. Leaving it off would request a real handoff outside practice.');return;}
+      setOwner('none','Services stopped','Standby');s.copy='Rehearsal only · no data transferred';
+      go('restoreServices','The exercise stopped '+services+' and deliberately simulated a copy error.');
+    });
+    return;
+  }
+  if(task==='sequence'){
+    heading('Concept only · No live implementation','Compare local writes and acknowledgements above.');
+    table(group,[['Writer','LAB-01'],['Last acknowledged','#401']]);
+    const b=actions();primary('run-lab','Write block #402',()=>{
+      s.old=2;s.next=1;s.to='One block behind';s.copy='Awaiting acknowledgement';go('ack','Write #402 was recorded on LAB-01 only.');
+    },b);return;
+  }
+  if(task==='permanent'){
+    heading('Make it permanent','The VHDX and the destination volume belong to the same sample computer.');
+    deviceChoice(group,'lab-pick','Windows destination','Current boot VHDX · running','Prepared volume · verified empty');
+    tick(group,'lab-ready','I saved a separate recovery copy and verified the destination',false);
+  }else if(task==='rolling'){
+    heading('Move guests off '+source,'DB02 and WEB02 are running here. HV-TEMP has two free slots.');
+    deviceChoice(group,'lab-pick','Destination for evacuation','HV-TEMP · 2 slots','HV-BUSY · 1 slot');
+    tick(group,'lab-ready','DB02 · database · 1 slot',false);
+    tick(group,'lab-extra','WEB02 · application · 1 slot',false);
+  }else if(task==='shares'){
+    heading(job.remote?'Copy between two servers':'Copy to this file server',job.remote?
+      target+' pulls the files from '+source+'. The console is separate.':target+' is the file server running the copy.');
+    deviceChoice(group,'lab-pick','Destination for \\\\'+source+'\\Team',target+'\\Team · available',target+'\\Accounts · in use');
+    tick(group,'lab-ready','Recreate the Team share and its permissions',false);
+    tick(group,'lab-extra','Copy NTFS permissions with the files',false);
+  }else if(task==='roles'||task==='restore'){
+    heading(task==='roles'?'Move roles to '+target:'Review the package from '+source,
+      task==='roles'?'Orders uses HTTPS on port 443. Another site already uses that port with a different host name.':
+        'The package includes the IIS configuration. Its private credentials and the database need separate handling.');
+    deviceChoice(group,'lab-pick',task==='roles'?'IIS site and binding':'Components to restore',
+      task==='roles'?'Orders · orders.example.test · 443':'IIS · Orders site',
+      task==='roles'?'All sites · default binding on 443':'Replace all machine settings');
+    tick(group,'lab-ready',task==='roles'?'Include the matching certificate':'Save the current target settings for recovery',false);
+    tick(group,'lab-extra',task==='roles'?'Verify the application pool identity':'Confirm the service account and database are ready',false);
+  }else{
+    heading(task==='capture'?'Capture this computer':task==='send'?'Send disks by hand':'Convert disk images',
+      task==='capture'?'The physical machine boots with UEFI. Capture all required startup volumes.':
+      task==='send'?'Source disk 1 is 120 GB. Choose a dedicated receiving disk.':('Import for '+job.platform+'. The example disk holds a stopped Windows guest.'));
+    if(task==='send')deviceChoice(group,'lab-pick','Receiver · '+target,'Disk 0 · 80 GB · in use','Disk 1 · 160 GB · empty');
+    else if(task==='capture')deviceChoice(group,'lab-pick','Volumes to capture','C: only','EFI system partition and C:');
+    else deviceChoice(group,'lab-pick','Input to convert','Current export · complete chain','Old base disk · missing changes');
+    tick(group,'lab-ready',task==='send'?'I matched the receiver and verified its empty disk':'Keep the source image and write a separate copy',false);
+  }
+  const verb={permanent:'Prepare the move',shares:'Copy files and permissions',roles:'Prepare site',restore:'Restore selected settings',rolling:'Move guests',
+    image:'Convert and import',send:'Send disk',capture:'Capture volumes'}[task];
+  primary('run-lab',verb,()=>{
+    const expected=['send','capture','permanent'].includes(task)?'second':'first';
+    if($('lab-pick').value!==expected){
+      feedback(({send:'An 80 GB disk cannot hold this 120 GB image. Check the empty 160 GB receiver.',capture:'C: alone would be missing the EFI boot files.',
+        permanent:'Never select the active boot VHDX as the destination.',rolling:'One slot leaves a VM on the host you want to convert.',
+        image:'The base image omits later changes. Use the complete export.',shares:'The Accounts share belongs to a different team. Keep it intact.',
+        roles:'The default binding would conflict with another site.',restore:'Apply only the reviewed role.'})[task]);return;
+    }
+    if(!$('lab-ready').checked||$('lab-extra')&&!$('lab-extra').checked){
+      feedback(task==='rolling'?'Both VMs must leave the host before the rebuild.':'Review the copy requirements. A missing dependency could leave the replacement unusable.');return;
+    }
+    if(fail('preflight','design')||fail('transfer','design'))return;
+    s.next=task==='rolling'?0:1;s.to=task==='rolling'?'Ready for rebuild':'Prepared · isolated';
+    s.copy=task==='rolling'?'2 guests evacuated to HV-TEMP':'Prepared copy · original still in service';
+    if(task==='rolling'){s.from='Empty host';s.owner='temp';s.old=0;}
+    go('activateLab',task==='rolling'?'Both clients are using the temporary host. Verify the source is empty.':
+      task==='send'?'A client changed a file after the send. A one-time copy does not follow later writes.':'The original still serves clients. The change has been prepared.');
+  });
+};
+views.restoreServices=()=>{
+  lesson('Recover the source','Can users work again?',
+    'Check which services were stopped. Restart them on '+source+' and verify the application from a client.',
+    'The handoff never happened. Starting the replacement could create two writers.','Rehearsal');
+  heading('Final copy failed · exercise only','No shutdown or identity change was requested.');
+  table(desk,[['Stopped on '+source,services],['Replacement','Standby'],['Client','Waiting for service']]);
+  const b=actions();
+  primary('recover-services','Restore services and test',()=>{
+    if(fail('restoreService','restoreServices'))return;
+    setOwner('old','Services restored','Standby');s.returned=true;s.paused=true;
+    completeExercise('Service restored on the original','A sample client connected to '+source+'. Recovery succeeded without a takeover.');
+  },b);
+  btn(b,'duplicate','Start the replacement',()=>feedback('Do not bring up a second writer. The rehearsal only stopped the original service.'));
+};
+views.ack=()=>{
+  lesson('Concept only','Has the write arrived?',
+    'Compare the sequence numbers. Try a switch before and after the replica acknowledges the pending write.',
+    'A local write can be ahead of the last point the receiver can recover. This illustrates a concept and is not an available replication setting.','Write comparison');
+  heading('Block #402',s.next===1?'The copy has acknowledged only #401.':'Both ends have #402.');
+  table(desk,[['Local sequence','#402'],['Acknowledged',versions(s.next)],['Missing writes',String(s.old-s.next)]]);
+  const b=actions();
+  if(s.next===1)primary('acknowledge','Deliver and acknowledge #402',()=>{
+    if(fail('transfer','ack'))return;
+    s.next=2;s.to='Acknowledged';s.copy='No writes outstanding';
+    go('ack','The two sample records now match. A switch would preserve the last write.');
+  },b);
+  btn(b,'promote','Stop writer and promote copy',()=>{
+    if(s.next<2){feedback('A switch would omit write #402. Let the pending write reach the receiver.');return;}
+    setOwner('new','Writer stopped','New writer');completeExercise('Write #402 survived','The replacement has every acknowledged write. Only one side accepts the next write.');
+  },s.next===2?'main':'');
+};
+views.activateLab=()=>{
+  const config={
+    permanent:['Start from the prepared volume','Choose the verified physical volume as the next boot device. Until the restart you can undo preparation.',
+      'Next boot','Prepared physical volume','Unverified recovery partition','Restart on disk'],
+    shares:['Hand over the share','A user changed the report after the first pass. A final copy while edits are stopped protects that change.',
+      'Final copy','Pause edits and compare again','Publish the first copy','Publish the Team share'],
+    roles:['Switch the binding','Verify that the Orders name points to the matching site. Leave the other IIS site alone.',
+      'Client endpoint','orders.example.test · verified certificate','Default web site','Switch the binding'],
+    restore:['Test the restored role','The package restores the site configuration. Its database still lives on a separate server.',
+      'Application database','Existing Orders database','Empty local database','Start restored site'],
+    rolling:['Rebuild the empty host','DB02 and WEB02 are running on HV-TEMP. Only the evacuated host is ready to convert.',
+      'Host to convert',source+' · 0 guests','HV-TEMP · 2 guests','Convert and move guests'],
+    capture:['Create the destination VM','The captured machine used UEFI. Its VM needs matching firmware and the EFI partition.',
+      'VM startup','Generation 2 · UEFI · complete set','Generation 1 · BIOS · C: only','Boot isolated VM'],
+    image:['Attach the converted image','Check that the VM has the complete export and a private test network before booting.',
+      'Boot disk','Converted disk · '+job.platform,'Incomplete base disk','Test isolated boot'],
+    send:['Catch the last change','The send finished before an edit. A one-time job cannot pick up that edit by itself.',
+      'Which version should start?','Stop writes and resend the changed disk','Use the first send','Finish the disk send']
+  }[task];
+  lesson('Handoff',config[0],config[1],task==='permanent'?
+    'Undo preparation is a pre-boot action. Once the new system has started, recovery requires a separate plan.':
+    task==='rolling'?'A conversion changes the host. A running guest on that host would go down.':
+    'Avoid two live copies with the same name. Check a copy in isolation before moving the client connection.','Handoff');
+  heading(config[0],task==='rolling'?'Temporary host · HV-TEMP':source+' → '+target);
+  deviceChoice(desk,'handoff-pick',config[2],config[3],config[4]);
+  if(task==='send'||task==='shares')table(desk,[['Original','Report v2'],['First copy','Report v1']]);
+  if(imageLab)note(desk,'Destination · '+(job.platform||job.media||'Hyper-V')+' · '+target);
+  const b=actions();
+  primary('activate-lab',config[5],()=>{
+    if($('handoff-pick').value!=='first'){
+      feedback(({permanent:'Only the prepared volume has the verified system.',shares:'Publishing now would lose the new report.',
+        roles:'A client would see the wrong site.',restore:'A blank database has no orders.',rolling:'Converting HV-TEMP would take both guests offline.',
+        image:'That base disk leaves out later changes.',capture:'This server needs its EFI volume and matching firmware.',send:'You would give users report v1. Resend the disk after stopping edits.'})[task]);return;
+    }
+    if(fail('isolation','activateLab'))return;
+    if(task==='rolling')setOwner('temp','Rebuilt · empty','Guests ready');
+    else setOwner('none','Held offline','Ready · isolated');
+    s.next=1;s.copy=task==='send'||task==='shares'?'Report v2 preserved':'Replacement ready for a test';
+    if(fail('boot','activateLab'))return;
+    go('verifyLab',task==='rolling'?'The rebuilt host is ready. The guests are still available on HV-TEMP.':
+        'The original connection is held. Verify the replacement before handing access to clients.');
+  },b);
+  if(!s.scenarioHit||s.owner==='old'||s.owner==='temp')btn(b,'undo-prep',task==='permanent'?'Undo preparation':task==='rolling'?'Move both guests back':'Cancel handoff',()=>{
+    s.old=1;s.next=0;setOwner('old','Serving clients','Preparation cancelled');s.copy='No switch';
+    completeExercise('Original still active','The change was cancelled before takeover. The original still serves clients.');
+  });
+};
+views.verifyLab=()=>{
+  lesson('Check the result','Test as a client',
+    'Run a check against '+target+'. A successful test lets the practice clients switch.',
+    'A completed transfer alone does not tell you if the replacement is usable.','Validation','Client');
+  heading(target,task==='rolling'?'Inspect the guests after the host move.':'The replacement has no production traffic yet.');
+  if(task==='shares')table(desk,[['Team member','Expected · report v2'],['Guest','Expected · access denied']]);
+  if(task==='permanent')note(desk,'The system has started from disk. Undo preparation is no longer available.','amber');
+  primary('verify-lab',workshop.test,()=>{
+    if(fail('validation','verifyLab'))return;
+    setOwner('new',task==='rolling'?'Rebuilt':'Offline','Serving clients');
+    s.copy='Client test passed';go('labUsed',workshop.result);
+  });
+};
+views.labUsed=()=>{
+  const manual=task==='permanent'||task==='rolling';
+  lesson('Recovery','How would you go back?',manual?'Compare your recovery options. The original layout has changed.':
+    'Practice a return before accepting any new writes, or finish with the replacement serving users.',
+    manual?'This action cannot be undone by toggling a setting. Use the recovery copy and plan a separate restore.':
+    'New changes would need a separate reconciliation. This exercise holds writes during the check.','Recovery');
+  heading(target,workshop.result);
+  const bar=actions();
+  primary('lab-return',workshop.undo,()=>{
+    go('labBack',manual?'This is a separate recovery exercise. It is not an automatic undo.':'Changes remain paused. Disconnect the replacement before restarting the original.');
+  },bar);
+  btn(bar,'lab-done','Keep replacement',()=>completeExercise('Replacement active',workshop.result));
+};
+views.labBack=()=>{
+  const manual=task==='permanent'||task==='rolling';
+  lesson('Practice a return',manual?'Choose a recovery plan':'Give access back to the original',
+    manual?'Select the verified recovery copy. Rebuilding and restoring it are separate operator tasks.':
+    'Choose a sequence that leaves only one endpoint available. Check the client path before reopening writes.',
+    'A second active endpoint could accept competing changes.','Return');
+  heading('Return to '+source,'New writes are paused in this example.');
+  deviceChoice(desk,'back-pick','Return method',manual?'Isolate replacement, restore verified backup and test':'Disconnect '+target+', restore '+source+' and test',
+    manual?'Undo preparation after startup':'Start both endpoints at once');
+  primary('run-return',manual?'Simulate manual recovery':'Restore and check client',()=>{
+    if($('back-pick').value!=='first'){feedback(manual?'Undo preparation cannot rebuild the original after this change. You need the separate backup.':
+      'Both endpoints could accept different writes. Disconnect the replacement first.');return;}
+    if(fail('rollback','labBack'))return;
+    setOwner('old','Serving clients',workshop.hold);s.returned=true;s.old=1;s.copy='Original verified';
+    completeExercise('Original restored',manual?'The example assumes a successful manual restore and client test. No real restoration was run.':
+      'The replacement is isolated. A client has reached the original again.');
+  });
+};
+views.production=()=>{
+  lesson('Start VMs from copies','Choose a complete recovery point',
+    'Match the system and data disks from one completed pass. Try choosing the newer partial set.',
+    'Starting a production VM uses the real server identity. A test VM needs a separate network and disposable disks.','Production');
+  heading('Start a production VM on '+target,'Use the last complete set, then check the original before you power on.');
+  deviceChoice(desk,'set-pick','Disk copies','14:00 · system and data · verified','14:05 · system only · interrupted');
+  table(desk,[['VM name',job.vmName||source],['Virtual switch',job.switchName]]);
+  primary('use-set','Use these copies',()=>{
+    if($('set-pick').value!=='first'){feedback('The later set is missing a data disk. Select both disks from 14:00.');return;}
+    if(fail('point','production'))return;
+    s.copy='Verified set · 14:00';s.next=1;s.verified=true;s.from='Shutdown requested';s.owner='none';
+    go('isolate','A shutdown was requested on the original. It must be verified before production startup.');
+  });
+};
+views.reverse=()=>{
+  lesson('Reverse protection','Which server holds the newest data?',
+    'Users have been writing to '+source+' during the outage. Choose a direction that protects those changes.',
+    'Starting the former primary with its old copy would discard the writes made during the outage.','Reverse direction');
+  heading('Prepare failback','Keep the former primary isolated while it catches up.');
+  deviceChoice(desk,'reverse-from','Copy direction',source+' → '+target,target+' → '+source);
+  primary('reverse-copy','Compare existing disks',()=>{
+    if($('reverse-from').value!=='first'){feedback('That would overwrite the active DR copy with older data. Start from '+source+'.');return;}
+    if(fail('preflight','reverse'))return;
+    s.copy='Compare with the former primary';go('replicate','Clients remain at the DR site while the former primary is brought up to date.');
+  });
+};
 start();
+// A local example can link directly to the first decision after a takeover.
+if(job.sample&&job.example==='windows-journal'&&job.startAtRollback)selectExercise('back');
 })();
 </script>

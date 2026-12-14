@@ -7019,6 +7019,12 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
 #jobPractice header{display:flex;align-items:center;gap:14px;padding:10px 17px;color:#fff;background:#102945;flex-wrap:wrap}
 #jobPractice header h2{font-size:17px;color:#fff;margin:0}
 #jobPractice header span{color:#c6e1fd;font-size:13px;flex:1}
+#jobPracticeExamples{display:flex;max-width:min(100%,410px);align-items:center;gap:10px;min-width:0;color:#dce9ff;font-size:13px}
+#jobPracticeExamples[hidden],#practiceSample[hidden]{display:none!important}
+#jobPracticeChoice{background:#213e60;color:#fff;border:1px solid #7697ba;border-radius:7px;min-width:0;max-width:315px;font-size:13px;padding:6px;font-family:inherit}
+#jobPracticeExamples b{white-space:nowrap}
+#practiceSample{margin-left:auto;white-space:normal}
+@media(max-width:860px){#jobPracticeExamples{order:4;flex-basis:100%;max-width:none}#jobPracticeChoice{flex:1;max-width:none}}
 #jobPractice #jobPracticeClose{border:1px solid #7697ba;color:white;background:#213e60;padding:7px 14px;min-height:30px;border-radius:7px;cursor:pointer}
 #jobPracticeSlot{min-height:0;flex:1}
 #jobPracticeSlot iframe{border:0;width:100%;height:100%;display:block}
@@ -7635,7 +7641,9 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     <div class="pg-banner hidden" id="pgBanner" role="status" aria-live="polite"><span id="pgBannerText"></span><button class="secondary-button" id="pgBannerOpen" type="button">Production protection settings</button></div>
     <section class="tool-pane" id="tabWizard" aria-labelledby="nwTitle">
       <div class="restore-wrap"><div class="card">
-        <div class="card-header"><div><div class="card-title" id="nwTitle">New migration</div><div class="card-subtitle">Choose what to move. Review the source, destination and settings before copying.</div></div></div>
+        <div class="card-header"><div><div class="card-title" id="nwTitle">New migration</div><div class="card-subtitle">Choose what to move. Review the source, destination and settings before copying.</div></div>
+          <button id="practiceSample" class="secondary-button" type="button" hidden aria-haspopup="dialog" title="Learn the migration controls using fictional servers. No jobs are created.">Practice with an example…</button>
+        </div>
         <div class="card-body wz-body">
           <ol class="wz-stepper" id="nwStepper" aria-label="Steps"></ol>
           <div class="wz-step" id="nwStep"></div>
@@ -10446,6 +10454,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
 </dialog>
 <dialog id="jobPractice" aria-labelledby="jobPracticeTitle" aria-describedby="jobPracticeNote">
   <header><h2 id="jobPracticeTitle">Practice migration</h2><span id="jobPracticeNote">Practice only · Your real jobs continue unchanged.</span>
+    <label id="jobPracticeExamples" hidden><b>Sample job</b><select id="jobPracticeChoice" title="Changing the example starts a new exercise"></select></label>
     <button type="button" id="jobPracticeClose">Exit practice</button></header>
   <div id="jobPracticeSlot"></div>
 </dialog>
@@ -42859,9 +42868,10 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var key=agent+'|'+id,entry=jdCache[key],cut=entry&&rpcoDefault(entry),dns=entry&&entry.settings||{};
     var mon=rmViewOf(agent,id)||{},monitor=mon.settings||{},policy=monitor.mode||'off';
     var target=here?local.computer:remoteInfo.computer||(tgt&&tgt.name),source=svcSourceName(a);
-    var issues=practiceHealth(rdyFor(agent,id)),volumes=[],reservation=pl&&pl.native;
+    var ready=rdyFor(agent,id),issues=practiceHealth(ready),volumes=[],reservation=pl&&pl.native;
     var native=st.native||(reservation&&reservation.plan);
     if(ag.reachable===false){issues.unshift('The source agent was unavailable at the last check.');}
+    if(mon.ready===false&&policy!=='off'){issues.push('The failover monitor was not ready at the last check. Review Failover monitoring.');}
     if(!entry){issues.push('Network, DNS and name settings have not loaded.');}
     if(cut&&cut.target&&cut.target!==vssTargetHint(j,pl)){
       issues.push('Saved cutover settings belong to a different target. They were left out.');cut=null;dns={};
@@ -42889,6 +42899,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       v.system=!!p.system;v.file=true;v.locked=locked;v.last=practiceText(p.lastOk);volumes.push(v);
     });
     var kind=files?'windows':'disk';
+    var media=kind==='disk'&&vmArr(spec.disks).length&&spec.disks.every(function(d){return /^disk-/i.test(d.target||'');});
     if(native){kind='native';issues.unshift('A native replication reservation holds this job. Review it before any real cutover.');}
     var summary=files&&pl?rpPlanDriveSummary(pl,st):null;
     var point=rpTime(st.recoveryPoint)?st.recoveryPoint:'';
@@ -42899,10 +42910,13 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var src=practiceText(source),dst=practiceText(target||receiver.address)||(here?'This computer':'Receiver not loaded');
     return {kind:kind,name:practiceText(spec.name),source:src,target:dst,receiver:practiceText(receiver.address),
       os:practiceText(ag.os||ag.platform||a.os),volumes:volumes,issues:issues,status:practiceText(st.state),
+      media:media?'Receiver media':'',seed:spec.rescanFirst?'Existing disks':'',
       sourceDown:ag.reachable===false,paused:st.state==='paused'||!!(pl&&pl.paused),
       point:practiceText(point),rpo:Number(spec.rpoMinutes)||0,scheduled:rpTime(spec.cutoverAt)?practiceText(spec.cutoverAt):'',
       done:st.state==='cut-over'||!!rpTime(st.cutoverDone)||!!rpTime(j.failedOverAt),
-      hasDisks:!!vmArr(spec.disks).length,initiallyReady:!!point,partial:files&&!pl,
+      hasDisks:!!vmArr(spec.disks).length,initiallyReady:!!point,partial:files&&!pl,blocked:!!(ready&&ready.decision==='blocked')||ag.reachable===false||
+        !!(pl&&(pl.jobUnavailable||pl.paused))||/^(cutting-over|paused|held|failing|failed)$/.test(st.state)||!!st.rehearsing||
+        !!st.restoringServices||!!(summary&&(summary.issueCount||summary.comparing)),
       services:vmArr(spec.stopServices).map(practiceText).filter(Boolean),
       shutdown:typeof spec.shutdownAfterCutover==='boolean'?spec.shutdownAfterCutover:!!pl&&pl.shutdown!==false,
       restart:!!(pl&&pl.restart),full:!!spec.fullReadAtCutover,method:practiceText(pl&&pl.systemMethod),
@@ -42912,7 +42926,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
       identity:practiceText(cut&&cut.name),newName:practiceText(cut&&cut.newName),
       storage:practiceText(cut&&cut.storage),dns:!cut?'Unknown':dns.enabled?(dns.auto?'Automatic, subject to approval':'Manual approval'):'No update',
       adapters:vmArr(pl&&pl.network).length,policy:practiceText(policy),beat:Number(monitor.beatSeconds)||30,missed:Number(monitor.missed)||10,
-      witness:practiceText(monitor.witness),vmName:practiceText(monitor.vmName),monitorKind:practiceText(mon.kind),
+      witness:practiceText(monitor.witness),vmName:practiceText(monitor.vmName),monitorKind:practiceText(mon.kind),monitorBlocked:mon.ready===false,
       monitorRestart:!!monitor.restart,monitorStart:!monitor.noStart,switchName:practiceText(monitor.switch),
       native:practiceText(native&&native.method),phase:practiceText(reservation&&reservation.phase)};
   }
@@ -42925,14 +42939,22 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     if(missing){issues.push('Only the Plans summary is loaded. The VM settings are unknown.');}
     if(!v.seeded&&v.method!=='offline'){issues.push('The initial copy is unconfirmed.');}
     if(v.leftover||v.cutoverBlocked||v.state==='failed'){issues.push('Review the blocked or incomplete move before the real cutover.');}
-    var to=practiceText(s.remoteHost||s.node||v.ha&&v.ha.node)||'Hyper-V host';
+    var to=practiceText(s.node||s.remoteHost||v.ha&&v.ha.node)||'Hyper-V host';
+    var cx=s.cutoverActions||{},custom=vmArr(cx.vms).filter(function(x){return x.vmId===vmId;})[0]||{};
+    var flags=cx.dns||{},copyTo=v.copyFolder||s.copyRoot||to;
+    if(rpTime(v.cutoverAt)){issues.unshift('This VM has a scheduled cutover. Practice does not delay or cancel it.');}
+    if(v.test){issues.unshift('A separate test VM was recorded. Practice cannot stop or clean up a real test.');}
     return {kind:'vm',name:practiceText(p?p.name:row.planName||v.name),source:practiceText(v.name),
       target:to,host:practiceText(p&&p.server),wave:Number(v.wave)||0,interval:Number(s.syncMinutes)||0,
-      point:practiceText(v.usableAt||v.lastSync),status:practiceText(v.state),paused:!!(p&&p.paused||v.paused),
+      point:practiceText(rpTime(v.usableAt)||v.lastSync),status:practiceText(v.state),paused:!!(p&&p.paused||v.paused),
+      scheduled:practiceText(v.cutoverAt),initiallyReady:!!v.seeded,blocked:!!(v.leftover||v.cutoverBlocked||v.test||v.state==='failed'),
+      address:practiceText(custom.address),newName:practiceText(custom.hostName),network:custom.keepAddress?'keep':custom.address?'change':'later',
+      dns:flags.enabled?(flags.auto?'Automatic after approval':'Manual approval'):'No update',
+      startServices:vmArr(custom.services).map(practiceText).filter(Boolean),customActions:!!(cx.preScript||cx.postScript||custom.command),
       done:v.state==='done'&&!mpRolledBack(v),offline:v.method==='offline',partial:missing,
       restart:!!s.startVms,disconnect:!!s.disconnectSource,cluster:!!s.cluster,keepMac:!!s.keepMac,
-      switchName:practiceText(s.testSwitch),folder:practiceText(s.copyRoot),issues:issues,
-      volumes:vmArr(v.disks).map(function(d){return typeof d==='string'?practiceRow(d,s.copyRoot||to,0,v.seeded):
+      switchName:practiceText(s.testSwitch),folder:practiceText(v.copyFolder||s.copyRoot),issues:issues,
+      volumes:vmArr(v.disks).map(function(d){return typeof d==='string'?practiceRow(d,copyTo,0,v.seeded):
         practiceRow(d.source||d.name||d.label,d.target||d.path,d.size,v.seeded);})};
   }
   function practiceFolder(id) {
@@ -42940,7 +42962,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     var fo=j.failover||{},items=vmArr(j.items),ready=items.length&&items.every(function(i){return i.synced&&!i.failedFiles;});
     return {kind:'folder',name:practiceText(j.name),source:practiceText(j.source),target:practiceText(ffTargetName(j)),
       interval:Number(j.minutes)||0,point:practiceText(j.lastSync),paused:!!j.paused,done:j.state==='failedover',
-      status:practiceText(j.state),shutdown:!!fo.shutdown,network:practiceText(fo.name),
+      status:practiceText(j.state),shutdown:!!fo.shutdown,network:practiceText(fo.name),initiallyReady:!!ready,blocked:!!j.failoverError,
       address:fo.takeAddress?practiceText(fo.address):'',issues:ready?[]:['At least one folder is waiting for a complete copy.'],
       volumes:items.map(function(i){return practiceRow(i.path,i.destPath,i.bytes,i.synced&&!i.failedFiles,i.destName?'Share '+practiceText(i.destName):'No share');})};
   }
@@ -42950,6 +42972,7 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     return {kind:'sql',name:practiceText(p.name),source:practiceText(p.source.server),target:practiceText(p.target.server),
       database:practiceText(d.name),method:practiceText(d.method),interval:Number(p.syncMinutes)||0,point:practiceText(d.lastRound),
       status:practiceText(d.state),paused:!!p.paused,done:d.state==='done',wave:Number(d.wave)||0,issues:d.error?['Review the last database error.']:[],
+      scheduled:practiceText(d.cutoverAt),initiallyReady:!!rpTime(d.seeded),blocked:!!d.error||!!d.test||d.state==='failed'||d.state==='cutting-over',
       volumes:[practiceRow(d.name,d.targetName||d.name,0,!!mpTime(d.seeded),sqMethodText[d.method])]};
   }
   function practiceDc(id) {
@@ -42970,9 +42993,9 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     b.title='Try a cutover, failure or rollback using a local copy of these settings. No commands go to servers.';
     b.addEventListener('click',function(){openJobPractice(read());});box.appendChild(b);
   }
-  function openJobPractice(snapshot) {
-    var dlg=byId('jobPractice'),slot=byId('jobPracticeSlot'),template=byId('jobPracticePage');
-    if(dlg.open){return;}
+  /*job-practice-examples*/
+  function renderJobPractice(snapshot) {
+    var slot=byId('jobPracticeSlot'),template=byId('jobPracticePage');
     var marker='/*PRACTICE_INPUT*/null',page=template.innerHTML;
     slot.textContent='';
     if(snapshot&&page.indexOf(marker)>=0){
@@ -42990,7 +43013,32 @@ dialog#jobPractice{width:min(1250px,98vw);height:min(876px,96vh);max-width:98vw;
     }else{
       slot.appendChild(el('p','migrate-help','This job or the practice page is no longer available. Close practice and select the job again.'));
     }
+  }
+  function openJobPractice(snapshot) {
+    var dlg=byId('jobPractice'),samples=!!(snapshot&&snapshot.sample),pick=byId('jobPracticeChoice');
+    if(dlg.open){return;}
+    byId('jobPracticeExamples').hidden=!samples;
+    byId('jobPracticeNote').textContent=samples?'Fictional servers only':'Practice only · Your real jobs continue unchanged.';
+    pick.textContent='';
+    if(samples){
+      var group=null;
+      practiceExamples().forEach(function(p){
+        if(!group||group.label!==p.group){group=document.createElement('optgroup');group.label=p.group;pick.appendChild(group);}
+        group.appendChild(new Option(p.modeLabel,p.example));
+      });
+      pick.value=snapshot.example;
+    }
+    renderJobPractice(snapshot);
     dlg.showModal();
+  }
+  if(typeof practiceExamples==='function'&&byId('jobPracticePage').content.querySelector('script')){
+    byId('practiceSample').hidden=false;
+    byId('practiceSample').addEventListener('click',function(){openJobPractice(practiceExamples()[0]);});
+    byId('jobPracticeChoice').addEventListener('change',function(){
+      if(!byId('jobPractice').open||byId('jobPracticeExamples').hidden){return;}
+      var choice=this.value;
+      renderJobPractice(practiceExamples().filter(function(p){return p.example===choice;})[0]);
+    });
   }
   function closeJobPractice(){var d=byId('jobPractice');if(d.open){d.close();}byId('jobPracticeSlot').textContent='';}
   byId('jobPracticeClose').addEventListener('click',closeJobPractice);

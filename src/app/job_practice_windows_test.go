@@ -16,7 +16,7 @@ func TestApplicationPageEmbedsOnlyInertPracticeTemplate(t *testing.T) {
 	a.handleIndex(response, httptest.NewRequest("GET", "/?token=fixture-practice-parent", nil))
 	page := response.Body.String()
 	_, rest, ok := strings.Cut(page, `<template id="jobPracticePage">`)
-	if response.Code != 200 || !ok || strings.Contains(page, "<!--job-practice-page-->") {
+	if response.Code != 200 || !ok || strings.Contains(page, "<!--job-practice-page-->") || strings.Count(page, jobPracticeSamples) != 1 {
 		t.Fatal("the practice page was not embedded")
 	}
 	child, _, ok := strings.Cut(rest, "</template>")
