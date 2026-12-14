@@ -398,6 +398,10 @@ function seedRepl(){var t=now();
  REPL.targets.push({id:'tg-app03',name:'APP03-NEW',address:'192.0.2.64:44380',thumbprint:'AB'.repeat(32),pushed:true,
   live:{reachable:true,checked:iso(),info:{ok:true,computer:'APP03-NEW',os:'Windows Server 2025 Standard',version:'3.5.91',isHyperV:false,capabilities:['volsync','boothere','livecut','permanent','netuse','drive-expansion']}}});
  REPL.targets.push({id:'tg-hv01',name:'HV01',address:'192.0.2.40:44380',thumbprint:'3F9A6C0E1B7D4A25C8E0F13B6A9D2C4E7F0A1B3C5D7E9F2A4C6E8B0D1F3A5C7E',folder:'D:\\Migration\\Received',pushed:true,live:{reachable:true,checked:iso(),info:{ok:true,computer:'HV01',os:'Windows Server 2025 Datacenter',version:'3.5.91',isHyperV:true,runningFromVhd:false,folder:'D:\\Migration\\Received',capabilities:['volsync','boothere','livecut','permanent','failover','netuse','drive-expansion'],failoverCount:0}}});
+ if(example.get('example')==='permanent'){
+  REPL.targets.push({id:'tg-permanent',name:'WEB01',address:'192.0.2.68:44380',thumbprint:'BC'.repeat(32),pushed:true,
+   live:{reachable:true,checked:iso(),info:{ok:true,computer:'WEB01',os:'Windows Server 2022 Standard',version:'3.5.96',isHyperV:false,capabilities:['boothere','permanent']}}});
+ }
  var fileTarget=vsStore('tg-hv01');
  fileTarget.plan={source:'FILE-SRV02',agent:'ag4',job:'j-filesrv02',user:'EXAMPLE\\svc-mig',every:5,readAt:iso(t-86400000),systemMethod:'files',pairs:[
   {letter:'C',label:'',system:true,fileSystem:'NTFS',cluster:4096,usedBytes:120*G,totalBytes:250*G,base:118*G,dest:'C:\\Moved server\\C\\',destUsed:118*G,state:'failed',copiedBytes:116*G,lastPass:iso(t-8*MIN),failed:296,error:'296 files skipped (sharing violation error 32)',snapError:'VSS snapshot creation failed for volume \\\\?\\Volume{8b2c4e10-9a11-4f3c-8d12-1049a8e7c201}\\: Writer Microsoft SQL Server VSS Writer timed out (0x800423f4) while quiescing C:\\ProgramData\\Microsoft\\SQL.',failedFiles:['C:\\Windows\\System32\\config\\SYSTEM: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\SQL\\tempdb.mdf: The process cannot access the file because it is being used by another process. (error 32)','C:\\System Volume Information\\DFSR\\database_8B2C_4E10\\dfsr.db: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\System.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\winevt\\Logs\\Application.evtx: The process cannot access the file because it is being used by another process. (error 32)','C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb: The process cannot access the file because it is being used by another process. (error 32)','C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA: The process cannot access the file because it is being used by another process. (error 32)'],failedDetails:[{path:'C:\\Windows\\System32\\config\\SYSTEM',reason:'The process cannot access the file because it is being used by another process.',code:32,size:26214400},{path:'C:\\ProgramData\\Microsoft\\Windows\\AppRepository\\StateRepository-Machine.srd',reason:'The process cannot access the file because it is being used by another process.',code:32,size:68157440},{path:'C:\\ProgramData\\SQL\\tempdb.mdf',reason:'The process cannot access the file because it is being used by another process.',code:32,size:536870912}]},
@@ -855,7 +859,50 @@ function availableJob(j){
 function copies(){var list=[];REPL.agents.forEach(function(a){a.live.jobs.forEach(function(j){j.status.disks.forEach(function(d,i){var seeded=j.status.initialCopyAt&&j.status.initialCopyAt!==X.ZERO;list.push({name:d.target,size:d.size,complete:!!seeded&&j.status.state!=='syncing',verified:false,round:j.spec.id+'@'+j.status.recoveryPoint,job:j.spec.id,recoveryPoint:j.status.recoveryPoint,updated:iso(),busy:j.status.state==='syncing',generation:i===0?2:1,held:j._held||undefined,machine:i===0?{name:a.name,cpus:8,memoryMB:65536,firmware:'uefi',adapters:1,addresses:['192.0.2.40']}:undefined});});});});return list;}
 /* Make this computer the moved server: the demo is a Hyper-V host, so the card checks a copy and stops at its findings. */
 var BH={record:null,last:null,permanent:{}};
+// A separate target for the post-cutover exercise. These entries describe
+// fictional disks. Formatting a disk in the model consumes its empty slot,
+// even when the operator subsequently undoes the preparation.
+var permExample={vhd:true,empty:[1,2,3],view:{},old:[],failed:false};
+function permanentExample(q,d,comp){
+ var ex=permExample,view=ex.view,rec=view.record||{},ready=rec.state==='prepared',done=rec.state==='finished';
+ var folder='F:\\Received',boot=folder+'\\WEB01-disk0.vhdx',data=folder+'\\WEB01-disk1.vhdx';
+ if(q.method==='GET')return J(200,{ok:true,folder:folder,computer:comp,administrator:true,runningFromVhd:ex.vhd,
+  copies:[],running:'',lines:[],permanent:view,oldFiles:ex.old});
+ if(d.action==='check-permanent'&&ex.vhd){
+  view.check={ok:true,computer:comp,windows:'Windows Server 2022 Standard',uefi:true,runningFromVhd:true,bootVhdx:boot,
+   hostVolume:'F:',hostFileSystem:'NTFS',vhdUsedBytes:68*G,hostFreeBytes:320*G,needBytes:72*G,
+   dataDisks:[{image:data,letters:'D',usedBytes:100*G,needBytes:101*G}],
+   emptyDisks:ex.empty.map(function(n){return {number:n,sizeBytes:(n===1?64:256)*G,friendlyName:'Sample disk '+n};}),
+   blocks:[],notes:['Demo only. A disk selected for this exercise stays formatted after Undo.']};
+  return ok();
+ }
+ if(d.confirm!==comp)return bad('Confirm the selected computer before continuing.');
+ if(d.action==='prepare-permanent'&&ex.vhd&&!ready){
+  var c=view.check,sel=(d.mappings||[])[0],nums=d.confirmDisks||[];
+  if(!c||!sel||d.mappings.length!==1||sel.image!==data||nums.length!==1||nums[0]!==sel.diskNumber||
+     !ex.empty.includes(sel.diskNumber)||!c.emptyDisks.some(function(e){return e.number===sel.diskNumber&&e.sizeBytes>=c.dataDisks[0].needBytes;})){
+   return bad('Review the data VHDX, available capacity and selected empty disk.');
+  }
+  ex.empty=ex.empty.filter(function(n){return n!==sel.diskNumber;});
+  view.record={state:'prepared',preparedAt:iso(),bootVhdx:boot};delete view.check;
+ }else if(d.action==='undo-permanent'&&ex.vhd&&(ready||rec.state==='failed')){
+  rec.state='undone';rec.removed=true;delete view.check;
+  X.demoToast('Preparation undone. The data VHDX is attached again. The physical disk retains its data.');
+ }else if(d.action==='restart'&&ready){
+  delete view.check;
+  if(!ex.failed&&new URL(location.href).searchParams.get('scenario')==='offlineCopy'){
+   ex.failed=true;rec.state='failed';rec.putBack=true;rec.error='Simulated copy failure. WEB01 returned to its VHDX.';
+  }else{
+   rec.state='finished';ex.vhd=false;ex.old=[boot,data];
+  }
+  X.demoToast('Simulated restart of WEB01. '+(ex.vhd?'The VHDX fallback started.':'The physical volume started. Both VHDX files remain.'));
+ }else if(d.action==='cleanup-permanent'&&done&&!ex.vhd){
+  rec.cleaned=true;rec.state='cleaned';ex.old=[];
+ }else return bad('Recheck the current boot volume and the permanent move record.');
+ return ok();
+}
 on('/api/repl/boothere',function(q){var d=q.data||{},cs=copies().filter(function(c){return /\.vhdx$/i.test(c.name);}),tid=q.query.get('target')||'',tg=tid?targetById(tid):null,comp=(tg&&tg.live&&tg.live.info&&tg.live.info.computer)||tg&&tg.name||'HV01',fld=(tg&&tg.folder)||'D:\\Migration\\Received',hv=tg?!!(tg.live&&tg.live.info&&tg.live.info.isHyperV):true;
+ if(tid==='tg-permanent'&&tg)return permanentExample(q,d,comp);
  if(q.method==='GET'){return J(200,{ok:true,folder:fld,computer:comp,administrator:true,runningFromVhd:false,copies:cs,running:'',runningCopy:'',lines:[],record:BH.record,last:BH.last,lastError:'',permanent:BH.permanent});}
  if(d.action==='check'){var c=cs.filter(function(x){return x.name===d.copy;})[0]||{size:107374182400};BH.last={ok:true,facts:{computer:comp,windows:'Windows Server 2022 Standard',uefi:true,volume:fld.slice(0,2)||'D:',fileSystem:'NTFS',imageBytes:Math.round(c.size*0.4),virtualBytes:c.size,freeBytes:3298534883328,needBytes:Math.round(c.size*0.6)+68719476736,disks:cs.filter(function(x){return x.round===c.round;}).map(function(x,i){return {image:fld+'\\'+x.name,windows:i===0,volume:fld.slice(0,2)||'D:',imageBytes:Math.round(x.size*0.4),virtualBytes:x.size};}),blocks:hv?['This computer is a Hyper-V host. Start the moved server as a VM here instead: choose the copy above and Create the VM.']:[],notes:[]}};return J(200,{ok:true});}
  if(d.action==='check-permanent'){BH.permanent.check={ok:true,computer:comp,windows:'Windows Server 2022 Standard',uefi:true,runningFromVhd:false,dataDisks:[],emptyDisks:[],blocks:['This computer is not running from a virtual disk copy now.'],notes:[]};return J(200,{ok:true});}

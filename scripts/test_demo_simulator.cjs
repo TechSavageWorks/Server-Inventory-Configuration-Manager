@@ -49,6 +49,11 @@ function exerciseModel(){
             }
             if(!state.machine.activated)assert(!recovery.steps.some(p=>p.id==='undo'),mark+' no route to undo');
             if(state.machine.writes)assert.equal(P.current(recovery).id,'preserve',mark);
+            if(m.family==='permanent'){
+              const undo=!!state.machine.permReady&&!state.machine.physical;
+              assert.equal(recovery.steps.some(p=>p.id==='cancel'),undo,mark+' Undo before physical boot only');
+              if(state.machine.physical)assert(recovery.steps.some(p=>p.id==='fallback'&&p.gate),mark);
+            }
             drive(recovery);assert.equal(recovery.machine.owner,'source',mark);
             assert.equal(recovery.status,'returned',mark);
             if(!m.manual)assert(!recovery.machine.prepared,mark);
@@ -90,6 +95,7 @@ function exerciseModel(){
       drive(r);
       assert.equal(r.machine.owner,m.observe?'none':['test','rehearsal'].includes(m.family)?'source':'target',mark);
       if(m.observe)assert(!r.machine.activated);
+      if(m.family==='permanent')assert(r.machine.physical&&r.steps.find(p=>p.id==='map').gate,mark);
       assert.equal(fresh.elapsed,0);assert.equal(fresh.history.length,0);
       if(m.family==='rehearsal'){
         assert.equal(r.status,'paused');assert(!P.canReturn(r));assert(r.history.some(e=>e.kind==='warning'));
@@ -280,6 +286,44 @@ async function exerciseBrowser(){
     assert.match(copy,/Review readiness/);assert.match(copy,/SQL12 .*Serving clients/);
     await click('#ps-reset');await click('#ps-log');assert(await el('#ps-export').isHidden());
     assert(!await el('#ps-events textarea').count(),'reset discards the previous report');
+  }
+  async function permanent({page,el,click,api},failed){
+    const url='/api/repl/boothere?target=tg-permanent';
+    const action=async id=>{
+      await click(id);await el('#migrateConfirmTick').check();await click('#migrateConfirmButton');
+      await el('#migrateDialog').waitFor({state:'hidden'});
+    };
+    async function prepare(disk){
+      await click('#bhPermOpen');await el('[data-bh-perm-disk]').waitFor();
+      assert(await el('#bhPermStart').isDisabled());
+      assert(await el('#bhPermDataList option[value="1"]').evaluate(o=>o.disabled&&o.textContent.includes('too small')),'small disk');
+      // Reopening performs a fresh check. The previously formatted disk must disappear.
+      if(disk==='3')await el('#bhPermDataList option[value="2"]').waitFor({state:'detached'});
+      await el('[data-bh-perm-disk]').selectOption(disk);
+      await el('#bhPermConfirmTick').check();await click('#bhPermStart');
+      await page.waitForFunction(()=>document.querySelector('#bhWhy').textContent.includes('Permanent move prepared'));
+      assert((await api(url,{action:'cleanup-permanent',confirm:'WEB01'})).status>=400);
+    }
+    await el('#bhPermOpen').waitFor();
+    assert.equal(await el('#fvTargetSelect').inputValue(),'tg-permanent');
+    assert.equal((await api('/api/repl/boothere')).runningFromVhd,false,'the local machine is separate');
+    await prepare('2');
+    if(failed){
+      await action('#bhRestart');
+      await page.waitForFunction(()=>document.querySelector('#bhWhy').textContent.includes('did not finish'));
+      const v=await api(url);assert(v.runningFromVhd&&v.permanent.record.putBack);
+    }
+    await action('#bhPermUndo');
+    await el('#bhPermUndo').waitFor({state:'hidden'});
+    assert.equal((await api(url)).permanent.record.state,'undone');
+    await prepare('3');await action('#bhRestart');
+    await el('#bhPermCleanup').waitFor();
+    assert.equal((await api(url)).oldFiles.length,2);
+    assert(await el('#bhPermUndo').isHidden(),'no preparation Undo after physical boot');
+    assert((await api(url,{action:'undo-permanent',confirm:'WEB01'})).status>=400);
+    await action('#bhPermCleanup');
+    await el('#bhPermCleanup').waitFor({state:'hidden'});
+    assert.equal((await api(url)).oldFiles.length,0);
   }
   async function folders({page,el,click,api}){
     await click('#ffPane .dp-tasks [data-label^="Fail over"]');
@@ -525,6 +569,7 @@ async function exerciseBrowser(){
     ['cutover&mode=windows-files&scenario=final',simulator],['folder-failover',folders],['test-copy',testVM],
     ['folder-failover&scenario=network',ctx=>folderProblem(ctx,'network')],
     ['folder-failover&scenario=rollback',ctx=>folderProblem(ctx,'rollback')],
+    ['permanent',ctx=>permanent(ctx,false)],['permanent&scenario=offlineCopy',ctx=>permanent(ctx,true)],
     ['windows-cutover',ctx=>windows(ctx,false)],['windows-cutover&rehearse=1',ctx=>windows(ctx,true)],
     ['windows-cutover&scenario=final',interruptedWindows],['windows-cutover&controls=1',windowsControls],
     ['outage&mode=automatic&scenario=point',ctx=>outage(ctx,'point')],

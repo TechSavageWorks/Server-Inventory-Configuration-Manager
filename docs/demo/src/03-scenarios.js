@@ -30,10 +30,11 @@ add(win,'livetarget','windows','windows-mixed','VHDX and data files','APP04','AP
   'Check the system VHDX and the separate D: file pass. Both must finish before the new Windows installation can start.',
   'Boot the system VHDX and reconnect the target data volume as D:. Keep the original host installation available.',files.replace('D: and E: are','D: is'),
   {channel:'Mixed copy',point:'Disk + files ready'});
-add(win,'livetarget','windows','windows-permanent','Permanent Windows move','WEB01','WEB01-NEW',
-  'Check that the staged Windows installation, drivers and recovery plan are ready. Preserve a separate recovery copy of the target.',
-  'Install the moved Windows system on the target volume and restart. This exercise requires a separate recovery copy to restore the previous target.',client,
-  {channel:'Windows files',point:'Recovery saved',manual:true});
+add(win,'livetarget','permanent','windows-permanent','Make a VHDX move permanent','WEB01 · VHDX','WEB01 · disk',
+  'WEB01 already runs from a VHDX. Both sides represent the same computer. Check Windows Recovery, free space on the physical NTFS volume and the separate backup.',
+  'Windows Recovery reads the boot VHDX, keeps existing host files in Before permanent and copies Windows onto the physical volume. The VHDX remains the fallback during startup.',
+  'Verify physical startup, D: and client access. Keep the fallback and VHDX files. Removing them is a separate confirmation after a successful physical boot.',
+  {channel:'Same computer',point:'VHDX boot',manual:true});
 add(win,'livetarget','windows','windows-manual','Manual shutdown and restart','APP03','APP03-NEW',
   'Verify the existing C: stage and D: file pass. Automatic shutdown and automatic restart are both off. The operator controls the two power changes.',
   'Start the prepared target manually after independently verifying that the old server is isolated. Check that the moved Windows system actually booted.',client,

@@ -8,7 +8,7 @@ var tools={livetarget:'Windows target',replicate:'Replicate servers',movevms:'Mo
   servermove:'Restore & move roles',restorepkg:'Restore & move roles',concept:'Lab illustration · unavailable in SIMM'};
 function relatedTool(m){
   if(!m||m.family==='lab')return '';
-  if(m.id==='production'||m.id==='test-hyperv')return 'failover';
+  if(m.id==='production'||m.id==='test-hyperv'||m.family==='permanent')return 'failover';
   if(m.id==='rolling')return 'plan';
   return ({movevms:'movevms',plans:'servers',onevmhv:'movevms',replicate:'replicate',
     livetarget:'replicate',sendbyhand:'diskcopy',convert:'convert',files:'shares',shares:'shares',
@@ -128,10 +128,10 @@ function mount(){
     var m=run.mode,back=run.phase==='rollback';
     if(run.failed)return run.failed.label;
     if(run.status==='paused'||run.status==='returned'&&m.family==='rehearsal')return 'Services restored · job paused';
-    if(run.status==='returned')return m.family==='test'?'Test ended':m.family==='reverse'?'DR service restored':'Original restored';
+    if(run.status==='returned')return m.family==='test'?'Test ended':m.family==='reverse'?'DR service restored':m.family==='permanent'?'Back on VHDX':'Original restored';
     if(run.status==='complete'&&m.observe)return m.observe==='off'?'Standby unchanged':'Alert raised';
     if(run.status==='complete')return ({test:'Test running',monitor:'Failed over',reverse:'Failed back',dc:'Old DC retired',
-      folder:'Failed over',lab:'Illustration complete'})[m.family]||'Cut over';
+      folder:'Failed over',permanent:'Physical boot verified',lab:'Illustration complete'})[m.family]||'Cut over';
     if(model.needsDecision(run))return 'Decision needed';
     if(timer!==null)return back?'Recovering':'Running';
     if(back)return 'Recovery ready';
@@ -174,6 +174,8 @@ function mount(){
     }
     if(!current){
       if(m.family==='rehearsal')note('Rehearsal complete','No takeover occurred',m.check,'ps-good');
+      else if(m.family==='permanent'&&run.status==='returned')note('Recovery complete',describe(),
+        'WEB01 is serving from its VHDX. The physical installation is inactive.'+(run.machine.reconciled?' The saved record was reconciled.':''),'ps-good');
       else if(run.status==='returned')note('Recovery complete',describe(),m.family==='test'?'Only test resources were removed. Production continued throughout the test.':
         (m.family==='reverse'?m.source:'The original')+' is serving clients again.'+(run.machine.reconciled?' The new record was reconciled before return.':' The target is no longer serving the workload.'),'ps-good');
       else if(m.family==='test')note('Isolated test','Production stayed online',
@@ -186,6 +188,7 @@ function mount(){
         var advice=run.scenario==='rollback'?'Start the return to practice a failed safety check and its recovery.':
           run.machine.writes?'One new record exists only on the target. Review it before restoring access.':
           m.family==='reverse'?'Clients now use '+m.target+'. Practice the operator checks to return service to '+m.source+'.':
+          m.family==='permanent'?'After physical startup, Undo preparation no longer applies. Practice a manual return using the retained VHDX and backup.':
           m.family==='dc'?'The original DC is demoted. A return requires manual rebuilding and promotion.':
           m.manual?'This method needs manual recovery. The walkthrough shows the operator steps.':
           'Try rollback to see how access returns to the original. New writes do not automatically follow.';
@@ -203,7 +206,9 @@ function mount(){
       // These links open a fresh demo with the regular console controls.
       // A walkthrough never changes the underlying jobs in this tab.
       var example='';
-      if(['one-click','automatic','alert-only','unwatched'].includes(m.id)&&
+      if(m.family==='permanent'&&['normal','offlineCopy'].includes(run.scenario)){
+        example='permanent&scenario='+run.scenario;
+      }else if(['one-click','automatic','alert-only','unwatched'].includes(m.id)&&
          ['normal','witness','agent','point'].includes(run.scenario)){
         example='outage&mode='+m.id+'&scenario='+run.scenario;
       }else if(m.id==='windows-files'&&run.scenario==='final'){
@@ -221,6 +226,7 @@ function mount(){
         launch.href='?example='+example;launch.rel='noopener';launch.target='_blank';
         if(m.id==='windows-files'&&run.scenario==='final')append(d,'p','Choose Cut over. The first final pass fails before shutdown. Review recovery and try again.','ps-directions');
         if(m.family==='rehearsal')append(d,'p','Choose Cut over → Rehearsal options → Rehearse service recovery only.','ps-directions');
+        if(m.family==='permanent'&&named)append(d,'p','Choose Make it permanent on WEB01. Disk 2 fits. You can undo preparation until the simulated physical boot succeeds.','ps-directions');
       }
     }
   }
@@ -261,6 +267,7 @@ function mount(){
     }
     showNotes();
     var rollbackLabel=m.family==='test'?'End test':m.family==='reverse'?'Return to DR':t.retired?'Manual return':
+        m.family==='permanent'?(t.physical?'Manual return':t.permReady?'Undo preparation':'Resume on VHDX'):
         !t.activated&&t.owner!=='target'?'Recover source':m.family==='folder'?'Undo failover':m.manual?'Manual rollback':'Roll back';
     control('return',model.canReturn(run)&&!playing?rollbackLabel:'','back');
     control('step',!done&&!gate&&!playing&&!run.failed?'Next step':'','next');
@@ -383,12 +390,22 @@ function mount(){
     if(target==='restore')document.getElementById(related.method==='servermove'?'restoreFromLive':'restoreFromPackage').click();
     return;
   }
-  if(['outage','windows-cutover','test-copy','folder-failover'].includes(example)){
+  if(['outage','windows-cutover','test-copy','folder-failover','permanent'].includes(example)){
     var tab=document.getElementById('tabButtonMigration'),more=document.getElementById('migMoreTools');
     tab.click();
     if(more)more.open=true;
-    var tool=example==='test-copy'?'failover':example==='folder-failover'?'shares':'replicate';
+    var tool=example==='test-copy'||example==='permanent'?'failover':example==='folder-failover'?'shares':'replicate';
     document.querySelector('#migrationNav [data-tool="'+tool+'"]').click();
+    if(example==='permanent'){
+      var tries=0,loadTarget=setInterval(function(){
+        var sel=document.getElementById('fvTargetSelect'),action=document.getElementById('bhPermOpen');
+        if(sel.querySelector('option[value="tg-permanent"]')&&sel.value!=='tg-permanent'){
+          sel.value='tg-permanent';sel.dispatchEvent(new Event('change'));
+        }
+        if(action.offsetWidth){clearInterval(loadTarget);action.scrollIntoView({block:'center'});}
+        else if(++tries>=50)clearInterval(loadTarget);
+      },100);
+    }
     if(tool==='shares')document.querySelector('.tool-pane.active [data-fs-mode="files"]').click();
     if(tool==='replicate'){
       var wanted=example==='outage'?'ag1|j-sql01':'ag4|j-filesrv02';

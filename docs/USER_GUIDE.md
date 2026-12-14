@@ -790,6 +790,9 @@ The report shows the total time copying, the time spent on all drives, the numbe
 | [New data after takeover](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=one-click&scenario=writes) | After failover, start the return. Save the new record, isolate the replacement and reconcile the record before restoring access. |
 | [A rollback stops](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=vmware&scenario=rollback) | Complete the move and choose **Roll back**. A failed isolation check keeps the original offline until you resolve it. |
 | [A test VM will not clean up](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=test-hyperv&scenario=cleanup) | Choose **End test**. The production guest remains online while you resolve the test disk hold. |
+| [A permanent move fails in Windows Recovery](https://migrationmanager.techsavage3d.com/demo/?example=cutover&mode=windows-permanent&scenario=offlineCopy) | Both sides show WEB01. The server falls back to its VHDX. **Undo preparation** restores the data VHDX and leaves the formatted physical disk intact. After physical startup a return needs manual recovery. |
+
+Try [Make it permanent in the demo console](https://migrationmanager.techsavage3d.com/demo/?example=permanent&scenario=offlineCopy). Choose disk 2 on WEB01 and prepare the move. The first simulated restart fails. Undo the preparation, then try again with disk 3. After the physical boot you can review the old copies before deciding whether to remove them.
 
 **Copy link** shares the starting scenario. **Reset** clears that run. The simulator includes manual steps the operator performs outside SIMM. A successful exercise is training only. Check your actual backups, service plan, network mappings and recovery point separately.
 

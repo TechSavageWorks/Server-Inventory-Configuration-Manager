@@ -35,6 +35,29 @@ function normal(m) {
       windows=f==='windows', database=f==='sql', dc=f==='dc', media=f==='media',
       vm=f==='vm', role=f==='role'||f==='restore', share=f==='share'||folder;
   function put(){s.push(step.apply(null,arguments));}
+  if(f==='permanent'){
+    put('check','Check the running VHDX',m.copy,10,{point:m.point},readinessFail);
+    put('hold','Pause application writes','Keep applications stopped until both the boot and data volumes have been checked. Confirm the active Windows installation is on the VHDX.',8,
+      {owner:'none',source:'Writes stopped'},null,'Hold writes');
+    put('map','Confirm the empty disk','Check WEB01 and the number of the empty disk. Disk 2 will be formatted for D: in this simulation. Keep the system disk out of the selection.',9,{},
+      fault('mapping','Disk selection changed','Disk 2 now contains a partition. Stop before formatting anything.',
+        'Check the disk identity, capacity and empty status again. Review the corrected selection.'),'Confirm disk 2');
+    put('prepare','Move the data volume','Copy D: onto the confirmed physical disk, transfer the letter and detach the data VHDX. Save the startup settings and prepare one recovery boot.',42,
+      {target:'D: prepared',permReady:true,point:'Undo available'});
+    put('offline','Restart into recovery',m.start,76,{source:'Fallback held',target:'System copied',point:'VHDX retained'},
+      fault('offlineCopy','Offline copy fails','Recovery reports a failed copy. In this example the host files were put back and the server restarted from the VHDX.',
+        'Review the recovery record. Check the host volume and the fallback before another attempt.',{source:'VHDX boot',target:'Copy failed'}),'Restart in demo');
+    put('start','Check physical startup','Confirm that Windows started from the physical volume before promoting it as the default. Undo preparation is no longer available after a successful physical boot.',29,
+      {target:'Physical boot',physical:true,point:'VHDX retained'},fault('boot','Physical boot fails',
+        'The server returned to the VHDX. Confirm that disk and the previous startup settings before recovery. Keep client writes paused.',
+        'Correct the boot issue and repeat the physical startup check.',{source:'VHDX boot',target:'Boot failed'}));
+    put('publish','Resume on physical disks','Verify boot order and data drive letters. Start the application only on the physical installation.',10,
+      {source:'Fallback held',target:'Serving clients',owner:'target',activated:true});
+    put('verify','Keep the fallback',m.check,12,{},fault('validation','Data check fails',
+      'Windows started on physical storage but the application cannot open D:. The old VHDX is now a separate recovery option.',
+      'Check the data volume, mount and application access. Keep the old copies until verified.'));
+    return s;
+  }
   put('check',dc?'Check domain health':m.observe==='off'?'Review monitoring':m.production?'Review production startup':monitor?'Arm monitoring':'Review readiness',
     dc?'Verify DNS, SYSVOL, replication and the role owners on both domain controllers. Never clone a DC.':
     m.observe==='off'||m.production?m.copy:
@@ -250,6 +273,25 @@ function rollback(r) {
       'A client saved a new record only on the target. Disconnect writers and save the record separately. The operator must reconcile it before reopening access.',25,
       {preserved:true,target:'Writes preserved',owner:'none'},null,'Save test write');
   }
+  if(f==='permanent'){
+    if(t.physical){
+      put('fence','Isolate physical Windows','Hold client access. Check the backup, retained VHDX files and boot entry. The operator must plan this return after physical startup.',14,
+        {target:'Isolated',owner:'none'},fault('rollback','Fallback identity changed',
+          'The retained boot entry points to a different file. Keep client access on hold.','Match the recorded VHDX and verify a separate recovery copy.',
+          {owner:'none',target:'Access held'}));
+      put('fallback','Review manual recovery','Undo preparation no longer applies. In this exercise the operator recovers the verified VHDX and data volumes while isolated.',30,
+        {source:'VHDX isolated'},null,'Confirm recovery');
+      if(t.writes)put('reconcile','Reconcile the saved write','Apply the saved record to the recovered data volume and verify it before opening client access.',16,
+        {writes:false,reconciled:true},null,'Verify reconciliation');
+    }else if(t.permReady){
+      put('fallback','Check the VHDX boot','Confirm WEB01 is running from the recorded boot VHDX. Keep applications stopped while checking the detached data disk.',12,{source:'VHDX boot'});
+      put('cancel','Undo preparation','Remove the temporary recovery entry and restore the recorded data VHDX attachment and startup settings. The physical data disk is retained.',15,
+        {target:'Data retained',permReady:false},null,'Undo in demo');
+    }
+    put('restore','Check WEB01 on VHDX','Verify startup from the VHDX and check D: before reopening the application. Confirm the physical installation is inactive.',14,
+      {owner:'source',source:'Serving clients',point:'VHDX verified'});
+    return s;
+  }
   if(f==='dc'){
     if(t.retired){
       put('promote','Rebuild the old DC manually','The original was demoted. Re-promote a healthy server and verify replication and SYSVOL. Never restore a stale DC by simply powering it on.',80,{source:'Replicating'},null,'Rehearse manual return');
@@ -313,14 +355,14 @@ function rollback(r) {
 }
 function find(id){return modes.find(function(m){return m.id===id;});}
 function scenarios(m){
-  var items=[{id:'normal',label:m.family==='test'?'Successful test':m.production?'Source already shut down':m.family==='monitor'?'Source goes offline':
+  var items=[{id:'normal',label:m.family==='permanent'?'Move onto physical disks':m.family==='test'?'Successful test':m.production?'Source already shut down':m.family==='monitor'?'Source goes offline':
     m.family==='rehearsal'?'Simulated copy failure':m.family==='reverse'?'Planned failback':m.family==='folder'?'Planned folder failover':'Successful cutover'}];
   normal(m).forEach(function(p){if(p.problem)items.push(p.problem);});
   if(m.family==='folder')items.push({id:'offline',label:'Old file server already offline'});
   if(m.family==='test')items.push({id:'cleanup',label:'Test cleanup fails'});
   else if(m.family!=='rehearsal'){
     if(m.family!=='dc'&&!m.observe)items.push({id:'writes',label:'New data after takeover'});
-    items.push({id:'rollback',label:m.observe?'Standby status unknown':m.family==='dc'?'Return health check fails':rollbackFail.label});
+    items.push({id:'rollback',label:m.family==='permanent'?'Fallback identity changed':m.observe?'Standby status unknown':m.family==='dc'?'Return health check fails':rollbackFail.label});
   }
   return items;
 }
@@ -337,7 +379,7 @@ function create(id,scenario){
   }
   // Always stop at the operator's first disruptive action, even on auto-play.
   // Monitored failover has a separate decision (or an automatic policy).
-  if(m.family!=='monitor'){
+  if(m.family!=='monitor'&&m.family!=='permanent'){
     var decision=forward.find(function(p){return ['stop','off','freeze','roles','test','publish','isolate'].includes(p.id)||m.image&&p.id==='copy';});
     if(decision)decision.gate=m.family==='test'?'Start test':m.family==='rehearsal'?'Rehearse recovery':
       m.family==='dc'?'Transfer roles':m.family==='folder'?'Approve failover':m.cold?'Approve shutdown':m.family==='reverse'?'Approve failback':'Approve cutover';
