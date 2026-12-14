@@ -11608,6 +11608,82 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!(await p.locator('.vm-changes').innerText()).includes('No differences.'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Job verification follows a finding from assignment to business sign-off and export',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
+  const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:source+':44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:{agent:'ag1',job:'jobA',source:'OAK',pairs:[{letter:'D',dest:'X:\\'}]}}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const saved=f.volsync.plan=f.repl.targets[0].live.info.volSyncPlan;
+  Object.assign(saved,{systemMethod:'files',systemSet:true,every:15});
+  saved.pairs.unshift({letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'});
+  const now='2026-12-13T16:00:00Z',cutover='2026-12-13T15:00:00Z',check={kind:'workflow',target:'Create a shipping label'};
+  const journal={sequence:5,apps:[check],appResults:[{check,phase:'moved',revision:'A',cutover,status:'fail',at:now,origin:'Application owner',owner:'Sam Lee',note:'The print preview was blank.'}],findings:[],acceptance:[]};
+  const link={key:'ref-1',category:'application',at:now,label:'After the move · '+check.target};
+  const review={token:'move-1',findings:[],open:0,exceptions:0,resolved:0,accepted:false,pending:'Repeat the failed workflow.'};
+  let reports=0;
+  await p.route('**/api/repl/readiness',async r=>{
+    const body=r.request().postDataJSON();
+    if(body.action==='closeout'){reports++;await r.fulfill({json:{ok:true,record:'Record.html',summary:'Summary.html'}});return;}
+    const q=body.verification;calls.push(q);
+    if(q.action==='finding'||q.action==='decision'){
+      const item={at:now,status:q.status,owner:q.owner,note:q.note,scope:{phase:'moved'}};
+      if(q.action==='finding'){
+        if(!q.id){journal.findings.push({id:'F001',category:q.category,title:q.title,evidence:link,events:[]});}
+        journal.findings[0].events.push(item);
+        const allowed={assign:['correct','assign','exception'],correct:['pass','fail','assign'],pass:['resolve','fail'],resolve:['reopen']};
+        review.findings=[{id:'F001',state:q.status,owner:'Sam Lee',allowed:allowed[q.status]}];
+        review.resolved=q.status==='resolve'?1:0;review.open=1-review.resolved;
+      }else{journal.acceptance.push(item);review.accepted=q.status==='accept';}
+      journal.sequence++;
+    }
+    await r.fulfill({json:{ok:true,verification:journal,review,links:[link],phase:'moved',cutover,live:true,readiness:{decision:'done',revision:'A',evaluated:now,checks:[]}}});
+  });
+  await goTool(f,'replicate');
+  await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] td:first-child').click();
+  await viaTask(f,'#rpVerify');
+  const box=p.locator('#vrBody'),btn=name=>box.getByRole('button',{name,exact:true}),nav=p.locator('#vrNav');
+  await nav.getByText('Applications').click();await btn('Add finding').click();
+  assert.equal(await box.getByLabel('Linked result').inputValue(),link.key);
+  assert(await box.getByLabel('Area',{exact:true}).isDisabled());
+  await box.getByLabel('Finding',{exact:true}).fill('Shipping label has no preview');
+  async function saveStep(button,name,note,confirmation){
+    await box.getByLabel(name,{exact:true}).fill('Sam Lee');
+    await box.getByLabel('Observation',{exact:true}).fill(note);
+    if(confirmation){assert(await btn(button).isDisabled());await box.getByRole('checkbox').check();}
+    await btn(button).click();await box.locator('.vr-edit').waitFor({state:'detached'});
+  }
+  await saveStep('Save finding','Finding owner','Preview missing from shipping screen');
+  assert.equal(calls.at(-1).evidence,link.key);
+  assert.equal(await btn('Review acceptance…').count(),0);
+  await box.locator('[data-filter="open"]').click();
+  assert.equal(await box.locator('[data-filter="open"]').getAttribute('aria-pressed'),'true');
+  await btn('Next step… F001').click();
+  assert.equal(await box.getByLabel('Next step',{exact:true}).locator('option[value="resolve"]').count(),0);
+  await saveStep('Record correction','Corrected by','Updated the printer queue');
+  await btn('Next step… F001').click();
+  await saveStep('Retest passed','Retested by','Preview and print both work',true);
+  await btn('Next step… F001').click();
+  await saveStep('Sign off fix','Approved by','Owner reviewed the label',true);
+  assert.equal(review.accepted,false);assert.equal(await btn('Review acceptance…').count(),0);
+  await box.getByText('History · 4').click();
+  await box.getByText('Updated the printer queue').waitFor();
+  if(process.env.SIMM_VERIFY_PREVIEW){await p.locator('#vrDialog').screenshot({path:out+'/findings.png'});}
+  journal.appResults.push({...journal.appResults[0],status:'pass',note:'Label printed.'});journal.sequence++;review.pending='';
+  await p.locator('#vrRefresh').click();
+  await btn('Review acceptance…').click();
+  await saveStep('Record acceptance','Business owner','Reviewed with the dispatch team',true);
+  assert.equal(review.accepted,true);
+  await btn('Write both reports').click();await box.getByText('Client summary · Summary.html').waitFor();
+  assert.equal(reports,1);assert.equal(calls.filter(x=>x.action==='decision').length,1);
+  assert(calls.filter(x=>x.action!=='get').every(x=>x.review==='move-1'&&x.revision==='A'));
+  await p.setViewportSize({width:390,height:600});
+  await btn('Withdraw acceptance…').click();
+  assert(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await btn('Cancel').click();assert.equal(journal.acceptance.length,1);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Native replication reviews the saved pair, pauses before setup and checks progress and handoff',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),source='oak.lab.example',target='birch.lab.example',calls=[];
   const job={spec:{id:'jobA',name:'Archive migration',filesOnly:true,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',rounds:2,disks:[]}};

@@ -6527,6 +6527,22 @@ button.rpco-row:hover{background:rgba(70,130,220,.09)}
 .vr-check{display:flex;gap:8px;align-items:baseline;cursor:pointer}
 .vr-check input{flex:none;accent-color:var(--accent)}
 .vr-actions{justify-content:flex-end}
+.vr-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#vrDialog .vr-filters button{display:flex;align-items:center;justify-content:flex-start;gap:9px;height:auto;min-width:0;white-space:normal;background:var(--panel);padding:10px;border-radius:10px;line-height:1.25}
+#vrDialog .vr-filters button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+#vrDialog .vr-filters button:disabled{opacity:.78}
+.vr-filters strong{font-size:1.5em;font-variant-numeric:tabular-nums}
+.vr-filters span{font-size:.94em}
+.vr-edit,.vr-step-fields{display:grid;gap:10px;min-width:0}
+.vr-edit .vr-field select{text-overflow:ellipsis}
+.vr-history ol{margin:10px 0 4px 9px;border-left:2px solid var(--border);padding:0 0 0 16px;list-style:none}
+.vr-history li{position:relative;padding:0 0 13px;line-height:1.45}
+.vr-history li:last-child{padding-bottom:0}
+.vr-history li::before{content:'';position:absolute;top:.38em;left:-21px;width:8px;height:8px;background:var(--accent);border-radius:50%;box-shadow:0 0 0 3px var(--panel)}
+.vr-hero summary{cursor:pointer;color:var(--accent);font-weight:550;padding:5px 0}
+.vr-paths{overflow-wrap:anywhere}
+@media(max-width:620px){#vrDialog .vr-filters button{flex-direction:column;justify-content:center;padding:6px 3px;gap:3px}.vr-filters{gap:4px}.vr-filters span{font-size:.86em}}
+
 #vrFoot{flex:none;border-top:1px solid var(--border);padding:11px var(--vr-pad)}
 #vrMessage{flex:1 1 155px;min-width:0;overflow-wrap:anywhere;font-size:.93em;color:var(--muted)}
 #vrMessage.error{color:var(--danger,#aa2330)}
@@ -26649,7 +26665,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       v.busy=false;byId('vrDialog').setAttribute('aria-busy','false');
       byId('vrBody').inert=false;byId('vrRefresh').disabled=false;byId('vrNav').inert=false;
       if(err||!data||!data.verification){vrMessage(err||'The console did not return verification details.',true);return;}
-      v.data=data;v.editor=v.owner=v.removeApp=null;
+      v.data=data;v.editor=v.owner=v.removeApp=v.follow=v.link=null;
       if(rpState){rpState.readiness=rpState.readiness||{};rpState.readiness[v.agent+'/'+v.id]=data.readiness;renderRpDetails();}
       vrDraw(v);vrMessage(success||'Reviewed '+rpWhen(data.readiness.evaluated));
     });
@@ -26679,6 +26695,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(o){vrPut(panel,'p','',(o.status==='pass'?'Passed':'Failed')+' · '+o.owner+' · '+rpWhen(o.at)+' — '+o.note);}
       var more=vrPut(panel,'details');vrPut(more,'summary','','Copy details');
       vrNote(more,'Job settings '+(t.revision||'unavailable')+' · Source '+t.sourceID+' · Test VM '+t.vmID);
+      if(o&&o.status!=='pass'){vrLinkFinding(v,vrPut(panel,'div','vr-actions'),'test',o,t.name);}
       if(o||!current){return;}
       var edit=vrPut(panel,'section','vr-entry'),grid=vrPut(edit,'div','vr-fields');
       var who=vrField(grid,'Checked by','',null,'Operator name',100),result=vrField(grid,'Result','',[['','Choose a result'],['pass','Passed'],['fail','Failed']]);
@@ -26775,6 +26792,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       if(c.expected){vrNote(panel,(c.kind==='sql'?'Instance · ':'Expected · ')+c.expected);}
       if(row){vrAppResult(panel,row,false);}
       var actions=vrPut(panel,'div','vr-actions');
+      vrLinkFinding(v,actions,'application',row,c.target);
       if(v.removeApp===i){
         vrNote(panel,'Removing this check changes the reviewed settings. The history stays available.');
         vrBtn(actions,'Keep',function(){v.removeApp=null;vrDraw(v);});
@@ -26857,6 +26875,7 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
         var row=vrPut(card,'div','vr-entry'),name=vrPut(row,'div','vr-line');
         vrStatus(name,o.status);vrPut(name,'strong','',o.name);vrNote(name,rpWhen(o.at));
         vrNote(row,o.detail);
+        vrLinkFinding(v,name,'service',o,o.name);
       });
       if(item.state==='interrupted'){vrNote(card,'Check the current state before requesting another run. No start was replayed.');}
     });
@@ -27058,12 +27077,144 @@ html[data-theme="dark"] #dsDialog .ds-input input{background:transparent!importa
       trendDashboard(v,box,data.trends);vrMessage('Opened history · '+rpWhen(new Date().toISOString()));
     });
   }
+  var vrAreas={application:'Applications',service:'Windows services',test:'Isolated testing',access:'File access',other:'Other follow-up'};
+  var vrSteps={assign:'Assign owner',correct:'Record correction',pass:'Retest passed',fail:'Retest failed',resolve:'Sign off fix',exception:'Accept exception',reopen:'Reopen for review',accept:'Record acceptance',withdraw:'Withdraw acceptance'};
+  var vrPast={assign:'Assigned',correct:'Correction recorded',pass:'Retest passed',fail:'Retest failed',resolve:'Signed off',exception:'Exception accepted',reopen:'Reopened',accept:'Accepted by business owner',withdraw:'Acceptance withdrawn'};
+  var vrStage={assign:'Assigned',correct:'Needs retest',pass:'Needs sign-off',fail:'Retest failed',resolve:'Resolved',exception:'Accepted exception',reopen:'Reopened',review:'Review again'};
+  function vrEditFinding(v,id,link){
+    v.tab='findings';v.follow=id;v.link=link;vrDraw(v);vrMessage('');
+    var field=byId('vrBody').querySelector('.vr-edit input,.vr-edit select');
+    if(field){field.focus();}
+  }
+  function vrLinkFinding(v,box,category,result,name){
+    if(!result||result.status==='pass'||result.status==='na'||!v.data.review){return;}
+    var matches=vmArr(v.data.links).filter(function(l){return l.category===category&&l.at===result.at&&l.label.endsWith(' · '+name);});
+    if(matches.length===1){
+      vrBtn(box,'Add finding',function(){vrEditFinding(v,'new',matches[0]);});
+    }
+  }
+  function vrHistory(parent,events){
+    var detail=vrPut(parent,'details','vr-history'),list=vmArr(events);
+    vrPut(detail,'summary','','History · '+list.length);
+    var ol=vrPut(detail,'ol');
+    list.forEach(function(e){
+      var item=vrPut(ol,'li');
+      vrPut(item,'strong','',vrPast[e.status]+' · '+e.owner);
+      vrNote(item,rpWhen(e.at)+(e.scope&&e.scope.phase==='moved'?' · After move':' · Source'));
+      vrPut(item,'p','',e.note);
+    });
+  }
+  function vrEditStep(v,panel,record,state){
+    var isNew=v.follow==='new',decision=v.follow==='decision',review=v.data.review;
+    var edit=vrPut(panel,'section','vr-entry vr-edit'),title,area,link,select;
+    if(isNew){
+      vrPut(edit,'h3','','Add a finding');
+      title=vrField(edit,'Finding',v.link?v.link.label.slice(0,150):'',null,'What needs attention?',150);
+      var grid=vrPut(edit,'div','vr-fields');
+      area=vrField(grid,'Area',v.link?v.link.category:'application',Object.keys(vrAreas).map(function(k){return [k,vrAreas[k]];}));
+      var options=[['','Manual observation']];
+      vmArr(v.data.links).slice().reverse().forEach(function(e){options.push([e.key,e.label+' · '+rpWhen(e.at)]);});
+      link=vrField(grid,'Linked result',v.link?v.link.key:'',options);
+      function attach(){
+        var result=vmArr(v.data.links).filter(function(e){return e.key===link.value;})[0];
+        if(result){area.value=result.category;if(!trimText(title.value)){title.value=result.label.slice(0,150);}}
+        area.disabled=!!result;
+      }
+      link.addEventListener('change',attach);attach();
+    }else if(!decision){
+      select=vrField(edit,'Next step',state.allowed[0],state.allowed.map(function(k){return [k,vrSteps[k]];}));
+    }
+    function action(){return decision?(review.accepted?'withdraw':'accept'):isNew?'assign':select.value;}
+    var fields=vrPut(edit,'div','vr-step-fields');
+    function drawFields(){
+      fields.textContent='';
+      var a=action(),ownerLabel=decision?'Business owner':a==='assign'||a==='reopen'?'Finding owner':a==='exception'||a==='resolve'?'Approved by':a==='correct'?'Corrected by':'Retested by';
+      var owner=vrField(fields,ownerLabel,'',null,'Full name',100);
+      var prompts={assign:'Describe the issue and the next action',correct:'What changed?',pass:'What did you retest and observe?',fail:'What still fails?',resolve:'Why is the correction accepted?',exception:'Why is this risk acceptable?',reopen:'What needs another review?',accept:'What did the owner verify?',withdraw:'Why is acceptance being withdrawn?'};
+      var note=vrField(fields,'Observation','',null,prompts[a],500);
+      var confirmations={pass:'I observed this successful retest.',fail:'I observed this failed retest.',resolve:'The owner reviewed the retest and accepts the fix.',exception:'The owner accepts this exception. It does not change the original check or authorize cutover.',accept:'The business owner confirmed the move and reviewed any accepted exceptions.',withdraw:'The business owner withdrew acceptance.'};
+      var confirmed=confirmations[a]?vrCheck(fields,confirmations[a]):null;
+      vrNote(fields,'Names and observations appear in the technical record only. Leave out passwords and confidential data.');
+      var actions=vrPut(fields,'div','vr-actions');
+      vrBtn(actions,'Cancel',function(){v.follow=v.link=null;vrDraw(v);});
+      var save=vrBtn(actions,isNew?'Save finding':vrSteps[a],function(){
+        var q={action:decision?'decision':'finding',review:review.token,status:a,owner:trimText(owner.value),note:trimText(note.value),confirmed:!!confirmed&&confirmed.checked};
+        if(isNew){q.category=area.value;q.title=trimText(title.value);q.evidence=link.value;}
+        else if(!decision){q.id=record.id;}
+        v.filter='';vrSend(v,q,isNew?'Finding saved.':vrPast[a]+'.');
+      },true);
+      function validate(){save.disabled=!trimText(owner.value)||trimText(note.value).length<4||isNew&&trimText(title.value).length<3||!!confirmed&&!confirmed.checked;}
+      [owner,note,title,confirmed].forEach(function(input){if(input){input.addEventListener('input',validate);input.addEventListener('change',validate);}});
+      validate();
+    }
+    if(select){select.addEventListener('change',drawFields);}
+    drawFields();
+  }
+  function vrFindings(v,box){
+    var r=v.data.review,record=v.data.verification;
+    if(!r){vrNote(box,'Refresh to load the findings for this job.');return;}
+    var states=vmArr(r.findings),all=vmArr(record.findings),history=vmArr(record.acceptance);
+    var last=history[history.length-1],verdict=r.accepted?'Accepted':last&&last.status==='withdraw'?'Withdrawn':last?'Review again':'Pending';
+    var hero=vrHero(box,'Business acceptance',r.accepted?'Recorded by '+last.owner+' · '+rpWhen(last.at):r.pending||'The checks are complete. The business owner can now confirm the move.',r.accepted?'pass':'pending',verdict);
+    if(history.length){vrHistory(hero,history);}
+    if(v.follow==='decision'){vrEditStep(v,hero);}
+    else if(!r.pending||r.accepted){
+      vrBtn(vrPut(hero,'div','vr-actions'),r.accepted?'Withdraw acceptance…':'Review acceptance…',function(){vrEditFinding(v,'decision');});
+    }
+    var head=vrPut(box,'section','vr-panel'),line=vrPut(head,'div','vr-line');
+    vrPut(line,'h3','','Findings · '+all.length);
+    if(!v.follow){vrBtn(line,'Add finding',function(){vrEditFinding(v,'new');},true);}
+    var filters=vrPut(head,'div','vr-filters');
+    [['open','Outstanding',r.open],['resolved','Resolved',r.resolved],['exceptions','Exceptions',r.exceptions]].forEach(function(o){
+      var b=vrBtn(filters,'',function(){v.filter=v.filter===o[0]?'':o[0];vrDraw(v);box.querySelector('[data-filter="'+o[0]+'"]').focus();});
+      b.dataset.filter=o[0];b.setAttribute('aria-pressed',String(v.filter===o[0]));b.disabled=!!v.follow||!o[2];
+      vrPut(b,'strong','',String(o[2]));vrPut(b,'span','',o[1]);
+    });
+    if(v.follow==='new'){vrEditStep(v,head);}
+    else if(!all.length){vrNote(head,'Assign an issue to an owner or start from a failed result. Record the correction and retest before signing off.');}
+    else if(v.filter){vrNote(head,'Select the active count again to show every finding.');}
+    all.slice().reverse().forEach(function(f){
+      var st=states.filter(function(s){return s.id===f.id;})[0];
+      if(!st){return;}
+      var group=st.state==='resolve'?'resolved':st.state==='exception'?'exceptions':'open';
+      if(v.filter&&v.filter!==group){return;}
+      var card=vrPut(box,'section','vr-panel vr-finding'),line=vrPut(card,'div','vr-line');
+      vrPut(line,'h3','',f.id+' · '+f.title);
+      vrStatus(line,group==='resolved'?'pass':st.state==='fail'?'fail':'warn',vrStage[st.state]);
+      vrNote(card,vrAreas[f.category]+' · Assigned to '+st.owner);
+      if(f.evidence){vrNote(card,'Related result · '+f.evidence.label+' · '+rpWhen(f.evidence.at));}
+      if(st.state==='review'){vrNote(card,'The last decision was for an earlier phase or different settings. Reopen to review it for this move.');}
+      var last=f.events[f.events.length-1];if(last){vrPut(card,'p','',last.note);}
+      vrHistory(card,f.events);
+      if(v.follow===f.id){vrEditStep(v,card,f,st);}
+      else if(!v.follow){
+        var button=vrBtn(vrPut(card,'div','vr-actions'),group==='open'?'Next step…':'Reopen…',function(){vrEditFinding(v,f.id);});
+        button.setAttribute('aria-label',button.textContent+' '+f.id);
+      }
+    });
+    if(v.follow){return;}
+    var close=vrPut(box,'section','vr-panel'),row=vrPut(close,'div','vr-line');
+    vrPut(row,'h3','','Closeout reports');
+    var exportButton=vrBtn(row,'Write both reports',function(){
+      exportButton.disabled=true;vrMessage('Writing the technical record and client summary…');
+      request('POST','/api/repl/readiness',{agent:v.agent,id:v.id,action:'closeout'},function(err,data){
+        if(typeof repLibLoad==='function'&&!err){repLibLoad(true);}
+        if(v!==vrView||!exportButton.isConnected){return;}
+        exportButton.disabled=false;
+        if(err||!data){vrMessage(err||'The reports could not be written.',true);return;}
+        vrMessage('Reports written.');
+        paths.textContent='';vrNote(paths,'Technical record · '+data.record);vrNote(paths,'Client summary · '+data.summary);
+      });
+    });
+    vrNote(close,'The client summary shows counts and next steps. Names, checks and notes stay in the technical record. SIMM saves both reports locally as web pages, Word documents and PDFs.');
+    var paths=vrPut(close,'div','vr-paths');
+  }
   function vrDraw(v){
     clearTimeout(v.timer);
-    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices],['trends','Trends',vrTrends]];
+    var nav=byId('vrNav'),box=byId('vrBody'),tabs=[['tests','Test failover',vrTests],['apps','Applications',vrApps],['services','Services',vrServices],['trends','Trends',vrTrends],['findings','Findings',vrFindings]];
     box.textContent='';nav.textContent='';
     tabs.forEach(function(t){
-      var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.tab=t[0];if(!v.data&&v.tab!=='trends'){vrSend(v,{action:'get'});return;}vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
+      var b=vrBtn(nav,t[1],function(){if(v.tab===t[0]||v.busy){return;}v.follow=v.link=null;v.tab=t[0];if(!v.data&&v.tab!=='trends'){vrSend(v,{action:'get'});return;}vrDraw(v);byId('vrNav').querySelector('[aria-pressed="true"]').focus();vrMessage('');});
       b.setAttribute('aria-pressed',String(v.tab===t[0]));b.setAttribute('aria-controls','vrBody');
       if(v.tab===t[0]){t[2](v,box);}
     });
