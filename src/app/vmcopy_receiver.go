@@ -1569,6 +1569,14 @@ func (s *vmRemoteSink) call(method, action string, query url.Values, body []byte
 		response, err := s.client.Do(request)
 		if err != nil {
 			cancel()
+			// A failed round can save this message in the job history.
+			// Keep the endpoint and transport cause, without the transfer
+			// parameters that net/http includes in the request URL.
+			if call, ok := err.(*url.Error); ok && u.RawQuery != "" {
+				clean := *call
+				clean.URL, _, _ = strings.Cut(call.URL, "?")
+				err = &clean
+			}
 			last = err
 			if s.ctx.Err() != nil {
 				return s.ctx.Err()
